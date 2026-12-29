@@ -14,8 +14,9 @@ from tempfile import TemporaryDirectory
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.schema import Schema
 
 # Bound the type checker's working set and the size of a retry after a bad file.
 _BATCH = 64
@@ -43,6 +44,8 @@ class Folder:
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
         one = self.rules[file]
+        if not isinstance(one.examples, (list, tuple)):
+            raise SchemaError("give a list of examples in EXAMPLES")
         declared = one.said(self.schema)
         inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, lines]
         key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
@@ -60,6 +63,44 @@ class Folder:
                 raise SchemaError("compilation failed, see compiler diagnostic")
             built.replace(module)
         stamp.write_text(key + _digest(module))
+
+    def select(self, files: list[Path], names: list[str]) -> list[Path]:
+        """Resolve filters after validation so a rejected duplicate cannot hide."""
+        chosen = []
+        for name in names:
+            matches = [file for file in files if self.ids.get(file) == name or file == Path(name)]
+            if not matches:
+                raise SchemaError(f"there is no rule {name}. There are: {', '.join(self.ids.values())}")
+            chosen.extend(matches)
+        return list(dict.fromkeys(chosen))
+
+    def checked(self, schema: Schema, files: list[Path], work: Path, args: list[str]) -> int:
+        """Require both the judge's admission checks and the original Python examples."""
+        from loxodrome.rules.check import check
+
+        print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
+        try:
+            stopped = core.check_files(args)
+        except ValueError as error:
+            raise SchemaError(str(error)) from None
+        failed = False
+        for file in files:
+            name = self.ids.get(file, str(file))
+            module = str(work / f"{file.stem}.wasm")
+            why = self.errors.get(file, stopped.pop(module, None))
+            if why is not None:
+                print(f"FAILS {name} ({file}): {why}")
+                failed = True
+                continue
+            rule = self.rules[file]
+            wrong = check(schema, rule)
+            failed |= bool(wrong)
+            print(f"{'FAILS' if wrong else 'ok   '} {name}: {len(rule.examples)} examples")
+            for text in wrong:
+                print(f"      {text}")
+        for why in stopped.values():
+            print(f"FAILS {why}")
+        return int(failed or bool(stopped))
 
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""
@@ -85,6 +126,8 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
         if not status:
             print(output, end="", file=sys.stderr)
             return
+        if NEAREST in output:
+            print(NEAREST, file=sys.stderr)
         known = {str(file): file for file in files}
         for line in output.splitlines():
             name, _, message = line.partition(":")

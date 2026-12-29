@@ -35,10 +35,15 @@ import it and Ruff can edit it. The wheel builds Python.
 5. Run these checks on your rule. Use your map for watch.
 
    ```sh
+   lox check .
    lox try rules/bin_fill.py --map map.json
    lox watch rules/bin_fill.py --map map.json --once --json
    lox fuzz rules/bin_fill.py --seed 17
    ```
+
+Check proves the rule builds and runs its examples in Python and WebAssembly.
+Compile alone skips execution. Judge the intended map and inspect active and
+trial stops before claiming the rule ran there.
 
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.

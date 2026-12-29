@@ -193,6 +193,12 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Run the judge's checks up to the point where it would open a map.
+  #[pyfunction]
+  fn check_files(args: Vec<String>) -> PyResult<std::collections::BTreeMap<String, String>> {
+    loxodrome_host::judging::check_files(args).map_err(PyValueError::new_err)
+  }
+
   /// Check one rule for a folder report, with the same coverage as the
   /// single-file command.
   #[pyfunction]

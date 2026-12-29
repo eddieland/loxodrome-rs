@@ -167,8 +167,10 @@ Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
 
 For [a folder of Python rules](docs/many-rules.md), use
 `lox check FOLDER`, `lox compile FOLDER --out DIR`, `lox try FOLDER`
-or `lox judge FOLDER --map FILE --json`. Check `stopped` before using
-a partial result.
+or `lox judge FOLDER --map FILE --json`. [Choose the command](docs/many-rules.md#which-command-proves-a-rule-runs)
+for the evidence you need. Check runs the examples in Python and in the
+compiled rule. Judge runs the map. Read `stopped` and `tried.stopped` before
+using a partial result.
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 

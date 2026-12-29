@@ -248,3 +248,65 @@ def test_try_releases_map(garden: Path) -> None:
         assert not core.select(core.selected())
     finally:
         core.select(previous)
+
+
+def test_check_rejects_python_only_rules(garden: Path) -> None:
+    power = garden / "rules/a.py"
+    power.write_text(power.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
+    bad = garden / "rules/b.py"
+    bad.write_text(bad.read_text() + '\nx: int = "bad"\n')
+    for command in (["check", "."], ["judge", ".", "--map", "map.json"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *command], cwd=garden, capture_output=True, text=True
+        )
+        assert result.returncode == 1, result
+        if command[0] == "check":
+            assert "ok    swing.c" in result.stdout
+            assert "FAILS swing.a" in result.stdout and "FAILS swing.b" in result.stdout
+            assert "ok    swing.a" not in result.stdout and "ok    swing.b" not in result.stdout
+        assert "rules/a.py:" in result.stderr and "write `x * x`" in result.stderr
+        assert "rules/b.py:" in result.stdout + result.stderr and "assignment" in result.stdout + result.stderr
+
+
+def test_check_runs_compiled_examples_even_on_cache_hit(garden: Path) -> None:
+    # Python integers have no upper bound. The same example stops the guest.
+    path = garden / "rules/c.py"
+    path.write_text(
+        path.read_text().replace("swing.seats == 0", "swing.seats == 0 or swing.seats * 4611686018427387904 < 0")
+    )
+    settings = garden / "rules/c.toml"
+    settings.write_text("trial = true\n" + settings.read_text())
+    assert "3 built" in run(garden, "compile", ".")
+    for name in ("swing.c", "rules/c.py"):
+        checked = run(garden, "check", ".", name, code=1)
+        assert "FAILS swing.c" in checked and "stopped" in checked and "swing.a" not in checked
+
+
+def test_check_uses_judge_build_and_settings_without_a_map(garden: Path) -> None:
+    (garden / "data").mkdir()
+    (garden / "data/bad.json").write_text("{")
+    assert run(garden, "check", ".").count("ok   ") == 3
+    assert "0 built, 3 reused" in run(garden, "compile", ".")
+    (garden / "target/try/b.toml").write_text("[")
+    (garden / "rules/c.toml").write_text("[")
+    checked = run(garden, "check", ".", code=1)
+    assert "ok    swing.a" in checked and "FAILS swing.b" in checked and "FAILS swing.c" in checked
+    assert "rules/c.toml" in checked
+
+
+def test_check_reports_each_compiler_refusal(garden: Path) -> None:
+    expressions = ["[swing.seats].pop()", "sum([float(swing.seats)])", "_copy(swing.seats)"]
+    for name, expression in zip("abc", expressions):
+        source = garden / f"rules/{name}.py"
+        source.write_text(source.read_text().replace("swing.seats == 0", f"{expression} == 0"))
+    path = garden / "rules/c.py"
+    path.write_text(
+        path.read_text()
+        + "\n\ndef _copy(n: int) -> int:\n    if n <= 0:\n        return n\n    return 1 + _copy(n - 1)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and result.stdout.count("FAILS") == 3 and "ok " not in result.stdout
+    for name, reason in zip("abc", ["pop", "add floats in a loop", "calls itself"]):
+        assert any(f"rules/{name}.py:" in line and reason in line for line in result.stderr.splitlines()), result

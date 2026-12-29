@@ -15,7 +15,8 @@ lox explain 'bin.fill/B' . --map map.json --report run.json --json
 lox report . --map map.json --report run.json --out inspection.html
 ```
 
-Judge runs the folder. Read its status in this order.
+Check proves the Python and compiled examples run. Compile only builds.
+Judge runs the folder on this map. Inspect `stopped` and `tried.stopped`. Read its status in this order.
 
 | Exit | Meaning |
 | --- | --- |

@@ -24,6 +24,10 @@ With an installed wheel, use `lox` directly.
   Use `example/playground` in place of `.` and prefix the paths too.
   Try `uv run --locked lox try example/playground/rules/swing_room.py`.
 
+Run `lox check FOLDER` to verify that Python rules compile and their examples
+run in Python and WebAssembly. Use `lox judge FOLDER --map FILE --json`
+with the intended profile to verify the actual run, including trial stops.
+
 Choose the page for the task. Open its references only as needed.
 
 | Task | Skill |

@@ -28,8 +28,10 @@ never the field name. Test empty lists separately. Fix the cause,
 then repeat the trace and examples. Report both answers.
 
 ```sh
+lox check . bin.fill
 lox try rules/bin_fill.py --map map.json
 ```
 
+Check runs the Python and compiled examples. Try adds probes and the map.
 Only for unresolved symptoms, build drift or fuzz failures, see
 [more checks](references/symptoms.md).

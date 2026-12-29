@@ -1,6 +1,6 @@
 # Python compiler
 
-A Python rule can pass its examples in Python and still fail to build. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
+Use `lox check FOLDER` before judging a map. It checks strict types, runs Ruff, builds the same modules as `lox judge` and requires the examples to pass in both Python and WebAssembly. The host shares the judge's checks through settings, budgets and compiled examples. Run `lox judge` with the map and profile to check the actual rows. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
 ## Why there is one
 

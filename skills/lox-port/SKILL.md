@@ -18,6 +18,15 @@ description: Move an existing check from another system to loxodrome. Match its 
    TOML. Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
    for the whole map, generated cases and later engine changes.
+   Check the folder before comparing results.
+
+   ```sh
+   lox check .
+   ```
+
+   This runs the examples in Python and in the compiled rules. Compile alone
+   skips execution. Judge the target map and read both `stopped` lists to
+   catch failures specific to its rows or profile.
 4. Show a person every difference. Record their decision and reason beside
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.

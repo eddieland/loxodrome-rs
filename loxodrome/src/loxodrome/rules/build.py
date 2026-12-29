@@ -99,14 +99,18 @@ def run(args: argparse.Namespace) -> int:
         if not args.report:
             raise SchemaError("Give the map to judge with --map FILE.")
         args.map = args.report.with_name("map.json")
+    checking = args.command == "check"
     multi = args.command == "judge" or export
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
-    use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
-    if multi or directory:
+    use = _relative(args.use if checking or multi else args.rule if directory else args.rule.parent.parent)
+    if checking or multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
+        if checking:
+            files = _rules(use, suffixes=(".py",), allow_empty=True)
+        else:
+            files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -132,7 +136,7 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError("--out needs a .wasm filename")
         else:
             out = args.out.parent
-    rows = None if args.command == "compile" else _map(use, args.map, args.command)
+    rows = None if checking or args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
     work.mkdir(parents=True, exist_ok=True)
@@ -143,7 +147,9 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     layout.write_text(schema.layout, encoding="utf-8")
-    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, _validate) if checking or directory or args.command == "judge" else None
+    if checking and batch and args.rule:
+        files = batch.select(files, args.rule)
     modules = []
     sources = {}
     for file in files:
@@ -181,6 +187,11 @@ def run(args: argparse.Namespace) -> int:
         modules.append(module)
         if multi:
             sources[str(module)] = core.digest(file.read_bytes())
+    budgets = use / "budgets.toml"
+    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    loaded = [str(path) for path in modules + measures]
+    if checking and batch:
+        return batch.checked(schema, files, work, [*flags, str(layout), *loaded])
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)
@@ -197,9 +208,6 @@ def run(args: argparse.Namespace) -> int:
         if not args.make:
             print(f"{modules[0]}\n{layout}")
         return 0
-    budgets = use / "budgets.toml"
-    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
-    loaded = [str(path) for path in modules + measures]
     if args.command == "try":
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]

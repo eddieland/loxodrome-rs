@@ -25,8 +25,9 @@ def main() -> int:
 
     upgrade = command("upgrade", "Show changes to old rule examples without importing code")
     upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
-    one = command("check", "Check the schema, and every rule with its examples")
-    one.add_argument("rule", nargs="*", help="only these rules")
+    one = command("check", "Check types, compile and run Python and compiled examples without a map")
+    one.add_argument("rule", nargs="*", help="only these Python rule ids or paths")
+    one.set_defaults(make=False)
     command("said", "Print what a rule says about itself, as JSON").add_argument("rule", help="its id or its file")
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
@@ -85,7 +86,7 @@ def main() -> int:
             return find.run(given)
         if given.command == "fuzz":
             return fuzz.run(given)
-        if given.command in ("try", "judge", "report", "profile", "compile"):
+        if given.command in ("check", "try", "judge", "report", "profile", "compile"):
             return build.run(given)
         return int(globals()[f"_{given.command}"](given))
     except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.
@@ -96,30 +97,6 @@ def main() -> int:
     except (SchemaError, OSError) as wrong:
         print(f"lox: {wrong}", file=sys.stderr)
         return 2
-
-
-def _check(given: argparse.Namespace) -> int:
-    from loxodrome.rules.check import check
-
-    errors: dict[Path, str] = {}
-    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
-    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
-    schema = use.schema
-    print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
-    for file, why in errors.items():
-        print(f"FAILS {file}: {why}")
-    failed = len(errors)
-    for rule in rules:
-        if not isinstance(rule.examples, (list, tuple)):
-            print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
-            failed += 1
-            continue
-        wrong = check(use.schema, rule)
-        failed += bool(wrong)
-        print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")
-        for text in wrong:
-            print(f"      {text}")
-    return 1 if failed else 0
 
 
 def _said(given: argparse.Namespace) -> int:

@@ -26,6 +26,27 @@ and returns 3. A blocked cache path, a missing checker or invalid Ruff
 settings return 2. Read the setup error on stderr. There is no report.
 Fix the build before using `--keep`.
 
+## Which command proves a rule runs?
+
+| Command | What it checks for Python |
+| --- | --- |
+| `check FOLDER [ID or PATH …]` | Strict types, Ruff, settings, compilation and examples in Python and in the ordinary module. Never opens a project map. |
+| `try FILE or FOLDER` | Builds with line information, runs compiled examples, probes limits and reports branch coverage. Tries the supplied or discovered map if available. |
+| `compile FILE or FOLDER` | Checks types and builds modules with settings and examples. Does not run the examples. |
+| `judge FOLDER` | Checks compiled examples, then runs admitted rules on the map with any profile. Inspect `stopped` and `tried.stopped`. |
+| `watch FILE` | Rechecks one rule's compiled examples and compares map results on saves. |
+
+An `ok` from `check` means the Python source passed both sets of examples
+with the current measurements, settings and budgets. It includes trial rules.
+A rule failure exits 1, a setup error 2. Read stderr for the compiler's
+file, line and column. Fix the expression there and check again. Even a
+filtered check validates the folder for duplicate ids. Ruff may edit sources.
+
+Only a run on the intended map with its profile can reveal missing tables,
+data-dependent gaps, overrides, stops or exhausted budgets on those rows.
+Use `judge --record-passes` and look up the comparison key to prove a pass.
+An example with no findings can also mean the rule skipped a comparison.
+
 ## What changed
 
 One process loads a folder. It checks types and formats up to 64 files at a time.
