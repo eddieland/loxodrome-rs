@@ -42,6 +42,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: . -> target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Lint and test
         run: make library
@@ -74,10 +75,10 @@ jobs:
       - name: Check invented surveys against the independent reference
         run: make hunt-grid
 
-  rules:
-    name: Rules / native, Python, WebAssembly
+  quick:
+    name: Rules / format, types and migration
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -95,30 +96,61 @@ jobs:
 
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Check submitted sources before any command can format them
+        run: make quick types
+
+  rules:
+    name: Rules / ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [rust, python, hosts, explain, replay, surveys, packages]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Cache cargo build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: . -> target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          key: ${{ matrix.suite }}
 
-      - name: Lint and test
-        run: |
-          make lint test test-native test-frozen
-          git diff --exit-code -- tests/frozen
+      - name: Run the full suite for this job
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: make "ci-$SUITE"
 
       - name: Compare recorded passes across the three built hosts
+        if: matrix.suite == 'surveys'
         timeout-minutes: 2
         run: make hunt
 
-      - name: Test the npm tarball
+      - name: Test the npm tarball and Python wheel
+        if: matrix.suite == 'packages'
         run: |
           rustup component add rust-docs
           make test-package
 
+      - name: Require unchanged frozen sources
+        run: git diff --exit-code -- tests/frozen
+
   # The only check that a ruleset has to require. It passes when all others did.
   ci-passed:
     if: ${{ always() }}
-    needs: [library, rules, wrong-passes]
+    needs: [library, quick, rules, wrong-passes]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
