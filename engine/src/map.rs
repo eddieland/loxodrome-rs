@@ -803,7 +803,7 @@ impl Map {
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
     self.check_positions(batch)?;
-    self.check_columns(batch, &mut HashSet::with_capacity(batch.ids.len()), false)
+    self.check_columns::<false>(batch, &mut HashSet::with_capacity(batch.ids.len()))
   }
 
   #[cfg(not(target_arch = "wasm32"))]
@@ -817,7 +817,7 @@ impl Map {
       if !seen.insert(batch.kind) {
         return Err(format!("Supply the {} table only once.", self.schema.table(batch.kind)));
       }
-      self.check_columns(batch, &mut ids, true)?;
+      self.check_columns::<true>(batch, &mut ids)?;
     }
     Ok(())
   }
@@ -910,7 +910,12 @@ impl Map {
 
   // Whole imports share one set of ids and check all non-spatial columns
   // before reading a potentially large coordinate buffer.
-  fn check_columns<'a>(&self, batch: &Batch<'a>, ids: &mut HashSet<&'a str>, import: bool) -> Result<(), String> {
+  // Borrow the id slots so each set entry is one pointer, even for long tables.
+  fn check_columns<'a, const IMPORT: bool>(
+    &self,
+    batch: &'a Batch<'a>,
+    ids: &mut HashSet<&'a &'a str>,
+  ) -> Result<(), String> {
     let kind = self
       .layout
       .get(usize::from(batch.kind))
@@ -929,8 +934,8 @@ impl Map {
         return Err(format!("{name}: requires a whole number in every row"));
       }
     }
-    for (row, &id) in batch.ids.iter().enumerate() {
-      if import {
+    for (row, id) in batch.ids.iter().enumerate() {
+      if IMPORT {
         check_id(id).map_err(|why| format!("{} row {}: give {why}.", kind.name, row + 1))?;
       }
       if !ids.insert(id) {
