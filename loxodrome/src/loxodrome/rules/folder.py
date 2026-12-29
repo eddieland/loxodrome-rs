@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
+from stat import S_IMODE
 from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
@@ -21,13 +24,42 @@ from loxodrome.rules.load import Loaded, Use
 _BATCH = 64
 
 
+@dataclass
+class _Output:
+    path: Path
+    destination: Path
+    mode: int | None = None
+
+    def publish(self) -> None:
+        if self.path != self.destination:
+            if self.mode is not None:
+                self.path.chmod(self.mode)
+            self.path.replace(self.destination)
+
+
 @contextmanager
-def pending(path: Path) -> Iterator[Path]:
-    """Reserve a sibling for a build. Only replace the old file on success."""
-    temporary = path.with_name(f".{uuid4().hex}.tmp")
-    temporary.touch(exist_ok=False)
+def pending(path: Path) -> Iterator[_Output]:
+    """Stage beside the actual output when its directory permits new files."""
     try:
-        yield temporary
+        mode = S_IMODE(path.stat().st_mode)
+        # A writable directory alone would let rename bypass a read-only file.
+        if not mode & 0o222:
+            raise PermissionError(f"{path} is read-only")
+        os.close(os.open(path, os.O_WRONLY))
+    except FileNotFoundError:
+        mode = None
+
+    if path.is_symlink():
+        path = path.resolve()
+    temporary = path.with_name(f".{uuid4().hex}.tmp")
+    try:
+        temporary.touch(mode=0o600 if mode is not None else 0o666, exist_ok=False)
+    except OSError:
+        # An existing file may still be writable in place.
+        yield _Output(path, path)
+        return
+    try:
+        yield _Output(temporary, path, mode)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -35,8 +67,8 @@ def pending(path: Path) -> Iterator[Path]:
 def write_text(path: Path, text: str) -> None:
     """Let another command read the complete previous file until this one is ready."""
     with pending(path) as temporary:
-        temporary.write_text(text, encoding="utf-8")
-        temporary.replace(path)
+        temporary.path.write_text(text, encoding="utf-8")
+        temporary.publish()
 
 
 def compile_rule(
@@ -45,14 +77,14 @@ def compile_rule(
     """Compile our own declaration and stamp the bytes we built, even if another build finishes first."""
     said = Path(f"{base}.said.json")
     with pending(said) as declaration, pending(module) as built:
-        declaration.write_text(declared + "\n", encoding="utf-8")
-        status = core.command("compile", [*flags, str(file), str(declaration), str(built), str(times)])
+        declaration.path.write_text(declared + "\n", encoding="utf-8")
+        status = core.command("compile", [*flags, str(file), str(declaration.path), str(built.path), str(times)])
         if status:
             return status
         if key is not None:
-            key += _digest(built)
-        declaration.replace(said)
-        built.replace(module)
+            key += _digest(built.path)
+        declaration.publish()
+        built.publish()
         if key is not None:
             write_text(Path(f"{base}.cache"), key)
     return 0

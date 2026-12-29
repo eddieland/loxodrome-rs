@@ -53,6 +53,48 @@ def test_a_reader_keeps_the_previous_build(garden: Path, batch: bool) -> None:
     assert not list(out.glob("*.tmp"))
 
 
+def test_rebuild_in_a_directory_that_takes_no_new_files(garden: Path) -> None:
+    out = garden / "target/try"
+    out.mkdir(parents=True)
+    files = [out / name for name in ("schema.json", "a.said.json", "a.wasm")]
+    for path in files:
+        path.write_bytes(b"previous")
+    out.chmod(0o555)
+    try:
+        run(garden, "compile", "rules/a.py")
+    finally:
+        out.chmod(0o755)
+    for path in files:
+        assert path.read_bytes() not in (b"", b"previous")
+
+
+def test_rebuild_keeps_output_mode(garden: Path) -> None:
+    module = garden / "a.wasm"
+    module.write_bytes(b"previous")
+    module.chmod(0o640)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm")
+    assert module.read_bytes().startswith(b"\0asm")
+    assert module.stat().st_mode & 0o777 == 0o640
+
+
+def test_rebuild_respects_read_only_output(garden: Path) -> None:
+    module = garden / "a.wasm"
+    module.write_bytes(b"previous")
+    module.chmod(0o444)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm", code=2)
+    assert module.read_bytes() == b"previous"
+
+
+def test_rebuild_follows_output_symlink(garden: Path) -> None:
+    module = garden / "a.wasm"
+    target = garden / "saved.wasm"
+    target.write_bytes(b"previous")
+    module.symlink_to(target.name)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm")
+    assert module.is_symlink()
+    assert target.read_bytes().startswith(b"\0asm")
+
+
 def test_rebuild(garden: Path) -> None:
     def build() -> str:
         return run(garden, "compile", ".", "--out", "out")

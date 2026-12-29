@@ -347,8 +347,8 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
         for suffix in ("wasm", "json"):
             last = Path(f"{base}.last.{suffix}")
             with folder.pending(last) as temporary:
-                shutil.copyfile(f"{base}.{suffix}", temporary)
-                temporary.replace(last)
+                shutil.copyfile(f"{base}.{suffix}", temporary.path)
+                temporary.publish()
     return status
 
 
