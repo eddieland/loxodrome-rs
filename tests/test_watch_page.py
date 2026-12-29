@@ -201,3 +201,24 @@ def test_git_refresh_and_trial_change(tmp_path: Path) -> None:
         for index in range(2):
             why = json.loads(_get(url, f"detail/{event['version']}/{index}")[1])
             assert why["status"] == "cannot tell" and "trial" in why["reason"]
+
+
+def test_an_import_changed_the_staged_listing(tmp_path: Path) -> None:
+    folder = tmp_path / RULE.parent
+    folder.mkdir(parents=True)
+    helper = folder / "revision.py"
+    helper.write_text("REVISION = 5")
+    (folder / "__init__.py").write_text(
+        "from pathlib import Path\n"
+        'if "mm(300.3)" in Path("tests/park/rules/post_clear.py").read_text():\n'
+        '    Path("tests/park/rules/revision.py").write_text("REVISION = 6")\n'
+    )
+    with _page(tmp_path) as (url, receive):
+        assert receive()["baseline"]
+        (tmp_path / RULE).write_text(RULE.read_text().replace("mm(300)", "mm(300.3)"))
+        ready = receive()
+        assert ready["state"] == "ready" and len(ready["changes"]) == 2, ready.get("error")
+        decision = json.loads(_get(url, f"detail/{ready['version']}/0")[1])
+        assert decision["status"] == "cannot tell"
+        assert "steps" not in decision
+        assert helper.read_text() == "REVISION = 5"

@@ -231,7 +231,7 @@ def _compile(
             if builds.root.exists():
                 shutil.rmtree(builds.root)
             builds.stage(file.parent.parent, measures=True if rebuild else None)
-        before = _snapshot(builds.root) if warm else {}
+        before = _snapshot(builds.root) if warm or (page and file.suffix == ".py") else {}
         # An example may import another package from the checkout. A
         # timestamp-based pyc can hide an edit within the same second.
         loaded = set(sys.modules)
@@ -261,9 +261,14 @@ def _compile(
                     if path.is_relative_to(builds.origin) and not path.is_relative_to(work):
                         paths.append(str(path.relative_to(builds.origin)))
             (work / "imports").write_text(json.dumps(paths), encoding="utf-8")
-        if warm and before != _snapshot(builds.root):
-            # Discard the private copy on the next request.
-            return 2
+        if before and before != _snapshot(builds.root):
+            # A rule import may have changed the private inputs. We cannot
+            # match line numbers from this build to the editor's listings.
+            if page:
+                (work / "observed.wasm").unlink(missing_ok=True)
+            if warm:
+                # Discard the private copy on the next request.
+                return 2
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         print(problem, file=sys.stderr)
         return 1
