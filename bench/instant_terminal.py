@@ -1,7 +1,8 @@
-"""Time ordinary Python watch output. Run .venv/bin/python bench/instant_terminal.py from the root."""
+"""Time ordinary watch output. Run .venv/bin/python bench/instant_terminal.py from the root."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ def answer(proc: subprocess.Popen[bytes], expected: bytes) -> int:
     assert proc.stdout
     data = bytearray()
     while len(data) < len(expected):
-        assert select.select([proc.stdout], [], [], 30)[0], "no answer"
+        assert select.select([proc.stdout], [], [], 600)[0], "no answer"
         part = os.read(proc.stdout.fileno(), len(expected) - len(data))
         assert part, proc.poll()
         data.extend(part)
@@ -32,18 +33,21 @@ def answer(proc: subprocess.Popen[bytes], expected: bytes) -> int:
     return end
 
 
-def run(root: Path, rows: int) -> None:
+def run(root: Path, rows: int, language: str = "py", turns: int = 101) -> None:
     """Change the search distance on every save. Two keys alternate between new and gone."""
     env = checkout(root, False)
     (root / "park.json").write_bytes(park(rows))
-    rule = RULE.read_text()
-    command = [LOX, "watch", RULE, "--map", "park.json"]
+    source = RULE.with_suffix(f".{language}")
+    rule = source.read_text()
+    literal = "mm(300.0)" if language == "rs" else "mm(300)"
+    assert rule.count(literal) == 1
+    command = [LOX, "watch", source, "--map", "park.json"]
 
     def save(turn: int) -> None:
         radius = 300 + (0.30 if turn % 2 else 0.01) + turn / 10000
         pending = root / "saving"
-        pending.write_text(rule.replace("mm(300)", f"mm({radius:.4f})") if turn else rule)
-        pending.replace(root / RULE)
+        pending.write_text(rule.replace(literal, f"mm({radius:.4f})") if turn else rule)
+        pending.replace(root / source)
 
     # There is no framing on the terminal. Establish both complete messages
     # with fresh runs before timing. Live watch ignores the --once history.
@@ -56,7 +60,7 @@ def run(root: Path, rows: int) -> None:
     with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
         try:
             answer(proc, reference[0])
-            for turn in range(1, 102):
+            for turn in range(1, turns + 1):
                 expected = reference[1 if turn % 2 else 2]
                 save(turn)
                 start = monotonic_ns()
@@ -64,7 +68,7 @@ def run(root: Path, rows: int) -> None:
                 print(
                     json.dumps(
                         dict(
-                            language="py",
+                            language=language,
                             rows=rows,
                             event="terminal",
                             wall=(end - start) / 1e6,
@@ -80,6 +84,12 @@ def run(root: Path, rows: int) -> None:
 
 
 if __name__ == "__main__":
-    for size in (32, 100_000):
-        with TemporaryDirectory() as tmp:
-            run(Path(tmp), size)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--languages", default="py")
+    parser.add_argument("--turns", type=int, default=101)
+    parser.add_argument("--rows", default="32,100000")
+    args = parser.parse_args()
+    for name in args.languages.split(","):
+        for size in map(int, args.rows.split(",")):
+            with TemporaryDirectory() as tmp:
+                run(Path(tmp), size, name, args.turns)

@@ -235,6 +235,11 @@ def run(
                         f"{language} {rows} rows, turn {i}, byte {at}\n"
                         f"live  {actual[at : at + 160]!r}\nfresh {expected_line[at : at + 160]!r}"
                     )
+            # Keep the exact hash above all comparisons. For comparing Rust
+            # profiles also record a hash with just the module ID elided.
+            # The fresh comparison above always includes the module ID.
+            module = answer["judge"]["builds"]["post.clear"]["module"]
+            visible = verdict(line).replace(f'"module": "{module}"'.encode(), b'"module": ""', 1)
             phases = stages(root, start, end, i == 0) if "SAVE_TIMES" in env else {}
             print(
                 json.dumps(
@@ -246,6 +251,7 @@ def run(
                         calls=answer["calls"],
                         findings=len(keys),
                         sha256=hashlib.sha256(verdict(line)).hexdigest(),
+                        without_module=hashlib.sha256(visible).hexdigest(),
                         **({"MiB": peak / 1024} if sample_memory else {}),
                         **phases,
                     )
