@@ -878,3 +878,62 @@ fn lengths_and_surveys_follow_table_rows_through_replacement_and_removal() {
   assert_eq!(map.geometry(a, 7).unwrap().height_um(0), Some(1000));
   assert_eq!(map.geometry(b, 7).unwrap().height_um(0), Some(3000));
 }
+
+#[test]
+fn out_of_grid_survey_omits_only_the_bad_row() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,-9223372036854775808,0],[1000,0,0]]},
+    {"id":"B","plan":[[0,0,0],[1000,0,0]]}]}"#,
+  )
+  .unwrap();
+  assert_eq!(map.things(0).count(), 1);
+  assert_eq!(map.ecef(map.ids.find("B").unwrap()).len(), 2);
+  let bad = &map.validation("").unwrap().findings[0];
+  assert_eq!(bad["row"], 1);
+  assert!(bad["detail"].as_str().unwrap().contains("latitude"));
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[{"id":"A","plan":[[0,0,0],[1000,0,0]]}]}"#,
+  )
+  .unwrap();
+  assert!(map.validation("").unwrap().findings.is_empty());
+}
+
+#[test]
+fn out_of_grid_window_refuses_the_whole_edit() {
+  let mut map = open();
+  let raw =
+    r#"{"crs":"OGC:CRS84","covers":{"shell":[[0,-9223372036854775808],[10000,0],[0,10000]]},"thing":[{"id":"A"}]}"#;
+  assert!(edit(&mut map, raw).unwrap_err().contains("latitude"));
+  assert_eq!(map.ids.count(), 0);
+  edit(&mut map, &raw.replace("-9223372036854775808", "0")).unwrap();
+  assert_eq!(map.things(2).count(), 1);
+}
+
+#[test]
+fn out_of_grid_native_column_never_reaches_the_frame() {
+  let mut map = open();
+  let mut batch = crate::map::Batch {
+    kind: 3,
+    ids: vec!["P"],
+    starts: vec![0, 1],
+    lon_ndeg: vec![0],
+    lat_ndeg: vec![i64::MIN],
+    ..Default::default()
+  };
+  map.add(&batch).unwrap();
+  assert_eq!(map.things(3).count(), 0);
+  assert!(
+    map.validation("").unwrap().findings[0]["detail"]
+      .as_str()
+      .unwrap()
+      .contains("latitude")
+  );
+  batch.lat_ndeg[0] = 0;
+  let mut clean = open();
+  clean.add(&batch).unwrap();
+  assert_eq!(clean.things(3).count(), 1);
+}

@@ -628,19 +628,6 @@ impl Map {
       return Err("too many positions".into());
     }
     let offset = self.tables[usize::from(batch.kind)].things.len();
-    // Packed frames are all-or-nothing. Check their grid before projection,
-    // including coordinates whose absolute value cannot fit in i64.
-    for (row, ends) in batch.starts.windows(2).enumerate() {
-      let range = ends[0] as usize..ends[1] as usize;
-      check_grid(&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range]).map_err(|why| {
-        format!(
-          "{} row {} (id {:?}): {why}",
-          self.schema.table(batch.kind),
-          offset + row + 1,
-          batch.ids[row]
-        )
-      })?;
-    }
     self.insert_rows(batch, Defects::default(), offset);
     if let Some(row) = self.omitted.first() {
       return Err(
@@ -667,31 +654,39 @@ impl Columns {
 
     let schema = Arc::clone(&self.schema);
     let line = schema.of(batch.kind).find(|p| p.geometry());
-    let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
-    self.positions.reserve(projected.len());
-    self.ecef.reserve(projected.len());
+    // Project sound batches together. Only retry row by row when the grid
+    // is invalid, so a bad drawing cannot discard a sound neighbour.
+    let projected = project(&batch.lat_ndeg, &batch.lon_ndeg).ok();
+    self.positions.reserve(batch.lat_ndeg.len());
+    self.ecef.reserve(batch.lat_ndeg.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
     // Where each row went, `None` if it was left out.
     let mut placed: Vec<Option<usize>> = Vec::with_capacity(batch.ids.len());
     for (row, id) in batch.ids.iter().enumerate() {
       let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
       let shape = (&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range.clone()]);
-      let geometry = if let Some(p) = line {
-        if range.is_empty() && !p.required {
-          Ok(())
-        } else if kind.shape == Shape::Line
-          && !shape
-            .0
-            .iter()
-            .zip(shape.1)
-            .any(|(&y, &x)| (y, x) != (shape.0[0], shape.1[0]))
-        {
-          Err("a line needs two distinct positions".to_string())
-        } else {
-          check_shape(kind.shape, shape, &projected[range.clone()])
-        }
+      let single;
+      let vertices = if let Some(all) = &projected {
+        Ok(&all[range.clone()])
       } else {
-        check_shape(kind.shape, shape, &projected[range.clone()])
+        single = project(shape.0, shape.1);
+        single.as_deref().map_err(Clone::clone)
+      };
+      let (points, geometry) = match vertices {
+        Err(why) => (&[][..], Err(why)),
+        Ok(points) if points.is_empty() && line.is_some_and(|p| !p.required) => (points, Ok(())),
+        Ok(points)
+          if line.is_some()
+            && kind.shape == Shape::Line
+            && !shape
+              .0
+              .iter()
+              .zip(shape.1)
+              .any(|(&y, &x)| (y, x) != (shape.0[0], shape.1[0])) =>
+        {
+          (points, Err("a line needs two distinct positions".to_string()))
+        }
+        Ok(points) => (points, check_shape(kind.shape, points, MAX_EXTENT_M)),
       };
       let located = geometry.is_ok();
       let defect = defects
@@ -735,13 +730,9 @@ impl Columns {
       }
       if let Some(p) = line {
         let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
-        table.plans.store(
-          self.rows[at] as usize,
-          p,
-          &projected[range.clone()],
-          heights,
-          &mut self.lines,
-        );
+        table
+          .plans
+          .store(self.rows[at] as usize, p, points, heights, &mut self.lines);
       }
       if self.rows[at] as usize != row + offset {
         self.source_rows.insert(thing, row + offset);
@@ -758,7 +749,7 @@ impl Columns {
           .zip(shape.1)
           .map(|(&lat, &lon)| PackedPosition::new(lat, lon)),
       );
-      self.ecef.extend_from_slice(&projected[range.clone()]);
+      self.ecef.extend_from_slice(points);
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
     }
@@ -1094,15 +1085,19 @@ impl Column {
   }
 }
 
-fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
+// All untrusted map coordinates, including coverage shells, enter here.
+fn project(lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
+  for (&y, &x) in lat.iter().zip(lon) {
+    check_grid(y, x)?;
+  }
   let some =
     |lat: &[i64], lon: &[i64]| -> Vec<Ecef> { lat.iter().zip(lon).map(|(&lat, &lon)| ecef(lat, lon)).collect() };
   if lat.len() < MANY || cfg!(target_arch = "wasm32") {
-    return some(lat, lon);
+    return Ok(some(lat, lon));
   }
   let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
   let part = lat.len().div_ceil(cores);
-  std::thread::scope(|scope| {
+  Ok(std::thread::scope(|scope| {
     let parts = lat.chunks(part).zip(lon.chunks(part));
     let running: Vec<_> = parts.map(|(lat, lon)| scope.spawn(move || some(lat, lon))).collect();
     let mut all = Vec::with_capacity(lat.len());
@@ -1113,7 +1108,7 @@ fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
       all.extend(done.unwrap_or_else(|_panic| some(&lat[part_of.clone()], &lon[part_of])));
     }
     all
-  })
+  }))
 }
 
 pub(crate) fn check_id(id: &str) -> Result<(), String> {
@@ -1125,41 +1120,29 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_grid(lat: &[i64], lon: &[i64]) -> Result<(), String> {
-  for (&lat, &lon) in lat.iter().zip(lon) {
-    if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
-    }
-    if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
-    }
-    if lat.abs() == 90 * NDEG && lon != 0 {
-      return Err("longitude 0 at a pole".into());
-    }
+fn check_grid(lat: i64, lon: i64) -> Result<(), String> {
+  if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
+    return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
+  }
+  if !(-180 * NDEG..180 * NDEG).contains(&lon) {
+    return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
+  }
+  if lat.abs() == 90 * NDEG && lon != 0 {
+    return Err("longitude 0 at a pole".into());
   }
   Ok(())
 }
 
-fn check_shape(shape: Shape, coordinates: (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
-  check_shape_with_limit(shape, coordinates, ecef, MAX_EXTENT_M)
-}
-
-fn check_shape_with_limit(
-  shape: Shape,
-  (lat, lon): (&[i64], &[i64]),
-  ecef: &[Ecef],
-  limit_m: f64,
-) -> Result<(), String> {
+fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
   let (fits, needs) = match shape {
-    Shape::None => (lat.is_empty(), "no position"),
-    Shape::Point => (lat.len() == 1, "one position"),
-    Shape::Line => (lat.len() >= 2, "two positions or more"),
-    Shape::Area => (lat.len() >= 3, "three positions or more"),
+    Shape::None => (ecef.is_empty(), "no position"),
+    Shape::Point => (ecef.len() == 1, "one position"),
+    Shape::Line => (ecef.len() >= 2, "two positions or more"),
+    Shape::Area => (ecef.len() >= 3, "three positions or more"),
   };
   if !fits {
     return Err(needs.into());
   }
-  check_grid(lat, lon)?;
   if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
     return Err(format!("every position within {limit_m} m of the first"));
   }

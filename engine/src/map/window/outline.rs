@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use crate::frame::{Ecef, Gnomonic, LocalFrame, PlanePoint, arc_middle, chord_m, ecef, nearest_on_segment};
+use crate::frame::{Ecef, Gnomonic, LocalFrame, PlanePoint, arc_middle, chord_m, nearest_on_segment};
 use crate::grid::GridPosition;
-use crate::map::{Shape, check_shape_with_limit};
+use crate::map::{Shape, check_shape, project};
 use crate::measure::crosses_ray;
 use crate::meet::ring_contacts;
 use crate::nearby::{self, apart_um};
@@ -32,8 +32,8 @@ impl Outline {
       shell.pop();
     }
     let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
-    let positions: Vec<_> = shell.iter().map(|&[x, y]| ecef(y, x)).collect();
-    check_shape_with_limit(Shape::Area, (&lat, &lon), &positions, MAX_CORNER_M)?;
+    let positions = project(&lat, &lon)?;
+    check_shape(Shape::Area, &positions, MAX_CORNER_M)?;
     let chart = Gnomonic::at(GridPosition {
       lat_ndeg: lat[0],
       lon_ndeg: lon[0],
@@ -240,7 +240,7 @@ mod tests {
         lat_ndeg: coordinate(),
         lon_ndeg: coordinate(),
       };
-      let origin = ecef(pos.lat_ndeg, pos.lon_ndeg);
+      let origin = crate::frame::ecef(pos.lat_ndeg, pos.lon_ndeg);
       let frame = LocalFrame::at(pos);
       let q = outline.chart.project(origin).unwrap();
       let mut points = vec![[0, 0]];

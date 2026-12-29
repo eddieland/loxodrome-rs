@@ -38,6 +38,7 @@ pub(crate) struct Defects {
 pub(crate) struct Omitted {
   pub kind: u8,
   pub id: String,
+  #[serde(deserialize_with = "read_plan")]
   pub plan: Vec<[i64; 2]>,
   // Absence of a list leaves every possible destination in doubt.
   pub links: BTreeMap<usize, Vec<String>>,
@@ -51,6 +52,16 @@ pub(crate) struct Omitted {
   pub(super) source: Option<TableId>,
   #[serde(skip)]
   pub repair: Option<Box<crate::rows::Repair>>,
+}
+
+// Kept maps and workers can supply an omitted row without going through
+// the live columns. Its outline still participates in distance checks.
+fn read_plan<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<[i64; 2]>, D::Error> {
+  let plan = Vec::<[i64; 2]>::deserialize(reader)?;
+  for &[x, y] in &plan {
+    super::check_grid(y, x).map_err(serde::de::Error::custom)?;
+  }
+  Ok(plan)
 }
 
 impl Omitted {

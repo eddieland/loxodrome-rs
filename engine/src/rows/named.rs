@@ -142,11 +142,6 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
     let (Some(x), Some(y)) = (point[0].as_i64(), point[1].as_i64()) else {
       return Err(format!("vertex {i} needs integer longitude then latitude in ndeg"));
     };
-    if !(-90_000_000_000..=90_000_000_000).contains(&y) {
-      return Err(format!(
-        "vertex {i}, longitude {x} ndeg, latitude {y} ndeg is outside the grid (axes swapped?)"
-      ));
-    }
     batch.lon_ndeg.push(x);
     batch.lat_ndeg.push(y);
     if p.survey() != 0 {

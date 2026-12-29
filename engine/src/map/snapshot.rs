@@ -269,9 +269,6 @@ impl Map {
             .iter()
             .any(|p| p.number == n && matches!(p.holds, Holds::Links(_)))
         })
-        || row.plan.iter().any(|&[x, y]| {
-          !(-180_000_000_000..180_000_000_000).contains(&x) || !(-90_000_000_000..=90_000_000_000).contains(&y)
-        })
       {
         return Err("Invalid rejected row in the kept map.".into());
       }
@@ -328,6 +325,24 @@ mod tests {
       assert_eq!(again.has_column(p.number), map.has_column(p.number));
     }
     again
+  }
+
+  #[test]
+  fn a_kept_omission_needs_a_usable_grid_too() {
+    let mut map = open();
+    edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","left":[{"id":"A","plan":[0,0],"use":42}]}"#,
+    )
+    .unwrap();
+    let mut saved: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    saved["omitted"][0]["plan"][0][1] = json!(i64::MIN);
+    assert!(
+      Map::from_snapshot((*map.schema).clone(), &saved.to_string())
+        .unwrap_err()
+        .contains("latitude")
+    );
+    round_trip(&map);
   }
 
   #[test]
