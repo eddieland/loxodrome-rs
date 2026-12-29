@@ -119,7 +119,7 @@ class Compiler:
 
     def _dependencies(self, work: Path) -> None:
         # Keep failed lookups too. Adding the missing file can fix a build.
-        for name, paths in (("reads", self.reads), ("search", self.search)):
+        for name, paths in (("reads", self.reads), ("reads.data", self.reads), ("search", self.search)):
             listing = work / name
             if listing.is_file():
                 paths.update(Path(p) for p in json.loads(listing.read_bytes()) if os.path.isabs(p))

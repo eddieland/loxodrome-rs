@@ -67,14 +67,23 @@ the ordinary build, the watcher prints the reason on standard error.
   A changed SDK, custom build script or unverified input can require
   the full checkout build on every save.
 
+A Python or TypeScript helper can read data beside its source or in
+another project folder. For example, a park helper might read
+`version.txt` with `Path(__file__).with_name("version.txt").read_text()`,
+`importlib.resources` or `readFileSync(new URL("version.txt", import.meta.url))`.
+The private build copies data on demand. A failed copy stops the build
+even if the helper catches the error. A genuinely absent optional file
+can still select a default. Python refuses relative reads above the
+checkout. Use an absolute path for an external file.
+
 On Linux the watcher listens for writes and renames in the checkout and
 Python search paths, including new packages and link targets. The Python
-worker reports file reads and path checks, TypeScript reports its lookups
-and Cargo lists local dependencies. A newly discovered external input can
-require another build. The watcher waits for a quiet interval and drops
-a reply superseded by an observed save. If filesystem notifications are
-unavailable it compares file contents, which can be much slower and
-cannot detect a rewrite of identical bytes.
+worker reports file reads and path checks, TypeScript reports checker lookups
+and declaration reads, and Cargo lists local dependencies. A newly
+discovered external input can require another build. The watcher waits
+for a quiet interval and drops a reply superseded by an observed save.
+If filesystem notifications are unavailable it compares file contents,
+which can be much slower and cannot detect a rewrite of identical bytes.
 
 Keep inputs in the project where possible. Unrelated edits in the same
 tree can also trigger builds. Keep logs elsewhere. Arbitrary build scripts,

@@ -176,7 +176,10 @@ class Builds:
 def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False) -> None:
     folder = file.parent.parent
     if file.suffix == ".py":
-        status = build._compile(folder, file, base, module, True, explain=explain)
+        from loxodrome.rules.fuzz.resources import resources
+
+        with resources(origin):
+            status = build._compile(folder, file, base, module, True, explain=explain)
     else:
         tools = _typescript(origin, base.parent.parent)
         schema = folder / "schema.toml"
@@ -187,6 +190,7 @@ def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: boo
         result = subprocess.run(
             ["node", tools / "typescript/build.mjs", data, folder.resolve(), file.resolve(), base],
             cwd=origin,
+            env=dict(os.environ, LOX_DECLARATION_ROOT=str(Path.cwd())),
             stdout=sys.stderr,
             stderr=subprocess.PIPE,
             text=True,

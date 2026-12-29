@@ -5,13 +5,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
-import { scripts, toldOf, written } from "./scripts-in-node.mjs";
+import { checkedPath, scripts, toldOf, written } from "./scripts-in-node.mjs";
 
 // An example has to be the same tomorrow.
 delete Math.random;
 delete globalThis.Date;
+if (process.env.LOX_DECLARATION_ROOT) {
+  const { observe } = await import("./resources.mjs");
+  observe(process.env.LOX_DECLARATION_ROOT, process.env.LOX_WATCH_INPUTS);
+}
 const [folder, rule] = process.argv.slice(2).map((path) => resolve(path));
 const read = (file) => readFileSync(file, "utf8");
 
@@ -35,7 +39,7 @@ const words = join(folder, "words.ts");
 function told(wrong) {
   const text = toldOf(wrong);
   const lines = [...String(wrong?.stack).matchAll(/(file:\/\/[^\s():]+\.ts):(\d+):(\d+)/g)]
-    .map(([, url, line, column]) => ({ path: fileURLToPath(url), line, column }))
+    .map(([, url, line, column]) => ({ path: checkedPath(url), line, column }))
     .find(({ path }) => path.startsWith(`${folder}/`) && path !== join(folder, "kinds.ts"));
   return lines ? `${relative("", lines.path)}:${lines.line}:${lines.column}: ${text}` : `${relative("", rule)}: ${text}`;
 }
