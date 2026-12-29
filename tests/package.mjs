@@ -1,7 +1,7 @@
 // Install the actual tarball in an empty project. No workspace imports in the consumer.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,11 +11,13 @@ import { compiled, python } from "./same.mjs";
 const read = (file) => readFileSync(file, "utf8");
 const name = "@eddieland/loxodrome";
 const manifest = JSON.parse(read("page/package.json"));
+const pythonPin = `loxodrome==${manifest.version}`;
 assert.equal(JSON.parse(read("package.json")).private, true);
 const rc = process.argv[2] === "--rc";
 const tag = rc ? "next" : "latest";
 const destination = rc ? "target/npm-rc" : "target";
 const work = mkdtempSync(resolve(tmpdir(), "loxodrome-"));
+process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 let source = "./page";
 if (rc) {
   // Only the first tag rehearsal needs a second package. Keep the checkout at the release version.
@@ -60,16 +62,31 @@ assert.ok(!Object.hasOwn(pkg, "private"));
 assert.deepEqual(pkg.publishConfig, { access: "public" });
 assert.ok(!pkg.scripts && !pkg.dependencies);
 
-// Build the four files from the Python README, then run the installed Node example verbatim.
-const pythonReadme = read("loxodrome/README.md");
+const readme = read(resolve(installed, "README.md"));
+assert.ok(readme.includes(`\`npm install --save-exact ${name}@${version}\``));
+assert.ok(readme.includes(`\`uv add ${pythonPin}\``));
+
+// A wheel built from this commit stands in for the published PyPI wheel, even for the npm RC.
+// Install only the locked dependencies first. The new wheel is the sole source of loxodrome.
+const env = { ...process.env, UV_OFFLINE: "1", UV_PROJECT_ENVIRONMENT: resolve(cwd, ".venv") };
+for (const key of ["VIRTUAL_ENV", "PYTHONPATH", "UV_PYTHON"]) delete env[key];
+const interpreter = resolve(".venv/bin/python");
+execFileSync("uv", ["build", "--wheel", "--python", interpreter, "--out-dir", work, "loxodrome"], { env });
+execFileSync("uv", [
+  "sync", "--locked", "--no-dev", "--package", "loxodrome", "--no-install-workspace", "--python", interpreter,
+], { env });
+execFileSync("uv", ["pip", "install", "--no-index", "--no-build", "--find-links", work, pythonPin], { cwd, env });
+
+// Compile the four files from the installed wheel's README and run the installed Node example verbatim.
+const pythonReadme = execFileSync("uv", [
+  "run", "python", "-I", "-c", 'from importlib.metadata import metadata; print(metadata("loxodrome")["Description"])',
+], { cwd, env, encoding: "utf8" });
 for (const directory of ["rules", "data"]) mkdirSync(resolve(cwd, directory));
 for (const file of ["schema.toml", "rules/tree_load.py", "rules/tree_load.toml", "data/rows.json"]) {
   const block = pythonReadme.split("`" + file + "`\n\n```")[1].split("```")[0];
   writeFileSync(resolve(cwd, file), block.slice(block.indexOf("\n") + 1));
 }
-execFileSync(resolve(".venv/bin/lox"), ["compile", "rules/tree_load.py"], { cwd });
-const readme = read(resolve(installed, "README.md"));
-assert.ok(readme.includes(`npm install --save-exact ${name}@${version}`));
+execFileSync("uv", ["run", "lox", "compile", "rules/tree_load.py"], { cwd, env });
 writeFileSync(resolve(cwd, "judge.mjs"), readme.split("```js\n")[1].split("```")[0]);
 const tree = JSON.parse(execFileSync(process.execPath, ["judge.mjs"], { cwd }));
 assert.deepEqual(tree.stopped, []);

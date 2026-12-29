@@ -88,10 +88,6 @@ A program that wants to look on while a rule runs, such as the profiler, gives t
 
 ## Page
 
-To judge a whole map in Node or a browser, install [`@eddieland/loxodrome`](https://github.com/eddieland/loxodrome-rs/blob/main/page/README.md)
-from npm. The matching Python package `loxodrome` supplies `lox compile` for building a layout and rule.
-The pieces API and the interactive viewer live in the checkout.
-
 [`core.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/core.mjs) loads the engine, and [`rules.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/rules.mjs) runs modules. Neither has a dependency. The words of the engine are handed to a module as they are, one function of WebAssembly to another, so no JavaScript runs between a rule and the engine.
 
 The table of public words belongs to the engine. A page reuses that table across maps and rules. An engine wrapped to count calls has its own table.
