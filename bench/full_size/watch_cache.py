@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core
-from loxodrome.rules.watch import _Watch
+from loxodrome.rules.watch import _Changed, _Watch
 
 if __package__:
     from .park import changed
@@ -32,11 +32,21 @@ def compare(size: int) -> None:
                 watch.rows = base / f"second{size}.json"
             if stage == "fresh":
                 assert watch.opened is not None
+                watch.close()
                 core.drop_map(watch.opened)
                 watch = _Watch(Path(control).resolve(), source, watch.rows, None)
                 watch.fresh = True
             before = time.monotonic()
-            result = watch.evaluate(watch.inputs())
+            # Discovering an extra import path can invalidate the first
+            # build. Count the retry, just as the live command does.
+            while True:
+                inputs = watch.inputs()
+                try:
+                    result = watch.evaluate(inputs)
+                except _Changed:
+                    continue
+                if inputs == watch.inputs():
+                    break
             wall = time.monotonic() - before
             # Evaluator wall seconds and process high water to date, MiB.
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
@@ -51,6 +61,7 @@ def compare(size: int) -> None:
                 assert answer == previous
             previous = answer
         assert watch.opened is not None
+        watch.close()
         core.drop_map(watch.opened)
 
 

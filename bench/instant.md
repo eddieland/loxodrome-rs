@@ -51,6 +51,145 @@ OS caches left alone. Creating the input is outside both clocks.
   shared pages in each process and can miss shorter peaks. It excludes the
   driver, which generates maps and consumes the answers.
 
+## Rebuilding on every save
+
+At `19c0434` a save starts the tools anew, even when only the map
+changed. The previous watcher at `2a1f1fd` could return the right source
+digest with the wrong Wasm. Cargo output could survive a clock change
+or a change to a nested `include!`. A list of successful Python imports
+missed modules that had just become available. A resolved rule path could
+keep pointing at the old file after a link changed. TypeScript could
+keep an old private configuration or miss an inherited configuration.
+
+These runs use the machine, park, clock and memory sampler described
+above. Each cell gives the **median / nearest-rank p95**. A group of
+seven has its maximum as p95. A single observation has no reported p95.
+The two revisions used the same native extension and park measurements.
+Node packages were installed. The Rust build starts with an empty private
+Cargo target on **every** save at `19c0434`.
+
+Run these on each revision. For Rust, omit `--verify` on `2a1f1fd`.
+Verification runs a fresh `--once` between turns, outside the clock.
+For the extra cold starts I alternated revisions using separate launches
+in place of the two `--repeat` options below. Include the first answer
+from each series with memory sampling in the cold totals.
+
+```sh
+.venv/bin/python bench/instant_terminal.py > target/terminal.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 21 --edits 21 --no-rss > target/pipe.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 21 --edits 21 --verify > target/py.jsonl
+.venv/bin/python bench/instant.py --languages ts --turns 7 --edits 7 --verify > target/ts.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 0 --edits 0 --repeat 20 >> target/py.jsonl
+.venv/bin/python bench/instant.py --languages ts --turns 0 --edits 0 --repeat 6 >> target/ts.jsonl
+.venv/bin/python bench/instant.py --languages rs --turns 7 --edits 7 --verify > target/rs.jsonl
+for series in terminal pipe py ts rs; do
+    .venv/bin/python bench/instant.py --table < "target/$series.jsonl"
+done
+```
+
+### Ordinary Python saves without memory sampling
+
+| Python save | Turns each | 2a1f1fd ms | 19c0434 ms |
+| --- | ---: | ---: | ---: |
+| Terminal, rule on 32 rows | 101 | 69.5 / 103.3 | 580.6 / 874.1 |
+| Terminal, rule on 100,000 rows | 101 | 261.4 / 440.1 | 738.0 / 1,160.3 |
+| JSON, rule on 32 rows | 21 | 68.5 / 94.1 | 494.0 / 694.4 |
+| JSON, rule on 100,000 rows | 21 | 237.2 / 293.4 | 766.2 / 924.6 |
+| JSON, 1% of 100,000 rows | 21 | 309.8 / 388.8 | 863.7 / 1,028.7 |
+
+None of the 202 terminal saves beat 300 ms on the new build. The
+small terminal median grew by 8.35× and the large one by 2.8×. Changing
+1% of the rows in JSON took 2.8× as long at the median. The command
+missed both the 300 ms target and the twofold map speedup.
+
+### JSON with memory sampling
+
+| Rule save | Turns each | 2a1f1fd ms | 19c0434 ms | 2a1f1fd MiB | 19c0434 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python 32 | 21 | 80.7 / 101.3 | 529.3 / 755.1 | 50.8 / 50.9 | 61.5 / 63.1 |
+| Python 100,000 | 21 | 307.0 / 537.6 | 793.1 / 1,002.8 | 277.7 / 277.8 | 288.2 / 289.9 |
+| TypeScript 32 | 7 | 273.8 / 518.7 | 861.6 / 1,100.9 | 194.0 / 202.5 | 182.3 / 186.2 |
+| TypeScript 100,000 | 7 | 583.3 / 805.2 | 1,273.2 / 1,444.1 | 414.4 / 418.8 | 407.4 / 414.3 |
+| Rust 32 | 7 | 10,023.8 / 11,385.6 | 67,541.9 / 80,517.9 | 468.0 / 471.5 | 984.1 / 1,045.0 |
+| Rust 100,000 | 7 | 10,372.2 / 11,419.8 | 71,327.1 / 75,314.2 | 626.9 / 631.3 | 1,123.9 / 1,153.2 |
+
+A new body on the large map still judges all 50,000 subjects. Small
+TypeScript rule saves used less memory at p95. Small Python saves
+used 24% more. Rust exceeded the 1.5× memory budget on both sizes.
+The p95 peaks were 2.22× and 1.83× the earlier figures.
+
+| 1% of 100,000 rows | Turns each | 2a1f1fd ms | 19c0434 ms | 2a1f1fd MiB | 19c0434 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 21 | 408.3 / 602.2 | 916.1 / 1,148.3 | 275.6 / 275.6 | 285.2 / 286.7 |
+| TypeScript | 7 | 399.2 / 520.8 | 1,245.3 / 1,338.9 | 365.5 / 367.6 | 407.1 / 418.6 |
+| Rust | 7 | 437.2 / 625.2 | 79,703.4 / 81,864.1 | 200.1 / 202.9 | 1,132.4 / 1,151.6 |
+
+Python and TypeScript made 1,000 calls on each edited map. Rust can
+carry guest state, so it made 50,000. Removing compiler reuse also
+affects a map-only change. A Rust map edit now spends a median
+79.7 seconds waiting for the whole reply, up from 437 ms. Its p95
+memory climbed to 5.68× the earlier peak.
+
+On the separate [mixed park](full-size.md#second-night), seven runs of
+`.venv/bin/python bench/full_size/watch_cache.py 100000` took
+723.3 / 960.3 ms to update the second snapshot and 1,420.9 / 1,678.6 ms
+to build and judge it from scratch. The update made 145 calls and
+matched the full judgement of 30,000 signs byte for byte. This is 1.96× at the median
+and 1.75× at p95. These evaluator times include rebuilding and retries
+but exclude polling, diffing and writing the reply.
+
+| First reply | Turns each | 2a1f1fd ms | 19c0434 ms | 2a1f1fd MiB | 19c0434 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python 32 | 21 | 462.4 / 692.8 | 1,142.8 / 1,343.7 | 52.3 / 54.7 | 46.6 / 48.2 |
+| Python 100,000 | 21 | 1,159.2 / 1,593.7 | 1,816.2 / 2,108.9 | 270.3 / 270.7 | 256.6 / 257.0 |
+| TypeScript 32 | 7 | 822.2 / 923.1 | 2,470.9 / 2,709.3 | 161.3 / 171.0 | 173.3 / 179.9 |
+| TypeScript 100,000 | 7 | 1,547.6 / 1,727.6 | 3,341.8 / 3,861.9 | 253.0 / 253.9 | 256.3 / 257.0 |
+| Rust 32 | 1 | 80,281.4 | 77,444.9 | 918.5 | 963.6 |
+| Rust 100,000 | 1 | 72,692.2 | 65,177.6 | 940.3 | 978.6 |
+
+Cold medians increased 147% and 57% for Python, and 201% and 116%
+for TypeScript, exceeding the 5% goal. The first answer includes setting
+up file observation and can include a retry for newly discovered inputs.
+One Rust start at each size cannot establish a tail latency.
+
+All 430 paired reply hashes agreed across revisions, including the cold
+JSON answers. The JSON hashes omit only the `calls` counter.
+The sampled edit series on the new build also matched
+fresh processes for all 111 replies, including their first answers.
+
+### Fresh comparisons
+
+The [edit test](../tests/test_watch_edits.py) compares the full pipe
+reply with a fresh process after every save, dropping only the `calls`
+counter. It also computes the expected example name from the files on
+disk, independently of Python's import system. During development, save
+145 of seed 42 exposed a duplicate reply after an unrelated package
+write. Watch now rebuilds on that write and suppresses an unchanged reply
+unless the author saved a direct input.
+
+On `19c0434` all 3,000 edits to four Python rules matched, including
+74 helper edits, 74 configuration changes, 74 link retargets, 74 additions
+or removals of an optional import and 74 package changes (19 installs,
+35 replacements and 20 removals). Of 457 row moves, 432 needed fewer
+calls. The package is a real import from a temporary `site-packages`
+directory. Some same-size edits restore the old modification time and
+leave timestamp-based bytecode in place.
+
+```sh
+.venv/bin/python -m pytest -q tests/test_watch{,_build,_edits,_typescript}.py
+.venv/bin/python -m tests.test_watch_rust_inputs
+.venv/bin/python -m tests.test_watch_edits
+```
+
+The focused suite covers a newly successful Python import that makes an
+example fail, a retargeted rule, a private TypeScript install and a
+commented configuration with `extends`. The separate Rust test simulates a
+clock jump and edits a nested `include!` file. Both posts must appear or
+disappear as expected. The random series covers Python. It cannot prove
+that every platform reports every write or that a native import or build
+script observes only local files. See [watch](../docs/watch.md) for
+the limits of change detection and when to restart.
+
 ## Earlier results at `2a1f1fd`
 
 The timings in this section used compiler and module reuse that has
@@ -177,7 +316,7 @@ omitting identical, unique findings before grouping the diff. The same
 100,000. The 51 map edits took 331.7 / 678.9 ms. The small change to the
 large rule time and worse map-edit tail did not justify the extra paths.
 
-## Where the time went before the change
+## Where the time went at `e55fac8`
 
 On 32 rows, polling and starting the Python worker took 80 and 61 ms
 at the median. The native compiler took 2.2 ms. TypeScript spent 210 ms
@@ -259,8 +398,8 @@ between revisions.
 
 ## Checking a live verdict
 
-Use the same checkout setup as above. Keep verification runs separate from
-timing runs. Each `--once` comparison starts a new process, rebuilds Wasm,
+Use the same checkout setup as above. For a separate verification
+run, use the commands below. Each `--once` comparison starts a new process, rebuilds Wasm,
 opens the whole map and judges in order with no saved readings. It keeps
 only its own previous comparison for the next diff. The check compares
 the bytes on the pipe, including build digests, examples, trial results,
