@@ -89,7 +89,7 @@ modules:
 
 .PHONY: judge
 judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [preview_exact=1] [json=1]
-	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(preview_exact),--preview-exact)
+	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(filter 1,$(preview_exact)),--preview-exact)
 
 # An installed CLI can read a checkout without syncing or writing bytecode there.
 explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)

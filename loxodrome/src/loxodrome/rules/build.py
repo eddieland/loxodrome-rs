@@ -36,6 +36,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
                 action="store_true",
                 help="show verdicts that would change on this map with full readings for all rounded quantities",
             )
+            # Before --preview-exact, --pr selected the profile unambiguously.
+            parser.add_argument("--pr", dest="profile", type=Path, help=argparse.SUPPRESS)
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
             parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")

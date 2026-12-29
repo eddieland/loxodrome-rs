@@ -243,3 +243,22 @@ def test_preview_compiles_the_formatted_copy(tmp_path: Path) -> None:
     assert report.pop("exact_preview")["rules"][0]["changes"][0]["key"] == "gate.wide/near"
     assert report == json.loads(run(tmp_path, "--json"))
     assert "gate.wide/over" in [f["key"] for f in report["findings"]]
+
+
+def test_make_zero_disables_preview(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide", "spare")
+    compile_wide(tmp_path, "wide")
+    (tmp_path / "rules/wide.py").unlink()
+    makefile = Path(__file__).resolve().parents[1] / "Makefile"
+    command = ["make", "-s", "-f", str(makefile), "judge", "use=.", "map=map.json", "json=1"]
+    command.append(f"lox={sys.executable} -m loxodrome.rules.command $(1) --make")
+    plain = subprocess.check_output(command, cwd=tmp_path)
+    assert subprocess.check_output([*command, "preview_exact=0"], cwd=tmp_path) == plain
+    assert "exact_preview" in json.loads(subprocess.check_output([*command, "preview_exact=1"], cwd=tmp_path))
+
+
+def test_short_profile_still_selects_the_profile(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide")
+    (tmp_path / "local.toml").write_text('["gate.wide"]\nversion=1\nwhy="Wider opening"\nedge_mm=1400\n')
+    plain = run(tmp_path, "--profile", "local.toml", "--json", code=0)
+    assert run(tmp_path, "--pr", "local.toml", "--json", code=0) == plain
