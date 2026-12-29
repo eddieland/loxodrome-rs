@@ -7,6 +7,9 @@ Ruff can edit them. Search for an existing rule first. Agree what the
 rule should say before writing it. Keep limits in settings. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
+In this checkout, [`lox lint`](docs/lint.md) reviews a rule file or a folder
+without importing the rules. Give a reason for any advice you silence.
+
 ## Where to start
 
 With a source archive, install uv and rustup. Run `uv sync --locked`

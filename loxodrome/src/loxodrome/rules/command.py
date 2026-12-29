@@ -23,6 +23,10 @@ def main() -> int:
         made.add_argument("use", type=Path, help="folder with schema.toml and rules/")
         return made
 
+    lint = commands.add_parser("lint", help="Review measured lengths without running rules")
+    lint.add_argument("use", type=Path, help="one rule file or a folder with rules/")
+    lint.add_argument("--json", action="store_true", help="print the report as JSON")
+    lint.add_argument("--fail", action="store_true", help="exit 1 for unsilenced advice")
     upgrade = command("upgrade", "Show changes to old rule examples without importing code")
     upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
     one = command("check", "Check the schema, and every rule with its examples")
@@ -50,6 +54,10 @@ def main() -> int:
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
+        if given.command == "lint":
+            from loxodrome.rules.lint import run as review
+
+            return review(given.use, given.json, given.fail)
         if given.command == "upgrade":
             from loxodrome.rules.upgrade import run as apply_edits
 

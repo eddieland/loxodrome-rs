@@ -202,6 +202,14 @@ mod rules {
       .ok_or_else(|| PyValueError::new_err("give a schema, a map and a rule"))
   }
 
+  /// Read source or the TypeScript reader’s tree without running a judgement.
+  #[pyfunction]
+  fn lint_rule(language: &str, input: &str, settings: &str) -> PyResult<String> {
+    rule_compiler::lint::inspect(language, input, settings)
+      .map(|found| serde_json::Value::Array(found).to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Include every local import read by the compiler in a folder build's cache
   /// key.
   #[pyfunction]

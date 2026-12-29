@@ -35,6 +35,7 @@ mod declare;
 mod helpers;
 mod lex;
 mod lines;
+pub mod lint;
 mod module;
 mod parse;
 mod tree;

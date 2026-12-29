@@ -81,7 +81,7 @@ function arrowValue(node) {
  * The files that the rule needs, as the compiler counts them, and what is judged. `takes`: the classes of what `judge`
  * gets. `isCount`: the limit is a whole number. `labels`: what the rule may show. `place(file)` gives lines and columns of it. `layout`: the schema as data.
  */
-export function read({ program, checker, layout, folder, rule, takes, isCount, labels, place }) {
+export function read({ program, checker, layout, folder, rule, takes, isCount, labels, place, lintOnly = false }) {
   const files = [];
   const wanted = [];
   const printed = join(folder, "kinds.ts");
@@ -194,7 +194,7 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
     const [, from, own] = /_measured\w*\("(\w+)\.(\w+)"/.exec(declaredAs(symbol).getText()) ?? [];
     if (!own) return null;
     const said = from === "measure" ? layout.measures[own] : { takes: [], gives: "" };
-    if (from === "measure" && !said.edition) {
+    if (from === "measure" && !lintOnly && !said.edition) {
       throw new Refused(name, `no module in \`measures\` beside the schema measures ${own}. Build it first`);
     }
     return { name: own, ...said };
@@ -216,7 +216,7 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
 }
 
 /** The function `judge` of a rule. */
-function judgeOf(source) {
+export function judgeOf(source) {
   const last = source.statements.find((one) => one.kind === Is.ExportAssignment);
   const call = last && bare(last.expression);
   const said = call?.kind === Is.CallExpression && call.expression.getText() === "rule" && call.arguments[0];
