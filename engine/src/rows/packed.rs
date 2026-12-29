@@ -65,14 +65,18 @@ pub fn open<F: FnOnce()>(
     }
     if length > 8 << 20 {
       return Err(format!(
-        "Packed frame {number} exceeds 8 MiB. Split it into smaller frames."
+        "Packed frame {number} exceeds 8 MiB. Split between complete rows. \
+         If one row exceeds 8 MiB, use a JSON map without --packed."
       ));
     }
     frame.resize(length, 0);
     input.read_exact(&mut frame).map_err(reading)?;
-    batch(&map.schema, &frame)
+    batch(&map, &frame)
       .and_then(|batch| map.append(&batch))
-      .map_err(|why| format!("Packed frame {number}: {why}. Rebuild the frame using the current schema."))?;
+      .map_err(|why| {
+        let why = why.trim_end_matches('.');
+        format!("Packed frame {number}: {why}. Rebuild the frame after correcting the source.")
+      })?;
   }
   map.edit = 1;
   let after_links = before_links();
@@ -149,7 +153,11 @@ impl<'a> Bytes<'a> {
             || (p.holds != "float" && n.fract() != 0.0)
             || (p.holds == "bool" && !matches!(n, 0.0 | 1.0))
           {
-            return Err(format!("invalid number for {}", p.column()));
+            let mut advice = super::advice::value(p, true);
+            if !p.required {
+              advice.push_str(" If the value is unknown, omit it at export (tag 0 with no payload).");
+            }
+            return Err(format!("invalid number for {}. {advice}", p.column()));
           }
           n
         }
@@ -169,7 +177,8 @@ impl<'a> Bytes<'a> {
   }
 }
 
-fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
+fn batch<'a>(map: &Map, frame: &'a [u8]) -> Result<Batch<'a>, String> {
+  let schema = &map.schema;
   let mut bytes = Bytes(frame);
   let [kind] = bytes.take()?;
   if schema.table(kind).is_empty() {
@@ -195,7 +204,8 @@ fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
     if batch.ids.len() == 8192 {
       return Err("more than 8192 rows in one frame".into());
     }
-    batch.ids.push(bytes.id()?);
+    let id = bytes.id()?;
+    batch.ids.push(id);
     let mut cells = batch.cells.iter_mut();
     for p in &fields {
       if p.geometry() {
@@ -207,7 +217,14 @@ fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
           }
         }
       } else {
-        bytes.cell(p, &mut cells.next().expect("one column per field").1)?;
+        bytes
+          .cell(p, &mut cells.next().expect("one column per field").1)
+          .map_err(|why| {
+            // Only count earlier frames on a refusal. A packed load never
+            // replaces rows.
+            let row = map.things(kind).count() + batch.ids.len();
+            format!("{} row {row} (id {id:?}), {why}", schema.table(kind))
+          })?;
       }
     }
     batch.starts.push(batch.lon_ndeg.len() as u32);

@@ -315,3 +315,49 @@ about = "Nearest sign."
         assert clue in why and field in why and "kiosk row 1" in why, why
         row[field] = good
         repaired(garden, dict(source, kiosk=[row]))
+
+
+def test_packed_unknown_weight_names_its_row_and_keeps_the_gap(tmp_path: Path) -> None:
+    file = park_map(tmp_path, "rules/net_tested.py")
+    layout = json.loads(core.print_schema("layout", str(file.parent / "schema.toml")))
+    kinds = {k["name"]: k["number"] for k in layout["kinds"]}
+
+    def frame(kind: str, row: bytes) -> bytes:
+        return pack("<IB", 1 + len(row), kinds[kind]) + row
+
+    def net(name: bytes, weight: bytes) -> bytes:
+        plan = pack("<IcIqqqq", 1, name, 2, 0, 0, 10000, 0)
+        # No corner, all ages, one link to P.
+        values = pack("<BBI3sBIIc", 1, 2, 3, b"all", 2, 1, 1, b"P")
+        return frame("net", plan + values + weight)
+
+    data = b"LOXROW1\n" + layout["digest"].encode()
+    data += net(b"A", pack("<Bd", 2, 250000.0))
+    data += frame("post", pack("<IcIqqB", 1, b"P", 1, 0, 0, 0))
+    end = pack("<I", 0)
+    file.write_bytes(data + net(b"B", pack("<Bd", 2, float("nan"))) + end)
+    why = run(file, "judge", "--packed", status=3)
+    assert all(part in why for part in ("frame 3", "net row 2", '"B"', "tested_with", "tag 0", "unknown")), why
+    file.write_bytes(data + net(b"B", b"\x00") + end)
+    report = json.loads(run(file, "judge", "--packed", "--record-passes", "--json"))
+    assert report["passed"] == ["net.tested/A"]
+    assert [(g["subjects"], g["reason"]) for g in report["gaps"]] == [(["B"], "missing_value")]
+
+
+def test_a_single_oversized_packed_row_can_use_json(tmp_path: Path) -> None:
+    file = park_map(tmp_path, "rules/net_tested.py")
+    layout = json.loads(core.print_schema("layout", str(file.parent / "schema.toml")))
+    chute = next(k for k in layout["kinds"] if k["name"] == "chute")
+    count = 360_000
+    row = bytearray(pack("<BIcI", chute["number"], 1, b"C", count))
+    for x in range(count):
+        row.extend(pack("<qqq", x, 0, 0))
+    row.extend(bytes(5))  # unknown corner, destination and three flags
+    header = b"LOXROW1\n" + layout["digest"].encode()
+    file.write_bytes(header + pack("<I", len(row)) + row + pack("<I", 0))
+    why = run(file, "judge", "--packed", status=3)
+    assert "one row" in why and "JSON" in why and "without --packed" in why
+    points = ",".join(f"[{x},0,0]" for x in range(count))
+    file.write_text('{"crs":"OGC:CRS84","chute":[{"id":"C","geometry":[' + points + "]}]}")
+    report = json.loads(run(file, "judge", "--json"))
+    assert not report["findings"] and not report["problems"] and not report["stopped"]
