@@ -18,6 +18,8 @@ class _Files:
     def __init__(self, origin: Path) -> None:
         self.root = Path.cwd()
         self.origin = origin
+        self.listdir = os.listdir
+        self.check = os.access
         self.stat = os.stat
         self.lstat = os.lstat
         self.readlink = os.readlink
@@ -77,20 +79,38 @@ class _Files:
             path = os.fsencode(source) if isinstance(path, bytes) else source
         return self.readlink(path, *args, **kwargs)
 
-    def lookup(self, operation: Callable[..., Any]) -> Callable[..., Any]:
-        # A helper can decide whether to read from a glob or access check.
-        def read(path: Any = ".", *args: Any, **kwargs: Any) -> Any:
-            source = self.source("." if path is None else path)
-            if source is not None and kwargs.get("dir_fd") is None:
+    def listing(self, operation: Callable[..., Any]) -> Callable[..., Any]:
+        # A directory can contain a draft moved there only in the private
+        # build. Complete the copy one level at a time so a glob sees both
+        # those entries and any resources that have not been opened yet.
+        def read(path: Any = ".") -> Any:
+            dest = "." if path is None else path
+            source = self.source(dest)
+            if source is not None:
                 try:
-                    self.stat(source)
+                    entries = self.listdir(source)
                 except FileNotFoundError:
                     pass
                 else:
-                    path = os.fsencode(source) if isinstance(path, bytes) else source
-            return operation(path, *args, **kwargs)
+                    folder = Path(os.fsdecode(dest))
+                    self.supply(str(folder))
+                    for entry in entries:
+                        self.supply(str(folder / entry))
+            return operation(path)
 
         return read
+
+    def access(self, path: Any, *args: Any, **kwargs: Any) -> bool:
+        # A copy in the temporary directory has different permissions.
+        source = self.source(path)
+        if source is not None and kwargs.get("dir_fd") is None:
+            try:
+                self.stat(source)
+            except FileNotFoundError:
+                pass
+            else:
+                return self.check(source, *args, **kwargs)
+        return self.check(path, *args, **kwargs)
 
     def supply(self, name: str | bytes) -> None:
         source = self.source(name)
@@ -107,9 +127,12 @@ class _Files:
                 info = self.stat(source)
             except FileNotFoundError:
                 return  # A genuinely missing optional file.
+            dest = Path(os.fsdecode(name))
+            if stat.S_ISDIR(info.st_mode):
+                dest.mkdir(parents=True, exist_ok=True)
+                return
             if not stat.S_ISREG(info.st_mode):
                 raise OSError("expected a regular file")
-            dest = Path(os.fsdecode(name))
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
         except OSError as error:
@@ -140,7 +163,7 @@ def resources(origin: Path) -> Iterator[None]:
     files = _Files(origin)
     _active = files
     access, listdir, scandir = os.access, os.listdir, os.scandir
-    os.access, os.listdir, os.scandir = files.lookup(access), files.lookup(listdir), files.lookup(scandir)
+    os.access, os.listdir, os.scandir = files.access, files.listing(listdir), files.listing(scandir)
     os.path.realpath = files.resolve
     os.stat, os.lstat, os.readlink = files.probe, files.link, files.target
     try:
