@@ -29,6 +29,17 @@ def hits(folder: Path, *args: str) -> dict[str, Any]:
     return {r["id"]: r for r in result["rules"]}
 
 
+def test_first_search_distinguishes_an_empty_folder(tmp_path: Path) -> None:
+    shutil.copy(PLAY / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    for query in (["Swing.seats"], ["--words", "gate"]):
+        assert "No rules to search" in find(tmp_path, *query)
+        assert hits(tmp_path, *query) == {}
+    assert "Swing.seats" in find(tmp_path, "--unused")
+    assert "No matches." in find(PLAY, "--words", "turnstile")
+    assert "No other rules" in find(PLAY, "--like", "swing_room.py")
+
+
 @pytest.fixture
 def compiled(tmp_path: Path) -> Path:
     (tmp_path / "rules").mkdir()
