@@ -327,6 +327,48 @@ impl Session {
     self.clear();
     self.maps.get_mut(self.open)?.as_mut()
   }
+
+  /// Load one batch per supplied table into a map with no ids. Existing
+  /// coverage and declarations of empty tables still apply. Returns the
+  /// updated map for recording source ids.
+  ///
+  /// # Errors
+  /// Refuse a missing, shared or populated map, repeated tables or ids,
+  /// or a batch that fails [`Map::fits`]. A refusal leaves the judgement,
+  /// its scratch handles and the map revision alone.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn load_tables(&mut self, batches: &[crate::map::Batch<'_>]) -> Result<&mut Map, String> {
+    let map = self.map().ok_or("no map is open")?;
+    if map.ids.count() != 0 {
+      return Err("load_tables needs a fresh map".into());
+    }
+    let mut seen = HashSet::new();
+    let mut ids = HashSet::with_capacity(batches.iter().map(|b| b.ids.len()).sum());
+    for batch in batches {
+      let name = map.schema.table(batch.kind);
+      if !seen.insert(batch.kind) {
+        return Err(format!("Supply the {name} table only once."));
+      }
+      map.check_batch(batch, &mut ids)?;
+    }
+    drop(ids);
+
+    // Borrowing mutably retires readings, even if nothing is written.
+    // From here on, row defects are findings and the load cannot fail.
+    let map = self.map_mut().ok_or("cannot load tables while the map is shared")?;
+    for batch in batches {
+      map.add_checked(batch);
+    }
+    // A checked piece also knows about links from outside its own rows.
+    // Keep that evidence when recomputing the local reverse links.
+    let whole = (!map.piece_columns.is_empty()).then(|| std::mem::take(&mut map.incomplete));
+    map.connect();
+    if let Some(known) = whole {
+      map.incomplete.extend(known);
+    }
+    Ok(map)
+  }
+
   fn open_map(&mut self) -> Option<&mut Map> {
     self.maps.get_mut(self.open)?.as_mut()
   }

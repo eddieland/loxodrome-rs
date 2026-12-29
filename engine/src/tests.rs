@@ -991,3 +991,113 @@ fn schema_kind_and_column_names_are_unambiguous() {
   }
   Schema::read(&schema().to_string()).unwrap();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_commits_once_and_preserves_rowless_state() {
+  use std::sync::Arc;
+
+  use crate::map::{ABSENT, Batch};
+  use crate::session::line_new;
+
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","right":[],"thing":[]}"#).unwrap();
+  let schema = Arc::clone(&map.schema);
+  let text = map.texts.number("garden");
+  let edit = map.edit;
+  let before = map.snapshot().unwrap();
+  // Make the empty spatial index before there is any drawing to find.
+  map.tree();
+  let slot = with(|s| s.hold_map(map));
+  let scratch = line_new();
+  let list = list_new();
+  list_add(list, 7.0);
+  let mut path = Batch {
+    kind: 0,
+    ids: vec!["A"],
+    starts: vec![0, 2],
+    lon_ndeg: vec![0, 10_000],
+    lat_ndeg: vec![0, 0],
+    ..Batch::default()
+  };
+  path.survey.heights = vec![1000, ABSENT];
+  let short = Batch {
+    kind: 3,
+    ids: vec!["B"],
+    starts: vec![0],
+    ..Batch::default()
+  };
+  let batches = [path, short];
+  let retained = |map: &Map| {
+    assert!(Arc::ptr_eq(&map.schema, &schema));
+    assert_eq!(map.texts.name(text), "garden");
+    assert_eq!(map.edit, edit);
+    assert_eq!(map.missing_table(4), None);
+    assert_eq!(map.missing_table(2), None);
+    assert_eq!(map.missing_table(3), Some("left"));
+  };
+  let (stamp, epoch) = with(|s| {
+    let before_stamp = (s.map_stamp(), s.map_epoch());
+    let loan = s.share().unwrap();
+    assert!(s.load_tables(&batches[..1]).unwrap_err().contains("shared"));
+    drop(loan);
+    assert!(s.load_tables(&batches).unwrap_err().contains("length"));
+    assert_eq!((s.map_stamp(), s.map_epoch()), before_stamp);
+    let map = s.map().unwrap();
+    retained(map);
+    assert_eq!(map.snapshot().unwrap(), before);
+    assert!(map.made.get(scratch as u32).is_some());
+    before_stamp
+  });
+  assert_eq!(list_at(list, 0), 7.);
+  with(|s| {
+    let map = s.load_tables(&batches[..1]).unwrap();
+    retained(map);
+    assert!(map.made.get(scratch as u32).is_none());
+    let a = map.ids.find("A").unwrap();
+    assert_eq!(map.kind(a), 0);
+    assert_eq!(map.source_row(a), Some(1));
+    assert_eq!(map.position(a, 1).unwrap().lon_ndeg, 10_000);
+    assert_eq!(map.height_um(a, 0), Some(1000));
+    assert_eq!(map.height_um(a, 1), None);
+    assert_eq!(map.tree().around(map.ecef(a), 0.), vec![a]);
+    let after = map.snapshot().unwrap();
+    assert_eq!(s.map_stamp(), (slot, stamp.1 + 1));
+    assert_eq!(s.map_epoch(), epoch + 1);
+    assert!(s.load_tables(&[]).unwrap_err().contains("fresh map"));
+    assert_eq!(s.map().unwrap().snapshot().unwrap(), after);
+    assert_eq!(s.map_stamp(), (slot, stamp.1 + 1));
+    assert_eq!(s.map_epoch(), epoch + 1);
+    assert_eq!(s.selected(), slot);
+  });
+  assert_eq!(list_count(list), -1);
+  crate::session::drop_map(slot);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_keeps_the_whole_maps_evidence_on_a_piece() {
+  use crate::map::{Batch, Cells, Incomplete};
+  let mut map = open();
+  map.piece_columns = vec![true, false, true, true, false, true];
+  map.incomplete.insert(3, Incomplete::Incoming("B".into()));
+  let columns = map.piece_columns.clone();
+  let incoming = map.incomplete.clone();
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let mut thing = Batch {
+    kind: 2,
+    ids: vec!["A"],
+    starts: vec![0, 0],
+    cells: vec![(2, Cells::Links(vec![], vec![]))],
+    ..Batch::default()
+  };
+  assert!(session.load_tables(std::slice::from_ref(&thing)).is_err());
+  assert_eq!(session.map().unwrap().piece_columns, columns);
+  assert_eq!(session.map().unwrap().incomplete, incoming);
+  thing.cells[0].1 = Cells::Links(vec![Some((0, 0))], vec![]);
+  let loaded = session.load_tables(&[thing]).unwrap();
+  assert_eq!(loaded.piece_columns, columns);
+  assert_eq!(loaded.incomplete, incoming);
+  assert_eq!(loaded.blocked_incoming(0, 3), Some(("unknown_incoming", "B".into())));
+}

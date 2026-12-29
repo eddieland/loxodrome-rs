@@ -586,6 +586,11 @@ impl Map {
   /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
+    Ok(self.add_checked(batch))
+  }
+
+  // Whole table loads check every batch before changing any of them.
+  pub(crate) fn add_checked(&mut self, batch: &Batch<'_>) -> Vec<Thing> {
     let mut bad = Defects::default();
     for (p, cells) in &batch.cells {
       if let Cells::Texts(values) = cells
@@ -607,7 +612,7 @@ impl Map {
         }
       }
     }
-    Ok(self.add_rows(batch, bad))
+    self.add_rows(batch, bad)
   }
 
   // JSON batches have aligned, typed columns by construction. Their ids
@@ -792,6 +797,11 @@ impl Map {
   #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
+    self.check_batch(batch, &mut HashSet::with_capacity(batch.ids.len()))
+  }
+
+  // A whole import shares one set of ids across all of its batches.
+  pub(crate) fn check_batch<'a>(&self, batch: &Batch<'a>, ids: &mut HashSet<&'a str>) -> Result<(), String> {
     let kind = self.layout.get(usize::from(batch.kind));
     let kind = kind.ok_or("there is no such kind")?;
     let count = batch.ids.len();
@@ -830,10 +840,13 @@ impl Map {
         return Err(format!("{name}: requires a whole number in every row"));
       }
     }
-    let mut new = HashSet::with_capacity(count);
-    for id in &batch.ids {
-      if !new.insert(id) {
-        return Err(format!("{}: {id} appears twice", kind.name));
+    for (row, &id) in batch.ids.iter().enumerate() {
+      if !ids.insert(id) {
+        return Err(format!(
+          "{} row {} repeats id {id:?}. Give each row a unique id and update links to it.",
+          kind.name,
+          row + 1
+        ));
       }
     }
     for (index, (number, cells)) in batch.cells.iter().enumerate() {
