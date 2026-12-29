@@ -11,7 +11,17 @@ Set `CHROMIUM` to the browser executable if necessary. No browser automation pac
 
 One case is one [program](generate.mjs) on one park. Each seed gives eight parks, numbered 0 through 7. The next seed gives the next program. A partial final group starts at park 0. The two settings, source runs, languages and hosts never multiply the case count. Run `make test-everywhere seed=3 count=8` to try the first exact limit. In one park, (6,505 mm + 16 mm) / 8 gives 815.125 mm. It exceeds an exact 815 mm. With the default comparison the same reading would pass.
 
-See the [measurements and fault witnesses](results.md) for a complete run.
+See the [measurements and fault witnesses](results.md) for the original run. These smaller cases exercise the boundaries added after that run.
+
+| Seed / park | What to check | Fixed replay |
+| --- | --- | --- |
+| 0 / 0 | A finding on a slide starting 1,000 nanodegrees north of the equator keeps its positive latitude. | [Latitude](latitude.case.json) |
+| 6 / 6 | The only post omits its age group. | [Omitted value](omitted.case.json) |
+| 6 / 7 | Two links to that post give two gaps with the same key. A third link to a post with explicit null gives a reading. | [Repeated gap](repeated-gap.case.json) |
+| 12 / 0 | Summing one per linked post starts at zero. One post gives one. | [Sum](sum.case.json) |
+| 20 / 0 | Multiplying 2⁵² by two reaches 2⁵³. The conversion for division must still succeed. | [Exact integer](exact-integer.case.json) |
+
+[An omitted value](../../RULES.md#gaps-and-bounds) gives `missing_value`, even if every JSON row omits the property. The [named row loader](../../engine/src/rows.rs) creates each declared column. A missing link gives `missing_link`. Only a column absent from the live data gives `not_in_data`.
 
 ## What runs
 
@@ -21,7 +31,7 @@ See the [measurements and fault witnesses](results.md) for a complete run.
 * The [independent answer](reference.py) is a standalone standard-library Python program. It reads only the description, map and which limit to use. It calculates with fractions, follows the two binary64 conversions specified for survey input before rounding to micrometres and compares before converting numbers for JSON. The distance cases use a short part of the equator where longitude differences give the order. Co-located posts tie and the earlier id must get the earlier rank.
 * The [comparison](compare.mjs) keeps report order, repeated keys, measurements, limits, subjects, positions, gaps, causes, missing columns and row dependencies. A profile sets the generated limit. The built-in low upper limit exposes measurements on the passing side of rounded limits. Stops discard the whole rule's answers. Schema findings survive a stop. Stopped rules have no dependency report.
 
-The summary separates completed agreements, matching duplicate-partner stops, [specified](../../RULES.md#where-the-languages-differ) overflow differences, refusals, unfinished comparisons and unexpected differences. The last three fail the command. An intermediate product of 2⁶³ followed by subtraction from itself is representable in both source runs. All three compiled rules must stop at that product. The overflow test also checks the same expression at zero and 2⁶².
+The summary separates completed agreements, matching duplicate-partner stops, [specified](../../RULES.md#where-the-languages-differ) overflow differences, refusals, unfinished comparisons and unexpected differences. The last three fail the command. An agreement under one limit cannot hide a stop under the other. An intermediate product of 2⁶³ followed by subtraction from itself is representable in both source runs. All three compiled rules must stop at that product. The overflow test also checks the same expression at zero and 2⁶².
 
 As in the existing random rules test, the build puts an [example](examples.mjs) into the common rule section. At the low limit even a constant answer gives a finding. Both hosts check this example before judging any generated maps. The separate [two-rule test](order.mjs) uses both passing and failing examples and the native command line. It checks the order of findings and gaps for `park.Ｚ` and `park.🌳` in both module orders. JavaScript would otherwise put the tree first by UTF-16 code unit, unlike the Unicode code point order in Python and Rust.
 

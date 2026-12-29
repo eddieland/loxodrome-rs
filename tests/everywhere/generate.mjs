@@ -24,7 +24,9 @@ function stream(seed) {
 export function generate(seed) {
   const { below, pick } = stream(seed);
   const slot = seed % families.length;
-  const family = families[slot];
+  // Alternate two repeated slots without losing either guard or division.
+  const cycle = seed % (2 * families.length);
+  const family = cycle === 12 ? "sum" : cycle === 20 ? "precision" : families[slot];
   const steps = [];
   const r = { seed, family, limit: 1, steps };
   if (family === "count" || family === "links") {
@@ -58,6 +60,11 @@ export function generate(seed) {
     r.exact = slot === 3;
     r.offset = 1 + below(50);
     r.factor = pick(4, 8);
+  } else if (family === "sum") {
+    r.limit = below(3);
+  } else if (family === "precision") {
+    r.fromPosts = true;
+    r.factor = 2 ** 52;
   } else if (family === "overflow") {
     // One, two and three posts put the product at 0, 2^62 and 2^63.
     r.factor = 2147483648;
@@ -73,8 +80,8 @@ export function park(r, mapSeed) {
   const slide = [], post = [], chute = [], pit = [];
   const unit = mapSeed % 2 ? "m" : "mm";
   const rows = { crs: "OGC:CRS84", units: { pit: { depth: unit } }, slide, post, net: [], chute, pit };
-  const frame = (id, posts, dx = below(10000)) =>
-    slide.push({ id, geometry: [point(dx), point(dx, 9000 + below(4000))], posts });
+  const frame = (id, posts, dx = below(10000), y = 0) =>
+    slide.push({ id, geometry: [point(dx, y), point(dx, y + 9000 + below(4000))], posts });
   const pole = (id, age_group, dx = below(10000)) => post.push({ id, age_group, geometry: point(dx) });
   if (family === "units" || family === "guard") {
     // No two chutes share a target. A speculative read past a short circuit
@@ -118,6 +125,18 @@ export function park(r, mapSeed) {
     pole("B", null, -4000 - below(1000));
     frame("west", ["P"], 0);
     frame("east", ["B"], 3300 + below(500));
+  } else if (family === "pair" && mapSeed >= 6) {
+    // First a sole post with unknown age, then two judgements on that
+    // post beside an explicit null. Keep both occurrences of the same gap.
+    pole("P", undefined);
+    if (mapSeed === 7) pole("Q", null);
+    frame("S", mapSeed === 6 ? ["P"] : ["P", "P", "Q"]);
+  } else if (family === "sum" || family === "precision") {
+    pole("P", null);
+    frame("one", ["P"]);
+    // The length of this list puts the intermediate product exactly at 2^53.
+    if (family === "precision") frame("two", ["P", "P"]);
+    else frame("more", Array(2 + below(3)).fill("P"));
   } else {
     const keys = ["P", "Q", "R", "T"];
     pole("P", null);
@@ -135,7 +154,9 @@ export function park(r, mapSeed) {
       frame("unlinked", undefined);
       frame("extra", shuffle(keys.slice()).slice(0, 1 + below(4)));
       if (family === "count") {
-        for (let i = 1; i <= 4; ++i) frame("s" + i, shuffle(keys.slice()).slice(0, i));
+        for (let i = 1; i <= 4; ++i) {
+          frame("s" + i, shuffle(keys.slice()).slice(0, i), undefined, i === 1 ? 1000 : 0);
+        }
       } else {
         frame("all", ["R", "Q"]);
         frame("early", ["P", "T"]);

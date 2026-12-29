@@ -40,7 +40,9 @@ export function source(r, lang, kinds = "target.everywhere.park.kinds") {
     return statement(`v = v ${op} ${k}`);
   };
 
-  if (family === "precision") {
+  if (family === "sum") {
+    lines.push(answer(spell("sum(1 for post in it.posts)", "it.posts.length", "it.posts()?.len() as i64")));
+  } else if (family === "precision") {
     // Reduced from the TypeScript spelling of integer remainder. Division
     // converts the intermediate product to a float only in that spelling.
     if (r.fromPosts) {

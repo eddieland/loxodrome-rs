@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { compile } from "../random_rules/build.mjs";
-import { check } from "./compare.mjs";
+import { check, combined } from "./compare.mjs";
+
+const equal = { status: "equal" };
+for (const status of ["stopped", "specified", "different", "refused", "unfinished"]) {
+  const other = { status, reason: "keep the reason" };
+  assert.deepEqual(combined([equal, other]), other);
+  assert.deepEqual(combined([other, equal]), other);
+}
 
 const builds = { "park.check": { module: "1234", version: 1 } };
 const files = { py: builds, ts: builds, rs: builds };

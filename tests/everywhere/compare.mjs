@@ -78,10 +78,19 @@ export async function compare({ layout, cases }) {
   return cases.flatMap(c => c.maps.map((park, map) => {
     const runs = turns.filter(t => t.c === c && t.i === map).map(t => t.outcome);
     const error = c.error && { status: c.refused ? "refused" : "unfinished", reason: c.error };
-    const observed = error ?? runs.find(t => t.status === "unfinished" || t.status === "refused")
-      ?? runs.find(t => t.status === "different") ?? runs[0];
+    const observed = error ?? combined(runs);
     return { seed: c.r.seed, map, ...observed };
   }));
+}
+
+// Count the park once. A completed comparison never masks a stop or
+// specified difference under the other limit, in either profile order.
+export function combined(runs) {
+  return runs.find(t => t.status === "unfinished" || t.status === "refused")
+    ?? runs.find(t => t.status === "different")
+    ?? runs.find(t => t.status === "specified")
+    ?? runs.find(t => t.status === "stopped")
+    ?? runs[0];
 }
 
 const empty = { findings: [], gaps: [], passed: [], stopped: [], not_in_data: {} };

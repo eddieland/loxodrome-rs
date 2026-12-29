@@ -1,0 +1,11 @@
+{
+  "r": {"seed": 30, "family": "pair", "limit": 0, "steps": []},
+  "park": {
+    "crs": "OGC:CRS84",
+    "slide": [{"id": "S", "geometry": [[0, 0], [1, 0]], "posts": ["P", "P", "Q"]}],
+    "post": [{"id": "P", "geometry": [0, 0]}, {"id": "Q", "geometry": [1, 0], "age_group": null}],
+    "net": [],
+    "chute": [],
+    "pit": []
+  }
+}

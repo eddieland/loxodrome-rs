@@ -59,3 +59,18 @@ def test_overflow_only_on_checked_product() -> None:
     }
     assert Park(r, rows, False, False).run()["passed"] == ["park.check/S"]
     assert Park(r, rows, False, True).run() == {"stop": "overflow", "subject": "S"}
+
+
+def test_unknown_cells_and_repeated_judgements() -> None:
+    r = dict(family="pair", limit=1, steps=[])
+    slide = dict(id="S", geometry=[[0, 0], [1, 0]], posts=["P"])
+    rows: Row = {"slide": [slide], "post": [dict(id="P", geometry=[0, 0])], "pit": []}
+    gap = dict(key="park.check/S/P", subjects=["S", "P"], reason="missing_value", about="P")
+    sole = Park(r, rows, False, False).run()
+    assert sole["gaps"] == [gap] and sole["not_in_data"] == {}
+
+    rows["post"].append(dict(id="Q", geometry=[1, 0], age_group=None))
+    slide["posts"] = ["P", "P", "Q"]
+    repeated = Park(r, rows, False, False).run()
+    assert repeated["gaps"] == [gap, gap]
+    assert repeated["passed"] == ["park.check/S/Q"]

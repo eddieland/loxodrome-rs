@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections import Counter
 from fractions import Fraction
 from math import floor
 from typing import Any
@@ -65,7 +64,6 @@ class Park:
         self.gaps: list[Row] = []
         self.passed: list[str] = []
         self.pass_readings: list[Row] = []
-        self.absent: Counter[str] = Counter()
         self.reads: dict[str, list[str]] = {}
 
     def run(self) -> Row:
@@ -104,7 +102,7 @@ class Park:
             "gaps": sorted(self.gaps, key=lambda g: (g["key"], g["reason"], g["about"])),
             "passed": sorted(self.passed),
             "pass_readings": sorted(self.pass_readings, key=lambda p: p["key"]),
-            "not_in_data": dict(self.absent),
+            "not_in_data": {},
             "reads": self.reads,
         }
 
@@ -117,26 +115,22 @@ class Park:
         record = dict(key=self.key, subjects=self.subjects, reason=reason, about=about)
         if cause:
             record["cause"] = cause[0]
-        if reason == "not_in_data":
-            self.absent[about] += 1
-        else:
-            self.gaps.append(record)
+        self.gaps.append(record)
 
-    def get(self, row: Row, field: str, table: str) -> Any:
+    def get(self, row: Row, field: str) -> Any:
         if field in row:
             return row[field]
-        if not any(field in other for other in self.rows[table]):
-            owner = "frame" if table == "slide" else table
-            raise Gap("not_in_data", owner + "." + field)
+        # Named JSON rows supply the declared columns. Even when every row
+        # omits the field, the column exists and its cells are unknown.
         why = "missing_link" if field in ("into", "posts") else "missing_value"
         raise Gap(why, field if row["id"] == self.first else row["id"])
 
     def depth(self, row: Row) -> Fraction | None:
-        target = self.get(row, "into", "chute")
+        target = self.get(row, "into")
         self.seen.add(target)
         if target not in self.pits:
             raise Gap("schema", target, self.cause(row, "into"))
-        value = self.get(self.pits[target], "depth", "pit")
+        value = self.get(self.pits[target], "depth")
         if value is None:
             return None
         scale = {"mm": 1000, "m": 1_000_000}[self.rows["units"]["pit"]["depth"]]
@@ -153,7 +147,7 @@ class Park:
             # conversion above the consecutive integer range even at an exact double.
             count = 2
             if r.get("fromPosts"):
-                partners = self.get(row, "posts", "slide")
+                partners = self.get(row, "posts")
                 self.seen.update(partners)
                 count = len(partners)
             product = r["factor"] * count
@@ -162,7 +156,7 @@ class Park:
             self.record(row, product // 2)
             return
         if self.kind == "guard":
-            wet = self.get(row, "is_wet", "chute")
+            wet = self.get(row, "is_wet")
             condition = wet if wet == r["either"] else self.depth(row) is None
             self.record(row, steps(r, 1 if condition else 2))
             return
@@ -177,7 +171,7 @@ class Park:
             x = row["geometry"][0][0]
             targets = sorted(self.posts, key=lambda t: (abs(self.posts[t]["geometry"][0] - x), t))
         else:
-            targets = self.get(row, "posts", "slide")
+            targets = self.get(row, "posts")
             if self.kind == "pair":
                 for target in targets:
                     self.seen.add(target)
@@ -186,7 +180,7 @@ class Park:
                     try:
                         if target not in self.posts:
                             raise Gap("schema", target, self.cause(row, "posts"))
-                        bare = self.get(self.posts[target], "age_group", "post") is None
+                        bare = self.get(self.posts[target], "age_group") is None
                         self.record(row, steps(r, 1 if bare else 2))
                     except Gap as gap:
                         self.gap(gap)
@@ -197,7 +191,9 @@ class Park:
                     raise Gap("schema", target, self.cause(row, "posts"))
         self.seen.update(targets)
         n = len(targets)
-        if self.kind == "count":
+        if self.kind == "sum":
+            self.record(row, n)
+        elif self.kind == "count":
             self.record(row, steps(r, n + r["start"], n))
         elif self.kind == "overflow":
             product = (n - 1) * r["factor"] ** 2
@@ -207,7 +203,7 @@ class Park:
         elif self.kind == "links":
             count = 0
             for target in targets:
-                if self.get(self.posts[target], "age_group", "post") is None:
+                if self.get(self.posts[target], "age_group") is None:
                     break
                 count += 1
             self.record(row, steps(r, r["start"] + count))
@@ -219,7 +215,7 @@ class Park:
                 if target in pending:
                     raise Stop("duplicate", target)
                 rank += 1
-                if self.kind == "emit" and self.get(self.posts[target], "age_group", "post") is None:
+                if self.kind == "emit" and self.get(self.posts[target], "age_group") is None:
                     rank += 1
                 rank = pending[target] = steps(r, rank)
             for target, value in pending.items():
