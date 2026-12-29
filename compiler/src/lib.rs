@@ -660,6 +660,86 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
   }
 
   #[test]
+  fn also_suggests_only_one_matching_limit() {
+    let compile_call = |numbers: &str, call: &str| {
+      let source = format!(
+        r#"from loxodrome.rules import AtMost, Input, Length, Measured, Quantity, also, mm, rule, setting
+from kinds import Post
+class Mass(Quantity):
+    units = {{"g": 1}}
+@rule("post.some", version=1, limit=AtMost("max_mm", Length), numbers=[{numbers}])
+def some(post: Post) -> Measured:
+    {call}
+    return Measured(mm(1))
+"#
+      );
+      let files = [
+        ("rules.some".to_owned(), source),
+        ("kinds".to_owned(), KINDS.to_owned()),
+      ];
+      let said = declare::rule(&read(&files)?)?.said;
+      compile(&files, &json!({ "rule": said, "examples": [] }), 1)
+    };
+    let gap = r#"AtMost("max_gap_mm", Length)"#;
+    for key in ["max_gpa_mm", "max_gip_mm", "max_gp_mm", "max_gapp_mm"] {
+      let call = format!(r#"also("{key}", mm(1))"#);
+      let wrong = compile_call(gap, &call).unwrap_err();
+      assert_eq!(
+        wrong.at,
+        Span {
+          file: 0,
+          line: 7,
+          column: 5,
+          length: call.len() as u32
+        }
+      );
+      assert_eq!(wrong.text, format!("no number named {key}. Did you mean `max_gap_mm`?"));
+    }
+    let typo = r#"also("max_gip_mm", mm(1))"#;
+    let unknown = r#"also("max_gip_mm", unknown)"#;
+    assert_eq!(
+      compile_call(gap, unknown).unwrap_err().text,
+      "no number named max_gip_mm. Cannot determine the type of the second argument to `also`"
+    );
+    let count = compile_call(r#"AtMost("pins")"#, r#"also("pnis", 1)"#).unwrap_err();
+    assert_eq!(count.text, "no number named pnis. Did you mean `pins`?");
+    let check = "no number named max_gip_mm. Check the additional limits in `numbers`";
+    for other in [
+      r#"Input("max_gop_mm", Length)"#,
+      r#"AtMost("max_gop_mm", Mass)"#,
+      r#"AtMost("max_gop_mm", Length)"#,
+    ] {
+      let both = format!("{gap}, {other}");
+      for call in [typo, unknown] {
+        assert_eq!(compile_call(&both, call).unwrap_err().text, check, "{both}: {call}");
+      }
+    }
+    assert_eq!(
+      compile_call(r#"AtMost("max_width_mm", Length)"#, unknown)
+        .unwrap_err()
+        .text,
+      check
+    );
+    for (numbers, call) in [
+      (r#"Input("max_gap_mm", Length)"#, typo),
+      (r#"AtMost("max_gap_mm", Mass)"#, typo),
+      (r#"AtMost("max_gap_mm")"#, typo),
+      (gap, r#"also("max_gip_mm", 1)"#),
+      (gap, r#"also("max_gip_mm")"#),
+      (gap, r#"also("max_tip_mm", mm(1))"#),
+      (r#"AtMost("gaps", Length)"#, r#"also("gap", mm(1))"#),
+      (gap, r#"setting("max_gip_mm", Length)"#),
+    ] {
+      let wrong = compile_call(numbers, call).unwrap_err();
+      assert!(
+        wrong.text.starts_with("no number named ") && !wrong.text.contains("Did you mean"),
+        "{wrong}"
+      );
+    }
+    wasmparser::validate(&compile_call(gap, r#"also("max_gap_mm", mm(1))"#).unwrap()).unwrap();
+  }
+
+  #[test]
   fn a_measurement_gets_only_what_the_schema_says() {
     let editions = json!({ "sag": "1" });
     for (line, wrong) in [
