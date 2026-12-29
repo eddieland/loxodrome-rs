@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,7 +21,14 @@ def test_example_judge_reports_bad_profile_as_setup(tmp_path: Path) -> None:
     assert "profile" in result.stderr
 
 
-def test_make_and_lox_agree() -> None:
+def test_make_and_lox_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # try adds coverage to swing_room.wasm. The keep tests need the plain module.
+    lox = Path(".venv/bin/lox").resolve()
+    monkeypatch.setenv("UV_PROJECT", str(Path.cwd()))
+    shutil.copy("Makefile", tmp_path)
+    for folder in ("example/playground", "example/data"):
+        shutil.copytree(folder, tmp_path / folder, ignore=shutil.ignore_patterns("__pycache__", "kinds.*"))
+    monkeypatch.chdir(tmp_path)
     rule = "example/playground/rules/swing_room.py"
     use = "example/playground"
     profile = "example/data/busy.toml"
@@ -30,7 +38,7 @@ def test_make_and_lox_agree() -> None:
         (["judge", use], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
     ]:
-        cmd = subprocess.run([".venv/bin/lox", *direct], capture_output=True)
+        cmd = subprocess.run([lox, *direct], capture_output=True)
         assert cmd.returncode == (4 if direct == ["judge", use] else 0), cmd.stderr
         expected = cmd.stdout
         assert subprocess.check_output(["make", "-s", *via_make]) == expected
