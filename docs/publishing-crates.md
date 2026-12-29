@@ -7,8 +7,8 @@ that crates.io receives after a real upload.
 
 ## Order and versions
 
-Follow [the package release](publishing.md) for Python first. Release
-`loxodrome-rs` next, then `loxodrome-rules`. Either Rust crate can build
+Follow [the package release](publishing.md) for Python and npm first.
+Release `loxodrome-rs` next, then `loxodrome-rules`. Either Rust crate can build
 first. **Neither has a path dependency**, even for development. There is
 no support crate to upload before them.
 
@@ -17,8 +17,7 @@ no support crate to upload before them.
 | [loxodrome-rs](../loxodrome-rs/Cargo.toml) | `geographiclib-rs` and `rstar`. Optional `pyo3`. Criterion for development. | Surface and chord distances, sampling and comparison. Default features need no Python. |
 | [loxodrome-rules](../rust/Cargo.toml) | `serde_json` | Quantities, declarations and guest calls. Running a rule still needs a matching schema generator, build profile and host from the checkout. |
 
-`loxodrome-rs` and the Python distribution both say `0.1.0`. Keep the
-same release number. [The version check](../.github/scripts/version.py)
+Keep `loxodrome-rs` and Python on the same release number. [The version check](../.github/scripts/version.py)
 already checks them together. `loxodrome-rules` says `0.0.1` and is outside
 that check. Review its version separately in `rust/Cargo.toml` and
 `Cargo.lock`. If it changes, run `cargo check -p loxodrome-rules` and
@@ -119,7 +118,7 @@ root for the optional Python and explanation interfaces.
 ## Where the rehearsal stops
 
 We rehearsed at `55c7995` after [the fixes for these two crates](rustdoc-review.md#findings-to-settle-before-release).
-With the guards in place both dry runs in step 4 stopped at
+With the guards in place both Cargo dry runs stopped at
 `package.publish`. To check the next step we copied each verified package
 outside Git and omitted only the guard from its original manifest.
 `cargo publish --dry-run --locked --manifest-path PATH/TO/Cargo.toml`
@@ -130,8 +129,7 @@ file matched byte for byte. A fresh local project also built and ran
 against the two extracted crates. Never upload a rehearsal copy.
 
 A dry run cannot establish name availability, account permissions or
-the outcome on docs.rs. Use a short-lived token with permission to publish
-new crates. Keep it outside the repository. If an upload times out, check
+the outcome on docs.rs. If an upload times out, check
 the registry before retrying. An uploaded version cannot be overwritten.
 Yank a bad version with `cargo yank --version VERSION NAME` and publish a fix.
 
@@ -163,14 +161,14 @@ RS
 )
 ```
 
-## Owner checklist
+## Enabling the optional release job
 
-1. Open [distances](https://crates.io/crates/loxodrome-rs) and [rules](https://crates.io/crates/loxodrome-rules). Check both spellings and owners, GitHub two-factor authentication and [crates.io email](https://crates.io/settings/profile).
-2. Review the versions and remove `publish = false` only in `loxodrome-rs/Cargo.toml` and `rust/Cargo.toml`. Click **Merge** once the release checks pass.
-3. Complete [the Python release](publishing.md) first. Repeat [the clean rehearsal](#rehearse-from-a-clean-checkout) and `make docs` on that same commit.
-4. Run `cargo publish --dry-run --locked -p loxodrome-rs` and `cargo publish --dry-run --locked -p loxodrome-rules`. Check both archives and both dry-run stops.
-5. Open [Account Settings → API Tokens](https://crates.io/settings/tokens), create a scoped token and enter it at the `cargo login` prompt.
-6. Run `cargo publish --locked -p loxodrome-rs`. Check the version, README and owners on [crates.io](https://crates.io/crates/loxodrome-rs) and inspect [the build](https://docs.rs/crate/loxodrome-rs/latest/builds) and [pages](https://docs.rs/loxodrome-rs/).
-7. Once those checks pass, run `cargo publish --locked -p loxodrome-rules`. Check the version, README and owners on [crates.io](https://crates.io/crates/loxodrome-rules) and inspect [the build](https://docs.rs/crate/loxodrome-rules/latest/builds) and [pages](https://docs.rs/loxodrome-rules/).
-8. Run `cargo logout` and click **API Tokens → Revoke** for the release token.
-9. Run [the registry check](#check-both-releases-from-the-registry) through `cargo run --locked` in the rehearsal shell.
+Leave the repository variable `PUBLISH_CRATES` unset until both crates are ready.
+The [workflow](../.github/workflows/release.yml) also checks both manifests.
+It never edits them or reads a saved registry key.
+
+1. Check names and owners for [distances](https://crates.io/crates/loxodrome-rs) and [rules](https://crates.io/crates/loxodrome-rules), two-factor authentication and [email](https://crates.io/settings/profile).
+2. Review the two versions and remove `publish = false` only in `loxodrome-rs/Cargo.toml` and `rust/Cargo.toml` in a reviewed PR. Repeat the [clean rehearsal](#rehearse-from-a-clean-checkout), `make docs` and `cargo publish --dry-run --locked -p NAME` for each crate.
+3. Protect `crates-io` like [the other environments](release-design.md). Configure [trusted publishing](https://crates.io/docs/trusted-publishing) for both crates with `eddieland/loxodrome-rs`, `release.yml` and `crates-io`. If registration needs a first owner upload, keep the switch off through that release. Never put a bootstrap token in Actions.
+4. Once both trusts work, set `PUBLISH_CRATES` to `true`. After npm, approve `crates-io`. The job uses temporary OIDC credentials and publishes missing versions in order, `loxodrome-rs` then `loxodrome-rules`. It refuses yanked versions.
+5. Inspect both docs.rs builds and run the [registry check](#check-both-releases-from-the-registry).
