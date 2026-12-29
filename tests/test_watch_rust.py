@@ -1,10 +1,12 @@
 """Only live Rust answers may use a preview. Recheck stops before printing the diff."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from loxodrome.rules import core, watch
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.watch_build import Compiler, Module
 
 from tests.test_watch import MAP, RULE, Record, park
@@ -20,26 +22,41 @@ def test_private_preview_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     work.mkdir()
     fixture = Compiler(work, RULE).build(False, b"")
     Path("fixture").write_bytes(fixture.wasm)
+    Path("said").write_text(fixture.section)
     Path("Makefile").write_text(
         "watch-rust foreign-lines:\n\t@echo $@ >> targets\n\t@cp fixture $(profiling)/post_clear.rs.wasm\n"
+        "\t@cp said $(profiling)/post_clear.rs.said.json\n"
     )
     session = Compiler(work, file)
     session.live = True
     try:
         preview = session.build(False, b"")
         assert preview.preview
+        assert json.loads(preview.section)["rule"] == json.loads(fixture.section)["rule"]
         file.write_text("// A post keeps a wider space.")
         assert session.build(False, b"").source == core.digest(file.read_bytes())
+        # A stale declaration must never reach the host.
+        Path("said").write_text(json.dumps(dict(json.loads(fixture.section), stamp=123)))
+        with pytest.raises(SchemaError, match="built from something else"):
+            session.build(False, b"")
     finally:
         session.close()
     final = Compiler(work, file).build(False, b"")
     assert not final.preview
     assert not final.same_code(replace(final, preview=True))
-    monkeypatch.setenv("CARGO_PROFILE_WATCH_OVERFLOW_CHECKS", "false")
-    overridden = Compiler(work, file)
-    overridden.live = True
-    assert not overridden.build(False, b"").preview
-    assert Path("targets").read_text().splitlines() == ["watch-rust", "watch-rust", "foreign-lines", "foreign-lines"]
+    for name, value in (
+        ("CARGO_PROFILE_WATCH_OVERFLOW_CHECKS", "false"),
+        ("CARGO_PROFILE_RULE_DEBUG_ASSERTIONS", "true"),
+        ("CARGO_PROFILE_SMALL_DEBUG_ASSERTIONS", "true"),
+        ("CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS", "true"),
+        ("CARGO_ENCODED_RUSTFLAGS", "-Coverflow-checks=off"),
+    ):
+        with monkeypatch.context() as env:
+            env.setenv(name, value)
+            overridden = Compiler(work, file)
+            overridden.live = True
+            assert not overridden.build(False, b"").preview
+    assert Path("targets").read_text().splitlines() == ["watch-rust"] * 3 + ["foreign-lines"] * 6
 
 
 @pytest.mark.parametrize("failure", ["example", "stopped", "trial", "load"])

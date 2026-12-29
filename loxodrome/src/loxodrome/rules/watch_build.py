@@ -107,6 +107,8 @@ class Compiler:
             self.live
             and self.file.suffix == ".rs"
             and "CARGO_ENCODED_RUSTFLAGS" not in os.environ
+            and "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS" not in os.environ
+            and "CARGO_PROFILE_SMALL_DEBUG_ASSERTIONS" not in os.environ
             and not any(key.startswith(("CARGO_PROFILE_WATCH_", "CARGO_PROFILE_RULE_")) for key in os.environ)
         )
         warm = typescript or (self.live and sys.platform == "linux" and (self.file.suffix == ".py" or preview))

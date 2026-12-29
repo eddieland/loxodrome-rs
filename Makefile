@@ -135,13 +135,14 @@ lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 
 # Watch has no consumer for a Rust rlib. Check the whole crate but only
 # emit the selected guest and the code it calls. The native declaration can
-# run alongside that build. Check their common stamp before loading either.
+# run alongside that build. The worker checks their common stamp and
+# attaches the declaration before the host can load the module.
 .PHONY: watch-rust watch-says watch-guest
 watch-rust: watch-says watch-guest
-	@cargo run -q --locked -p loxodrome-schema -- finish $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
-	  $(lines_target)/wasm32-unknown-unknown/watch/$(notdir $(use)).wasm $(profiled).wasm
+	@cp $(lines_target)/wasm32-unknown-unknown/watch/$(notdir $(use)).wasm $(profiled).wasm
+# This private declaration program never supplies line information.
 watch-says:
-	@cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json
+	@CARGO_PROFILE_DEV_DEBUG=false cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json
 watch-guest:
 	@RULE=$(one) RUSTFLAGS="-Coverflow-checks=on -Cdebug-assertions=off --remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo$(private_lines)" \
 	  cargo rustc -q --locked --lib --crate-type cdylib --profile watch --target wasm32-unknown-unknown --target-dir $(lines_target) -p $(notdir $(use))

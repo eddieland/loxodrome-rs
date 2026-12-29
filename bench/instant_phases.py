@@ -62,6 +62,8 @@ if sys.argv[0] == "-m":
     mark("worker")
     wrap(Builds, "stage", "stage")
     wrap(Builds, "_make", "rust")
+    if hasattr(core, "finish_rule"):
+        wrap(core, "finish_rule", "finish")
     wrap(build, "Use", "lower")
     wrap(Loaded, "said", "lower")
     wrap(core, "command", "compile")

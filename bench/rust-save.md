@@ -131,8 +131,8 @@ startup in each build. Variation of tens of milliseconds is common.
   Remove the line-table override for the guest or set
   `CARGO_PROFILE_DEV_DEBUG=false` for the native command. The live
   profile keeps O3, abort on panic and checked arithmetic. It omits guest
-  line tables and uses `finish` to drop unused debug sections. Native
-  compilation is unchanged.
+  line tables and uses `finish` to drop unused debug sections. The first
+  preview kept the native compilation unchanged.
 
 ### Split the crate?
 
@@ -190,6 +190,16 @@ The last Cargo invocation alone took 103 ms at the median. Wasm setup
 took 105 ms. Even on the same machine, timings drift between runs.
 At the terminal 101 saves took 936 / 1,361 ms on 32 rows and
 1,390 / 2,122 ms on 100,000.
+
+The worker already has the schema library loaded. Calling the same
+`open`, `fill` and `finish` there checks the stamp and measurement
+editions without launching a third Cargo. On 21 new clearance saves
+this took 803 / 1,150 ms overall. Omitting debug information from the
+private native declaration program as well gave 715 / 1,062 ms over
+another 21. To isolate this last change, remove
+`CARGO_PROFILE_DEV_DEBUG=false` from `watch-says` in the private copy.
+It changes neither the assertion mode nor arithmetic checks. Neither
+change touches the build of a kept module.
 
 ## Compare the answers
 

@@ -55,8 +55,9 @@ allowance. These checks leave the actual limits unchanged.
 They cannot prove a bound on the cost of arbitrary Rust. For a rule
 near a limit, run `lox watch RULE --once --map MAP` to check the usual
 build even if the preview finished. Use `lox profile` for step counts.
-Overriding the `watch` or `rule` profile with environment variables or
-setting `CARGO_ENCODED_RUSTFLAGS` selects the usual build.
+Watch uses the usual build if environment variables override the
+`watch` or `rule` profile, change inherited debug assertions or set
+`CARGO_ENCODED_RUSTFLAGS`.
 Only the live watcher uses the preview. It cannot be saved in a kept run
 or shipped by the regular build.
 

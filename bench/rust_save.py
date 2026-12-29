@@ -127,7 +127,7 @@ def summarize(trace: Path, output: Path) -> dict[str, float]:
                     times[f"{side}_{part}"] += data["time"] * 1000
     for line in (trace / "clock").read_text().splitlines():
         key, value = line.split()
-        if key in ("module", "examples", "judge", "rust"):
+        if key in ("module", "examples", "judge", "rust", "finish"):
             times[key] += float(value)
     output.mkdir(parents=True, exist_ok=False)
     for path in trace.iterdir():

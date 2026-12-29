@@ -122,7 +122,16 @@ class Builds:
         base = self.out / file.name
         module = Path(f"{base}.wasm")
         if file.suffix == ".rs":
-            self._make("watch-rust" if preview else "foreign-lines", self.root / file, explain=explain)
+            path = self.root / file
+            self._make("watch-rust" if preview else "foreign-lines", path, explain=explain)
+            if preview:
+                # Use the same finisher without launching Cargo a third time.
+                return core.finish_rule(
+                    str(path.parent.parent / "schema.toml"),
+                    Path(f"{base}.said.json").read_text(encoding="utf-8"),
+                    str(path.with_suffix(".toml")),
+                    module.read_bytes(),
+                )
         else:
             with self.inside():
                 _compile(self.origin, file, base, module, explain=explain, reader=self.reader)
