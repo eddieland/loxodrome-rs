@@ -1,4 +1,4 @@
-"""Keep a park library mismatch even when there is no drawable example."""
+"""Keep a gate lane count mismatch even when there is no drawable example."""
 
 import json
 import sys
