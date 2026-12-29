@@ -86,15 +86,15 @@ def _compatible(a: Record, b: Record) -> None:
     changed = [
         left["plain"] != right["plain"],
         profile[0] != profile[1],
-        json.loads(a["rows"]) != json.loads(b["rows"]),
+        a["rows"] != b["rows"] and json.loads(a["rows"]) != json.loads(b["rows"]),
     ]
     if sum(changed) > 1:
         raise SchemaError("The map, profile or module changed together. Keep two fixed and rerun.")
 
 
-def _compare(records: list[Record]) -> Record:
+def _compare(records: list[Record], *, shared_map: bool = False) -> Record:
     key = records[0]["key"]
-    sides = [_side(r) for r in records]
+    sides = [_side(r, shared_map=shared_map) for r in records]
     answers = [s["occurrences"] or [{"status": s["status"]}] for s in sides]
     counts = [Counter(_outcome(a) for a in group) for group in answers]
     result: Record = {"format": 1, "key": key}
@@ -121,9 +121,9 @@ def _outcome(answer: Record) -> tuple[Any, ...]:
     return answer["status"], gap.get("reason"), gap.get("about"), gap.get("cause")
 
 
-def _side(record: Record) -> Record:
+def _side(record: Record, *, shared_map: bool = False) -> Record:
     built, key = record["build"], record["key"]
-    data = json.loads(record["rows"])
+    data = None if shared_map else json.loads(record["rows"])
     schema = json.loads(built["layout"])
     answer = deepcopy(record["evidence"])
     complete(answer, _parts(key)[1], data, schema)

@@ -13,6 +13,7 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 | An hour | Make the small change in [[Debug a rule]]. Explain the changed pin. Then try the missing seat count in [[Missing values]]. |
 
 [Watch one rule on save](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md) to see which examples, findings and gaps changed.
+[Try the two-minute example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/live.md) with `lox watch tests/park/rules/post_clear.py --page` to see both deciding lines beside the editor.
 [Check one key with `lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) to see which measurements and limits led to that answer.
 [Send a run with `lox report`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/report-file.md) to inspect the same findings in a list, on a map and on paper.
 [Keep one page for a park in Louvre](https://github.com/eddieland/loxodrome-rs/blob/main/docs/louvre.md) so readers can comment across inspections.

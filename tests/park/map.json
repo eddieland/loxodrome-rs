@@ -1,0 +1,12 @@
+{
+  "crs": "OGC:CRS84",
+  "post": [
+    {"id": "East", "geometry": [2696, 0]},
+    {"id": "West", "geometry": [0, 0]},
+    {"id": "North", "geometry": [50000, 42000]}
+  ],
+  "slide": [
+    {"id": "Chute", "geometry": [[-4600, 15000], [7400, 15000]], "posts": ["North"]}
+  ],
+  "net": []
+}

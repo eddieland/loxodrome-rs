@@ -46,6 +46,39 @@ A limit edit can reuse the open map and saved readings. The new settings
 must give the same declaration as a fresh build, including the choice
 between rounded and exact comparisons.
 
+## Beside the editor
+
+Run `lox watch RULE --page` for a [two-minute example](live.md). Map selection
+works as above, with `map.json` beside the schema as a last resort for the
+page. Only a continuing watch can open a page. The terminal stays available.
+The address grants access to private data while the command runs. The server
+chooses a loopback port and a fresh secret. It has no write or build routes.
+All scripts and styles are local. Stop the process to close the listener.
+
+The first good run is the baseline. Each following list counts individual
+changes to findings and gaps, including repeated keys, trial changes and
+moves. A gap turning into a finding removes one entry and adds another.
+A missing table is shown separately. **Gone** alone says nothing about a pass.
+Use ↑ and ↓ to select a change, ← and → to walk its reads, tests, exits
+and limits. **First difference** returns to the deciding step. The list
+arrives first. While a decision is checked, its old detail disappears.
+
+A build failure, failing example, stopped rule or refused map leaves the
+last good answer marked old. An interrupted connection also marks it old.
+A saved edit that fails never becomes the next baseline. If the watch
+asks for a restart, restart it before trusting a new build.
+
+A decision must reproduce the report on both sides of the save and agree
+with an uninstrumented run. The page uses the [same comparison](first-difference.md)
+as a recording and skips compiler bookkeeping. **Cannot tell** means the
+evidence does not support a unique pairing or a reliable source line.
+For example, a moved finding can keep the same outcome. A separate settings
+override in `target/try` prevents attribution. Rust's ordinary line tables
+can locate reads but lack some return sites. No line is inferred from the
+text of an edit. The drawing shows up to five projected things from the
+observed calls, with the subject first. It can show fewer than two when
+a rule reads only one. Use `lox difference` for a reduced, replayable map.
+
 ## When a map changes
 
 Save the complete JSON map as before. Watch can apply a small set of row

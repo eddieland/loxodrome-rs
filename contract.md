@@ -655,6 +655,18 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
 
+## Live watch
+
+`lox watch --page` leaves map, module, kept-run and report formats unchanged.
+It presents the ordinary native findings and gaps from successive successful,
+settled runs. The first run establishes the baseline. Failed checks retain the
+previous answer marked old. A new list invalidates all outstanding requests for
+the previous list. Replay uses the exact saved module, map and settings for
+each side. A decision needs agreement with both reports, a matching observed
+run and verified source positions. A missing finding alone cannot prove a pass.
+The loopback session is read-only and private to its address. Its events,
+excerpts and projected map context are temporary presentation data.
+
 ## Decision recordings
 
 [`lox record`](docs/first-difference.md) writes a separate file. The ordinary

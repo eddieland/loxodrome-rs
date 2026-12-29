@@ -7,15 +7,17 @@ from typing import Any
 Record = dict[str, Any]
 
 
-def complete(result: Record, ids: list[str], data: Record, schema: Record) -> None:
+def complete(result: Record, ids: list[str], data: Record | None, schema: Record) -> None:
     """Add row locators, separate a missing id from an empty return and name the missing field."""
     rows: dict[str, tuple[str, int]] = {}
-    for kind in schema["kinds"]:
-        name = kind["name"]
-        for i, row in enumerate(data.get(name) or [], 1):
-            if isinstance(row, dict) and isinstance(row.get("id"), str):
-                rows[row["id"]] = (name, i)
-    if result["status"] in ("not_judged", "no_comparison"):
+    # An observation on the already selected map has no JSON row ordinals.
+    if data is not None:
+        for kind in schema["kinds"]:
+            name = kind["name"]
+            for i, row in enumerate(data.get(name) or [], 1):
+                if isinstance(row, dict) and isinstance(row.get("id"), str):
+                    rows[row["id"]] = (name, i)
+    if data is not None and result["status"] in ("not_judged", "no_comparison"):
         absent = [name for name in ids if name not in rows]
         if absent:
             result.update(status="unknown_id", unknown=absent, occurrences=[])

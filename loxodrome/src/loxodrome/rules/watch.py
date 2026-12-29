@@ -33,7 +33,9 @@ def run(args: argparse.Namespace) -> int:
         file = use / "rules" / file.name
     if file.parent != use / "rules" or file.suffix not in (".py", ".rs", ".ts"):
         raise SchemaError(f"give a .py, .rs or .ts file in {use / 'rules'}")
-    rows = build._map(use, args.map, "watch")
+    rows = build._map(use, args.map, "try" if args.page else "watch")
+    if rows is None:
+        rows = build._map(use, use / "map.json", "watch")
     assert rows is not None
     identity = json.dumps([str(file), str(rows.absolute()), str(args.profile)])
     state = Path("target/watch", hashlib.sha256(identity.encode()).hexdigest() + ".json")
@@ -48,6 +50,10 @@ def run(args: argparse.Namespace) -> int:
             watch.compiler.live = not args.once
             watch.fresh = args.once
             try:
+                if args.page:
+                    from loxodrome.rules import live
+
+                    return live.run(watch, args.json)
                 return _loop(watch, last, state if args.once else None, args.json)
             finally:
                 watch.compiler.close()

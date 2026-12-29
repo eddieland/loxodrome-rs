@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Loxodrome · Watch</title>
+  <link rel="stylesheet" href="live.css">
+  <script src="live.js" defer></script>
+</head>
+<body data-state="checking">
+  <header>
+    <strong>Loxodrome</strong>
+    <code id="file"></code>
+    <span id="state" role="status">Connecting…</span>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <main>
+    <aside>
+      <section id="changes" aria-label="Changes"></section>
+      <div id="counts"></div>
+    </aside>
+    <article>
+      <h1 id="key">Building the rule…</h1>
+      <div id="detail"></div>
+    </article>
+  </main>
+</body>
+</html>

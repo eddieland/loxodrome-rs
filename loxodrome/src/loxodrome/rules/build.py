@@ -32,7 +32,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("--spill", type=Path, metavar="DIR", help="batch JSON output on disk without --keep")
         if name == "watch":
             parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
-            parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
+            mode = parser.add_mutually_exclusive_group()
+            mode.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
+            mode.add_argument("--page", action="store_true", help="open a private, read-only page for this watch")
         if name == "explain":
             parser.epilog = (
                 "Builds in a private temporary directory. Use trusted Python source or a compiled module. "

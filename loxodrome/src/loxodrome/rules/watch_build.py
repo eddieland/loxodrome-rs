@@ -31,6 +31,7 @@ class Module:
     source: str
     times: int
     section: str
+    observed: bytes | None = None
 
     def same_code(self, other: Module) -> bool:
         """Only the rule declaration may differ when replaying settings."""
@@ -60,6 +61,7 @@ class Compiler:
     def __init__(self, work: Path, file: Path) -> None:
         self.work, self.file = work, file
         self.live = False
+        self.page = False
         self.reusable = True
         self.staged: bytes | None = None
         self.imports: set[str] = set()
@@ -115,6 +117,8 @@ class Compiler:
         if self.worker is None:
             mode = "warm" if warm else str(int(rebuild))
             cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), mode]
+            if self.page:
+                cmd.append("page")
             env = dict(os.environ, TMPDIR=str(self.work), NODE_COMPILE_CACHE=str(self.work / "node-cache"))
             with log.open("wb") as stream:
                 self.worker = subprocess.Popen(
@@ -159,18 +163,22 @@ class Compiler:
         section = core.rule_section(wasm)
         name = json.loads(section)["rule"]["id"]
         times = core.budgets(str(folder / "budgets.toml")).get(name, (1, ""))[0]
-        return Module(
-            layout, measures, wasm, core.digest((self.work / "source" / self.file).read_bytes()), times, section
-        )
+        source = core.digest((self.work / "source" / self.file).read_bytes())
+        observed = self.work / "observed.wasm"
+        paired = observed.read_bytes() if self.page and observed.is_file() else None
+        return Module(layout, measures, wasm, source, times, section, paired)
 
     def keep(self, key: bytes, module: Module) -> None:
         """Bound undo history by count and size. Never keep map readings here."""
         self.cache[key] = module
         self.cache.move_to_end(key)
-        size = sum(len(m.wasm) + len(m.layout) + sum(map(len, m.measures)) for m in self.cache.values())
+        size = sum(
+            len(m.wasm) + len(m.observed or b"") + len(m.layout) + sum(map(len, m.measures))
+            for m in self.cache.values()
+        )
         while len(self.cache) > 4 or size > 8 * 1024**2:
             _, m = self.cache.popitem(last=False)
-            size -= len(m.wasm) + len(m.layout) + sum(map(len, m.measures))
+            size -= len(m.wasm) + len(m.observed or b"") + len(m.layout) + sum(map(len, m.measures))
 
 
 def fingerprint(paths: list[str], rebuild: bool) -> bytes:
@@ -211,6 +219,7 @@ def _compile(
     refresh: bool = False,
     warm: bool = False,
     reader: TreeReader | None = None,
+    page: bool = False,
 ) -> int:
     builds = Builds(work)
     builds.reader = reader
@@ -227,7 +236,22 @@ def _compile(
         # timestamp-based pyc can hide an edit within the same second.
         loaded = set(sys.modules)
         sys.pycache_prefix = str(work / "bytecode")
-        (work / "rule.wasm").write_bytes(builds.module(file))
+        wasm = builds.module(file)
+        (work / "rule.wasm").write_bytes(wasm)
+        if page and file.suffix != ".rs":
+            # Reuse the same declaration and TypeScript tree. Marking return
+            # sites is private to replay and must never change the judgement.
+            observed = work / "observed.wasm"
+            observed.unlink(missing_ok=True)
+            base = builds.out / file.name
+            inputs = [str(file)]
+            if file.suffix == ".ts":
+                inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
+            with builds.inside():
+                name = json.loads(core.rule_section(wasm))["rule"]["id"]
+                times = core.budgets(str(file.parent.parent / "budgets.toml")).get(name, (1, ""))[0]
+                if core.command("compile", ["--explain", *inputs, f"{base}.said.json", str(observed), str(times)]):
+                    observed.unlink(missing_ok=True)
         if file.suffix == ".py":
             paths = []
             for name in sys.modules.keys() - loaded:
@@ -246,7 +270,7 @@ def _compile(
     return 0
 
 
-def _serve(work: Path, file: Path) -> None:
+def _serve(work: Path, file: Path, page: bool) -> None:
     # Fork only in this clean, single-threaded Linux interpreter. The parent
     # running Wasmtime can have native worker threads. No rule, helper, map
     # or user code has been loaded here. Each child gets private imports.
@@ -260,7 +284,7 @@ def _serve(work: Path, file: Path) -> None:
             os.dup2(2, 1)
             with open(os.devnull) as empty:
                 os.dup2(empty.fileno(), 0)
-            status = _compile(work, file, request == b"1", refresh=request == b"F", warm=True)
+            status = _compile(work, file, request == b"1", refresh=request == b"F", warm=True, page=page)
             sys.stderr.flush()
             sys.stdout.flush()
             os._exit(status)
@@ -270,6 +294,7 @@ def _serve(work: Path, file: Path) -> None:
 
 if __name__ == "__main__":
     work, file = Path(sys.argv[1]), Path(sys.argv[2])
+    page = sys.argv[4:] == ["page"]
     if sys.argv[3] == "warm":
         if file.suffix == ".ts":
             from loxodrome.rules.watch_typescript import Reader
@@ -280,10 +305,10 @@ if __name__ == "__main__":
                 while request := os.read(0, 1):
                     os.ftruncate(2, 0)
                     os.lseek(2, 0, os.SEEK_SET)
-                    status = _compile(work, file, request == b"1", reader=read)
+                    status = _compile(work, file, request == b"1", reader=read, page=page)
                     sys.stderr.flush()
                     os.write(reply, b"+" if status == 0 else b"-")
         else:
-            _serve(work, file)
+            _serve(work, file, page)
     else:
-        sys.exit(_compile(work, file, sys.argv[3] == "1"))
+        sys.exit(_compile(work, file, sys.argv[3] == "1", page=page))
