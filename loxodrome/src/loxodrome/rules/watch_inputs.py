@@ -51,7 +51,8 @@ class Inputs:
                     self.outputs.append(info)
         self.root = Path.cwd()
         self.paths = set(p.absolute() for p in paths)
-        self.generated = {paths[0].absolute().parent.parent / f"kinds.{ext}" for ext in ("py", "ts")}
+        self.project = paths[0].absolute().parent.parent
+        self.generated = {self.project / f"kinds.{ext}" for ext in ("py", "ts")}
         self.search = {Path(p).absolute() for p in sys.path[1:]}
         self.host = {Path(sys.executable), Path(_loxodrome_rs.__file__), Path(__file__).parent}
         self.direct = self.paths.copy()
@@ -161,8 +162,7 @@ class Inputs:
         new = {
             p
             for p in reads - self.paths
-            if not p.is_relative_to(self.root)
-            and p.parent not in self.trees
+            if p.parent not in self.trees
             and p not in self.trees
             and not p.is_relative_to(self.work)
             and p not in self.work.parents
@@ -214,6 +214,10 @@ class Inputs:
         self.trees.clear()
         self.contents = {}
         self._tree(self.root)
+        # Explicit projects take precedence over output-directory exclusions.
+        # For example, the full-size park lives under target/full/.
+        if self.project.is_dir():
+            self._tree(self.project.resolve())
         # Include namespace packages, optional imports, editable installs and
         # replacement tools. The first sys.path entry is the CLI's bin folder.
         for path in self.search:

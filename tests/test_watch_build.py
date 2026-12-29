@@ -306,3 +306,24 @@ def test_default_map_keeps_one_diff_stream(tmp_path: Path) -> None:
         finally:
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=20) == 130
+
+
+def test_rule_under_output_folder(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    park(target)
+    rule = target / RULE
+    rule.write_text(RULE.read_text().replace("tests.park.kinds", "target.tests.park.kinds"))
+    command: list[str | Path] = [LOX, "watch", Path("target") / RULE, "--json", "--map", target / MAP]
+    with subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.PIPE) as proc:
+        try:
+            for mm in (1500, 1245):
+                if mm != 1500:
+                    (target / SETTINGS).write_text(limit(mm))
+                assert proc.stdout and select.select([proc.stdout], [], [], 30)[0]
+                live = json.loads(proc.stdout.readline())
+                fresh = json.loads(subprocess.check_output([*command, "--once"], cwd=tmp_path))
+                assert live["judge"] == fresh["judge"]
+                assert live["judge"]["findings"][0]["limit"]["value"] == mm
+        finally:
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(timeout=20) == 130
