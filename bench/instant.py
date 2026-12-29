@@ -124,11 +124,20 @@ def stages(root: Path, begin: int, end: int, cold: bool) -> dict[str, float]:
     return {k: round(marks[k], 3) for k in PHASES}
 
 
-def rss(pid: int) -> int:
+def processes() -> set[tuple[str, int]]:
+    """A PID and its procfs inode identify each process present before launch."""
+    with os.scandir("/proc") as entries:
+        return {(p.name, p.inode()) for p in entries if p.name.isdecimal()}
+
+
+def rss(pid: int, existing: set[tuple[str, int]] | None = None) -> int:
     """Sum resident KiB for the watcher and its descendants, including shared pages per process."""
     tree = defaultdict(list)
     resident = {}
-    for status in Path("/proc").glob("[0-9]*/stat"):
+    # Walking every process's status can outlast a small answer. Processes
+    # present before launch cannot be descendants of the new watcher.
+    for name, _ in processes().difference(existing or set()):
+        status = Path("/proc") / name / "stat"
         try:
             fields = status.read_text(errors="replace").rsplit(")", 1)[1].split()
         except (FileNotFoundError, ProcessLookupError, PermissionError):
@@ -143,7 +152,9 @@ def rss(pid: int) -> int:
     return pages(pid) * os.sysconf("SC_PAGE_SIZE") // 1024
 
 
-def measure(proc: subprocess.Popen[bytes], sample_memory: bool) -> tuple[bytes, int, int]:
+def measure(
+    proc: subprocess.Popen[bytes], sample_memory: bool, existing: set[tuple[str, int]] | None = None
+) -> tuple[bytes, int, int]:
     """Drain the pipe until a complete verdict arrives, sampling memory in parallel."""
     assert proc.stdout is not None
     if not sample_memory:
@@ -154,7 +165,7 @@ def measure(proc: subprocess.Popen[bytes], sample_memory: bool) -> tuple[bytes, 
     def sample() -> None:
         nonlocal peak
         while not done.is_set():
-            peak = max(peak, rss(proc.pid))
+            peak = max(peak, rss(proc.pid, existing))
             done.wait(0.01)
 
     thread = threading.Thread(target=sample)
@@ -195,6 +206,7 @@ def run(
     (root / "park.json").write_bytes(park(rows))
     command: list[str | Path] = [LOX, "watch", source, "--json", "--map", "park.json"]
     proc = None
+    existing = processes() if sample_memory else None
     try:
         for i in range(turns + edits + 1):
             if "SAVE_TIMES" in env:
@@ -216,7 +228,7 @@ def run(
                 start = monotonic_ns()
                 proc = subprocess.Popen(command, env=env, cwd=root, stdout=subprocess.PIPE)
             assert proc is not None
-            line, end, peak = measure(proc, sample_memory)
+            line, end, peak = measure(proc, sample_memory, existing)
             answer = json.loads(line)
             assert "judge" in answer and not answer["judge"]["stopped"] and not answer["judge"]["problems"], line[:2000]
             findings = answer["judge"]["findings"]

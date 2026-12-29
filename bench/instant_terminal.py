@@ -12,8 +12,9 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
+from typing import TYPE_CHECKING
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .instant import LOX, RULE, checkout, park
 else:
     from instant import LOX, RULE, checkout, park
@@ -41,7 +42,7 @@ def run(root: Path, rows: int, language: str = "py", turns: int = 101) -> None:
     rule = source.read_text()
     literal = "mm(300.0)" if language == "rs" else "mm(300)"
     assert rule.count(literal) == 1
-    command = [LOX, "watch", source, "--map", "park.json"]
+    command: list[str | Path] = [LOX, "watch", source, "--map", "park.json"]
 
     def save(turn: int) -> None:
         radius = 300 + (0.30 if turn % 2 else 0.01) + turn / 10000
