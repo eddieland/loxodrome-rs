@@ -292,28 +292,20 @@ mod rules {
     })
   }
 
-  /// Fill a fresh map, then connect links once all kinds are present.
+  /// Check all columns and source ids before publishing any rows.
   #[pyfunction]
   fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    // A later column, or even its source metadata, can still fail. Never
-    // expose rows to a judge until links and source ids are complete.
-    let mut loaded = on_map(|map| {
-      if map.ids.count() != 0 {
-        return Err("load_tables needs a fresh map".into());
+    super::columns::check_sources(&tables)?;
+    with(|session| {
+      let batches = tables
+        .iter_mut()
+        .map(|table| table.batch(py))
+        .collect::<PyResult<Vec<_>>>()?;
+      let map = session.load_tables(&batches).map_err(PyValueError::new_err)?;
+      drop(batches);
+      for table in &tables {
+        table.remember(map);
       }
-      Map::new((*map.schema).clone())
-    })?;
-    super::columns::check_names(&loaded, &tables)?;
-    for table in &mut tables {
-      let batch = table.batch(py)?;
-      loaded.add(&batch).map_err(PyValueError::new_err)?;
-    }
-    loaded.connect();
-    for table in &tables {
-      table.remember(&mut loaded).map_err(PyValueError::new_err)?;
-    }
-    on_map(|map| {
-      *map = loaded;
       Ok(())
     })
   }
@@ -321,7 +313,13 @@ mod rules {
   /// Keep the source ids also when the row reader recovered the tables.
   #[pyfunction]
   fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    on_map(|map| tables.iter().try_for_each(|table| table.remember(map)))
+    super::columns::check_sources(&tables)?;
+    on_map(|map| {
+      for table in &tables {
+        table.remember(map);
+      }
+      Ok(())
+    })
   }
 
   /// Add, replace and take away things. Gives those that changed, and those

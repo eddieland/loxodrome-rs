@@ -1,5 +1,6 @@
 """The column loader must give the row engine the same map, including unknown cells."""
 
+import json
 import math
 import random
 import struct
@@ -377,7 +378,7 @@ def test_failed_table_load_leaves_the_map_ready_to_retry() -> None:
         assert not judge.all(record_passes=True).passed
         assert not core.things(first.number)
         last.links = [(corner.part_of.number, [[]])]
-        # A metadata error comes after link checking. It must roll back too.
+        # Source metadata must also pass before any rows appear.
         last.integer_ids = []
         with pytest.raises(ValueError, match="one source type per table id"):
             core.load_tables([first, last])
@@ -458,3 +459,140 @@ def test_one_batch_per_table_and_one_row_per_source_id() -> None:
         assert not on.findings
         assert [core.id_of(t) for t in core.things(first.number)] == ["A"]
         assert [core.id_of(t) for t in core.things(other.number)] == ["B"]
+
+
+def empty_batch(kind: Any) -> SimpleNamespace:
+    table = batch(kind, "")
+    table.ids = []
+    table.integer_ids = []
+    return table
+
+
+def framed(kind: Any, name: str, xs: list[int]) -> SimpleNamespace:
+    from array import array
+
+    table = batch(kind, name)
+    table.positions = SimpleNamespace(
+        starts=array("I", [0, len(xs)]), lon=array("q", xs), lat=array("q", [0] * len(xs)), heights=None
+    )
+    return table
+
+
+def snapshot() -> str:
+    saved = core.Kept.capture(schema.layout, "", "", False, [], None).snapshot
+    assert saved is not None
+    return saved
+
+
+def refuse_then_load(on: Map, tables: list[SimpleNamespace]) -> None:
+    before = snapshot()
+    last = batch(schema.module.Corner, "C")
+    last.links = [(schema.module.Corner.part_of.number, [])]
+    with pytest.raises(ValueError, match="corner.part_of.*length"):
+        core.load_tables([*tables, last])
+    assert core.selected() == on.number and snapshot() == before
+    last.links = []
+    last.integer_ids = []
+    with pytest.raises(ValueError, match="one source type"):
+        core.load_tables([*tables, last])
+    assert core.selected() == on.number and snapshot() == before
+    core.load_tables(tables)
+    assert core.selected() == on.number
+
+
+def test_load_retains_the_survey_window() -> None:
+    shell = [[-100000, -100000], [100000, -100000], [100000, 100000], [-100000, 100000]]
+    covers = {"shell": shell, "kinds": {"corner": "world"}, "incoming_m": {"frame.posts": 3}}
+    with closing(Map.of_rows(schema, dict(crs="OGC:CRS84", covers=covers))) as on:
+        post = framed(schema.module.Post, "P", [99000])
+        refuse_then_load(on, [post, empty_batch(schema.module.Slide), empty_batch(schema.module.Net)])
+        assert json.loads(snapshot())["covers"] == covers
+        with closing(Judge(schema, park.rule("post.load"))) as judge:
+            result = judge.all(record_passes=True)
+            assert [(g["key"], g["reason"]) for g in result.gaps] == [("post.load/P", "outside_coverage")]
+            assert not result.passed
+
+
+def linked_slide() -> SimpleNamespace:
+    slide = framed(schema.module.Slide, "S", [0, 10000])
+    slide.links = [(schema.module.Slide.posts.number, [["P"]])]
+    slide.texts = [(schema.module.Slide.age_group.number, ["all"], set())]
+    return slide
+
+
+def test_load_retains_a_supplied_empty_starting_table() -> None:
+    with closing(Map.of_rows(schema, dict(crs="OGC:CRS84", net=[]))) as on:
+        refuse_then_load(on, [framed(schema.module.Post, "P", [0]), linked_slide()])
+        with closing(Judge(schema, park.rule("post.load"))) as judge:
+            result = judge.all(record_passes=True)
+            assert not result.gaps and result.passed == ["post.load/P"]
+
+
+def test_load_retains_a_supplied_empty_destination() -> None:
+    with closing(Map.of_rows(schema, dict(crs="OGC:CRS84", post=[]))) as on:
+        refuse_then_load(on, [linked_slide()])
+        assert [finding["rule"] for finding in on.findings] == ["schema.missing_target"]
+        with closing(Judge(schema, park.rule("post.near"))) as judge:
+            [gap] = judge.all(record_passes=True).gaps
+            assert gap["reason"] == "schema"
+
+
+def test_load_retains_source_fields_and_reports_original_ids() -> None:
+    with closing(Map(schema)) as on:
+        post = empty_batch(schema.module.Post)
+        post.names = {"age_group": "ages"}
+        core.load_tables([post])
+        fields = json.loads(snapshot())["table_columns"]["post"]
+        assert "age_group" in fields
+
+        slide = linked_slide()
+        slide.ids = ["S:5"]
+        slide.names = {"age_group": "ages", "posts": "supports"}
+        slide.prefix_bytes = 2
+        slide.integer_ids = [True]
+        refuse_then_load(on, [slide])
+        after = snapshot()
+        assert json.loads(after)["table_columns"]["post"] == fields
+        [finding] = on.findings
+        assert finding["sources"] == [{"kind": "slide", "id": 5}]
+
+        post.names = {}
+        slide.integer_ids = []
+        with pytest.raises(ValueError, match="one source type"):
+            core.table_sources([post, slide])
+        with pytest.raises(ValueError, match="fresh map"):
+            core.load_tables([])
+        assert snapshot() == after and on.findings == [finding]
+
+
+@pytest.mark.parametrize("failure", ["populated", "metadata", "short"])
+def test_refused_load_keeps_matched_exceptions_without_rejudging(failure: str) -> None:
+    profile = """
+["post.load"]
+version = 1
+why = "The smallest children have a separate corner."
+except = [{where={age_group="toddlers"}, severity="error"}, {where={age_group="all"}, severity="info"}]
+"""
+    post = dict(id="P", geometry=[0, 0], age_group="toddlers")
+    rows = dict(crs="OGC:CRS84", post=[post], net=[], slide=[])
+    with closing(Map(schema)) as other, closing(Map.of_rows(schema, rows)) as on:
+        with closing(Judge(schema, park.rule("post.load"), profile)) as judge:
+            assert judge.all(record_passes=True).passed == ["post.load/P"]
+            notes = judge.notes()
+            assert len(notes) == 1 and '"all"' in notes[0]
+            if failure == "populated":
+                with pytest.raises(ValueError, match="fresh map"):
+                    core.load_tables([])
+            else:
+                other.use()
+                bad = batch(schema.module.Corner, "C")
+                if failure == "metadata":
+                    bad.integer_ids = []
+                    message = "one source type"
+                else:
+                    bad.links = [(schema.module.Corner.part_of.number, [])]
+                    message = "corner.part_of.*length"
+                with pytest.raises(ValueError, match=message):
+                    core.load_tables([framed(schema.module.Post, "Q", [0]), bad])
+                on.use()
+            assert judge.notes() == notes

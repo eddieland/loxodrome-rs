@@ -32,33 +32,17 @@ pub(crate) struct Columns {
   links: Vec<LinkColumn>,
 }
 
-// Map::add is an upsert. In a whole import a second batch must never
-// replace an earlier row or its source metadata.
-pub(crate) fn check_names(map: &Map, tables: &[Columns]) -> PyResult<()> {
-  let mut seen = HashSet::new();
-  let mut ids = HashSet::new();
+pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
   for table in tables {
-    let name = map.schema.table(table.number);
-    if !seen.insert(table.number) {
-      return Err(PyValueError::new_err(format!("Supply the {name} table only once.")));
-    }
-    for (row, id) in table.ids.iter().enumerate() {
-      if !ids.insert(id) {
-        return Err(PyValueError::new_err(format!(
-          "{name} row {} repeats id {id:?}. Give each row a unique id and update links to it.",
-          row + 1
-        )));
-      }
+    if table.integer_ids.len() != table.ids.len() {
+      return Err(PyValueError::new_err("one source type per table id"));
     }
   }
   Ok(())
 }
 
 impl Columns {
-  pub(crate) fn remember(&self, map: &mut Map) -> Result<(), String> {
-    if self.integer_ids.len() != self.ids.len() {
-      return Err("one source type per table id".into());
-    }
+  pub(crate) fn remember(&self, map: &mut Map) {
     let fields = map
       .schema
       .of(self.number)
@@ -79,7 +63,6 @@ impl Columns {
         });
       }
     }
-    Ok(())
   }
 
   pub(crate) fn batch(&mut self, py: Python<'_>) -> PyResult<Batch<'_>> {
