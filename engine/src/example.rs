@@ -30,8 +30,8 @@ const HOMES: [[f64; 3]; 4] = [
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
-/// A small map, and what the rule says about it. Nothing after the map:
-/// everything passes.
+/// A small map and its expected findings and gaps. An empty list can
+/// mean a pass or a skipped comparison.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Example {

@@ -23,6 +23,7 @@ from loxodrome.rules.schema import Line, Schema
 
 from example.judge import judge
 from example.playground.kinds import Swing
+from example.playground.words import draw_swing
 from tests.park.kinds import Chute, Frame, Post
 
 USE = Use(Path("example/playground"))
@@ -41,6 +42,19 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
     changed = copy(rule)
     vars(changed).update(other)
     return changed
+
+
+def test_contract_swing_example() -> None:
+    """Check the actual drawing against the playground rule, including its age exception."""
+    section = json.loads(Path("contract.md").read_text().split("```json", 1)[1].split("```", 1)[0])
+    [case] = section["examples"]
+    [row] = case["things"]
+    [fault] = case["expect"]
+    swing = draw(Swing, row["id"], **row["values"])
+    assert fault["value"]["unit"] == "m"
+    expected = fails(fault["on"], meters(fault["value"]["count"]), at=tuple(fault["at"]))
+    example = Example(case["name"], [swing], expected)
+    assert check(USE.schema, _with(USE.rule(section["rule"]["id"]), examples=[example])) == []
 
 
 def test_a_gap_example_requires_the_whole_link_key() -> None:
@@ -63,12 +77,22 @@ def test_an_example_names_the_unexpected_crossing_gap() -> None:
     )
 
 
-def test_a_wrong_example_is_told_once() -> None:
+@pytest.mark.parametrize("seats", [2, 0], ids=["pass", "skip"])
+def test_a_wrong_example_preserves_the_saved_stop_text(seats: int) -> None:
+    """Kept runs compare the whole stop reason on replay, even for a skipped row."""
+    rule = USE.rule("swing.room")
+    swing = draw_swing("A", mm(2400), seats)
+    for expected, missing in (
+        (fails("A", mm(1), at=(0, 0)), "finding"),
+        (no_verdict("A", "missing_value"), "missing_value"),
+    ):
+        wrong = Example("Room", [swing], expected)
+        [said] = check(USE.schema, _with(rule, examples=[wrong, *rule.examples]))
+        assert said == f"Room: no {missing} on A. It says: everything passes"
+
+
+def test_a_rule_needs_examples() -> None:
     rule = USE.rules[0]
-    passes = next(one for one in rule.examples if not one.expect)
-    wrong = _with(rule, examples=[Example(passes.name, passes.things, fails("A", mm(1), at=(0, 0))), *rule.examples])
-    [said] = check(USE.schema, wrong)
-    assert said == f"{passes.name}: no finding on A. It says: everything passes"
     assert check(USE.schema, _with(rule, examples=[])) == [
         "there is no example. Write one that passes and one that fails"
     ]
