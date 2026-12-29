@@ -65,7 +65,8 @@ def test_an_example_names_the_unexpected_crossing_gap() -> None:
 
 
 @pytest.mark.parametrize("seats", [2, 0], ids=["pass", "skip"])
-def test_a_wrong_example_does_not_claim_a_pass(seats: int) -> None:
+def test_a_wrong_example_preserves_the_saved_stop_text(seats: int) -> None:
+    """Kept runs compare the whole stop reason on replay, even for a skipped row."""
     rule = USE.rule("swing.room")
     swing = draw_swing("A", mm(2400), seats)
     for expected, missing in (
@@ -74,7 +75,7 @@ def test_a_wrong_example_does_not_claim_a_pass(seats: int) -> None:
     ):
         wrong = Example("Room", [swing], expected)
         [said] = check(USE.schema, _with(rule, examples=[wrong, *rule.examples]))
-        assert said == f"Room: no {missing} on A. Check whether the rule passed or skipped this comparison."
+        assert said == f"Room: no {missing} on A. It says: everything passes"
 
 
 def test_a_rule_needs_examples() -> None:

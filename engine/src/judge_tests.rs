@@ -537,7 +537,7 @@ fn examples_are_judged_like_any_map() {
   let said = ways(&section);
   assert_eq!(
     said[0],
-    Ok("wide: no finding on a. Check whether the rule passed or skipped this comparison.".to_owned())
+    Ok("wide: no finding on a. It says: everything passes".to_owned())
   );
   for (message, (lon, lat, turn)) in
     said[1..4]

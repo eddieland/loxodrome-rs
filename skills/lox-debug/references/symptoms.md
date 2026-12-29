@@ -5,6 +5,7 @@
 | Cannot import `kinds` | With `from kinds import Bin`, run in the folder with `schema.toml`. For `from park.kinds import Bin`, run in its parent with paths starting at `park/`. Use the same directory for every command. |
 | Build error | Check the schema, generated imports, id, settings names and compiler's suggested replacement. Rebuild matching modules and measurements together. |
 | Example differs | Check expected key, pin and reading independently. A `look` can mean another limit still passes. Add the nearest failure. |
+| Example says `everything passes` | No findings or gaps were reported. The comparison might have been skipped. Check the full key in recorded passes and explain it on the map. |
 | No comparison | Check kind, job, rejected row, disabled exception and empty search. Copy the exact key including target and station. |
 | Gap | Distinguish a missing value, link, target table or survey. Inspect `about`, `cause`, `missing` and alternatives. Never guess a value to clear it. |
 | One missing partner erased others | Move uncertain reads inside that partner's emission callback. |
