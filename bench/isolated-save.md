@@ -1,5 +1,117 @@
 # Saving one rule in a private build
 
+## Rust watch and the ordinary judge
+
+The median build on a small Rust save took 1.32 seconds longer than
+at `2dcafbb`.
+Judging the heavy rule took 13.5 ms less at the median. The 100,000-row
+judgement improved at the median and got slower at p95.
+
+Watch and judge both build the Wasm guest with the workspace
+[`rule` profile](../Cargo.toml). Watch keeps its verified tools,
+dependencies and native incremental target. On a body edit it still
+rebuilds the guest. The ordinary [Make recipe](../Makefile) now requests
+only a `cdylib` for Wasm. When it also requested an `rlib`, the pinned
+Cargo omitted fat LTO even with `--profile rule`. The guest rustc
+invocation now contains `-C lto=fat -C codegen-units=1` and
+`-C overflow-checks=on`.
+
+Both builds trim file paths and finish without line tables. The native
+declaration needs the workspace's JSON features to keep the same key
+order. A [compiler wrapper](../rust/guest-rustc.sh) gives the generated
+`kinds.rs` a stable path in panic locations. Otherwise it embeds a hash
+of the build script, which differs between the private and ordinary
+workspaces. The [parity test](../tests/test_watch_rust_inputs.py)
+compares complete Wasm bytes for both rules below.
+
+### Saving a Rust rule on 32 rows
+
+The timing cells give **median / nearest-rank p95 in milliseconds**.
+The test makes 31 edits of [post.clear](../tests/park/rules/post_clear.rs)
+in each watch, first `2dcafbb` and then `8eac13b` with the changes from
+main through `c6f2d26`. Each edit replaces one search radius so two findings
+alternate between new and gone. The table excludes the first answer,
+which builds the dependencies. The old guest used 16 code generation
+units, no LTO and line tables. Both builds checked overflow.
+
+| Clock | Old watch | Workspace `rule` |
+| --- | ---: | ---: |
+| Build | 1,095.0 / 1,763.1 | 2,416.9 / 4,091.0 |
+| Judge 16 posts | 0.249 / 4.073 | 0.206 / 1.397 |
+| Entire terminal save | 1,431.5 / 1,973.5 | 2,575.6 / 4,263.9 |
+
+The build clock covers `Compiler.build`, from checking inputs through
+the native declaration, compiling and finishing the Wasm, and reading
+back the module. The judging clock covers only `WatchRule.judge`. The
+terminal clock runs from atomic replacement through the final byte,
+including detection, Wasmtime setup, examples, map handling, comparison
+and printing. The 31 terminal answers matched across revisions. The
+driver compared each answer with the expected text from fresh runs.
+
+The single cold build in each live watch took 9.01 s before and 14.84 s
+after. Judging the first 16 posts took 0.337 and 0.274 ms respectively.
+One start per version cannot establish a cold median or tail.
+
+### Judging with prebuilt Rust modules
+
+The driver runs both sets of guests on the **same** new native host.
+It opens one map per workload and runs each guest once before timing to
+populate indexes. For 101 pairs it alternates which guest goes first.
+The clock covers `WatchRule.judge` alone, including map validation,
+the Wasm calls, report assembly and JSON encoding. No building, Wasmtime compilation, examples,
+file input, map loading or terminal output is on this clock. Both guests
+must run every subject every turn. The driver checks each module digest
+against the Wasm bytes that ran. All other report bytes must match
+across builds.
+
+| Judging alone | Calls | Findings | Old watch ms | Workspace `rule` ms |
+| --- | ---: | ---: | ---: | ---: |
+| `post.clear`, 100,000 rows | 50,000 | 4,999 | 236.1 / 309.8 | 227.5 / 350.0 |
+| `chute.steep`, 262,144 stretches | 2,048 | 256 | 130.5 / 185.4 | 117.0 / 158.0 |
+
+The first map has 50,000 posts and 50,000 slides. The heavy rule,
+[chute.steep](../tests/park/rules/chute_steep.rs), reads both heights
+and computes a distance and rounded gradient on every stretch of 2,048
+chutes with 129 surveyed positions each. One in eight has a steep
+stretch in the middle. All 202 timed pairs agreed apart from the expected
+module digest.
+
+The `rule` guest judged faster in 61 of 101 pairs on the large map and
+70 of 101 pairs on the heavy rule. The large map p95 rose by 40.2 ms.
+These two cases on a shared machine do not establish a general speedup.
+The comparison changes the guest build as a whole, including code
+generation units and line tables. It cannot isolate the cost of LTO.
+
+### Reproduce the Rust profile comparison
+
+Linux 6.18.64 x86-64, AMD EPYC 9V74, four CPUs by quota, 16 GiB,
+Python 3.12.14 and Rust nightly-2026-12-26. No other test suite ran
+during timing. Use separate checkouts of the two commits with their own
+installed extensions. Copy [rust_profile.py](rust_profile.py) to
+`bench/` in both checkouts. Set `runs` to the same absolute output
+directory outside both trees. Run this first with `side=before` in the
+old tree and then with `side=after` in the new tree.
+
+```sh
+export CARGO_BUILD_JOBS=4
+unset CARGO_PROFILE_RELEASE_LTO
+CARGO_PROFILE_RELEASE_LTO=false uv sync --locked --reinstall-package loxodrome
+make measures
+mkdir -p "$runs/$side"
+.venv/bin/python bench/rust_profile.py --save "$runs/$side" --turns 31 > "$runs/$side/terminal.jsonl"
+.venv/bin/python bench/instant.py --table < "$runs/$side/terminal.jsonl"
+```
+
+The release override above applies only to building the Python host.
+The driver records the cold build and judgement first in `stages.json`,
+then the 31 edits. It keeps both original Wasm guests. Run this in the
+new tree for the separate judging clocks.
+
+```sh
+.venv/bin/python bench/rust_profile.py --judge "$runs/before" "$runs/after" --turns 101 > "$runs/judge.jsonl"
+.venv/bin/python -m tests.test_watch_rust_inputs
+```
+
 ## Earlier private builds through `2dcafbb`
 
 The following tables predate the return to the workspace `rule` profile.
