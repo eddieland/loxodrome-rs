@@ -241,3 +241,40 @@ def test_sample_count_must_fit_in_a_vector() -> None:
     cap = 2 * sys.maxsize + 1
     with pytest.raises(InvalidGeometryError, match="too many samples to store"):
         line.densify(None, 4.0 / cap, cap)
+
+
+def test_exact_sides_of_a_sloping_edge() -> None:
+    u = 2.0**-53
+    a, b, p = (-3, -1), (3, 1), (3 * u, u)
+    with pytest.raises(InvalidGeometryError, match="nonzero area"):
+        Polygon([a, b, p, a])
+    exterior = [a, b, (3, -1), a]
+    for lat in (3 * u, 2.5 * u):
+        with pytest.raises(InvalidGeometryError, match="keep hole 1 strictly inside"):
+            Polygon(exterior, [[(1, -0.5), (1, 0), (lat, u), (1, -0.5)]])
+    Polygon(exterior, [[(1, -0.5), (1, 0), (3.5 * u, u), (1, -0.5)]])
+
+
+def test_a_single_bit_can_decide_area_and_containment() -> None:
+    t = (1, 1 + 2.0**-52)
+    Polygon([(4, 4), (0, 0), t, (4, 4)])
+    Polygon([(0, 0), (0, 4), (4, 4), (0, 0)], [[(0.25, 1), t, (0.25, 2), (0.25, 1)]])
+    s = math.ulp(0.0)
+    Polygon([(0, 0), (0, s), (s, 0), (0, 0)])
+
+
+def test_name_the_ring_that_needs_closing() -> None:
+    exterior = [(0, 0), (0, 1), (1, 1), (1, 0)]
+    hole = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
+    with pytest.raises(InvalidGeometryError) as error:
+        Polygon(exterior)
+    assert (
+        str(error.value)
+        == "close the exterior ring by repeating the first vertex after at least three distinct vertices"
+    )
+    exterior.append(exterior[0])
+    with pytest.raises(InvalidGeometryError) as error:
+        Polygon(exterior, [hole])
+    assert str(error.value) == "close hole 1 by repeating the first vertex after at least three distinct vertices"
+    hole.append(hole[0])
+    Polygon(exterior, [hole])

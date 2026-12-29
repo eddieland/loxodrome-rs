@@ -367,8 +367,9 @@ class Polygon:
     pairs. Draw the exterior counterclockwise and holes clockwise with east
     to the right. Use simple rings with nonzero area. Keep every hole
     strictly inside the exterior, including its edges. These checks use
-    flat longitude and latitude. Invalid rings or contact with the
-    exterior raise InvalidGeometryError. Check self-intersections and
+    the exact binary coordinates on a flat longitude and latitude
+    plot. Invalid rings or contact with the exterior raise
+    InvalidGeometryError. Check self-intersections and
     overlap between holes separately.
     """
 

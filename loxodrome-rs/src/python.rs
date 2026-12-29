@@ -748,6 +748,7 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
     types::GeodistError::EmptyPointSet => EmptyPointSetError::new_err(message),
     types::GeodistError::InvalidRingOrientation { .. }
     | types::GeodistError::HoleOutsideExterior { .. }
+    | types::GeodistError::IncompleteRing { .. }
     | types::GeodistError::ZeroAreaRing { .. }
     | types::GeodistError::InvalidDensificationStep(_)
     | types::GeodistError::SampleStorageExceeded

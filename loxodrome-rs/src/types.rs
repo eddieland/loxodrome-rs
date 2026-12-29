@@ -52,6 +52,11 @@ pub enum GeodistError {
     /// One for the first hole, then two and so on.
     part_index: usize,
   },
+  /// Too few vertices to enclose a region or a missing closing vertex.
+  IncompleteRing {
+    /// None for the exterior, one for the first hole, then two and so on.
+    part_index: Option<usize>,
+  },
   /// A ring with zero signed area has no orientation.
   ZeroAreaRing {
     /// None for the exterior, one for the first hole, then two and so on.
@@ -75,9 +80,9 @@ pub enum GeodistError {
   InvalidDensificationStep(&'static str),
   /// The requested samples cannot fit in a vector, even with this cap.
   SampleStorageExceeded,
-  /// Too few coordinates after removing repeats, no parts or an open ring.
+  /// Too few coordinates after removing repeats or no parts.
   DegeneratePolyline {
-    /// Zero-based part, or none for a single line, exterior or absent list.
+    /// Zero-based part, or none for a single line or absent list.
     part_index: Option<usize>,
   },
   /// Vertex validation failed with part/vertex index context.
@@ -145,6 +150,16 @@ impl fmt::Display for GeodistError {
         write!(
           f,
           "keep hole {part_index} strictly inside the exterior without touching or crossing it"
+        )
+      }
+      Self::IncompleteRing { part_index } => {
+        match part_index {
+          Some(index) => write!(f, "close hole {index}")?,
+          None => write!(f, "close the exterior ring")?,
+        }
+        write!(
+          f,
+          " by repeating the first vertex after at least three distinct vertices"
         )
       }
       Self::ZeroAreaRing { part_index } => match part_index {

@@ -160,6 +160,39 @@ rounding. The two surface positions coincide.
 axes for which `mean_radius()` returned infinity. Construction and
 validation now reject a non-finite `2a + b` sum.
 
+### Polygon checks on the supplied coordinates
+
+Use the exact sign of the signed area for orientation and of each
+triangle for side tests. Sum positive and negative products separately
+in integer units of 2⁻²¹⁴⁸ square degrees. The existing 10⁻⁹ degree
+closure allowance applies only to the endpoints. An open ring now
+reports which ring to close and how. Rings must still be simple and
+holes disjoint.
+
+For a regression check, set `u = 2⁻⁵³`. In latitude, longitude order,
+`(-3,-1)`, `(3,1)` and `(3u,u)` lie on one line. Moving the last
+latitude to `2.5u` puts it to the right of the directed edge.
+Conversely, the triangle `(4,4), (0,0), (1,1+2⁻⁵²)` has positive
+doubled area `2⁻⁵⁰`. See [the tests](../loxodrome-rs/src/polygon.rs).
+
+We compared `Polygon::new` on the same 300,000 invented inputs
+(Python random seed 943849, 15,000 per family). They included tiny
+rectangles, nearly flat triangles, concave shells, holes touching or
+crossing an edge, and holes one representable step inside or outside.
+An independent Python check scaled each coordinate's exact integer
+ratio to a common denominator, then used integer area sums, winding
+numbers at every hole vertex and segment intersections. The check
+classified 180,000 as valid and 120,000 as invalid.
+
+| Revision | Valid refused | Invalid accepted | Valid accepted by main but lost |
+| --- | ---: | ---: | ---: |
+| Main `e55fac8` | 45,166 | 92,797 | 0 |
+| `9438b49` | 51,091 | 4,364 | 30,572 |
+| Exact signs | 0 | 0 | 0 |
+
+These are counts on deliberately difficult inputs. All 134,834 valid
+polygons that main accepted still passed.
+
 ## Other traps for maintainers
 
 The old pages did not specify these cases. Do not assume that every
