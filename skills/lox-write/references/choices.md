@@ -61,19 +61,24 @@ Returning early for the shelf would skip the book too.
 Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
 Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.
 `shelf.written(Shelf.books)` counts entries, including repeats and
-absent targets. `len(shelf.books)`
-needs the targets. A missing list gives `missing_link`. Supply `[]` for none.
+absent targets. `len(shelf.books)` needs the targets. Supply `[]` for none.
 A reverse list counts each source once. A source with an omitted list
 can give `unknown_incoming`. Supply all tables on maps. Examples treat
 unmentioned tables as empty.
 
 Use `each=Shelf.books` and arguments `shelf: Shelf, other: Book`
-to judge each link. With `staffed=False` on S, B present and X missing,
+to judge each link. If S omits the list, an active shelf gives
+`missing_link`. An exempt shelf gives no answer for the omitted list.
+
+On a **complete map** with `staffed=False` on S, B present and X missing,
 expect two answers for `S/B` and `no_verdict("S/X", "schema")`.
 Give each expected failure or gap as another argument to `Example`.
 In the report check the gap's `cause` against `schema.missing_target/S@books`.
-If S is exempt, the schema still reports X missing. There is no
-separate gap for `S/X`, and both checks of B still run.
+If S is exempt, the schema still reports X missing, with no gap for `S/X`.
+
+When a survey window limits the book table, X may lie outside it.
+There is no schema finding for X. An active S gives `outside_coverage`
+on `S/X`. With S exempt, X leaves no trace. Both checks of B still run.
 
 Following the list yourself needs all the targets. Use `each` to
 keep the other answers when one target is missing.
