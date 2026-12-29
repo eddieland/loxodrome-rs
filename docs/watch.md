@@ -99,5 +99,5 @@ The host joins consecutive batches in subject order and checks their
 combined fuel. Memory growth, a stop or a doubtful fuel total requires
 a fresh serial judgement. `--once` runs a full check.
 
-See [save timings](../bench/instant.md) and the
+See [terminal timings](../bench/instant.md), [page timings](../bench/live.md) and the
 [second-night experiment](../bench/full-size.md#second-night).
