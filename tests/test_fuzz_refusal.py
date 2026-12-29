@@ -73,6 +73,7 @@ def test_worker_keeps_witness_without_replay(tmp_path: Path) -> None:
     with redirect_stdout(text):
         _print(dict(result, file="rules/lanes.py", last=original["failure"]))
     assert "example replay refused" in text.getvalue()
+    assert "--json" in text.getvalue() and "failure.map" in text.getvalue()
     assert "lox try" not in text.getvalue() and "Example(" not in text.getvalue()
 
 

@@ -318,7 +318,9 @@ def _print(report: Record) -> None:
             print(f"    {len(missed) - 5} more missed {label}, use --json for the full list")
     if "incomplete" in report:
         print("  incomplete", report["incomplete"])
-        if (last := report.get("last")) and not (failure and failure["example"] == ""):
+        if failure and failure["example"] == "":
+            print("  Run again with --json and read failure.map for the failing map.")
+        elif last := report.get("last"):
             _replay(report, last, sys.stdout)
 
 
