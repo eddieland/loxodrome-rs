@@ -419,13 +419,14 @@ impl Section {
       format: u32,
     }
     let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
-    let Form { format } = serde_json::from_str(text).map_err(wrong)?;
+    let raw = loxodrome_digest::json::read(text).map_err(wrong)?;
+    let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
     if format != FORMAT {
       return Err(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
-    let section: Self = serde_json::from_str(text).map_err(wrong)?;
+    let section: Self = serde_json::from_value(raw).map_err(wrong)?;
     let id = &section.rule.id;
     if id == "shared" {
       return Err("Choose another rule id because [shared] holds folder settings".into());

@@ -980,3 +980,14 @@ fn repeated_columns_are_refused_before_inserting_rows() {
   map.add(&batch).unwrap();
   assert_eq!(map.number(0, 0), 10.);
 }
+
+#[test]
+fn schema_kind_and_column_names_are_unambiguous() {
+  for (pointer, name) in [("/kinds/1/name", "line"), ("/kinds/2/properties/1/name", "size")] {
+    let mut layout = schema();
+    *layout.pointer_mut(pointer).unwrap() = json!(name);
+    let why = Schema::read(&signed(layout).to_string()).unwrap_err();
+    assert!(why.contains("once") && why.contains(name), "{why}");
+  }
+  Schema::read(&schema().to_string()).unwrap();
+}

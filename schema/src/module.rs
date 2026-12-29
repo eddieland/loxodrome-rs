@@ -111,7 +111,7 @@ fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
 }
 
 fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
-  let mut said: Value = serde_json::from_str(said).map_err(|error| no_json(&error))?;
+  let mut said: Value = loxodrome_digest::json::read(said).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
   let stamp = said.as_object_mut().and_then(|said| said.remove("stamp"));
   let wanted = stamp.map(|stamp| stamp.as_u64().unwrap_or(0).to_le_bytes());

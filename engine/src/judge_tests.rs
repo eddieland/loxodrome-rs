@@ -1361,6 +1361,26 @@ fn numbered() -> Value {
 }
 
 #[test]
+fn declare_each_setting_once_in_both_the_source_and_the_module() {
+  let fill = |text: &str| crate::settings::fill(&on().to_string(), text, NUMBERS);
+  let mut source = numbered();
+  source["rule"]["comparison"] = json!({"min_width_mm":"exact"});
+  let repeat = |s: &str| {
+    s.replace(
+      r#""min_width_mm":"exact""#,
+      r#""min_width_mm":"rounded","min_width_mm":"exact""#,
+    )
+  };
+  let text = source.to_string();
+  let error = fill(&repeat(&text)).unwrap_err();
+  assert!(error.contains("min_width_mm") && error.contains("once"), "{error}");
+  let complete = fill(&text).unwrap();
+  let error = crate::rule::Section::parse(&repeat(&complete)).unwrap_err();
+  assert!(error.contains("min_width_mm") && error.contains("once"), "{error}");
+  crate::rule::Section::parse(&complete).unwrap();
+}
+
+#[test]
 fn named_numbers_need_a_reason_range_and_version() {
   let fill = |file: &str| crate::settings::fill(&on().to_string(), &numbered().to_string(), file);
   let said: Value = serde_json::from_str(&fill(NUMBERS).unwrap()).unwrap();

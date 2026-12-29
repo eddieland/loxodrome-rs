@@ -141,7 +141,7 @@ struct Except {
 pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let schema = Schema::read(schema)?;
   let mut said: Value =
-    serde_json::from_str(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
+    loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
   let rule = said
     .get_mut("rule")
     .filter(|rule| rule.is_object())

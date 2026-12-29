@@ -947,9 +947,12 @@ impl Layout {
   /// already has an edition. An error leaves the layout unchanged.
   pub fn take(&mut self, module: &[u8]) -> Result<(), String> {
     let section = loxodrome_digest::module::section(module, "measures");
-    let section: Value = section
-      .and_then(|text| serde_json::from_slice(text).ok())
-      .unwrap_or_default();
+    let Some(text) = section else { return Ok(()) };
+    let section = match serde_json::from_slice(text) {
+      Ok(loxodrome_digest::json::Unique(value)) => value,
+      Err(error) if error.is_data() => return Err(format!("Rebuild the measurements. {error}")),
+      Err(_) => return Ok(()),
+    };
     if loxodrome_digest::module::fits(&self.whole(), &section).is_err() {
       return Ok(());
     }
