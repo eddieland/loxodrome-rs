@@ -148,3 +148,24 @@ def test_a_refused_packed_map_asks_for_the_right_format(garden: Path, stale: boo
     assert ("Rebuild" if stale else "Finish writing") in problem["text"]
     garden.write_bytes(data)
     assert not json.loads(run(garden, *args))["problems"]
+
+
+@pytest.mark.parametrize("field", ["format", "words_of_core"])
+def test_rebuild_the_stale_measurements_in_place(tmp_path: Path, field: str) -> None:
+    schema = tmp_path / "schema.toml"
+    schema.write_bytes((PARK / schema.name).read_bytes())
+    output = tmp_path / "measures/park-measures.wasm"
+    output.parent.mkdir()
+    good = (PARK / "measures/park-measures.wasm").read_bytes()
+    revision = f'"{field}":3'.encode()
+    assert revision in good
+    output.write_bytes(good.replace(revision, revision[:-1] + b"2"))
+    with pytest.raises(ValueError, match=f"Rebuild.*{field}"):
+        core.print_schema("layout", str(schema))
+    # The measurement crate needs its kinds before it can build the replacement.
+    core.print_schema("rust", str(schema))
+    raw = Path("target/wasm32-unknown-unknown/rule/park_measures.wasm")
+    command = ["cargo", "run", "-q", "--locked", "-p", "loxodrome-schema", "--", "measures"]
+    subprocess.run([*command, schema, "measures/lib.rs", raw, output], check=True)
+    assert output.read_bytes() == good
+    assert json.loads(core.print_schema("layout", str(schema)))["measures"]["closest"]["edition"] == core.digest(good)
