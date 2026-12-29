@@ -891,3 +891,116 @@ def test_direct_load_stops_before_asking_for_the_next_table() -> None:
         core.load_tables([table])
         with pytest.raises(ValueError, match="fresh map"):
             core.load_tables([object()])
+
+
+@pytest.mark.parametrize("keys", ["AB", "BA", "ABC", "CBA"])
+def test_native_post_batches_are_one_table(keys: str) -> None:
+    post = schema.module.Post
+    batches = [framed(post, key, [i]) for i, key in enumerate(keys)]
+    batches.insert(1, empty_batch(schema.module.Net))
+    batches.insert(1, empty_batch(schema.module.Slide))
+    bad = [*batches[:-1], batches[0]]
+    with closing(Map(schema)) as on, closing(Judge(schema, park.rule("post.load"))) as judge:
+        before = snapshot()
+        with pytest.raises(ValueError, match=f"post row {len(keys)}.*{keys[0]} appears twice"):
+            core.load_tables(bad)
+        assert snapshot() == before
+        core.load_tables(batches)
+        assert not on.findings
+        assert [core.id_of(t) for t in core.things(schema.kinds.index(post))] == list(keys)
+        assert not json.loads(snapshot())["ordinals"]
+        passed = judge.all(record_passes=True).passed
+        assert passed and sorted(passed) == sorted(f"post.load/{key}" for key in keys)
+    for attempt in (batches, bad):
+        with _unchanged_map(), pytest.raises(ValueError, match="fresh map"):
+            core.load_tables(attempt)
+
+
+@pytest.mark.parametrize("keys", ["AB", "ABC"])
+@pytest.mark.parametrize("arrow", [False, True])
+def test_links_and_duplicate_ids_between_batches(keys: str, arrow: bool) -> None:
+    corner = schema.module.Corner
+
+    def load(ids: str) -> Map:
+        rows = [{"id": [key], "part_of": [target]} for key, target in zip(ids, ids[1:] + ids[:1], strict=True)]
+        if arrow:
+            pa = pytest.importorskip("pyarrow")
+            batches = [pa.record_batch(row) for row in rows]
+            return open_map(schema, corner=pa.RecordBatchReader.from_batches(batches[0].schema, batches))
+        native = [_read(schema, corner, Table(row), {}, None) for row in rows]
+        loaded = Map._from_tables(schema, native, None, False, lambda _: None)
+        assert isinstance(loaded, Map)
+        return loaded
+
+    duplicate = keys[:-1] + keys[0]
+    with _unchanged_map(), pytest.raises(SchemaError, match="A appears twice"):
+        load(duplicate)
+    for previous in ([], [{"id": "old"}]):
+        with closing(Map.of_rows(schema, dict(crs="OGC:CRS84", corner=previous))) as on:
+            before = snapshot()
+            with pytest.raises(SchemaError, match="A appears twice"):
+                load(duplicate)
+            assert core.selected() == on.number and snapshot() == before
+            with closing(load(keys)) as loaded:
+                assert not loaded.findings
+                things = core.things(schema.kinds.index(corner))
+                assert [core.id_of(t) for t in things] == list(keys)
+                assert [core.id_of(core.link_at(t, corner.part_of.number, 0)) for t in things] == list(
+                    keys[1:] + keys[:1]
+                )
+            on.use()
+            assert snapshot() == before
+
+
+def test_native_batches_keep_rejected_rows_and_source_types_in_order() -> None:
+    posts = [framed(schema.module.Post, key, [0]) for key in ["A", "2", "B"]]
+    posts[1].integer_ids = [True]
+    posts[1].positions.lat[0] = 91_000_000_000
+    with closing(Map(schema)) as on:
+        core.load_tables(posts)
+        [finding] = on.findings
+        assert finding["row"] == 2 and finding["sources"] == [{"kind": "post", "id": 2}]
+        assert json.loads(snapshot())["ordinals"] == {"B": 3}
+
+
+def test_native_batches_must_agree_on_units() -> None:
+    pytest.importorskip("numpy")
+
+    def net(key: str, unit: str) -> object:
+        data = {"id": [key], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
+        return _read(schema, schema.module.Net, Table(data, crs="OGC:CRS84", units={"tested_with": unit}), {}, None)
+
+    with closing(Map(schema)):
+        before = snapshot()
+        with pytest.raises(ValueError, match="net.*units"):
+            core.load_tables([net("A", "kg"), net("B", "g")])
+        assert snapshot() == before
+        core.load_tables([net("A", "kg"), net("B", "kg")])
+        assert [core.number_of(t, schema.module.Net.tested_with.number) for t in (0, 1)] == [250000, 250000]
+
+
+def test_same_length_prefixes_can_disagree_across_batches() -> None:
+    def corner(prefix: str) -> object:
+        return _read(schema, schema.module.Corner, Table({"id": [1]}, prefix=prefix), {}, None)
+
+    with closing(Map(schema)):
+        before = snapshot()
+        with pytest.raises(ValueError, match="corner.*prefix"):
+            core.load_tables([corner("C:"), corner("D:")])
+        assert snapshot() == before
+
+
+@pytest.mark.parametrize("column", [False, True])
+@pytest.mark.parametrize("recover", [False, True])
+def test_repeated_name_in_the_last_mapping_preserves_the_judged_map(column: bool, recover: bool) -> None:
+    pytest.importorskip("numpy")
+
+    class Repeated(dict[str, Any]):
+        def getall(self, key: str) -> list[Any]:
+            return [self[key]] * (2 if key == "tested_with" else 1)
+
+    data = {"id": ["N"], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
+    units = {"tested_with": "kg"}
+    net = Table(Repeated(data) if column else data, crs="OGC:CRS84", units=units if column else Repeated(units))
+    with _unchanged_map(), pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, corner={"id": ["C"]}, net=net, recover=recover)
