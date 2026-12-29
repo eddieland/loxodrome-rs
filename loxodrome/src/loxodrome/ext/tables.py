@@ -424,7 +424,13 @@ def _recover(
                 if policy == "unknown":
                     continue
             elif prop.links:
-                value = [_row_id(v) for v in value] if isinstance(value, (list, tuple)) else _row_id(value)
+                # JSON accepts a scalar as a singleton list. Letting it through
+                # here would skip source-id resolution in _connect.
+                if prop.several and not isinstance(value, (list, tuple)):
+                    raise SchemaError(f"{where} row {i}: expected a list of ids")
+                if not prop.several and isinstance(value, (list, tuple)):
+                    raise SchemaError(f"{where} row {i}: expected one id")
+                value = [_row_id(v) for v in value] if prop.several else _row_id(value)
             row[prop.name] = _json_cell(value)
         if prop.links:
             links: list[list[str] | None] = []

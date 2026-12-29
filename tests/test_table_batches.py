@@ -404,3 +404,39 @@ def test_failed_table_load_leaves_the_map_ready_to_retry() -> None:
             }
         )
         assert not on.findings and judge.all(record_passes=True).passed == ["net.tested/N"]
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_a_scalar_cannot_bypass_the_prefix_on_a_list_of_links(recover: bool) -> None:
+    pytest.importorskip("numpy")
+    posts = Table(
+        {"id": ["1", "P:1"], "geometry": [(0, 0), (0, 0.00001)], "age_group": ["all", "all"]},
+        crs="OGC:CRS84",
+        prefix="P:",
+    )
+
+    def slides(value: object) -> Table:
+        return Table(
+            {"id": ["S"], "geometry": [[(0, 0), (0.00001, 0)]], "posts": [value], "age_group": ["all"]},
+            crs="OGC:CRS84",
+        )
+
+    with pytest.raises(SchemaError, match=r"slide.posts row 0.*list of ids"):
+        open_map(schema, post=posts, slide=slides("P:1"), recover=recover)
+    with closing(open_map(schema, post=posts, slide=slides(["P:1"]), recover=recover)) as on:
+        assert not on.findings
+        with closing(Judge(schema, park.rule("post.near"))) as judge:
+            result = judge.all(record_passes=True)
+            assert not result.passed
+            assert [f["subjects"] for f in result.findings] == [["S", "P:P:1"]]
+
+
+def test_recovery_requires_one_id_for_a_single_link() -> None:
+    def corners(value: object) -> Table:
+        return Table({"id": [1, 2], "part_of": [None, value]}, prefix="C:", nulls={"part_of": "none"})
+
+    with pytest.raises(SchemaError, match="corner.part_of row 1.*one id"):
+        open_map(schema, corner=corners([1]), recover=True)
+    with closing(open_map(schema, corner=corners(1), recover=True)) as on:
+        assert not on.findings
+        assert core.id_of(core.link_at(1, schema.module.Corner.part_of.number, 0)) == "C:1"
