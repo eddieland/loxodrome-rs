@@ -80,6 +80,10 @@ Quantities and units
 Find neighbours
 ---------------
 
+.. autofunction:: in_order
+
+.. autofunction:: reachable
+
 .. autofunction:: near
 
 .. autofunction:: near_if_covered

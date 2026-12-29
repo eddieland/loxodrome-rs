@@ -246,7 +246,7 @@ page-rules:
 	$(if $(LOX_WHEEL),.venv/bin/lox,uv run -q --locked lox) compile example/playground/rules/swing_room.py --out page/swing_room.py.wasm
 
 # Fixtures in all three languages and the cases specific to one or two.
-say_more = walk_first post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
+say_more = walk_first walk_sideways post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_band chute_run \
            pit_size pit_sides chute_drops post_rope slide_total chute_shade post_clear chute_enters chute_turns post_room chute_grade
 park_rs = $(park_all) post_doubles post_stops post_keeps

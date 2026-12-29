@@ -69,3 +69,18 @@ Expect two examples for `pit.depth`. The first passes at 300 mm.
 The second fails at 299 mm.
 
 [Test a rule](test.md) · [Rule reference](rules.rst)
+
+## Order and follow links
+
+Import `in_order` and `reachable` from `loxodrome.rules`. If `beside` lists
+walks, `side = in_order(walk.beside)` copies them in ascending id order.
+Check for an empty list before reading `side[0].pace`. Repeats stay.
+Use `in_order(side, key=lambda w: -w.pace)` for highest pace first with
+ties by ascending id. A missing pace then leaves a gap.
+
+For all other walks connected by those links, use
+`others = reachable(walk, lambda w: w.beside)` and measure `len(others)`.
+Each appears once, by fewest steps and then id, even on cycles.
+A dead end must supply an empty list. A missing link leaves a gap.
+With `steps=3`, a new destination from the third layer also gives a gap.
+A step limit never turns an incomplete count into an exact answer.

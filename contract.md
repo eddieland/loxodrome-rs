@@ -663,3 +663,10 @@ readings retain input order. To avoid claiming a symmetric pair, compare distinc
 ids with the first judged thing second and invert the answer when necessary.
 The shared compiler can mark this operation for offline search with an empty
 `lox.in_order` custom section. Hosts ignore it.
+
+`reachable` uses ordinary reads to expand the specified neighbours. Exclude
+the start and visit each thing once in increasing step count, then by id.
+Propagate incomplete reads. An optional step guard gives `cannot_measure`
+if a new thing is discovered beyond it. No spatial reach or primary reading
+horizon is implied. Checked pieces still expand all used links to closure.
+The optional empty `lox.reachable` section likewise advises offline search only.

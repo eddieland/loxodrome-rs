@@ -10,7 +10,7 @@ from pathlib import Path
 
 from loxodrome.rules.fuzz.maps import Record
 
-_WEIGHT = {"id": 3, "title": 4, "message": 3, "why": 2, "comment": 2, "example": 1}
+_WEIGHT = {"id": 3, "title": 4, "message": 3, "operation": 3, "why": 2, "comment": 2, "example": 1}
 _COMMON = frozenset(
     (
         "a an and are as at be by do does for from how if in is it its of on or "
@@ -51,8 +51,10 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
 
     # A lowered helper can be invisible in the author's wording. Keep the
     # evidence separate from the actual title and from map dependencies.
+    if section.get("reachable") or "reachable" in tokens(rule["text"]):
+        add("operation", "reachable: connected things downstream through links, breadth first", file)
     if section.get("in_order"):
-        add("message", "in_order: first by id, stable sort with ties by id", file)
+        add("operation", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)
     for i, part in enumerate(rule["text"].splitlines()):
         add("message" if i else "title", part, file)

@@ -934,3 +934,27 @@ export function inOrder<T extends Thing>(things: readonly T[], key?: (one: T) =>
   });
   return keyed.map(item => item.one);
 }
+
+/** All other reachable things once, by hop count then id. Propagate gaps.
+ * A new thing beyond steps gives cannot_measure at the frontier. */
+export function reachable<T extends Thing>(start: T, neighbours: (here: T) => readonly T[], steps?: number): T[] {
+  if (steps !== undefined && (!Number.isSafeInteger(steps) || steps < 0)) throw noVerdictOn("cannot_measure", start);
+  const result: T[] = [];
+  const seen = new Set([start._number]);
+  let layer = [start];
+  while (layer.length) {
+    const following: T[] = [];
+    for (const here of layer) {
+      for (const other of neighbours(here)) {
+        if (seen.has(other._number)) continue;
+        if (steps === 0) throw noVerdictOn("cannot_measure", here);
+        seen.add(other._number);
+        following.push(other);
+      }
+    }
+    layer = following.length > 1 ? inOrder(following) : following;
+    for (const one of layer) result.push(one);
+    if (steps !== undefined) steps--;
+  }
+  return result;
+}

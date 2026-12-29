@@ -208,3 +208,24 @@ about = "Paces per mark."
 [kind.Walk.beside]
 links = "Walk"
 about = "Walks reachable directly to the side."
+
+[kind.Edging]
+about = "A kerb beside one or more walks."
+[kind.Edging.geometry]
+holds = "line"
+required = true
+about = "Surveyed kerb."
+[kind.Walk.left]
+link = "Edging"
+about = "Kerb to the left."
+[kind.Walk.right]
+link = "Edging"
+about = "Kerb to the right."
+[kind.Edging.left_of]
+links = "Walk"
+reverse = "left"
+about = "Walks with this kerb on their left."
+[kind.Edging.right_of]
+links = "Walk"
+reverse = "right"
+about = "Walks with this kerb on their right."

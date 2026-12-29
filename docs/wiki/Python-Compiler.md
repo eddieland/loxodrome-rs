@@ -70,3 +70,13 @@ Byte 60 holds the first subject so even a helper can put it second when
 calling `precedes`. This keeps a sort out of symmetric pair selection.
 The optional empty section `lox.in_order` lets offline search recognise
 the operation without inferring it from pair guards.
+
+## Reachable things
+
+The neighbour expression uses the normal checker and emits ordinary link
+reads. The compiler reuses two frontier lists and marks a handle in a sparse
+bitmap on discovery, before appending it. Clear every allocated page because
+the next judgement can reuse the same memory. Sort each new layer by id,
+append it to the answer and swap frontiers. The optional empty marker
+`lox.reachable` identifies this operation for search. Neither marker grants
+access. For large components see [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/docs/links.md).

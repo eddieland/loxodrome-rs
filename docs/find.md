@@ -82,3 +82,11 @@ usage errors exit 2. For a field or word search, “No matches” means the sear
 examined rules. “No rules to search” means the folder had no candidates.
 Check the path before starting a new rule. A draft given to `--like`
 is excluded from its own results.
+
+Try `lox find tests/park --words "first by id"`, `--words connected` or
+`--words downstream`. The Python and TypeScript compilers mark uses of
+`in_order` and `reachable`, including in called helpers. Search adds
+the corresponding vocabulary even when the rule title omits it.
+For Rust and older builds search uses the wording in the rule and examples.
+It also expands the word `reachable` in a rule description to connected and downstream.
+A word match is a lead. Check the direction with a link query and the code.

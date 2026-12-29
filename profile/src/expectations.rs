@@ -41,6 +41,9 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
     let targets: Vec<(String, String)> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     facts["reports"] = json!(targets);
   }
+  if section(module, "lox.reachable").is_some() {
+    facts["reachable"] = json!(true);
+  }
   if section(module, "lox.in_order").is_some() {
     facts["in_order"] = json!(true);
   }

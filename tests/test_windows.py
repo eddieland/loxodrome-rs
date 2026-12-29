@@ -139,6 +139,42 @@ def test_first_needs_all_targets_but_only_one_pace() -> None:
     assert not empty["passed"] and not empty["gaps"]
 
 
+def sideways() -> Rows:
+    line = [[0, 0], [1000, 0]]
+    a = dict(id="A", geometry=line, left="L", right="R", beside=["D", "B", "A", "B"])
+    b = dict(a, id="B", geometry=[[20000, 0], [21000, 0]], left="K", beside=[])
+    c = dict(a, id="C", geometry=[[30000, 0], [31000, 0]], right="K", beside=[])
+    d = dict(a, id="D", beside=[])
+    kerbs = [dict(id=k, geometry=line) for k in "KLR"]
+    return timeline(
+        ["walk.sideways"],
+        dict(walk=[b, a, d, c], edging=kerbs),
+        dict(covers=dict(shell=SHELL)),
+        dict(covers=dict(shell=SHELL, incoming_m={"walk.left": 5, "walk.right": 5})),
+        dict(edging=None),
+        dict(edging=kerbs, covers=None, walk=[dict(b, beside=["lost"])]),
+        dict(walk=[b, {key: value for key, value in c.items() if key != "beside"}]),
+        dict(walk=[c, {key: value for key, value in d.items() if key != "right"}]),
+        dict(walk=[d, dict(a, beside=["C"])]),
+    )
+
+
+def test_sideways_needs_the_whole_component() -> None:
+    full, edge, inside, table, lost, incomplete, incoming, shorter = replay(sideways())
+    assert full == inside
+    assert [(f["key"], f["measured"]) for f in full["findings"]] == [("walk.sideways/A", 3)]
+    for snapshot, why in [
+        (edge, "outside_coverage"),
+        (table, "missing_table"),
+        (lost, "schema"),
+        (incomplete, "missing_link"),
+        (incoming, "unknown_incoming"),
+    ]:
+        assert "walk.sideways/A" not in snapshot["passed"]
+        assert [g["reason"] for g in snapshot["gaps"] if g["key"] == "walk.sideways/A"] == [why]
+    assert "walk.sideways/A" in shorter["passed"]
+
+
 def installations() -> Rows:
     frame = dict(id="F", geometry=[[98000, 0], [100000, 0]], posts=["P", "Q"], age_group=None)
     return timeline(
@@ -401,4 +437,4 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps([ordered(), installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))
+    print(json.dumps([ordered(), sideways(), installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))

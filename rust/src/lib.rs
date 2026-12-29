@@ -161,7 +161,7 @@ pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
 pub use map::{Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near, near_if_covered};
-pub use order::{in_order, in_order_by};
+pub use order::{in_order, in_order_by, reachable, reachable_with_limit};
 pub use quantity::{Length, Value, meters, mm};
 pub use rule::{Above, AtLeast, AtMost, Band, Below, Limit, Number, Rule, input};
 pub use serde_json::Value as Json;

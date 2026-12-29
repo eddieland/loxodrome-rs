@@ -228,3 +228,53 @@ of symmetric pairs. Ordinary Python sorting would keep input order on equal read
 Use a pure expression giving a finite number or quantity. Keys are read once per occurrence
 in input order, including a singleton. A missing key gives a gap. Ties always use ascending id.
 Negate only a reading that fits after negation. For a quantity use its count in a suitable unit.
+
+## Connected walks
+
+In [walk.sideways](tests/park/rules/walk_sideways.py) one step follows a direct link
+or crosses a kerb to the walks on its other side. Give the rule one step.
+Use the ordinary properties so the compiler can check the kinds and record all five reads.
+
+```python
+others = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)
+return Measured(len(others))
+```
+
+```ts
+const others = reachable(walk, w => w.beside.concat(w.left.rightOf, w.right.leftOf));
+return others.length;
+```
+
+```rust
+let others = reachable(walk, |w| {
+    let mut next = w.beside()?;
+    next.extend(w.left()?.right_of()?);
+    next.extend(w.right()?.left_of()?);
+    Ok(next)
+})?;
+Ok(measured(others.len() as i64))
+```
+
+Import `reachable` alongside `in_order`. Use a pure function of one thing
+returning a list of the same kind. Follow the direction given. To go downstream
+only, use `reachable(one, lambda stage: stage.ahead)`. The start is excluded
+even on a cycle. Add one to count it. Each other thing appears once, fewest
+steps first and then by id across the entire layer. Every visited thing,
+including the start, needs a complete answer from the function.
+An omitted list, missing target or uncertain reverse read gives its ordinary gap.
+Give an explicit empty list at a dead end.
+
+An optional third argument guards the **whole** traversal. For example,
+`reachable(one, lambda w: w.beside, steps=2)` checks the outgoing links at
+depth two. A new neighbour there gives `cannot_measure` about that frontier
+thing. A loop back to a known thing is fine. Zero permits only the start,
+a negative limit gives a gap. TypeScript takes a positional whole count.
+Rust uses `reachable_with_limit(one, |w| w.beside(), 2)?`.
+This guard never returns a truncated list. Keep configurable limits in settings.
+
+No spatial `reach` or reading `horizon` is needed for links. A step count
+cannot bound a branching count. The piece planner follows the compiled link
+properties to closure even for a guarded rule. A missing delivery, missing
+table or insufficient survey leaves a gap. For reverse reads a window may
+need a justified `covers.incoming_m` for each forward column.
+See [costs and limits](docs/links.md) before running from every member of a large component.

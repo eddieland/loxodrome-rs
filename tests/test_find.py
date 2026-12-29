@@ -481,3 +481,12 @@ def test_first_by_id_without_source(compiled: Path) -> None:
     (compiled / "rules/first.wasm").write_bytes(_module(PARK / "rules/walk_first.py"))
     assert next(iter(hits(compiled, "--words", "first by id"))) == "walk.first"
     assert "walk.first" in hits(compiled, "Walk.beside", "--words", "stable sort")
+
+
+def test_find_connected_and_downstream(compiled: Path) -> None:
+    (compiled / "rules/sideways.wasm").write_bytes(_module(PARK / "rules/walk_sideways.py"))
+    for meaning in ("connected", "downstream"):
+        assert next(iter(hits(compiled, "--words", meaning))) == "walk.sideways"
+    assert "walk.sideways" in hits(
+        compiled, "Walk.beside", "Walk.left", "Walk.right", "Edging.left_of", "Edging.right_of"
+    )

@@ -93,6 +93,7 @@ impl Body<'_, '_> {
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
       Some(Item::Known("in_order")) => return self.in_order(values, named, at, out),
+      Some(Item::Known("reachable")) => return self.reachable(values, named, at, out),
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));

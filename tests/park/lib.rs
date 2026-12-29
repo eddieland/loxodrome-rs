@@ -51,6 +51,7 @@ pub mod kinds {
 pub mod rules {
   loxodrome_rules::rules!(
     walk_first,
+    walk_sideways,
     chute_drops,
     chute_band,
     chute_bare,

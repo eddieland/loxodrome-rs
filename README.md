@@ -120,3 +120,4 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |
 
 Take the [first by id](RULES.md#first-by-id) with `in_order(walk.beside)`. A reading can come first, with id breaking ties.
+Follow [connected walks](RULES.md#connected-walks) with `reachable(walk, lambda w: w.beside)`, excluding the start.

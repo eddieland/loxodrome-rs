@@ -34,3 +34,4 @@
 | [`slide_offset`](rules::slide_offset::judge) | [`AtMost(max_offset_mm)`](rules::slide_offset::RULE) | Compare the distance to each distinct linked post once. Checking for repeats can take quadratic time. [Cases](rules::slide_offset::examples) |
 | [`slide_total`](rules::slide_total::judge) | [`AtMost(max_total_mm)`](rules::slide_total::RULE) | Four links deliberately send a negative repeat count. No links leave no post to pin. [Cases](rules::slide_total::examples) |
 | [`walk_first`](rules::walk_first::judge) | [`AtMost(max_paces)`](rules::walk_first::RULE) | Take the first by id, skipping an empty list. [Cases](rules::walk_first::examples) |
+| [`walk_sideways`](rules::walk_sideways::judge) | [`AtMost(max_others)`](rules::walk_sideways::RULE) | Count reachable walks once, excluding the start. [Cases](rules::walk_sideways::examples) |
