@@ -1,5 +1,7 @@
 # Why did this rule say that?
 
+For a changed verdict, [record both revisions and compare the decisions](first-difference.md).
+
 Copy one key from a finding, gap or recorded pass. Use the **same map, rules and profile**.
 With the wheel or in a checkout, the arguments after the key work as for `lox judge`.
 For a [kept run](keep.md), use `lox explain KEY run.lox` on its own. It uses the saved map, profile and compiled modules.
@@ -111,7 +113,7 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 
 ## Cost of an ordinary run
 
-Only `explain` installs the observer. I timed 100,000 passing pits from `bench.passes` without
+An ordinary judgement installs no observer. I timed 100,000 passing pits from `bench.passes` without
 pass recording, alternating release builds of `54b61a0` and this change on one CPU. Each of six
 batches dropped four warmups and kept 21 pairs. The test build ran alongside, so times varied.
 Median CPU milliseconds ± median absolute deviation went from 242 ± 16 to 241 ± 16 in Python

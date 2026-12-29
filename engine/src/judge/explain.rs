@@ -58,6 +58,94 @@ pub fn word(number: i32, name: &str, args: &[f64], result: f64, source: Value) {
   });
 }
 
+/// As [word], also returning the semantic event in call order. Record the
+/// full key before the host releases any temporary station or partner.
+pub fn recorded_word(number: i32, name: &str, args: &[f64], result: f64, source: Value) -> Option<Value> {
+  on(number, |r| {
+    let Some(trace) = r.trace.as_mut().filter(|t| t.active) else {
+      return Ok(None);
+    };
+    let next = trace.reads.events.len();
+    trace.reads.word(
+      name,
+      args,
+      result,
+      source.clone(),
+      (&r.settings, &r.unit),
+      &trace.sources,
+    );
+    if let Some(mut event) = trace.reads.events.get(next).cloned() {
+      event["kind"] = "read".into();
+      return Ok(Some(event));
+    }
+    if name == "emit_begin"
+      && let Some(&other) = args.first()
+    {
+      return Ok(Some(
+        json!({"kind":"read","op":name,"id":id(other as i32),"code":source}),
+      ));
+    }
+    if matches!(name, "emit" | "emit_gap")
+      && result == 0.
+      && let Some((first, second)) = r.now
+    {
+      return Ok(crate::session::with(|s| {
+        let e = s.call.emitted.last()?;
+        let key = Rule::key(s, &r.section.rule.id, first, second, Some((&e.target, &e.named)));
+        let mut event = json!({"kind":"exit","op":name,"key":key,"code":source});
+        if name == "emit" {
+          event["value"] = json!(e.value / r.unit.factor);
+          event["unit"] = json!(r.unit.name);
+        }
+        Some(event)
+      }));
+    }
+    Ok(None)
+  })
+  .ok()
+  .flatten()
+}
+
+/// The guest's exit, before the engine rounds the primary reading. The
+/// memory word at byte 16 is an integer for counts and a double otherwise.
+pub fn recorded_exit(number: i32, code: Option<i32>, memory: &[u8]) -> Option<Value> {
+  on(number, |r| {
+    let Some((first, second)) = r.now else { return Ok(None) };
+    let key = crate::session::with(|s| Rule::key(s, &r.section.rule.id, first, second, None));
+    // A blocked read unwinds the guest without a return code. The host
+    // discards the pending emissions and records a gap on the base key.
+    let blocked = crate::session::read_status() == 1;
+    let op = match code {
+      _ if blocked => "gap",
+      Some(0) => "measured",
+      Some(1) => "nothing",
+      Some(2) => "gap",
+      _ => "stop",
+    };
+    let mut event = json!({"kind":"exit","op":op,"key":key});
+    if blocked {
+      if let Some(trace) = r.focus() {
+        event["code"] = trace.reads.formed.clone();
+      }
+    } else if code == Some(0) {
+      let bytes = memory
+        .get(16..24)
+        .ok_or("missing reading")?
+        .try_into()
+        .map_err(|_| "missing reading")?;
+      event["value"] = if r.unit.of.is_empty() {
+        json!(i64::from_le_bytes(bytes))
+      } else {
+        json!(f64::from_le_bytes(bytes) / r.unit.factor)
+      };
+      event["unit"] = json!(r.unit.name);
+    }
+    Ok(Some(event))
+  })
+  .ok()
+  .flatten()
+}
+
 /// Where the returned measurement was constructed in a build with lines.
 pub fn formed(number: i32, source: Value) {
   let _ = on(number, |r| {

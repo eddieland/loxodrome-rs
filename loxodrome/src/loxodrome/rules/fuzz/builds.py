@@ -27,6 +27,7 @@ class Builds:
     def __init__(self, work: Path) -> None:
         self.work = work
         self.origin = Path.cwd()
+        self.record = False
         self.root = work / "source"
         self.out = work / "modules"
         self.out.mkdir(exist_ok=True)
@@ -100,7 +101,7 @@ class Builds:
                 ]
             )
             if explain:
-                args.append("explain=1")
+                args.append("explain=decisions" if self.record else "explain=1")
         subprocess.run(
             args, cwd=self.origin, env=dict(os.environ, CARGO_TARGET_DIR=str(cargo)), stdout=sys.stderr, check=True
         )

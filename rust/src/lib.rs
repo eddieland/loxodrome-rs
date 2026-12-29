@@ -228,3 +228,6 @@ pub const fn is(asked: Option<&str>, name: &str) -> bool {
   let Some(asked) = asked else { return false };
   quantity::same(asked, name)
 }
+
+#[doc(hidden)]
+pub mod observed;

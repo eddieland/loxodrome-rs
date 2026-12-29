@@ -1,5 +1,7 @@
 # Repeat a judgement from one file
 
+To compare deciding lines later, [record the key from each revision](first-difference.md) while the trusted sources are available.
+
 Keep the run while you still have the inputs. In a trusted rule folder, add
 `--keep` to the usual command. Include [passing keys](results.md) if you
 will need to check that a particular comparison passed.

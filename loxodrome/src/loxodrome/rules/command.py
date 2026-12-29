@@ -42,6 +42,20 @@ def main() -> int:
     replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
     replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
     replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
+    record = commands.add_parser("record", help="Record one decision from trusted source and a map")
+    record.add_argument("key", metavar="KEY", help="complete comparison key, including partner and station")
+    record.add_argument("rule", type=Path, metavar="RULE", help="source file under rules/ (.py, .rs or .ts)")
+    record.add_argument("--out", type=Path, required=True, metavar="FILE", help="private decision recording")
+    record.add_argument("--map", type=Path, metavar="FILE")
+    record.add_argument("--profile", type=Path, metavar="FILE")
+    record.add_argument("--make", action="store_true", help="rebuild custom measurements in a checkout")
+    record.add_argument("--json", action="store_true", help="print recorded decisions")
+    difference = commands.add_parser("difference", help="Show the first change that affected a recorded key")
+    difference.add_argument("before", type=Path, metavar="BEFORE")
+    difference.add_argument("after", type=Path, metavar="AFTER")
+    difference.add_argument("--html", type=Path, metavar="FILE", help="write an offline comparison")
+    difference.add_argument("--json", action="store_true", help="print all evidence as JSON")
+    difference.add_argument("--maps", type=Path, metavar="DIR", help="write reduced before.json and after.json")
     build.arguments(commands)
     find.arguments(commands)
     fuzz.arguments(commands)
@@ -50,6 +64,10 @@ def main() -> int:
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
+        if given.command in ("record", "difference"):
+            from loxodrome.rules.difference.cli import run as inspect_decision
+
+            return inspect_decision(given)
         if given.command == "upgrade":
             from loxodrome.rules.upgrade import run as apply_edits
 

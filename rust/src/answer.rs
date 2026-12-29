@@ -61,11 +61,11 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
   }
 }
 
-/// Skip the comparison or finish after emitting candidates. This creates
-/// no passing comparison key by itself. For missing data return a gap.
+/// Finish or skip without a verdict. For missing data return a gap.
 ///
 /// # Errors
 /// Always returns `Ok`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub const fn nothing<T>() -> Judged<T> {
   Ok(Measured {
     #[cfg(feature = "explain")]
@@ -77,15 +77,15 @@ pub const fn nothing<T>() -> Judged<T> {
   })
 }
 
+// A zero location is unknown, including calls from outside the recorded files.
 #[cfg(feature = "explain")]
-fn mark(at: &std::panic::Location<'_>) {
+pub(crate) fn location(at: &std::panic::Location<'_>) -> i32 {
   let source = [FILE.get(), "words.rs"]
     .iter()
-    .position(|own| !own.is_empty() && at.file().ends_with(own));
-  let location = source
+    .position(|own| !own.is_empty() && std::path::Path::new(at.file()).ends_with(own));
+  source
     .filter(|_| at.line() <= 0xffff)
-    .map_or(0, |i| (i as i32) << 16 | at.line() as i32);
-  put(56, location);
+    .map_or(0, |i| (i as i32) << 16 | at.line() as i32)
 }
 
 impl<T> Measured<T> {
@@ -329,9 +329,9 @@ pub fn run<T: Value, Taken>(
       return 2;
     }
   };
-  let Some(value) = said.value else { return 1 };
   #[cfg(feature = "explain")]
   mark(said.location);
+  let Some(value) = said.value else { return 1 };
   said.send_bound();
   if T::NAME.is_empty() {
     put(VALUE, value.base() as i64);
@@ -403,6 +403,17 @@ pub(crate) fn watch(file: &'static str) {
       }
     }));
   });
+}
+
+// Earlier builds only mark measurements and gaps at byte 56.
+#[cfg(all(feature = "explain", target_arch = "wasm32"))]
+#[used]
+#[unsafe(link_section = ".debug_lox_nothing")]
+static MARKED_NOTHING: [u8; 1] = *b"1";
+
+#[cfg(feature = "explain")]
+fn mark(at: &std::panic::Location<'_>) {
+  put(56, location(at));
 }
 
 #[cfg(test)]

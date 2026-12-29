@@ -18,3 +18,5 @@ page/THIRD_PARTY.txt
 page/COPYRIGHT-library.html
 loxodrome/COPYRIGHT-library.html
 .lox-find.json
+# A decision recording also contains the source listings.
+*.loxdec
