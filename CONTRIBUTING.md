@@ -11,6 +11,11 @@ See the [trial tasks and results](docs/skill-trials.md).
 
 You need `make`, [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs) and Node 22.13 or later. uv brings Python, and rustup the toolchain that `rust-toolchain.toml` names.
 
+While editing, `make quick` checks Rust formatting and runs Ruff on the
+submitted files. It keeps its tools in `target/quick` and needs no native
+Python extension. Add `types` to check TypeScript too. Try one test below
+for the behaviour you changed.
+
 ```bash
 make library
 ```
@@ -34,8 +39,15 @@ and runs a consumer outside the checkout. It needs the `rust-docs` toolchain
 component for license texts. The last rebuilds the [frozen rules](tests/frozen)
 in all three languages and checks their answers. For edits to that folder,
 [append a change and give the repair](docs/rule-changes.md).
-CI runs these checks on each pull request.
-`make help` lists the rest.
+On four cores, try `make lint test workers=3` to share the Python tests
+by file. Leave out `workers` to run them in order. `make help` lists the rest.
+
+CI runs these checks on each pull request. To repeat one Rules job, run
+`make ci-hosts`, for example, replacing `hosts` with the name in the log.
+Follow `ci-surveys` with `make hunt` and `ci-packages` with `make test-package`.
+Run `ci-replay` on a quiet machine. It compares the time spent on different
+lines of a rule. The early check runs `make quick types` and checks migration
+notes. Only `ci-passed` reports the result of all jobs together.
 
 Run `make docs` for the Rust reference, including optional features.
 Open `target/doc/loxodrome_rules/index.html` for rules or
