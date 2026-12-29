@@ -220,9 +220,10 @@ about = "Spine."
             settings = fragment("except = [{ where") + "\n" + settings
             measure = fragment("return Measured(other.height)")
             examples += f"""
-    Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, books=["B"]),
-            draw(Book, "B", height=mm(101))], fails("S/B", mm(101), at=(0, 0))),
-    Example("One missing", [draw(Shelf, "S", [(0, 0)], {fragment("books=")}), draw(Book, "B", height=mm(101))],
+    Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, {fragment("books=")}),
+            draw(Book, "B", height=mm(101))], fails("S/B", mm(101), at=(0, 0)), fails("S/B", mm(101), at=(0, 0))),
+    Example("One missing", [draw(Shelf, "S", [(0, 0)], {fragment("staffed=False")}, {fragment("books=")}),
+            draw(Book, "B", height=mm(101))],
             fails("S/B", mm(101), at=(0, 0)), {fragment('no_verdict("S/X"')}, fails("S/B", mm(101), at=(0, 0))),"""
         elif name == "emitted":
             measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Measured.')}"

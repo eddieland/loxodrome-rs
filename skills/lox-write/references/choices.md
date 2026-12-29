@@ -68,10 +68,13 @@ can give `unknown_incoming`. Supply all tables on maps. Examples treat
 unmentioned tables as empty.
 
 Use `each=Shelf.books` and arguments `shelf: Shelf, other: Book`
-to judge each link. On a complete map with B present and X missing,
+to judge each link. With `staffed=False` on S, B present and X missing,
 expect two answers for `S/B` and `no_verdict("S/X", "schema")`.
 Give each expected failure or gap as another argument to `Example`.
 In the report check the gap's `cause` against `schema.missing_target/S@books`.
+If S is exempt, the schema still reports X missing. There is no
+separate gap for `S/X`, and both checks of B still run.
+
 Following the list yourself needs all the targets. Use `each` to
 keep the other answers when one target is missing.
 
