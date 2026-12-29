@@ -5,10 +5,11 @@ module = uv run -q --locked lox compile $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
+# A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
+	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -247,7 +248,7 @@ park_ts = $(park_all) post_doubles post_stops post_fills post_counts
 park_py = $(park_all) slide_late
 
 park_modules = $(foreach name,$(1),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true
-park_rust = $(foreach name,$(1),$(call rust,tests/park,$(name),target/$(name).rs.wasm) && ) true
+park_rust = $(foreach name,$(1),$(call rust,tests/park,$(name),target/$(name).rs.wasm,,$(2)) && ) true
 park_scripts = $(foreach name,$(1),$(call script,tests/park,$(name),target/$(name).ts.wasm) && ) true
 
 .PHONY: test-say-more
@@ -256,7 +257,7 @@ test-say-more: types measures
 	$(call park_rust,$(say_more))
 	$(call park_scripts,$(say_more))
 
-.PHONY: park-sources park-rust park-layout
+.PHONY: park-sources park-rust park-one park-two park-three park-layout
 park-layout:
 	$(schema) layout tests/park/schema.toml > target/park.json
 park-sources: park-layout
@@ -264,6 +265,12 @@ park-sources: park-layout
 	$(call park_scripts,$(park_ts))
 park-rust:
 	$(call park_rust,$(park_rs))
+park-one:
+	$(call park_rust,$(wordlist 1,11,$(park_rs)))
+park-two:
+	$(call park_rust,$(wordlist 12,22,$(park_rs)),target/park-two)
+park-three:
+	$(call park_rust,$(wordlist 23,$(words $(park_rs)),$(park_rs)),target/park-three)
 
 .PHONY: test-wasm wasm-checks
 test-wasm: types measures test-try test-typescript page park-sources park-rust wasm-checks ## Judge the small map with what a page loads, in Node, and compare with Python
@@ -301,6 +308,47 @@ replay-checks: combinations
 	cargo test -q --locked -p loxodrome-host --test pieces replay_ -- --ignored
 piece-checks: host-bin
 	node --experimental-strip-types tests/pieces.mjs
+
+# Keep the profiling assertions on an otherwise idle runner. The other
+# Rust test binaries run one at a time too. Tests that start threads still do.
+.PHONY: ci-rust ci-python ci-surveys ci-packages
+ci-rust: export RUST_TEST_THREADS := 1
+ci-rust: check-docs lint-rust test-rust
+ci-python: workers = 3
+ci-python: lint-python test-python
+ci-surveys: test-typescript test-geometry test-random-rules
+ci-packages: test-frozen
+
+# Only these groups have independent outputs. In particular, both engine
+# builds write loxodrome_engine.wasm and each Python rule writes schema.json.
+.PHONY: ci-hosts ci-engines ci-explain ci-replay
+ci-engines:
+	$(MAKE) -j1 page/engine.wasm page/pieces.wasm
+
+ci-hosts: types measures
+	uv sync -q --locked
+	uv run lox check tests/park
+	$(MAKE) -j5 park-one park-two park-three park-sources ci-engines
+	$(MAKE) page-rules wasm-checks
+	$(MAKE) -j2 host-checks piece-checks
+
+# Build only the inputs to each standalone comparison. The hosts above
+# still exercise the complete park in all three languages.
+explain_rules = post_near post_room chute_crossings
+ci-explain: types measures
+	uv sync -q --locked
+	$(call park_modules,$(explain_rules))
+	$(call park_rust,$(explain_rules))
+	$(call park_scripts,$(explain_rules))
+	.venv/bin/python -c 'from tests.test_explain import languages; languages()'
+
+replay_rules = post_room chute_run
+ci-replay: types measures test-try test-profile park-layout
+	.venv/bin/python -c 'from tests.test_explain import stops; stops()'
+	$(call park_modules,$(replay_rules))
+	$(call park_rust,$(replay_rules))
+	$(call park_scripts,$(replay_rules))
+	$(MAKE) replay-checks
 
 .PHONY: test-page
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
