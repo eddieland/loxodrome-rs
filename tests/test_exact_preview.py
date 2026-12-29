@@ -1,9 +1,11 @@
 """Compare the preview with two independent builds on the same park gates."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -404,3 +406,48 @@ def test_preview_uses_fresh_measure_without_installing_it(tmp_path: Path) -> Non
         assert not report.pop("exact_preview")["rules"][0]["changes"]
         assert report == ordinary
         assert (cached.read_bytes() if cached.exists() else None) == previous
+
+
+def test_typescript_output_path_is_one_argument(monkeypatch: pytest.MonkeyPatch) -> None:
+    # If a redirection splits at the space, it truncates the ordinary module.
+    source = Path("example/playground")
+    with TemporaryDirectory(dir="target", prefix="pine_") as project:
+        root = Path(project).resolve().relative_to(Path.cwd())
+        (root / "rules").mkdir()
+        for name in ("schema.toml", "words.ts"):
+            shutil.copyfile(source / name, root / name)
+        for suffix in ("ts", "toml"):
+            shutil.copyfile(source / f"rules/swing_room.{suffix}", root / f"rules/pine.{suffix}")
+        park = json.loads(Path("example/data/playground.json").read_text())
+        park["swing"] = [dict(park["swing"][1], id=f"S{i}") for i in range(225)] + [park["swing"][3]]
+        rows = root / "map.json"
+        rows.write_text(json.dumps(park))
+        cache = Path("target/try") / root
+        cache.mkdir(parents=True)
+        try:
+            cmd = [
+                sys.executable,
+                "-m",
+                "loxodrome.rules.command",
+                "judge",
+                str(root),
+                "--map",
+                str(rows),
+                "--make",
+                "--json",
+            ]
+            ordinary = json.loads(subprocess.check_output(cmd))
+            assert len(ordinary["findings"]) == 225 and len(ordinary["gaps"]) == 1
+            module = cache / "pine.wasm"
+            saved = module.read_bytes()
+            scratch = cache / "pine.wasm temp"
+            scratch.mkdir()
+            monkeypatch.setenv("TMPDIR", str(scratch.resolve()))
+            result = subprocess.run([*cmd, PREVIEW], capture_output=True, text=True)
+            assert module.read_bytes() == saved
+            assert result.returncode == 0, result.stderr
+            preview = json.loads(result.stdout)
+            preview.pop("exact_preview")
+            assert preview == ordinary
+        finally:
+            shutil.rmtree(cache)
