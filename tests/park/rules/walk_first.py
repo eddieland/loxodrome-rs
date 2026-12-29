@@ -13,6 +13,7 @@ def walk_first(walk: Walk) -> Measured:
 
 
 def pair(b: int, c: int) -> list[Drawn]:
+    """Write the later id first, independently of pace."""
     return [
         draw(Walk, "A", [(0, 0), (1, 0)], beside=["C", "B"]),
         draw(Walk, "C", [(0, 2), (1, 2)], pace=c, beside=[]),
