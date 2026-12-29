@@ -295,21 +295,26 @@ mod rules {
   /// Fill a fresh map, then connect links once all kinds are present.
   #[pyfunction]
   fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    on_map(|map| {
+    // A later column, or even its source metadata, can still fail. Never
+    // expose rows to a judge until links and source ids are complete.
+    let mut loaded = on_map(|map| {
       if map.ids.count() != 0 {
         return Err("load_tables needs a fresh map".into());
       }
-      Ok(())
+      Map::new((*map.schema).clone())
     })?;
     for table in &mut tables {
       let batch = table.batch(py)?;
-      on_map(|map| map.add(&batch).map(|_| ()))?;
+      loaded.add(&batch).map_err(PyValueError::new_err)?;
+    }
+    loaded.connect();
+    for table in &tables {
+      table.remember(&mut loaded).map_err(PyValueError::new_err)?;
     }
     on_map(|map| {
-      map.connect();
+      *map = loaded;
       Ok(())
-    })?;
-    table_sources(tables)
+    })
   }
 
   /// Keep the source ids also when the row reader recovered the tables.

@@ -342,3 +342,65 @@ about = "Rides hanging from this post."
         assert [core.id_of(core.link_at(p, rides.module.Post.rides.number, i)) for i in range(3)] == ["N5", "S6", "N5"]
     with pytest.raises(SchemaError, match="post.rides row 0 link 0.*ambiguous.*N5.*S5"):
         open_map(rides, post=post, net=net, slide=Table({"id": [5, 6]}, prefix="S"))
+
+
+def test_failed_table_load_leaves_the_map_ready_to_retry() -> None:
+    from array import array
+    from types import SimpleNamespace
+
+    def batch(kind: Any, name: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            number=schema.kinds.index(kind),
+            ids=[name],
+            positions=None,
+            names={},
+            prefix_bytes=0,
+            integer_ids=[False],
+            numbers=[],
+            texts=[],
+            links=[],
+        )
+
+    net, corner = schema.module.Net, schema.module.Corner
+    first, last = batch(net, "N"), batch(corner, "C")
+    first.positions = SimpleNamespace(
+        starts=array("I", [0, 2]), lon=array("q", [0, 10000]), lat=array("q", [0, 0]), heights=None
+    )
+    first.numbers = [(net.tested_with.number, [250_000.0])]
+    first.texts = [(net.age_group.number, ["all"], set())]
+    first.links = [(net.corner.number, [[]]), (net.posts.number, [["N"]])]
+    last.links = [(corner.part_of.number, [])]
+    with closing(Map(schema)) as on, closing(Judge(schema, park.rule("net.tested"))) as judge:
+        with pytest.raises(ValueError, match="corner.part_of.*length"):
+            core.load_tables([first, last])
+        assert not judge.all(record_passes=True).passed
+        assert not core.things(first.number)
+        last.links = [(corner.part_of.number, [[]])]
+        # A metadata error comes after link checking. It must roll back too.
+        last.integer_ids = []
+        with pytest.raises(ValueError, match="one source type per table id"):
+            core.load_tables([first, last])
+        assert not on.findings and not core.things(first.number)
+        last.integer_ids = [False]
+        core.load_tables([first, last])
+        assert [f["rule"] for f in on.findings] == ["schema.wrong_link_kind"]
+        result = judge.all(record_passes=True)
+        assert not result.passed and result.gaps
+        on.change(
+            {
+                "crs": "OGC:CRS84",
+                "units": {"net": {"tested_with": "kg"}},
+                "net": [
+                    dict(
+                        id="N",
+                        geometry=[[0, 0], [10000, 0]],
+                        age_group="all",
+                        corner=None,
+                        posts=["P"],
+                        tested_with=250,
+                    )
+                ],
+                "post": [dict(id="P", geometry=[0, 0])],
+            }
+        )
+        assert not on.findings and judge.all(record_passes=True).passed == ["net.tested/N"]
