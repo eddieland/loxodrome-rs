@@ -147,9 +147,10 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     folder.write_text(layout, schema.layout)
+    requested = folder.select(use, files, args.rule) if checking and args.rule else files
+    # Build each module once. Repeating it in the host would create a duplicate id.
+    files = list(dict.fromkeys(requested))
     batch = folder.Folder(use, files, _validate) if checking or directory or args.command == "judge" else None
-    if checking and batch and args.rule:
-        files = batch.select(files, args.rule)
     modules = []
     sources = {}
     for file in files:
@@ -191,7 +192,7 @@ def run(args: argparse.Namespace) -> int:
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
     loaded = [str(path) for path in modules + measures]
     if checking and batch:
-        return batch.checked(schema, files, work, [*flags, str(layout), *loaded])
+        return batch.checked(schema, requested, work, [*flags, str(layout), *loaded])
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)

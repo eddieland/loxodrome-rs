@@ -41,8 +41,14 @@ Fix the build before using `--keep`.
 An `ok` from `check` means the Python source passed both sets of examples
 with the current measurements, settings and budgets. It includes trial rules.
 A rule failure exits 1, a setup error 2. Read stderr for the compiler's
-file, line and column. Fix the expression there and check again. Even a
-filtered check validates the folder for duplicate ids. Ruff may edit sources.
+file, line and column. Fix the expression there and check again.
+
+Select Python rules by id or by path from the current directory. Absolute
+paths work too. Results follow the selectors in order, including repeats.
+With selectors, a duplicate id anywhere in the folder makes the request
+ambiguous and exits 2. Without selectors the affected rules fail and the
+rest still run. Only selected rules go to Ruff. If it edits a file, mypy
+checks the batch again before compilation.
 
 Only a run on the intended map with its profile can reveal missing tables,
 data-dependent gaps, overrides, stops or exhausted budgets on those rows.

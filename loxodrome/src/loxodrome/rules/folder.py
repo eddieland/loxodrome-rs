@@ -18,7 +18,7 @@ from uuid import uuid4
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.load import Loaded, Use, check_duplicates, rule_ids
 from loxodrome.rules.schema import Schema
 
 # Bound the type checker's working set and the size of a retry after a bad file.
@@ -91,6 +91,22 @@ def compile_rule(
     return 0
 
 
+def select(use: Path, files: list[Path], names: list[str]) -> list[Path]:
+    """Keep the order and multiplicity of the request, even when two selectors name the same file."""
+    with redirect_stdout(sys.stderr):
+        ids = rule_ids(use, files)
+    check_duplicates(ids)
+    by_id = {name: file for file, name in ids.items()}
+    by_path = {file.resolve(): file for file in files}
+    chosen = []
+    for name in names:
+        match = by_id.get(name) or by_path.get(Path(name).resolve())
+        if match is None:
+            raise SchemaError(f"there is no rule {name}. There are: {', '.join(ids.values())}")
+        chosen.append(match)
+    return chosen
+
+
 class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
@@ -105,7 +121,7 @@ class Folder:
             for start in range(0, len(python), _BATCH):
                 _check(python[start : start + _BATCH], validate, self.errors)
             with redirect_stdout(sys.stderr):
-                loaded = Use.collect(use, self.errors)
+                loaded = Use.collect(use, self.errors, set(python))
             self.schema = loaded.schema
             self.rules = {r.file: r for r in loaded.rules}
             self.ids = loaded.ids
@@ -126,16 +142,6 @@ class Folder:
         if compile_rule(file, base, module, declared, one.times, flags, key):
             raise SchemaError("compilation failed, see compiler diagnostic")
 
-    def select(self, files: list[Path], names: list[str]) -> list[Path]:
-        """Resolve filters after validation so a rejected duplicate cannot hide."""
-        chosen = []
-        for name in names:
-            matches = [file for file in files if self.ids.get(file) == name or file == Path(name)]
-            if not matches:
-                raise SchemaError(f"there is no rule {name}. There are: {', '.join(self.ids.values())}")
-            chosen.extend(matches)
-        return list(dict.fromkeys(chosen))
-
     def checked(self, schema: Schema, files: list[Path], work: Path, args: list[str]) -> int:
         """Require both the judge's admission checks and the original Python examples."""
         from loxodrome.rules.check import check
@@ -146,10 +152,13 @@ class Folder:
         except ValueError as error:
             raise SchemaError(str(error)) from None
         failed = False
+        for file in set(files):
+            module = str(work / f"{file.stem}.wasm")
+            if module in stopped:
+                self.errors[file] = stopped.pop(module)
         for file in files:
             name = self.ids.get(file, str(file))
-            module = str(work / f"{file.stem}.wasm")
-            why = self.errors.get(file, stopped.pop(module, None))
+            why = self.errors.get(file)
             if why is not None:
                 print(f"FAILS {name} ({file}): {why}")
                 failed = True

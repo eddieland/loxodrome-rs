@@ -341,9 +341,8 @@ def test_check_runs_compiled_examples_even_on_cache_hit(garden: Path) -> None:
     settings = garden / "rules/c.toml"
     settings.write_text("trial = true\n" + settings.read_text())
     assert "3 built" in run(garden, "compile", ".")
-    for name in ("swing.c", "rules/c.py"):
-        checked = run(garden, "check", ".", name, code=1)
-        assert "FAILS swing.c" in checked and "stopped" in checked and "swing.a" not in checked
+    checked = run(garden, "check", ".", "swing.c", "rules/c.py", code=1)
+    assert checked.count("FAILS swing.c") == 2 and "stopped" in checked and "swing.a" not in checked
 
 
 def test_check_uses_judge_build_and_settings_without_a_map(garden: Path) -> None:
@@ -438,3 +437,36 @@ def test_check_types_after_ruff(garden: Path) -> None:
     assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
     [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
     assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
+
+
+def test_check_absolute_selector(garden: Path) -> None:
+    checked = run(garden, "check", str(garden), str(garden / "rules/b.py"))
+    assert "ok    swing.b" in checked and checked.count("ok   ") == 1
+
+
+def test_check_repeats_selectors_in_order(garden: Path) -> None:
+    checked = run(garden, "check", ".", "swing.b", "rules/a.py", "rules/b.py", "swing.b")
+    assert [line.split()[1] for line in checked.splitlines()[1:]] == ["swing.b:", "swing.a:", "swing.b:", "swing.b:"]
+
+
+def test_check_filter_does_not_edit_neighbours(garden: Path) -> None:
+    neighbour = garden / "rules/c.py"
+    before = "import os\n" + neighbour.read_text()
+    neighbour.write_text(before)
+    assert "ok    swing.b" in run(garden, "check", ".", "swing.b")
+    assert neighbour.read_text() == before
+
+
+def test_filtered_duplicate_is_a_setup_error(garden: Path) -> None:
+    path = garden / "rules/c.py"
+    path.write_text(path.read_text().replace("swing.c", "swing.a"))
+    for name in ("swing.a", "rules/a.py", "swing.b"):
+        assert run(garden, "check", ".", name, code=2) == ""
+    assert run(garden, "check", ".", code=1).count("FAILS swing.a") == 2
+
+
+def test_check_computed_selector(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    source = path.read_text().replace('"swing.a"', "NAME").replace("@rule(", 'NAME = "swing.a"\n\n\n@rule(')
+    path.write_text(source)
+    assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
