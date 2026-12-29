@@ -232,6 +232,36 @@ mod tests {
   }
 
   #[test]
+  fn a_bad_point_never_reaches_projection_or_restarts_the_row_count() {
+    // Table left, with unknown use and a plan at longitude zero.
+    let point = |id: u8, latitudes: &[i64]| {
+      let mut row = vec![1, 0, 0, 0, id, 0];
+      row.extend((latitudes.len() as u32).to_le_bytes());
+      for lat in latitudes {
+        row.extend(0i64.to_le_bytes());
+        row.extend(lat.to_le_bytes());
+      }
+      row
+    };
+    let first = [vec![3], point(b'A', &[0]), point(b'B', &[0])].concat();
+    let read = |latitudes: &[i64]| {
+      let second = [vec![3], point(b'C', latitudes)].concat();
+      let bytes = file(&[&first, &second]);
+      open((*empty().schema).clone(), bytes.as_slice(), || || ())
+    };
+    // The first two fail grid validation. A missing point fails shape
+    // validation later and must carry the same offset.
+    for latitudes in [&[i64::MIN][..], &[91_000_000_000], &[]] {
+      let why = read(latitudes).unwrap_err();
+      assert!(
+        why.contains("frame 2") && why.contains("left row 3") && why.contains("Rebuild"),
+        "{why}"
+      );
+    }
+    assert_eq!(read(&[89_000_000_000]).unwrap().things(3).count(), 3);
+  }
+
+  #[test]
   fn no_partial_map_on_a_short_read_duplicate_or_bad_cell() {
     // thing A: unknown size, explicitly empty sort, one link, width and count.
     let mut a = b"\x02\x01\0\0\0A\0\x01\x02\x01\0\0\0\x01\0\0\0B\x02".to_vec();
