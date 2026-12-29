@@ -26,14 +26,34 @@ lists pass), `judge` and `diff`.
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
-Every save starts a new build, including a change to just the map or
-profile. The watcher resolves the rule path and chooses the default map
-again. It uses a new private source tree, Python interpreter and bytecode
-directory, a new TypeScript checker or an empty Cargo target. A Rust
-save can take as long as the first build. Without installed Node packages
-the private build runs `npm ci` each time. In both cases TypeScript reads
-the checkout's configuration. As in `--once`, supplied measurement Wasm
-is an input. Rebuild it after editing the measurement sources.
+On every save the watcher resolves the rule path and the default map
+again. As in `--once`, supplied measurement Wasm is an input. Rebuild it
+after editing measurement sources. The following shortcuts use private
+directories on Linux. Closing the watch removes them. When a rule needs
+the ordinary build, the watcher prints the reason on standard error.
+
+* **Python** keeps a compiler process with no project imports. For a rule
+  with a literal declaration, examples and imports from the rule library
+  and generated kinds, it copies the inputs and hashes their names and
+  contents. The last successful Wasm can serve an unchanged build.
+  A changed input gets a new child process. Helpers, executable module
+  code, ambiguous package lookups and custom import paths get a full
+  build with a new interpreter and an empty bytecode directory.
+* **TypeScript** starts the checker and declaration process together.
+  Each save gets a new project and runs the declaration again. Imports
+  can run arbitrary code. Without installed packages the private build
+  runs `npm ci` each time. Both cases read the checkout's configuration.
+* **Rust** can keep one private Cargo target for a stock locked crate.
+  Watch generates kinds with the installed schema compiler and supplies
+  Cargo with verified packages offline. A body edit rebuilds both the
+  native declaration and the Wasm guest, including on edits to nested
+  Rust sources. Changes to the schema or file list replace the target.
+  An unchanged crate can keep both binaries. Watch runs the native
+  declaration and finishes the Wasm with current settings on every save.
+  The guest uses the rule optimization level with 16 code generation
+  units and link-time optimization off. Live and `--once` use this same
+  profile for eligible crates. A changed SDK, custom build script or
+  unverified input can require the full checkout build on every save.
 
 On Linux the watcher listens for writes and renames in the checkout and
 Python search paths, including new packages and link targets. The Python

@@ -1,4 +1,4 @@
-"""A new build for every save. Only completed output crosses the process boundary."""
+"""Build from a private snapshot. Keep only the results of closed compilations."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import printed
+from loxodrome.rules.watch_python import Python
+from loxodrome.rules.watch_rust import Rust
 
 
 @dataclass(frozen=True)
@@ -54,16 +56,22 @@ class Module:
 
 
 class Compiler:
-    """A private source tree, tool processes and Cargo target for exactly one turn."""
+    """Control the compilers and isolate the inputs of each turn."""
 
     def __init__(self, work: Path, file: Path) -> None:
         self.work, self.file = work, file
+        self.python = Python()
+        self.rust = Rust()
+        self.guarded = False
+        self.why = ""
         self.reads: set[Path] = set()
         self.search: set[Path] = set()
         self.worker: subprocess.Popen[bytes] | None = None
 
     def close(self) -> None:
         """Cancel the build and its descendants on interruption."""
+        self.python.close()
+        self.rust.close()
         if (proc := self.worker) is not None:
             self.worker = None
             with suppress(ProcessLookupError):
@@ -79,9 +87,40 @@ class Compiler:
         """Never infer the compiler inputs from a previous successful import."""
         self.reads.clear()
         self.search.clear()
+        if self.file.suffix == ".rs":
+            if not self.guarded:
+                self.rust.close()
+                if observe and not self.why:
+                    self.why = "no SDK monitor"
+                    print(f"Rust build reuse off for {self.file} — {self.why}.", file=sys.stderr, flush=True)
+            with TemporaryDirectory(dir=self.work) as tmp:
+                work = Path(tmp)
+                reason = self.rust.build(work, self.file)
+                if not reason:
+                    self.why = ""
+                    return self._result(work)
+                if observe and self.why != reason:
+                    self.why = reason
+                    print(f"Rust build reuse off for {self.file} — {reason}.", file=sys.stderr, flush=True)
+        if observe and self.file.suffix == ".py":
+            with TemporaryDirectory(dir=self.work) as tmp:
+                work = Path(tmp)
+                reason = self.python.build(work, self.file)
+                if not reason:
+                    self.why = ""
+                    return self._result(work)
+                if self.why != reason:
+                    self.why = reason
+                    print(f"Python build reuse off for {self.file} — {reason}.", file=sys.stderr, flush=True)
         with TemporaryDirectory(dir=self.work) as tmp:
             work = Path(tmp)
             try:
+                if observe and self.file.suffix == ".ts":
+                    if self.why != "declarations can read outside the project":
+                        self.why = "declarations can read outside the project"
+                        print(f"TypeScript rebuilds every save — {self.why}.", file=sys.stderr, flush=True)
+                    if sys.platform == "linux" and self.python.run(work, self.file):
+                        return self._result(work)
                 return self._build(work, observe)
             finally:
                 if observe:
@@ -106,6 +145,7 @@ class Compiler:
         cmd = [
             sys.executable,
             "-B",
+            *(["-P"] if sys.version_info >= (3, 11) else []),
             "-X",
             f"pycache_prefix={work / 'bytecode'}",
             "-m",
@@ -132,6 +172,10 @@ class Compiler:
         if failed or not output.exists():
             message = log.read_text(encoding="utf-8", errors="replace").strip()
             raise SchemaError(message.replace(str(work / "source") + "/", "") or f"could not build {self.file}")
+        return self._result(work)
+
+    def _result(self, work: Path) -> Module:
+        output = work / "rule.wasm"
         folder = work / "source" / self.file.parent.parent
         layout = printed("layout", folder / "schema.toml")
         measures = tuple(p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm")))
@@ -179,4 +223,7 @@ def _compile(work: Path, file: Path, observe: bool) -> int:
 
 
 if __name__ == "__main__":
+    # Resolve compiler imports before making checkout helpers available.
+    # A local typing.py or loxodrome package is not the tool we launched.
+    sys.path.insert(0, str(Path.cwd()))
     sys.exit(_compile(Path(sys.argv[1]), Path(sys.argv[2]), "observe" in sys.argv[3:]))

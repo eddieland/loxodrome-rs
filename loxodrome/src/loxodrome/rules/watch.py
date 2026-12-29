@@ -17,6 +17,7 @@ from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.watch_build import Compiler, Module
 from loxodrome.rules.watch_inputs import Inputs
+from loxodrome.rules.watch_rust import tool_paths
 
 Record = dict[str, Any]
 POLL = 0.008
@@ -179,6 +180,9 @@ class _Watch:
             assert rows is not None
             self.rows = rows
         if self.monitor:
+            if file.suffix == ".rs" and not self.monitor.sdk:
+                self.monitor.guard(tool_paths())
+            self.compiler.guarded = bool(self.monitor.sdk) and self.monitor.fd >= 0
             # Retargeting a link retires its old target. It can still
             # trigger a build, but is no longer an explicit save.
             paths = (self.alias, self.file, self.settings, self.use / "schema.toml", self.profile, self.rows)

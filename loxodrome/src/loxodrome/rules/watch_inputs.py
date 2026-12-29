@@ -14,6 +14,7 @@ import stat
 import struct
 import sys
 from contextlib import suppress
+from importlib.machinery import all_suffixes
 from pathlib import Path
 
 from loxodrome import _loxodrome_rs
@@ -54,7 +55,26 @@ class Inputs:
         self.project = paths[0].absolute().parent.parent
         self.generated = {self.project / f"kinds.{ext}" for ext in ("py", "ts")}
         self.search = {Path(p).absolute() for p in sys.path[1:]}
-        self.host = {Path(sys.executable), Path(_loxodrome_rs.__file__), Path(__file__).parent}
+        self.host = {
+            Path(sys.executable),
+            Path(sys.executable).resolve(),
+            Path(_loxodrome_rs.__file__),
+            Path(__file__).absolute().parent.parent,
+            Path(__file__).resolve().parent.parent,
+            Path(sys.prefix) / "pyvenv.cfg",
+        }
+        # Imports can traverse a linked file at any depth. Keep both the
+        # logical path (retargets) and every installed target (in-place edits).
+        for module in tuple(sys.modules.values()):
+            if source := getattr(module, "__file__", None):
+                path = Path(source).absolute()
+                if path.is_file():
+                    self.host.update((path, path.resolve()))
+        self.startup = {p.resolve() for p in self.search if p.is_dir()}
+        self.host.update(p / name for p in self.startup for name in ("loxodrome", "sitecustomize", "usercustomize"))
+        self.parents = {parent for path in self.host for parent in path.parents}
+        self.custom = {name + ext for name in ("loxodrome", "sitecustomize", "usercustomize") for ext in all_suffixes()}
+        self.sdk: set[Path] = set()
         self.direct = self.paths.copy()
         self.request = 0
         self.generation = 0
@@ -75,10 +95,22 @@ class Inputs:
             os.close(self.fd)
             self.fd = -1
 
+    def guard(self, paths: set[Path]) -> None:
+        """Invalidate the loaded tools on replacement, including through links."""
+        if paths and not self.sdk:
+            paths = paths | {p.resolve() for p in paths}
+            self.sdk = paths
+            self.host.update(paths)
+            self.parents.update(parent for path in paths for parent in path.parents)
+            self.generation += 1
+            if self.fd >= 0:
+                self._listen()
+
     def _listen(self) -> None:
-        # Keep the old set until the replacement is ready. Any changes during
-        # a rescan are covered by the new build that follows it.
-        old = self.fd
+        # Drain the old subscriptions too. A write to a loaded tool while
+        # attaching new directories must invalidate the template.
+        old, dirs, files = self.fd, self.dirs, self.files
+        self.dirs, self.files = {}, {}
         self.fd = self.lib.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         try:
             if self.fd >= 0:
@@ -88,7 +120,10 @@ class Inputs:
             self.close()
         finally:
             if old >= 0:
-                os.close(old)
+                try:
+                    self._events(old, dirs, files)
+                finally:
+                    os.close(old)
 
     def _ignore(self, path: Path) -> bool:
         if self.outputs:
@@ -123,6 +158,7 @@ class Inputs:
         # Follow one component at a time. Resolving straight to the final
         # file hides replacements of intermediate links and missing parents.
         folder = Path(file.anchor)
+        protected = self._loaded(file)
         pending = list(reversed(file.parts[1:]))
         links = 0
         while pending:
@@ -141,6 +177,13 @@ class Inputs:
                     return
                 links += 1
                 target = path.readlink()
+                if protected:
+                    self.host.add(path)
+                    self.parents.update(path.parents)
+                    with suppress(RuntimeError, OSError):
+                        resolved = file.resolve()
+                        self.host.add(resolved)
+                        self.parents.update(resolved.parents)
                 if self.fd < 0:
                     self.contents[path] = os.fsencode(target)
                 if target.is_absolute():
@@ -224,6 +267,9 @@ class Inputs:
             self._path(path)
             if path.is_dir():
                 self._tree(path.resolve())
+        for path in tuple(self.host):
+            if path.is_dir():
+                self._tree(path.resolve())
         for file in [*self.paths, *self.host]:
             self._path(file.absolute())
         for name in ("node", "npm", "cargo", "rustc", "make"):
@@ -231,7 +277,9 @@ class Inputs:
                 self._path(Path(tool).absolute())
 
     def _loaded(self, path: Path) -> bool:
-        return any(path == h or h in path.parents or path in h.parents for h in self.host)
+        if path.parent in self.startup and (path.name in self.custom or path.suffix == ".pth"):
+            return True
+        return path in self.host or any(p in self.host for p in path.parents) or path in self.parents
 
     def poll(self) -> int:
         """Drain writes. Any lost event invalidates the whole observation."""
@@ -253,9 +301,14 @@ class Inputs:
                         if before.get(p) != self.contents.get(p)
                     )
             return self.generation
+        if self._events(self.fd, self.dirs, self.files):
+            self._listen()
+        return self.generation
+
+    def _events(self, fd: int, dirs: dict[int, Path], files: dict[int, Path]) -> bool:
         rescan = False
         with suppress(BlockingIOError):
-            while data := os.read(self.fd, 65536):
+            while data := os.read(fd, 65536):
                 at = 0
                 while at < len(data):
                     wd, mask, _, size = _EVENT.unpack_from(data, at)
@@ -267,16 +320,16 @@ class Inputs:
                         self.generation += 1
                         rescan = True
                         continue
-                    if wd in self.files:
+                    if wd in files:
                         self.generation += 1
-                        self.request += int(self.files[wd] in self.direct)
-                        self.restart |= self._loaded(self.files[wd])
+                        self.request += int(files[wd] in self.direct)
+                        self.restart |= self._loaded(files[wd])
                         continue
-                    folder = self.dirs[wd]
+                    folder = dirs[wd]
                     path = folder / name
-                    if folder not in self.trees and name and name not in self.names[folder]:
+                    if fd == self.fd and folder not in self.trees and name and name not in self.names[folder]:
                         continue
-                    if self._ignore(path):
+                    if self._ignore(path) and path not in self.host and path not in self.parents:
                         continue
                     self.generation += 1
                     self.request += int(path in self.direct)
@@ -287,6 +340,4 @@ class Inputs:
                             self._file(path)
                         except OSError:
                             rescan = True
-        if rescan:
-            self._listen()
-        return self.generation
+        return rescan
