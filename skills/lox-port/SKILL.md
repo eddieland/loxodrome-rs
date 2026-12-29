@@ -12,7 +12,8 @@ description: Move an existing check from another system to loxodrome. Match its 
 2. Freeze the old checker and a representative map. Record what it did
    for **each occurrence**, including passes. Give the new rule a permanent
    id. Search before adding it. Use the project's schema and Python rules
-   as patterns. Source builds can reformat them.
+   as patterns. For a new project, see [preparing the map](references/compare.md).
+   Source builds can reformat rules.
 3. Work out edge examples before coding. Return the reading. Put policy in
    TOML. Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
@@ -33,5 +34,5 @@ Give the reviewer one short sheet. Fill in each line with evidence or
 - [ ] All limits and reasons in settings. No policy thresholds in code.
 - [ ] Same map and settings, both reports with passes, difference list with reasons and human decisions. Zero unresolved.
 - [ ] Search terms and hits, example results, fuzz seed, completed cases and any advice.
-- [ ] Words checked against the project's stability policy. Name each experimental word and its approval or remove it.
+- [ ] Words checked against the project's stability policy (`docs/rule-stability.md` in the archive). Name each experimental word and its approval or remove it.
 - [ ] Build's engine version, rule revision and location of source, settings, examples and comparison evidence.

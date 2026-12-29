@@ -89,6 +89,7 @@ def test_commands(tmp_path: Path) -> None:
     earlier = _earlier_report(tmp_path / "earlier")
     saved.write_bytes(earlier)
     drift = ""
+    passing = []
     shutil.copyfile(tmp_path / "schema.toml", tmp_path / "proposed.toml")
     shutil.copyfile(FIXTURES / "old.py", tmp_path / "old.py")
     for file in (tmp_path / "rules").glob("*.py"):
@@ -113,9 +114,15 @@ def test_commands(tmp_path: Path) -> None:
         if command == "explain":
             if "--json" in args:
                 answer = json.loads(text)
-                assert answer["status"] == {"bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                assert answer["status"] == {"bin.fill/A": "pass", "bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                if args[0] == "bin.fill/A":
+                    [occurrence] = answer["occurrences"]
+                    [reading] = occurrence["readings"]
+                    passing.append((occurrence["status"], reading["measured"], reading["unit"]))
                 if args[0] == "bin.fill/F":
                     drift = answer.get("warning", "")
+                if "--rule" in args:
+                    assert not answer.get("warning")
             else:
                 assert "801 mm" in text
         if command == "find" and "--like" not in args:
@@ -124,6 +131,14 @@ def test_commands(tmp_path: Path) -> None:
             assert not any(json.loads(text)["examples"].values())
     assert saved.read_bytes() == earlier
     assert "module" in drift
+    assert passing == [("pass", 800, "mm")]
+
+
+def test_port_coordinates(tmp_path: Path) -> None:
+    """Use the documented adapter outside the rule, before opening a map."""
+    _examples(tmp_path)
+    point = subprocess.check_output([sys.executable, "positions.py"], cwd=tmp_path, text=True)
+    assert json.loads(point) == [26949, 36175]
 
 
 def test_old_checker_keys(tmp_path: Path) -> None:
@@ -164,8 +179,12 @@ def test_rule_fragments(tmp_path: Path) -> None:
     (tmp_path / "schema.toml").write_text("""name = "library"
 version = 1
 crs = "OGC:CRS84"
+limits_by = ["staffed"]
 [kind.Shelf]
 about = "A shelf."
+[kind.Shelf.staffed]
+holds = "yes or no"
+about = "Is there an attendant?"
 [kind.Shelf.geometry]
 holds = "point"
 required = true
@@ -196,11 +215,21 @@ about = "Spine."
         limit = fragment("Band(")
         settings = f"low_mm = 100\n[numbers]\n{fragment('high_mm =')}"
         if name == "linked":
-            params += ", other: Book"
+            params = fragment("shelf: Shelf,")
             each = fragment("each=") + ", "
-            measure = "return Measured(other.height)"
+            settings = fragment("except = [{ where") + "\n" + settings
+            measure = fragment("return Measured(other.height)")
+            examples += f"""
+    Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, {fragment("books=")}),
+            draw(Book, "B", height=mm(101))], fails("S/B", mm(101), at=(0, 0)), fails("S/B", mm(101), at=(0, 0))),
+    Example("One missing", [draw(Shelf, "S", [(0, 0)], {fragment("staffed=False")}, {fragment("books=")}),
+            draw(Book, "B", height=mm(101))],
+            fails("S/B", mm(101), at=(0, 0)), {fragment('no_verdict("S/X"')}, fails("S/B", mm(101), at=(0, 0))),"""
         elif name == "emitted":
             measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Measured.')}"
+            examples += """
+    Example("One unknown", [draw(Shelf, "S", [(0, 0)], books=["X", "B"]), draw(Book, "X"),
+            draw(Book, "B", height=mm(101))], no_verdict("S@X", "missing_value"), fails("S@B", mm(101), at=(0, 0))),"""
         else:
             limit = fragment("AtMost(")
             settings = "max_bags = 0"
@@ -211,7 +240,7 @@ about = "Spine."
     Example("Over", [S, draw(Book, "B", height=mm(101))], fails("S", 1, at=(0, 0))),"""
         (folder / f"{name}.toml").write_text(f'severity = "warning"\nwhy = "Space for storage."\n{settings}\n')
         rule = folder / f"{name}.py"
-        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, draw, emit, fails, mm, rule
+        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, draw, emit, fails, mm, no_verdict, rule
 from kinds import Book, Shelf
 
 @rule("shelf.{name}", version=1, {each}limit={limit})
@@ -224,3 +253,65 @@ EXAMPLES = [{examples}
 ]
 ''')
         _run(tmp_path, "try", f"rules/{name}.py")
+
+
+def test_warning_and_error_share_one_edge(tmp_path: Path) -> None:
+    """Two comparisons are due on each row, including the shared edge and an unknown value."""
+    _examples(tmp_path)
+    choices = (SKILLS / "lox-write/references/choices.md").read_text()
+    rules = tmp_path / "rules"
+    source = (rules / "bin_fill.py").read_text().split("EXAMPLES =")[0]
+    source = source.replace("import AtMost,", "import Band, Below,")
+    for name, word, level, settings, failures in (
+        (
+            "fill",
+            "Band",
+            "warning",
+            'low_mm = 100\n[numbers]\nhigh_mm = { value = 500, why = "Stop here" }',
+            (101, 499),
+        ),
+        ("stop", "Below", "error", "high_mm = 500", (500,)),
+    ):
+        [limit] = re.findall(rf"`({word}\(.*?\))`", choices)
+        rule = source.replace('AtMost("max_level_mm", Length)', limit).replace("bin.fill", f"bin.{name}")
+        examples = []
+        for depth in (100, 101, 499, 500):
+            expect = f', fails("X", mm({depth}), at=(0, 0))' if depth in failures else ""
+            examples.append(f'Example("{depth}", [draw(Bin, "X", [(0, 0)], level=mm({depth}))]{expect})')
+        (rules / f"bin_{name}.py").write_text(rule + "EXAMPLES = [" + ",\n".join(examples) + "]\n")
+        (rules / f"bin_{name}.toml").write_text(f'severity = "{level}"\nwhy = "Room for grain."\n{settings}\n')
+    rows = json.loads((tmp_path / "map.json").read_text())
+    rows["bin"][0]["level"] = 499
+    rows["bin"][1]["level"] = 500
+    del rows["bin"][2]["level"]
+    (tmp_path / "map.json").write_text(json.dumps(rows))
+    report = json.loads(_run(tmp_path, "judge", ".", "--map", "map.json", "--record-passes", "--json", status=4))
+    assert report["passed"] == ["bin.fill/B", "bin.stop/A"]
+    assert [(f["key"], f["severity"]) for f in report["findings"]] == [
+        ("bin.fill/A", "warning"),
+        ("bin.stop/B", "error"),
+    ]
+    assert [g["key"] for g in report["gaps"]] == ["bin.fill/F", "bin.stop/F"]
+
+
+def test_nearest_survey(tmp_path: Path) -> None:
+    """Check the pass key that an empty example expectation cannot establish."""
+    _examples(tmp_path)
+    source = tmp_path / "bank/map.json"
+    rows = json.loads(source.read_text())
+    for _ in range(2):
+        report = json.loads(_run(tmp_path, "judge", "bank", "--map", "bank/map.json", "--record-passes", "--json"))
+        assert report["passed"] == ["gauge.deck/G@A"]
+        assert not report["gaps"]
+        rows["walk"].reverse()
+        source.write_text(json.dumps(rows))
+
+    # Follow the guide's variation for every partner. A missing height
+    # on the first walk must leave the finding on the second intact.
+    rule = tmp_path / "bank/rules/gauge_deck.py"
+    rule.write_text(rule.read_text().replace("        break\n", ""))
+    rows["walk"][1]["deck"][0][2] = None
+    source.write_text(json.dumps(rows))
+    report = json.loads(_run(tmp_path, "judge", "bank", "--map", "bank/map.json", "--json", status=4))
+    assert [f["key"] for f in report["findings"]] == ["gauge.deck/G@Z"]
+    assert [(g["key"], g["reason"]) for g in report["gaps"]] == [("gauge.deck/G@A", "missing_height")]

@@ -31,6 +31,8 @@ import it and Ruff can edit it. The wheel builds Python.
    Put the question first in the docstring. Return the measurement even
    when it passes. Let the engine apply limits. For rounding, bands, counts,
    links, geometry or multiple answers see [choices](references/choices.md).
+   For a search radius in settings, a tie and missing heights, copy
+   [the nearest boardwalk](references/nearest.md).
 5. Run these checks on your rule. Use your map for watch.
 
    ```sh
