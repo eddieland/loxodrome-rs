@@ -17,7 +17,7 @@ The choice of surface matters. One degree along the equator is 111,195 m on the 
 
 For an arc longer than a quarter turn, the sphere also measures how far the second point lies from the antipode of the first. Close to half a turn the haversine alone can round to one and lose that distance.
 
-Bearings count clockwise from north in degrees. On the surface, all longitudes at the same pole identify one point. Coincident surface points give zero distance and zero bearings, including in a batch. See `different_coordinates_of_one_point_are_zero` in `distance.rs`.
+Bearings count clockwise from north in degrees. On the surface, all longitudes at the same pole identify one point. On the sphere and Earth-like ellipsoids such as WGS84, coincident surface points give zero distance and zero bearings, including in a batch. See `different_coordinates_of_one_point_are_zero` in `distance.rs`.
 
 180° east and 180° west name the same meridian. For points on either side, the sphere adds their offsets from it to keep even a tiny separation.
 

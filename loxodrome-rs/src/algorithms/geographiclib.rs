@@ -43,7 +43,8 @@ impl Geographiclib {
   }
 
   /// Metres and the forward headings at departure and arrival,
-  /// clockwise from north in degrees. Coincidence gives three zeroes.
+  /// clockwise from north in degrees. On Earth-like ellipsoids,
+  /// coincidence gives three zeroes.
   /// See [`crate::GeodesicSolution`] for wraparound and ambiguous headings.
   ///
   /// # Errors

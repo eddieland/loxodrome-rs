@@ -35,7 +35,8 @@ class GeodesicResult:
     """Distance in metres and the forward direction at each end.
 
     Bearings lie in ``[0, 360)`` degrees clockwise from true north. The final
-    bearing points along the route at arrival. Coincident points give three zeros.
+    bearing points along the route at arrival. On the sphere and Earth-like
+    ellipsoids, coincident points give three zeros.
     """
 
     distance_m: Meters
@@ -140,7 +141,9 @@ def geodesic_with_bearings_on_ellipsoid(
     """Return metres and forward bearings in degrees clockwise from north.
 
     The route runs from origin to destination on WGS84 unless you supply
-    another Ellipsoid. For coincident points both bearings are zero.
+    another Ellipsoid. On Earth-like ellipsoids, both bearings are zero for
+    coincident points. Extreme flattening can cause an InvalidDistanceError
+    even at a single pole.
     """
     model = ellipsoid or Ellipsoid.wgs84()
     solution = _loxodrome_rs.geodesic_with_bearings_on_ellipsoid(

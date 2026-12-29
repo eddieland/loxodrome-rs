@@ -35,7 +35,8 @@ impl EcefPoint {
 
 /// Surface distance and two **forward** headings clockwise from north.
 /// Headings lie in `[0, 360)` degrees. North rounds to 0° even if
-/// adding a turn gives 360°. Coincident points give three zeroes.
+/// adding a turn gives 360°. On the sphere and Earth-like ellipsoids,
+/// coincident points give three zeroes.
 /// At a pole the reference meridian matters. At antipodes more than
 /// one shortest route can exist.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,8 +114,10 @@ pub fn geodesic_distance_on_radius(radius_meters: f64, p1: Point, p2: Point) -> 
 }
 
 /// Metres on the supplied ellipsoid. To amortise setup across pairs
-/// keep a [`Geographiclib`] solver. Equal positions give zero. Either
-/// date-line spelling works. See the [WGS84 checks](crate#what-accuracy-can-i-quote).
+/// keep a [`Geographiclib`] solver. On Earth-like ellipsoids, equal
+/// positions give zero with either date-line spelling. Extreme
+/// flattening can cause a solver error even at a single pole.
+/// See the [WGS84 checks](crate#what-accuracy-can-i-quote).
 ///
 /// ```
 /// use loxodrome_rs::{Ellipsoid, Point, geodesic_distance_on_ellipsoid};
