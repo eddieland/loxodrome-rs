@@ -1428,6 +1428,17 @@ class Body {
     if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
     }
+    if (this.isLox(called, "inOrder")) {
+      const args = [this.expr(given[0])];
+      if (given[1]) {
+        const fn = bare(given[1]);
+        const param = fn.parameters?.[0];
+        if (fn.kind !== Is.ArrowFunction || fn.parameters.length !== 1 || param.name.kind !== Is.Identifier ||
+            param.initializer || param.dotDotDotToken || !arrowValue(fn)) throw new Refused(fn, "write (one) => reading");
+        args.push(this.make(fn, "unary", this.name(param.name), this.expr(arrowValue(fn))));
+      }
+      return this.make(node, "call", this.lox(called, "in_order"), args, []);
+    }
     if (this.isLox(called, "emit")) {
       const [other, answer, along] = given;
       const fn = bare(answer);

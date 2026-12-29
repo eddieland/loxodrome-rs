@@ -35,3 +35,8 @@ Give the reviewer one short sheet. Fill in each line with evidence or
 - [ ] Search terms and hits, example results, fuzz seed, completed cases and any advice.
 - [ ] Words checked against the project's stability policy (`docs/rule-stability.md` in the archive). Name each experimental word and its approval or remove it.
 - [ ] Build's engine version, rule revision and location of source, settings, examples and comparison evidence.
+
+For the first by id use `side = in_order(walk.beside)` from `loxodrome.rules`.
+Skip an empty list before reading `side[0].pace`. Repeats remain.
+For the fastest first use `in_order(side, lambda w: -w.pace)`.
+Test tied readings in both input orders and a missing key.

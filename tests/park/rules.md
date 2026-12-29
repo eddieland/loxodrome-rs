@@ -33,3 +33,4 @@
 | [`post_tether`](rules::post_tether::judge) | [`AtMost(max_tether_mm).exact()`](rules::post_tether::RULE) | Measure from the start of a frame to each linked post. Compare the full distance with 1500 mm. [Cases](rules::post_tether::examples) |
 | [`slide_offset`](rules::slide_offset::judge) | [`AtMost(max_offset_mm)`](rules::slide_offset::RULE) | Compare the distance to each distinct linked post once. Checking for repeats can take quadratic time. [Cases](rules::slide_offset::examples) |
 | [`slide_total`](rules::slide_total::judge) | [`AtMost(max_total_mm)`](rules::slide_total::RULE) | Four links deliberately send a negative repeat count. No links leave no post to pin. [Cases](rules::slide_total::examples) |
+| [`walk_first`](rules::walk_first::judge) | [`AtMost(max_paces)`](rules::walk_first::RULE) | Take the first by id, skipping an empty list. [Cases](rules::walk_first::examples) |

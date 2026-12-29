@@ -46,3 +46,8 @@ A build error or refused map leaves the last comparison in place.
 Read fuzz advice and missed branches even on exit 0. Keep the seed and
 exact failing rows. Verify any suggested expectation by hand. Exit 1 means
 a failure, 2 a setup error or incomplete search. Report what remains untested.
+
+For the first by id use `side = in_order(walk.beside)` from `loxodrome.rules`.
+Skip an empty list before reading `side[0].pace`. Repeats remain.
+For the fastest first use `in_order(side, lambda w: -w.pace)`.
+Test tied readings in both input orders and a missing key.

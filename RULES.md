@@ -201,3 +201,30 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **It takes too many steps, or too much memory.** Mostly that is a loop in a loop, or one that does not end: mend it. If the rule has a real reason, write what the message says into `budgets.toml` beside `schema.toml`, with a `why` that a reviewer can judge, and tell whoever asked.
+
+## First by id
+
+In [walk.first](tests/park/rules/walk_first.py) take a copy and skip the comparison on a known empty list.
+
+```python
+side = in_order(walk.beside)
+if not side:
+    return Measured.nothing()
+return Measured(side[0].pace)
+```
+
+Import `in_order` from `loxodrome.rules`. Every occurrence stays, including repeats.
+The whole list must resolve. Only B needs a pace for `["C", "B"]`.
+Order is ascending UTF-8 id order, even after an edit or a cut.
+Use a separate helper because `precedes` on the judged end also assigns ownership
+of symmetric pairs. Ordinary Python sorting would keep input order on equal readings.
+
+| Order | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Id | `in_order(side)` | `inOrder(side)` | `in_order(&side)` |
+| Nearest | `in_order(side, lambda w: walk.distance_to(w))` | `inOrder(side, w => walk.distanceTo(w))` | `in_order_by(&side, \|w\| walk.distance_to(w))?` |
+| Highest pace first | `in_order(side, lambda w: -w.pace)` | `inOrder(side, w => -w.pace)` | `in_order_by(&side, \|w\| Ok(-w.pace()?))?` |
+
+Use a pure expression giving a finite number or quantity. Keys are read once per occurrence
+in input order, including a singleton. A missing key gives a gap. Ties always use ascending id.
+Negate only a reading that fits after negation. For a quantity use its count in a suitable unit.

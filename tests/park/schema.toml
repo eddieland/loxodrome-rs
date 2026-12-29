@@ -195,3 +195,16 @@ Where the strip meets itself, once per place in outline order. Walk left, join t
 join the starts. Draw both sides from the same end of the strip. An empty list means one simple area."""
 takes = { left = "Line", right = "Line" }
 gives = { list = "Place" }
+
+[kind.Walk]
+about = "A path through the park."
+[kind.Walk.geometry]
+holds = "line"
+required = true
+about = "Direction of travel."
+[kind.Walk.pace]
+holds = "whole number"
+about = "Paces per mark."
+[kind.Walk.beside]
+links = "Walk"
+about = "Walks reachable directly to the side."

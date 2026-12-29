@@ -45,3 +45,5 @@ The skills are linked in this checkout. For other projects see
 
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
+
+For a stable list use `in_order(walk.beside)`. Check repeats, ties and missing targets.

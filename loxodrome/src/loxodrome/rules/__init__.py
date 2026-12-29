@@ -5,6 +5,7 @@ from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, 
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, position
 from loxodrome.rules.measurement import engine_word, measurement, near, near_if_covered
+from loxodrome.rules.order import in_order
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
     Above,
@@ -67,6 +68,7 @@ __all__ = [
     "fails",
     "height_above",
     "heights",
+    "in_order",
     "link",
     "logarithm",
     "measurement",

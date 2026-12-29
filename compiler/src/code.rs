@@ -87,6 +87,7 @@ pub const PROPERTY: u64 = 44;
 pub const IS: u64 = 0;
 pub const MEASURED_AT: u64 = 4;
 /// First address that is handed out.
+pub const FIRST: u64 = 60;
 pub const START: i32 = 64;
 
 /// What a gap is about: a text, a thing, or a

@@ -109,6 +109,36 @@ def timeline(names: list[str], initial: Rows, *edits: Rows) -> Rows:
     return dict(names=names, steps=steps)
 
 
+def ordered() -> Rows:
+    a = dict(id="A", geometry=[[0, 0], [1000, 0]])
+    b = dict(id="B", geometry=[[20000, 0], [21000, 0]], beside=[])
+    c = dict(b, id="C", pace=9)
+    return timeline(
+        ["walk.first"],
+        dict(walk=[dict(a, beside=["C", "B"]), c, dict(b, pace=3)]),
+        dict(walk=[dict(b, pace=9), dict(c, pace=3)]),
+        dict(walk=[dict(a, beside=["B", "C", "B"]), b]),
+        dict(walk=[dict(b, pace=5)], removed=["C"]),
+        dict(covers=dict(shell=SHELL)),
+        dict(walk=[a]),
+        dict(walk=[dict(a, beside=[])]),
+    )
+
+
+def test_first_needs_all_targets_but_only_one_pace() -> None:
+    passed, failed, pace, absent, window, unknown, empty = replay(ordered())
+    assert passed["passed"] == ["walk.first/A"]
+    [finding] = failed["findings"]
+    assert finding["key"] == "walk.first/A"
+    assert finding["measured"] == 9 and finding["at"] == [0, 0]
+    for report, reason in zip(
+        (pace, absent, window, unknown), ("missing_value", "schema", "outside_coverage", "missing_link")
+    ):
+        assert not report["passed"]
+        assert [(g["key"], g["reason"]) for g in report["gaps"]] == [("walk.first/A", reason)]
+    assert not empty["passed"] and not empty["gaps"]
+
+
 def installations() -> Rows:
     frame = dict(id="F", geometry=[[98000, 0], [100000, 0]], posts=["P", "Q"], age_group=None)
     return timeline(
@@ -371,4 +401,4 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))
+    print(json.dumps([ordered(), installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))

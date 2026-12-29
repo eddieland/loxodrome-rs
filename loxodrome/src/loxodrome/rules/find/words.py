@@ -49,6 +49,10 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
                 location = next((i for i, raw in enumerate(source(path), 1) if part in raw), None)
                 result.append(Line(field, part, str(path if location else file), location))
 
+    # A lowered helper can be invisible in the author's wording. Keep the
+    # evidence separate from the actual title and from map dependencies.
+    if section.get("in_order"):
+        add("message", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)
     for i, part in enumerate(rule["text"].splitlines()):
         add("message" if i else "title", part, file)

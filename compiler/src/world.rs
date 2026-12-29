@@ -155,7 +155,7 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 60] = [
+const LOX: [&str; 61] = [
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -203,6 +203,7 @@ const LOX: [&str; 60] = [
   "mm",
   "near",
   "near_if_covered",
+  "in_order",
   "no_verdict",
   "position",
   "reverse",
@@ -938,6 +939,8 @@ pub struct Used {
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,
+  /// Library operations lowered to ordinary reads, for offline search.
+  pub operations: BTreeSet<&'static str>,
   /// Keep the type of each additional subject before lowering to an integer
   /// handle.
   pub reports: BTreeSet<(&'static str, usize)>,

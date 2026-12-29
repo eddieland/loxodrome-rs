@@ -475,3 +475,9 @@ def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPat
         list(index.sections(index.schema_at(invented)))
     assert os.environ["npm_config_offline"] == "false"
     assert "CARGO_NET_OFFLINE" not in os.environ
+
+
+def test_first_by_id_without_source(compiled: Path) -> None:
+    (compiled / "rules/first.wasm").write_bytes(_module(PARK / "rules/walk_first.py"))
+    assert next(iter(hits(compiled, "--words", "first by id"))) == "walk.first"
+    assert "walk.first" in hits(compiled, "Walk.beside", "--words", "stable sort")

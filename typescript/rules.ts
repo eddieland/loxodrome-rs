@@ -691,12 +691,14 @@ export function rule(said: unknown): Rule {
   const declaration = said as Rule;
 
   return { ...declaration, judge(...things: Thing[]) {
+    judged.push(things[0]!);
     active.push(declaration.numbers ?? []);
     try {
       const result = (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
       if (result && typeof result === "object" && "value" in result) sendBound(result);
       return result;
     } finally {
+      judged.pop();
       active.pop();
     }
   } };
@@ -915,4 +917,20 @@ export class Reading {
   get after(): Length { return new Length(core.reading_length(this.number, 1)); }
   get at(): Place { return new Place(knownProfile(core.reading_place(this.number, 0))); }
   get beside(): Place { return new Place(knownProfile(core.reading_place(this.number, 1))); }
+}
+
+
+const judged: Thing[] = [];
+
+/** Copy in ascending reading then id order, keeping repeats and reading each key once. */
+export function inOrder<T extends Thing>(things: readonly T[], key?: (one: T) => Value): T[] {
+  const keyed = things.map(one => ({ one, value: key ? key(one).valueOf() : 0 }));
+  keyed.sort(({ one: a, value: x }, { one: b, value: y }) => {
+    if (x !== y) return x < y ? -1 : 1;
+    if (a.equals(b)) return 0;
+    // Only an explicit pair guard should record a skipped owner.
+    if (a._number === judged.at(-1)?._number) return b.precedes(a) ? 1 : -1;
+    return a.precedes(b) ? -1 : 1;
+  });
+  return keyed.map(item => item.one);
 }

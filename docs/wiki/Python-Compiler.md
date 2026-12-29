@@ -60,3 +60,13 @@ With `--lines` the module also says for each instruction which line it comes fro
 - **To accept more of Python**, first ask whether it does the same in each version that `pyproject.toml` allows. If not, refuse it, and say what to write.
 - **A new reason to stop** needs a number in `Fault`, and its text in [`lox-try.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/bin/lox-try.rs). A host shows only the number.
 - **A new word of the engine** goes into [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/words.rs) only if the library in Python has it too.
+
+## Ordering things
+
+`in_order` in Python and `inOrder` in TypeScript copy resolved things,
+optionally with one reading per occurrence. A bottom-up merge takes
+O(n log n) comparisons and O(n) space. Charge each pass before starting it.
+Byte 60 holds the first subject so even a helper can put it second when
+calling `precedes`. This keeps a sort out of symmetric pair selection.
+The optional empty section `lox.in_order` lets offline search recognise
+the operation without inferring it from pair guards.
