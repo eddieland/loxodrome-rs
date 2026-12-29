@@ -6,6 +6,14 @@ Give `open_map` one table per kind. It checks every table before returning a map
 python -m pip install 'loxodrome[arrow,shapely]'
 ```
 
+`loxodrome.ext.tables` accepts points, ordered lines and single-ring polygons
+as Shapely objects or plain coordinates. For [unknown heights](#when-the-first-height-is-unknown),
+keep the third slot and use NaN. If ids [start over in each table](#when-each-table-starts-at-1),
+use a prefix such as `Table(posts, prefix="P:", crs="OGC:CRS84")`.
+See [rejected rows](#keep-the-other-rows) and [GeoParquet output](#arrow-and-map-programs).
+
+For [a nightly park run](in-and-out.md), `open_map(..., recover=True)` keeps schema findings on the map. `Judge.all(record_passes=True)` keeps each passing comparison key in `outcome.passed`, including emitted targets and replays. By default the attribute is `None`. For JSON use `lox judge . --json --record-passes`. Read `passed` and `tried.passed` separately. A missing key alone gives no verdict about a fix.
+
 ## Set up the example
 
 In a new folder, create these files and run the examples from that folder. Use `lox check .` to check the rules against their examples.
@@ -332,7 +340,7 @@ pq.write_table(report, "report.parquet")
 
 ## Where a Shapely computation goes
 
-A Python rule compiles to WebAssembly and must give the same answer in hosts that have neither Python nor GEOS. Shapely operations use a plane and may discard heights, and they are outside the rule language. For a Shapely calculation, do it before opening the map, in a suitable projected CRS if it measures distance or area. Declare the result as a property in the schema, supply its column with units and a null policy, and give the engine WGS84 geometry. For a computation that must run inside every host, use an engine measurement or [a measurement module](../README.md#measurements-for-all-three).
+A Python rule compiles to WebAssembly and must give the same answer in hosts that have neither Python nor GEOS. Shapely operations use a plane and may discard heights, and they are outside the rule language. For a Shapely calculation, do it before opening the map, in a suitable projected CRS if it measures distance or area. Declare the result as a property in the schema, supply its column with units and a null policy, and give the engine WGS84 geometry. For a computation that must run inside every host, use an engine measurement or [a measurement module](geometry.md#measurements-for-all-three).
 
 [Input examples that fail](../tests/test_tables.py) · [Timings and design choices](../bench/tables.md)
 

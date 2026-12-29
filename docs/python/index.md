@@ -13,11 +13,19 @@ hide-toc: true
 :alt: A salmon leaps over a wave
 ```
 
-loxodrome measures distances on Earth and checks maps against rules you write in Python.
-Use it if you prepare map data or need to explain why a row failed a check.
+Loxodrome checks map data against rules you write in Python, TypeScript or Rust.
+This guide covers Python. Use it if you prepare map data or need to explain why a row failed a check.
 It cannot tell you whether the map matches the ground.
 
 [Find your first violation in ten minutes →](tutorial.md)
+
+## Check a map
+
+A Python function measures something. Its `@rule` decorator sets the limit.
+A **finding** tells you where the limit broke.
+A **gap** tells you what prevented a decision.
+
+[Write a rule](write.md) · [Read a report](read.md) · [Look up a command](commands.rst)
 
 ## Measure a distance
 
@@ -33,14 +41,6 @@ print(round(metres))  # 111195
 ```
 
 [Choose a distance](distances.md) or look up the [Python functions](geometry.rst).
-
-## Check a map
-
-A Python function measures something. Its `@rule` decorator sets the limit.
-A **finding** tells you where the limit broke.
-A **gap** tells you what prevented a decision.
-
-[Write a rule](write.md) · [Read a report](read.md) · [Look up a command](commands.rst)
 
 ```{toctree}
 :hidden:
