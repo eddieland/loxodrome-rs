@@ -267,7 +267,7 @@ A present column of nulls needs a policy even if every cell is null. Every null 
 
 ## Arrow and map programs
 
-With `nanoarrow`, the reader can check original metadata pairs and catch repeated names in C streams before PyArrow decodes registered extensions.
+Without `nanoarrow`, the reader cannot detect a repeated `crs` in a C stream once PyArrow has decoded a registered GeoArrow extension.
 
 Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguous nulls can go straight into `open_map(park.schema, post=posts)`. Large strings, dictionary values, list and large-list links and different chunk boundaries are supported. For GeoPandas or Polars use their Arrow export, for example `Table(frame.to_arrow(index=False))` for a GeoDataFrame or `Table(frame.to_arrow(), crs="OGC:CRS84")` for a Polars frame holding WKB. Neither frame library is required.
 

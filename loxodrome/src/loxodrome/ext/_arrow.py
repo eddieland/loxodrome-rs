@@ -75,35 +75,43 @@ def _read_batches(reader: Any, name: str, geometry: str) -> Any:
     return pa.Table.from_batches(batches, schema=schema)
 
 
-def _value(value: bytes | None) -> str:
-    return repr(value.decode(errors="replace")) if value is not None else "nothing"
+def _value(value: object) -> str:
+    if isinstance(value, bytes):
+        value = value.decode(errors="replace")
+    return repr(value) if value is not None else "nothing"
 
 
-def _declarations(schema: Any, name: str, geometry: str) -> dict[tuple[str, bytes], bytes]:
+def _declarations(schema: Any, name: str, geometry: str) -> dict[tuple[str, bytes], object]:
     # A batch may have its own pandas index or bounding box. Only compare
     # declarations that change the interpretation of a column.
-    result: dict[tuple[str, bytes], bytes] = {}
+    result: dict[tuple[str, bytes], object] = {}
+
+    def spatial(field: str, source: bytes, spec: dict[str, Any]) -> None:
+        result[field, source + b".crs"] = spec.get("crs")
+        result[field, source + b".edges"] = spec.get("edges", "planar")
+
     pyarrow = isinstance(schema, pa.Schema)
     metadata = _metadata if pyarrow else _pairs
     where = f"{name}.{geometry}"
     geo = metadata(schema, where).get(b"geo")
     try:
-        if geo is not None:
-            parquet = json.loads(geo, object_pairs_hook=_distinct)
-            for column, spec in parquet["columns"].items():
-                if "crs" in spec:
-                    result[f"{name}.{column}", b"geo.crs"] = json.dumps(spec["crs"], sort_keys=True).encode()
+        parquet = json.loads(geo, object_pairs_hook=_distinct)["columns"] if geo is not None else {}
         for column in schema if pyarrow else schema.children:
             field = f"{name}.{column.name}"
             meta = metadata(column, field)
-            for key in (b"unit", b"crs", b"ARROW:extension:name", b"ARROW:extension:metadata"):
+            for key in (b"unit", b"crs", b"ARROW:extension:name"):
                 if key in meta:
                     result[field, key] = meta[key]
-            if column.name == geometry and b"ARROW:extension:metadata" in meta:
-                json.loads(meta[b"ARROW:extension:metadata"] or b"{}", object_pairs_hook=_distinct)
+            if column.name == geometry or column.name in parquet:
+                spatial(field, b"geo", parquet.get(column.name, {}))
+            if column.name == geometry:
+                encoded = meta.get(b"ARROW:extension:metadata")
+                spatial(field, b"GeoArrow", json.loads(encoded, object_pairs_hook=_distinct) if encoded else {})
             if pyarrow and isinstance(column.type, pa.ExtensionType):
                 result[field, b"extension name"] = column.type.extension_name.encode()
-                result[field, b"extension metadata"] = column.type.__arrow_ext_serialize__()
+                if column.name == geometry:
+                    encoded = column.type.__arrow_ext_serialize__()
+                    spatial(field, b"extension", json.loads(encoded, object_pairs_hook=_distinct) if encoded else {})
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise SchemaError(f"{where}: invalid geometry metadata: {e}") from None
     return result

@@ -177,24 +177,84 @@ def test_pyarrow_alone_can_read_batches_and_streams(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("without_nanoarrow", [False, True])
-@pytest.mark.parametrize("units", [["g"], ["g", "kg"], ["kg", "g"]])
+@pytest.mark.parametrize(("unit", "units"), [("kg", ["g"]), ("g", ["kg"]), ("kg", ["g", "kg"]), ("kg", ["kg", "g"])])
 def test_each_batch_must_agree_with_the_reader(
-    monkeypatch: pytest.MonkeyPatch, without_nanoarrow: bool, units: list[str]
+    monkeypatch: pytest.MonkeyPatch, without_nanoarrow: bool, unit: str, units: list[str]
 ) -> None:
     if without_nanoarrow:
         monkeypatch.setitem(sys.modules, "nanoarrow", None)
 
-    first = _net_batch("kg").slice(0, 0)
+    first = _net_batch(unit).slice(0, 0)
     reader = pa.RecordBatchReader.from_batches(first.schema, [first, _net_batch(*units)])
-    why = r"net.tested_with.*unit.*once" if len(units) > 1 else r"net.tested_with.*\bkg\b.*\bg\b"
+    why = r"net.tested_with.*unit.*once" if len(units) > 1 else rf"net.tested_with.*\b{unit}\b.*\b{units[0]}\b"
     with pytest.raises(SchemaError, match=why):
         open_map(schema, net=Table(reader, crs="OGC:CRS84"))
     with closing(
         open_map(
-            schema, net=Table(pa.RecordBatchReader.from_batches(first.schema, [_net_batch("kg")]), crs="OGC:CRS84")
+            schema, net=Table(pa.RecordBatchReader.from_batches(first.schema, [_net_batch(unit)]), crs="OGC:CRS84")
         )
     ):
         pass
+
+
+@pytest.mark.parametrize("without_nanoarrow", [False, True])
+@pytest.mark.parametrize("source", ["field", "extension", "parquet"])
+@pytest.mark.parametrize(
+    ("left", "right", "conflict"),
+    [
+        ('{"crs":"OGC:CRS84"}', '{"crs": "OGC:CRS84"}', None),
+        ('{"crs":"OGC:CRS84","edges":"planar"}', '{"edges":"planar","crs":"OGC:CRS84"}', None),
+        ('{"crs":"OGC:CRS84"}', '{"crs":"OGC:CRS84","edges":"planar","note":"other"}', None),
+        ("", '{"edges":"planar"}', None),
+        ('{"crs":"OGC:CRS84"}', '{"crs":"EPSG:3857"}', "crs"),
+        ('{"crs":"OGC:CRS84"}', '{"crs":"OGC:CRS84","edges":"spherical"}', "edges"),
+    ],
+)
+def test_reader_compares_geometry_declarations(
+    monkeypatch: pytest.MonkeyPatch, without_nanoarrow: bool, source: str, left: str, right: str, conflict: str | None
+) -> None:
+    if without_nanoarrow:
+        monkeypatch.setitem(sys.modules, "nanoarrow", None)
+
+    class Wkb(pa.ExtensionType):  # type: ignore[name-defined, misc]
+        def __init__(self, text: str) -> None:
+            self.text = text
+            super().__init__(pa.binary(), "geoarrow.wkb")
+
+        def __arrow_ext_serialize__(self) -> bytes:
+            return self.text.encode()
+
+        @classmethod
+        def __arrow_ext_deserialize__(cls, storage: Any, encoded: bytes) -> "Wkb":
+            return cls(encoded.decode())
+
+    def batch(i: int, text: str) -> Any:
+        data = pa.table({"id": [i]})
+        if source == "parquet":
+            data = data.append_column("geometry", pa.array([point]))
+            if text:
+                spec = {"encoding": "WKB", "geometry_types": ["Point"], **json.loads(text)}
+                geo = json.dumps({"version": "1.1.0", "columns": {"geometry": spec}})
+                data = data.replace_schema_metadata({"geo": geo})
+        elif source == "extension":
+            data = data.append_column("geometry", pa.ExtensionArray.from_storage(Wkb(text), pa.array([point])))
+        else:
+            meta = {"ARROW:extension:name": "geoarrow.wkb", "ARROW:extension:metadata": text}
+            data = data.append_column(pa.field("geometry", pa.binary(), metadata=meta), pa.array([point]))
+        return data.to_batches()[0]
+
+    a, b = batch(1, left), batch(2, right)
+    if conflict:
+        with pytest.raises(SchemaError, match=f"post.geometry.*{conflict}"):
+            open_map(schema, post=b)
+    for first, second in [(a, b), (b, a)]:
+        reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
+        if conflict:
+            with pytest.raises(SchemaError, match=f"post.geometry.*{conflict}"):
+                open_map(schema, post=reader)
+        else:
+            with closing(open_map(schema, post=Table(reader, crs=None if left else "OGC:CRS84"))):
+                assert {core.id_of(0), core.id_of(1)} == {"1", "2"}
 
 
 @pytest.mark.parametrize("source", ["reader", "stream", "convertible"])
