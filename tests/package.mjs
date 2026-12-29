@@ -1,7 +1,8 @@
 // Install the actual tarball in an empty project. No workspace imports in the consumer.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,24 +14,12 @@ const name = "@eddieland/loxodrome";
 const manifest = JSON.parse(read("page/package.json"));
 const pythonPin = `loxodrome==${manifest.version}`;
 assert.equal(JSON.parse(read("package.json")).private, true);
-const rc = process.argv[2] === "--rc";
-const tag = rc ? "next" : "latest";
-const destination = rc ? "target/npm-rc" : "target";
+const tag = "latest";
+const destination = "target";
 const work = mkdtempSync(resolve(tmpdir(), "loxodrome-"));
 process.on("exit", () => rmSync(work, { recursive: true, force: true }));
-let source = "./page";
-if (rc) {
-  // Only the first tag rehearsal needs a second package. Keep the checkout at the release version.
-  assert.equal(manifest.version, "0.1.0");
-  source = resolve(work, "page");
-  cpSync("page", source, { recursive: true });
-  manifest.version = "0.1.0-rc.1";
-  writeFileSync(resolve(source, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-  writeFileSync(resolve(source, "README.md"), read("page/README.md").replace(`${name}@0.1.0`, `${name}@${manifest.version}`));
-  mkdirSync(destination, { recursive: true });
-}
 const { version } = manifest;
-const [{ filename, integrity }] = JSON.parse(execFileSync("npm", ["pack", source, "--ignore-scripts", "--json", "--pack-destination", destination]));
+const [{ filename, integrity }] = JSON.parse(execFileSync("npm", ["pack", "./page", "--ignore-scripts", "--json", "--pack-destination", destination]));
 assert.equal(filename, `eddieland-loxodrome-${version}.tgz`);
 const tarball = resolve(destination, filename);
 const cwd = resolve(work, "project");
@@ -66,16 +55,18 @@ const readme = read(resolve(installed, "README.md"));
 assert.ok(readme.includes(`\`npm install --save-exact ${name}@${version}\``));
 assert.ok(readme.includes(`\`uv add ${pythonPin}\``));
 
-// A wheel built from this commit stands in for the published PyPI wheel, even for the npm RC.
+// Release builds supply the tested Linux wheel. Local checks can build their own.
 // Install only the locked dependencies first. The new wheel is the sole source of loxodrome.
 const env = { ...process.env, UV_OFFLINE: "1", UV_PROJECT_ENVIRONMENT: resolve(cwd, ".venv") };
 for (const key of ["VIRTUAL_ENV", "PYTHONPATH", "UV_PYTHON"]) delete env[key];
 const interpreter = resolve(".venv/bin/python");
-execFileSync("uv", ["build", "--wheel", "--python", interpreter, "--out-dir", work, "loxodrome"], { env });
+const wheel = process.env.LOX_WHEEL;
+if (!wheel) execFileSync("uv", ["build", "--wheel", "--python", interpreter, "--out-dir", work, "loxodrome"], { env });
 execFileSync("uv", [
   "sync", "--locked", "--no-dev", "--package", "loxodrome", "--no-install-workspace", "--python", interpreter,
 ], { env });
-execFileSync("uv", ["pip", "install", "--no-index", "--no-build", "--find-links", work, pythonPin], { cwd, env });
+const source = wheel ? [resolve(wheel)] : ["--find-links", work, pythonPin];
+execFileSync("uv", ["pip", "install", "--no-index", "--no-build", ...source], { cwd, env });
 
 // Compile the four files from the installed wheel's README and run the installed Node example verbatim.
 const pythonReadme = execFileSync("uv", [
@@ -159,4 +150,5 @@ for (const [fieldName, version, diagnosis] of [
   assert.equal(refused.findings.length, 0);
   assert.match(refused.stopped[0].why, diagnosis);
 }
+assert.equal("sha512-" + createHash("sha512").update(readFileSync(tarball)).digest("base64"), integrity);
 console.log(`${filename} matches Python with and without a profile`);
