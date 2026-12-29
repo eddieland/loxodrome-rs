@@ -452,7 +452,12 @@ mod rules {
     with(|s| {
       let map = s.map().ok_or_else(|| PyValueError::new_err("no map is open"))?;
       let count = selection.len();
-      map.retain_subjects(kinds, &mut selection);
+      // A rejected row has no live kind. judge_begin already checks its schema
+      // evidence.
+      selection.retain(|&t| match map.kind(t) {
+        loxodrome_engine::map::NOT_HERE => true,
+        kind => kinds.contains(&kind),
+      });
       let replacement = (selection.len() != count).then(|| selection.clone());
       s.enter(rule, Some(selection)).map_err(PyValueError::new_err)?;
       Ok(replacement)

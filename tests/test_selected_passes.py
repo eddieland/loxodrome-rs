@@ -276,3 +276,20 @@ def test_select_many_rejected_posts_including_repeats() -> None:
         answers, _ = judge.said()
         assert [gap["subjects"] for gap in answers.gaps] == sorted([core.id_of(n)] for n in selection)
         assert answers.passed is None and not answers.findings
+
+
+def test_recheck_rejected_posts_after_an_edit() -> None:
+    park = Use(Path("tests/park"))
+    rows = {"crs": "OGC:CRS84", "post": [{"id": f"P{i}"} for i in range(1000)]}
+    with closing(Map.of_rows(park.schema, rows)) as on, closing(Judge(park.schema, park.rule("post.load"))) as judge:
+        posts = core.subjects(judge.judges)
+        whole = judge.all()
+        assert len(whole.gaps) == len(posts) == 1000
+        assert [gap for n in posts for gap in judge.again(n)[0].gaps] == sorted(
+            whole.gaps, key=lambda gap: int(gap["subjects"][0][1:])
+        )
+        on.change({"crs": "OGC:CRS84", "removed": ["P0"]})
+        judge.some([posts[0], posts[1], 12345], record_passes=True)
+        after, _ = judge.said()
+        assert [gap["subjects"] for gap in after.gaps] == [["P1"]]
+        assert after.passed == [] and not after.findings
