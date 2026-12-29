@@ -2,7 +2,7 @@
 
 A watch owns exactly one private workspace. Cargo never has to infer that a
 rule changed: remove the three local completion markers before rebuilding.
-Only the dependency builds can survive a source edit. The declaration is
+The native compiler can reuse unchanged queries. The declaration is
 a program, so run it again even on a map edit.
 """
 
@@ -168,7 +168,7 @@ def _files(folder: Path) -> tuple[dict[Path, bytes], dict[Path, bytes]]:
                     text = re.sub(rb"(?m)^\s*///.*$", b"", text)
                     text = text.replace(b'include_str!("rules.md")', b"")
                     _check(not re.search(rb"\b(include|include_str|include_bytes)\b", text), "unverified include")
-                    if file == folder / "words.rs":
+                    if file in (folder / "words.rs", folder / "say.rs"):
                         fixed[file] = data
                     else:
                         sources[file] = data
@@ -253,6 +253,9 @@ def _workspace(root: Path, folder: Path, fixed: dict[Path, bytes]) -> None:
     manifest = folder / "Cargo.toml"
     _check(b"[build-dependencies]" in files[manifest], "nonstandard generator")
     files[manifest] = files[manifest].split(b"[build-dependencies]")[0]
+    # Only the guest needs a dynamic library. Its rustc command below
+    # sets the crate type explicitly, leaving one native rlib to link.
+    files[manifest] = re.sub(rb"(?m)^[ \t]*crate-type[ \t]*=.*$", b'crate-type = ["rlib"]', files[manifest], count=1)
     members = json.dumps(["rust", str(folder)])
     files[Path("Cargo.toml")] = re.sub(
         rb"(?m)^members = .*", f"members = {members}".encode(), files[Path("Cargo.toml")]
@@ -265,6 +268,10 @@ def _workspace(root: Path, folder: Path, fixed: dict[Path, bytes]) -> None:
 }
 """
     _write(root, files)
+    expected = _manifest(manifest)
+    del expected["build-dependencies"]
+    expected["lib"]["crate-type"] = ["rlib"]
+    _check(_manifest(root / manifest) == expected, "nonstandard crate configuration")
     (root / folder / "generated").write_text(printed("rust", root / folder / "schema.toml"), encoding="utf-8")
     _vendor(root)
 
@@ -351,7 +358,7 @@ class Rust:
                     markers[0].unlink()
             self.body = None
             self._compile(root, target, file)
-            self._dependencies(root, target, name, sources, fixed, self.products is None)
+            self._dependencies(root, target, file, sources, fixed, self.products is None)
         guest = wasm.read_bytes()
         products = _digest({exe: exe.read_bytes(), wasm: guest})
         if self.body is not None:
@@ -387,8 +394,8 @@ class Rust:
         return child
 
     def _compile(self, root: Path, target: Path, file: Path) -> None:
-        # Identical profile for --once and live. No preview, incremental
-        # codegen, weakened checks, or alternate judge.
+        # Identical profile for --once and live. Rebuild the full guest
+        # on each source change. Only the native declaration is incremental.
         name = file.parent.parent.name
         env = dict(
             {k: os.environ[k] for k in ("PATH", "HOME", "RUSTUP_HOME", "CARGO_BUILD_JOBS") if k in os.environ},
@@ -412,7 +419,8 @@ class Rust:
             f"--remap-path-prefix={_HOME}=.cargo --remap-path-prefix={target}=./target/lines "
             "-Coverflow-checks=on -Cdebug-assertions=off"
         )
-        self._start([*command, "build", "-q", "--frozen", "--bin", f"{name}-says"], root, env)
+        native = dict(env, CARGO_INCREMENTAL="1", RUSTFLAGS="-Zincremental-verify-ich=yes")
+        self._start([*command, "build", "-q", "--frozen", "--bin", f"{name}-says"], root, native)
         self._start(
             [
                 *command,
@@ -438,35 +446,68 @@ class Rust:
 
     @staticmethod
     def _dependencies(
-        root: Path, target: Path, name: str, sources: dict[Path, bytes], fixed: dict[Path, bytes], cold: bool
+        root: Path, target: Path, file: Path, sources: dict[Path, bytes], fixed: dict[Path, bytes], cold: bool
     ) -> None:
         # rustc reports nested include!, #[path], doc includes and generated
         # inputs. Any unknown path or dep-info format disqualifies this build.
-        reports = set()
+        folder = file.parent.parent
+        name = folder.name
+        reports: dict[Path, dict[Path, tuple[str, str]]] = {}
+        libraries = []
         for profile in (_NATIVE, _WASM):
             crate = target / profile / "build" / name
             for stem in [name, name + "_says"] if profile == _NATIVE else [name]:
                 files = list(crate.glob(f"*/out/{stem}.d"))
+                files.extend(crate.glob(f"*/out/{stem}-*.d"))
                 _check(len(files) == 1, "unknown compiler dependency list")
-                reports.add(files[0])
+                checksums: dict[Path, tuple[str, str]] = {}
+                reports[files[0]] = checksums
+                if stem == name:
+                    libraries.append(checksums)
+                else:
+                    binary = checksums
         # The dependency tree is immutable within this session. Check all
         # transitive reads when accepting it, and both local builds every time.
         registry = root / "vendor"
-        for report in set(target.glob("**/out/*.d")) if cold else reports:
+        for report in set(target.glob("**/out/*.d")) if cold else set(reports):
             seen = False
             for line in report.read_text().splitlines():
                 if not line.startswith("# checksum:"):
                     continue
                 seen = True
                 fields = line.split(" ", 3)
-                _check(len(fields) == 4, "unrecognised checksum record")
+                _check(
+                    len(fields) == 4
+                    and re.fullmatch(r"checksum:blake3=[0-9a-f]{64}", fields[1]) is not None
+                    and re.fullmatch(r"file_len:[0-9]+", fields[2]) is not None,
+                    "unrecognised checksum record",
+                )
                 path = (root / fields[3]).resolve()
                 if report not in reports and (path.is_relative_to(registry) or path.is_relative_to(target)):
                     continue
                 if path.is_relative_to(target) and path.name == "kinds.rs":
-                    continue
-                _check(path.is_relative_to(root), "outside compiler read")
-                local = path.relative_to(root)
-                _check(local in sources or local in fixed, "unstaged compiler read")
+                    local = folder / "generated"
+                    _check(path.read_bytes() == (root / local).read_bytes(), "different generated kinds")
+                else:
+                    _check(path.is_relative_to(root), "outside compiler read")
+                    local = path.relative_to(root)
+                    _check(local in sources or local in fixed, "unstaged compiler read")
+                if report in reports:
+                    data = (
+                        (root / local).read_bytes()
+                        if local.name == "generated"
+                        else (sources[local] if local in sources else fixed[local])
+                    )
+                    _check(fields[2] == f"file_len:{len(data)}", "unexpected compiler input length")
+                    _check(local not in reports[report], "duplicate compiler input")
+                    reports[report][local] = fields[1], fields[2]
             if report in reports:
                 _check(seen, "compiler did not report checksums")
+        # The bin entry point is fixed for the life of this target. Require
+        # the native library to report exactly the same inputs and checksums
+        # as the independently compiled, non-incremental guest.
+        _check(set(binary) == {folder / "say.rs"}, "extra declaration inputs")
+        _check(
+            {file, folder / "lib.rs"} <= libraries[0].keys() and libraries[0] == libraries[1],
+            "different native and Wasm compiler inputs",
+        )

@@ -129,18 +129,33 @@ def test_rust_untracked_build_script(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_rust_external_dep_info(tmp_path: Path) -> None:
+    good, changed = "a" * 64, "b" * 64
     target = tmp_path / "target"
+    file = Path("park/rules/clear.rs")
+    sources = {file: b"1", Path("park/helper.rs"): b"2", Path("park/lib.rs"): b"4"}
+    library = f"# checksum:blake3={good} file_len:1 park/lib.rs\n"
+    fixed = {Path("park/say.rs"): b"3"}
     for profile in ("debug", "wasm32-unknown-unknown/rule"):
         crate = target / profile / "build/park/key/out"
         crate.mkdir(parents=True)
-        for stem in ("park", "park_says"):
-            (crate / f"{stem}.d").write_text("# checksum:blake3=123 file_len:1 lib.rs\n")
-    Rust._dependencies(tmp_path, target, "park", {Path("lib.rs"): b"1"}, {}, True)
+        (crate / "park.d").write_text(library + f"# checksum:blake3={good} file_len:1 {file}\n")
+    native = target / "debug/build/park/key/out"
+    (native / "park_says.d").write_text(f"# checksum:blake3={good} file_len:1 park/say.rs\n")
+    Rust._dependencies(tmp_path, target, file, sources, fixed, True)
     deps = target / "debug/build/dependency/extra/out"
     deps.mkdir(parents=True)
-    (deps / "library.d").write_text("# checksum:blake3=123 file_len:1 ../outside.rs\n")
+    (deps / "library.d").write_text(f"# checksum:blake3={good} file_len:1 ../outside.rs\n")
     with pytest.raises(_Open, match="outside compiler read"):
-        Rust._dependencies(tmp_path, target, "park", {Path("lib.rs"): b"1"}, {}, True)
+        Rust._dependencies(tmp_path, target, file, sources, fixed, True)
+    valid = (native / "park.d").read_text()
+    for invalid in [valid.replace(good, "abc"), valid.replace("file_len:1", "file_len:9"), valid + valid]:
+        (native / "park.d").write_text(invalid)
+        with pytest.raises(_Open):
+            Rust._dependencies(tmp_path, target, file, sources, fixed, False)
+    for path in (file, Path("park/helper.rs")):
+        (native / "park.d").write_text(library + f"# checksum:blake3={changed} file_len:1 {path}\n")
+        with pytest.raises(_Open, match="different native"):
+            Rust._dependencies(tmp_path, target, file, sources, fixed, False)
 
 
 @pytest.mark.parametrize("shadow", ["tests.py", "tests/park/rules.py", "tests/park/rules/post_clear/__init__.py"])

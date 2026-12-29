@@ -41,14 +41,17 @@ def rust_inputs(tmp: Path) -> None:
 
     save(source, rule)
     save(radius, "300.0\n")
+    edition = PARK / "params/edition.rs"
+    save(edition, "5\n")
     with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
 
-        def check(change: str, both: bool) -> None:
+        def check(change: str, both: bool, version: int = 5) -> None:
             assert proc.stdout and select.select([proc.stdout], [], [], 600)[0], f"no answer after {change}"
             live = proc.stdout.readline()
             assert live and "judge" in json.loads(live), live
             fresh = subprocess.check_output([*command, "--once"], cwd=root, timeout=600)
             assert verdict(live) == verdict(fresh), (change, live, fresh)
+            assert json.loads(live)["judge"]["builds"]["post.clear"]["version"] == version
             keys = [item["key"] for item in json.loads(live)["judge"]["findings"]]
             assert keys == (["post.clear/P", "post.clear/Q"] if both else []), (change, keys)
             print(change, "matched", flush=True)
@@ -61,6 +64,11 @@ def rust_inputs(tmp: Path) -> None:
             check("move radius into include!", False)
             save(radius, "300.3\n")
             check("edit only the included file", True)
+            # Change data actually executed by the native declaration too.
+            save(source, rule.replace('"post.clear", 5,', '"post.clear", include!("../params/edition.rs"),'))
+            check("include the native declaration version", False)
+            save(edition, "6\n")
+            check("replace just the declaration version", False, 6)
         finally:
             if proc.poll() is None:
                 proc.send_signal(signal.SIGINT)

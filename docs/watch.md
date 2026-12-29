@@ -47,7 +47,9 @@ the ordinary build, the watcher prints the reason on standard error.
   Watch generates kinds with the installed schema compiler and supplies
   Cargo with verified packages offline. A body edit rebuilds both the
   native declaration and the Wasm guest, including on edits to nested
-  Rust sources. Changes to the schema or file list replace the target.
+  Rust sources. Only the native compilation is incremental. Its library
+  must report the same files and checksums as the full guest compilation.
+  Changes to the schema, native entry point or file list replace the target.
   An unchanged crate can keep both binaries. Watch runs the native
   declaration and finishes the Wasm with current settings on every save.
   The guest uses the rule optimization level with 16 code generation
