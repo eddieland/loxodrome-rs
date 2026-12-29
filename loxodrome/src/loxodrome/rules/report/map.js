@@ -5,11 +5,11 @@ function mapRows(rows,reset) {
   if (reset) view = home;
   if (scope || !home) return rows;
   const overview = group(project(home,width,height),rows);
-  return overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan));
+  return overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan?.pin));
 }
 function renderMapList() {
   const located = shown.filter(f=>f.plan).length;
-  put($("#key"),located ? html`${section==="Findings" ? html`${levels.filter(s=>count(s)).map(s=>html`<span class="${s}">${s==="warning"?"▲":"■"} ${cap(s)}</span>`)}` : section}
+  put($("#key"),shown.some(f=>f.plan?.pin) ? html`${section==="Findings" ? html`${levels.filter(s=>count(s)).map(s=>html`<span class="${s}">${s==="warning"?"▲":"■"} ${cap(s)}</span>`)}` : section}
     <span>Cluster counts</span>` : "No pins");
   $("#total").textContent = `${located} on plan` + (shown.length>located ? ` · ${shown.length-located} unplaced` : "");
   put($("#list"),shown.slice(start,start+batch).map((f,i)=>html`<button tabindex="-1" data-pos="${start+i}">
@@ -32,6 +32,7 @@ function mapDetail(f,focus) {
         <code>${f.key||f.rule}</code></div>
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
       <div class="sub">${hint}</div>
+      ${shownWithoutPin(f)}
     </div>
     <div>${f.limit?html`<b class="num">${summary(f)}</b>${showName(f)?html` <code>${f.limit.name}</code>`:""}` : f.type==="Pass" && !f.readings?"":html`<b>${summary(f)}</b>`}
       ${next(f)?html`<p>${next(f)}</p>`:""}</div>`);
@@ -55,7 +56,7 @@ function group(to,rows=shown) {
   const groups = [], cells = new Map();
   const step = narrow.matches ? 36 : 39, columns=Math.ceil(width/step)+3;
   for (const f of rows) {
-    if (!f.plan) continue;
+    if (!f.plan?.pin) continue;
     const [x,y] = to(f.plan.pin);
     if (x<0 || x>width || y<0 || y>height) continue;
     const cell = Math.floor(x/step)+columns*Math.floor(y/step);
@@ -117,7 +118,7 @@ function draw() {
     ${surroundings(backdrop(view,width,height,things,-10),to,"survey")}
     ${things.map(t=>shape(t,to,"subject"))}
     ${symbols}
-    ${chosen && close ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
+    ${chosen && (close || !chosen.pin) ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
     ${scaleBar(view.k,width,height)}`);
 }
 function zoom(factor,x=width/2,y=height/2) {

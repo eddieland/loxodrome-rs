@@ -177,6 +177,66 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
   assert.match(await report.locator("#sheets .fault[data-fault]").textContent(), /No map pin/);
   assert.doesNotMatch(await report.locator("#sheets").textContent(), /0\.000000000°/);
   await embedded(false, true);
+
+  // The post is a witness only. The report needs no subject drawing or pin
+  // from which to project this point.
+  writeFileSync(join(park, "schema.toml"), `
+[kind.Permit.post]
+link = "Post"
+about = "Where the inspector stood."
+`, { flag: "a" });
+  writeFileSync(join(park, "rules/permit_signed.py"), `
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+from park.kinds import Permit, Post
+
+@rule("permit.signed", version=1, limit=AtMost("max_unsigned"))
+def permit_signed(permit: Permit) -> Measured:
+    """Has the inspector signed the permit?"""
+    return Measured(int(not permit.signed)).show(witness=permit.post.place())
+
+EXAMPLES = [
+    Example("Unsigned", [draw(Permit, "P", signed=False, post="Q"), draw(Post, "Q", [(1, 2)])],
+            fails("P", 1, witness=(1, 2))),
+]
+`);
+  writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", permit: [{ id: "P", signed: false, post: "Q" }],
+    post: [{ id: "Q", geometry: [12345678900, -34567890123] }] }));
+  const witnessed = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", map, "--out", out], { cwd: folder });
+  assert.equal(witnessed.status, 4, witnessed.stderr.toString());
+  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  await report.locator("#rule").selectOption("permit.signed");
+  const point = "12.345678900°, -34.567890123°";
+  const inspection = report.locator("#inspection");
+  assert.match(await inspection.innerText(), /No map pin/);
+  assert.equal(await inspection.locator(".plan .end").count(), 1);
+  assert.equal(await inspection.locator(".plan .reading").textContent(), "witness");
+  assert.equal(await inspection.locator(".pin").count(), 0);
+  assert.equal(await inspection.locator("dt").first().innerText(), "witness");
+  assert.equal(await inspection.locator("dd").first().innerText(), point);
+  await report.locator("#switch").click();
+  await report.locator("#query").fill("permit.signed/P");
+  assert.equal(await current.count(), 1);
+  assert.equal(await report.locator("#drawing .marker, #drawing .pin").count(), 0);
+  assert.doesNotMatch(await report.locator("#drawing").textContent(), /No map positions/);
+  assert.equal(await report.locator("#drawing .end").count(), 1);
+  await report.locator("#focus").click();
+  assert.equal(await report.locator("#drawing .reading").textContent(), "witness");
+  assert.match(await report.locator("#detail").innerText(), /No map pin/);
+  assert.ok((await report.locator("#detail").innerText()).includes(point));
+  assert.equal(await report.locator(".marker, .pin").count(), 0);
+  await report.locator("#query").fill("no matches");
+  await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const printed = report.locator("#sheets .fault[data-fault]");
+  assert.equal(await printed.locator(".plan .end").isVisible(), true);
+  assert.match(await printed.innerText(), /No map pin/);
+  assert.match(await printed.innerText(), /witness/);
+  assert.ok((await printed.innerText()).includes(point));
+  assert.equal(await printed.locator(".pin, .distance").count(), 0);
+  await page.emulateMedia({ media: "screen" });
+  await embedded(false, true);
+  assert.equal(await inspection.locator(".plan .end").count(), 1);
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

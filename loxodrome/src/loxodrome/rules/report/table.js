@@ -59,12 +59,12 @@ function renderList(rows,groups) {
   };
 }
 function locationRows(f) {
-  if (f.no_place) return html`<p>No map pin. The kinds in this key have no geometry.</p>`;
-  if (!f.plan) return "";
-  const {places,ends} = f.plan;
-  const offsetsHelp = local && places.length>1;
+  const note = f.no_place ? html`<p>No map pin. The kinds in this key have no geometry.</p>` : "";
+  if (!f.plan) return note;
+  const {places,ends,pin} = f.plan;
+  const offsetsHelp = local && pin && places.length>1;
   const pinAtOrigin = offsetsHelp && ends[0].every(x=>x===0);
-  return html`<h3>Longitude, latitude</h3><dl>${places.map(([name,pt],i)=>
+  return html`${note}<h3>Longitude, latitude</h3><dl>${places.map(([name,pt],i)=>
     html`<dt>${i===0 && pinAtOrigin ? name+" (origin)" : name}</dt><dd>${degrees(pt)}${offsetsHelp && !(i===0 && pinAtOrigin)?html`<br>${offsets(ends[i])}`:""}</dd>`)}
     ${offsetsHelp && !pinAtOrigin?html`<dt>Origin</dt><dd>${degrees(origin)}</dd>`:""}</dl>`;
 }
