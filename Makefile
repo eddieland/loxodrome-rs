@@ -166,10 +166,22 @@ check-docs: docs
 	uv run --no-project python .github/scripts/rustdoc.py
 	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo test --locked --workspace --features loxodrome-host/replay --doc -q
 
-.PHONY: lint
-lint: types measures check-docs ## Check format, lints and types
+# Check the submitted files before "lox check" can format them. Keep the
+# working environment intact and avoid building the Python extension.
+.PHONY: quick
+quick: ## Check Rust and Python formatting and Ruff in a fresh checkout
+	cargo fmt --check
+	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
+	target/quick/bin/ruff check
+	target/quick/bin/ruff format --check
+
+.PHONY: lint lint-rust lint-python
+lint: types measures check-docs lint-rust lint-python ## Check format, lints and types
+lint-rust:
 	cargo fmt --check
 	cargo clippy -q --locked --all-targets -- -D warnings
+
+lint-python: types measures
 	uv sync -q --locked
 	uv run lox check example/playground
 	uv run lox check tests/park
@@ -180,10 +192,13 @@ lint: types measures check-docs ## Check format, lints and types
 	uv run ruff format --check
 	uv run mypy
 
-.PHONY: test
-test: check measures check-docs ## Test distances, the engine, the compiler, and the example in Python
-	uv run lox check tests/park
+.PHONY: test test-rust test-python
+test: check measures check-docs test-rust test-python ## Test distances, the engine, the compiler, and the example in Python
+test-rust:
 	cargo test -q --locked --features loxodrome-host/replay --tests
+
+test-python: check measures
+	uv run lox check tests/park
 	uv run pytest -q
 
 .PHONY: library
