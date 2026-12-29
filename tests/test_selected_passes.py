@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from loxodrome.rules import Measured, SchemaError, core
 from loxodrome.rules.load import Use
-from loxodrome.rules.run import Judge, Map
+from loxodrome.rules.run import Judge, Live, Map
 
 from tests.park.kinds import Post
 
@@ -188,3 +188,32 @@ def test_nested_park_selection_cannot_drain_the_running_judge() -> None:
         assert outer.said()[0].passed == expected
         assert outer.all(record_passes=True).passed == expected
         assert outer.all().passed is None
+
+
+@pytest.mark.parametrize("record_live", [False, True])
+def test_live_edit_waits_for_the_selected_answers(record_live: bool) -> None:
+    park = Use(Path("tests/park"))
+    key = "post.pair/North@South"
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "North", "geometry": [0, 0]}, {"id": "South", "geometry": [12000, 0]}],
+    }
+    move = {"crs": "OGC:CRS84", "post": [{"id": "North", "geometry": [11000, 0]}]}
+    with closing(Map.of_rows(park.schema, rows)) as on:
+        live = Live(on, [park.rule("post.pair")], record_passes=record_live)
+        with closing(live.judges[0]) as judge:
+            posts = core.subjects(judge.judges)
+            judge.some(posts)
+            assert judge.said()[0].passed is None
+            judge.some(posts, record_passes=True)
+            with pytest.raises(SchemaError, match="said"):
+                live.change(move)
+            assert judge.said()[0].passed == [key]
+            assert judge.all(record_passes=True).passed == [key]
+
+            live.change(move)
+            after = live.outcome()
+            assert after.passed == ([] if record_live else None)
+            assert [f["key"] for f in after.findings] == [key]
+            judge.some(posts)
+            assert judge.said()[0].passed is None

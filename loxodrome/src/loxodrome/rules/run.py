@@ -538,7 +538,10 @@ class Live:
 
         With each comes what it said before. `said` has what it says now, if the thing is still there. If a rule
         stops, the edit holds, and the next one also gives what this one could not.
+        Collect any selection with `said()` first or the edit raises SchemaError.
         """
+        for judge in self.judges:
+            judge._require_collected()
         changed, came = self.on.change(rows)
         again = {one for thing in changed for one in self.readers.get(thing, ())}
         for index, judge in enumerate(self.judges):
@@ -582,8 +585,12 @@ class Live:
         core.judge_reads(judge.number, 1)
         if self._record_passes:
             core.judge_passes(judge.number, 1)
-        judge._batch([thing])
-        out, reads = judge.said()
+        try:
+            judge._batch([thing])
+            out, reads = judge.said()
+        finally:
+            if self._record_passes:
+                core.judge_passes(judge.number, 0)
         self.said[key], self.reads[key] = out, reads
         for read in reads:
             self.readers.setdefault(read, set()).add(key)
