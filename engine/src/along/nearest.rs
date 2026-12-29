@@ -4,7 +4,7 @@
 //! Merge these functions in pairs, keeping the lower one between roots.
 
 use super::curve::{Curve, dot, minus};
-use super::{Answer, Edge, Error, Piece, Work, contact};
+use super::{Answer, Edge, Error, Piece, Work};
 
 type Point = [f64; 2];
 
@@ -58,6 +58,25 @@ impl Bounds {
   }
 }
 
+// When the walk meets a tip, a switch to the perpendicular foot
+// belongs at that very fraction. The projected vertices are whole µm.
+fn contact(walk: &Edge, tip: Point) -> Option<f64> {
+  let [dx, dy] = minus(walk.b, walk.a);
+  let [x, y] = minus(tip, walk.a);
+  // Equal integer products round alike. Only a tie needs the exact test.
+  if x * dy != y * dx || x as i128 * dy as i128 != y as i128 * dx as i128 {
+    return None;
+  }
+  let t = if dx != 0. {
+    x / dx
+  } else if dy != 0. {
+    y / dy
+  } else {
+    return None;
+  };
+  (0. < t && t < 1.).then_some(t)
+}
+
 // a and b are for the entire left edge (fraction 0 to 1). Only the part
 // up to end, starting where the previous span ended, belongs to this site.
 #[derive(Clone, Copy)]
@@ -82,6 +101,16 @@ impl Span {
       b: self.b,
       signed: false,
     }
+  }
+
+  fn tip_station(self, walk: &Edge, edge: &Edge) -> Option<f64> {
+    let t = if self.site % 2 == 1 {
+      contact(walk, edge.a).or_else(|| contact(walk, edge.b))
+    } else {
+      // edge() assigns a shared tip to the preceding edge.
+      contact(walk, if self.site == 0 { edge.a } else { edge.b })
+    }?;
+    Some(walk.start + (walk.end - walk.start) * t)
   }
 }
 
@@ -119,7 +148,8 @@ impl Search {
         (whole - u, whole - w, edge.b, edge.a)
       };
       if from < 0. {
-        self.stack.push(fixed(first, -from / (to - from)));
+        let end = contact(walk, first).unwrap_or(-from / (to - from));
+        self.stack.push(fixed(first, end));
       }
       // In axes along and across the right edge the foot has just one
       // component. Keep its sign so that a crossing gives a true zero.
@@ -133,7 +163,11 @@ impl Search {
         let distance = crate::frame::altitude(area.abs(), length2);
         [if area < 0 { -distance } else { distance }, 0.]
       };
-      let end = if to > whole { (whole - from) / (to - from) } else { 1. };
+      let end = if to > whole {
+        contact(walk, last).unwrap_or((whole - from) / (to - from))
+      } else {
+        1.
+      };
       self.stack.push(Span {
         end,
         site: 2 * right + 1,
@@ -287,7 +321,11 @@ pub(super) fn pieces(left: &[Edge], right: &[Edge], work: &mut Work, remaining: 
       } else {
         walk.start + (walk.end - walk.start) * span.end
       };
-      if end > start {
+      if end <= start {
+        continue;
+      }
+      let mut curve = span.curve().clip(walk.fraction(start), walk.fraction(end));
+      let mut push = |start, end, curve| {
         if pieces.len() >= remaining {
           return Err(Error::Limit);
         }
@@ -296,11 +334,28 @@ pub(super) fn pieces(left: &[Edge], right: &[Edge], work: &mut Work, remaining: 
           end,
           left: i,
           right: span.edge(),
-          contact: contact::nearest(walk, &right[span.edge()]),
-          curve: Ok(span.curve().clip(walk.fraction(start), walk.fraction(end))),
+          curve: Ok(curve),
         });
-        start = end;
+        Ok(())
+      };
+      // Keep the proven zero on both sides. At a perpendicular tip the
+      // same vertex can stay nearest across the minimum, with no switch.
+      if let Some(at) = span.tip_station(walk, &right[span.edge()])
+        && start <= at
+        && at <= end
+      {
+        if start < at && at < end {
+          push(start, at, Curve { b: [0.; 2], ..curve })?;
+          start = at;
+        }
+        if start == at {
+          curve.a = [0.; 2];
+        } else {
+          curve.b = [0.; 2];
+        }
       }
+      push(start, end, curve)?;
+      start = end;
     }
   }
   Ok(pieces)

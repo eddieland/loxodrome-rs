@@ -2,7 +2,6 @@
 //! or where the nearest feature on the other side changes.
 //! Keep the original edges so a finding still points at the right things.
 
-mod contact;
 mod curve;
 mod nearest;
 
@@ -206,7 +205,6 @@ struct Piece {
   left: usize,
   right: usize,
   curve: Answer<Curve>,
-  contact: Option<[f64; 2]>,
 }
 
 impl Piece {
@@ -220,41 +218,6 @@ impl Piece {
     } else {
       curve.clip(self.fraction(lo), self.fraction(hi))
     }
-  }
-
-  fn value(&self, curve: Curve, after: f64) -> f64 {
-    let value = curve.value(self.fraction(after));
-    if let Some([first, last]) = self.contact {
-      if first <= after && after <= last {
-        return 0.;
-      }
-      // A tip can also be a switch between pieces. Interpolation at
-      // an adjacent floating station may round onto the tip. Measure
-      // from the known contact instead, without moving the switch.
-      if value == 0. {
-        let distance = (first - after).max(after - last);
-        let [dx, dy] = minus(curve.b, curve.a);
-        return distance * (dx * dx + dy * dy).sqrt() / (self.end - self.start);
-      }
-    }
-    value
-  }
-
-  fn foot(&self, curve: Curve, lo: f64, hi: f64) -> Option<(f64, f64)> {
-    if let Some([first, _]) = self.contact {
-      // A clipped end already has its own reading. A contact before
-      // the clip cannot give another interior minimum on this piece.
-      return (lo < first && first < hi).then_some((first, 0.));
-    }
-    // Clipping a close miss can erase the difference of two large
-    // products. Keep the original perpendicular distance in that case.
-    if curve.equal_products() {
-      let (t, value) = curve.foot()?;
-      let after = self.start + (self.end - self.start) * t;
-      return (lo < after && after < hi).then_some((after, value));
-    }
-    let (t, value) = self.clip(curve, lo, hi).foot()?;
-    Some((lo + (hi - lo) * t, value))
   }
 
   fn rate(&self, curve: Curve, after: f64, incoming: bool) -> f64 {
@@ -341,7 +304,6 @@ impl Profile {
     // Merge the two ordered sets of breakpoints in linear time. Each pair
     // gives a single affine displacement, even if the banks cross.
     let mut pieces = Vec::with_capacity(left.len() + right.len());
-    let mut paired = contact::Paired::default();
     let (mut i, mut j, mut start) = (0, 0, 0.);
     while i < left.len() {
       let a = &left[i];
@@ -368,11 +330,6 @@ impl Profile {
           end,
           left: i,
           right: j,
-          contact: if field == Field::Paired {
-            paired.contact(map, &left, &right, i, j)
-          } else {
-            None
-          },
           curve,
         });
       }
@@ -450,7 +407,7 @@ impl Profile {
     let piece = all.partition_point(|p| p.end < after || (p.end == after && after < self.end));
     let p = &all[piece];
     let value = match p.curve {
-      Ok(curve) => p.value(curve, after),
+      Ok(curve) => curve.value(p.fraction(after)),
       // A missing observation can block the curve without blocking a
       // spot at its measured end. Rates still require the entire piece.
       Err(Error::Height(_)) => {
@@ -525,11 +482,11 @@ impl Profile {
           max = Reading { value, after, piece };
         }
       };
-      see(lo, p.value(curve, lo));
-      if let Some((after, value)) = p.foot(curve, lo, hi) {
-        see(after, value);
+      see(lo, c.value(0.));
+      if let Some((t, value)) = c.foot() {
+        see(lo + (hi - lo) * t, value);
       }
-      see(hi, p.value(curve, hi));
+      see(hi, c.value(1.));
       // Weight the change in mean. This keeps a single ramp (or
       // several equal means) exactly on a comparison boundary. Taking
       // an area and dividing it back by the length can lose that tie.
@@ -571,19 +528,23 @@ impl Profile {
   pub fn readings(&self) -> Answer<Vec<Reading>> {
     let mut result = Vec::with_capacity(self.count() + 1);
     self.each(|piece, lo, hi, curve| {
-      let p = &self.track.pieces[piece];
+      let c = self.track.pieces[piece].clip(curve, lo, hi);
       if result.is_empty() {
         result.push(Reading {
-          value: p.value(curve, lo),
+          value: c.value(0.),
           after: lo,
           piece,
         });
       }
-      if let Some((after, value)) = p.foot(curve, lo, hi) {
-        result.push(Reading { value, after, piece });
+      if let Some((t, value)) = c.foot() {
+        result.push(Reading {
+          value,
+          after: lo + (hi - lo) * t,
+          piece,
+        });
       }
       result.push(Reading {
-        value: p.value(curve, hi),
+        value: c.value(1.),
         after: hi,
         piece,
       });

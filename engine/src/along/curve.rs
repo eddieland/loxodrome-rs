@@ -40,29 +40,7 @@ impl Curve {
 
   pub fn value(self, t: f64) -> f64 {
     let p = between(self.a, self.b, t);
-    if self.signed {
-      return p[0];
-    }
-    let value = norm(p);
-    if value == 0. && self.a != self.b {
-      self.altitude()
-    } else {
-      value
-    }
-  }
-
-  // When the two products round alike a close miss can still have
-  // positive area. Take out the common rounded product before subtracting.
-  fn altitude(self) -> f64 {
-    let [x, y] = self.a;
-    let [u, v] = self.b;
-    let product = x * v;
-    let cross = libm::fma(x, v, -product) - libm::fma(y, u, -product);
-    cross.abs() / norm(minus(self.b, self.a))
-  }
-
-  pub fn equal_products(self) -> bool {
-    self.a[0] * self.b[1] == self.a[1] * self.b[0]
+    if self.signed { p[0] } else { norm(p) }
   }
 
   // The only possible interior extremum is the foot from the origin.
@@ -75,8 +53,10 @@ impl Curve {
     let whole = dot(d, d);
     if along > 0.0 && along < whole {
       let t = along / whole;
-      let value = if self.equal_products() {
-        self.altitude()
+      // For a perpendicular distance the signed component crossed zero.
+      // Re-evaluating it at the rounded fraction can lose that zero.
+      let value = if self.a[1] == 0. && self.b[1] == 0. {
+        0.
       } else {
         self.value(t)
       };

@@ -19,7 +19,6 @@ pieces = ["serde_json/preserve_order"]
 # The same sine and cosine in Python and in the browser.
 libm = "=0.2.16"
 loxodrome-digest = { path = "../digest" }
-num-bigint = "0.4"
 num-rational = { version = "0.4.2", features = ["num-bigint"] }
 num-traits = "0.2.19"
 serde = { version = "1", features = ["derive"] }

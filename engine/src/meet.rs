@@ -127,15 +127,6 @@ pub fn side(a: PlanePoint, b: PlanePoint, c: PlanePoint) -> i128 {
   product(b[0] - a[0], c[1] - a[1]) - product(b[1] - a[1], c[0] - a[0])
 }
 
-/// Exact stations on the first segment, including the ends of any shared run.
-pub(crate) fn segment_contacts(one: [PlanePoint; 2], other: [PlanePoint; 2], mut each: impl FnMut(i128, i128)) {
-  contacts(
-    &Edge { index: 0, ends: one },
-    &Edge { index: 0, ends: other },
-    |(_, n, d)| each(n, d),
-  );
-}
-
 #[doc = "Where two edges meet, as parts of the first one: where they cross, or each\nend that lies on the other."]
 fn contacts(one: &Edge, other: &Edge, mut each: impl FnMut(At)) {
   let ([p0, p1], [q0, q1]) = (one.ends, other.ends);
