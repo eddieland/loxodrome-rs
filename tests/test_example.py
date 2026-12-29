@@ -44,6 +44,19 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
     return changed
 
 
+def test_contract_swing_example() -> None:
+    """Check the actual drawing against the playground rule, including its age exception."""
+    section = json.loads(Path("contract.md").read_text().split("```json", 1)[1].split("```", 1)[0])
+    [case] = section["examples"]
+    [row] = case["things"]
+    [fault] = case["expect"]
+    swing = draw(Swing, row["id"], **row["values"])
+    assert fault["value"]["unit"] == "m"
+    expected = fails(fault["on"], meters(fault["value"]["count"]), at=tuple(fault["at"]))
+    example = Example(case["name"], [swing], expected)
+    assert check(USE.schema, _with(USE.rule(section["rule"]["id"]), examples=[example])) == []
+
+
 def test_a_gap_example_requires_the_whole_link_key() -> None:
     rule = PARK.rule("post.near")
     missing = next(one for one in rule.examples if one.name == "The post is not there")

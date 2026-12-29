@@ -26,7 +26,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   },
   "examples": [{
     "name": "Too close",
-    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2 } }],
+    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2, "age_group": "all" } }],
     "expect": [{ "on": "A", "value": { "count": 1, "unit": "m", "of": "Length" }, "at": [0, 0], "shown": {} }]
   }]
 }
