@@ -93,3 +93,12 @@ def test_use_a_printable_ascii_id(garden: Path) -> None:
         message = run(garden, *cmd, status=status)
         assert "post row 1" in message and "1 to 64 printable ASCII" in message and "without spaces" in message
     repaired(garden, dict(crs=CRS, post=[dict(post, id="e" * 64)]))
+
+
+def test_try_distinguishes_an_omitted_map_from_an_empty_object(garden: Path) -> None:
+    cmd = [str(LOX), "try", RULE]
+    assert "--map FILE" in subprocess.check_output(cmd, cwd=garden.parent, text=True)
+    garden.write_text("{}")
+    message = run(garden, "try", RULE, status=1)
+    assert "crs" in message and CRS in message and "--map FILE" not in message
+    repaired(garden, {"crs": CRS})

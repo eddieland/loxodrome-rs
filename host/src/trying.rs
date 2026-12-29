@@ -129,7 +129,8 @@ impl Told {
     coverage: Option<Coverage>,
   ) -> Result<(), String> {
     let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
-    let (schema, rows) = (text(schema)?, text(file.name)?);
+    let schema = text(schema)?;
+    let rows = (!file.name.is_empty()).then(|| text(file.name)).transpose()?;
     let bytes = |name: &String| fs::read(name).map_err(|error| format!("{name}: {error}"));
     let host = Host::new()?;
     let open = |name| Measures::new(&host, &schema, &bytes(name)?).map_err(|error| format!("{name}: {error}"));
@@ -181,10 +182,10 @@ impl Told {
         Err(error) => self.look(format!("could not measure branch coverage: {error}")),
       }
     }
-    if rows.trim() == "{}" {
+    let Some(rows) = rows else {
       self.look("no map was given, so only the examples were tried. Add --map FILE");
       return Ok(());
-    }
+    };
     let map = open_map(&schema, &rows).map_err(|error| {
       let report = loxodrome_engine::rows::refused(&schema, &rows, &error);
       crate::diagnostics::refusal(file.name, &report["problems"][0], false)
