@@ -47,6 +47,7 @@ mod rules {
   use loxodrome_host::keep::{Build, Input, Run};
   use pyo3::exceptions::PyValueError;
   use pyo3::prelude::*;
+  use pyo3::types::PyDict;
 
   /// The words of the core that rules are written for, as a number.
   #[pymodule_export]
@@ -205,11 +206,18 @@ mod rules {
   /// key.
   #[pyfunction]
   #[pyo3(signature = (file, edits=None))]
-  fn compiler_sources(
-    file: &str,
-    edits: Option<std::collections::BTreeMap<std::path::PathBuf, String>>,
-  ) -> PyResult<Vec<(String, String)>> {
-    rule_compiler::command::sources_with(file, |path| edits.as_ref()?.get(&path.canonicalize().ok()?).cloned())
+  fn compiler_sources(file: &str, edits: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, String)>> {
+    // Look up only the files this rule imports. Copying the whole folder
+    // into Rust for each rule would make a batch quadratic.
+    let lookup = |path: &std::path::Path| -> PyResult<Option<String>> {
+      let Some(edits) = edits else { return Ok(None) };
+      let path = path.canonicalize()?;
+      edits
+        .get_item(path.to_string_lossy().as_ref())?
+        .map(|text| text.extract())
+        .transpose()
+    };
+    rule_compiler::command::sources_with(file, |path| lookup(path).map_err(|e| e.to_string()))
       .map_err(PyValueError::new_err)
   }
 
