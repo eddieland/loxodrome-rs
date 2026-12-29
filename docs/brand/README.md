@@ -1,4 +1,4 @@
-# The salmon
+# The salmon and the bear
 
 The command is `lox`, so the mark is a salmon. It leaps over water cut like the contour lines of a map. Studies describe how salmon find their way with a kind of map in the Earth's magnetic field ([Putman and others, 2014](https://tethys.pnnl.gov/publications/inherited-magnetic-map-guides-ocean-navigation-juvenile-pacific-salmon), [Scanlan and others, 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6205487)).
 
@@ -7,6 +7,8 @@ The command is `lox`, so the mark is a salmon. It leaps over water cut like the 
 | [`logo.svg`](logo.svg), [`logo-dark.svg`](logo-dark.svg) | The README and the wiki, on a light and a dark ground |
 | [`icon.svg`](icon.svg), [`icon-dark.svg`](icon-dark.svg) | Reports, tabs and avatars, down to 16 px |
 
-Two inks: navy `#02243d` (cream `#f7f1e6` on dark) and red `#ee3b20`. The white is the ground showing through. In a report the red stays inside the icon, since red means an error there. Leave the words of the tool alone: no fish in messages or names.
+At a small size the whole salmon is lost, so the small mark shows it in the mouth of a bear.
 
-The picture was made with an image generator from a description, then traced into two flat layers.
+Two inks: navy `#02243d` and red `#ee3b20`. The white is the ground showing through. On dark the navy of the large logo turns cream `#f7f1e6`. The small mark keeps its navy there and stands on a cream ground with a thin rim. In a report the red stays inside the icon, since red means an error there. Leave the words of the tool alone: no fish and no bear in messages or names.
+
+The pictures were made with an image generator from a description, then traced into two flat layers.
