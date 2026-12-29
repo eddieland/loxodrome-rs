@@ -100,6 +100,7 @@ def explain(
     use = build._relative(use)
     raw = rows.read_text(encoding="utf-8")
     files: Record = {}
+    lines: list[int] = []
     if profile:
         files["profile"] = _source(profile)
     modules: list[bytes] = []
@@ -125,6 +126,7 @@ def explain(
                 files["override"] = files["rule"] = _source(override)
             elif source.suffix != ".wasm":
                 author = settings.read(builds.root / source)
+                lines = author.lines
                 files["rule"] = {"file": str(author.path.relative_to(builds.root)), "text": author.text}
             times = core.budgets(str(folder / "budgets.toml")).get(selected, (1, ""))[0]
             if report:
@@ -138,8 +140,13 @@ def explain(
             modules = [module] + [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
     sources = json.dumps(files)
 
+    def location(item: Record) -> Record:
+        if lines and item.get("layer") == "rule" and "line" in item:
+            item["line"] = lines[item["line"] - 1]
+        return item
+
     def judge(snapshot: str) -> Record:
-        one: Record = json.loads(core.explain(layout, snapshot, key, modules, sources, times))
+        one: Record = json.loads(core.explain(layout, snapshot, key, modules, sources, times), object_hook=location)
         return one
 
     result = judge(raw)

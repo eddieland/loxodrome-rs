@@ -62,7 +62,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from park.kinds import Chute
 
 
-@rule("chute.drop", version=1, limit=AtMost("max_drop_um"))
+@rule(
+    "chute.drop",
+    version=1,
+    severity="error",
+    limit=AtMost("max_drop_um", value=800000, why="One platform step"),
+)
 def chute_drop(chute: Chute) -> Measured:
     """The fall down a park slide stays small."""
     run = chute.run
@@ -88,14 +93,6 @@ known. A rejected survey still has its schema finding. The probe alone
 adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
-
-Put the limit in `park/rules/chute_drop.toml`.
-
-```toml
-severity = "error"
-max_drop_um = 800000
-why = "One platform step"
-```
 
 Run `lox check park`, then `lox try park/rules/chute_drop.py --map park/data/park.json`.
 For the map here, expect one failure on west at 850000 um against a limit of

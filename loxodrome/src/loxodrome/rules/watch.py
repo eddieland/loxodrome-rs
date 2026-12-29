@@ -194,9 +194,6 @@ class _Watch:
         staged = self.work / "source" / self.file
         source = staged.read_bytes()
         self.code = settings.read(staged, source).code
-        # Rebuilding is necessary if a stored exact comparison might disappear.
-        if rule.get("comparison"):
-            self.code = None
         self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)

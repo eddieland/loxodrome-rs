@@ -104,12 +104,7 @@ fn coding(line: &str) -> Option<String> {
 ///
 /// # Errors
 /// Returns the first [`Problem`] of a file that cannot be read.
-#[cfg(test)]
 pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
-  read_python(files, false)
-}
-
-fn read_python(files: &[(String, String)], ordinary: bool) -> Result<World, Problem> {
   if files.is_empty() {
     return Err(Problem::new(
       Span::TOP,
@@ -138,10 +133,7 @@ fn read_python(files: &[(String, String)], ordinary: bool) -> Result<World, Prob
     {
       return Err(Problem::new(top, "write the file in UTF-8, and without this line"));
     }
-    trees.push((
-      name.clone(),
-      parse::python(&source, number as u32, ordinary && number == 0)?,
-    ));
+    trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
   let mut world = World::read(&trees, false)?;
   let decorated = trees.swap_remove(0).1.inside.decorated;
@@ -214,13 +206,7 @@ fn made(files: &[(String, String)], said: &Value, times: u8, build: Build) -> Re
     .iter()
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
-  written(
-    &read_python(files, build == Build::Normal)?,
-    said,
-    Value::Object(words.collect()),
-    times,
-    build,
-  )
+  written(&read(files)?, said, Value::Object(words.collect()), times, build)
 }
 
 /// Pass the reader's JSON tree, including its ordered `files`. Use 1 for
@@ -713,7 +699,6 @@ def some(post: Post) -> Measured:
           file: 0,
           line: 7,
           column: 5,
-          original_line: 0,
           length: call.len() as u32
         }
       );

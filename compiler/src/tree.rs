@@ -188,7 +188,6 @@ impl Reader {
     let number = |at: usize| value.get(at).and_then(Value::as_u64).ok_or("no place");
     Ok(Span {
       line: number(0)? as u32,
-      original_line: 0,
       column: number(1)? as u32,
       length: number(2)? as u32,
       file: self.0,

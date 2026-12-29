@@ -72,9 +72,8 @@ def _earlier_report(folder: Path) -> bytes:
     """Judge the same map when an open bin could hold 750 mm."""
     folder.mkdir()
     _examples(folder)
-    settings = folder / "rules/bin_fill.toml"
-    settings.write_text(settings.read_text().replace("max_level_mm = 700", "max_level_mm = 750"))
     rule = folder / "rules/bin_fill.py"
+    rule.write_text(rule.read_text().replace('"max_level_mm": 700', '"max_level_mm": 750'))
     # At 751 mm an open bin spills. With no flag the verdict is unknown.
     rule.write_text(rule.read_text().replace("mm(701)", "mm(751)").replace("mm(750)", "mm(751)"))
     report = _run(folder, "judge", ".", "--map", "map.json", "--json", "--record-passes", status=4)
@@ -213,11 +212,11 @@ about = "Spine."
         each = ""
         params = "shelf: Shelf"
         limit = fragment("Band(")
-        settings = f"low_mm = 100\n[numbers]\n{fragment('high_mm =')}"
+        exceptions = ""
         if name == "linked":
             params = fragment("shelf: Shelf,")
             each = fragment("each=") + ", "
-            settings = fragment("except = [{ where") + "\n" + settings
+            exceptions = fragment('exceptions=[When({"staffed"') + ", "
             measure = fragment("return Measured(other.height)")
             examples += f"""
     Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, {fragment("books=")}),
@@ -232,18 +231,16 @@ about = "Spine."
             draw(Book, "B", height=mm(101))], no_verdict("S@X", "missing_value"), fails("S@B", mm(101), at=(0, 0))),"""
         else:
             limit = fragment("AtMost(")
-            settings = "max_bags = 0"
             expr = fragment("shelf.written(" if name == "counted" else "len(shelf.")
             measure = f"return Measured({expr})"
             examples = """
     Example("Empty", [draw(Shelf, "S", [(0, 0)], books=[])]),
     Example("Over", [S, draw(Book, "B", height=mm(101))], fails("S", 1, at=(0, 0))),"""
-        (folder / f"{name}.toml").write_text(f'severity = "warning"\nwhy = "Space for storage."\n{settings}\n')
         rule = folder / f"{name}.py"
-        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, draw, emit, fails, mm, no_verdict, rule
+        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, When, draw, emit, fails, mm, no_verdict, rule
 from kinds import Book, Shelf
 
-@rule("shelf.{name}", version=1, {each}limit={limit})
+@rule("shelf.{name}", version=1, severity="warning", {each}{exceptions}limit={limit})
 def {name}({params}) -> Measured:
     """Check the shelf."""
     {measure}
@@ -262,24 +259,18 @@ def test_warning_and_error_share_one_edge(tmp_path: Path) -> None:
     rules = tmp_path / "rules"
     source = (rules / "bin_fill.py").read_text().split("EXAMPLES =")[0]
     source = source.replace("import AtMost,", "import Band, Below,")
-    for name, word, level, settings, failures in (
-        (
-            "fill",
-            "Band",
-            "warning",
-            'low_mm = 100\n[numbers]\nhigh_mm = { value = 500, why = "Stop here" }',
-            (101, 499),
-        ),
-        ("stop", "Below", "error", "high_mm = 500", (500,)),
+    for name, word, level, failures in (
+        ("fill", "Band", "warning", (101, 499)),
+        ("stop", "Below", "error", (500,)),
     ):
         [limit] = re.findall(rf"`({word}\(.*?\))`", choices)
-        rule = source.replace('AtMost("max_level_mm", Length)', limit).replace("bin.fill", f"bin.{name}")
+        decorator = f'@rule("bin.{name}", version=1, severity="{level}", limit={limit})'
+        rule = re.sub(r"@rule\(.*?\n\)", decorator, source, flags=re.S)
         examples = []
         for depth in (100, 101, 499, 500):
             expect = f', fails("X", mm({depth}), at=(0, 0))' if depth in failures else ""
             examples.append(f'Example("{depth}", [draw(Bin, "X", [(0, 0)], level=mm({depth}))]{expect})')
         (rules / f"bin_{name}.py").write_text(rule + "EXAMPLES = [" + ",\n".join(examples) + "]\n")
-        (rules / f"bin_{name}.toml").write_text(f'severity = "{level}"\nwhy = "Room for grain."\n{settings}\n')
     rows = json.loads((tmp_path / "map.json").read_text())
     rows["bin"][0]["level"] = 499
     rows["bin"][1]["level"] = 500

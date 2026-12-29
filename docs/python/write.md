@@ -2,29 +2,31 @@
 
 Decide what to measure before choosing the limit. A rule checks one
 kind of thing at a time. The schema gives that thing its fields.
-The Python function measures it. A TOML file beside the function sets
-the limit and explains why it matters.
+The Python function measures it. The decorator sets the limit and explains
+why it matters.
 
 ## Choose the comparison
 
+Add `why` to each of these limits to explain the number to a reviewer.
+
 | Allowed answers | Limit |
 | --- | --- |
-| Three or fewer | `AtMost("max_apples")` |
-| Three or more | `AtLeast("min_apples")` |
-| Fewer than three | `Below("max_apples")` |
-| More than three | `Above("min_apples")` |
+| Three or fewer | `AtMost("max_apples", value=3)` |
+| Three or more | `AtLeast("min_apples", value=3)` |
+| Fewer than three | `Below("max_apples", value=3)` |
+| More than three | `Above("min_apples", value=3)` |
 
 For a count, return `Measured(tree.apples)` as in the
-[tree rule](tutorial.md#write-four-files). For a length, choose a unit
+[tree rule](tutorial.md#write-three-files). For a length, choose a unit
 in the limit name. The engine [rounds](rounding.md) by default.
-Use `AtMost("max_gap_mm", Length, exact=True)` to compare the full
+Use `AtMost("max_gap_mm", Length, value=300, exact=True)` to compare the full
 reading and keep the setting in millimetres.
 
 ## Give a landing a depth
 
 Here a landing needs at least 300 mm of sand. A rubber mat needs no sand.
 Follow the [installation steps](tutorial.md#install-the-wheel) in a new
-folder named `landing`. Save these three files.
+folder named `landing`. Save these two files.
 
 `schema.toml`
 
@@ -44,20 +46,16 @@ An omitted depth is unknown. Reading it gives a [gap](gaps.md).
 
 ```{include} ../in-and-out.md
 :start-after: "A lowercase list gave our second park **zero examples**."
-:end-before: "Put the number and its reason"
+:end-before: "Run this beside your schema."
 ```
 
 ## Set the limit
 
-Give the settings the same file name ending in `.toml`.
-For a new rule on a real run, add `trial = true` until you trust it.
-
-`rules/pit_depth.toml`
-
-```{include} ../in-and-out.md
-:start-after: "Put the number and its reason in `rules/pit_depth.toml`."
-:end-before: "Run this beside your schema."
-```
+Give the number once on the limit with a reason in `why`. Its name tells the engine the unit
+and lets profiles override it. Set `severity` on `@rule`. Add `trial=True`
+to collect evidence while you review a new rule.
+Use a [separate settings file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md)
+when several languages or a reviewer outside Python need the same settings.
 
 Run the examples from the folder with `schema.toml`.
 

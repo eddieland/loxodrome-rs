@@ -373,8 +373,7 @@ fn gets(slots: &[u32], out: &mut Vec<Op>) {
 }
 
 fn code(fault: Fault, at: Span) -> i32 {
-  let line = at.module_line();
-  ((fault as i32) << 24) | ((at.file as i32 & 0xff) << 16) | (line as i32 & 0xffff)
+  ((fault as i32) << 24) | ((at.file as i32 & 0xff) << 16) | (at.line as i32 & 0xffff)
 }
 
 /// Where the code of a function or of one round of a loop takes its steps.
@@ -511,7 +510,6 @@ impl<'s, 'a> Body<'s, 'a> {
     };
     let at = Span {
       line: line(name),
-      original_line: 0,
       column: 1,
       length: 1,
       file: at.file,

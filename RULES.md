@@ -13,6 +13,10 @@ make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
 
+For new Python rules put `severity` on `@rule` and `value` and `why` on
+each limit, as in the [tree example](docs/tree-example.md).
+The playground shares [one settings file](docs/settings-decorator.md) across languages.
+
 For Rust and TypeScript use the corresponding source file. To judge
 one of each stem, the build prefers Python, then Rust, then TypeScript.
 The judge target treats exit 4 as success. Use the installed command

@@ -9,12 +9,11 @@ def add(lengths: list[Length], length: Length) -> int:
     return 1
 
 
-# lox: original def at 13
 @rule(
     "slide.late",
     version=1,
-    severity="info",
     limit=AtMost("max_total_mm", Length, value=0, why="Every slide shows what it measures"),
+    severity="info",
 )
 def slide_late(slide: Slide) -> Measured:
     """A measurement gets a list as it is when the call begins.

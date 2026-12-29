@@ -4,9 +4,7 @@ For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTIN
 
 Run source commands only on trusted code. They import the rules and
 Ruff can edit them. Search for an existing rule first. Agree what the
-rule should say before writing it. Keep limits in settings. A Python rule can use
-[typed defaults](docs/settings-decorator.md). Keep the file if several
-languages use it. Work out
+rule should say before writing it. For Python set limits on the decorator. Keep separate TOML for shared rules or independent review. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
 ## Where to start

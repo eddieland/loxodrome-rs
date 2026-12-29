@@ -57,7 +57,7 @@ class Limit:
         self.exact = exact
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
             raise SchemaError(
-                f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
+                f"{name} is {of!r}: write what it is, such as `Length`. Give the number with value= or in TOML"
             )
         self.name = name
         #: Nothing for a whole number.
@@ -67,10 +67,9 @@ class Limit:
 class AtMost(Limit):
     """Allow the named maximum and everything below it.
 
-    Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
-    for millimetres. Add `exact=True` to compare the full reading.
-    Give value= and why= or use the matching TOML file. Passing a
-    number instead of a quantity type raises SchemaError.
+    For a count use `AtMost("max_apples", value=3, why="Protect young branches.")`.
+    Give `Length` as the second argument for millimetres. Passing a number
+    instead of a quantity type raises SchemaError.
     """
 
 
@@ -262,7 +261,7 @@ def rule(
 
     The first annotated parameter selects the kind. For a link, give both
     ends as parameters and name the forward property in `each`. Keep one
-    decorated function per file. Use severity= and value= on the limits
+    decorated function per file. Set severity here and value and why on each limit
     or put all settings in a TOML file with the same stem. The loader reads
     settings directly from source. The decorator returns the original function.
 
@@ -270,6 +269,10 @@ def rule(
     :param version: Rule revision. Change it when the meaning changes.
     :param limit: Comparison for the main measurement.
     :param numbers: Additional limits and inputs for `also` and `setting`.
+    :param severity: Default severity of a finding.
+    :param trial: Report results separately during review.
+    :param when: Tell the host when to run the rule.
+    :param exceptions: Places where other limits or severity apply.
     :param each: Link to judge once per occurrence, such as `Slide.posts`.
     :param reach: Maximum search extent from the judged subject, as a Length.
     :param horizon: Declared stopping distance or number of steps for a bounded search.

@@ -32,28 +32,6 @@ const STAMP: &[u8] = b"\x05stamp";
 /// An unreadable file, invalid JSON or settings rejected by the engine.
 /// The message includes the file name.
 pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
-  // The TS and Rust sketches carry a primary default to this boundary only.
-  // Strip the envelope before asking the same engine to fill the ordinary rule.
-  let mut declaration: Value = loxodrome_digest::json::read(said).map_err(|e| no_json(&e))?;
-  if let Some(defaults) = declaration.as_object_mut().and_then(|o| o.shift_remove("defaults")) {
-    let extension = match defaults["language"].as_str() {
-      Some(lang @ ("rs" | "ts")) => lang,
-      _ => return Err("unknown defaults language".to_string()),
-    };
-    let path = std::path::Path::new(file);
-    let source = path.with_extension(extension);
-    let source = source.display();
-    if path.try_exists().map_err(|e| format!("{file}: {e}"))? {
-      return Err(format!("{source} and {file} both supply settings. Keep one."));
-    }
-    let name = &declaration["rule"]["limit"]["name"];
-    let text = format!(
-      "severity = {}\n{name} = {}\nwhy = {}\n",
-      defaults["severity"], defaults["value"], defaults["why"]
-    );
-    return loxodrome_engine::settings::fill(&layout.json(), &declaration.to_string(), &text)
-      .map_err(|error| format!("{source}: {error}"));
-  }
   let text = match std::fs::read_to_string(file) {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
     text => text.unwrap_or_default(),

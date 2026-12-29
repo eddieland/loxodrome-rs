@@ -82,42 +82,11 @@ struct Parser {
 /// # Errors
 /// Returns the first [`Problem`] that leaves the rest of the file unclear.
 pub fn parse(source: &str, number: u32) -> Read<File> {
-  python(source, number, false)
-}
-
-// Migration changes the starting row of the function. Keep its old row for the
-// fault codes and literal records. Never shift parser, checker or DWARF
-// locations.
-pub fn python(source: &str, number: u32, ordinary: bool) -> Read<File> {
-  let mut words = lex(source, number)?;
-  if ordinary && source.contains("# lox: original def at ") {
-    let lines: Vec<_> = source.lines().collect();
-    for (i, (word, span)) in words.iter().enumerate() {
-      if !matches!(word, Token::Sign("@")) || span.column != 1 || span.line < 2 {
-        continue;
-      }
-      let Some(old) = lines[span.line as usize - 2]
-        .strip_prefix("# lox: original def at ")
-        .and_then(|s| s.parse::<u16>().ok())
-        .filter(|&n| n > 0)
-      else {
-        continue;
-      };
-      if let Some((_, start)) = words[i..]
-        .iter()
-        .find(|(t, s)| s.column == 1 && matches!(t, Token::Name(n) if n == "def"))
-      {
-        let first = start.line;
-        for (_, at) in &mut words[i..] {
-          if at.line >= first {
-            at.original_line = u32::from(old) + (at.line - first);
-          }
-        }
-      }
-      break;
-    }
-  }
-  let mut parser = Parser { words, at: 0, depth: 0 };
+  let mut parser = Parser {
+    words: lex(source, number)?,
+    at: 0,
+    depth: 0,
+  };
   let mut file = File::default();
   while parser.word().0 != Token::End {
     let from = parser.at;

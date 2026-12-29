@@ -9,10 +9,6 @@ use crate::Problem;
 pub struct Span {
   /// One-based source line. The top of a file is line 1.
   pub line: u32,
-  /// Row in the ordinary module before a settings
-  /// migration. Zero means to use the physical line, as all diagnostics and
-  /// debug builds do.
-  pub original_line: u32,
   /// One-based starting column. Python counts Unicode scalar values.
   /// The TypeScript reader supplies its own offsets.
   pub column: u32,
@@ -27,21 +23,10 @@ impl Span {
   /// number before attributing a diagnostic to an import.
   pub const TOP: Self = Self {
     line: 1,
-    original_line: 0,
     column: 1,
     length: 1,
     file: 0,
   };
-
-  /// Ordinary builds embed lines in both runtime fault codes and literal
-  /// records.
-  pub fn module_line(self) -> u32 {
-    if self.original_line == 0 {
-      self.line
-    } else {
-      self.original_line
-    }
-  }
 
   /// From the start of one place to the end of another on the same line.
   pub const fn to(self, end: Self) -> Self {

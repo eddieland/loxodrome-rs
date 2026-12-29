@@ -25,7 +25,7 @@ def rules(folder: Path) -> list[Path]:
     files = build._rules(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
     found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
     if files and not found:
-        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings (.toml)")
+        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings in @rule or .toml")
     return found
 
 

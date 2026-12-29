@@ -24,16 +24,12 @@ Make the two directories beside the wheel.
 mkdir rules data
 ```
 
-## Write four files
+## Write three files
 
-Save each block under the name above it. The schema describes a tree.
-The Python function counts apples. The TOML beside it allows three.
-The map has three rows. Positions are **longitude, latitude** in
-billionths of a degree. The examples in `draw` use local metres east and north.
+Save each block under the name above it. Positions are **longitude, latitude**
+in billionths of a degree. The examples in `draw` use local metres east and north.
 
-```{include} ../../loxodrome/README.md
-:start-after: "including removing unused imports."
-:end-before: "Run from this directory."
+```{include} ../tree-example.md
 ```
 
 ## Test the rule

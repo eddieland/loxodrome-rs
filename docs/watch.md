@@ -9,11 +9,6 @@ Run `lox watch RULE [FOLDER]` on trusted code. Give a file under `rules/` or its
 filename and folder. Rust and TypeScript need a checkout. Map selection and
 `--profile FILE` work as in `judge`. Use the same files for [explain](explain.md).
 
-For [decorator settings](settings-decorator.md), changing a literal integer
-in `value=` or `upper_value=` reuses the module if every other byte stays
-the same. Inputs still invalidate readings. A constant, helper, or layout
-edit rebuilds the rule.
-
 The first answer lists the examples and keys. Save to see changes. A moved
 finding keeps its key. Gone needn't mean fixed. Check gaps and stopped rules.
 Failing examples set the rule aside. A build error or refused map keeps the last
@@ -30,7 +25,9 @@ A `missing_table` change names a table in `key` and lists the affected rule ids 
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
-waits one quiet interval. A limit edit reuses the open map and saved readings.
+waits one quiet interval. An edit to a literal integer `value=` or a separate
+settings file can reuse the module, open map and saved readings. Changing
+a Python constant rebuilds because the function may read it too.
 
 Changing the map bytes reopens the map and invalidates the saved readings
 for the entire rule. Separate `--once` processes keep the previous comparison

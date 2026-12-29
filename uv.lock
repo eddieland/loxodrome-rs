@@ -652,6 +652,7 @@ dev = [
     { name = "ruff" },
     { name = "shapely", version = "2.1.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "shapely", version = "2.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "tomli" },
     { name = "typer", version = "0.29.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "typer", version = "0.29.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "types-shapely", version = "2.1.0.20261030", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -685,6 +686,7 @@ dev = [
     { name = "rich", specifier = ">=14.0.0" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "shapely", specifier = ">=2.0,<3.0" },
+    { name = "tomli", specifier = ">=2" },
     { name = "typer", specifier = ">=0.15.0" },
     { name = "types-shapely", specifier = ">=2.1.0.20250917" },
 ]

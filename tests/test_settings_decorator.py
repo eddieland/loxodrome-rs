@@ -10,6 +10,7 @@ import pytest
 from loxodrome.rules import core, expectations, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
+from loxodrome.rules.report import read_snapshot
 from loxodrome.rules.upgrade import run
 
 PARK = Path("tests/park")
@@ -24,6 +25,16 @@ def park(tmp_path: Path, name: str) -> Path:
     return folder / "rules" / (name + ".py")
 
 
+def test_file_is_supported_and_a_missing_value_still_fails(tmp_path: Path) -> None:
+    file = park(tmp_path, "post_tether")
+    args = [sys.executable, "-m", "loxodrome.rules.command", "check", str(PARK)]
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert "ok    post.tether" in result.stdout and not result.stderr
+    file.with_suffix(".toml").unlink()
+    wrong = command(tmp_path, "check", PARK, status=1)
+    assert "max_tether_mm" in wrong and "value=" in wrong and "post_tether.toml" in wrong
+
+
 def test_upgrade_keeps_comments(tmp_path: Path) -> None:
     file = park(tmp_path, "post_tether")
     side = file.with_suffix(".toml")
@@ -32,6 +43,9 @@ def test_upgrade_keeps_comments(tmp_path: Path) -> None:
     file.write_bytes(before)
     side.write_text(text)
     cmd = [sys.executable, "-m", "loxodrome.rules.command", "upgrade", str(file.parents[1]), "--settings"]
+    ordinary = subprocess.run([*cmd[:-1], "--write"], check=True, capture_output=True)
+    assert b"settings" not in ordinary.stdout + ordinary.stderr
+    assert file.read_bytes() == before and side.read_text() == text
     preview = subprocess.check_output(cmd)
     assert b"+# Safety" in preview and b"+++ /dev/null" in preview
     assert file.read_bytes() == before and side.read_text() == text
@@ -187,10 +201,94 @@ def test_computed_defaults_are_refused_before_import(tmp_path: Path) -> None:
     assert result.returncode and "local uppercase literal constant" in result.stdout
 
 
-def test_migration_keeps_module_bytes_with_source_locations(tmp_path: Path) -> None:
+def test_migration_changes_positions_but_keeps_the_rule_section(tmp_path: Path) -> None:
     file = park(tmp_path, "chute_band")
     program = [sys.executable, "-m", "loxodrome.rules.command", "compile", str(file.relative_to(tmp_path)), "--out"]
     subprocess.run([*program, "before.wasm"], cwd=tmp_path, check=True)
     run(file.parents[1], True, True)
     subprocess.run([*program, "after.wasm"], cwd=tmp_path, check=True)
-    assert (tmp_path / "before.wasm").read_bytes() == (tmp_path / "after.wasm").read_bytes()
+    before, after = ((tmp_path / name).read_bytes() for name in ("before.wasm", "after.wasm"))
+    assert core.digest(before) != core.digest(after)
+    assert core.rule_section(before) == core.rule_section(after)
+
+
+def command(folder: Path, *args: str | Path, status: int = 0) -> str:
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=folder, text=True, capture_output=True
+    )
+    assert result.returncode == status, result.stdout + result.stderr
+    return result.stdout
+
+
+@pytest.fixture
+def tether(tmp_path: Path) -> Path:
+    file = park(tmp_path, "post_tether")
+    shutil.copy(PARK / "tethers.json", file.parents[1])
+    run(file.parents[1], True, True)
+    return file
+
+
+MAP = ("--map", PARK / "tethers.json")
+
+
+def test_numbers_guide(tmp_path: Path) -> None:
+    file = park(tmp_path, "chute_run")
+    file.with_suffix(".toml").unlink()
+    guide = Path("docs/numbers.md").read_text().split("## Write the code")[1]
+    file.write_text(guide.split("```python\n")[1].split("```")[0])
+    assert "chute.run: 6 examples" in command(tmp_path, "check", PARK)
+
+
+def test_check_uses_examples_at_the_declared_limit(tmp_path: Path, tether: Path) -> None:
+    assert "ok    post.tether" in command(tmp_path, "check", PARK)
+    tether.write_text(tether.read_text().replace("value=1500", "value=1501"))
+    assert "Just long" in command(tmp_path, "check", PARK, status=1)
+
+
+def test_judge_and_profile(tmp_path: Path, tether: Path) -> None:
+    args = ("judge", PARK, *MAP, "--json", "--record-passes")
+    first = json.loads(command(tmp_path, *args, status=4))
+    assert first["findings"][0]["limit"]["value"] == 1500
+    (tmp_path / "local.toml").write_text('["post.tether"]\nversion=1\nmax_tether_mm=1501\nwhy="Local clearance"\n')
+    local = json.loads(command(tmp_path, *args, "--profile", "local.toml"))
+    assert "post.tether/S/Q" in local["passed"] and local["builds"] == first["builds"]
+
+
+def test_explain_locates_the_value(tmp_path: Path, tether: Path) -> None:
+    result = json.loads(command(tmp_path, "explain", "post.tether/S/Q", PARK, *MAP, "--json"))
+    [limit] = result["occurrences"][0]["ends"][0]["cases"][0]["limits"]
+    assert limit["value"] == 1500
+    source = limit["source"]
+    assert tmp_path / source["file"] == tether
+    assert "value=1500" in tether.read_text().splitlines()[source["line"] - 1]
+
+
+def test_find_uses_the_reason(tmp_path: Path, tether: Path) -> None:
+    [hit] = json.loads(command(tmp_path, "find", PARK, "--words", "reach", "--json"))["rules"]
+    excerpt = hit["excerpt"]
+    assert excerpt["field"] == "why" and tmp_path / excerpt["file"] == tether
+    assert "reach" in tether.read_text().splitlines()[excerpt["line"] - 1]
+
+
+def test_report_includes_the_limit(tmp_path: Path, tether: Path) -> None:
+    command(tmp_path, "report", PARK, *MAP, "--out", "review.html", status=4)
+    [finding] = read_snapshot(tmp_path / "review.html")["run"]["findings"]
+    assert finding["severity"] == "error" and finding["limit"]["value"] == 1500
+
+
+def test_fuzz_exercises_the_exception(tmp_path: Path) -> None:
+    file = park(tmp_path, "post_near")
+    run(file.parents[1], True, True)
+    [rule] = json.loads(
+        command(tmp_path, "fuzz", file.relative_to(tmp_path), "--seed", "17", "--cases", "4", "--json")
+    )["rules"]
+    assert rule["exceptions"] == {"total": 1, "missing": []}
+
+
+def test_schema_change_sees_the_exception(tmp_path: Path) -> None:
+    file = park(tmp_path, "post_near")
+    run(file.parents[1], True, True)
+    source = (PARK / "schema.toml").read_text()
+    (tmp_path / "new.toml").write_text(source.replace('"age_group", ', ""))
+    [rule] = json.loads(command(tmp_path, "schema-change", PARK, "new.toml", "--json", status=1))["rules"]
+    assert "age_group in limits_by" in rule["reasons"][0]["reason"]

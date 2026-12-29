@@ -108,8 +108,8 @@ def examples(folder: Path, wheel: Path) -> None:
     kept_run(folder, "trees.lox")
     if os.environ.get("CHROMIUM"):
         subprocess.run(["node", ROOT / "docs/python/report.mjs", folder / "trees.html"], check=True)
-    settings = folder / "rules/tree_load.toml"
-    settings.write_text(settings.read_text().replace("trial = true\n", ""))
+    rule = folder / "rules/tree_load.py"
+    rule.write_text(rule.read_text().replace("    trial=True,\n", ""))
     page("judge", folder)
     page("compare", folder)
     commands(folder)

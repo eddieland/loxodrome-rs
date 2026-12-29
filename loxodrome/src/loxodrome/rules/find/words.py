@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.settings import read
+from loxodrome.rules.settings import COMMENT, read
 
 _WEIGHT = {"id": 3, "title": 4, "message": 3, "why": 2, "comment": 2, "example": 1}
 _COMMON = frozenset(
@@ -18,7 +18,6 @@ _COMMON = frozenset(
         "that the there this to was what where with not around every no between"
     ).split()
 )
-_SETTING = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'|(#.*)""")
 
 
 @dataclass(frozen=True)
@@ -62,9 +61,9 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
     for item in [rule["limit"], *rule["numbers"], *rule.get("ends", []), *rule.get("exceptions", [])]:
         if why := item.get("why"):
             add("why", why, schema if item.get("shared") else settings)
-    for n, raw in enumerate(author.text.splitlines(), 1):
+    for n, raw in enumerate(source(settings), 1):
         # A # inside a quoted why is part of the text.
-        comment = next((m[1] for m in _SETTING.finditer(raw) if m[1]), None)
+        comment = next((m[1] for m in COMMENT.finditer(raw) if m[1]), None)
         if comment and (text := comment[1:].strip()):
             result.append(Line("comment", text, str(settings), n))
     return result

@@ -54,6 +54,7 @@ dev = [
     "rich>=14.0.0",
     "ruff>=0.17.8",
     "shapely>=2.0,<3.0",
+    "tomli>=2",
     "typer>=0.15.0",
     "types-shapely>=2.1.0.20250917",
 ]
