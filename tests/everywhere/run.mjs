@@ -10,12 +10,13 @@ import { generate, park } from "./generate.mjs";
 const { values } = parseArgs({ options: {
   seed: { type: "string", default: "0" }, count: { type: "string", default: "256" },
   built: { type: "boolean" }, json: { type: "string" }, replay: { type: "string" },
-  shrink: { type: "string" }, regressions: { type: "boolean" },
+  shrink: { type: "string" }, regressions: { type: "boolean" }, ordinary: { type: "boolean" },
 } });
 const seed = Number(values.seed), count = Number(values.count);
 assert.ok(Number.isInteger(seed) && seed >= 0 && Number.isInteger(count) && count > 0 && seed + count <= 2 ** 32);
 const now = performance.now();
-const summary = { equal: 0, stopped: 0, specified: 0, different: 0, refused: 0, unfinished: 0, first: null, reasons: {}, seconds: [] };
+const counts = () => ({ equal: 0, stopped: 0, specified: 0, different: 0, refused: 0, unfinished: 0, first: null, reasons: {} });
+const summary = { ...counts(), seconds: [] };
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
 mkdirSync(folder, { recursive: true });
 
@@ -29,35 +30,51 @@ function batch(start, size) {
   return programs;
 }
 
-async function run(programs) {
-  const start = performance.now();
-  const size = programs.reduce((n, p) => n + p.maps.length, 0);
-  let results;
-  try {
-    results = await compare(await build(programs, { built: values.built, suffix: values.regressions ? "_fixed" : "" }));
-    assert.equal(results.length, size);
-  } catch (error) {
-    console.error(error);
-    summary.unfinished += size;
-    const reason = "batch: " + error.message.slice(0, 240);
-    summary.reasons[reason] = (summary.reasons[reason] ?? 0) + size;
-    return;
-  }
+function regressions() {
+  const examples = readdirSync(import.meta.dirname).filter(name => name.endsWith(".case.json")).sort();
+  return examples.map(name => {
+    const item = json(join(import.meta.dirname, name));
+    return { r: item.r, maps: [item.park], fixed: true };
+  });
+}
+
+function record(summary, programs, results) {
   for (const result of results) {
     const { seed, map, status, reason } = result;
     summary[status]++;
     if (reason) summary.reasons[reason] = (summary.reasons[reason] ?? 0) + 1;
     if (status === "different") {
       summary.first ??= result;
-      const { r, maps } = programs.find(p => p.r.seed === seed);
-      const path = `${folder}/failure-${seed}-${map}.json`;
+      const { r, maps, fixed } = programs.find(p => p.r.seed === seed);
+      const path = `${folder}/failure-${fixed ? "fixed-" : ""}${seed}-${map}.json`;
       save(path, { r, park: maps[map] });
       if (summary.different <= 12) console.error(result, path);
     }
   }
+  if (summary.different || summary.refused || summary.unfinished) process.exitCode = 1;
+}
+
+// Share one toolchain and one browser launch, keeping fixed replays out of
+// the generated case count. Both groups must finish and pass independently.
+async function run(programs, fixed = []) {
+  const start = performance.now();
+  const size = programs.reduce((n, p) => n + p.maps.length, 0);
+  if (fixed.length) summary.regressions = counts();
+  let results;
+  try {
+    const built = await build([...programs, ...fixed], { built: values.built });
+    results = await compare(built);
+    assert.equal(results.length, size + fixed.length);
+  } catch (error) {
+    console.error(error);
+    const reason = "batch: " + error.message.slice(0, 240);
+    results = Array(size + fixed.length).fill({ status: "unfinished", reason });
+  }
+  record(summary, programs, results.slice(0, size));
+  if (fixed.length) record(summary.regressions, fixed, results.slice(size));
   const seconds = (performance.now() - start) / 1000;
   summary.seconds.push(+seconds.toFixed(3));
-  console.log(`Seed ${programs[0].r.seed}, ${size} cases in ${seconds.toFixed(2)} s`);
+  console.log(`Seed ${programs[0].r.seed}, ${size} cases${fixed.length ? " + " + fixed.length + " replays" : ""} in ${seconds.toFixed(2)} s`);
 }
 
 if (values.shrink) {
@@ -65,17 +82,14 @@ if (values.shrink) {
   await shrink(values.shrink);
 } else {
   if (values.regressions) {
-    const examples = readdirSync(import.meta.dirname).filter(name => name.endsWith(".case.json")).sort();
-    await run(examples.map(name => {
-      const item = json(join(import.meta.dirname, name));
-      return { r: item.r, maps: [item.park] };
-    }));
+    await run(regressions());
   } else if (values.replay) {
     const item = json(values.replay);
     await run([{ r: item.r, maps: [item.park] }]);
   } else {
     for (let offset = 0; offset < count; offset += 256) {
-      await run(batch(seed + offset / 8, Math.min(count - offset, 256)));
+      const programs = batch(seed + offset / 8, Math.min(count - offset, 256));
+      await run(programs, values.ordinary && !offset ? regressions() : []);
     }
   }
   const times = summary.seconds.toSorted((a, b) => a - b);
@@ -87,5 +101,4 @@ if (values.shrink) {
   summary.elapsed = +((performance.now() - now) / 1000).toFixed(3);
   if (values.json) save(values.json, summary);
   console.log(JSON.stringify(summary));
-  if (summary.different || summary.refused || summary.unfinished) process.exitCode = 1;
 }

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual as same } from "node:util";
 import { loadCore } from "../../page/core.mjs";
 import { openMap } from "../../page/rules.mjs";
@@ -25,6 +26,9 @@ async function sources(layout, turns) {
   const schema = JSON.stringify(layout);
   const core = await loadCore(readFileSync("page/engine.wasm"));
   for (const turn of turns) {
+    // A cached TypeScript import only yields to microtasks. Let Node
+    // start the native workers and feed Chromium while source runs too.
+    await setImmediate();
     const { c, park, profile } = turn;
     let map, rule;
     try {

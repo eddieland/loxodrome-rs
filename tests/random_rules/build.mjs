@@ -62,8 +62,20 @@ export async function buildModules(folder, rules, prepare, { interpret, title, e
   if (python.length) {
     command(".venv/bin/python", ["-m", "mypy", "--config-file=", "--strict", "--explicit-package-bases",
       ...python.map(c => `${c.base}.py`)], { stdio: "inherit" });
-    interpret(python);
   }
+  const rust = cases.filter(c => c.langs.includes("rs"));
+  // The three builds write separate outputs. Wait for all of them, even
+  // after an error, before a following batch can reuse this directory.
+  const builds = await Promise.allSettled([
+    python.length && interpret(python),
+    rust.length && buildRust(rust, folder, print, examples),
+    buildTypescript(cases, folder, layout, print, examples, title),
+  ]);
+  for (const build of builds) if (build.status === "rejected") throw build.reason;
+  return { layout, cases };
+}
+
+async function buildTypescript(cases, folder, layout, print, examples, title) {
   const files = cases.filter(c => c.langs.includes("ts")).map(c => c.file);
   const config = `${folder}/tsconfig.json`;
   writeFileSync(config, JSON.stringify({
@@ -99,9 +111,6 @@ export async function buildModules(folder, rules, prepare, { interpret, title, e
   } finally {
     project.close();
   }
-  const rust = cases.filter(c => c.langs.includes("rs"));
-  if (rust.length) await buildRust(rust, folder, print, examples);
-  return { layout, cases };
 }
 
 // A compiler crash, a checker failure or a new rejection of a supported
@@ -149,7 +158,7 @@ async function buildRust(cases, folder, print, examples) {
   const crate = `${folder}/generated.rs`, says = `${folder}/says`;
   const modules = names => `pub mod kinds;\npub mod rules { loxodrome_rules::rules!(${names.join(", ")}); }\n`;
   writeFileSync(crate, modules(cases.map(c => c.name)) + "fn main() -> std::process::ExitCode { loxodrome_rules::say(&rules::all()) }\n");
-  command("rustc", [...native, crate, "-o", says]);
+  await promisify(execFile)("rustc", [...native, crate, "-o", says]);
   // Compile independent crates in small groups. Keep a separate input and
   // output for each so the linker can never pick up its neighbour's rule.
   async function link({ base, name, r }) {

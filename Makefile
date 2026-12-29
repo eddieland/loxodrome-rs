@@ -316,10 +316,8 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 test-everywhere: node_modules/.package-lock.json page/engine.wasm ## Compare source, native and Chromium on generated parks [seed=0 count=256]
 	uv sync -q --locked
 	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
-	cargo test -q --locked -p loxodrome-host --lib --no-run
 	node tests/everywhere/controls.mjs
-	node tests/everywhere/run.mjs --regressions
-	node tests/everywhere/run.mjs --seed $(or $(seed),0) --count $(or $(count),256)
+	node tests/everywhere/run.mjs --ordinary --seed $(or $(seed),0) --count $(or $(count),256)
 
 .PHONY: test-native
 test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules test-everywhere ## Judge with the same modules outside of a browser, and compare with Python

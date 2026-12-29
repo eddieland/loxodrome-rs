@@ -41,7 +41,7 @@ export async function shrink(file) {
     if (candidates.length) {
       const [c] = built.cases;
       c.maps = candidates;
-      interpret([c]);
+      await interpret([c]);
       const index = (await compare(built)).findIndex(matches);
       if (index >= 0) {
         park = candidates[index];
