@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
@@ -19,6 +19,43 @@ from loxodrome.rules.load import Loaded, Use
 
 # Bound the type checker's working set and the size of a retry after a bad file.
 _BATCH = 64
+
+
+@contextmanager
+def pending(path: Path) -> Iterator[Path]:
+    """Reserve a sibling for a build. Only replace the old file on success."""
+    temporary = path.with_name(f".{uuid4().hex}.tmp")
+    temporary.touch(exist_ok=False)
+    try:
+        yield temporary
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_text(path: Path, text: str) -> None:
+    """Let another command read the complete previous file until this one is ready."""
+    with pending(path) as temporary:
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(path)
+
+
+def compile_rule(
+    file: Path, base: Path, module: Path, declared: str, times: int, flags: list[str], key: str | None = None
+) -> int:
+    """Compile our own declaration and stamp the bytes we built, even if another build finishes first."""
+    said = Path(f"{base}.said.json")
+    with pending(said) as declaration, pending(module) as built:
+        declaration.write_text(declared + "\n", encoding="utf-8")
+        status = core.command("compile", [*flags, str(file), str(declaration), str(built), str(times)])
+        if status:
+            return status
+        if key is not None:
+            key += _digest(built)
+        declaration.replace(said)
+        built.replace(module)
+        if key is not None:
+            write_text(Path(f"{base}.cache"), key)
+    return 0
 
 
 class Folder:
@@ -50,16 +87,9 @@ class Folder:
         if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
             self.reused += 1
             return
-        said = Path(f"{base}.said.json")
-        said.write_text(declared + "\n", encoding="utf-8")
         flags = ["--lines"] if lines else []
-        # Replace the module only after compilation. A blocked output path is a setup error.
-        with TemporaryDirectory(dir=module.parent) as temporary:
-            built = Path(temporary) / module.name
-            if core.command("compile", [*flags, str(file), str(said), str(built), str(one.times)]):
-                raise SchemaError("compilation failed, see compiler diagnostic")
-            built.replace(module)
-        stamp.write_text(key + _digest(module))
+        if compile_rule(file, base, module, declared, one.times, flags, key):
+            raise SchemaError("compilation failed, see compiler diagnostic")
 
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""

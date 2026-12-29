@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,26 @@ def run(path: Path, *args: str, code: int = 0) -> str:
     )
     assert result.returncode == code, (result.stderr, result.stdout)
     return result.stdout
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_reader_keeps_the_previous_build(garden: Path, batch: bool) -> None:
+    out = garden / "target/try"
+    out.mkdir(parents=True)
+    names = ["schema.json", "a.said.json", "a.wasm"]
+    if batch:
+        names.append("a.cache")
+    # Keep the old files open across the rebuild. Truncating a shared file
+    # changes what an existing reader sees, even if the write is very fast.
+    with ExitStack() as stack:
+        for name in names:
+            (out / name).write_bytes(b"previous")
+        readers = [stack.enter_context((out / name).open("rb")) for name in names]
+        run(garden, "compile", "." if batch else "rules/a.py")
+        for name, reader in zip(names, readers, strict=True):
+            assert reader.read() == b"previous", name
+            assert (out / name).read_bytes() not in (b"", b"previous")
+    assert not list(out.glob("*.tmp"))
 
 
 def test_rebuild(garden: Path) -> None:
@@ -225,6 +246,7 @@ def test_output_error_is_a_setup_failure(garden: Path, suffix: str) -> None:
         )
         assert result.returncode == 2
         assert not result.stdout and str(blocked) in result.stderr
+        assert not list((garden / blocked.parent).glob("*.tmp"))
 
 
 def test_invalid_examples(garden: Path) -> None:

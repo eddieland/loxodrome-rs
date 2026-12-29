@@ -142,7 +142,7 @@ def run(args: argparse.Namespace) -> int:
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     schema = schema_at(use)
-    layout.write_text(schema.layout, encoding="utf-8")
+    folder.write_text(layout, schema.layout)
     batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
@@ -329,10 +329,8 @@ def _compile(
         return status
     loaded = Use(use, file)
     one = loaded.rule(str(file))
-    said = Path(f"{base}.said.json")
-    said.write_text(one.said(loaded.schema) + "\n", encoding="utf-8")
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    return core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)])
+    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:
@@ -347,7 +345,10 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
     status = core.command("profile", flags)
     if not status:
         for suffix in ("wasm", "json"):
-            shutil.copyfile(f"{base}.{suffix}", f"{base}.last.{suffix}")
+            last = Path(f"{base}.last.{suffix}")
+            with folder.pending(last) as temporary:
+                shutil.copyfile(f"{base}.{suffix}", temporary)
+                temporary.replace(last)
     return status
 
 
