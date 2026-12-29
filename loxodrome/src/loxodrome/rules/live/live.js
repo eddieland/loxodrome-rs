@@ -18,8 +18,16 @@ function state(value, message) {
   byId("state").textContent = message;
 }
 
-function disconnected() {
+function stopRequest() {
   request?.abort();
+  if (detail.dataset.status === "pending") {
+    detail.dataset.status = "unknown";
+    detail.replaceChildren(create("p", "Old answer. This decision was interrupted.", "hint"));
+  }
+}
+
+function disconnected() {
+  stopRequest();
   state("offline", snapshot?.edition ? "Old answer · disconnected" : "Disconnected");
 }
 
@@ -41,7 +49,7 @@ stream.onmessage = message => {
   heartbeat = performance.now();
   const next = JSON.parse(message.data);
   if (snapshot && next.version < snapshot.version) return;
-  request?.abort();
+  stopRequest();
   const prior = snapshot;
   snapshot = next;
   byId("file").textContent = next.file;
@@ -130,11 +138,8 @@ async function choose(index) {
   }
   const current = new AbortController();
   request = current;
+  detail.dataset.status = "pending";
   detail.replaceChildren(create("p", "Checking both decisions…", "hint"));
-  if (document.body.dataset.state !== "ready") {
-    detail.replaceChildren(create("p", "Old answer. Save a working rule to resume comparisons."));
-    return;
-  }
   try {
     const response = await fetch("detail/" + snapshot.version + "/" + index, {signal: current.signal});
     if (!response.ok) throw Error();

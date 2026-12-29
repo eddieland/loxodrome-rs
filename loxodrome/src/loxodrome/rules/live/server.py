@@ -9,7 +9,7 @@ import sys
 import threading
 import webbrowser
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,17 +30,26 @@ class Board:
         self.answer: Record = {"file": file, "map": rows, "changes": []}
         self.publish("checking")
 
-    def publish(self, state: str, answer: Record | None = None, error: str = "") -> None:
+    def publish(
+        self, state: str, answer: Record | None = None, error: str = "", settled: Callable[[], bool] | None = None
+    ) -> bool:
         """Invalidate requests and publish a coherent state, including the last good list."""
         with self.changed:
-            self.version += 1
+            version = self.version + 1
+            snapshot = self.answer if answer is None else dict(self.answer, **answer, edition=version)
+            data = _json(dict(snapshot, version=version, state=state, error=error))
+            # A big list may have crossed another save while being encoded.
+            if settled and not settled():
+                return False
+            self.version = version
             self.pending.clear()
-            self.cache.clear()
-            self.ready = state == "ready"
             if answer is not None:
-                self.answer = dict(self.answer, **answer, edition=self.version)
-            self.event = b"data: " + _json(dict(self.answer, version=self.version, state=state, error=error)) + b"\n\n"
+                self.cache.clear()
+            self.ready = state == "ready"
+            self.answer = snapshot
+            self.event = b"data: " + data + b"\n\n"
             self.changed.notify_all()
+            return True
 
     def requested(self, timeout: float) -> int | None:
         """Wake the watch thread for a decision or its next file poll."""
@@ -60,8 +69,10 @@ class Board:
     def get(self, version: int, index: int) -> bytes | None:
         """A superseded or disconnected request never receives another edition's evidence."""
         with self.changed:
-            if not self.ready or version != self.version or index >= len(self.answer["changes"]):
+            if version != self.version or index >= len(self.answer["changes"]):
                 return None
+            if not self.ready:
+                return self.cache.get(index)
             if index not in self.cache:
                 self.pending[index] = None
                 self.changed.notify_all()

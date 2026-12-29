@@ -141,3 +141,40 @@ def test_refused_map_and_incompatible_build(tmp_path: Path) -> None:
         assert ready["findings"] == 2
         detail = json.loads(_get(url, f"detail/{ready['version']}/1")[1])
         assert detail["status"] == "cannot tell" and "version" in detail["reason"] and "steps" not in detail
+
+
+def test_deletion_does_not_prove_a_former_neighbour_moved(tmp_path: Path) -> None:
+    with _page(tmp_path) as (url, receive):
+        assert receive()["baseline"]
+        (tmp_path / RULE).write_text(RULE.read_text().replace("mm(300)", "mm(300.3)"))
+        assert receive()["findings"] == 2
+        data = json.loads(MAP.read_text())
+        data["post"].pop(1)
+        (tmp_path / MAP).write_text(json.dumps(data))
+        ready = receive()
+        detail = json.loads(_get(url, f"detail/{ready['version']}/0")[1])
+        assert "outside" not in detail["reason"]
+        assert "West" in detail["reason"]
+
+
+def test_git_refresh_and_trial_change(tmp_path: Path) -> None:
+    import time
+
+    lock = tmp_path / ".git/index.lock"
+    lock.parent.mkdir()
+    with _page(tmp_path) as (url, receive):
+        assert receive()["baseline"]
+        (tmp_path / RULE).write_text(RULE.read_text().replace("mm(300)", "mm(300.3)"))
+        good = receive()
+        lock.touch()
+        time.sleep(0.15)
+        lock.unlink()
+        resource = f"detail/{good['version']}/0"
+        assert _get(url, resource)[0] == 200
+        settings = tmp_path / RULE.with_suffix(".toml")
+        settings.write_text(settings.read_text() + "\ntrial = true\n")
+        event = receive()
+        assert len(event["changes"]) == 4
+        for index in range(2):
+            why = json.loads(_get(url, f"detail/{event['version']}/{index}")[1])
+            assert why["status"] == "cannot tell" and "trial" in why["reason"]

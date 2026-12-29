@@ -97,7 +97,9 @@ class Edition:
             return answer
 
         evidence = replay(observed, True)
-        if evidence["trial"] != trial or _answers(evidence) != _answers(replay(module.wasm, False)):
+        if evidence["trial"] != trial:
+            raise SchemaError("The rule changed trial status. Compare two saves with the same status.")
+        if _answers(evidence) != _answers(replay(module.wasm, False)):
             raise SchemaError("The decision replay disagrees with the ordinary rule.")
         report = self.result["judge"]
         for kind in ("finding", "gap"):
@@ -190,8 +192,8 @@ def _view(diff: Record) -> Record:
         left = [i for i in a["near"] if i not in b["near"]]
         if len(joined) + len(left) == 1:
             view["reason"] = (
-                f"{joined[0]} is now inside" if joined else f"{left[0]} is now outside"
-            ) + " the search radius."
+                f"The search now returns {joined[0]}." if joined else f"The search no longer returns {left[0]}."
+            )
     return view
 
 
