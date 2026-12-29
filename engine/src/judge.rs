@@ -124,7 +124,7 @@ pub(crate) struct Rule {
   pub schema: Arc<Schema>,
   pub section: Section,
   /// Bind optional reuse to exactly the same original module declaration.
-  source: String,
+  source: Box<str>,
   cache: Option<reuse::Cache>,
   pub unit: Unit,
   /// What it was built with. Its examples are judged by that.
@@ -871,7 +871,7 @@ impl Rule {
       link,
       schema,
       section,
-      source: source.to_owned(),
+      source: source.into(),
       cache: None,
       now: None,
       map_epoch: 0,
