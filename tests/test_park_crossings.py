@@ -112,8 +112,22 @@ def test_crossing_surveys() -> None:
                 own = core.list_count(core.own_crossings(0))
                 assert own >= 0 and bool(own) == retraced, rows
                 profile = core.along_open(3, _side(0), _side(1))
-                minimum = core.reading_length(core.along_read(profile, 0, 0), 0)
+                least = core.along_read(profile, 0, 0)
+                minimum = core.reading_length(least, 0)
                 assert math.isfinite(minimum) and (minimum == 0) == bool(stations), (rows, minimum)
+                if stations:
+                    after = core.reading_length(least, 1)
+                    assert core.reading_length(core.along_read(profile, 2, after), 0) == 0
+                    # The first station follows actual chord lengths, before
+                    # snapping to the projected grid. Use local scales here.
+                    path = [(-y, x) for x, y in left] if turn & 1 else left
+                    lengths = [
+                        math.hypot((b[0] - a[0]) * 34843.000618, (b[1] - a[1]) * 11168.001858)
+                        for a, b in zip(path, path[1:])
+                    ]
+                    first = float(stations[0])
+                    expected = sum(d * min(1.0, max(0.0, first - i)) for i, d in enumerate(lengths))
+                    assert math.isclose(after, expected, abs_tol=1e-6), (rows, stations, after)
                 for i, t in enumerate(stations):
                     place = int(core.list_at(hits, i))
                     wanted = _height(z, t)
@@ -206,8 +220,12 @@ def test_a_tip_on_a_long_straight_walk() -> None:
         with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "chute": rows})):
             core.begin(0, -1)
             profile = core.along_open(3, _side(0), _side(1))
-            minimum = core.reading_length(core.along_read(profile, 0, 0), 0)
+            least = core.along_read(profile, 0, 0)
+            minimum = core.reading_length(least, 0)
             assert math.isfinite(minimum) and (minimum == 0) == (lift == 0), (rows, minimum)
+            if lift == 0:
+                after = core.reading_length(least, 1)
+                assert core.reading_length(core.along_read(profile, 2, after), 0) == 0
 
     check(15_819_531, 15_891_252, 7474, 9_528_431, 0)
     rng = random.Random(712)
