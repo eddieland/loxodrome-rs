@@ -475,3 +475,143 @@ def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPat
         list(index.sections(index.schema_at(invented)))
     assert os.environ["npm_config_offline"] == "false"
     assert "CARGO_NET_OFFLINE" not in os.environ
+
+
+def test_find_before_any_rule(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    for query, expected in (
+        ("crosses itself", "own_crossings"),
+        ("SELF-intersection", "own_crossings"),
+        ("how far", "distance_to"),
+        ("width", "nearest_gap"),
+        ("closest", "near"),
+        ("overlap", "crossings"),
+        ("bend", "turn_deg"),
+        ("slope", "heights"),
+        ("between", "between"),
+        ("sand", "sand"),
+    ):
+        answer = json.loads(find(tmp_path, "--words", *query.split(), "--json"))
+        assert answer["rules"] == []
+        matches = {m["name"]: m for m in answer["measurements"][:5]}
+        assert expected in matches, query
+        hit = matches[expected]
+        assert hit["rule"] is None and hit["about"] and hit["signature"] and hit["unit"]
+    text = find(tmp_path, "--words", "crosses itself")
+    assert "own_crossings(one: Thing) -> list[Place]" in text and "kinds.py" in text
+    overlap = subprocess.check_output([LOX, "find", "--words", "overlap", tmp_path], text=True)
+    assert "crossings(" in overlap and "each drawn position" in overlap
+    assert not (tmp_path / "kinds.py").exists()
+
+
+def test_measurement_evidence(compiled: Path) -> None:
+    answer = json.loads(find(compiled, "--words", "sand", "--json"))
+    sand = next(m for m in answer["measurements"] if m["name"] == "sand")
+    assert sand["signature"] == "sand(chute: Chute) -> Length | None"
+    assert sand["kinds"] == ["Chute"] and "mm" in sand["unit"]
+    assert sand["rule"] == "chute.drops"
+    assert "chute.drops" in find(compiled, "measure:sand")
+    assert "No matches." not in find(compiled, "measure:own_crossings")
+    none = find(compiled, "--words", "turnstile")
+    assert "turnstile" in none and "rules" in none and "measurements" in none and "lox find" in none
+    assert "lox find" in find(compiled, "Post.mystery")
+
+
+def test_guide_and_generated_signatures(tmp_path: Path) -> None:
+    """Every row of the Python guide must find the promised public spellings."""
+    import ast
+    import re
+
+    from loxodrome.rules.find import index, measurements
+    from loxodrome.rules.load import printed
+
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    schema = index.schema_at(tmp_path)
+    table = Path("docs/python/write.md").read_text().split("| What do you want to know? | Which word? |")[1]
+    rows = table.split("\n\n")[0].splitlines()[2:]
+    assert rows
+    for row in rows:
+        _, question, answers, _ = row.split("|")
+        expected = re.findall(r"`(\w+)`", answers)
+        assert expected and set(expected) <= {w.name for w in measurements.search(schema, question, {})}
+    generated = ast.parse(printed("python", schema.file))
+    signatures = {
+        ast.unparse(node).splitlines()[1][4:-1] for node in generated.body if isinstance(node, ast.FunctionDef)
+    }
+    found = measurements.search(schema, "", {})
+    assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
+    own = next(m for m in found if m.name == "own_crossings")
+    assert own.kinds == ["Chute", "Frame", "Net", "Pit", "Slide"]
+    assert next(m for m in found if m.name == "heights").kinds == ["Chute"]
+
+
+def test_unused_custom_and_override(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text(
+        (PARK / "schema.toml").read_text()
+        + """
+[measure.turn_deg]
+about = "Ballast for a bend."
+takes = { posts = { list = "Post" } }
+gives = "Weight"
+"""
+    )
+    answer = json.loads(find(tmp_path, "--words", "ballast", "--json"))
+    [custom] = answer["measurements"]
+    assert custom["name"] == "turn_deg" and custom["kinds"] == ["Post"]
+    assert custom["signature"] == "turn_deg(posts: Iterable[Post]) -> Weight"
+    assert "kg" in custom["unit"] and "deg" not in custom["unit"]
+    assert find(tmp_path, "--measurements").count("turn_deg(") == 1
+
+
+def test_word_examples_come_from_calls(tmp_path: Path) -> None:
+    """A title can mention the wrong gap. Both gaps have the same compiled operation."""
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    rule = tmp_path / "rules/post_passage.py"
+    shutil.copy(PARK / "rules/post_passage.toml", rule.with_suffix(".toml"))
+    rule.write_text(
+        (PARK / "rules/post_passage.py")
+        .read_text()
+        .replace("from tests.park.kinds", "from kinds")
+        .replace("Where a post carries", "Instead of paired_gap, where a post carries")
+    )
+    result = json.loads(find(tmp_path, "--words", "paired_gap", "--json"))
+    assert [r["id"] for r in result["rules"]] == ["post.passage"]
+    examples = {m["name"]: m["rule"] for m in result["measurements"]}
+    assert examples["nearest_gap"] == "post.passage"
+    assert examples["paired_gap"] is None
+    assert not (tmp_path / "kinds.py").exists()
+
+
+def test_flat_measurement_catalogue(compiled: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    (compiled / "schema.json").write_text(printed("layout", compiled / "schema.toml"))
+    (compiled / "schema.toml").unlink()
+    for module in [*compiled.glob("rules/*.wasm"), *compiled.glob("measures/*.wasm")]:
+        module.rename(compiled / module.name)
+    answer = json.loads(find(compiled, "--measurements", "--json"))
+    assert not answer["rules"]
+    catalogue = {word["name"]: word for word in answer["measurements"]}
+    assert catalogue["sand"]["rule"] == "chute.drops"
+    assert catalogue["near"]["rule"] == "post.room"
+    assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
+    assert catalogue["own_crossings"]["rule"] is None
+    assert catalogue["own_crossings"]["source"] == "kinds.py"
+    assert not {"list_new", "along_open", "geometry_of"} & catalogue.keys()
+
+
+def test_generated_example_and_shape_of_places(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    for name in ("chute_turns", "chute_steep", "pit_sides"):
+        source = PARK / f"rules/{name}.py"
+        target = tmp_path / f"rules/{name}.py"
+        target.write_text(source.read_text().replace("from tests.park.kinds", "from kinds"))
+        shutil.copy(source.with_suffix(".toml"), target.with_suffix(".toml"))
+    result = json.loads(find(tmp_path, "--measurements", "--json"))
+    examples = {m["signature"].split("(")[0]: m["rule"] for m in result["measurements"]}
+    assert examples["own_crossings"] == "chute.turns"
+    assert examples["crossings"] is None
+    assert examples["Line.places"] == "chute.steep"
+    assert examples["Area.places"] == "pit.sides"

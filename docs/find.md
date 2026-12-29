@@ -1,4 +1,4 @@
-# Find a rule before writing one
+# Find a rule or measurement
 
 Start with the field the rule would need. To ask about a speed limit on a lane,
 use `lox find FOLDER Lane.speed_limit`. In the invented park, try
@@ -14,6 +14,27 @@ lox find --like tests/park/rules/chute_ends.py
 follow `Chute -> into -> depth`. The latter asks `sand` in a measurement
 module. An example that draws a pit or a comment about depth cannot make
 a rule match this query.
+
+## Find a measurement
+
+Try `lox find tests/park --words crosses itself`. Even with an empty
+`rules/`, the measurements show `own_crossings(one: Thing) -> list[Place]`.
+Use it on a line or the border of an area. Use `crossings` for two.
+See [which Python word to use](python/write.md#find-a-measurement).
+
+Search by name, description or a phrase such as “self intersection”,
+“how far” or “width”. Use `lox find FOLDER --measurements` to browse.
+A single `measure:NAME` also shows the matching declaration alongside
+rules with that compiled use. Other use filters narrow the rules.
+The measurements come from the engine, the Python rule library and the
+schema, including custom declarations built in `measures/`. A declaration
+can be found before its module is built. Import custom words from
+`kinds.py` and supply the matching module to run them.
+
+Each result gives the Python signature, meaning, result unit, kinds in
+this schema and an example rule when the call can be identified. Some
+methods share an operation in a binary. For these, a Python source
+location can distinguish which spelling the rule used.
 
 ## Ask by use
 
@@ -74,11 +95,13 @@ a build for judging. The optional `.lox-find.json` index checks layout,
 measurement and rule digests.
 [Time 200 compiled rules](../bench/find.py) with `python -m bench.find`.
 
-`--json` gives `format: 1`, `rules`, `unused` and `limitations`. Each hit has
+`--json` gives `format: 1`, `rules`, `measurements`, `unused` and `limitations`.
+Each measurement has `name`, `signature`, `about`, `unit`, `kinds`, `source`
+and a rule id in `rule` (or `null`). Each rule hit has
 `id`, `title`, `file`, `line`, `reason`, `matches`, all `uses`, and where
 applicable `score`, `excerpt` and `similarity`. A binary alone has no source
 line to open (`null`) or TOML comments. Exit 0 includes no hits. Setup and
-usage errors exit 2. For a field or word search, “No matches” means the search
-examined rules. “No rules to search” means the folder had no candidates.
+usage errors exit 2. An empty search names its scope and suggests the
+next command. “No rules to search” means the folder had no candidates.
 Check the path before starting a new rule. A draft given to `--like`
 is excluded from its own results.

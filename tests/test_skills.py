@@ -126,7 +126,10 @@ def test_commands(tmp_path: Path) -> None:
             else:
                 assert "801 mm" in text
         if command == "find" and "--like" not in args:
-            assert "bin.fill" in text
+            if "crosses itself" in args:
+                assert "own_crossings" in text
+            else:
+                assert "bin.fill" in text
         if command == "watch":
             assert not any(json.loads(text)["examples"].values())
     assert saved.read_bytes() == earlier

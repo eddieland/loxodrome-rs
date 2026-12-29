@@ -6,6 +6,11 @@ What does `post.carries` mean, and why can a rule read it when the JSON never me
 
 ## How do I add a word?
 
+Check what a rule can already call with `lox find . --words crosses itself`.
+The measurements include generated functions such as `own_crossings`,
+custom declarations and Python methods even when no rule calls them.
+See [Find a measurement](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement).
+
 First decide who needs to know it. Start in the folder with `schema.toml`.
 
 | What you mean | What to edit |

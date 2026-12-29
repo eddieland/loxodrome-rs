@@ -19,7 +19,7 @@ The [JavaScript example](page/README.md) uses the layout and rule compiled with 
 **To write or review a rule**, [choose a guide](AGENTS.md)
 or [install the skills in your project](docs/skills.md).
 
-[Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
+[Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Find a measurement with `lox find FOLDER --words crosses itself`, even before the first rule. Compare a draft with `lox find --like rules/name.py`.
 
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
