@@ -132,7 +132,7 @@ lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 
 .PHONY: test-profile
-test-profile: ## Profile one rule in each language, and look for the names of its author
+test-profile: types measures ## Profile one rule in each language, and look for the names of its author
 	fast=1 node tests/profile.mjs
 
 node_modules/.package-lock.json: package-lock.json
@@ -212,7 +212,7 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py tests/test_keep.py
 
 .PHONY: test-try
-test-try: ## Try one rule in each language, also where nobody built the measurements before
+test-try: types ## Try one rule in each language, also where nobody built the measurements before
 	rm -f tests/park/measures/park-measures.wasm
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.rs
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.ts
@@ -231,7 +231,8 @@ page/engine.wasm:
 	cp $(WASM)/loxodrome_engine.wasm $@
 
 .PHONY: page page-rules
-page: types page/engine.wasm page-rules ## Build what the page needs, then open page/index.html from a server in this folder
+page: types page/engine.wasm ## Build what the page needs, then open page/index.html from a server in this folder
+	$(MAKE) page-rules
 page-rules:
 	cargo run -q --locked -p loxodrome-schema -- layout example/playground/schema.toml > page/schema.json
 	uv sync -q --locked
@@ -273,7 +274,9 @@ park-three:
 	$(call park_rust,$(wordlist 23,$(words $(park_rs)),$(park_rs)),target/park-three)
 
 .PHONY: test-wasm wasm-checks
-test-wasm: types measures test-try test-typescript page park-sources park-rust wasm-checks ## Judge the small map with what a page loads, in Node, and compare with Python
+test-wasm: test-try test-typescript page ## Judge the small map with what a page loads, in Node, and compare with Python
+	$(MAKE) park-sources park-rust
+	$(MAKE) wasm-checks
 wasm-checks:
 	node tests/wasm.mjs
 	node tests/along.mjs
@@ -288,7 +291,8 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
 
 .PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin
-test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules explain-checks host-checks piece-checks replay-checks ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
+	$(MAKE) explain-checks host-checks piece-checks replay-checks
 explain-checks:
 	.venv/bin/python -m tests.test_explain
 host-bin:
@@ -343,7 +347,8 @@ ci-explain: types measures
 	.venv/bin/python -c 'from tests.test_explain import languages; languages()'
 
 replay_rules = post_room chute_run
-ci-replay: types measures test-try test-profile park-layout
+ci-replay: test-try test-profile
+	$(MAKE) park-layout
 	.venv/bin/python -c 'from tests.test_explain import stops; stops()'
 	$(call park_modules,$(replay_rules))
 	$(call park_rust,$(replay_rules))
