@@ -25,7 +25,7 @@ fn module(rest: &str) -> Vec<u8> {
     })
   };
   let section = json!({
-    "format": 3, "words_of_core": 3, "schema": layout.digest(), "words": {},
+    "format": 3, "words_of_core": 4, "schema": layout.digest(), "words": {},
     "properties": [], "kinds": [], "texts": ["toddlers"], "labels": [], "files": ["rules/some.wat"],
     "rule": {"numbers": [],
       "id": "post.some", "version": 1, "text": "Some.", "kind": "post", "link": null,

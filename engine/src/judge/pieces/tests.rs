@@ -105,7 +105,7 @@ fn a_list_with_an_unknown_member_never_shrinks() {
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
-  let section = json!({"format":3, "words_of_core":3, "schema":layout["digest"],
+  let section = json!({"format":3, "words_of_core":4, "schema":layout["digest"],
     "rule":{"numbers": [],"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
     "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep lines apart"},
     "reach":{"count":1000,"unit":"um","of":"Length"}}});
@@ -139,6 +139,34 @@ fn worker(layout: &str, number: i32, rule: &Inputs, manifest: &Manifest, data: &
   }
   session::drop_map(work.map);
   work.receipt
+}
+
+#[test]
+fn searches_receive_the_same_unknown_drawing_across_a_cut() {
+  let mut layout = schema();
+  layout["kinds"][6]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let (number, rule) = line_rule(&layout);
+  let layout = layout.to_string();
+  let data = json!({"crs":"OGC:CRS84","line":[
+    {"id":"Z"}, {"id":"A","plan":null}, {"id":"B"},
+    {"id":"east","plan":[[900000,0,null],[910000,0,null]]}
+  ]});
+  let parts = cut(
+    &layout,
+    &data.to_string(),
+    std::slice::from_ref(&rule),
+    &[vec![0], vec![]],
+    100,
+  )
+  .unwrap();
+  let east = &parts.plan.pieces[1];
+  assert_eq!(east.jobs[0].need.len(), 2);
+  let receipt = worker(&layout, number, &rule, east, &parts.rows[1]);
+  let gap = &receipt.answers[0].said.as_ref().unwrap()["gaps"][0];
+  assert_eq!(gap["reason"], "missing_value");
+  assert_eq!(gap["about"], "B");
+  crate::judge::drop_rule(number);
 }
 
 #[test]

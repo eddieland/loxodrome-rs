@@ -142,7 +142,11 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = writeln!(out, "    readonly {}?: {said}{};", low(name), or_null(one));
   }
   out.push_str("  };\n");
-  if kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+  if kind
+    .properties
+    .values()
+    .any(|p| p.geometry().is_some() && p.holds.ends_with("_z"))
+  {
     out.push_str("  declare readonly _survey: true;\n");
   }
   let own = || kind.properties.iter().filter(|(_, one)| one.of == table);

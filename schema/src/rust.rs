@@ -175,7 +175,12 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     kind.about,
     layout.covers(table),
   );
-  if kind.spatial_base() == "line" && kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+  if kind.spatial_base() == "line"
+    && kind
+      .properties
+      .values()
+      .any(|p| p.geometry().is_some() && p.holds.ends_with("_z"))
+  {
     let _ = writeln!(out, "\nimpl loxodrome_rules::WithSurvey for {class} {{}}");
   }
   if kind.spatial_base() != "none" {

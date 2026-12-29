@@ -254,6 +254,10 @@ class Thing:
         A supplied empty list is known. So is an explicit optional None.
         """
         for one in properties:
+            if issubclass(one.type, Geometry):
+                if core.drawing_state(self._n, one.number) < 0:
+                    return False
+                continue
             if one.several and one.reverse_of is None:
                 if core.written(self._n, one.number) < 0:
                     return False
@@ -301,6 +305,11 @@ class Thing:
 
     def __repr__(self) -> str:
         return f"{self.table} {self.id}"
+
+
+def is_drawn(thing: Thing, /) -> bool:
+    """Whether this row has a plan. An omitted or null drawing gives False without a gap."""
+    return core.drawing_state(thing._n, -1) == 1
 
 
 class _Located(Thing):

@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 3, "words_of_core": 3, "schema": on()["digest"], "words": {},
+    "format": 3, "words_of_core": 4, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,

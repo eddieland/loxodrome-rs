@@ -41,6 +41,7 @@ pub const WORDS: &[Word] = &[
   word("kind", &[I], I),
   word("rule_input", &[I], F),
   word("rule_also", &[I,F], I),
+  word("drawing_state", &[I, I], I),
   word("geometry_of", &[I, I, I], I),
   word("geometry_length", &[I], F),
   word("geometry_vertex", &[I, I], I),

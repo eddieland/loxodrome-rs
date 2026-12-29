@@ -86,7 +86,7 @@ impl Session {
 
   /// Measure something on a thing at a place.
   fn at<T>(&mut self, thing: i32, place: i32, what: fn(&Map, &Home, Thing, &Place) -> Known<T>) -> Option<T> {
-    let (thing, place) = (self.touch(thing)?, self.place(place)?);
+    let (thing, place) = (self.drawn(thing)?, self.place(place)?);
     let home = self.home(&place);
     let answer = what(self.map()?, &home, thing, &place);
     self.known(answer)
@@ -116,7 +116,7 @@ fn or_none(answer: Option<Option<f64>>) -> f64 {
 /// for the 1 µm snap to drawn vertices.
 pub fn place_along(line: i32, after: f64) -> i32 {
   handle(with(|session| {
-    let line = session.touch(line).filter(|_| after.is_finite())?;
+    let line = session.drawn(line).filter(|_| after.is_finite())?;
     let answer = geometry::place_along(session.map()?, line, after);
     let place = session.known(answer)?;
     Some(place.map_or(NONE, |place| session.places.put(place)))
@@ -177,7 +177,7 @@ pub fn border_distance(area: i32, spot: i32) -> f64 {
 /// NaN when unavailable. See [`crate::geometry::thing_distance`].
 pub fn thing_distance(one: i32, other: i32) -> f64 {
   number(with(|s| {
-    let (one, other) = (s.touch(one)?, s.touch(other)?);
+    let (one, other) = (s.drawn(one)?, s.drawn(other)?);
     let home = s.home_of(one)?;
     let answer = geometry::thing_distance(s.map()?, &home, one, other);
     s.known(answer)
@@ -198,7 +198,7 @@ pub fn border_nearest(area: i32, place: i32) -> i32 {
 /// [`crate::geometry::crossings`].
 pub fn crossings(one: i32, other: i32) -> i32 {
   handle(with(|session| {
-    let (one, other) = (session.touch(one)?, session.touch(other)?);
+    let (one, other) = (session.drawn(one)?, session.drawn(other)?);
     let home = session.home_of(one)?;
     let answer = geometry::crossings(session.map()?, &home, one, other);
     let places = session.known(answer)?;
@@ -210,7 +210,7 @@ pub fn crossings(one: i32, other: i32) -> i32 {
 /// for a simple path or −1 when unavailable.
 pub fn own_crossings(one: i32) -> i32 {
   handle(with(|session| {
-    let one = session.touch(one)?;
+    let one = session.drawn(one)?;
     let home = session.home_of(one)?;
     let answer = geometry::own_crossings(session.map()?, &home, one);
     let places = session.known(answer)?;
@@ -288,6 +288,18 @@ impl Session {
       }
       self.block_read("outside_coverage", table);
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
+      return None;
+    }
+    // An unknown drawing could even tie at distance zero. Neither a
+    // prefix nor a lower bound from a survey edge is safe here.
+    if let Some(&missing) = map
+      .tree()
+      .unknown
+      .iter()
+      .find_map(|(kind, thing)| kinds.contains(&f64::from(*kind)).then_some(thing))
+    {
+      self.block("missing_value", missing);
+      self.not_known(0, missing);
       return None;
     }
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
@@ -403,7 +415,7 @@ pub fn near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32 {
 
 fn around_thing(thing: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
   handle(with(|session| {
-    let thing = session.touch(thing)?;
+    let thing = session.drawn(thing)?;
     let map = session.map()?;
     let first = (!map.ecef(thing).is_empty()).then(|| Place::vertex(map, thing, 0));
     let first = session.known(first.ok_or(geometry::TooShort(thing)))?;

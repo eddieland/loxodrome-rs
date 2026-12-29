@@ -20,6 +20,13 @@ in the limit name. The engine [rounds](rounding.md) by default.
 Use `AtMost("max_gap_mm", Length, exact=True)` to compare the full
 reading and keep the setting in millimetres.
 
+## Use a partly surveyed map
+
+Pass the thing to `near` or `nearest_gap` even with `required = false`.
+A missing plan gives a gap. Use `is_drawn(thing)` from `loxodrome.rules`
+to choose another survey. A neighbour with an unknown plan blocks even
+an empty search. An explicit null stays out. See [gaps](gaps.md).
+
 ## Give a landing a depth
 
 Here a landing needs at least 300 mm of sand. A rubber mat needs no sand.

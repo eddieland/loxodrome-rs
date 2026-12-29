@@ -216,7 +216,9 @@ export class Thing {
     try {
       for (const name of properties) {
         const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
-        if (link?.minimum !== undefined) {
+        if (name === (this.constructor as typeof Thing)._drawing?.[0]) {
+          if (core.drawing_state(this._number, -1) < 0) return false;
+        } else if (link?.minimum !== undefined) {
           if (core.written(this._number, link.number) < 0) return false;
         } else {
           void this[name];
@@ -228,6 +230,11 @@ export class Thing {
       throw why;
     }
   }
+}
+
+/** A plan is present, regardless of the heights. No gap for omission or null. */
+export function isDrawn(thing: Thing): boolean {
+  return core.drawing_state(thing._number, -1) === 1;
 }
 
 function drawingDistance(value: number): Length {
@@ -772,7 +779,7 @@ export const noVerdict = (on: string, reason: Reason | "schema"): ExampleCheck =
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [3, 3];
+const [FORMAT, WORDS_OF_CORE] = [3, 4];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;

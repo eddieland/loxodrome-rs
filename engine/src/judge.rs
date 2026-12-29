@@ -734,7 +734,16 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
     let near = rule.reach.and_then(|reach| {
       with(|session| {
         let map = session.map()?;
-        let positions = map.ecef(Thing::try_from(thing).ok()?);
+        let thing = Thing::try_from(thing).ok()?;
+        let positions = map.ecef(thing);
+        // A new unknown drawing can affect a search anywhere on the map.
+        if positions.is_empty() && map.drawing_property(thing).is_some() && !map.null_plan(thing) {
+          return Some(
+            (0..map.ids.count() as Thing)
+              .filter(|&t| !map.ecef(t).is_empty())
+              .collect(),
+          );
+        }
         Some(map.tree().around(positions, reach / 1e6))
       })
     });
@@ -843,7 +852,11 @@ fn pin(first: i32, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
   }
-  position(session::place_on(first, 0))
+  // An automatic pin is best effort. It is not a drawing read by the rule.
+  with(|s| {
+    let p = s.map()?.position(first as Thing, 0).ok()?;
+    Some(json!({"lat_ndeg":p.lat_ndeg, "lon_ndeg":p.lon_ndeg}))
+  })
 }
 
 impl Rule {
@@ -1462,7 +1475,25 @@ impl Rule {
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
-    let verdict = self.verdict(&readings, bound.as_ref());
+    let mut verdict = self.verdict(&readings, bound.as_ref());
+    // Only a finding needs a pin. A rule with independent evidence can
+    // still prove a pass or point at another place on the map.
+    let at = if matches!(verdict, Ok(Some(_))) {
+      let at = saved.unwrap_or_else(|| pin(first, place));
+      if at.is_none()
+        && place < 0
+        && let Some(name) = with(|s| {
+          let map = s.map()?;
+          let p = &map.schema.properties[map.drawing_property(first as Thing)?];
+          (!p.required).then(|| p.name.clone())
+        })
+      {
+        verdict = Err(("missing_value".into(), name));
+      }
+      at
+    } else {
+      None
+    };
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
     } else {
@@ -1555,9 +1586,7 @@ impl Rule {
         .chain(held.upper.and_then(|(_, by)| by))
         .map(|at| (at, None)),
     );
-    let at = saved
-      .unwrap_or_else(|| pin(first, place))
-      .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let at = at.ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
     let mut finding = json!({

@@ -52,6 +52,7 @@ const ALL: &[Word] = &[
     "a number, a length or yes and no of a thing",
     &[Thing, Other],
   ),
+  asks("drawing_state", "checks whether a drawing is known", &[Thing, Other]),
   asks("geometry_of", "opens a named plan", &[Thing, Other, Other]),
   asks("geometry_length", "length seen from above", &[Other]),
   place("geometry_vertex", "a drawn vertex", &[Other, Other]),

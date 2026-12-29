@@ -283,6 +283,11 @@ impl Source<'_> {
       }
     }
     let ends = rows.len();
+    if rule.reach_um.is_some() {
+      for &witness in map.tree().unknown.values() {
+        take(witness, rows)?;
+      }
+    }
     let mut next = 0;
     while next < rows.len() {
       let here = rows[next];

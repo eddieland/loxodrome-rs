@@ -144,7 +144,7 @@ class Schema:
             yield from self.kinds
         elif shapes := {"Line": {"line", "line_z", "line_maybe_z"}, "Point": {"point"}, "Area": {"polygon"}}.get(shape):
             for kind, fields in self.fields.items():
-                if any(p.get("required") and p["type"] in shapes for p in fields.values()):
+                if any(p["type"] in shapes for p in fields.values()):
                     yield kind
 
 
@@ -158,7 +158,7 @@ def possible(p: Record, words: set[str]) -> bool:
     if p["link"]:
         return bool(words & {"link_at", "link_count", "written", "links_to"})
     if p["type"] in GEOMETRY:
-        return bool(words & {"geometry_of", "near", p["type"]})
+        return bool(words & {"geometry_of", "drawing_state", "near", p["type"]})
     return ("text_of" if p["type"] == "str" else "number_of") in words
 
 

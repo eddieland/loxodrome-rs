@@ -741,6 +741,11 @@ impl Columns {
       }
       let thing = self.thing(id);
       self.lines.failures.remove(&thing);
+      if batch.survey.null_plans.contains(&row) {
+        self.lines.null_plans.insert(thing);
+      } else {
+        self.lines.null_plans.remove(&thing);
+      }
       if let Some(failures) = batch.survey.failures.get(&row) {
         self.lines.failures.insert(thing, failures.clone());
       }
@@ -1055,6 +1060,7 @@ impl Columns {
     let at = thing as usize;
     let there = self.kinds[at] != NOT_HERE;
     self.lines.failures.remove(&thing);
+    self.lines.null_plans.remove(&thing);
     self.kinds[at] = NOT_HERE;
     self.count[at] = 0;
 

@@ -207,6 +207,7 @@ impl Map {
       let n = p.number;
       let property = &self.schema.properties[n];
       let value = match &p.holds {
+        _ if property.geometry() && self.null_plan(t) => Value::Null,
         _ if property.geometry() => {
           let Some(line) = self.geometry(t, n) else { continue };
           let mut points = Vec::new();
@@ -383,6 +384,21 @@ mod tests {
       assert_eq!(again.has_column(p.number), map.has_column(p.number));
     }
     again
+  }
+
+  #[test]
+  fn a_null_plan_stays_known_across_edits_and_snapshots() {
+    let mut layout = crate::tests::schema();
+    layout["kinds"][6]["properties"][0]["required"] = json!(false);
+    let schema = crate::schema::Schema::read(&crate::tests::signed(layout).to_string()).unwrap();
+    let mut map = Map::new(schema).unwrap();
+    for (a, b) in [("A", "B"), ("B", "A")] {
+      let rows = json!({"crs":"OGC:CRS84","line":[{"id":a},{"id":b,"plan":null}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      let saved = round_trip(&map);
+      assert!(saved.null_plan(saved.ids.find(b).unwrap()));
+      assert_eq!(saved.tree().unknown[&0], saved.ids.find(a).unwrap());
+    }
   }
 
   #[test]

@@ -158,7 +158,7 @@ pub use along::{Profile, Reading, Side, WithSurvey, height_above, heights, neare
 pub use answer::{Judge, Judged, Measured, checked_round, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
-pub use map::{Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Thing};
+pub use map::{Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Thing, is_drawn};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near, near_if_covered};
 pub use quantity::{Length, Value, meters, mm};
 pub use rule::{Above, AtLeast, AtMost, Band, Below, Limit, Number, Rule, input};
@@ -168,7 +168,7 @@ pub use serde_json::Value as Json;
 /// `crate::kinds`. They supply the property index, allowed kinds and units.
 /// Engine reads panic on a native build. Never reuse a handle across calls.
 pub mod printed {
-  pub use crate::declare::{Leads, Property, Said, Several, To, of_schema, plain};
+  pub use crate::declare::{Leads, Probe, Property, Said, Several, To, of_schema, plain};
   pub use crate::drawing::required;
   pub use crate::map::{Held, known, linked, maybe, maybe_linked, maybe_one_of, one_of, several};
   pub use crate::measure::{Passed, made, measured, taken};

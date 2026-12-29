@@ -66,7 +66,7 @@ impl Session {
     let mut side = Vec::with_capacity(count);
     for i in 0..count {
       let value = self.lists.get(list)?[i];
-      let line = self.touch(value as i32)?;
+      let line = self.drawn(value as i32)?;
       if value != f64::from(line) {
         return None;
       }

@@ -679,6 +679,7 @@ macro_rules! each_word {
       kind(thing: i32) -> i32;
       rule_input(slot: i32) -> f64;
       rule_also(slot: i32, value: f64) -> i32;
+      drawing_state(thing: i32, property: i32) -> i32;
       geometry_of(thing: i32, property: i32, survey: i32) -> i32;
       geometry_length(ticket: i32) -> f64;
       geometry_vertex(ticket: i32, position: i32) -> i32;
@@ -1253,7 +1254,7 @@ pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
 /// thing or a row without a drawing.
 pub fn position_count(thing: i32) -> i32 {
   with(|session| {
-    let thing = session.touch(thing)?;
+    let thing = session.drawn(thing)?;
     Some(session.map()?.ecef(thing).len() as i32)
   })
   .unwrap_or(0)
@@ -1264,7 +1265,7 @@ pub fn position_count(thing: i32) -> i32 {
 /// gives −1. A valid handle expires at the next judgement.
 pub fn place_on(thing: i32, position: i32) -> i32 {
   with(|session| {
-    let place = session.touch(thing).and_then(|thing| {
+    let place = session.drawn(thing).and_then(|thing| {
       let map = session.map()?;
       let count = map.ecef(thing).len() as i32;
       let index = if position < 0 { count + position } else { position };
@@ -1328,7 +1329,7 @@ pub fn place_thing(place: i32) -> i32 {
 /// One inside or on the border, zero outside, −1 for unreadable handles.
 pub fn area_holds(area: i32, place: i32) -> i32 {
   handle(with(|session| {
-    let (area, place) = (session.touch(area)?, session.place(place)?);
+    let (area, place) = (session.drawn(area)?, session.place(place)?);
     Some(i32::from(holds(session.map()?, area, &place)))
   }))
 }
@@ -1337,7 +1338,7 @@ pub fn area_holds(area: i32, place: i32) -> i32 {
 /// See [`crate::measure::size_m2`] for self contacts.
 pub fn area_size(area: i32) -> f64 {
   number(with(|session| {
-    let area = session.touch(area)?;
+    let area = session.drawn(area)?;
     size_m2(session.map()?, area)
   }))
 }
@@ -1346,7 +1347,7 @@ pub fn area_size(area: i32) -> f64 {
 /// vertex, NaN for no positions. Scans the line.
 pub fn line_length(line: i32) -> f64 {
   number(with(|session| {
-    let line = session.touch(line)?;
+    let line = session.drawn(line)?;
     length_um(session.map()?, line)
   }))
 }
@@ -1356,7 +1357,7 @@ pub fn line_length(line: i32) -> f64 {
 /// first edge. See [`crate::measure::nearest`].
 pub fn line_nearest(line: i32, place: i32) -> i32 {
   handle(with(|session| {
-    let line = session.touch(line)?;
+    let line = session.drawn(line)?;
     let place = session.place(place)?;
     let home = session.home(&place);
     let near = nearest(session.map()?, &home, line, &place);

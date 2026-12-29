@@ -41,7 +41,6 @@ impl Body<'_, '_> {
       {
         let has_survey = self.shared.world.properties.iter().any(|p| {
           kinds.is(p.owner)
-            && !p.optional
             && matches!(
               p.holds,
               crate::world::Holds::Value(Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"))

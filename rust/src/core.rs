@@ -43,6 +43,7 @@ imports! {
     kind(thing: i32) -> i32;
     rule_input(slot: i32) -> f64;
     rule_also(slot: i32, value:f64) -> i32;
+    drawing_state(thing: i32, property: i32) -> i32;
     geometry_of(thing: i32, property: i32, survey: i32) -> i32;
       geometry_length(ticket: i32) -> f64;
       geometry_vertex(ticket: i32, position: i32) -> i32;

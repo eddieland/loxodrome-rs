@@ -32,6 +32,7 @@ _INTERNAL = {
     "links_to",
     "written",
     "geometry_of",
+    "drawing_state",
     "emit",
     "emit_begin",
     "emit_gap",

@@ -28,7 +28,7 @@ pub mod kinds {
   include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
 }
 
-/// [`all`](rules::all) lists both native descriptions. In
+/// [`all`](rules::all) lists the native descriptions. In
 /// [`chute_drop::examples`](rules::chute_drop::examples) and [`chute_exit::examples`](rules::chute_exit::examples) the triples
 /// give east and north in metres, then height in millimetres above the
 /// park datum. Both limits are inclusive, in **micrometres**.
@@ -50,5 +50,5 @@ pub mod kinds {
   reason = "rules! generates these modules from fixture files stamped byte for byte."
 )]
 pub mod rules {
-  loxodrome_rules::rules!(chute_drop, chute_exit);
+  loxodrome_rules::rules!(chute_drop, chute_exit, edging_close, bench_lawn, walk_peak);
 }

@@ -22,7 +22,7 @@ fn module(version: i32, body: &str) -> Vec<u8> {
 fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let section = json!({
-    "format": 3, "words_of_core": 3, "schema": schema.unwrap_or(&layout.digest()), "words": {},
+    "format": 3, "words_of_core": 4, "schema": schema.unwrap_or(&layout.digest()), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"], "examples": [],
     "rule": {"numbers": [],
       "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": null, "exceptions": [],

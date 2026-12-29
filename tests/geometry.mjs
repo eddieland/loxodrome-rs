@@ -1,4 +1,4 @@
-// The park author's rule, and a second one that rarely reads a height.
+// Compare rules for required and optional surveys, including incomplete searches.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -23,6 +23,7 @@ for (const hostOnly of ["begin", "select", "judge_begin", "judge_at", "judge_sai
 // directly from WebAssembly. Only the host may inspect the failure.
 const map = openMap(core, read(schema), read("tests/survey/data/repair.json"));
 core.begin(0, -1);
+assert.equal(core.drawing_state(0, 0), 1);
 const path = core.geometry_of(0, 0, 1);
 const first = core.geometry_vertex(path, 0);
 assert.throws(() => core.vertex_height(first, 1), WebAssembly.RuntimeError);
@@ -34,15 +35,37 @@ core.begin(2, -1);
 assert.equal(core.vertex_height(core.geometry_vertex(core.geometry_of(2, 0, 1), 0), 1), 1700000);
 core.drop_map(map);
 
+// A probe does not create a view or block a read. An omitted drawing
+// cannot be mistaken for an explicit null, even by a guest ignoring -1.
+const benches = openMap(core, read(schema), JSON.stringify({
+  crs: "OGC:CRS84",
+  bench: [{ id: "A" }, { id: "B", geometry: null }, { id: "C", geometry: [0, 0] }],
+}));
+const column = JSON.parse(read(schema)).kinds.find(k => k.name === "bench").properties[0].number;
+for (const [row, state] of [[0, -1], [1, 0], [2, 1]]) {
+  core.begin(row, -1);
+  assert.equal(core.drawing_state(row, column), state);
+  assert.equal(core.drawing_state(row, -1), state);
+  assert.equal(core.read_status(), 0);
+  if (state < 0) {
+    assert.throws(() => core.geometry_of(row, column, 3), WebAssembly.RuntimeError);
+    assert.equal(core.read_status(), 1);
+  } else {
+    assert.equal(core.geometry_of(row, column, 3) === -1, state === 0);
+    assert.equal(core.read_status(), 0);
+  }
+}
+core.drop_map(benches);
+
 const reference = `
 from pathlib import Path
 from example.judge import judge
 from loxodrome.rules.load import Use
 import sys, json
 profile = Path(sys.argv[2]).read_text() if len(sys.argv) > 2 else ""
-print(json.dumps(judge(Use(Path("tests/survey")), Path(sys.argv[1]).read_text(), profile)))
+print(json.dumps(judge(Use(Path("tests/survey")), Path(sys.argv[1]).read_text(), profile, record_passes=True)))
 `;
-for (const name of ["park", "repair"]) {
+for (const name of ["park", "repair", "partial", "drawn"]) {
   const path = "tests/survey/data/" + name + ".json";
   for (const override of [false, true]) {
     const expected = JSON.parse(execFileSync(".venv/bin/python", ["-c", reference, path, ...(override ? [profile] : [])]));
@@ -59,11 +82,29 @@ for (const name of ["park", "repair"]) {
       ]);
       assert.equal(schemaChecks[0].measured, 2);
       assert.equal(schemaChecks[0].at.lon_ndeg, 150000);
+    } else if (name === "drawn") {
+      assert.deepEqual(expected.findings.map(f => f.key), ["edging.close/A@B"]);
+      const [close] = expected.findings;
+      assert.deepEqual([close.measured, close.unit, close.limit.value], [1000, "mm", 2000]);
+      assert.deepEqual(close.at, { lon_ndeg: 0, lat_ndeg: 0 });
+      assert.deepEqual(expected.passed, ["bench.lawn/E", "edging.close/C@D"]);
+      assert.deepEqual(expected.gaps, []);
+    } else if (name === "partial") {
+      assert.deepEqual(expected.findings.map(f => f.key), ["bench.lawn/D"]);
+      assert.deepEqual(expected.passed, ["walk.peak/I"]);
+      assert.deepEqual(expected.gaps.map(g => [g.key, g.reason, g.about]), [
+        ["bench.lawn/E", "missing_value", "E"],
+        ["edging.close/A", "missing_value", "C"],
+        ["edging.close/B", "missing_value", "C"],
+        ["edging.close/C", "missing_value", "geometry"],
+        ["walk.peak/J", "missing_height", "J"],
+        ["walk.peak/K", "missing_value", "path"],
+      ]);
     } else {
       assert.deepEqual(expected.findings.map(f => f.key), ["chute.drop/oak"]);
     }
     for (const lang of ["rs", "ts", "py"]) {
-      const modules = ["chute_drop", "chute_exit"].map(rule => "target/" + rule + "." + lang + ".wasm");
+      const modules = ["chute_drop", "chute_exit", "edging_close", "bench_lawn", "walk_peak"].map(rule => "target/" + rule + "." + lang + ".wasm");
       const bytes = modules.map(file => readFileSync(file));
       for (const code of bytes) {
         const wasm = new WebAssembly.Module(code);
@@ -71,11 +112,11 @@ for (const name of ["park", "repair"]) {
         const section = JSON.parse(new TextDecoder().decode(header));
         assert.equal(section.format, layoutFormat);
         assert.equal(section.needs, undefined);
-        assert.ok(section.reads.includes("vertex_height"));
+        if (section.rule.kind === "chute") assert.ok(section.reads.includes("vertex_height"));
       }
-      const native = nativeReport([...(override ? ["--profile", profile] : []), schema, path, ...modules]);
+      const native = nativeReport(["--record-passes", ...(override ? ["--profile", profile] : []), schema, path, ...modules]);
       assert.deepEqual(JSON.parse(native), compiled(expected, ...bytes), lang + " on native");
-      const page = await judge(read(schema), read(path), bytes, { profile: override ? read(profile) : "" });
+      const page = await judge(read(schema), read(path), bytes, { recordPasses: true, profile: override ? read(profile) : "" });
       assert.deepEqual(page, compiled(expected, ...bytes), lang + " on the page");
     }
   }

@@ -26,7 +26,7 @@ from loxodrome.rules.rule import (
     setting,
     square_root,
 )
-from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, reverse, value
+from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, is_drawn, link, reverse, value
 
 __all__ = [
     "Area",
@@ -67,6 +67,7 @@ __all__ = [
     "fails",
     "height_above",
     "heights",
+    "is_drawn",
     "link",
     "logarithm",
     "measurement",

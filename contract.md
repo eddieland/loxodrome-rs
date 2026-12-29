@@ -12,7 +12,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 ```json
 {
   "format": 3,
-  "words_of_core": 3,
+  "words_of_core": 4,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
@@ -49,7 +49,7 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Use format 3 for schema layouts, rules and measurements, with core revision 3.
+Use format 3 for schema layouts, rules and measurements, with core revision 4.
 The host refuses an older section before decoding its body. Rebuild the rule
 and keep its layout and measurements together. The author versions of the
 schema and rule are independent.
@@ -77,6 +77,30 @@ issues original vertices, `vertex_height` reads observations and
 `geometry_height` interpolates only on that same owner. A judgement cannot
 report a result after an edit or a switch to another map while the rule was
 running. The [park guide](docs/geometry.md) gives row and schema syntax.
+
+### Optional drawings
+
+A row with an optional drawing stays live. `drawing_state(thing, property)`
+takes and returns i32. Pass the global property number or −1 for the owner's
+drawing. It returns 1 for drawn, 0 for explicit null and −1 for unknown,
+without a gap. A foreign property invalidates the call. The probe ignores
+heights. `knows` tests for a nonnegative result and `is_drawn` tests for 1.
+`geometry_of` returns −1 for either absence. Only omission blocks this read.
+A plan operation on the owner, including vertex counts and searches
+from it, blocks on either absence. The gap is `missing_value` about the
+property name on the first judged thing or the id of another row.
+Only a finding needs a pin. A measurement independent of the drawing
+can pass. If it fails and the automatic pin needs an absent optional
+drawing, give the same gap unless the rule supplies another place.
+
+After reach, table and window checks, a nonnegative search of a kind with
+an omitted drawing blocks with `missing_value` about that row's id. Use
+the first affected table in schema order, then the smallest id in byte
+order. Even the nearest match is uncertain. Neither search variant
+supplies a list or permits a search bound for this gap. A known null
+cannot match. The usual emission scope applies. Checked pieces carry
+one such row per affected table for search jobs. In an edit a newly
+unknown drawing can affect searches anywhere.
 
 ### The file beside a rule, and a profile
 
@@ -434,7 +458,7 @@ For adjacent edges, `own_crossings` reports the turn once for an exact reversal 
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.
 
-`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
+`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. An absent optional drawing blocks the read as [above](#optional-drawings). A separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
@@ -471,7 +495,7 @@ It says about itself, in the custom section `measures`:
 
 ```json
 {
-  "format": 3, "words_of_core": 3, "schema": "81c1a52f5a0be8ad",
+  "format": 3, "words_of_core": 4, "schema": "81c1a52f5a0be8ad",
   "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
   "quantities": { "Length": { "um": 1, "mm": 1000 } },
   "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }

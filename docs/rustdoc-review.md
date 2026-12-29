@@ -235,7 +235,7 @@ fixes. Python names here refer to `loxodrome.rules.core`. Run the
   `compile_with_lines` reached a panic. Both now ask for the rule
   file first. Python's command entry point and `lox-compile` already
   returned usage status 2 before reaching the compiler.
-* **Measurements.** Change just `format` or `words_of_core` from 3 to 2.
+* **Measurements.** Set just `format` or `words_of_core` to 2.
   Rust discovery, Python `print_schema` and `lox-schema layout` used to
   assign an edition. All now ask for a rebuild. Give a second module
   the same measurement and a different digest. All three refused it,

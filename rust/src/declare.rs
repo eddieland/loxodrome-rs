@@ -11,7 +11,7 @@ use crate::rule::Rule;
 
 /// The form of the data, and the edition of the words in `core.rs`.
 const FORMAT: u32 = 3;
-const WORDS_OF_CORE: u32 = 3;
+const WORDS_OF_CORE: u32 = 4;
 
 /// One entry in the native registry built by [`rules!`](crate::rules).
 /// It defers example construction until [`say`] selects a name.
@@ -189,6 +189,24 @@ impl<T> Property<T> {
       name,
       holds: PhantomData,
     }
+  }
+}
+
+/// A drawing or forward list that can be checked without consuming it.
+pub trait Probe {
+  #[doc(hidden)]
+  fn known(owner: i32, property: i32) -> bool;
+}
+
+impl Probe for Json {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::drawing_state(owner, property) >= 0
+  }
+}
+
+impl<K: Thing> Probe for Several<K> {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::written(owner, property) >= 0
   }
 }
 
