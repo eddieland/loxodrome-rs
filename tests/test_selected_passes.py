@@ -1,4 +1,4 @@
-"""Only selected tracks on the park audio tour should contribute passing comparisons."""
+"""Only selected rides should contribute passing comparisons."""
 
 from collections.abc import Iterator
 from contextlib import closing
@@ -13,82 +13,82 @@ from loxodrome.rules.run import Judge, Live, Map
 from tests.park.kinds import Post
 
 
-def test_selected_track_durations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_selected_ride_durations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    folder = tmp_path / "soundcheck"
+    folder = tmp_path / "fairground"
     rules = folder / "rules"
     rules.mkdir(parents=True)
     (folder / "schema.toml").write_text("""
-name = "soundcheck"
+name = "fairground"
 version = 1
 crs = "OGC:CRS84"
-[kind.Track]
-about = "One stop on the park audio tour."
-[kind.Track.geometry]
+[kind.Ride]
+about = "A ride in the park."
+[kind.Ride.geometry]
 holds = "point"
 required = true
-about = "Where the recording was made."
-[kind.Track.duration_s]
+about = "Where visitors board."
+[kind.Ride.duration_s]
 holds = "whole number"
 about = "Duration in seconds."
 """)
     (rules / "duration.py").write_text('''
-from soundcheck.kinds import Track
+from fairground.kinds import Ride
 from loxodrome.rules import AtMost, Measured, rule
 
-@rule("track.duration", version=1, limit=AtMost("max_duration_s"))
-def duration(track: Track) -> Measured:
-    """Check that the track fits its slot."""
-    return Measured(track.duration_s).at(track.place())
+@rule("ride.duration", version=1, limit=AtMost("max_duration_s"))
+def duration(ride: Ride) -> Measured:
+    """Check that the ride fits its slot."""
+    return Measured(ride.duration_s).at(ride.place())
 ''')
     (rules / "duration.toml").write_text('severity="error"\nmax_duration_s=60\nwhy="One minute per slot"')
     use = Use(folder)
     rows = {
         "crs": "OGC:CRS84",
-        "track": [
-            dict(id="intro", duration_s=15, geometry=[0, 0]),
-            dict(id="theme", duration_s=60, geometry=[10000, 0]),
-            dict(id="mix", duration_s=61, geometry=[20000, 0]),
+        "ride": [
+            dict(id="boats", duration_s=15, geometry=[0, 0]),
+            dict(id="swings", duration_s=60, geometry=[10000, 0]),
+            dict(id="wheel", duration_s=61, geometry=[20000, 0]),
         ],
     }
-    with closing(Map.of_rows(use.schema, rows)), closing(Judge(use.schema, use.rule("track.duration"))) as judge:
-        tracks = {core.id_of(n): n for n in core.subjects(judge.judges)}
-        intro, theme, mix = tracks["intro"], tracks["theme"], tracks["mix"]
+    with closing(Map.of_rows(use.schema, rows)), closing(Judge(use.schema, use.rule("ride.duration"))) as judge:
+        rides = {core.id_of(n): n for n in core.subjects(judge.judges)}
+        boats, swings, wheel = rides["boats"], rides["swings"], rides["wheel"]
         whole = judge.all(record_passes=True)
-        assert whole.passed == ["track.duration/intro", "track.duration/theme"]
-        assert [f["key"] for f in whole.findings] == ["track.duration/mix"]
+        assert whole.passed == ["ride.duration/boats", "ride.duration/swings"]
+        assert [f["key"] for f in whole.findings] == ["ride.duration/wheel"]
 
         with pytest.raises(OverflowError):
             judge.some([-1], record_passes=True)
-        judge.some([mix])
+        judge.some([wheel])
         with pytest.raises(OverflowError):
             judge.some([-1])
         with pytest.raises(SchemaError, match="said"):
             judge.all()
         with pytest.raises(SchemaError, match="said"):
-            judge.again(theme)
+            judge.again(swings)
         with pytest.raises(SchemaError, match="said"):
             judge.lay()
-        judge.some([mix])
+        judge.some([wheel])
         pending, dependencies = judge.said()
         assert pending.findings == whole.findings * 2
         assert pending.passed is None and dependencies == []
         assert judge.all().findings == whole.findings
 
-        judge.some(iter([theme]), record_passes=True)
+        judge.some(iter([swings]), record_passes=True)
         selected, dependencies = judge.said()
         assert dependencies == []
-        assert selected.passed == ["track.duration/theme"]
+        assert selected.passed == ["ride.duration/swings"]
         assert not selected.findings and not selected.gaps and not selected.pass_readings
 
         core.judge_reads(judge.number, 1)
         try:
-            ordinary, reads = judge.again(theme)
-            assert ordinary.passed is None and not ordinary.findings and reads == [theme]
-            judge.some([intro], record_passes=True)
-            assert judge.said()[1] == [intro]
-            judge.some([mix])
-            assert judge.said()[1] == [mix]
+            ordinary, reads = judge.again(swings)
+            assert ordinary.passed is None and not ordinary.findings and reads == [swings]
+            judge.some([boats], record_passes=True)
+            assert judge.said()[1] == [boats]
+            judge.some([wheel])
+            assert judge.said()[1] == [wheel]
         finally:
             core.judge_reads(judge.number, 0)
 
@@ -98,60 +98,60 @@ def duration(track: Track) -> Measured:
         assert judge.said()[0].passed is None
         judge.some([], record_passes=True)
         assert judge.said()[0].passed == []
-        judge.some([theme, mix], record_passes=True)
+        judge.some([swings, wheel], record_passes=True)
         with pytest.raises(OverflowError):
             judge.some([-1], record_passes=True)
-        judge.some([intro, theme], record_passes=True)
+        judge.some([boats, swings], record_passes=True)
         with pytest.raises(SchemaError, match="said"):
-            judge.some([intro])
+            judge.some([boats])
         with pytest.raises(SchemaError, match="said"):
             judge.all()
         with pytest.raises(SchemaError, match="said"):
-            judge.again(intro)
+            judge.again(boats)
         repeated, _ = judge.said()
-        assert repeated.passed == ["track.duration/intro", "track.duration/theme", "track.duration/theme"]
+        assert repeated.passed == ["ride.duration/boats", "ride.duration/swings", "ride.duration/swings"]
         assert repeated.findings == whole.findings
-        judge.some([theme])
+        judge.some([swings])
         assert judge.said()[0].passed is None
 
         def interrupted() -> Iterator[int]:
-            yield intro
-            raise RuntimeError("no more tracks")
+            yield boats
+            raise RuntimeError("no more rides")
 
-        judge.some([theme, mix], record_passes=True)
-        with pytest.raises(RuntimeError, match="no more tracks"):
+        judge.some([swings, wheel], record_passes=True)
+        with pytest.raises(RuntimeError, match="no more rides"):
             judge.some(interrupted(), record_passes=True)
         previous, _ = judge.said()
-        assert previous.passed == ["track.duration/theme"]
+        assert previous.passed == ["ride.duration/swings"]
         assert previous.findings == whole.findings
 
         def select_during_iteration() -> Iterator[int]:
-            judge.some([theme], record_passes=True)
-            yield mix
+            judge.some([swings], record_passes=True)
+            yield wheel
 
         with pytest.raises(SchemaError, match="said"):
             judge.some(select_during_iteration())
         nested, _ = judge.said()
-        assert nested.passed == ["track.duration/theme"] and not nested.findings
-        judge.some([intro])
+        assert nested.passed == ["ride.duration/swings"] and not nested.findings
+        judge.some([boats])
         after, _ = judge.said()
         assert after.passed is None and not after.findings
 
-        def stop(track: object) -> None:
+        def stop(ride: object) -> None:
             raise RuntimeError("interrupted")
 
-        judge.some([theme, mix], record_passes=True)
+        judge.some([swings, wheel], record_passes=True)
         with monkeypatch.context() as patch:
             patch.setattr(judge.rule, "judge", stop)
             with pytest.raises(SchemaError, match="interrupted"):
-                judge.some([theme], record_passes=True)
+                judge.some([swings], record_passes=True)
             with pytest.raises(SchemaError, match="interrupted"):
-                judge.again(theme)
-        judge.some([theme])
+                judge.again(swings)
+        judge.some([swings])
         clean, dependencies = judge.said()
-        assert clean.passed is None and not clean.findings and dependencies == [theme]
+        assert clean.passed is None and not clean.findings and dependencies == [swings]
         assert judge.all().passed is None
-        assert judge.again(theme)[0].passed is None
+        assert judge.again(swings)[0].passed is None
 
 
 def test_nested_park_selection_cannot_drain_the_running_judge() -> None:
