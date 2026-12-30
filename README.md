@@ -21,8 +21,8 @@ def post_pair(
     other: Post,
     min_apart_mm: AtLeast[Length] = limit(round_to=mm(1)),
 ) -> Result:
-    """Posts stand far enough apart."""
-    return check(distance(post, other) >= min_apart_mm, at=post, other=other)
+    """Leave room between posts. Report a close pair once."""
+    return check(distance(post, other) >= min_apart_mm, other=other)
 ```
 
 <picture>
@@ -69,8 +69,8 @@ def post_pair(
     other: Post,
     min_apart_mm: AtLeast[Length] = limit(round_to=mm(1)),
 ) -> Result:
-    """Posts stand far enough apart."""
-    return check(distance(post, other) >= min_apart_mm, at=post, other=other)
+    """Leave room between posts. Report a close pair once."""
+    return check(distance(post, other) >= min_apart_mm, other=other)
 
 A = draw(Post, "A", [(0, 0)])
 EXAMPLES = [

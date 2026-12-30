@@ -121,12 +121,15 @@ stand at the same spot. The smaller map id comes first, in UTF-8 byte order.
 For posts B and A, the key is `post.pair/A@B`. The pin is on A and `beside`
 points to B. When replacing a loop, keep any existing witness name, such
 as `other=other` in the [tested rule](../tests/plain/rules/post_pair.py).
+That rule leaves out `at=post` so `explain` still shows the default pin.
 A lone post has no comparison and earns no pass.
 
 The search includes the boundary. Rounding applies only to the reading.
 At 999.6 mm the reading rounds to 1000 mm and passes. With `exact=True` it
 fails. `m(2)` means `meters(2)`. The radius sets the rule's reach and, for
-a primary length limit, its horizon. Leave out both decorator options.
+a primary length limit, its horizon. Give the radius in whole units of that
+limit, such as whole millimetres for `min_apart_mm`. Leave out both
+decorator options.
 A one-metre radius cannot cover a 1500 mm minimum. The build refuses
 a default, range end or exception beyond the horizon. A profile cannot
 raise the limit past it either. Widen the search before raising the limit.
