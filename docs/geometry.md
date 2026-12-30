@@ -209,7 +209,10 @@ can allocate an ID before its row arrives. That makes no difference here.
 
 - JSON arrays and example drawings keep their order within each table.
   Replacing a live row in the same table keeps its place. New rows and
-  rows added back after removal go at the end.
+  rows added back after removal go at the end. A wrong target kind
+  hides a stored row until the engine can check its links again. That
+  row keeps its place. A row rejected before storage, for example for
+  an invalid choice, gets its place when accepted.
 - [Tables](tables.md) use the sequence supplied to the loader, across
   batches and Arrow chunks. For GeoParquet this is the reader's output.
   Changing the order of row groups or files can change the first link.
