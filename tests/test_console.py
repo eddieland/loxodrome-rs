@@ -56,6 +56,8 @@ def test_terminal_welcome_and_suggestions() -> None:
         assert b"lox init" in os.read(master, 4096)
         subprocess.run([LOX, "--he"], stdout=slave, check=True)
         assert b"usage: lox" in os.read(master, 4096)
+        missing = subprocess.run([LOX, "judge", ".", "--map", "--help"], stdout=slave, stderr=subprocess.PIPE)
+        assert missing.returncode == 2 and b"argument --map: expected one argument" in missing.stderr
         for args, target in [(["jduge"], "judge"), (["judge", "--mapp", "file"], "--map")]:
             result = subprocess.run([LOX, *args], stdout=slave, stderr=subprocess.PIPE, text=True)
             assert result.returncode == 2 and f"Did you mean {target}?" in result.stderr

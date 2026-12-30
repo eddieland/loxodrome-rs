@@ -16,7 +16,14 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
 
+class _ShowHelp(Exception):
+    """Let argparse resolve help, including unambiguous abbreviations."""
+
+
 class _Parser(argparse.ArgumentParser):
+    def print_help(self, file: object = None) -> NoReturn:
+        raise _ShowHelp
+
     def error(self, message: str) -> NoReturn:
         raise SchemaError(message)
 
@@ -57,16 +64,17 @@ def run(argv: list[str], mode: str, reason: str) -> int:
             for arg in argv[1:]:
                 if arg == "--":
                     break
-                if arg in ("-h", "--help"):
-                    if extended:
-                        return help_for(name, mode, reason, parser.format_help().rstrip())
-                    parser.print_help()
-                    return 0
                 option = arg.partition("=")[0]
                 if option.startswith("--") and option not in parser._option_string_actions:
                     if not parser.allow_abbrev or not any(k.startswith(option) for k in parser._option_string_actions):
                         raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
-            given = parser.parse_args(argv[1:])
+            try:
+                given = parser.parse_args(argv[1:])
+            except _ShowHelp:
+                if extended:
+                    return help_for(name, mode, reason, parser.format_help().rstrip())
+                print(parser.format_help(), end="")
+                return 0
         given.command = name
         if name == "completion":
             print(script(given.shell, parsers), end="")
