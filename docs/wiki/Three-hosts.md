@@ -32,6 +32,6 @@ flowchart TD
 
 ## Where agreement ends
 
-A shared engine costs three builds and adapters for the same calls. It cannot make source languages round alike. Python rounds 2.5 to 2, JavaScript to 3. Check the [language differences](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md#where-the-languages-differ) when translating a rule.
+A shared engine costs three builds and adapters for the same calls. It cannot make source languages round alike. Python rounds 2.5 to 2, JavaScript to 3. Check the [language differences](https://github.com/eddieland/loxodrome-rs/blob/main/docs/languages.md#when-porting) when translating a rule.
 
 Nor can the engine make a browser interrupt a running Rust module. [[Hosts]] describes budgets and how the page marks stale results. Compare completed work under the same settings. Matching the native aggregate step limit across workers is still open.

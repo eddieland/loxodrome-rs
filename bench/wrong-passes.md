@@ -7,7 +7,7 @@ A finite sample cannot certify a maximum.
 * The names are the imports in [each_word](../engine/src/session.rs), including
   the [built-in measurements](../schema/src/engine.toml), plus the
   [park's measurements](../tests/park/schema.toml). Language spellings and
-  [checked arithmetic](../RULES.md#where-the-languages-differ) differ.
+  [checked arithmetic](../docs/languages.md#when-porting) differ.
   [The contract](../contract.md) governs the result. An absent required drawing
   rejects its row. An optional drawing can be absent. A malformed survey blocks
   height reads with its schema cause and leaves the plan usable. An unanswered

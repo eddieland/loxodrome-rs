@@ -124,10 +124,33 @@ def probes(work: Path) -> None:
         (work / file).write_text(file.read_text())
 
 
+def tools(work: Path) -> None:
+    """Give discovery exactly one language. The same stem would otherwise hide two rules."""
+    for ext in LANGUAGES:
+        for other in LANGUAGES:
+            (work / SWING.with_suffix("." + other)).unlink(missing_ok=True)
+        file = SWING.with_suffix("." + ext)
+        shutil.copy(file, work / file)
+        for args in (
+            f"check {PARK}",
+            f"check {PARK} {file}",
+            f"compile {file}",
+            f"try --make {file}",
+            f"watch {file} --once",
+            f"fuzz {file} --cases 8 --seconds 60 --seed 42",
+            f"explain --make swing.room/by-the-gate {PARK} --rule {file} --map example/data/playground.json",
+            f"find {PARK} Swing.seats",
+        ):
+            print(ext, "lox", args, flush=True)
+            run = subprocess.run(["lox", *args.split()], cwd=work)
+            print("exit", run.returncode, flush=True)
+
+
 if __name__ == "__main__":
     with TemporaryDirectory(dir="target") as tmp:
         scratch(Path(tmp))
         probes(Path(tmp))
+        tools(Path(tmp))
     for stem in ("chute_drops", "post_room"):
         for ext in LANGUAGES:
             subprocess.run(["make", "-s", "try", f"rule=tests/park/rules/{stem}.{ext}"], check=True)
