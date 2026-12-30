@@ -430,7 +430,8 @@ fn scene(answer: &mut Value) {
         | "near_place_if_covered"
         | "near_thing_drawn"
         | "near_thing_if_covered"
-        | "along_open",
+        | "along_open"
+        | "incoming",
       ) => {
         for v in [&r["value"], &r["right"]] {
           for id in v.as_array().into_iter().flatten() {

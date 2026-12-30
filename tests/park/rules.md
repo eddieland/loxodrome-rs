@@ -22,6 +22,7 @@
 | [`post_clear`](rules::post_clear::judge) | [`AtLeast(min_room_mm)`](rules::post_clear::RULE) | Another post within 300 mm gives zero. Otherwise use the first unlinked frame within 2 m, if any. [Cases](rules::post_clear::examples) |
 | [`post_depth`](rules::post_depth::judge) | [`AtMost(max_levels)`](rules::post_depth::RULE) | Walk each chain of corners. Report a lower bound after four levels or on a missing link. [Cases](rules::post_depth::examples) |
 | [`post_doubles`](rules::post_doubles::judge) | [`AtMost(max_posts)`](rules::post_doubles::RULE) | Deliberate overflow on repeated doubling. Use to test a stop. [Cases](rules::post_doubles::examples) |
+| [`post_entries`](rules::post_entries::judge) | [`AtMost(max_entries)`](rules::post_entries::RULE) | Count each incoming entry. Pin the first source row. [Cases](rules::post_entries::examples) |
 | [`post_keeps`](rules::post_keeps::judge) | [`AtMost(max_posts)`](rules::post_keeps::RULE) | Deliberate state leak. Repeated calls change the count from 2 to 0. [Cases](rules::post_keeps::examples) |
 | [`post_load`](rules::post_load::judge) | [`Below(crowded_at)`](rules::post_load::RULE) | Count carried frames for toddlers and those explicitly without an age group. Equality fails. [Cases](rules::post_load::examples) |
 | [`post_near`](rules::post_near::judge) | [`AtMost(max_gap_mm)`](rules::post_near::RULE) | For a linked pair show the closest place on the frame. Measure from the post before rounding the pin. [Cases](rules::post_near::examples) |

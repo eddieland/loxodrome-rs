@@ -61,6 +61,11 @@ const ALL: &[Word] = &[
   asks("geometry_holds", "whether a shell holds a place", &[Other, Place]),
   asks("text_of", "a text or a choice of a thing", &[Thing, Other]),
   asks("links_to", "whether a link names a thing", &[Thing, Other, Thing]),
+  asks(
+    "incoming",
+    "incoming links in source row order, including repeats",
+    &[Thing, Other],
+  ),
   asks("link_count", "how many links a thing has", &[Thing, Other]),
   asks("link_at", "a thing at a link", &[Thing, Other, Other]),
   asks("position_count", "how many positions a thing has", &[Thing]),

@@ -230,6 +230,12 @@ impl Body<'_, '_> {
         self.shared.used.calls.insert(word.to_owned());
         return self.profile(word, values, named, at, out);
       }
+      Some(Item::Known("incoming")) => {
+        let ([thing, link], []) = (values, named) else {
+          return Err(Problem::new(at, "write `incoming(post, Post.carries)`"));
+        };
+        return self.incoming(thing, link, out);
+      }
       Some(Item::Known(word @ ("near" | "near_drawn" | "near_if_covered"))) => {
         return self.near(word, values, named, at, out);
       }

@@ -243,14 +243,20 @@ def test_any_edit_is_judged_like_a_new_map() -> None:
             edit[kind] = [row for row in edit[kind] if pick.random() < 0.3]
         edit["removed"] = [id for id in ("old", "N1", "P0") if pick.random() < 0.3]
         kept = {row["id"] for kind in KINDS for row in edit[kind]}
-        after = dict(edit)
-        for kind in KINDS:
-            stays = [row for row in before[kind] if row["id"] not in kept and row["id"] not in edit["removed"]]
-            after[kind] = stays + edit[kind]
         edit["removed"] = [id for id in edit["removed"] if id not in kept]
-        after.pop("removed")
-
         live = Live(Map.of_rows(PARK.schema, before), PARK.rules)
+        # A replacement keeps its slot for incoming(). The engine also
+        # retains rows hidden by a wrong target kind to recheck on edits.
+        stored = {core.id_of(t) for k in range(len(PARK.schema.kinds)) for t in core.things(k)}
+        stored.update(f["subjects"][0] for f in live.on.findings if f["rule"] == "schema.wrong_link_kind")
+        drop = set(edit["removed"]) | (kept - stored)
+        after = dict(edit)
+        after.pop("removed")
+        for kind in KINDS:
+            rows = {row["id"]: row for row in before[kind] if row["id"] not in drop}
+            rows.update((row["id"], row) for row in edit[kind])
+            after[kind] = list(rows.values())
+
         live.change(edit)
         edited = live.outcome()
         live.on.close()

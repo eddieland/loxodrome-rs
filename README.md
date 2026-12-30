@@ -92,6 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
+- [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - [Check a partly surveyed map](docs/geometry.md#optional-drawings). An unlocated post could be the closest one. A missing optional drawing gives a gap if the rule needs it for a pin. See how to [import drawings from tables](docs/tables.md#when-a-drawing-is-missing).
 - An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.

@@ -107,7 +107,7 @@ impl Reads {
         self.tickets.insert(got, (x, y as usize));
         return;
       }
-      "number_of" | "text_of" | "link_count" | "written" | "link_at" | "links_to" => {
+      "number_of" | "text_of" | "link_count" | "incoming" | "written" | "link_at" | "links_to" => {
         let Some(mut data) = with(|s| {
           let schema = &s.map()?.schema;
           let p = schema.properties.get(y as usize)?;
@@ -137,6 +137,7 @@ impl Reads {
         };
         match op {
           "text_of" => data["value"] = json!((got >= 0).then(|| text(got))),
+          "incoming" => data["value"] = json!((got >= 0).then(|| names(got))),
           "link_at" => {
             data["index"] = z.into();
             data["value"] = json!((got >= 0).then(|| id(got)));

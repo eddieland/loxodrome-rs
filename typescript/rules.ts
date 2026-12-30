@@ -323,6 +323,14 @@ export interface Link<A extends Thing, B extends Thing> {
   to(): Kind<B>;
 }
 
+/** One source per forward entry, including repeats. Give a reverse link
+ * such as Post.carries. Order is concrete kind number, live row, list entry. */
+export function incoming<A extends Thing, B extends Thing>(thing: A, link: Link<A, B>): B[] {
+  const list = core.incoming(thing._number, link.number);
+  if (list < 0) throw new _Unknown("missing_link", thing._number, link.number);
+  return _all(_kind(link.to()), false)(list);
+}
+
 // What the printed kinds read properties with.
 
 export function _number<T>(thing: Thing, property: number, make: (count: number) => T): T | null {

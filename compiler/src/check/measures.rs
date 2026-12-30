@@ -444,7 +444,7 @@ impl Body<'_, '_> {
   }
 
   /// Put the value for an answer that is known.
-  fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
+  pub(super) fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
     match kind {
       Type::Maybe(of) => {
         let (is, slots) = (self.local(ValType::I32), self.slots(of));

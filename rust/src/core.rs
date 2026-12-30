@@ -52,6 +52,7 @@ imports! {
       geometry_holds(ticket: i32, place: i32) -> i32;
       number_of(thing: i32, property: i32) -> f64;
     text_of(thing: i32, property: i32) -> i32;
+    incoming(thing: i32, property: i32) -> i32;
     link_count(thing: i32, property: i32) -> i32;
     link_at(thing: i32, property: i32, at: i32) -> i32;
     links_to(thing: i32, property: i32, other: i32) -> i32;

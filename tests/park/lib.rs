@@ -72,6 +72,7 @@ pub mod rules {
     post_clear,
     post_depth,
     post_doubles,
+    post_entries,
     post_keeps,
     post_load,
     post_near,

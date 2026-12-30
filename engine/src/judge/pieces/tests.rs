@@ -51,6 +51,38 @@ fn with_points() -> Value {
 }
 
 #[test]
+fn incoming_order_survives_delivery_and_a_cut() {
+  use crate::session::{self, incoming, list_at, list_count};
+
+  let layout = with_points();
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let rules = [rule];
+  let data = json!({"crs":"OGC:CRS84","thing":[
+    {"id":"Z","plan":[10,0],"likes":["X","X"]},
+    {"id":"A","plan":[20,0],"likes":["X"]},
+    {"id":"X","plan":[-20,0],"likes":[]}
+  ]});
+  let layout = layout.to_string();
+  let mut cut = cut(&layout, &data.to_string(), &rules, &[vec![0], vec![]], 3).unwrap();
+  assert_eq!(cut.plan.pieces.len(), 2);
+  for _ in 0..2 {
+    let work = prepare(&layout, &rules, &cut.plan.pieces[0], &cut.rows[0]).unwrap();
+    let first = work.todo[0].1;
+    session::begin(first, -1);
+    let got = incoming(first, 3);
+    assert_eq!(list_count(got), 3);
+    let ids = [0, 1, 2].map(|i| {
+      let t = list_at(got, i) as Thing;
+      session::with(|s| s.map().unwrap().id(t).to_owned())
+    });
+    assert_eq!(ids, ["Z", "Z", "A"]);
+    session::drop_map(work.map);
+    cut.rows[0].reverse();
+  }
+}
+
+#[test]
 fn one_way_cycle_unknown_incoming_and_budget() {
   let layout = with_points();
   let data = json!({"crs":"OGC:CRS84","thing":[
