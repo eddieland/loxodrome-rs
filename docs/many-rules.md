@@ -37,16 +37,19 @@ Only Python rules get an `ok`. The wheel reports skipped Rust and TypeScript fil
 Use `make judge use=FOLDER map=FILE` in a checkout for other languages.
 A rule failure exits 1 and a setup error exits 2.
 
-Ruff can edit local helpers outside the schema folder. It leaves symlinks alone.
-Use Python identifiers for file names before `.py`, link only to Python files
-and use import statements instead of `__import__` or `import_module`.
+Ruff can edit local helpers outside the schema folder. For a symlink it fixes
+a private copy and leaves the target alone. Link only to existing Python files.
+Use Python identifiers before `.py` and keep dots out of folder names along
+the import path. Use import statements instead of `__import__` or `import_module`.
 Keep only one of `words.py` and `words/__init__.py`. A file `shared.py`
 blocks imports below `shared`. A namespace such as `shared/` needs no initializer.
 
 Each load gives Python and the compiler the same sources. After Ruff finishes,
-strict mypy checks those files. Rules outside the [compiled subset](python/subset.md)
-fail even if their examples pass in Python. The judge checks settings, budgets,
-measurements and WebAssembly examples, including trials, without opening a map.
+strict mypy checks those files independently of your mypy settings and `MYPYPATH`.
+Helpers used only to draw examples can use ordinary Python. Rules outside the
+[compiled subset](python/subset.md) fail even if their examples pass in Python.
+The judge checks settings, budgets, measurements and WebAssembly examples,
+including trials, without opening a map.
 
 Successful validation and builds are cached under `target/try`. A warm check
 still runs examples in Python and WebAssembly. Use a separate trusted checkout

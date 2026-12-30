@@ -7,6 +7,7 @@ import builtins
 import os
 import sys
 from collections.abc import Sequence
+from dis import get_instructions
 from functools import cache, cached_property
 from importlib.machinery import SourceFileLoader
 from importlib.util import find_spec, resolve_name
@@ -37,15 +38,18 @@ def name_of(file: Path) -> str:
     if file.is_absolute():
         # A standalone Loaded module may come from outside the import root.
         file = file.relative_to(Path.cwd()) if file.is_relative_to(Path.cwd()) else Path(file.name)
+    for parent in file.parent.parts:
+        if "." in parent:
+            raise SchemaError(f"Give the folder {parent} in {file} a Python name without dots.")
     return ".".join(file.with_suffix("").parts)
 
 
 class Source:
     """One file from discovery through execution and compilation."""
 
-    def __init__(self, file: Path, owner: Sources) -> None:
+    def __init__(self, file: Path, owner: Sources, data: bytes) -> None:
         self.path, self.owner = file, owner
-        self.data = file.read_bytes()
+        self.data = data
         self.imports: list[ast.Import | ast.ImportFrom] = []
 
     @cached_property
@@ -67,6 +71,25 @@ class Source:
     def author(self) -> settings.Settings:
         """Read settings from that same tree, before running the decorator."""
         return settings.read(self.path, self.data, self.tree)
+
+    @cached_property
+    def exports(self) -> set[str]:
+        """A package member takes precedence over a child module of the same name."""
+        code = compile(self.tree, str(self.path), "exec", dont_inherit=True)
+        return {op.argval for op in get_instructions(code) if op.opname in ("STORE_NAME", "STORE_GLOBAL")}
+
+    def compiled_imports(self, rule: bool) -> list[ast.ImportFrom]:
+        """Only top-level from-imports can supply compiled names, including re-exports."""
+        imports = [node for node in self.tree.body if isinstance(node, ast.ImportFrom)]
+        if not rule:
+            return imports
+        used = set[str]()
+        for node in self.tree.body:
+            match node:
+                case ast.Assign(targets=[ast.Name(id="EXAMPLES")]) | ast.AnnAssign(target=ast.Name(id="EXAMPLES")):
+                    continue
+            used.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name))
+        return [node for node in imports if any((item.asname or item.name) in used for item in node.names)]
 
     @cached_property
     def inputs(self) -> list[tuple[str, str]]:
@@ -111,9 +134,27 @@ class Sources:
         self.generated: ModuleType | None = None
         self.modules: dict[str, ModuleType] = {}
         self.failures: dict[str, Exception | SystemExit] = {}
-        self.source = cache(lambda file: Source(file, self))
+        self._sources: dict[Path, Source] = {}
+        self.edited: set[Path] = set()
         # Bind each name once for this load, even if a file moves during import.
         self.path = cache(self._path)
+
+    def source(self, file: Path) -> Source:
+        """Keep the bytes and parse tree together until a fix changes them."""
+        if file not in self._sources:
+            self._sources[file] = Source(file, self, file.read_bytes())
+        return self._sources[file]
+
+    def mount(self, file: Path, original: Source) -> None:
+        """Keep a staged copy's import path and reuse the original parse."""
+        source = self._sources[file] = Source(file, self, original.data)
+        source.tree = original.tree
+        source.imports = original.imports
+
+    def fix(self, file: Path, data: bytes) -> None:
+        """Use the edited copy even when the original is a symlink."""
+        self._sources[file] = Source(file, self, data)
+        self.edited.add(file)
 
     @staticmethod
     def _path(name: str) -> Path | None:
@@ -132,6 +173,8 @@ class Sources:
     def files(self, rule: Path, *, before_fixes: bool = False, prefix: str = "") -> list[Source]:
         """Follow local imports once per name, without executing any code."""
         root = name_of(rule)
+        if rule.is_symlink() and not rule.is_file():
+            raise SchemaError(f"{rule} must link to an existing .py file.")
         pending, seen = [root], set[str]()
         files = []
         for name in pending:
@@ -143,13 +186,15 @@ class Sources:
             # from a package makes its initializer a compiler input.
             if parent and before_fixes:
                 pending.append(parent)
+            if before_fixes and name == self.kinds:
+                continue
             file = rule if name == root and rule.is_absolute() else self.path(name)
             if not file:
                 # Do not let an unused, missing import disappear through F401.
-                if before_fixes and not parent and name != self.kinds and find_spec(name) is None:
+                if before_fixes and not parent and find_spec(name) is None:
                     raise SchemaError(f"No module named {name!r}")
                 continue
-            if file.is_dir() or (before_fixes and name == self.kinds):
+            if file.is_dir():
                 continue
             source = self.source(file)
             files.append(source)
@@ -157,15 +202,17 @@ class Sources:
                 continue
             source.author  # Parse imports and settings before executing the decorator.
             package = name if file.name == "__init__.py" else parent
-            for node in source.imports:
+            imports = source.imports if before_fixes else source.compiled_imports(name == root)
+            for node in imports:
                 if isinstance(node, ast.Import):
                     pending.extend(item.name.removeprefix(prefix) for item in node.names)
-                else:
-                    origin = resolve_name("." * node.level + (node.module or ""), package).removeprefix(prefix)
-                    pending.append(origin)
-                    path = self.path(origin)
-                    if path and path.is_dir():
-                        pending.extend(f"{origin}.{item.name}" for item in node.names)
+                    continue
+                origin = resolve_name("." * node.level + (node.module or ""), package).removeprefix(prefix)
+                pending.append(origin)
+                if before_fixes and origin != self.kinds and (path := self.path(origin)):
+                    if path.is_dir() or path.name == "__init__.py":
+                        defined = set() if path.is_dir() or path == file else self.source(path).exports
+                        pending.extend(f"{origin}.{item.name}" for item in node.names if item.name not in defined)
         return files
 
     def load(self, file: Path) -> ModuleType:

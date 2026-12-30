@@ -20,7 +20,7 @@ _BLIND = (
 def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
-    files = expectations.rules(old)
+    files = expectations.rules(before)
     reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
     rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)

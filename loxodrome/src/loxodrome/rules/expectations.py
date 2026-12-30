@@ -11,19 +11,28 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import build, core, settings
+from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.load import printed
+from loxodrome.rules.sources import Sources
 
 
-def rules(folder: Path) -> list[Path]:
+def rules(schema: Schema) -> list[Path]:
     """Prefer a supplied module, and distinguish sources from helpers by their settings."""
+    folder = schema.folder
     if not folder.is_dir():
         return []
     files = build.rule_files(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
-    found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
+    found = []
+    for file in files:
+        try:
+            settings = schema.sources.source(file).author.path if file.suffix == ".py" else file.with_suffix(".toml")
+        except SyntaxError as error:
+            raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
+        if file.suffix == ".wasm" or settings.is_file():
+            found.append(file)
     if files and not found:
         raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings in @rule or .toml")
     return found
@@ -40,10 +49,10 @@ def sections(
     inputs: dict[Path, tuple[str, list[bytes]]] = {}
     names: set[str] = set()
     with TemporaryDirectory(prefix="lox_rules_") as work:
-        builds = Builds(Path(work))
+        builds = Builds(Path(work), schema.sources)
         for file in files:
             try:
-                use = _package(file)
+                use = _package(file, schema.sources)
                 # Source declarations can print. Keep stdout for the complete report.
                 with redirect_stdout(sys.stderr):
                     module = builds.module(file, use=use)
@@ -76,6 +85,7 @@ class Schema:
     """The original layout, with inherited properties indexed by table and by slot."""
 
     def __init__(self, side: str, path: Path, *, compiled: bool = False) -> None:
+        self.sources = Sources("")
         self.folder = path
         self.file = path / "schema.toml" if path.is_dir() else path
         if compiled:
@@ -152,10 +162,10 @@ def possible(p: Record, words: set[str]) -> bool:
     return ("text_of" if p["type"] == "str" else "number_of") in words
 
 
-def _package(file: Path) -> Path:
+def _package(file: Path, sources: Sources) -> Path:
     """Stage a copy of a rule folder at the import path the author used, even in a temporary checkout."""
     if file.suffix == ".py":
-        for node in ast.parse(file.read_bytes(), filename=str(file)).body:
+        for node in sources.source(file).tree.body:
             if isinstance(node, ast.ImportFrom) and node.module:
                 *package, name = node.module.split(".")
                 if name == "kinds":

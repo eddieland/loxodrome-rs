@@ -7,6 +7,7 @@ import json
 import shlex
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import NoReturn, override
 
@@ -319,9 +320,13 @@ def _check(given: argparse.Namespace) -> int:
     given.use = relative(given.use)
     given.rule = [str(relative(Path(s))) if s.endswith(".py") else s for s in given.rule]
     errors: dict[Path, str] = {}
-    use, batch = build.checking(given.use, given.rule, errors)
-    unavailable = {name for file in errors for name in (str(file), use.ids.get(file))}
-    rules = [use.rule(id) for id in given.rule if id not in unavailable] if given.rule else use.rules
+    with ExitStack() as pending:
+        use, batch = build.checking(given.use, given.rule, errors, pending)
+        unavailable = {name for file in errors for name in (str(file), use.ids.get(file))}
+        rules = [use.rule(id) for id in given.rule if id not in unavailable] if given.rule else use.rules
+        results = [check(use.schema, rule) if isinstance(rule.examples, (list, tuple)) else None for rule in rules]
+        build.check(batch, [rule for rule, wrong in zip(rules, results) if wrong == []])
+    rejected = batch.errors
     schema = use.schema
     given.result = dict(
         schema=dict(
@@ -360,10 +365,6 @@ def _check(given: argparse.Namespace) -> int:
                 print(f"FAILS {name}: {count} examples\n      {why}")
         elif not given.structured:
             print(f"FAILS {file}: {why}")
-    # Keep Python failures and selector order. Only passing examples need the build.
-    results = [check(schema, rule) if isinstance(rule.examples, (list, tuple)) else None for rule in rules]
-    passing = [rule for rule, wrong in zip(rules, results) if wrong == []]
-    rejected = build.check(batch, passing)
     failed = len(errors)
     for rule, wrong in zip(rules, results):
         if wrong is None:

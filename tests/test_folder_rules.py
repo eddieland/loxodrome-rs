@@ -698,7 +698,9 @@ def test_warm_check(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert not build.check(batch, use.rules) and batch.reused == 3
 
 
-def test_source_names_and_links(garden: Path) -> None:
+def test_source_names_and_links(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import build
+
     rule = garden / "rules/a.py"
     dotted = rule.rename(rule.with_name("a.b.py"))
     (garden / "rules/a").mkdir()
@@ -711,12 +713,17 @@ def test_source_names_and_links(garden: Path) -> None:
     assert "link to a .py" in run(garden, "check", ".", code=1)
     assert helper.read_text() == "A=1\n"
     original.rename(helper)
-    before = "import os\n\n" + helper.read_text()
+    before = "import os\nfrom words import draw_swing, room\n" + helper.read_text().replace(
+        "from words import draw_swing, room\n", ""
+    )
     helper.write_text(before)
     rule.unlink()
     rule.symlink_to("../one.py")
-    assert "F401" in run(garden, "check", ".", code=1)
-    assert helper.read_text() == before
+    assert "ok    swing.a" in run(garden, "check", ".")
+    monkeypatch.chdir(garden)
+    use, _ = build.checking(Path("."), [], {})
+    assert "import os" not in dict(use.rule("swing.a").inputs)["rules.a"]
+    assert rule.is_symlink() and helper.read_text() == before
 
 
 @pytest.mark.parametrize("call", ["__import__", "importlib.import_module"])
@@ -738,3 +745,108 @@ def test_only_imported_files(garden: Path) -> None:
             "from math import floor\n" + file.read_text().replace("from words", "from shared") + "\nN = floor(1.5)\n"
         )
     assert run(garden, "check", ".").count("ok   ") == 3
+
+
+def test_same_second_edit_two_imports_down(garden: Path) -> None:
+    rule = garden / "rules/a.py"
+    rule.write_text("from seats import N\n" + rule.read_text() + "\nTOTAL = N\n")
+    (garden / "seats.py").write_text("from values import N as N\n")
+    values = garden / "values.py"
+    values.write_text("N: int = 124\n")
+    # Give both temporary copies the same whole-second timestamp, even on slow CI.
+    (garden / "mypy.py").write_text(
+        "import os, subprocess, sys\n"
+        "os.utime('values.py', (1700000000, 1700000000))\n"
+        "raise SystemExit(subprocess.call([sys.executable, '-I', '-m', 'mypy', *sys.argv[1:]]))\n"
+    )
+    run(garden, "check", ".")
+    values.write_text('N: int = "x"\n')
+    assert "values.py:1: error:" in run(garden, "check", ".", code=1)
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.a" and "assignment" in stop["why"]
+
+
+def test_dotted_folder_cannot_select_another_tree(garden: Path) -> None:
+    from shutil import copytree
+
+    dotted = garden / "a.b"
+    dotted.mkdir()
+    for name in ("schema.toml", "words.py", "rules"):
+        (garden / name).rename(dotted / name)
+    for file in [dotted / "words.py", *(dotted / "rules").glob("*.py")]:
+        file.write_text(
+            file.read_text().replace("from kinds", "from a.b.kinds").replace("from words", "from a.b.words")
+        )
+    other = copytree(dotted, garden / "a/b")
+    decoy = other / "rules/a.py"
+    original = "import os\n" + decoy.read_text()
+    decoy.write_text(original)
+    for args in (("check", "a.b"), ("judge", "a.b", "--map", "map.json")):
+        result = invoke(garden, *args)
+        assert result.returncode and "a.b" in result.stderr
+        assert decoy.read_text() == original
+
+
+@pytest.mark.parametrize("config", [True, False])
+def test_mypy_ignores_user_settings(garden: Path, monkeypatch: pytest.MonkeyPatch, config: bool) -> None:
+    rule = garden / "rules/a.py"
+    if config:
+        monkeypatch.setenv("HOME", str(garden))
+        (garden / ".mypy.ini").write_text("[mypy]\nignore_errors = True\n")
+        rule.write_text(rule.read_text() + '\nN: int = "x"\n')
+    else:
+        stubs = garden / "stubs"
+        stubs.mkdir()
+        (stubs / "math.pyi").write_text("def floor(n: float) -> str: ...\n")
+        monkeypatch.setenv("MYPYPATH", str(stubs))
+        rule.write_text("from math import floor\n" + rule.read_text() + "\nN: str = floor(1.2)\n")
+    assert "assignment" in run(garden, "check", ".", code=1)
+
+
+def test_dangling_rule_is_not_skipped(garden: Path) -> None:
+    (garden / "rules/gone.py").symlink_to("../missing.py")
+    checked = run(garden, "check", ".", code=1)
+    assert "gone.py" in checked and checked.count("ok   ") == 3
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["file"] == "rules/gone.py"
+
+
+@pytest.mark.parametrize("package, direct", [(False, False), (True, False), (True, True)])
+def test_example_helper(garden: Path, package: bool, direct: bool) -> None:
+    shared = garden / "shared"
+    shared.mkdir()
+    if package:
+        (shared / "__init__.py").touch()
+    values = shared / "values.py"
+    values.write_text('try:\n    SEATS = int("2")\nexcept ValueError:\n    SEATS = 0\n')
+    rule = garden / "rules/a.py"
+    use, name = (
+        ("from shared.values import SEATS", "SEATS") if direct else ("from shared import values", "values.SEATS")
+    )
+    rule.write_text(use + "\n" + rule.read_text().replace("mm(2_400), 2", f"mm(2_400), {name}"))
+    assert "ok    swing.a" in run(garden, "check", ".")
+    for args in PRIVATE:
+        run(garden, *args)
+    values.write_text(values.read_text() + '\nBAD: int = "text"\n')
+    assert "assignment" in run(garden, "check", ".", code=1)
+
+
+def test_ruff_only_sees_the_edit(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import build
+
+    run(garden, "check", ".")
+    monkeypatch.chdir(garden)
+    file = Path("rules/c.py")
+    file.write_text("import os\n" + file.read_text())
+    calls = []
+    run_tool = subprocess.run
+
+    def record(command: list[str | Path], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "--config" in command:
+            calls.append([Path(p).name for p in command if str(p).endswith(".py")])
+        return run_tool(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    _, batch = build.checking(Path("."), [], {})
+    assert not batch.errors and calls == [["c.py"], ["c.py"]]
+    assert "import os" not in file.read_text()

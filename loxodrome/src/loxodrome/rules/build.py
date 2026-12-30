@@ -8,7 +8,8 @@ import os
 import shutil
 import subprocess
 import sys
-from contextlib import redirect_stdout, suppress
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, redirect_stdout, suppress
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -275,7 +276,9 @@ def run(args: argparse.Namespace) -> int:
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *paths, str(rows)])
 
 
-def checking(use: Path, selectors: list[str], errors: dict[Path, str]) -> tuple[Use, folder.Folder]:
+def checking(
+    use: Path, selectors: list[str], errors: dict[Path, str], pending: ExitStack | None = None
+) -> tuple[Use, folder.Folder]:
     """Select sources before editing, then load the declarations and examples once."""
     python_folder(use)
     files = all_files = rule_files(use, suffixes=(".py",), allow_empty=True)
@@ -283,14 +286,13 @@ def checking(use: Path, selectors: list[str], errors: dict[Path, str]) -> tuple[
     if selectors:
         wanted = {*selectors, None}
         files = [file for file in files if str(file) in wanted or declared_id(file, before) in wanted]
-    schema, refused, ready = _prepare(use, files, warn=False, sources=before)
+    schema, refused, ready = _prepare(use, files, warn=False, sources=before, pending=pending)
     loaded = Use(use, errors=errors, schema=schema, files=all_files, sources=ready)
     if selectors:
         # A broken folder still fails selector setup. A selected rule that broke
         # during a fix is a failed check, even if its examples no longer load.
         for file, why in errors.items():
-            changed = file in files and before.source(file).data != loaded.sources.source(file).data
-            if not changed or file not in loaded.ids:
+            if file not in loaded.sources.edited or file not in loaded.ids:
                 raise SchemaError(why)
     return loaded, folder.Folder(loaded, refused)
 
@@ -343,7 +345,7 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
 
 
 def _prepare(
-    use: Path, rules: list[Path], *, warn: bool, sources: Sources | None = None
+    use: Path, rules: list[Path], *, warn: bool, sources: Sources | None = None, pending: ExitStack | None = None
 ) -> tuple[Schema, dict[Path, str], Sources | None]:
     """Finish every Ruff edit before type checking or importing any trusted source."""
     if not rules or not (use / "schema.toml").is_file():
@@ -373,63 +375,107 @@ def _prepare(
     stamp = Path("target/try", use, ".checked")
     tools = [Path(spec.origin) for name in ("ruff", "mypy") if (spec := find_spec(name)) and spec.origin]
     kinds = use / "kinds.py"
-    watched = [*paths, *tools, config, Path(__file__), use / "schema.toml", kinds]
+    watched = [*tools, config, Path(__file__), use / "schema.toml", kinds]
 
     def key() -> str:
-        inputs = [folder.identity(path) for path in watched]
-        return core.digest(repr((sys.executable, sys.version, inputs)).encode())
+        versions = [folder.identity(path) for path in watched]
+        return core.digest(repr((sys.executable, sys.version, versions)).encode())
 
-    if stamp.is_file() and kinds.is_file() and stamp.read_bytes() == key().encode():
+    previous: dict[str, str] = {}
+    links: dict[str, str] = {}
+    if stamp.is_file() and kinds.is_file():
+        with suppress(ValueError, KeyError, TypeError):
+            saved = json.loads(stamp.read_bytes())
+            if saved["key"] == key():
+                previous, links = saved["files"], saved["links"]
+    current = {str(path): core.digest(sources.source(path).data) for path in paths}
+    changed = {path for path in paths if previous.get(str(path)) != current[str(path)]}
+    for path in paths:
+        if str(path) in links and path not in changed:
+            sources.fix(path, links[str(path)].encode())
+    if previous == current:
         return schema_at(use), errors, sources
+    if previous.keys() == current.keys():
+        # With the same files available, only rules importing an edit can
+        # have changed types. Additions or removals can change name lookup.
+        paths = sorted({p for group in inputs.values() if not changed.isdisjoint(group) for p in group})
+
     diagnostics: dict[Path, str] = {}
-    ruff = ["ruff", "--config", str(config)]
-    writable = [path for path in paths if path.absolute() == path.resolve()]
-    _validate(writable, diagnostics, *ruff, "format")
-    _validate(writable, diagnostics, *ruff, "check", "-q", "--fix", "--output-format", "concise")
-    links = sorted(set(paths) - set(writable))
-    _validate(links, diagnostics, *ruff, "check", "-q", "--output-format", "concise")
-    # The layout includes a digest of words.py, which Ruff may have edited.
-    schema = schema_at(use)
-    # mypy otherwise reads pkg/name.py even when pkg already defines name.
-    checked = key()
-    with TemporaryDirectory() as tree:
-        for path in [*paths, kinds]:
+    with ExitStack() as staged:
+        tree = staged.enter_context(TemporaryDirectory())
+        for path in paths:
             dest = Path(tree) / path
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dest)
+            dest.write_bytes(sources.source(path).data)
+        ruff = ["ruff", "--config", str(config)]
+        _validate(sorted(changed), diagnostics, tree, *ruff, "format")
+        _validate(sorted(changed), diagnostics, tree, *ruff, "check", "-q", "--fix", "--output-format", "concise")
+        for path in changed:
+            data = (Path(tree) / path).read_bytes()
+            if data != sources.source(path).data:
+                sources.fix(path, data)
+                if path.absolute() == path.resolve():
+                    path.write_bytes(data)
+                    current[str(path)] = core.digest(data)
+        # The layout includes a digest of words.py, which Ruff may have edited.
+        schema = schema_at(use)
+        shutil.copyfile(kinds, Path(tree) / kinds)
         flags = "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"
-        _validate(paths, diagnostics, "mypy", *flags, cwd=tree)
-    if not diagnostics:
-        with suppress(PermissionError):
-            stamp.parent.mkdir(parents=True, exist_ok=True)
-            folder.write_text(stamp, checked)
-    for rule, group in inputs.items():
-        if why := next((diagnostics[path] for path in group if path in diagnostics), None):
-            errors[rule] = why
-    return schema, errors, None
+        links = {str(p): sources.source(p).data.decode() for p in sources.edited if p.absolute() != p.resolve()}
+        checked = json.dumps(dict(key=key(), files=current, links=links))
+
+        def validate() -> dict[Path, str]:
+            _validate(paths, diagnostics, tree, "mypy", *flags)
+            if not diagnostics:
+                with suppress(PermissionError):
+                    stamp.parent.mkdir(parents=True, exist_ok=True)
+                    folder.write_text(stamp, checked)
+            return {
+                rule: why
+                for rule, group in inputs.items()
+                if (why := next((diagnostics[path] for path in group if path in diagnostics), None))
+            }
+
+        if pending is None:
+            errors.update(validate())
+        else:
+            # Check can run examples while mypy reads its private tree.
+            # Join before reporting any result, including on an early exit.
+            pending.enter_context(staged.pop_all())
+            future = pending.enter_context(ThreadPoolExecutor(1)).submit(validate)
+            pending.callback(lambda: errors.update(future.result()))
+    return schema, errors, sources
 
 
-def _validate(paths: list[Path], errors: dict[Path, str], *command: str, cwd: str | None = None) -> None:
+def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: str) -> None:
     """Attribute diagnostics to sources, including helpers shared across batches."""
     env = os.environ.copy()
-    if cwd:
-        env["PYTHONPATH"] = os.pathsep.join(sys.path)
+    run = [sys.executable, "-m", *command]
+    env["PYTHONPATH"] = os.pathsep.join(sys.path)
+    if command[0] == "mypy":
+        env.pop("MYPYPATH", None)
+        env.pop("MYPY_NUM_WORKERS", None)
         env["MYPY_CACHE_DIR"] = os.path.abspath(env.get("MYPY_CACHE_DIR", ".mypy_cache"))
+    elif (spec := find_spec("ruff")) and spec.submodule_search_locations:
+        # Use the installed package's own launcher without starting Python twice.
+        from ruff import find_ruff_bin
+
+        run = [find_ruff_bin(), *command[1:]]
     known = {str(path): path for path in paths}
     # Bound mypy's working set. Source syntax was already checked during discovery.
     batch = 320
     for start in range(0, len(paths), batch):
-        files = [p for p in paths[start : start + batch] if p not in errors]
+        # mypy checks the hash when the absolute path changes, even when
+        # two staged copies have the same size and whole-second mtime.
+        files = [Path(tree) / p for p in paths[start : start + batch] if p not in errors]
         if not files:
             continue
-        result = subprocess.run(
-            [sys.executable, "-m", *command, *files], cwd=cwd, env=env, capture_output=True, text=True
-        )
+        result = subprocess.run([*run, *files], cwd=tree, env=env, capture_output=True, text=True)
         if not result.returncode:
             if command[0] == "mypy":
                 print(result.stdout + result.stderr, end="", file=sys.stderr)
             continue
-        output = (result.stdout + result.stderr).removeprefix("error: Failed to parse ")
+        output = (result.stdout + result.stderr).replace(tree + os.sep, "").removeprefix("error: Failed to parse ")
         found = False
         for line in output.splitlines():
             name, _, message = line.partition(":")

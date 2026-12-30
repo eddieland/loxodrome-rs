@@ -163,11 +163,6 @@ class Use:
         #: Loaded rules, ordered by source file name.
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
-    @classmethod
-    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
-        """Load all good sources. Imported helpers can change size and back within one second."""
-        return cls(folder, errors=errors)
-
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
         return self.sources.load(self.folder / file)
@@ -203,7 +198,7 @@ def rule_files(
     by_name: dict[str, Path] = {}
     for suffix in suffixes:
         for file in folder.glob(f"*{suffix}"):
-            if file.name != "__init__.py" and file.is_file():
+            if file.name != "__init__.py" and (file.is_file() or suffix == ".py" and file.is_symlink()):
                 by_name.setdefault(file.stem, file)
     if not by_name and not allow_empty:
         raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")

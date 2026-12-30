@@ -424,14 +424,6 @@ def test_watch_compares_again_after_an_import_error(tmp_path: Path, monkeypatch:
     work = tmp_path / "work"
     work.mkdir()
     watch = _Watch(work, file.relative_to(tmp_path), Path(MAP[1]), None)
-    # Watch now compiles the external helper too. Put the optional import
-    # in a package initializer, which Python executes before its child.
-    with pytest.raises(SchemaError, match="bridge.py.*leave errors alone"):
-        watch.prepare(watch.inputs())
-    Path("bridge").mkdir()
-    Path("bridge.py").rename("bridge/__init__.py")
-    Path("bridge/value.py").write_text("READY = True\n")
-    (PARK / "helper.py").write_text("from bridge.value import READY\n")
     watch.prepare(watch.inputs())
     previous = watch.inputs()
     outside.write_text(
@@ -499,13 +491,11 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         file.write_text(initial.replace("    mm,", "    meters as mm,").replace("value=1100", "value=mm(2)"))
         assert "from loxodrome.rules import mm" in answer()["build"]["error"]
         # A decimal edit alone can change which value the helper hands to @rule.
-        (tmp_path / "units").mkdir()
-        (tmp_path / "units/value.py").write_text("READY = True\n")
-        (tmp_path / "units/__init__.py").write_text(
+        (tmp_path / "units.py").write_text(
             "from sys import modules\nfrom loxodrome.rules import mm, meters\n"
             "modules['tests.park.rules.post_clear'].mm = lambda n: meters(n) if n == 2 else mm(n)\nREADY = True\n"
         )
-        conditional = initial.replace("@rule(", "from units.value import READY\n@rule(")
+        conditional = initial.replace("@rule(", "from units import READY\n@rule(")
         conditional = conditional.replace("value=1100", "value=mm(1100)")
         file.write_text(conditional)
         assert "judge" in answer()

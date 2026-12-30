@@ -27,7 +27,7 @@ def schema_at(folder: Path) -> Schema:
 
 def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Path, Record]]:
     """Accept rules/ or the flat directory written by lox compile."""
-    files = expectations.rules(schema.folder)
+    files = expectations.rules(schema)
     if not files:
         files = sorted(schema.folder.glob("*.wasm"))
     # A page build puts the measurement modules beside the rules.

@@ -23,7 +23,8 @@ from loxodrome.rules.sources import Sources, name_of
 class Builds:
     """One command owns the temporary tree, even if a worker must be killed."""
 
-    def __init__(self, work: Path) -> None:
+    def __init__(self, work: Path, sources: Sources | None = None) -> None:
+        self.sources = sources or Sources("")
         self.work = work
         self.origin = Path.cwd()
         self.root = work / "source"
@@ -69,18 +70,23 @@ class Builds:
             # A detached schema comparison can point outside the working tree.
             root, mount = (self.origin, Path()) if original.absolute() == use.absolute() else (original.absolute(), use)
             local = file.absolute().relative_to(root)
+            rule = self.sources.source(file)
+            staged = Sources(name_of(use / "kinds.py"))
             with chdir(root):
                 sources = Sources(name_of(use.relative_to(mount) / "kinds.py"))
+                sources.mount(local, rule)
                 for source in sources.files(local, before_fixes=True, prefix=".".join((*mount.parts, ""))):
                     dest = target if source.path == local else mount / source.path
                     self.imports.add(str(source.path))
                     path = self.root / dest
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(source.data)
+                    staged.mount(dest, source)
+                    if not path.exists():
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(source.data)
             if file.parent.name != "rules" and file.with_suffix(".toml").exists():
                 shutil.copyfile(file.with_suffix(".toml"), self.root / target.with_suffix(".toml"))
             with chdir(self.root):
-                self.loaded[target] = Folder(Use(use, target), {})
+                self.loaded[target] = Folder(Use(use, target, sources=staged), {})
         return self.loaded[target]
 
     def _make(self, target: str, path: Path, *, explain: bool = False) -> None:
