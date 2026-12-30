@@ -56,8 +56,9 @@ the `FAILS ID: N examples` line and gives the reason below it.
 
 `check` reads Python rules only. On stderr or in the JSON `warning` field,
 it reports how many Rust and TypeScript files it skipped. Without Python
-rules it checks just the schema. `lox judge` finds duplicate rule ids across
-languages. Use `make judge` to run the whole folder.
+rules it checks just the schema. The wheel builds Python only. For Rust,
+TypeScript and duplicate ids across languages, run
+`make judge use=FOLDER map=FILE` in a checkout.
 
 Only a run on the intended map with its profile can reveal missing tables,
 data-dependent gaps, overrides, stops or exhausted budgets on those rows.

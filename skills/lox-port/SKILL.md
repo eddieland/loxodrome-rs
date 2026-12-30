@@ -36,9 +36,10 @@ description: Move an existing check from another system to loxodrome. Match its 
    lox check .
    ```
 
-   This runs the examples in Python and in the compiled rules. Compile alone
-   skips execution. Judge the target map and read both `stopped` lists to
-   catch failures specific to its rows or profile.
+   Check runs each Python rule’s examples in Python and WebAssembly. Compile alone
+   skips execution. The wheel builds Python only. For mixed folders and duplicate
+   ids across languages, use `make judge use=FOLDER map=FILE` in a checkout.
+   Judge the target map and read both `stopped` lists for row or profile failures.
 4. Show a person every difference. Record their decision and reason beside
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.

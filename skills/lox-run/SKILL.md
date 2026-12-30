@@ -21,8 +21,10 @@ show only ten items per list. Read `cli.page.totals` and append `cli.page.more`
 for another page. Check `cli.problems`, `cli.next` and `unmeasured`.
 An empty return provides no evidence of a pass.
 
-Check proves the Python and compiled examples run. Compile only builds.
-Judge runs the folder on this map. Inspect `stopped` and `tried.stopped`. Read its status in this order.
+Check runs each Python rule’s examples in Python and WebAssembly. Compile only builds.
+The wheel builds Python only. For mixed folders and duplicate ids across
+languages, run `make judge use=FOLDER map=FILE json=1` in a checkout.
+Inspect `stopped` and `tried.stopped`. These exit codes apply to the judge command.
 
 | Exit | Meaning |
 | --- | --- |

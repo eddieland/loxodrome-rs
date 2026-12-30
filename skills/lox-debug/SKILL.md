@@ -36,6 +36,8 @@ lox check . bin.fill
 lox try rules/bin_fill.py --map map.json
 ```
 
-Check runs the Python and compiled examples. Try adds probes and the map.
+Check runs each Python rule’s examples in Python and WebAssembly. Try adds probes and the map.
+The wheel builds Python only. For mixed folders and duplicate ids across
+languages, use `make judge use=FOLDER map=FILE` in a checkout.
 Only for unresolved symptoms, build drift or fuzz failures, see
 [more checks](references/symptoms.md).

@@ -6,7 +6,9 @@ description: Write or change a loxodrome rule from a requirement. Search for an 
 # Write one rule
 
 Work in the folder with `schema.toml`. Only build trusted code. Source commands
-import it and Ruff can edit it. The wheel builds Python.
+import it and Ruff can edit it. The wheel builds Python only. For Rust,
+TypeScript and duplicate ids across languages, use `make judge use=FOLDER map=FILE`
+in a checkout.
 
 1. Read the schema. Search **before writing**. Substitute your field and question.
 
@@ -67,7 +69,7 @@ import it and Ruff can edit it. The wheel builds Python.
    lox fuzz rules/bin_fill.py --seed 17
    ```
 
-Check proves the rule builds and runs its examples in Python and WebAssembly.
+Check proves a Python rule builds and runs its examples in Python and WebAssembly.
 Compile alone skips execution. Judge the intended map and inspect active and
 trial stops before claiming the rule ran there.
 

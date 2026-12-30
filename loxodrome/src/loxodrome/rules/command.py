@@ -324,11 +324,11 @@ def _check(given: argparse.Namespace) -> int:
     )
     skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (given.use / "rules").glob(ext) if f.is_file())
     if skipped:
-        noun, pronoun = ("file", "it") if skipped == 1 else ("files", "them")
+        noun = "file" if skipped == 1 else "files"
         if rules or errors:
             warning = (
-                f"Only Python rules get an ok. lox check skipped {skipped} Rust or TypeScript {noun}. "
-                f"lox judge decides about {pronoun}."
+                f"The wheel gives an ok only for Python rules. Skipped {skipped} Rust or TypeScript {noun}. "
+                "Use make judge in a checkout."
             )
         else:
             warning = f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked."

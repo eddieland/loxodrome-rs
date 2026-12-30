@@ -2,7 +2,7 @@
 
 Use `lox check FOLDER` before judging a map. For each Python pass, it checks types with strict mypy and runs Ruff. After an edit it checks types again, reloads the file and reruns its examples. Ruff can remove an import used only in a type comment or through a lookup in the module’s globals. The checked source builds the same module as `lox judge`. Examples must pass in both Python and WebAssembly. The host shares the judge's checks through settings, budgets and compiled examples. Run `lox judge` with the map and profile to check the actual rows. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
-[Folder checks](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md#which-command-proves-a-rule-runs) cover Python only. `check` counts skipped Rust and TypeScript files on stderr or in the JSON `warning` field. Use `lox judge` to find duplicate ids across languages.
+[Folder checks](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md#which-command-proves-a-rule-runs) cover Python only. `check` counts skipped Rust and TypeScript files on stderr or in the JSON `warning` field. The wheel builds Python only. Use `make judge use=FOLDER map=FILE` in a checkout to find duplicate ids across languages.
 
 ## Why there is one
 

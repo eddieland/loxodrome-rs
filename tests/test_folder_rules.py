@@ -508,7 +508,9 @@ def test_check_mixed_folder_reports_only_python_rules(garden: Path) -> None:
     expected = run(garden, "check", ".")
     (garden / "rules/other.ts").write_text('export default rule({ id: "swing.a" });')
     (garden / "rules/broken.rs").write_bytes(b"\xff")
-    warning = "Only Python rules get an ok. lox check skipped 2 Rust or TypeScript files. lox judge decides about them."
+    warning = (
+        "The wheel gives an ok only for Python rules. Skipped 2 Rust or TypeScript files. Use make judge in a checkout."
+    )
     result = subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
     )
@@ -584,7 +586,7 @@ def test_check_json_keeps_compiler_locations(garden: Path) -> None:
     (garden / "rules/other.ts").write_bytes(b"\xff")
     report = json.loads(run(garden, "--json", "check", ".", code=1))
     assert report["warning"] == (
-        "Only Python rules get an ok. lox check skipped 1 Rust or TypeScript file. lox judge decides about it."
+        "The wheel gives an ok only for Python rules. Skipped 1 Rust or TypeScript file. Use make judge in a checkout."
     )
     assert report["cli"]["exit"] == 1 and not report["cli"]["ok"]
     assert [(r["id"], r["ok"]) for r in report["rules"]] == [("swing.a", False), ("swing.b", True), ("swing.c", True)]
