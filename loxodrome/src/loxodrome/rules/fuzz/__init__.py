@@ -182,7 +182,7 @@ def _adopt_descendants() -> Iterator[None]:
 def _worker(file: Path, options: Record) -> tuple[Record, float]:
     """Wait for a ready rule, then bound even a single long guest call."""
     work = options["work"]
-    # npm and Node can cache a compilation in the system temp directory.
+    # pnpm and Node can cache a compilation in the system temp directory.
     # Keep those files under the same lifetime as the module.
     env = dict(os.environ, TMPDIR=work, TEMP=work, TMP=work, NODE_COMPILE_CACHE=str(Path(work) / "node-cache"))
     with subprocess.Popen(
