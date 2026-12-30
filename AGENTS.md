@@ -7,6 +7,11 @@ Ruff can edit them. Search for an existing rule first. Agree what the
 rule should say before writing it. Keep limits in settings. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
+Read [the command guide](docs/command.md) for output selection and exits.
+Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
+Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+The old local `--json` on judge still writes the portable report.
+
 ## Where to start
 
 With a source archive, install uv and rustup. Run `uv sync --locked`

@@ -112,7 +112,17 @@ def _format(flags: list[str]) -> tuple[str, str]:
         return formats[-1][2:], formats[-1]
     if paging:
         return "json", "paging"
-    return "legacy", "terminal" if sys.stdout.isatty() else "default"
+    setting = os.getenv("LOX_OUTPUT")
+    if setting in ("json", "text"):
+        return setting, "LOX_OUTPUT=" + setting
+    if sys.stdout.isatty():
+        return "legacy", "terminal"
+    for key in ("OPENCODE", "CLAUDECODE", "GEMINI_CLI"):
+        if os.getenv(key) == "1":
+            return "json", key + "=1"
+    if os.getenv("CODEX_THREAD_ID"):
+        return "json", "CODEX_THREAD_ID"
+    return "legacy", "default"
 
 
 def _main(argv: list[str]) -> int:
@@ -126,7 +136,7 @@ def _main(argv: list[str]) -> int:
             "Empty folder? lox init   Then lox check .   Then lox judge . --map map.json\n"
             "Use trusted sources. Builds import rules and may edit them.\n\n"
             f"{groups}\n\n"
-            "lox help COMMAND for examples and exits. Use lox --json COMMAND for structured output."
+            "lox help COMMAND for examples and exits. Override with --text, --json or LOX_OUTPUT."
         )
         return help_for("lox", mode, reason, help_text)
     if args in (["--version"], ["-V"]):

@@ -25,8 +25,10 @@ In `judge`, a failed build counts as an active stop even if the settings
 request a trial. Only a loaded trial reports under `tried`. An incomplete
 build returns 1 with or without `--spill`. A refused map takes precedence
 and returns 3. A blocked cache path, a missing checker or invalid Ruff
-settings return 2. Read the setup error on stderr. There is no report.
+settings return 2. Read stderr or `cli.problems` with `lox --json judge`. There are no verdicts.
 Fix the build before using `--keep`.
+
+Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nursery/data/trays.json --json --limit 10`. Read `cli.page.totals` before counting results. Keep the full output for comparison.
 
 ## What changed
 
@@ -38,7 +40,7 @@ bytes. It always runs the examples and map again when asked. The cache is
 local to a trusted checkout. Use a separate checkout for concurrent builds.
 
 `try` closes the map after each rule. It also finishes that rule's thread
-to free the slots kept for earlier drawings. It prints one result at a time,
+to free the slots kept for earlier drawings. In text it prints one result at a time,
 in file order. On a first run in one shared session the process grew from
 34 to 74 MiB. Smaller type checks alone made no difference to that growth.
 

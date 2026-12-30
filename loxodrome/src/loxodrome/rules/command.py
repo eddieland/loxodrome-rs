@@ -85,6 +85,8 @@ def run(argv: list[str], mode: str, reason: str) -> int:
                     raise SchemaError("Use --json for paging.")
                 if not given.full and given.limit is None:
                     given.limit = 10
+            elif given.structured and reason not in ("--json", "LOX_OUTPUT=json") and not getattr(given, "spill", None):
+                given.limit = 10
             if given.limit and getattr(given, "spill", None):
                 raise SchemaError("Use --full with --spill to stream all results.")
         _paths(given)

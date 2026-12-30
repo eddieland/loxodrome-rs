@@ -49,6 +49,29 @@ Computed names can be missing and commented or invalid declarations can appear.
 It reads up to 16 MiB per report, including preceding expanded slots of a kept
 run. It does no source imports, type checking, compiling or cache writes.
 
+## Automatic output
+
+Explicit flags win. The last format flag wins if they conflict. Next,
+`LOX_OUTPUT=text` or `LOX_OUTPUT=json` selects the enhanced format.
+Otherwise terminal output and ordinary pipes retain 0.1.0 behaviour.
+Only the following non-terminal harness signals enable automatic JSON.
+A generic AGENT flag, CI and TERM alone have no effect. Use `lox` or
+`lox help COMMAND` to read the current mode and reason. A child process
+can inherit a signal. Use the explicit format in scripts that source code,
+write generated types or save a report.
+
+| Harness | Signal | Evidence checked |
+| --- | --- | --- |
+| OpenCode | `OPENCODE=1` | [v1.19.6 CLI startup](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/index.ts) sets it alongside the generic AGENT and OPENCODE_PID. |
+| Claude Code | `CLAUDECODE=1` | [2.1.63 distribution](https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-2.1.63.tgz), package/cli.js shell child environment beside GIT_EDITOR. |
+| Codex | nonempty `CODEX_THREAD_ID` | [Rust 0.180.0 shell environment](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/shell_environment.rs#L172-L175) injects the thread id when provided. No dependence on installer or sandbox flags. |
+| Gemini CLI | `GEMINI_CLI=1` | [core 0.74.1](https://registry.npmjs.org/@google/gemini-cli-core/-/gemini-cli-core-0.74.1.tgz), package/dist/src/services/shellExecutionService.js sets GEMINI_CLI_IDENTIFICATION_ENV_VAR in baseEnv. |
+
+A harness receives up to ten entries per pageable collection. For a
+complete response, put `--json` before the command. Selecting JSON with
+`LOX_OUTPUT` also returns the entire result. A pseudo-terminal needs
+an explicit override to enable JSON.
+
 ## Explicit formats
 
 Put `--json` **before the command** for a single result with CLI metadata.

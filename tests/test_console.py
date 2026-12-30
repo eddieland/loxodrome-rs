@@ -132,11 +132,14 @@ def test_pages_and_empty_returns() -> None:
     args = "judge . --map map.json"
     rows["bin"] = [dict(rows["bin"][1], id=str(i)) for i in range(500)]
     path.write_text(json.dumps(rows))
-    page = machine("--json " + args + " --limit 10", 4)
+    page = machine(args, 4, OPENCODE="1")
+    assert page["findings"] == machine("--json " + args + " --limit 10", 4)["findings"]
     assert len(page["findings"]) == 10
     assert page["cli"]["page"]["totals"]["findings"] == 500
     more = machine(args + " --json " + page["cli"]["page"]["more"], 4)
-    full = machine("--json " + args, 4)
+    full = machine("--json " + args, 4, OPENCODE="1")
+    raw = json.loads(invoke(args + " --json", 4, OPENCODE="1").stdout)
+    assert "cli" not in raw and raw["findings"] == full["findings"]
     assert len(full["findings"]) == 500 and full["findings"][10:20] == more["findings"]
     tried = machine("--json try rules/bin_fill.py --map map.json --limit 10")
     assert tried["map"]["findings"] == 500 and len(tried["map"]["fail"]) == 10
@@ -180,3 +183,23 @@ def test_local_json_stays_portable() -> None:
     assert machine("--json find nowhere", 2)["cli"]["problems"]
     assert "cli" not in json.loads(invoke("said . bin.fill").stdout)
     assert "cli" not in json.loads(invoke("layout .").stdout)
+
+
+def test_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert invoke("", CI="1", TERM="dumb", OPENCODE="true", AGENT="1").stdout.startswith("Output: text (default)")
+    assert "CODEX_THREAD_ID" in machine("--help", CODEX_THREAD_ID="test-thread")["output"]
+    for key in ("OPENCODE", "GEMINI_CLI", "CLAUDECODE"):
+        assert key in machine("--help", **{key: "1"})["output"]
+        assert invoke("--help", LOX_OUTPUT="text", **{key: "1"}).stdout.startswith("Output: text")
+    assert machine("--json", LOX_OUTPUT="text")["output"] == "Output: json (--json)"
+    assert invoke("--text", LOX_OUTPUT="json").stdout.startswith("Output: text (--text)")
+    assert "LOX_OUTPUT" in machine("--help", LOX_OUTPUT="json")["output"]
+    from loxodrome.console import _format
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("OPENCODE", "1")
+    assert _format([]) == ("legacy", "terminal")
+    assert _format(["--json"]) == ("json", "--json")
+    monkeypatch.setenv("LOX_OUTPUT", "json")
+    assert _format([]) == ("json", "LOX_OUTPUT=json")
+    assert machine("completion bash --json --text --json")["shell"] == "bash"
