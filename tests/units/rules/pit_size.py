@@ -6,9 +6,7 @@ from tests.park.kinds import Pit
 @rule("pit.size", version=2, severity="warning")
 def pit_size(
     pit: Pit,
-    min_size_dm2: AtLeast[AreaSize] = limit(
-        400 * dm2, round_to=dm2(1), why="One child lands while another one gets up"
-    ),
+    min_size_dm2: AtLeast[AreaSize] = limit(dm2(400), round_to=dm2(1), why="One child lands while another one gets up"),
 ) -> Result:
     """A pit has room, seen from above."""
     return check(pit.geometry.size() >= min_size_dm2)

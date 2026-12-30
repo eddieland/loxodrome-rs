@@ -10,8 +10,9 @@ from loxodrome.rules import (
     check,
     draw,
     fails,
+    height_at,
     limit,
-    meters,
+    m,
     mm,
     no_verdict,
     rule,
@@ -23,7 +24,7 @@ from tests.park.kinds import Chute, Pit
 @rule("chute.ends", version=2, severity="error")
 def chute_ends(
     chute: Chute,
-    max_fall_mm: AtMost[Length] = limit(300 * mm, round_to=1 * mm, why="One lands on both feet"),
+    max_fall_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), why="One lands on both feet"),
 ) -> Result:
     """A chute ends low over the sand.
 
@@ -37,16 +38,14 @@ def chute_ends(
     depth = pit.depth
     if depth is None:
         return Skip("no sand")
-    height = chute.geometry.height_at(end)
+    height = height_at(chute, end)
     if chute.is_wet:
         height = height * 2
     return check(max(height - depth, Length.zero()) <= max_fall_mm, at=end)
 
 
 def _chute(height: float, **values: Any) -> Drawn:
-    return draw(
-        Chute, "C", geometry=[(0, 0, meters(2)), (4, 0, meters(height))], **{"into": "P", "is_wet": False, **values}
-    )
+    return draw(Chute, "C", geometry=[(0, 0, m(2)), (4, 0, m(height))], **{"into": "P", "is_wet": False, **values})
 
 
 def _pit(east: float, **values: Any) -> Drawn:

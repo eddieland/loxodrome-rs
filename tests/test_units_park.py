@@ -52,5 +52,16 @@ def test_all_park_maps(tmp_path: Path) -> None:
                 guest = json.loads(compiled(on, "", modules))
                 for key in ("passed", "pass_readings", "findings", "gaps", "not_in_data", "tried", "notes"):
                     assert python.get(key) == guest.get(key), (path, key)
+                if use is new:
+                    units = {
+                        "chute.grade": "mm/m",
+                        "chute.steep": "mm/m",
+                        "pit.size": "dm2",
+                        "pit.sides": "mm",
+                        "chute.ends": "mm",
+                    }
+                    for finding in python["findings"]:
+                        if finding["rule"] in units:
+                            assert finding["unit"] == units[finding["rule"]]
                 reports.append(verdicts(python))
         assert reports[0] == reports[1], path

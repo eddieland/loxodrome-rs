@@ -7,6 +7,7 @@ from loxodrome.rules import (
     check,
     draw,
     fails,
+    height_at,
     limit,
     mm,
     mm_per_m,
@@ -28,7 +29,7 @@ def chute_grade(
     """Check the average fall of a chute. A wet surface needs a separate survey."""
     if chute.is_wet:
         return Gap("cannot_measure", chute)
-    fall = chute.geometry.height_at(chute.start()) - chute.geometry.height_at(chute.end())
+    fall = height_at(chute, chute.start()) - height_at(chute, chute.end())
     return check(slope(fall, chute.length()) <= max_grade_mm_per_m)
 
 
