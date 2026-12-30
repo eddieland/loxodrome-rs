@@ -908,7 +908,7 @@ impl Rule {
         let [reason, about, subject] = [running.int(REASON)?, running.int(ABOUT)?, running.int(SUBJECT)?];
         taken(number, judge::judge_gap(number, reason, about, subject, property))
       }
-      MEASURED => {
+      MEASURED | 3 | 4 => {
         let shown = running.int(SHOWN)?;
         if shown > 0 {
           let entries = address(running.int(shown as usize + 8)?);
@@ -917,6 +917,11 @@ impl Rule {
             let (label, place) = (running.int(entry)?, running.int(entry.saturating_add(8))?);
             taken(number, judge::judge_shows(number, label, place))?;
           }
+        }
+        if code != MEASURED {
+          let said = judge::judge_decided(number, code, running.int(REASON)?, running.int(PLACE)?);
+          self.asked.no_verdict += usize::from(said == NO_VERDICT);
+          return taken(number, said);
         }
         let value = u64::from_le_bytes(running.bytes(VALUE)?);
         let is_whole = self.part.facts["whole"] == true;
@@ -930,7 +935,7 @@ impl Rule {
         self.asked.no_verdict += usize::from(said == NO_VERDICT);
         taken(number, said)
       }
-      3.. => Err(self.stopped(
+      5.. => Err(self.stopped(
         &self.part,
         first,
         &format!("it answered {code}, which means nothing"),

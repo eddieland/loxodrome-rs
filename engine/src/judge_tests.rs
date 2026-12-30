@@ -516,7 +516,7 @@ fn a_rule_that_does_not_fit_is_refused() {
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
     ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
-    ("/format", json!(crate::rule::FORMAT + 1), "rebuild for format"),
+    ("/format", json!(5), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -2736,4 +2736,82 @@ fn revision_three_keeps_old_reads_and_pins() {
     drop_rule(rule);
   }
   drop_map(handle);
+}
+
+fn decision() -> Value {
+  let mut s = section();
+  s["format"] = json!(4);
+  s["texts"] = json!(["survey missing", "", "another survey"]);
+  s["rule"]["verdict"] = json!("decision");
+  s["rule"].as_object_mut().unwrap().remove("limit");
+  s["rule"]["exceptions"] = json!([{"where":{"sort":"x"},"severity":"error"}]);
+  s["examples"] = json!([]);
+  s
+}
+
+#[test]
+fn a_decision_has_a_reason_instead_of_a_reading() {
+  use crate::judge::{judge_decided, judge_emitted, judge_passes, judge_remember, judge_reuse};
+  use crate::session::emit_decided;
+  let s = decision();
+  let rule = open(&s).unwrap();
+  map(&json!({"thing":[{"id":"A","sort":"x"},{"id":"B","sort":null}]}));
+  judge_passes(rule, 1);
+  judge_remember(rule, 1);
+  let begin = |r, i| assert_eq!((judge_begin(r, i), judge_at(r, i, 0)), (1, -1));
+  begin(rule, 0);
+  assert_eq!(judge_decided(rule, 4, 0, -1), 1);
+  begin(rule, 1);
+  assert_eq!(emit_decided(0, 4, 2, -1), 0);
+  assert_eq!(emit_decided(1, 3, -1, -1), 0);
+  assert_eq!(judge_emitted(rule), 1);
+  let report = judge_said(rule).unwrap();
+  assert_eq!(report["passed"], json!(["thing.wide/B@B"]));
+  assert_eq!(
+    report["findings"][0],
+    json!({"key":"thing.wide/A","rule":"thing.wide","version":7,
+    "subjects":["A"],"at":null,"no_place":true,"severity":"error","shown":{},"reason":"survey missing"})
+  );
+  assert_eq!(report["findings"][1]["reason"], "another survey");
+  let changed = laid(
+    &s,
+    "severity='info'\ntrial=true\nexcept=[{where={sort='x'},off=true}]",
+    "",
+  )
+  .unwrap();
+  assert_eq!(judge_reuse(rule, changed), 1);
+  assert_eq!(rule_facts(changed).unwrap()["trial"], true);
+  for i in 0..2 {
+    assert_eq!(judge_begin(changed, i), 1);
+    assert_eq!(judge_at(changed, i, 0), -2);
+  }
+  let report = judge_said(changed).unwrap();
+  assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+  assert_eq!(report["findings"][0]["severity"], "info");
+  assert_eq!(report["findings"][0]["reason"], "another survey");
+  for reason in [-1, 1, 3] {
+    begin(rule, 0);
+    judge_decided(rule, 4, reason, -1);
+    assert!(judge_said(rule).is_err());
+  }
+}
+
+#[test]
+fn decisions_refuse_thresholds_and_respect_an_unknown_switch() {
+  use crate::judge::judge_decided;
+  let s = decision();
+  for line in ["max_count=1", "range=[0,1]", "except=[{where={sort='x'},max_count=1}]"] {
+    assert!(laid(&s, &format!("severity='error'\n{line}"), "").is_err());
+    assert!(laid(&s, "", &format!("['thing.wide']\nwhy='review'\nversion=7\n{line}")).is_err());
+  }
+  let r = laid(
+    &s,
+    "",
+    "['thing.wide']\nwhy='review'\nexcept=[{where={sort='x'},off=true}]",
+  )
+  .unwrap();
+  map(&json!({"thing":[{"id":"A"},{"id":"B","sort":"x"}]}));
+  assert_eq!((judge_begin(r, 0), judge_at(r, 0, 0)), (1, -1));
+  assert_eq!(judge_decided(r, 4, 0, -1), 2);
+  assert_eq!(judge_said(r).unwrap()["gaps"][0]["reason"], "missing_value");
 }

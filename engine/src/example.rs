@@ -69,9 +69,10 @@ struct Drawn {
 enum Expected {
   Finding {
     on: String,
-    value: Value,
+    value: Option<Value>,
+    reason: Option<String>,
     limit: Option<String>,
-    tolerance: Option<Value>,
+    tolerance: Option<Box<Value>>,
     // Require the field. Null asserts the absence of a pin, never a wildcard.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     at: Option<[f64; 2]>,
@@ -203,7 +204,8 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
     let mut differs = example.differs(rule, home, &said).err();
     let declared = &rule.section.rule;
     if differs.is_none()
-      && (!declared.numbers.is_empty() || !declared.ends.is_empty() || declared.limit.break_at)
+      && let Some(limit) = &declared.limit
+      && (!declared.numbers.is_empty() || !declared.ends.is_empty() || limit.break_at)
       && number + 1 == rule.section.examples.len() * HOMES.len()
     {
       let names = declared
@@ -212,10 +214,10 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
         .chain(&declared.ends)
         .filter(|n| n.stricter != 0)
         .map(|n| (&n.name, n.break_at));
-      for (name, break_at) in std::iter::once((&declared.limit.name, declared.limit.break_at)).chain(names) {
+      for (name, break_at) in std::iter::once((&limit.name, limit.break_at)).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
-          let exact = rule.holds().is_exact(&declared.limit.name, name);
+          let exact = rule.holds().is_exact(&limit.name, name);
           let what = match (exact, break_at, at) {
             (true, _, true) => "a finding within one unit of",
             (true, _, false) => "a pass within one unit of",
@@ -378,7 +380,13 @@ impl Example {
     let absent = said["not_in_data"].as_object().is_some_and(|absent| !absent.is_empty());
     let mut told: Vec<String> = findings
       .iter()
-      .map(|one| format!("{} {} {}", text(&one["key"]), one["measured"], text(&one["unit"])))
+      .map(|one| {
+        if let Some(reason) = one["reason"].as_str() {
+          format!("{} {reason}", text(&one["key"]))
+        } else {
+          format!("{} {} {}", text(&one["key"]), one["measured"], text(&one["unit"]))
+        }
+      })
       .map(|one| one.trim_end().to_owned())
       .collect();
     for one in &gaps {
@@ -416,55 +424,65 @@ impl Example {
         Expected::Finding {
           on,
           value,
+          reason,
           at,
           shown,
           limit,
           tolerance,
         } => {
           let key = format!("{prefix}/{on}");
-          let found = findings.iter().position(|one| one["key"] == *key);
-          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
-          let name = text(&found["limit"]["name"]);
-          if let Some(expected) = limit
-            && expected != name
-          {
-            return Err(format!("{on}: broke {name}, expected {expected}"));
-          }
-          let unit = rule
-            .section
-            .rule
-            .numbers
+          let found = findings
             .iter()
-            .find(|n| n.name == name)
-            .map_or(&rule.unit, |n| &n.unit);
-          let exact = found["limit"]["comparison"] == "exact";
-          let expected = if exact {
-            unit.expected_base(&rule.schema, value)?
-          } else {
-            unit.count(&rule.schema, value)?
-          };
-          let tolerance = match tolerance {
-            Some(value) => {
-              let distance = unit.expected_base(&rule.schema, value)?;
-              if !exact || distance <= 0. {
-                return Err(format!("{on}: use a positive tolerance only for an exact quantity"));
-              }
-              distance
+            .position(|one| one["key"] == *key && one["reason"].as_str() == reason.as_deref());
+          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
+          if let Some(reason) = reason {
+            if reason.trim().is_empty() || value.is_some() || limit.is_some() || tolerance.is_some() {
+              return Err(format!("{on}: expect a reason alone for a decision"));
             }
-            None => 0.,
-          };
-          let measured = if exact { &found["base"] } else { &found["measured"] };
-          // A fractional base unit can make subtracting the readings
-          // overshoot an inclusive endpoint. Form both endpoints once.
-          let accepted = expected - tolerance..=expected + tolerance;
-          if !measured.as_f64().is_some_and(|m| accepted.contains(&m)) {
-            let count = if exact {
-              crate::rule::named_count(expected, unit.factor)
+          } else {
+            let value = value.as_ref().ok_or("expect a value or a failure reason")?;
+            let name = text(&found["limit"]["name"]);
+            if let Some(expected) = limit
+              && expected != name
+            {
+              return Err(format!("{on}: broke {name}, expected {expected}"));
+            }
+            let unit = rule
+              .section
+              .rule
+              .numbers
+              .iter()
+              .find(|n| n.name == name)
+              .map_or(&rule.unit, |n| &n.unit);
+            let exact = found["limit"]["comparison"] == "exact";
+            let expected = if exact {
+              unit.expected_base(&rule.schema, value)?
             } else {
-              expected
+              unit.count(&rule.schema, value)?
             };
-            let unit = &unit.name;
-            return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
+            let tolerance = match tolerance {
+              Some(value) => {
+                let distance = unit.expected_base(&rule.schema, value)?;
+                if !exact || distance <= 0. {
+                  return Err(format!("{on}: use a positive tolerance only for an exact quantity"));
+                }
+                distance
+              }
+              None => 0.,
+            };
+            let measured = if exact { &found["base"] } else { &found["measured"] };
+            // A fractional base unit can make subtracting the readings
+            // overshoot an inclusive endpoint. Form both endpoints once.
+            let accepted = expected - tolerance..=expected + tolerance;
+            if !measured.as_f64().is_some_and(|m| accepted.contains(&m)) {
+              let count = if exact {
+                crate::rule::named_count(expected, unit.factor)
+              } else {
+                expected
+              };
+              let unit = &unit.name;
+              return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
+            }
           }
           if at.is_none() != (found["no_place"] == true) {
             return Err(if at.is_none() {

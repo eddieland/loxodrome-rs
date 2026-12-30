@@ -54,6 +54,26 @@ module digest and has no effect on execution.
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
+### Decisions
+
+A format 4 rule with `"verdict":"decision"` in `rule` has no `limit`.
+Its numbers can only be inputs. Severity, trial, reach, selectors and off
+still apply. A failure needs at least one end certainly enabled. A switch
+that can change the outcome gives a gap. Use the highest possible severity.
+Passes use the usual optional keys. A failure has `reason` in place of
+`measured`, `unit` and `limit`. Expect it with
+`{"on":"C","reason":"survey missing","at":[0,0]}`. The presence of `at`
+distinguishes a finding from a gap, including when the pin is null.
+
+Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
+into the rule's own `texts` (−1 for a pass), independent of map text
+numbers. Reasons must contain non-whitespace, at most 512 UTF-8 bytes,
+and no control characters. Use bytes 24 and 28 as for a reading, with
+−1 and 0 for a pass. Call `judge_decided(rule, code, reason, place)`.
+For an emission use `emit_decided(other, code, reason, place)` with four
+i32 arguments and the same result and station rules as `emit`.
+An unanswered read still takes precedence.
+
 ### Findings without a map pin
 
 Use the ordinary default place for a permit. If **every concrete kind in

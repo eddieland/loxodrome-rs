@@ -36,7 +36,7 @@ pub const WORDS: u32 = 3;
 #[serde(deny_unknown_fields)]
 pub struct Section {
   #[serde(rename = "format")]
-  _format: u32,
+  pub(crate) format: u32,
   words_of_core: u32,
   #[serde(default)]
   pub(crate) requires_optional_drawings: bool,
@@ -85,7 +85,8 @@ pub(crate) struct Declared {
   pub kind: String,
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
-  pub limit: Limit,
+  pub limit: Option<Limit>,
+  verdict: Option<String>,
   /// Choices from the rule file, separate from choices fixed in code.
   #[serde(default)]
   pub comparison: BTreeMap<String, Comparison>,
@@ -225,7 +226,7 @@ pub(crate) fn check_names<'a>(primary: &'a str, numbers: impl IntoIterator<Item 
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
-  if reserved.contains(&primary) || primary.trim().is_empty() {
+  if reserved.contains(&primary) || !primary.is_empty() && primary.trim().is_empty() {
     return Err(format!(
       "Rename the primary limit `{primary}` because its name is empty or reserved."
     ));
@@ -442,12 +443,19 @@ impl Section {
     let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
     let raw = loxodrome_digest::json::read(text).map_err(wrong)?;
     let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
-    if format != FORMAT {
+    if format != FORMAT && format != 4 {
       return Err(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
+    if format == 3 && raw["rule"].get("verdict").is_some() {
+      return Err("Use rule format 4 to declare a verdict".into());
+    }
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
+    match (format, section.rule.verdict.as_deref(), &section.rule.limit) {
+      (3, None, Some(_)) | (4, Some("decision"), None) => {}
+      _ => return Err("Declare a numeric limit or a format 4 decision without a limit".into()),
+    }
     let id = &section.rule.id;
     if id == "shared" {
       return Err("Choose another rule id because [shared] holds folder settings".into());
@@ -463,10 +471,29 @@ impl Section {
         "{id} does not say what it measures: begin its file with a text"
       ));
     }
-    if section.rule.limit.why.trim().is_empty() {
+    let Some(limit) = &section.rule.limit else {
+      let rule = &section.rule;
+      if rule.horizon.is_some()
+        || rule.range.is_some()
+        || !rule.ends.is_empty()
+        || !rule.comparison.is_empty()
+        || rule.numbers.iter().any(|n| n.stricter != 0 || n.upper.is_some())
+        || rule
+          .exceptions
+          .iter()
+          .any(|e| e.limit.is_some() || !e.numbers.is_empty())
+      {
+        return Err(format!("{id}: a decision has no limits"));
+      }
+      return Ok(section);
+    };
+    if limit.name.is_empty() {
+      return Err("Give the limit a name".into());
+    }
+    if limit.why.trim().is_empty() {
       return Err(format!("{id}: say with `why` where the limit comes from"));
     }
-    if ![-1, 1].contains(&section.rule.limit.stricter) {
+    if ![-1, 1].contains(&limit.stricter) {
       return Err(format!("{id}: `stricter` is 1 or -1"));
     }
     Ok(section)
@@ -534,18 +561,18 @@ impl Declared {
 
   pub fn check_numbers(&mut self, schema: &Schema) -> Result<(), String> {
     let rule = self;
-    check_names(&rule.limit.name, rule.numbers.iter().chain(&rule.ends))?;
+    check_names(rule.primary(), rule.numbers.iter().chain(&rule.ends))?;
     for number in rule.numbers.iter_mut().chain(&mut rule.ends) {
       number.check(schema)?;
     }
+    let Some(limit) = &rule.limit else { return Ok(()) };
     let unit = rule.unit(schema)?;
-    if rule.limit.break_at && rule.limit.upper.is_some() {
+    if limit.break_at && limit.upper.is_some() {
       return Err("Use break_at on a single limit".into());
     }
     let mut ends = rule.ends.iter();
-    for (name, upper, direction, unit) in
-      std::iter::once((&rule.limit.name, &rule.limit.upper, rule.limit.stricter, &unit))
-        .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
+    for (name, upper, direction, unit) in std::iter::once((&limit.name, &limit.upper, limit.stricter, &unit))
+      .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
     {
       if let Some(upper) = upper {
         let end = ends
@@ -587,7 +614,14 @@ impl Declared {
 
   /// The unit of the limit.
   pub fn unit(&self, schema: &Schema) -> Result<Unit, String> {
-    Unit::of(schema, &self.limit)
+    self
+      .limit
+      .as_ref()
+      .map_or_else(|| Ok(Unit::default()), |l| Unit::of(schema, l))
+  }
+
+  pub fn primary(&self) -> &str {
+    self.limit.as_ref().map_or("", |l| &l.name)
   }
 
   pub fn exceptions(&self, schema: &Schema, unit: &Unit) -> Result<Vec<Exception>, String> {

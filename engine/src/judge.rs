@@ -7,8 +7,10 @@
 //! example runs with just `loxodrome-engine`, `loxodrome-digest` and
 #![doc = include_str!("docs/judge-overview.md")]
 
+mod decision;
 pub mod explain;
 pub mod pieces;
+pub use decision::judge_decided;
 mod reuse;
 mod verdict;
 
@@ -85,10 +87,16 @@ type Target<'a> = (&'a Destination, &'a [Thing]);
 /// and how bad it is to break it.
 #[derive(Debug, Clone, Copy)]
 struct Held {
-  limit: f64,
+  limit: Option<f64>,
   upper: Option<(f64, Option<usize>)>,
   by: Option<usize>,
   severity: Severity,
+}
+
+impl Held {
+  fn threshold(self) -> f64 {
+    self.limit.expect("only numeric rules compare readings")
+  }
 }
 
 /// One end of a link, or the only thing.
@@ -245,7 +253,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
     let is_judged = |one: &&Kind| one.number.is_some_and(|number| rule.kinds.contains(&number));
     let mut judged = rule.schema.kinds.iter().filter(is_judged);
     let has_place = judged.all(|one| one.shape != Shape::None);
-    Ok(json!({
+    let mut facts = json!({
       "id": section.rule.id,
       "text": section.rule.text,
       "kinds": rule.kinds,
@@ -265,7 +273,16 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "rerun": rule.settings.numbers.iter().filter(|n| n.stricter == 0).map(|n|&n.name).collect::<Vec<_>>(),
       "trial": rule.settings.trial,
       "when": rule.settings.when,
-    }))
+    });
+    if section.format == 4 {
+      facts["verdict"] = if section.rule.limit.is_none() {
+        "decision"
+      } else {
+        "numeric"
+      }
+      .into();
+    }
+    Ok(facts)
   })
 }
 
@@ -468,11 +485,14 @@ pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
     if with(|s| !s.call.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());
     }
+    if rule.section.rule.limit.is_none() {
+      return Err("a decision cannot return a reading".into());
+    }
     with(|s| s.call.finish_search());
     if rule.blocked() {
       return Ok(2);
     }
-    rule.measured(value, place, None)
+    rule.measured(session::Outcome::Reading(value), place, None)
   })
   .unwrap_or(-1)
 }
@@ -620,7 +640,7 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Answ
   let upper = holds.end(number.map_or(&holds.upper, |n| &n.upper));
   let mut held = Held {
     upper: upper.and_then(|n| n.value).map(|v| (v as f64, None)),
-    limit: number.and_then(|n| n.value).map_or(holds.limit, |v| v as f64),
+    limit: number.and_then(|n| n.value).map(|v| v as f64).or(holds.limit),
     by: None,
     severity: holds.severity,
   };
@@ -635,7 +655,7 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Answ
       Some(n) => one.numbers.get(&n.name).map(|&v| v as f64),
     };
     if let Some(limit) = limit {
-      (held.limit, held.by) = (limit, Some(at));
+      (held.limit, held.by) = (Some(limit), Some(at));
     }
     if let Some(value) = upper.and_then(|n| one.numbers.get(&n.name)) {
       held.upper = Some((*value as f64, Some(at)));
@@ -1170,7 +1190,11 @@ impl Rule {
       s.call.numbers = one.numbers;
       s.call.bound = one.bound;
     });
-    self.measured(one.value, one.place, Some((&one.target, &one.named)))
+    self.measured(
+      one.value.ok_or("missing emission")?,
+      one.place,
+      Some((&one.target, &one.named)),
+    )
   }
 
   /// Something else is judged now.
@@ -1188,6 +1212,7 @@ impl Rule {
     self.map_epoch = with(|session| {
       session.start(first, second);
       let example = self.drawn == Some(session.selected());
+      session.call.decision = self.section.rule.limit.is_none();
       session.call.optional_drawings = self.section.requires_optional_drawings;
       // A 0.1.0 module may have a passing example with unlocated neighbours.
       // Check it as built so it still loads. Repair every actual map.
@@ -1499,7 +1524,7 @@ impl Rule {
     Ok(())
   }
 
-  fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
+  fn measured(&mut self, value: session::Outcome, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
       let (first, second) = self.now.ok_or("nothing is judged")?;
       let at = self.pin_evidence(first, second, emitted, place);
@@ -1508,7 +1533,7 @@ impl Rule {
         (names.to_vec(), s.call.numbers.clone())
       });
       self.save(reuse::Saved::Reading {
-        bound: with(|s| s.call.bound.clone()),
+        bound: with(|s| s.call.bound.clone().map(Box::new)),
         search: with(|s| (s.call.unlocated, s.call.local_search)),
         target: emitted.map(|(target, _)| target.clone()),
         value,
@@ -1518,7 +1543,7 @@ impl Rule {
         shown: self.shown.clone(),
       });
     }
-    self.compare(value, place, None, emitted)
+    self.resolve(value, place, None, emitted)
   }
 
   #[inline]
@@ -1529,13 +1554,14 @@ impl Rule {
     value: Option<f64>,
   ) -> Result<Vec<verdict::Reading<'a>>, String> {
     let mut readings = Vec::new();
+    let limit = rule.limit.as_ref().ok_or("a decision cannot return a reading")?;
     let primary = (
-      &rule.limit.name,
+      &limit.name,
       unit,
-      rule.limit.stricter,
-      rule.limit.break_at,
+      limit.stricter,
+      limit.break_at,
       own.exact,
-      own.limit,
+      own.limit.ok_or("missing limit")?,
       own.end(&own.upper),
       value,
     );
@@ -1599,7 +1625,7 @@ impl Rule {
     let own = if drawn { &self.own } else { &self.settings };
     let rule = &self.section.rule;
     let readings = Self::readings(rule, &self.unit, own, Some(value))?;
-    let checking = drawn && (!own.numbers.is_empty() || rule.limit.break_at);
+    let checking = drawn && (!own.numbers.is_empty() || rule.limit.as_ref().is_some_and(|l| l.break_at));
     let (bound, unlocated, local) = with(|s| (s.call.bound.take(), s.call.unlocated, s.call.local_search));
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
@@ -1643,7 +1669,8 @@ impl Rule {
     let show_mode = readings.iter().any(|r| r.exact);
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
-        let defaults = |h: Held| h.limit == reading.default && h.upper.map(|(v, _)| v) == reading.upper.map(|(_, v)| v);
+        let defaults =
+          |h: Held| h.limit == Some(reading.default) && h.upper.map(|(v, _)| v) == reading.upper.map(|(_, v)| v);
         let pass = matches!(verdict, Ok(None))
           && self
             .ends
@@ -1709,7 +1736,7 @@ impl Rule {
     let source = |by: Option<usize>| by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place));
     let mut limit = json!({
       "name":name, "certain":breach.certain, "alternatives":breach.alternatives,
-      "value":held.limit as i64, "where":source(held.by),
+      "value":held.threshold() as i64, "where":source(held.by),
     });
     if show_mode {
       limit["comparison"] = reading.comparison().into();
@@ -1788,7 +1815,7 @@ impl Rule {
           .join(",")
       })
     };
-    let stricter = (one.limit - other.limit) * f64::from(direction);
+    let stricter = (one.threshold() - other.threshold()) * f64::from(direction);
     let worse = one.severity.cmp(&other.severity);
     worse.is_gt() || worse.is_eq() && (stricter < 0.0 || (stricter == 0.0 && place(one) < place(other)))
   }

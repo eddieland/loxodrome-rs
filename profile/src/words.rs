@@ -39,6 +39,11 @@ const ALL: &[Word] = &[
   asks("precedes", "orders two things for a symmetric rule", &[Thing, Thing]),
   word("search_bound", "marks a lower bound after leaving a survey", &[]),
   word("rule_bound", "marks a lower or upper bound", &[Other, Other, Thing]),
+  word(
+    "emit_decided",
+    "decides or skips for one other thing",
+    &[Thing, Other, Other, Place],
+  ),
   word("emit", "measures for one other thing", &[Thing, Other, Place]),
   word("emit_show", "shows another place on that measurement", &[Other, Place]),
   word("natural_log", "the natural logarithm of a number", &[Other]),

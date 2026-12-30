@@ -279,7 +279,7 @@ impl Rule {
             case["off"] = true.into();
             continue;
           };
-          let mut limit = trace.limit(self, r.name, held.by, json!(held.limit as i64));
+          let mut limit = trace.limit(self, r.name, held.by, json!(held.threshold() as i64));
           if let (Some((high, by)), Some((name, _))) = (held.upper, r.upper) {
             limit["upper"] = trace.limit(self, name, by, json!(high as i64));
           }
@@ -307,7 +307,7 @@ impl Rule {
     for (slot, r) in readings.iter().enumerate() {
       let mut candidates = Vec::new();
       for h in self.ends.iter().flat_map(|e| e.choices(slot)).flatten() {
-        for edge in std::iter::once(h.limit).chain(h.upper.map(|u| u.0)) {
+        for edge in std::iter::once(h.threshold()).chain(h.upper.map(|u| u.0)) {
           let at = edge * r.scale;
           // A band can have adjacent whole ends. Stay inside even when
           // the setting uses the smallest unit.

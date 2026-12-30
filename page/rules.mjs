@@ -372,8 +372,8 @@ export class Rule {
       this.taken(core.judge_gap(number, int(REASON), int(ABOUT), int(SUBJECT), properties[int(PROPERTY)] ?? -1));
       return;
     }
-    if (code > NO_VERDICT) this.stopped(first, `it answered ${code}, which means nothing`, 0);
-    if (code !== MEASURED) {
+    if (code > 4) this.stopped(first, `it answered ${code}, which means nothing`, 0);
+    if (code < MEASURED) {
       const fault = -code;
       this.stopped(first, ask(core, "fault", this.facts.files[(fault >> 16) & 255] ?? "", fault >>> 24), fault & 0xffffff);
     }
@@ -381,6 +381,10 @@ export class Rule {
     for (let at = 0; shown > 0 && at < int(shown); at += 1) {
       const entry = int(shown + 8) + at * SHOWN_EACH;
       this.taken(core.judge_shows(number, int(entry), int(entry + 8)));
+    }
+    if (code !== MEASURED) {
+      this.taken(core.judge_decided(number, code, int(REASON), int(PLACE)));
+      return;
     }
     const value = this.facts.whole ? Number(memory.getBigInt64(VALUE, true)) : memory.getFloat64(VALUE, true);
     this.taken(core.judge_measured(number, value, int(PLACE)));

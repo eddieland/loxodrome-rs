@@ -37,7 +37,7 @@ pub(super) struct Selector {
 impl End {
   /// Each block fixes the earlier selectors. Equal offsets in its slices
   /// fix the later ones. Only this selector differs between the slices.
-  fn decisive(&self, failed: &[bool]) -> Option<Gap> {
+  pub(super) fn decisive(&self, failed: &[bool]) -> Option<Gap> {
     for selector in &self.unknown {
       let block = failed.len() / selector.prefixes;
       let stride = block / selector.choices;
@@ -110,7 +110,7 @@ impl Reading<'_> {
   // The endpoints of a band pass. A half-line can meet its interior
   // even when both the observed value and the far end pass.
   fn failure(&self, held: Held, bound: Option<&Bound>) -> Failure {
-    let low = held.limit * self.scale;
+    let low = held.threshold() * self.scale;
     if let Some((high, _)) = held.upper {
       let high = high * self.scale;
       return match bound {
@@ -145,7 +145,7 @@ impl Rule {
       }
       let mut limits = Vec::new();
       for h in ends.iter().flat_map(|e| e.choices(slot)).flatten() {
-        let mut limit = json!({"value":h.limit as i64});
+        let mut limit = json!({"value":h.threshold() as i64});
         if let Some((high, _)) = h.upper {
           limit["upper"] = json!(high as i64);
         }
@@ -192,7 +192,7 @@ impl Rule {
             continue;
           }
           failed[i] = true;
-          if loosest.is_none_or(|other| (held.limit - other.limit) * direction > 0.) {
+          if loosest.is_none_or(|other| (held.threshold() - other.threshold()) * direction > 0.) {
             loosest = Some(held);
           }
         }

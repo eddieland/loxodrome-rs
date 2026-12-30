@@ -156,6 +156,7 @@ pub(crate) struct Judgement {
   // inner table for a partner with explicit places.
   others: std::collections::HashMap<Thing, HashSet<Station>>,
   scope: Option<Destination>,
+  pub(crate) decision: bool,
   whole_emissions: bool,
   emission_labels: usize,
   /// Everything that was read, also what is not on the map.
@@ -249,6 +250,13 @@ pub(crate) enum Failure {
   Read(Unknown),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Outcome {
+  Reading(f64),
+  Pass,
+  Fail(usize),
+}
+
 /// One candidate, pending until the rule completes this call.
 pub(crate) struct Emission {
   pub local_search: Option<Thing>,
@@ -256,7 +264,7 @@ pub(crate) struct Emission {
   pub bound: Option<Bound>,
   pub gap: Option<Failure>,
   pub cause: Option<String>,
-  pub value: f64,
+  pub value: Option<Outcome>,
   pub place: i32,
   pub named: Vec<Thing>,
   pub shown: Vec<(Label, i32)>,
@@ -738,6 +746,7 @@ macro_rules! each_word {
       search_bound() -> i32;
       rule_bound(direction: i32, reason: i32, subject: i32) -> i32;
       emit(other: i32, value: f64, place: i32) -> i32;
+      emit_decided(other: i32, status: i32, reason: i32, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
       natural_log(value: f64) -> f64;
       kind(thing: i32) -> i32;
@@ -841,6 +850,7 @@ macro_rules! each_step {
       judge_shows(rule: i32, label: i32, place: i32) -> i32;
       judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
+      judge_decided(rule: i32, status: i32, reason: i32, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
       judge_passes(rule: i32, yes: i32) -> i32;
       judge_remember(rule: i32, yes: i32) -> i32;
@@ -958,7 +968,7 @@ pub fn emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
   with(|s| {
     s.stage(
       -1,
-      0.,
+      None,
       -1,
       Some(Failure::Read(Unknown {
         reason,
@@ -972,13 +982,28 @@ pub fn emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
 /// Close the current emission with a reason name and detail string.
 /// Returns zero for a staged gap or −1 for a rejected emission.
 pub fn emit_gap_said(reason: String, about: String) -> i32 {
-  with(|s| s.stage(-1, 0., -1, Some(Failure::Said(reason, about))))
+  with(|s| s.stage(-1, None, -1, Some(Failure::Said(reason, about))))
 }
 /// Stage a measurement. A target of -1 closes the current callback.
 /// Use the rule's smallest unit and a place handle, or −1 for its default
 /// pin. Returns zero on success or −1 for a rejected emission.
 pub fn emit(other: i32, value: f64, place: i32) -> i32 {
-  with(|s| s.stage(other, value, place, None))
+  with(|s| {
+    if s.call.decision {
+      return s.bad_answer("a decision cannot emit a measurement");
+    }
+    s.stage(other, Some(Outcome::Reading(value)), place, None)
+  })
+}
+
+/// Stage a pass or a failure for a target. Returns −1 for a bad decision.
+pub fn emit_decided(other: i32, status: i32, reason: i32, place: i32) -> i32 {
+  let rule = with(|s| s.call.text_rule);
+  let result = rule.and_then(|number| crate::judge::on(number, |rule| rule.outcome(status, reason, place)).ok());
+  with(|s| match result {
+    Some(value) => s.stage(other, Some(value), place, None),
+    None => s.bad_answer("invalid emitted decision or reason"),
+  })
 }
 
 impl Session {
@@ -1003,7 +1028,7 @@ impl Session {
     Some(Failure::Said("missing_value".into(), self.missing_about(owner, column)))
   }
 
-  fn stage(&mut self, other: i32, value: f64, place: i32, mut gap: Option<Failure>) -> i32 {
+  fn stage(&mut self, other: i32, value: Option<Outcome>, place: i32, mut gap: Option<Failure>) -> i32 {
     let mut cause = None;
     let target = match self.call.scope.take() {
       Some(target) if other == -1 => {
@@ -1025,10 +1050,13 @@ impl Session {
       gap.get_or_insert(failure);
     }
     if gap.is_none() {
-      if !value.is_finite() || place < -1 || place >= 0 && self.places.get(place).is_none() {
+      if matches!(value, Some(Outcome::Reading(v)) if !v.is_finite())
+        || place < -1
+        || place >= 0 && self.places.get(place).is_none()
+      {
         return self.bad_answer("invalid value or place in emit");
       }
-      if self.call.whole_emissions && value.fract() != 0. {
+      if self.call.whole_emissions && matches!(value,Some(Outcome::Reading(v)) if v.fract() != 0.) {
         return self.bad_answer("emit needs a whole number for this limit");
       }
       if self
