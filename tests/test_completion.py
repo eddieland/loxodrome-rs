@@ -33,6 +33,28 @@ def test_fuzz_against_takes_an_external_program(capsys: pytest.CaptureFixture[st
     assert capsys.readouterr().out == ""
 
 
+def test_find_completes_layout_terms_without_guessing_measurements(capsys: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.completion import complete
+
+    schema = Path(__file__).resolve().parents[1] / "example/playground/schema.toml"
+    Path("schema.toml").write_text(
+        schema.read_text().replace("required = true", "required = false")
+        + '\n[quantity.Angle]\n[kind.Swing.length]\nholds = "Length"\nunit = "mm"\nabout = "Recorded."\n'
+    )
+    complete(["find --words=", "3", "find", ".", ""])
+    assert set(capsys.readouterr().out.splitlines()) == {
+        "Swing",
+        "Swing.age_group",
+        "Swing.geometry",
+        "Swing.length",
+        "Swing.seats",
+        "angle",
+        "search:near_drawn",
+    }
+    complete(["find --words=", "4", "find", ".", "--words", ""])
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
 def test_shell(shell: str) -> None:
     if not shutil.which(shell):
@@ -62,12 +84,8 @@ def test_shell(shell: str) -> None:
         ("profile rules/bin_fill.py --against cl", "clean"),
         ("profile rules/bin_fill.py --js", "--json"),
         ("find . Bin.l", "Bin.level"),
-        ("find survey is_d", "is_drawn"),
-        ("find survey --words near_d", "near_drawn"),
         ("find survey search:near_d", "search:near_drawn"),
         ("find park ang", "angle"),
-        ("find park measure:tu", "measure:turns"),
-        ("find park angle_b", "angle_between"),
         ("find park required:W", "required:Walk.kerb"),
         ("find park required:l", "required:link"),
         ("find . Bi", "Bin"),

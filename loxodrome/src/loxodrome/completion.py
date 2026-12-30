@@ -118,7 +118,7 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
             skip = options.get(word, False)
         else:
             positional.append(word)
-    if skip and last not in ("--any", "--only", "--without", "--profile", "--words"):
+    if skip and last not in ("--any", "--only", "--without", "--profile"):
         if last == "--against" and command == "profile":
             return ["clean"]
         return {"--jobs": ["auto"], "--to": ["louvre"]}.get(last, [])
@@ -146,9 +146,7 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
         from loxodrome import _loxodrome_rs
 
         schema = json.loads(_loxodrome_rs.rules.print_schema("layout", str(root / "schema.toml")))
-        terms = ["angle", "angle:turn_deg", "angle:direction_deg"]
-        measurements = []
-        line = False
+        terms = ["angle"]
         for kind in schema["kinds"]:
             name = kind["class"]
             terms.append(name)
@@ -158,27 +156,9 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
                 if field["link"]:
                     if field.get("required"):
                         terms.extend(["required:link", "required:" + key])
-                elif field["type"] in ("point", "polygon", "line", "line_z", "line_maybe_z"):
-                    line |= field["type"].startswith("line")
-                    if not field["required"]:
-                        measurements.extend(["is_drawn", "near_drawn"])
-                        terms.append("search:near_drawn")
-        if line:
-            measurements.append("vertex_turn_deg")
-            terms.extend(["angle:vertex_turn_deg", "angle:line_direction_deg"])
-        units = schema["quantities"].get("Angle", {})
-        overrides = {key.title().replace("_", "") for key in schema["measures"]}
-        if (
-            units.get("deg") == 1000
-            and units.get("mdeg") == 1
-            and overrides.isdisjoint({"Turns", "AngleBetween", "VertexTurnDeg", "TurnDeg"})
-        ):
-            measurements.append("angle_between")
-            if line:
-                measurements.append("turns")
-        if last == "--words":
-            return measurements
-        return terms + measurements + ["measure:" + m for m in measurements if m != "near_drawn"]
+                elif field["type"] in ("point", "polygon", "line", "line_z", "line_maybe_z") and not field["required"]:
+                    terms.append("search:near_drawn")
+        return terms
     if command == "explain" and not positional:
         if "--report" in words:
             paths = [Path(words[words.index("--report") + 1])]
