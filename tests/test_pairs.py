@@ -210,7 +210,21 @@ EXAMPLES = [
 '''
     rule, wasm = compile_rule(tmp_path, source)
     assert not check(SCHEMA, rule)
-    assert core.Fuzzer(SCHEMA.layout, [wasm], [], {}).examples_pass()
+    engine = core.Fuzzer(SCHEMA.layout, [wasm], [], {})
+    assert engine.examples_pass()
+    rows = json.dumps(
+        {
+            "crs": "OGC:CRS84",
+            "post": [{"id": "P", "geometry": [0, 0]}],
+            "slide": [
+                {"id": key, "geometry": [[0, y], [4000, y]], "posts": ["P"]} for key, y in [("A", 2000), ("B", 5000)]
+            ],
+        }
+    )
+    for owner, expected in [("A", []), ("P", ["post.slide/P@A", "post.slide/P@B"])]:
+        answers = json.loads(engine.run(rows, "selected", json.dumps(owner), [[], []]))
+        assert not answers.get("stopped") and not answers["gaps"] and not answers["passed"]
+        assert [one["key"] for one in answers["findings"]] == expected
 
 
 def test_undrawn_neighbours_and_survey_edge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
