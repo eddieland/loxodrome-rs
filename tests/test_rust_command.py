@@ -319,6 +319,60 @@ def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:
     assert not list(folder.iterdir())
 
 
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_the_cache_leaves_the_files_of_others(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here, folder = mill.python if program is LOX else mill.rust, tmp_path / "mine"
+    folder.mkdir(mode=0o700)
+    line = [str(program), "judge", "--map", "map.json", "--json"]
+    env = {**os.environ, "LOX_MODULE_CACHE": str(folder)}
+    subprocess.run([*line, "--keep", str(folder / "saved.lox")], cwd=here, env=env, capture_output=True)
+    names = ["saved.lox", "old.part", "large.lox", "0123456789abcdef.lox"]
+    for name in names[1:]:
+        (folder / name).write_bytes(b"mine")
+        (folder / name).chmod(0o600)
+    # More than the cache may hold. The file has a hole in place of the bytes.
+    os.truncate(folder / "large.lox", 65 << 20)
+    before = {name: (folder / name).stat().st_size for name in names}
+    for name in names:
+        os.utime(folder / name, (0, 0))
+    left = folder / "0123456789abcdef.1-2.part"
+    left.touch(mode=0o600)
+    os.utime(left, (0, 0))
+    for entry in folder.glob("*.lox"):
+        if entry.name not in names:
+            entry.unlink()
+    assert subprocess.run(line, cwd=here, env=env, capture_output=True).returncode == 4
+    assert {name: (folder / name).stat().st_size for name in names} == before
+    assert not left.exists() and len(list(folder.iterdir())) > len(names)
+
+
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_a_cache_that_cannot_be_written(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here = mill.python if program is LOX else mill.rust
+
+    def judge(before: str, folder: str) -> tuple[int, bytes, bytes]:
+        line = f'{before}; exec "$@"'
+        words = ["bash", "-c", line, "bash", str(program), "judge", "--map", "map.json", "--json"]
+        done = subprocess.run(words, cwd=here, env={**os.environ, "LOX_MODULE_CACHE": folder}, capture_output=True)
+        # The type checker of lox has a cache of its own, which complains.
+        return done.returncode, done.stdout, b"" if program is LOX else done.stderr
+
+    without = judge("true", "off")
+    assert without[0] == 4
+    # Neither may a larger file end the process, nor may a full disk stop it.
+    assert judge("ulimit -f 8", str(tmp_path / "small")) == without
+    assert not list((tmp_path / "small").iterdir())
+    pipes = tmp_path / "pipes"
+    assert judge("true", str(pipes)) == without
+    for entry in list(pipes.iterdir()):
+        entry.unlink()
+        os.mkfifo(entry, 0o600)
+    assert judge("true", str(pipes)) == without
+    (tmp_path / "file").touch()
+    for folder in (tmp_path / "file", tmp_path / "file/inside", Path("/proc/none")):
+        assert judge("true", str(folder)) == without
+
+
 @pytest.mark.xdist_group("mill")
 def test_the_choice_of_a_format(mill: Pair) -> None:
     judge = "judge . --map map.json"

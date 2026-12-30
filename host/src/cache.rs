@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use rustix::process::geteuid;
+use rustix::process::{Resource, geteuid, getrlimit};
 use wasmtime::{Engine, Module};
 
 /// Turns the cache off, or names another folder by its full path.
@@ -73,6 +73,41 @@ fn folder(setting: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
 /// Belongs to this user, and nobody else may read or write it.
 fn is_private(of: &Metadata) -> bool {
   of.uid() == geteuid().as_raw() && of.mode() & 0o077 == 0
+}
+
+/// What a file in the folder can be by its name. `write` gives no others.
+#[derive(Debug, PartialEq)]
+enum Named {
+  /// 16 hex digits and `.lox`.
+  Entry,
+  /// 16 hex digits, a process, a number and `.part`.
+  Part,
+}
+
+fn named(name: &str) -> Option<Named> {
+  let (digest, rest) = name.split_at_checked(16)?;
+  if !digest.bytes().all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f')) {
+    return None;
+  }
+  let (writer, ending) = rest.strip_prefix('.')?.rsplit_once('.').unwrap_or(("", &rest[1..]));
+  let is_number = |text: &str| !text.is_empty() && text.bytes().all(|one| one.is_ascii_digit());
+  match ending {
+    ENTRY if writer.is_empty() && rest.len() == ENTRY.len() + 1 => Some(Named::Entry),
+    PART
+      if writer
+        .split_once('-')
+        .is_some_and(|(id, next)| is_number(id) && is_number(next)) =>
+    {
+      Some(Named::Part)
+    }
+    _ => None,
+  }
+}
+
+/// Whether an entry begins as `write` lets it begin.
+fn is_marked(file: &Path) -> bool {
+  let mut magic = [0; MAGIC.len()];
+  File::open(file).is_ok_and(|mut file| file.read_exact(&mut magic).is_ok()) && magic == *MAGIC
 }
 
 /// Whether the folder, or the nearest one above it that exists, is the user's.
@@ -156,6 +191,10 @@ impl Cache {
   /// is read whole before anything is checked, so a later change of the file
   /// has no effect.
   fn read(&self, file: &Path, bytes: &[u8]) -> Option<(Vec<u8>, Range<usize>)> {
+    // To open a pipe would wait for its other end.
+    if !fs::symlink_metadata(file).ok()?.is_file() {
+      return None;
+    }
     let mut file = File::open(file).ok()?;
     let about = file.metadata().ok()?;
     // A second name could be a file of the user that somebody else planted.
@@ -189,6 +228,10 @@ impl Cache {
     if size > self.most / 8 {
       return Ok(());
     }
+    // Under `ulimit -f` the signal for a larger file would end the process.
+    if getrlimit(Resource::Fsize).current.is_some_and(|most| size > most) {
+      return Ok(());
+    }
     if self.written.fetch_add(size, Ordering::Relaxed) + size > self.most / 8 {
       self.written.store(0, Ordering::Relaxed);
       self.tidy(size)?;
@@ -213,19 +256,27 @@ impl Cache {
   }
 
   /// Remove the oldest entries until there is room, and files that a process
-  /// left behind when it ended. Nothing else in the folder is touched.
+  /// left behind when it ended. The folder can hold files of the user, so only
+  /// what `write` made is removed or counted.
   fn tidy(&self, room: u64) -> io::Result<()> {
     let mut entries = Vec::new();
     for one in fs::read_dir(&self.folder)? {
-      let path = one?.path();
+      let one = one?;
+      let Some(named) = one.file_name().to_str().and_then(named) else {
+        continue;
+      };
+      let path = one.path();
       // Another process can remove it at the same time.
       let Ok(about) = fs::symlink_metadata(&path) else {
         continue;
       };
+      if !about.is_file() || !is_private(&about) {
+        continue;
+      }
       let date = about.modified()?;
-      match path.extension().and_then(|ending| ending.to_str()) {
-        Some(ENTRY) if about.is_file() => entries.push((date, about.len(), path)),
-        Some(PART) if about.is_file() && date.elapsed().is_ok_and(|age| age > ABANDONED) => {
+      match named {
+        Named::Entry if is_marked(&path) => entries.push((date, about.len(), path)),
+        Named::Part if date.elapsed().is_ok_and(|age| age > ABANDONED) => {
           let _ = fs::remove_file(path);
         }
         _ => {}
@@ -256,9 +307,9 @@ mod tests {
   use std::sync::atomic::{AtomicU64, Ordering};
   use std::time::SystemTime;
 
-  use wasmtime::{Config, Engine, Instance, Module, Store};
+  use wasmtime::{Config, Engine, Instance, Module, ModuleVersionStrategy, Store};
 
-  use super::{ABANDONED, Cache, DAY, HEAD, SETTING, folder};
+  use super::{ABANDONED, Cache, DAY, HEAD, MAGIC, Named, SETTING, folder, named};
 
   /// A folder that goes with the test.
   struct Place(PathBuf);
@@ -397,6 +448,125 @@ mod tests {
     assert!(cache.read(&file, &one).is_some());
   }
 
+  /// Wasmtime alone would take code of 51.0.1 in 51.0.2.
+  #[test]
+  fn another_wasmtime_or_processor_is_foreign() {
+    let (place, own) = (Place::new(), engine(true));
+    let (cache, one) = (place.cache(&own), giving(1));
+    cache.module(&own, &one).unwrap();
+    let mine = cache.file(&one);
+    let with = |change: &dyn Fn(&mut Config)| {
+      let mut config = Config::new();
+      change(config.consume_fuel(true));
+      Engine::new(&config).unwrap()
+    };
+    let version = |text: &str| {
+      let strategy = ModuleVersionStrategy::Custom(text.to_owned());
+      with(&|config| {
+        config.module_version(strategy.clone()).unwrap();
+      })
+    };
+    // With a named target Wasmtime takes no feature from this processor.
+    let target = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let plain = with(&|config| {
+      config.target(&target).unwrap();
+    });
+    // The first is what Wasmtime itself compares: the major version.
+    let major = Module::new(&own, &one).unwrap().serialize().unwrap();
+    assert!(unsafe { Module::deserialize(&own, &major) }.is_ok());
+    for (what, other) in [
+      ("major", version("51")),
+      ("patch", version("51.0.1")),
+      ("processor", plain),
+    ] {
+      let theirs = place.cache(&other);
+      assert_ne!(theirs.key, cache.key, "{what}");
+      let code = Module::new(&other, &one).map(|module| module.serialize().unwrap());
+      let code = code.unwrap_or_else(|_| major.clone());
+      theirs.write(&theirs.file(&one), &one, &code).unwrap();
+      assert!(theirs.read(&theirs.file(&one), &one).is_some(), "{what}");
+      assert!(cache.read(&theirs.file(&one), &one).is_none(), "{what}");
+      // Even under the name that this engine looks for.
+      fs::copy(theirs.file(&one), &mine).unwrap();
+      assert!(cache.read(&mine, &one).is_none(), "{what}");
+      assert_eq!(given(&own, &cache.module(&own, &one).unwrap()), 1, "{what}");
+      assert!(cache.read(&mine, &one).is_some(), "{what}");
+    }
+  }
+
+  #[test]
+  fn the_names_of_the_cache() {
+    let digest = "0123456789abcdef";
+    for (rest, what) in [
+      (".lox", Some(Named::Entry)),
+      (".12-0.part", Some(Named::Part)),
+      ("0.lox", None),
+      (".LOX", None),
+      (".1.lox", None),
+      ("..lox", None),
+      (".lox.part", None),
+      (".part", None),
+      (".12.part", None),
+      (".12-.part", None),
+      (".-1.part", None),
+      (".1-2-3.part", None),
+      ("", None),
+      (".", None),
+    ] {
+      assert_eq!(named(&format!("{digest}{rest}")), what, "{rest}");
+    }
+    for name in [
+      "saved.lox",
+      "0123456789ABCDEF.lox",
+      "123456789abcdef.lox",
+      "0123456789abcdé.lox",
+      ".lox",
+      "a.1-2.part",
+    ] {
+      assert_eq!(named(name), None, "{name}");
+    }
+  }
+
+  /// `LOX_MODULE_CACHE` can name a folder with files of the user.
+  #[test]
+  fn files_of_the_user_neither_go_nor_count() {
+    let (place, engine) = (Place::new(), engine(true));
+    let mut cache = place.cache(&engine);
+    cache.module(&engine, &giving(0)).unwrap();
+    cache.most = 10 * fs::metadata(cache.file(&giving(0))).unwrap().len();
+    let marked = [&MAGIC[..], &vec![0; 2 * usize::try_from(cache.most).unwrap()]].concat();
+    let mut all = Vec::new();
+    for (name, data, mode) in [
+      ("saved.lox", &marked[..], 0o600),
+      ("notes.part", b"x", 0o600),
+      ("a.1-2.part", b"x", 0o600),
+      // With the name of an entry, but it does not begin as one.
+      ("0123456789abcdef.lox", &marked[1..], 0o600),
+      ("0123456789abcde0.lox", b"LOX", 0o600),
+      // Somebody else can read these, so this module did not write them.
+      ("0123456789abcde1.lox", &marked, 0o644),
+      ("0123456789abcde1.1-2.part", b"x", 0o644),
+    ] {
+      let file = cache.folder.join(name);
+      fs::write(&file, data).unwrap();
+      fs::set_permissions(&file, Permissions::from_mode(mode)).unwrap();
+      age(&file, 9 * DAY);
+      all.push(file);
+    }
+    let link = cache.folder.join("0123456789abcde2.lox");
+    symlink("saved.lox", &link).unwrap();
+    fs::create_dir(cache.folder.join("0123456789abcde3.lox")).unwrap();
+    all.push(link);
+    all.push(cache.folder.join("0123456789abcde3.lox"));
+    cache.written.store(cache.most, Ordering::Relaxed);
+    for number in 1..5 {
+      cache.module(&engine, &giving(number)).unwrap();
+    }
+    cache.tidy(0).unwrap();
+    assert!(all.iter().all(|file| fs::symlink_metadata(file).is_ok()));
+    assert!((0..5).all(|number| cache.file(&giving(number)).exists()));
+  }
+
   #[test]
   fn only_what_is_private_counts() {
     let (place, engine) = (Place::new(), engine(true));
@@ -437,10 +607,11 @@ mod tests {
     cache.module(&engine, &giving(0)).unwrap();
     let size = fs::metadata(cache.file(&giving(0))).unwrap().len();
     cache.most = 10 * size;
-    let left = cache.folder.join("a.1-2.part");
-    let (busy, own) = (cache.folder.join("b.1-2.part"), cache.folder.join("notes.txt"));
+    let part = |name: &str| cache.folder.join(format!("0123456789abcdef.{name}.part"));
+    let (left, busy, own) = (part("1-2"), part("1-3"), cache.folder.join("notes.txt"));
     for file in [&left, &busy, &own] {
       fs::write(file, "x").unwrap();
+      fs::set_permissions(file, Permissions::from_mode(0o600)).unwrap();
     }
     age(&left, 2 * ABANDONED);
     age(&own, 9 * DAY);
