@@ -113,6 +113,6 @@ A changed rule body still runs on every subject. Rust and custom measurement
 modules can carry state between calls, so watch reuses the map but asks
 those modules again.
 
-See [current save timings](../bench/isolated-save.md), the
-[original breakdown](../bench/instant.md) and the
-[second-night experiment](../bench/full-size.md#second-night).
+Time 11 edits to the same park rule in all three languages with
+`.venv/bin/python -m bench.instant --turns 11` after `make types measures`.
+It reports building, judging and the full wait for the terminal separately.

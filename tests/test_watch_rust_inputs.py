@@ -12,13 +12,16 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import core
 from loxodrome.rules.watch_build import Compiler
 
-from bench.instant import LOX, PARK, RULE, checkout, verdict
+from bench.instant import checkout
+from tests.test_watch import LOX, PARK, RULE
+from tests.test_watch_edits import _verdict
 
 
 def rust_inputs(tmp: Path) -> None:
     root = tmp / "checkout"
     root.mkdir()
-    env = checkout(root, phases=False)
+    checkout(root)
+    env = dict(os.environ)
     source = RULE.with_suffix(".rs")
     rule = source.read_text()
     # A different key order in the declaration or a build directory hash
@@ -66,7 +69,7 @@ def rust_inputs(tmp: Path) -> None:
             live = proc.stdout.readline()
             assert live and "judge" in json.loads(live), live
             fresh = subprocess.check_output([*command, "--once"], cwd=root, timeout=600)
-            assert verdict(live) == verdict(fresh), (change, live, fresh)
+            assert _verdict(live) == _verdict(fresh), (change, live, fresh)
             build = json.loads(live)["judge"]["builds"]["post.clear"]
             assert build["version"] == version
             if change == "start":
