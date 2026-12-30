@@ -25,7 +25,7 @@ is already Rust or could be. A folder of compiled rules is what
 | `find [FOLDER] [TERM…]` | `--any` `--without` `--only` `--words` `--measurements` `--like` `--unused` | None on compiled rules | Rule. Python signatures come from the installed library |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |
 | `init [FOLDER]` | | None | It writes a Python rule |
-| `completion SHELL` | | None | Rule ids and keys come from a Python helper today |
+| `completion SHELL` | | None | |
 | `help [COMMAND]`, `--help`, `--version` | | None | |
 | `check FOLDER [RULE…]` | | Rule | Runs the examples in the interpreter |
 | `said FOLDER RULE` | | Rule | A module carries the same text, with the settings filled in |
@@ -49,7 +49,8 @@ is already Rust or could be. A folder of compiled rules is what
 | Types of the rows, and the page of a schema | `describe.py`, from imported classes | `schema/` has the same facts in its layout |
 | Shape of a schema | `schema.py` reads `kinds.py` again | `schema/src/layout.rs` |
 | Examples | `check.py` in the interpreter | `engine/src/example.rs` |
-| Usage, help and completion | argparse tables, `completion.py` | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
+| Completion of names and keys | `completion.py` | `cli/src/complete.rs` |
+| Usage and help | argparse tables | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
 
 The interpreter on examples is a deliberate second opinion. It stays.
 
@@ -109,6 +110,9 @@ exit code.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
 - `layout`, `describe` and `types` on six schemas.
+- Completion of commands, options, kinds, columns, profiles and finding keys,
+  and pressing Tab in bash and zsh in a real terminal. fish is asked what it
+  would offer.
 
 `lox` accepts modules in `rules/` for the four commands below, so both run
 in the same compiled park.
@@ -137,8 +141,11 @@ The other rows are not compared.
 | A line on stderr | "Ruff may rewrite …" | nothing | Nothing is rewritten |
 | `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` takes such a report with the compiled folder and refuses it with the sources, as another build |
 | Path of a module in `stopped` | `target/try/FOLDER/x.wasm` | `FOLDER/rules/x.wasm` | It is judged where it lies |
-| Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
-| Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
+| Help and usage errors | argparse | clap | They follow from one declaration. In the envelope only `message` differs |
+| Completion of `explain` without a run or report nearby | nothing | the ids of the compiled rules, as `post.near/` | A module says its id, so nothing has to be judged first |
+| Completion in bash after `:`, `=` or `@` | only `:` in `find` | all three | Bash cuts a word there, and the key of a pair has an `@` |
+| Completed words in bash | file names are quoted | all are | Each stays one word for the shell |
+| Completion of a damaged kept run | its keys if the JSON can be read | nothing | The digest of the report is checked |
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--ma` for `--map` | ambiguous with the hidden `--make` | accepted | `--make` is for the Makefile alone |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
@@ -198,6 +205,15 @@ faster:
 
 These were measured later, on the same machine with more noise.
 What is left in `lox-rs` is to start the modules and run their examples.
+
+One press of Tab, measured the same way:
+
+| Offers | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| Commands and options | 18 | 2 |
+| Columns of the park | 54 | 5 |
+| Keys of a kept run | 50 | 3 |
+| Rules of a flat build, 40 modules | | 8 |
 
 | Build | Size | With gzip |
 | --- | ---: | ---: |

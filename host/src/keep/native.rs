@@ -2,10 +2,12 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 
+use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
+use serde_json::Value;
 
-use super::{MAX_HEADER, Run, length};
+use super::{MAX_HEADER, Manifest, Run, length};
 
 /// Standalone host entry point. Only this binary needs a Rust zlib decoder.
 ///
@@ -43,18 +45,11 @@ fn replay(path: &str, jobs: usize) -> Result<(bool, String), String> {
 /// # Errors
 /// A damaged, oversized or incompatible file. The texts are those of `lox`.
 pub fn open_file(path: impl AsRef<Path>) -> Result<Run, String> {
-  let mut reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
-  let mut line = String::new();
-  reader
-    .by_ref()
-    .take(MAX_HEADER as u64 + 1)
-    .read_line(&mut line)
-    .map_err(|_| "Invalid kept run manifest.")?;
-  let line = line.strip_suffix('\n').ok_or("Invalid kept run manifest.")?;
+  let (line, reader) = manifest(path.as_ref())?;
   if line == "LOXROW1" {
     return Err("This is a packed map. Give replay the run saved by lox judge --packed --keep.".into());
   }
-  let size = length(line)?;
+  let size = length(&line)?;
   let mut input = Vec::new();
   let limit = size + size / 100 + 1024;
   reader
@@ -72,7 +67,44 @@ pub fn open_file(path: impl AsRef<Path>) -> Result<Run, String> {
   if status != Status::StreamEnd || decoder.total_in() != input.len() as u64 || decoder.total_out() != size as u64 {
     return Err("The compressed run is incomplete or has extra data.".into());
   }
-  Run::open(line, &body[..size])
+  Run::open(&line, &body[..size])
+}
+
+fn manifest(path: &Path) -> Result<(String, BufReader<File>), String> {
+  let mut reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
+  let mut line = String::new();
+  reader
+    .by_ref()
+    .take(MAX_HEADER as u64 + 1)
+    .read_line(&mut line)
+    .map_err(|_| "Invalid kept run manifest.")?;
+  let line = line.strip_suffix('\n').ok_or("Invalid kept run manifest.")?;
+  Ok((line.to_owned(), reader))
+}
+
+/// Only the saved report, for a shell that waits for an answer. Inflates no
+/// more than `most` bytes and checks no other part.
+///
+/// # Errors
+/// A damaged file, or a report that ends beyond `most`.
+pub fn report_in(path: impl AsRef<Path>, most: usize) -> Result<Value, String> {
+  let (line, reader) = manifest(path.as_ref())?;
+  let parts = Manifest::read(&line)?.parts;
+  let at = parts.iter().position(|part| part.name == "report");
+  let at = at.ok_or("Incomplete kept run.")?;
+  let start: usize = parts[..at].iter().map(|part| part.bytes).sum();
+  let end = start + parts[at].bytes;
+  if end > most {
+    return Err("The kept report is too large.".into());
+  }
+  let mut body = Vec::with_capacity(end);
+  let mut inflated = ZlibDecoder::new(reader).take(end as u64);
+  inflated.read_to_end(&mut body).map_err(|e| e.to_string())?;
+  let report = body.get(start..end).ok_or("The compressed run is incomplete.")?;
+  if loxodrome_digest::digest(report) != parts[at].digest {
+    return Err("The digest of the kept report does not match.".into());
+  }
+  serde_json::from_slice(report).map_err(|_| "Invalid kept report.".into())
 }
 
 /// Write a kept file. A reader sees the previous file until the new one is

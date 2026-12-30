@@ -26,7 +26,7 @@ pub const NAMES: [&str; 19] = [
 ];
 /// Commands with `--limit`, `--full` and `--offset`.
 pub const PAGED: [&str; 4] = ["judge", "explain", "schema-change", "find"];
-const SHELLS: [&str; 3] = ["bash", "zsh", "fish"];
+pub const SHELLS: [&str; 3] = ["bash", "zsh", "fish"];
 
 /// Whether this program has the command as well.
 pub fn is_here(name: &str) -> bool {
@@ -269,22 +269,6 @@ fn find() -> Command {
       "Examples\n  lox-rs find built Bin.level\n  lox-rs find built --words full\n\n\
        Also try judge:Bin, direct:Bin.level, search:near, geometry:point, height, angle or limit:max_fill_mm.",
     )
-}
-
-/// The script that makes a shell complete this command line.
-pub fn completion(shell: &str) -> String {
-  let shell = shell.parse::<clap_complete::Shell>().expect("clap checked the name");
-  // clap_complete 4.6 spells a hyphen in two ways within one bash script, so
-  // that no option of a command is found. Only the last word has to be right.
-  let name = if shell == clap_complete::Shell::Bash {
-    "loxrs"
-  } else {
-    "lox-rs"
-  };
-  let mut out = Vec::new();
-  clap_complete::generate(shell, &mut root(true), name, &mut out);
-  let script = String::from_utf8(out).expect("a script in UTF-8");
-  script.replace(" loxrs\n", " lox-rs\n")
 }
 
 #[cfg(test)]
