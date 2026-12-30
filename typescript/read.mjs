@@ -627,7 +627,10 @@ class Body {
     if (is(TypeFlags.NumberLike)) return "number";
     if (is(TypeFlags.StringLike)) return "text";
     if (is(TypeFlags.BooleanLike)) return "truth";
-    return all.length === 1 ? this.shown(all[0]) : "?";
+    if (all.length !== 1) return "?";
+    const name = this.shown(all[0]);
+    // lineThrough returns a Line with a type-only marker for height profiles.
+    return name === "WithSurvey" && (all[0].flags & TypeFlags.Intersection) ? "Line" : name;
   }
   sortOf(node) {
     return this.sort(this.typeAt(node));
@@ -1429,7 +1432,7 @@ class Body {
     if (this.isLox(called, "mm", "meters")) {
       return this.make(node, "call", this.lox(called, called.text === "mm" || this.symbolOf(called).name === "mm" ? "mm" : "meters"), [this.expr(given[0])], []);
     }
-    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
+    if (this.isLox(called, "lineThrough", "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
     }
     if (this.isLox(called, "emit")) {

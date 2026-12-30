@@ -129,7 +129,7 @@ def installations() -> Rows:
 
 def kerbs() -> Rows:
     walk = dict(id="W", pace=100)
-    edge = dict(id="K", geometry=[[120000, 0], [130000, 0]])
+    edge = dict(id="K", geometry=[[120000, 0, None], [130000, 0, None]])
     return timeline(
         ["walk.pace"],
         dict(walk=[walk]),
@@ -177,7 +177,10 @@ def test_bad_walk_does_not_hide_a_good_one_or_forge_a_pass() -> None:
             dict(id="D", pace=100, kerb=["B"]),
             dict(id="E", pace=100, kerb=["X"]),
         ],
-        kerb=[dict(id="X", geometry=[[0, 0], [10, 0]]), dict(id="Y", geometry=[[20, 0], [30, 0]])],
+        kerb=[
+            dict(id="X", geometry=[[0, 0, None], [10, 0, None]]),
+            dict(id="Y", geometry=[[20, 0, None], [30, 0, None]]),
+        ],
     )
     result = judge(use, rows, record_passes=True)
     assert not result["stopped"] and result["passed"] == ["walk.pace/E"]
