@@ -65,9 +65,18 @@ const unitsOf = (quantity: object) => (quantity.constructor as unknown as { unit
 /** Half away from zero. */
 const whole = (count: number): number => Math.sign(count) * Math.round(Math.abs(count));
 
+type LengthUnit = "um" | "mm" | "cm" | "m" | "km" | "in" | "ft";
+
 /** A length: `mm(300)`, `meters(1.5)` or `new Length(7, "ft")`. */
-export class Length extends Quantity<"Length", "um" | "mm" | "cm" | "m" | "km" | "in" | "ft"> {
+export class Length extends Quantity<"Length", LengthUnit> {
   static readonly units = { um: 1, mm: 1e3, cm: 1e4, m: 1e6, km: 1e9, in: 25_400, ft: 304_800 };
+
+  /** Only for drawing a survey. Keep a fraction lost on conversion to micrometres. */
+  readonly _given?: { count: number; unit: LengthUnit; of: "Length" };
+  constructor(count: number, unit?: LengthUnit) {
+    super(count, unit);
+    if (unit !== undefined && this.count(unit) !== count) this._given = { count, unit, of: "Length" };
+  }
 }
 
 export const mm = (count: number): Length => new Length(count, "mm");
@@ -741,7 +750,7 @@ export function draw<K extends Kind>(
   const [name, shape] = kind._drawing!;
   if (heights && heights.length !== at.length) throw new Error("one height per vertex");
   const path = shape === "point" ? at[0] : shape === "polygon" ? { shell: at }
-    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,plain(heights?.[i] ?? null)]) : at;
+    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,heights?.[i]?._given ?? plain(heights?.[i] ?? null)]) : at;
   return { kind, id, values: { ...values, [name]: path } };
 }
 

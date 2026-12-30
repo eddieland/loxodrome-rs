@@ -2,7 +2,7 @@
 
 use loxodrome_rules::{AtMost, Drawn, Example, Judged, Line, Rule, example, measured, nothing};
 
-use crate::kinds::{Angle, Chute, direction_deg, line_direction_deg, turn_deg};
+use crate::kinds::{Angle, Chute, angle_between, direction_deg, line_direction_deg};
 
 pub const RULE: Rule<Angle> = Rule::new(
   "chute.shade",
@@ -15,8 +15,9 @@ pub fn judge(chute: Chute) -> Judged<Angle> {
     return nothing();
   };
   let at_end = line_direction_deg(chute, chute.end())?;
-  let turn = turn_deg(0.0, whole)?.abs().max(turn_deg(0.0, at_end)?.abs());
-  Ok(measured(Angle::new(turn, "deg")).at(chute.end()))
+  let turn = angle_between(0.0, whole)?.max(angle_between(0.0, at_end)?);
+  // Keep this rule's original rounding to whole millidegrees.
+  Ok(measured(Angle::new(turn.count("mdeg"), "mdeg")).at(chute.end()))
 }
 
 pub fn examples() -> Vec<Example> {

@@ -76,6 +76,38 @@ enum Expected {
   },
 }
 
+/// At the source boundary the original count is still available. Inspect
+/// only surveyed vertices. Quantities in other fields keep their rounding.
+pub(crate) fn check_heights(schema: &Schema, examples: &Value) -> Result<(), String> {
+  for example in examples.as_array().into_iter().flatten() {
+    for thing in example["things"].as_array().into_iter().flatten() {
+      let Some(kind) = thing["kind"].as_str().and_then(|name| schema.kind(name).ok()) else {
+        continue;
+      };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing["values"][&p.name].as_array()) else {
+          continue;
+        };
+        for (i, vertex) in vertices.iter().enumerate() {
+          let Some(z) = vertex.get(2) else { continue };
+          let result = if z.is_object() {
+            crate::rule::height(schema, z, unit)
+          } else if let Some(count) = z.as_f64() {
+            crate::rows::exact(count).ok_or_else(|| crate::rows::height_advice(unit))
+          } else {
+            continue;
+          };
+          result.map_err(|why| {
+            let name = example["name"].as_str().unwrap_or("example");
+            format!("{name}, {} vertex {i}: {why}", p.column())
+          })?;
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
 /// Start a fresh check and count four drawings per example, including
 /// one near the date line. Clears recorded boundary coverage.
 ///
@@ -127,10 +159,15 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
           matches!(e, Expected::Gap { on, reason } if reason == "schema" && on.split('/').next() == first.as_deref())
         })
       {
-        return Err(example.about(
-          number,
-          &format!("the example does not fit the schema: {}", problem["detail"]),
-        ));
+        let mut why = format!("the example does not fit the schema: {}", problem["detail"]);
+        // The finding itself is part of the kept map's digest.
+        if problem["rule"] == "schema.height"
+          && let (Some(kind), Some(name)) = (problem["kind"].as_str(), problem["property"].as_str())
+        {
+          why.push_str(". ");
+          why.push_str(&crate::rows::advice(&rule.schema, kind, name));
+        }
+        return Err(example.about(number, &why));
       }
     }
     Ok(map)
@@ -227,7 +264,7 @@ impl Example {
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
         if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.name == *name) {
-          let vertex = |v: &Value| -> Result<Value, String> {
+          let vertex = |(i, v): (usize, &Value)| -> Result<Value, String> {
             let mut point = v
               .as_array()
               .filter(|v| v.len() >= 2)
@@ -238,25 +275,32 @@ impl Example {
             point[0] = pos.lon_ndeg.into();
             point[1] = pos.lat_ndeg.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
+              let unit = p.unit.as_deref().ok_or("unexpected height")?;
+              // Modules, including those in kept runs, have always rounded
+              // quantities to whole micrometres before testing the survey unit.
               let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
               if what != "Length" {
                 return Err("expected a Length".into());
               }
-              let unit = p.unit.as_deref().ok_or("unexpected height")?;
               let h = um / schema.quantities["Length"][unit];
               if (h - h.round()).abs() > 1e-8 {
-                return Err(format!("expected whole {unit}"));
+                return Err(format!("vertex {i}: {}", crate::rows::height_advice(unit)));
               }
               *z = json!(h.round() as i64);
             }
             Ok(Value::Array(point))
           };
           let path = |v: &Value| -> Result<Value, String> {
-            v.as_array().ok_or("expected vertices")?.iter().map(vertex).collect()
+            v.as_array()
+              .ok_or("expected vertices")?
+              .iter()
+              .enumerate()
+              .map(vertex)
+              .collect()
           };
           let grid = match p.holds.as_str() {
             _ if value.is_null() => Value::Null,
-            "point" => vertex(value)?,
+            "point" => vertex((0, value))?,
             "polygon" => json!({"shell":path(&value["shell"])?}),
             _ => path(value)?,
           };
@@ -291,6 +335,35 @@ impl Example {
     Ok(all)
   }
 
+  // Only raw decimals changed from rejected to valid. A Length in a saved
+  // module still goes through the original quantity conversion in draw().
+  fn decimal_heights(&self, schema: &Schema, on: &str) -> Vec<String> {
+    let mut heights = Vec::new();
+    let subjects = on.split('#').next().unwrap_or(on);
+    for thing in &self.things {
+      let id = crate::judge::key_part(&thing.id);
+      if !subjects.split(['/', '@']).any(|part| part == id) {
+        continue;
+      }
+      let Ok(kind) = schema.kind(&thing.kind) else { continue };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing.values.get(&p.name).and_then(Value::as_array))
+        else {
+          continue;
+        };
+        for vertex in vertices {
+          if let Some(z) = vertex.get(2).filter(|v| v.is_f64())
+            && let Some(n) = z.as_f64().and_then(crate::rows::exact)
+            && crate::rows::scaled_height(p, n).is_some()
+          {
+            heights.push(format!("{z} {unit}"));
+          }
+        }
+      }
+    }
+    heights
+  }
+
   fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), String> {
     let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
     let (mut findings, mut gaps) = (list("findings"), list("gaps"));
@@ -320,6 +393,16 @@ impl Example {
           let found = gaps
             .iter()
             .position(|one| one["key"] == key && one["reason"] == **reason);
+          if found.is_none() && reason == "schema" {
+            let heights = self.decimal_heights(&rule.schema, on);
+            if !heights.is_empty() {
+              return Err(format!(
+                "expected a schema gap on {on}. Whole decimal heights are now valid ({}). \
+                 The rule reported “{told}”. Update the expected result and rebuild the rule.",
+                heights.join(", ")
+              ));
+            }
+          }
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding {

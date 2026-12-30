@@ -60,6 +60,10 @@ import it and Ruff can edit it. The wheel builds Python.
    lox fuzz rules/bin_fill.py --seed 17
    ```
 
+For [corners](references/choices.md) use `turns(line)` from
+`kinds`. Right is positive, left negative. Take `abs(turn)` before
+choosing the sharpest bend to either side.
+
 For a join import `line_through` from `loxodrome.rules` and
 `place_along` from your kinds. With two places from this call use
 

@@ -83,6 +83,7 @@ A finite sample cannot certify a maximum.
 | `length_before` | Chord prefix to own station or nearest foot. Repeated visits on own drawing keep their station. | As length plus F for last fraction. Nearest tie as above. |
 | `direction_deg` | Clockwise [0,360) from local north at first place. Same projected position gives none. | F. P can change bearing by up to asin(√2 µm / separation) for separation > √2 µm. Otherwise direction can disappear. |
 | `line_direction_deg` | At station or nearest foot, outgoing at bend and incoming at end. Skip collapsed edges. No direction gives too_short. | As direction. A changed branch can differ by 180°. |
+| `vertex_turn_deg` | Turn from incoming to outgoing at the first copy of a vertex. A distinct leg lost in projection gives too_short. | As direction on both rays. A missing bearing cannot hide a later reversal. |
 | `turn_deg` | Right positive, left negative, shortest turn, half turn +180°. | F. A change across the wrap can jump 360° in signed value. |
 | `left_of` | Signed perpendicular distance to infinite line, negative right. Coincident defining places give none. | F. P alone insufficient for extrapolation or a short baseline. Open total. |
 | `area_holds`, `geometry_holds` | First area vertex plane. Border always inside, including doubled edges. Even-odd interior, holes outside. | Exact on plane grid. No positive clearance guaranteed. |

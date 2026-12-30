@@ -387,7 +387,15 @@ def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: l
         if prop.name in seen:
             raise SchemaError(f"{where}: already supplied as {seen[prop.name]}")
         seen[prop.name] = key
-        values, meta = column(data, name, key, prop) if arrow else (data[key], None)
+        if arrow:
+            values, meta = column(data, name, key, prop)
+        else:
+            # Unbox a NumPy float column without narrowing, as Arrow does.
+            raw = data[key]
+            np = sys.modules.get("numpy")
+            if prop.type is int and np is not None and type(raw) is np.ndarray and raw.dtype.kind == "f":
+                raw = raw.tolist()
+            values, meta = raw, None
         units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         policy = table.nulls.get(key)
         if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
@@ -538,7 +546,7 @@ def _cells(values: Iterable[Any], where: str, prop: Property, policy: str | None
                 raise SchemaError(f"{where} row {i}: expected true or false")
         elif (
             type(value) not in (int, float)
-            or (prop.type is int and type(value) is not int)
+            or (prop.type is int and type(value) is float and not value.is_integer())
             or abs(value) >= 2**53
             or not math.isfinite(value)
             or abs(value * factor) >= 2**53

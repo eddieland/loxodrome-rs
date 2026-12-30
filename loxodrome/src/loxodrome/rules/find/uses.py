@@ -173,6 +173,9 @@ class _Rule:
 
         for limit in [rule["limit"], *rule["numbers"], *rule.get("ends", [])]:
             self.add("setting", limit["name"], at(limit["name"]))
+            value = limit.get("value")
+            if limit.get("of") == "Angle" or (isinstance(value, dict) and value.get("of") == "Angle"):
+                self.add("angle", limit["name"], at(limit["name"]))
             if limit["stricter"]:
                 self.add("limit", limit["name"], at(limit["name"]))
             if shared := limit.get("shared"):
@@ -226,6 +229,18 @@ class _Rule:
         for word, sites in self.words.items():
             if word not in _INTERNAL | _SEARCH:
                 self.add("measure", word, _best(sites))
+            if word in {"direction_deg", "line_direction_deg", "turn_deg", "vertex_turn_deg"}:
+                self.add("angle", word, _best(sites))
+
+        if vertices := self.words.get("vertex_turn_deg"):
+            self.add("measure", "turns", _best(vertices) | {"when": "possible", "via": "vertex_turn_deg"})
+
+        # Like profiles, generated helpers share core calls with hand-written rules.
+        if turns := self.words.get("turn_deg"):
+            use = _best(turns) | {"when": "possible", "via": "turn_deg"}
+            self.add("measure", "angle_between", use)
+            if {"direction_deg", "position_count", "place_on"} <= self.words.keys():
+                self.add("measure", "turns", use)
 
     def searches(self) -> None:
         kinds = self.section.get("kinds", [])

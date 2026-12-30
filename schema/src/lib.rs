@@ -42,6 +42,7 @@
   rustdoc::invalid_codeblock_attributes
 )]
 
+mod angles;
 mod budgets;
 mod layout;
 mod module;

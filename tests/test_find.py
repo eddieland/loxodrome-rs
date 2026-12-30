@@ -151,6 +151,56 @@ def test_measurements_and_unused(compiled: Path) -> None:
     assert "measurement" in find(compiled, "--unused", status=2)
 
 
+def test_angles_are_compiled_uses(compiled: Path) -> None:
+    for name in ("chute_bend", "chute_shade", "chute_turns"):
+        (compiled / "rules" / (name + ".wasm")).write_bytes(_module(PARK / "rules" / (name + ".py")))
+    # chute.turns counts self-crossings. Its name alone says nothing about angles.
+    assert set(hits(compiled, "angle")) == {"chute.bend", "chute.shade"}
+    assert list(hits(compiled, "measure:turns")) == ["chute.bend"]
+    assert list(hits(compiled, "angle:max_bend_deg")) == ["chute.bend"]
+    assert list(hits(compiled, "angle:vertex_turn_deg")) == ["chute.bend"]
+    assert list(hits(compiled, "angle:turn_deg")) == ["chute.shade"]
+    assert list(hits(compiled, "measure:angle_between")) == ["chute.shade"]
+    assert list(hits(compiled, "angle", "--without", "measure:line_direction_deg")) == ["chute.bend"]
+    for name, question, example in (
+        ("turns", "signed turn at each corner", "chute.bend"),
+        ("angle_between", "angle between two bearings", "chute.shade"),
+    ):
+        first = json.loads(find(compiled, "--words", question, "--json"))["measurements"][0]
+        assert first["name"] == name and first["rule"] == example
+        assert first["source"] == "kinds.py" and set(first["unit"].split(", ")) == {"mdeg", "deg"}
+        assert json.loads(find(compiled, "measure:" + name, "--json"))["measurements"] == [first]
+    # A raw engine import alone can suggest a use, but cannot prove the helper was called.
+    for filename in ("chute_bend", "chute_shade"):
+        module = compiled / "rules" / f"{filename}.wasm"
+        module.write_bytes(module.read_bytes().replace(b"lox.calls", b"lox.older"))
+    catalogue = json.loads(find(compiled, "--measurements", "--json"))["measurements"]
+    examples = {word["name"]: word["rule"] for word in catalogue}
+    assert examples["turns"] is None and examples["angle_between"] is None
+
+
+def test_local_turns_is_not_a_schema_helper(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/chute_local.py").write_text('''from loxodrome.rules import AtMost, Measured, rule
+from kinds import Chute
+
+SCHEMA = 1
+
+def turns() -> int:
+    """Return the count for this scheme."""
+    return SCHEMA
+
+@rule("chute.local", version=1, severity="warning", limit=AtMost("max_turns", value=1, why="Allow one turn"))
+def local(chute: Chute) -> Measured:
+    """Count turns."""
+    return Measured(turns()).at(chute.start())
+''')
+    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+    [turns] = [word for word in words if word["name"] == "turns"]
+    assert turns["rule"] is None
+
+
 def test_playground() -> None:
     assert "Swing -> seats (always)" in find(PLAY, "Swing.seats")
     assert "swing_room.py:18" in find(PLAY, "Swing.seats")
@@ -499,6 +549,9 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("closest", "near"),
         ("overlap", "crossings"),
         ("bend", "turn_deg"),
+        ("signed turn at each corner", "turns"),
+        ("angle between two directions", "angle_between"),
+        ("signed turn at one vertex", "vertex_turn_deg"),
         ("slope", "heights"),
         ("between", "between"),
         ("sand", "sand"),
@@ -574,7 +627,9 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
         assert expected and set(expected) <= {w.name for w in measurements.search(schema, question, {})}
     generated = ast.parse(printed("python", schema.file))
     signatures = {
-        ast.unparse(node).splitlines()[1][4:-1] for node in generated.body if isinstance(node, ast.FunctionDef)
+        f"{node.name}({ast.unparse(node.args)}) -> {ast.unparse(node.returns)}"
+        for node in generated.body
+        if isinstance(node, ast.FunctionDef) and node.returns
     }
     found = measurements.search(schema, "", {})
     assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
@@ -601,7 +656,10 @@ gives = "Weight"
     assert custom["name"] == "turn_deg" and custom["kinds"] == ["Post"]
     assert custom["signature"] == "turn_deg(posts: Iterable[Post]) -> Weight"
     assert "kg" in custom["unit"] and "deg" not in custom["unit"]
-    assert find(tmp_path, "--measurements").count("turn_deg(") == 1
+    names = [w["name"] for w in json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]]
+    assert names.count("turn_deg") == 1
+    assert "vertex_turn_deg" in names
+    assert not {"turns", "angle_between"}.intersection(names)
 
 
 def test_word_examples_come_from_calls(tmp_path: Path) -> None:
@@ -635,6 +693,9 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert not answer["rules"]
     catalogue = {word["name"]: word for word in answer["measurements"]}
     assert catalogue["sand"]["rule"] == "chute.drops"
+    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide"]
+    assert catalogue["angle_between"]["rule"] is None
+    assert catalogue["vertex_turn_deg"]["unit"] == "deg"
     assert catalogue["near"]["rule"] == "post.room"
     assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
     assert catalogue["own_crossings"]["rule"] is None
@@ -656,6 +717,22 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     examples = {word["name"]: word["rule"] for word in older["measurements"]}
     assert examples["near"] is None and examples["distance_to"] is None
     assert examples["sand"] == "chute.drops"
+
+
+def test_angle_catalogue_needs_the_generated_helpers(tmp_path: Path) -> None:
+    from loxodrome.rules.find import index, measurements
+
+    source = (PLAY / "schema.toml").read_text()
+    for table, provided in [
+        ("", False),
+        ("[quantity.Angle]\nunits = { deg = 1 }", False),
+        ("[quantity.Angle]", True),
+    ]:
+        (tmp_path / "schema.toml").write_text(source + "\n" + table)
+        schema = index.schema_at(tmp_path)
+        names = {w.name for w in measurements.search(schema, "", {})}
+        assert "vertex_turn_deg" in names
+        assert ("turns" in names) == ("angle_between" in names) == provided
 
 
 def test_line_through_needs_places_and_a_resolved_example(tmp_path: Path) -> None:
@@ -794,6 +871,8 @@ gives = "Length"
         "own_crossings",
         "border_distance",
         "place_along",
+        "vertex_turn_deg",
+        "turns",
         "offset",
         "knows",
         "written",

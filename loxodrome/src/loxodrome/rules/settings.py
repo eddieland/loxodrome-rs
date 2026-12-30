@@ -7,6 +7,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,7 +31,7 @@ class When:
     where: Place | None = None
     _: KW_ONLY
     any_of: list[Place] | None = None
-    limits: dict[str, int | Length] | None = None
+    limits: dict[str, float | Length] | None = None
     off: bool | None = None
     severity: Severity | None = None
     why: str | None = None
@@ -93,12 +94,14 @@ class Settings:
                 raise SchemaError(f"{self.path}:{line}: {key} is {before} in the source but @rule received {after}.")
         self.expected.clear()
 
-    def fill(self, layout: str, said: str) -> str:
+    def fill(self, layout: str, said: str, *, from_source: bool = False) -> str:
         """Fill a declaration and point back to the author's source on failure."""
         if self.expected:
             raise SchemaError(f"{self.path}:{self.lines[0]}: load the rule to compare its settings before use")
         try:
-            return core.fill_settings(layout, said, self.text)
+            # Watch also reapplies settings to an already compiled section.
+            fill = core.source_rule if from_source else core.fill_settings
+            return fill(layout, said, self.text)
         except ValueError as wrong:
             message = str(wrong)
             source = self.path.with_suffix(".py")
@@ -124,7 +127,7 @@ def _toml(value: object) -> str:
         return "[" + ", ".join(map(_toml, value)) + "]"
     if isinstance(value, dict):
         return "{ " + ", ".join(f"{_toml(k)} = {_toml(v)}" for k, v in value.items()) + " }"
-    if type(value) in (int, str, bool):
+    if type(value) in (int, float, str, bool):
         return json.dumps(value, ensure_ascii=False).replace("\x7f", r"\u007f")
     raise ValueError("use strings, booleans and integers")
 
@@ -240,11 +243,20 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
         if isinstance(arg, ast.Constant) and type(arg.value) in (str, int, bool):
             return arg.value
         if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, ast.USub) and isinstance(arg.operand, ast.Constant):
-            if type(arg.operand.value) is int:
-                return -arg.operand.value
+            if type(arg.operand.value) in (int, float):
+                return -literal(arg.operand)
         if isinstance(arg, ast.Constant) and isinstance(arg.value, float):
+            # The AST may already have lost a fraction. Check the token before
+            # serialising its value into TOML or accepting it inside mm(...).
+            digits = code[arg.lineno - 1][arg.col_offset : arg.end_col_offset].decode("ascii")
+            try:
+                if abs(arg.value) < 2**53 and arg.value.is_integer() and Decimal(digits) == int(arg.value):
+                    return arg.value
+            except InvalidOperation:
+                pass
             raise SchemaError(
-                f"{file}:{arg.lineno}: got {arg.value!r}. Give a whole number or a quantity in whole units"
+                f"{file}:{arg.lineno}: got {digits}. Give a whole number or a quantity in whole units"
+                " with magnitude below 2^53"
             )
         if isinstance(arg, (ast.Tuple, ast.List)):
             parts = [literal(item, name, f"{path}[{i}]") for i, item in enumerate(arg.elts)]
@@ -263,8 +275,8 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
         if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
             if name in millimetres and len(arg.args) == 1 and not arg.keywords:
                 count = literal(arg.args[0])
-                if type(count) is int:
-                    return _Millimetres(count)
+                if type(count) in (int, float):
+                    return _Millimetres(int(count))
         raise refused(arg.lineno)
 
     def emit(line: int, text: str) -> None:
@@ -303,7 +315,7 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 result.locations.setdefault(k, arg.lineno)
                 field = f"{path}.{prefix}{k}"
                 result.expected[field] = values[k] = literal(arg, name if k != "why" else "", field)
-                if k == "value" and type(values[k]) not in (int, _Millimetres):
+                if k == "value" and type(values[k]) not in (int, float, _Millimetres):
                     raise refused(arg.lineno)
                 if not i and not index:
                     emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")

@@ -40,7 +40,7 @@ no evidence of a compiled call.
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
 
 The optional `lox.calls` section lists the library calls resolved by
-the compiler as JSON strings such as `"near"` and `"Line.places"`.
+the compiler as JSON strings such as `"near"`, `"Line.places"` and `"kinds.turns"`.
 It supplies examples for `lox find`. Like `lox.reports`, it changes the
 module digest and has no effect on execution.
 
@@ -349,6 +349,49 @@ FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody 
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
+## Whole numbers on input
+
+`2000`, `2000.0` and `2e3` give the same whole number. This applies to
+positions in nanodegrees (including coverage shells), surveyed heights in
+their declared unit, whole properties, examples, Python decorator
+settings and TOML settings and profiles, including ranges and exceptions.
+A value must be finite and integral with magnitude **below 2^53**.
+At 2^53 a double can no longer
+distinguish every adjacent integer. Both signs of that boundary and
+everything beyond it are refused, even when a particular number is
+representable. Each field keeps its own narrower limits. Strings and
+booleans cannot supply numbers. JSON decimals and floating columns
+are checked as decoded doubles, with no tolerance or rounding. Digits
+lost when converting a decimal to a double cannot be recovered.
+TOML and Python decorator settings also check the original decimal
+places in the token. An integer range endpoint written without a decimal
+point or exponent retains the full signed 64-bit range.
+
+Heights in a millimetre survey must be whole millimetres. For `2000.5`
+choose a finer unit in the schema and convert the data, or round before
+writing it. When checking, trying, compiling or fuzzing a rule from
+source, a height drawn with a `Length` must convert back to the supplied
+count in its original unit. This rejects `mm(2000.0000001)`. When reading
+a compiled module, including one in a kept run, the engine retains the
+0.1.0 conversion. It rounds the quantity to whole micrometres before
+checking the survey unit.
+The [table adapter](docs/tables.md) rounds measured coordinates in
+degrees to the grid. Both strict import and recovery require heights
+to convert exactly from the source unit to the survey unit.
+
+JSON ids and links are text. A table can also supply integer ids and
+links, including large integers, since it preserves their decimal digits.
+A floating id could already have lost those digits. Packed positions
+and heights stay signed 64-bit integers and packed numeric cells stay
+doubles. Format tags, module declarations, handles and indices keep
+their wire types so that existing readers agree on the layout.
+Python and Rust measurements keep typed integer arguments to distinguish
+counts from quantities. TypeScript uses safe integers for whole numeric
+inputs. In Rust and TypeScript, the example helpers take a Length per
+vertex. The engine checks the height in the survey unit after conversion.
+JSON files that differ only in writing `2000.0` or `2000` have different
+source digests because `map_digest` hashes the original bytes.
+
 ## Map coverage
 
 Without `covers`, supplied tables have their usual global scope. For a window the host can give this header alongside the tables.
@@ -485,6 +528,22 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 `precedes(one, other) -> i32` compares map identities in ascending UTF-8 byte order, returning 1 for strict precedence and 0 otherwise. It reveals no id. A symmetric search guards its emissions with this test. Only the earlier end owns the pair. For an explicit selection, Python's `Judge.some` and `Judge.again` give the session the selected first ids for that batch. If the judged end is later and the owner is outside the selection, the engine records a gap on the owner's usual pair key with `reason` equal to `owner_not_selected` and the owner id in `about`. This never creates a passing key. Selected calls bypass whole-map replay. Whole sweeps, incremental updates and workers have no such selection. A neighbour in a piece can be read without being judged there. Assigning a job to a different piece never transfers the pair. If a search crosses the survey edge it stops before `precedes` can be called. The gap then names the searching end and table. There is no pair key for an unseen owner.
 
 A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
+
+With `[quantity.Angle]` the schema writer supplies the ordinary quantity
+`"Angle": {"mdeg": 1, "deg": 1000}` unless units are explicit. The
+[corner and angle helpers](docs/geometry.md#turns-at-corners) retain
+f64 millidegrees. `angle_between` uses `turn_deg`. Adding a quantity
+to an existing layout changes its digest as usual.
+
+`turns` imports one additional word,
+`vertex_turn_deg(line: i32, spot: i32) -> f64`. Supply a vertex of the
+line. It returns a signed turn in degrees in (−180, 180], right positive.
+Consecutive equal longitude and latitude count once at the first copy.
+Endpoints and later copies give positive infinity. A distinct leg with
+no bearing, or a line with no direction, gives NaN with reason `too_short`.
+Modules importing this word need an updated host. Core revision and
+format both stay at 3. Existing 0.1.0 modules run unchanged with their
+original layouts and measurements.
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 

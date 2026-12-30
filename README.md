@@ -92,6 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
+- [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
 - [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
@@ -116,7 +117,7 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 
 | Task | Start here | Reference |
 | --- | --- | --- |
-| Describe your data | <a name="what-there-is-on-a-map"></a>[Schema](docs/geometry.md#what-there-is-on-a-map) · <a name="a-map"></a>[Map rows](docs/geometry.md#a-map) | [Tables](docs/tables.md) · <a name="judge-a-window"></a>[Survey windows](docs/coverage.md) |
+| Describe your data | <a name="what-there-is-on-a-map"></a>[Schema](docs/geometry.md#what-there-is-on-a-map) · <a name="a-map"></a>[Map rows](docs/geometry.md#a-map) · [Whole numbers](contract.md#whole-numbers-on-input) | [Tables](docs/tables.md) · <a name="judge-a-window"></a>[Survey windows](docs/coverage.md) |
 | Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [Choose a language](docs/languages.md) · [Rule examples](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
 | Set limits | <a name="several-numbers-in-one-rule"></a>[Several limits](docs/limits.md#several-numbers-in-one-rule) | <a name="limits-for-others-and-rules-on-trial"></a>[Profiles and trials](docs/limits.md#limits-for-others-and-rules-on-trial) |
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |

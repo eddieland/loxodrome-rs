@@ -100,6 +100,40 @@ def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     assert (tmp_path / "join.html").is_file()
 
 
+def test_replay_fractional_micrometres_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Kept with lox judge at 9811564. The last sample of "Up is as steep
+    # as down" was Length.of_base(2000000.25), rounded to 2000 mm.
+    file = Path(__file__).with_name("chute-height-0.1.0.lox").resolve()
+    run = open_run(file)
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert height == {"count": 2000000.25, "unit": "um", "of": "Length"}
+    [finding] = json.loads(run.output(False)[1])["findings"]
+    assert (finding["key"], finding["measured"]) == ("chute.steep/C", 1797)
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_replay_explains_a_whole_height_that_used_to_leave_a_gap(tmp_path: Path) -> None:
+    # Kept by 0.1.0 (9811564) with a raw height and no_verdict("C", "schema").
+    file = Path(__file__).with_name("chute-gap-0.1.0.lox").resolve()
+    run = open_run(file)
+    assert not json.loads(run.output(False)[1])["stopped"]
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert type(height) is float and height == 2000.0
+    assert example["expect"] == [{"on": "C", "reason": "schema"}]
+
+    line = invoke("replay", file, cwd=tmp_path, code=1)
+    assert len(line.splitlines()) == 1
+    assert "Different answer" in line and "stopped" in line
+    assert "Decimal summit" in line and "2000.0 mm" in line
+    assert "schema gap" in line and "valid" in line and "Update" in line
+    [stop] = replay(file)["stopped"]
+    assert "Decimal summit" in stop["why"] and "2000.0 mm" in stop["why"]
+
+
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
     file = tmp_path / "park.lox"
     invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
@@ -179,6 +213,18 @@ def test_refusal(tmp_path: Path, raw: str) -> None:
     assert replay(file) == json.loads(original)
     assert json.loads(original)["problems"][0]["fatal"]
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_kept_fractional_height_matches_the_010_snapshot(tmp_path: Path) -> None:
+    rows = dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])
+    file = tmp_path / "height.lox"
+    with closing(Map.of_rows(Use(PARK).schema, rows)) as on:
+        report = on.keep(file, [])
+    [finding] = report["findings"]
+    assert finding["detail"] == "vertex 1 has an invalid height in mm"
+    # v0.1.0 with the Python host's serde_json/preserve_order feature.
+    assert report["map_digest"] == "64066cdfd286629b"
+    assert replay(file) == report
 
 
 def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
@@ -301,7 +347,9 @@ def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Pa
     assert data["covers"] == covers
     assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
     assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
-    assert data["rows"]["chute"][0]["geometry"][0][2] == 2000000
+    assert data["rows"]["chute"][0]["geometry"][0][2] is None
+    [height] = [f for f in saved["findings"] if f["rule"] == "schema.height"]
+    assert height["detail"] == "vertex 0 has an invalid height in mm"
     assert "net" not in data["rows"]
 
 

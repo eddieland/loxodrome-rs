@@ -46,6 +46,9 @@ _ALIASES = {
     "direction_deg": "bearing heading angle",
     "line_direction_deg": "bearing heading bend tangent change",
     "turn_deg": "bend angle corner direction change",
+    "vertex_turn_deg": "bend corner angle signed",
+    "turns": "bend corner angle signed right left heading change swing sharp sharply sharpest",
+    "angle_between": "bearing direction heading opening unsigned smaller meet",
     "left_of": "side lateral offset",
     "between": "section stretch offsets slice",
 }
@@ -122,6 +125,9 @@ _SUBJECTS = {
     "distance_to": "pin place point line path polygon area drawing",
     "own_crossings": "path kerb",
     "crossings": "path kerb",
+    "turns": "each vertex vertices line path kerb",
+    "vertex_turn_deg": "one line path kerb",
+    "angle_between": "line kerb",
     "max_rate": "surveyed line",
     "rate_at": "surveyed line",
 }
@@ -181,7 +187,10 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
                 word.about = word.about.partition(". ")[0].rstrip(".") + "."
                 if word.source == "kinds.py" and word.name == "crossings":
                     word.about += " An overlap includes each drawn position on the shared stretch."
-                word.rule = examples.get(("measure:" if word.source == "measures/" else "word:") + word.name)
+                if word.source == "measures/":
+                    word.rule = examples.get("measure:" + word.name)
+                else:
+                    word.rule = examples.get("kinds." + word.name) or examples.get("word:" + word.name)
             hits.append((score, word))
     # A custom description alone is a fallback. For "every drawn position"
     # prefer places() to a measurement of the drop between positions.
@@ -238,6 +247,30 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
     engine = json.loads(printed("engine", schema.file))["measures"]
     custom = schema.layout["measures"]
     overrides = {name.title().replace("_", "") for name in custom}
+    # Match Layout::angles even in a flat build with no kinds.py or schema.toml.
+    units = schema.layout["quantities"].get("Angle", {})
+    if (
+        units.get("deg") == 1000
+        and units.get("mdeg") == 1
+        and overrides.isdisjoint({"Turns", "AngleBetween", "VertexTurnDeg", "TurnDeg"})
+    ):
+        if lines := _kinds(groups, ["Line"]):
+            yield Measurement(
+                "turns",
+                "turns(line: Line) -> list[tuple[Place, Angle]]",
+                "Signed turn at each corner of a line, positive to the right.",
+                ", ".join(units),
+                lines,
+                "kinds.py",
+            )
+        yield Measurement(
+            "angle_between",
+            "angle_between(before: float, after: float) -> Angle",
+            "Smaller unsigned angle between two directions given as bearings in degrees.",
+            ", ".join(units),
+            _kinds(groups, ["Thing"]),
+            "kinds.py",
+        )
     scalars = {"number", "whole number", "yes or no", *schema.layout["quantities"]}
     for name, declaration in (engine | custom).items():
         own = name in custom

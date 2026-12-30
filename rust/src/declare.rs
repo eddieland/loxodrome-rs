@@ -335,7 +335,7 @@ impl Drawn {
     assert_eq!(path.len(), all.len());
     for (point, h) in path.iter_mut().zip(all) {
       point.as_array_mut().unwrap().truncate(2);
-      point.as_array_mut().unwrap().push(plain(*h));
+      point.as_array_mut().unwrap().push(h.drawn());
     }
     self
   }
