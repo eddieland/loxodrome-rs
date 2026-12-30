@@ -44,8 +44,9 @@ Write the value itself in the decorator, including inside ranges and
 literal from the source. Write whole numbers in decimal. Import each
 name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule`.
 Avoid aliases, star imports and other module definitions of those names.
-Otherwise Python could read `mm(2)` as two metres. The measuring function
-can still use constants.
+Even in a helper, don’t declare them `global` or change them through
+`globals()` or the module itself. Otherwise Python could read `mm(2)` as
+two metres. The measuring function can still use constants.
 
 The engine checks both forms and applies the same profiles. Moving
 literal settings preserves the declaration, examples and verdicts.

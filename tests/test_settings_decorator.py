@@ -190,11 +190,25 @@ def test_settings_are_literals_at_every_depth(tmp_path: Path, old: str, new: str
         ("from loxodrome.rules import AtLeast as Input", "Input"),
         ("import helper as rule", "rule"),
         ("When = object", "When"),
+        ("def change():\n    global mm\n    mm = meters\nchange()", "mm"),
+        ("def change():\n    global When", "When"),
+        ("class C:\n    global AtMost\n    AtMost = Input", "AtMost"),
+        ('def change(): globals()["mm"] = meters\nchange()', "mm"),
+        ("globals().update(When=object)", "When"),
+        ('globals().update({"AtMost": Input})', "AtMost"),
+        ('scope = globals()\nscope["mm"] = meters', "mm"),
+        ('globals().__setitem__("mm", meters)', "mm"),
+        ("import sys\nthis = sys.modules[__name__]\nthis.When = object", "When"),
+        ("import sys\nsys.modules[__name__].AtMost = Input", "AtMost"),
+        ('import sys as s\ns.modules["tests.park.rules.chute_run"].mm = meters', "mm"),
+        ('import sys\nsetattr(sys.modules[__name__], "mm", meters)', "mm"),
+        ("from tests.park.rules import chute_run as this\nthis.When = object", "When"),
     ],
 )
 def test_inline_names_have_one_binding(tmp_path: Path, binding: str, name: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
-    code = file.read_text().replace("value=2000", "value=mm(2000)").replace("@rule(", binding + "\n@rule(")
+    code = file.read_text().replace("value=2000", "value=mm(2000)")
+    code = code.replace("@rule(", f"from loxodrome.rules import meters\n{binding}\n@rule(")
     with pytest.raises(SchemaError, match=rf"chute_run.py:\d+: .*from loxodrome.rules import {name}\b"):
         settings.read(file, code.encode())
 
@@ -222,12 +236,19 @@ def test_rule_import_is_also_direct(tmp_path: Path) -> None:
         settings.read(file, code.encode())
 
 
-def test_no_star_import_and_no_search_inside_local_scopes(tmp_path: Path) -> None:
+def test_no_star_import_but_unrelated_local_names_are_allowed(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
     code = file.read_text()
     with pytest.raises(SchemaError, match="from loxodrome.rules import AtMost"):
         settings.read(file, code.replace("AtMost, Example, Measured, draw, fails, no_verdict, rule", "*").encode())
-    local = "def helper(AtMost):\n    rule = AtMost\nclass C:\n    AtMost = 1\n"
+    local = """def helper(AtMost):
+    global other
+    rule = AtMost
+    other.AtMost = globals()["AtMost"]
+    other["AtMost"] = rule
+class C:
+    AtMost = 1
+"""
     assert settings.read(file, (local + code).encode()).text == settings.read(file).text
 
 

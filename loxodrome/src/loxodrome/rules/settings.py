@@ -95,9 +95,57 @@ def _decorator(tree: ast.Module, imports: dict[str, ast.alias]) -> ast.Call | No
     return calls[0] if len(calls) == 1 else None
 
 
+def _global_writes(file: Path, tree: ast.Module) -> Counter[str]:
+    """Even a nested function or class can change a module binding before @rule runs."""
+    bound: Counter[str] = Counter()
+    modules = {file.stem}
+    namespaces = {"globals()"}
+
+    def key(expr: ast.expr | None) -> str:
+        # Like a star import, an unknown key can replace any of the imports.
+        return expr.value if isinstance(expr, ast.Constant) and isinstance(expr.value, str) else "*"
+
+    aliases = []
+    for node in ast.walk(tree):
+        match node:
+            case ast.Global(names=names):
+                bound.update(names)
+            case ast.alias(name=name, asname=alias) if name.split(".")[-1] == file.stem:
+                modules.add(alias or name)
+            case ast.Subscript(value=ast.Attribute(attr="modules") | ast.Name(id="modules"), slice=index):
+                if ast.unparse(index) == "__name__" or key(index).split(".")[-1] == file.stem:
+                    modules.add(ast.unparse(node))
+            case ast.Assign(value=ast.Call() | ast.Subscript()):
+                aliases.append(node)
+
+    for assignment in aliases:
+        source = ast.unparse(assignment.value)
+        for group in (modules, namespaces):
+            if source in group:
+                group.update(t.id for t in assignment.targets if isinstance(t, ast.Name))
+    namespaces.update(f"{name}.__dict__" for name in modules)
+
+    for node in ast.walk(tree):
+        match node:
+            case ast.Attribute(value=obj, attr=name, ctx=ast.Store() | ast.Del()) if ast.unparse(obj) in modules:
+                bound[name] += 1
+            case ast.Subscript(value=obj, slice=index, ctx=ast.Store() | ast.Del()) if ast.unparse(obj) in namespaces:
+                bound[key(index)] += 1
+            case ast.Call(func=ast.Name(id="setattr" | "delattr"), args=[obj, attr, *_]) if ast.unparse(obj) in modules:
+                bound[key(attr)] += 1
+            case ast.Call(func=ast.Attribute(value=obj, attr=method)) if ast.unparse(obj) in namespaces:
+                if method == "update":
+                    bound.update(k.arg or "*" for k in node.keywords)
+                    for arg in node.args:
+                        bound.update(map(key, arg.keys) if isinstance(arg, ast.Dict) else ["*"])
+                elif method in ("__setitem__", "__delitem__", "pop") and node.args:
+                    bound[key(node.args[0])] += 1
+    return bound
+
+
 def _check_imports(file: Path, tree: ast.Module, call: ast.Call, imports: dict[str, ast.alias]) -> None:
     """Recognise only direct imports that have no competing module binding."""
-    bound: Counter[str] = Counter()
+    bound = _global_writes(file, tree)
     pending: list[ast.AST] = [tree]
     while pending:
         node = pending.pop()
