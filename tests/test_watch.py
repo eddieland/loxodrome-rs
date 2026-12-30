@@ -8,10 +8,12 @@ import shutil
 import signal
 import subprocess
 import time
+from argparse import Namespace
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -259,6 +261,51 @@ EXAMPLES = [
         if session.opened is not None:
             core.drop_map(session.opened)
         core.select(before)
+
+
+def test_save_during_judging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    elapsed = 0.0
+    diff = watch._diff
+
+    def tick(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+        if elapsed >= 5:
+            raise KeyboardInterrupt
+
+    def save(last: Record, result: Record) -> list[Record]:
+        # Save while watch compares the findings, twice, then let the third answer through.
+        mm = result["judge"]["findings"][0]["limit"]["value"]
+        if mm > 1250:
+            tick(1)
+            SETTINGS.write_text(limit(mm - 125))
+        return diff(last, result)
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
+    monkeypatch.setattr(watch, "_diff", save)
+    assert watch.run(Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)) == 130
+    out, err = capsys.readouterr()
+    reply = json.loads(out)
+    assert reply["judge"]["findings"][0]["limit"]["value"] == 1250
+    assert ("finding", "new", "post.clear/P") in changes(reply)
+    assert "behind" in err
+
+
+def test_save_paused_after_truncation(tmp_path: Path) -> None:
+    park(tmp_path)
+    path = tmp_path / SETTINGS
+    with watching(tmp_path) as answer:
+        assert answer()["calls"] == 4
+        with path.open("w") as out:
+            time.sleep(3 * watch.POLL)
+            out.write(limit(1250))
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
+        path.write_text("")
+        assert "min_room_mm" in answer()["build"]["error"]
 
 
 def test_burst_replace_and_branch(tmp_path: Path) -> None:
