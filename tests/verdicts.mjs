@@ -40,6 +40,13 @@ EXAMPLES = [
     {id:"D", geometry:[[0,0,0],[20000,0,0]]},
     {id:"S", geometry:[[0,0,null],[1000,0,null]]},
   ]});
+  // Reject unknown property constraints before checking the digest or judging rows.
+  const changed = JSON.parse(layout);
+  const pace = changed.kinds.flatMap(k => k.properties).find(p => p.name === "pace");
+  pace.range = [1, 2];
+  const refused = await judge(JSON.stringify(changed), JSON.stringify({crs:"OGC:CRS84", walk:[{id:"W", pace:9}]}), modules);
+  assert.match(refused.problems[0].text, /unknown field .range./);
+  assert.deepEqual(refused.findings, []);
   const silent = await judge(layout, map, modules);
   assert.deepEqual(silent.stopped, []);
   assert.deepEqual(silent.tried.stopped, []);

@@ -20,6 +20,7 @@ pub enum Answer {
 }
 #[doc = include_str!("docs/schema-Schema.md")]
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Schema {
   #[doc = "Layout generation, checked against [`FORMAT`] independently of the park\nversion."]
   pub format: u32,
@@ -60,7 +61,12 @@ pub struct Measure {
 }
 #[doc = "A row declaration or an abstract base. Inherited properties are\navailable through [`Schema::of`]."]
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Kind {
+  #[serde(default, rename = "class")]
+  _class: serde::de::IgnoredAny,
+  #[serde(default, rename = "about")]
+  _about: serde::de::IgnoredAny,
   /// Table name for a concrete kind, selector name for a base.
   pub name: String,
   #[doc = "Its number in the core. A kind that others are a sort of has none: things\nare of one of those."]
@@ -74,7 +80,11 @@ pub struct Kind {
 }
 /// One global column, possibly inherited by several tables.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Property {
+  // Only the author's description is outside the layout digest.
+  #[serde(default, rename = "about")]
+  _about: serde::de::IgnoredAny,
   /// Zero-based index across all declarations. Inherited columns keep it.
   pub number: usize,
   /// Unqualified key in a row. [`Property::column`] adds the declaring kind.
