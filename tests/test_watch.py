@@ -41,7 +41,7 @@ def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> It
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))
-    args = ["--json", "watch", source, PARK] if structured else ["watch", source, PARK, "--json"]
+    args: list[str | Path] = ["--json", "watch", source, PARK] if structured else ["watch", source, PARK, "--json"]
     with subprocess.Popen([LOX, *args, "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
 
         def answer() -> Record:
