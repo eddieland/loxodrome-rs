@@ -203,7 +203,7 @@ function resultsAt(e) {
   // Compare the centres of the drawn circles that the contact reaches.
   const diameter = Math.max(e.width,e.height);
   const reach = diameter>1 ? diameter/2 : 0;
-  let best;
+  let witnessDistance = Infinity, marker;
   for (const dot of svg.querySelectorAll(".end,.marker > circle:first-of-type")) {
     const i = dot.parentNode.dataset.groupIndex;
     const pin = i!==undefined;
@@ -212,15 +212,13 @@ function resultsAt(e) {
     const distance = Math.hypot(e.clientX-x,e.clientY-y);
     const stroke = pin ? 0 : parseFloat(getComputedStyle(dot).strokeWidth);
     if (distance>reach+(box.width+stroke)/2) continue;
-    if (best && distance>best.distance) continue;
-    if (best && distance===best.distance) {
-      // A pin wins a tie only when the centres coincide.
-      const coincident = x===best.x && y===best.y;
-      if (pin!==coincident) continue;
-    }
-    best = {x,y,distance,items:pin ? clusters[i].items : [selected]};
+    if (!pin) witnessDistance = Math.min(witnessDistance,distance);
+    else if (!marker || distance<marker.distance) marker = {distance,items:clusters[i].items};
   }
-  return best?.items;
+  // Chromium can round coincident centres differently. Compare the nearest
+  // of each kind once, giving pins and clusters ties under one CSS pixel.
+  if (marker && marker.distance-witnessDistance<1) return marker.items;
+  return witnessDistance<Infinity ? [selected] : null;
 }
 svg.onpointerdown=e=>{
   if (e.button!==0) return;

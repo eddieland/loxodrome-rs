@@ -260,18 +260,26 @@ EXAMPLES = [
     await inspectPost(slides);
     await report.locator("#switch").click();
     for (const top of [".marker", ".end"]) {
-      async function pick({ focus = false, diameter = 0, gap = 0, offset = 0, pin = true } = {}) {
+      async function pick({ focus = false, diameter = 0, gap = 0, offset = 0, below = 0, pin = true } = {}) {
         await report.locator("#rule").selectOption("permit.signed");
         await report.locator("#rule").selectOption("");
         if (focus) await report.locator("#focus").click();
         assert.equal(await report.locator("#drawing .marker").count(), 1);
-        await witness.evaluate((dot, dx) => { dot.cx.baseVal.value -= dx; }, gap);
+        await witness.evaluate((dot, { gap, below }) => {
+          if (below) {
+            // At this shared height Chromium rounds the two bounding boxes differently.
+            dot.cy.baseVal.value = 358.6;
+            const marker = dot.ownerSVGElement.querySelector(".marker");
+            marker.transform.baseVal.getItem(0).setTranslate(dot.cx.baseVal.value, dot.cy.baseVal.value);
+          }
+          dot.cx.baseVal.value -= gap;
+        }, { gap, below });
         await report.locator(`#drawing ${top}`).evaluate(el => el.parentNode.append(el));
         const box = await witness.boundingBox();
-        const x = box.x + box.width / 2 + offset, y = box.y + box.height / 2;
+        const x = box.x + box.width / 2 + offset, y = box.y + box.height / 2 + below;
         if (diameter) await tap(x, y, diameter);
         else await page.mouse.click(x, y);
-        const label = JSON.stringify({ slides, top, focus, diameter, gap, offset });
+        const label = JSON.stringify({ slides, top, focus, diameter, gap, offset, below });
         assert.match(await report.locator("#detail .line code").innerText(),
           pin ? /^post\.tether\// : /^permit\.signed\/P$/, label);
         assert.equal(await report.locator("#where").isVisible(), pin && slides.length > 1, label);
@@ -283,11 +291,12 @@ EXAMPLES = [
       await pick({ gap: 21, offset: 4, pin: false });
       for (const diameter of [24, 36]) {
         await pick({ diameter });
-        // Outer half, overlapping edge, then up to and across the midpoint.
-        for (const offset of [-2, 4, 9, 10.5]) {
+        await pick({ diameter, below: 2 });
+        // At 10 px the witness is nearer by exactly 1 px. At 10.25 px the pin wins the tie.
+        for (const offset of [-2, 4, 9, 10]) {
           await pick({ diameter, gap: 21, offset, pin: false });
         }
-        await pick({ diameter, gap: 21, offset: 12 });
+        for (const offset of [10.25, 10.5, 12]) await pick({ diameter, gap: 21, offset });
       }
     }
   }
