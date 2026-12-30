@@ -157,6 +157,14 @@ impl Schema {
         schema.name
       ));
     }
+    // Rule-only quantities need no extra tables in the serialized layout.
+    // Keep the digest and the meaning of every existing table unchanged.
+    for (name, scales) in &loxodrome_digest::units::QUANTITIES[1..] {
+      schema
+        .quantities
+        .entry((*name).to_owned())
+        .or_insert_with(|| scales.iter().map(|&(unit, factor)| (unit.to_owned(), factor)).collect());
+    }
     let mut names = HashSet::new();
     for (at, kind) in schema.kinds.iter().enumerate() {
       if !names.insert(&kind.name) {
