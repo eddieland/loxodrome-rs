@@ -127,7 +127,8 @@ def test_commands(tmp_path: Path) -> None:
                 assert "801 mm" in text
         if command == "find" and "--like" not in args:
             if "crosses itself" in args:
-                assert "own_crossings" in text
+                # The bin schema has only points. A line or border could cross itself.
+                assert "own_crossings" not in text and "No matches." in text and "--measurements" in text
             else:
                 assert "bin.fill" in text
         if command == "watch":

@@ -33,7 +33,8 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 ```
 
 The [`lox find` report](docs/find.md) keeps rule hits separate from the
-`measurements` catalogue in JSON format 1. A declaration alone gives
+`measurements` catalogue in JSON format 1. Measurement search leaves
+rule filters, scores and evidence unchanged. A declaration alone gives
 no evidence of a compiled call.
 
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.

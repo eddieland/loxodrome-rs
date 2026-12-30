@@ -40,7 +40,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--only", nargs="+", metavar="TERM", help="allow only these map fields, links or kinds")
-    group.add_argument("--words", nargs="+", metavar="TEXT", help="rank rules and measurements, e.g. crosses itself")
+    group.add_argument("--words", metavar="TEXT", help='rank rules and measurements, e.g. "crosses itself"')
     group.add_argument("--measurements", action="store_true", help="list all Python measurements for this schema")
     group.add_argument("--like", type=Path, metavar="RULE", help="five nearest rules by compiled use and words")
     group.add_argument("--unused", action="store_true", help="list kinds, links and fields no rule can use")
@@ -49,10 +49,6 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Search the whole build. Empty answers are successful."""
-    # Keep the original option-first form: --words "some text" FOLDER [TERM ...].
-    if not args.folder and args.words and len(args.words) > 1:
-        text, folder, *args.terms = args.words
-        args.folder, args.words = Path(folder), [text]
     if not args.folder:
         if not args.like:
             raise SchemaError("give a rule folder or --like RULE")
@@ -62,7 +58,14 @@ def run(args: argparse.Namespace) -> int:
         raise SchemaError(f"give a folder with a schema, got {args.folder}")
     schema = index.schema_at(args.folder)
     query = _Query(schema, args)
-    text = " ".join(args.words or [])
+    # Keep the 0.1.0 grammar for rules. Only measurement search can
+    # read plain positional terms as part of an unquoted question.
+    text = args.words or ""
+    if text and len(text.split()) == 1:
+        for term in args.terms:
+            if ":" in term or "." in term:
+                break
+            text += " " + term
     if args.words is not None and not measurements.terms(text):
         raise SchemaError("give --words some words to search for")
     reference = None
@@ -123,7 +126,7 @@ def run(args: argparse.Namespace) -> int:
                 continue
             reasons.insert(0, similarity.reason())
         elif corpus:
-            result = corpus.search(text, rule["id"])
+            result = corpus.search(args.words, rule["id"])
             if not result:
                 continue
             score, excerpt = result
@@ -179,9 +182,11 @@ def run(args: argparse.Namespace) -> int:
             source = "kinds.py (custom, measures/)" if word.source == "measures/" else word.source
             print(f"  {word.signature}  [{source}]")
             print(f"    {word.about}")
-            kinds = ", ".join(word.kinds) or "see argument types"
+            kinds = ", ".join(word.kinds)
             example = f"  Rule: {word.rule}" if word.rule else ""
             print(f"    Unit: {word.unit}  Kinds: {kinds}{example}")
+    elif args.words and hits:
+        print(f"No matching measurements for {text!r}. Try lox find {quote(str(args.folder))} --measurements.")
     if not (hits or unused or found):
         _empty(args, text, len(entries), reference, exact)
     return 0
@@ -196,7 +201,10 @@ def _empty(args: argparse.Namespace, text: str, count: int, reference: Path | No
     else:
         print("No matches.")
     if args.words:
-        print(f"Searched {count} rules and the measurements in {folder} for {text!r}.")
+        if count:
+            print(f"Searched {count} rules and the measurements in {folder} for {text!r}.")
+        else:
+            print(f"No matching measurements for {text!r} in {folder}.")
     elif args.unused:
         print(f"Checked kinds, fields and links against {count} rules in {folder}.")
     else:

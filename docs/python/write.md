@@ -7,10 +7,11 @@ the limit and explains why it matters.
 
 ## Find a measurement
 
-Run `lox find . --words crosses itself` beside `schema.toml`. The measurements
-include words no rule uses yet. Import generated functions from `kinds.py`,
-for example `from kinds import own_crossings`. A kerb crosses or touches
-itself if `len(own_crossings(kerb)) > 0`. A closed line alone does not count.
+Run `lox find . --words crosses itself` beside `schema.toml`. With a line
+or an area, you can find crossings even before any rule uses them.
+Import generated functions from `kinds.py`, for example
+`from kinds import own_crossings`. A kerb crosses or touches itself if
+`len(own_crossings(kerb)) > 0`. A closed line alone does not count.
 
 | What do you want to know? | Which word? |
 | --- | --- |

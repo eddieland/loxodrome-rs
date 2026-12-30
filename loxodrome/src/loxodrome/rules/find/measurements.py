@@ -6,7 +6,7 @@ import ast
 import inspect
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,10 +20,10 @@ from loxodrome.rules.load import printed
 # Index the author's question too. Leave rule text and its ranking alone.
 _ALIASES = {
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
-    "crossings": "intersect intersection touch overlap crossing",
-    "distance_to": "how far apart distance between clearance separation",
-    "length": "how long distance along",
-    "length_before": "distance along offset chainage",
+    "crossings": "intersect intersection touch overlap crossing border",
+    "distance_to": "how far apart distance clearance separation",
+    "length": "how long along",
+    "length_before": "along offset chainage",
     "place_along": "offset interpolate",
     "border_distance": "distance edge boundary",
     "border_nearest": "closest edge boundary",
@@ -32,16 +32,16 @@ _ALIASES = {
     "nearest": "closest projection",
     "holds": "contains inside containment",
     "square_meters": "area size",
-    "nearest_gap": "width wide clearance narrowest pinch gap between sides",
-    "paired_gap": "width wide clearance gap between sides",
+    "nearest_gap": "width wide clearance narrowest pinch gap sides",
+    "paired_gap": "width wide clearance gap sides",
     "height_above": "vertical clearance difference elevation",
-    "heights": "slope grade gradient steep rise fall elevation",
+    "heights": "slope grade gradient steep steepest rise fall elevation",
     "height_at": "elevation interpolate",
     "max_rate": "steepest slope grade gradient",
     "rate_at": "signed slope grade gradient",
     "direction_deg": "bearing heading angle",
-    "line_direction_deg": "bearing heading bend tangent",
-    "turn_deg": "bend angle corner",
+    "line_direction_deg": "bearing heading bend tangent change",
+    "turn_deg": "bend angle corner direction change",
     "left_of": "side lateral offset",
     "between": "section stretch offsets slice",
 }
@@ -78,6 +78,7 @@ _SHARED = {
 def remember(examples: dict[str, str], file: Path, section: Record, facts: list[Use]) -> None:
     """Credit compiled calls, never a mention in a comment, import or example."""
     rule = section["rule"]["id"]
+    shapes = {u.name for u in facts if u.type == "geometry"}
     lines: dict[int, set[str]] = {}
     for site in section["sites"]:
         if site["via"] != "judge":
@@ -88,9 +89,14 @@ def remember(examples: dict[str, str], file: Path, section: Record, facts: list[
         op = "property" if "property" in site else site.get("word")
         if not op:
             continue
-        # A position count alone does not distinguish a line from an area.
-        if op == "position_count":
-            shapes = {u.name for u in facts if u.type == "geometry"}
+        # A shared operation proves a method only if the rule can reach
+        # just one of its receiver types.
+        if op == "vertex_height":
+            surveys = shapes & {"line_z", "line_maybe_z"}
+            if len(surveys) == 1:
+                owner = "Surveyed" if "line_z" in surveys else "MaybeSurveyed"
+                examples.setdefault(owner + ".height_um", rule)
+        elif op == "position_count":
             line = any(shape.startswith("line") for shape in shapes)
             if line != ("polygon" in shapes):
                 examples.setdefault("Line.places" if line else "Area.places", rule)
@@ -118,27 +124,67 @@ def remember(examples: dict[str, str], file: Path, section: Record, facts: list[
 
 
 def terms(text: str) -> set[str]:
-    """Keep the name of a profile method that rule search treats as a stop word."""
+    """Keep the method between and recognise a count in names and descriptions."""
+    text = re.sub(r"\bhow[\s_-]+many\b", "count", text, flags=re.I)
+    text = re.sub(r"\bdeep\b", "depth", text, flags=re.I)
     return words.tokens(text) | ({"between"} if re.search(r"\bbetween\b", text, re.I) else set())
 
 
-def _score(word: Measurement, text: str) -> int:
+# Subjects can qualify a question, but cannot establish a match by
+# themselves. A pin can be inside an area. It cannot have a width.
+_CONTEXT = terms("which two between along")
+_SUBJECTS = {
+    "holds": "pin place point polygon fence area",
+    "distance_to": "pin place point line path polygon area drawing",
+    "own_crossings": "path kerb",
+    "crossings": "path kerb",
+    "max_rate": "surveyed line",
+    "rate_at": "surveyed line",
+}
+_SLOPE = terms("slope grade gradient steepest")
+
+
+def _score(word: Measurement, text: str, query: set[str], groups: dict[str, set[str]]) -> int:
     if text.casefold() in (word.name, word.signature.partition("(")[0].casefold()):
         return 1000
-    query = terms(text)
     aliases = "" if word.source == "measures/" else _ALIASES.get(word.name, "")
     names = terms(word.name)
     meaning = terms(aliases)
-    about = words.tokens(word.about) - {"itself"}
-    return 10 * len(query & (names | meaning | about)) + 3 * len(query & names) + 2 * len(query & meaning)
+    direct = query & (names | meaning)
+    about = terms(word.about.partition(". ")[0])
+    # A shared object is not enough. The declaration must account for the
+    # rest of the question too, including an unfamiliar quantity.
+    missing = query - direct - about
+    if not direct:
+        # Custom declarations have no curated synonyms. Look in their
+        # description when it accounts for the entire question.
+        return int(word.source == "measures/" and not missing and bool(query - _CONTEXT))
+    if missing and word.source != "measures/":
+        missing -= terms(_SUBJECTS.get(word.name, ""))
+        if word.name == "holds":
+            # The pin can come from any other drawing.
+            missing -= terms(" ".join(groups["located"]))
+        if word.name in {"nearest_gap", "paired_gap"} and direct & {"width", "gap"}:
+            # Show both ways to measure a width, with the named one first.
+            missing -= terms("paired nearest")
+    missing -= _CONTEXT
+    if missing and not missing <= terms(" ".join(word.kinds)):
+        return 0
+    return 10 * len(direct) + 3 * len(query & names) + len(query & about)
 
 
 def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurement]:
     """Rank declarations separately from rule hits, even in an empty folder."""
     groups = _groups(schema)
+    query = terms(text)
     hits = []
     for word in (*_generated(schema, groups), *_core(groups, examples)):
-        score = _score(word, text) if text else 1
+        if word.name in {"max_rate", "rate_at"} and query & _SLOPE and word.source == "loxodrome.rules":
+            # A rate can also describe a gap, but a slope needs a survey.
+            word.kinds = sorted(groups.get("survey", ()))
+            if not word.kinds:
+                continue
+        score = _score(word, text, query, groups) if text else 1
         if score:
             if word.source != "loxodrome.rules":
                 word.about = word.about.partition(". ")[0].rstrip(".") + "."
@@ -163,20 +209,29 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
         fields = schema.fields[key]
         for group in ("Thing", name, *(schema.kinds[parent]["class"] for parent in kind["is"])):
             groups.setdefault(group, set()).add(name)
+        if fields:
+            groups.setdefault("properties", set()).add(name)
         for field in fields.values():
+            if field["link"]:
+                groups.setdefault("links", set()).add(name)
+                if field["link"] == "several" and not field["reverse_of"]:
+                    groups.setdefault("forward lists", set()).add(name)
             shape = field["type"]
             if shape not in GEOMETRY:
                 continue
             groups.setdefault(shape, set()).add(name)
-            groups.setdefault("Located", set()).add(name)
-            if field["required"] and not fields.keys() & _PLAN_METHODS:
+            groups.setdefault("located", set()).add(name)
+            # Python subclasses inherit the spatial base of their root.
+            root = kind["is"][-1] if kind["is"] else key
+            if field["required"] and field["owner"] == root and not schema.fields[root].keys() & _PLAN_METHODS:
                 groups.setdefault(shapes.get(shape, "Line"), set()).add(name)
+                groups.setdefault("Place", set()).add(name)
                 if field.get("datum"):
-                    groups.setdefault("Survey", set()).add(name)
+                    groups.setdefault("survey", set()).add(name)
     return groups
 
 
-def _kinds(groups: dict[str, set[str]], types: list[str]) -> list[str]:
+def _kinds(groups: dict[str, set[str]], types: Iterable[str]) -> list[str]:
     return sorted({kind for key in types for kind in groups.get(key, ())})
 
 
@@ -196,6 +251,7 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
     engine = json.loads(printed("engine", schema.file))["measures"]
     custom = schema.layout["measures"]
     overrides = {name.title().replace("_", "") for name in custom}
+    scalars = {"number", "whole number", "yes or no", *schema.layout["quantities"]}
     for name, declaration in (engine | custom).items():
         own = name in custom
         if not own and name.title().replace("_", "") in overrides:
@@ -206,9 +262,18 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
         )
         gives = declaration["gives"]
         result = _annotation(gives, "list") + (" | None" if declaration["may_be_none"] else "")
-        types = [_scalar(t) for t in takes]
+        types = {_scalar(t) for t in takes} - scalars
         if not own and name in ("crossings", "own_crossings"):
-            types = ["Line", "Area"]
+            # These take Thing, including a named line or polygon without
+            # owner-level shortcuts. A point alone cannot cross anything.
+            kinds = _kinds(groups, ["line", "line_z", "line_maybe_z", "polygon"])
+        else:
+            if not types <= groups.keys():
+                continue
+            # Report the main arguments, not every source of an auxiliary pin.
+            kinds = _kinds(groups, types - {"Place"} or types or {"Thing"})
+        if not kinds:
+            continue
         units = schema.layout["quantities"].get(_scalar(gives), {})
         unit = "deg" if not own and name.endswith("_deg") else ", ".join(units) or "none"
         yield Measurement(
@@ -216,7 +281,7 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
             f"{name}({arguments}) -> {result}",
             declaration["about"],
             unit,
-            _kinds(groups, types),
+            kinds,
             "measures/" if own else "kinds.py",
         )
 
@@ -233,25 +298,28 @@ _METHODS = {
     "GeoLine": {"start": "", "end": "", "length": "geometry_length"},
     "GeoLineZ": {"height_at": "geometry_height", "knows_height": "knows_height"},
     "GeoPolygon": {"holds": "geometry_holds", "square_meters": "geometry_size"},
-    "Surveyed": {"height_um": "vertex_height"},
-    "MaybeSurveyed": {"height_um": "vertex_height"},
+    "Surveyed": {"height_um": ""},
+    "MaybeSurveyed": {"height_um": ""},
     "Profile": {
         name: "along_walk" if name == "readings" else "" for name in vars(rules.Profile) if not name.startswith("_")
     },
     "Reading": {name: "" for name in vars(rules.Reading) if not name.startswith("_")},
 }
 _FUNCTIONS = {
-    "near": "Located",
-    "near_if_covered": "Located",
+    "near": "located",
+    "near_if_covered": "located",
     "nearest_gap": "Line",
     "paired_gap": "Line",
-    "height_above": "Survey",
-    "heights": "Survey",
+    "height_above": "survey",
+    "heights": "survey",
     "logarithm": "Thing",
     "square_root": "Thing",
 }
 _RECEIVERS = {
-    "Ground": ["Located"],
+    "Thing.knows": ["properties"],
+    "Thing.written": ["forward lists"],
+    "Thing.links_to": ["links"],
+    "Ground": ["located"],
     "GeoPoint": ["point"],
     "GeoLine": ["line", "line_z", "line_maybe_z"],
     "GeoLineZ": ["line_z", "line_maybe_z"],
@@ -270,8 +338,12 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 ops = "near_place near_thing"
             elif name == "near_if_covered":
                 ops = "near_place_if_covered near_thing_if_covered"
-            obj = getattr(getattr(rules, owner) if owner else rules, name)
             spelling = f"{owner}.{name}" if owner else name
+            types = _RECEIVERS.get(spelling, _RECEIVERS.get(owner, [owner])) if owner else [_FUNCTIONS[name]]
+            kinds = _kinds(groups, types)
+            if not kinds:
+                continue
+            obj = getattr(getattr(rules, owner) if owner else rules, name)
             if isinstance(obj, property):
                 assert obj.fget is not None
                 signature = f"{spelling}: {inspect.signature(obj.fget).return_annotation}"
@@ -285,10 +357,10 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
             about = (inspect.getdoc(obj) or "").splitlines()[0]
             if owner == "GeoLineZ":
                 signature = signature.replace("GeoLineZ.", "survey.")
-                about += " Use a GeoLineZ or GeoLineMaybeZ."
+                surveys = {"line_z": "GeoLineZ", "line_maybe_z": "GeoLineMaybeZ"}
+                about += " Use a " + " or ".join(label for shape, label in surveys.items() if shape in groups) + "."
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
-            types = _RECEIVERS.get(owner, [owner]) if owner else [_FUNCTIONS[name]]
             unit = "none"
             if signature.endswith(("Length", "Profile", "Reading", "list[Reading]")):
                 unit = "Length (mm, m)"
@@ -299,4 +371,4 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
             if name == "square_meters":
                 unit = "m²"
             rule = next((examples[op] for op in ops.split() if op in examples), examples.get(spelling))
-            yield Measurement(name, signature, about, unit, _kinds(groups, types), "loxodrome.rules", rule)
+            yield Measurement(name, signature, about, unit, kinds, "loxodrome.rules", rule)
