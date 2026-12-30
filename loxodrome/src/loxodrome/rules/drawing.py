@@ -1,5 +1,7 @@
 """Geometry values of the park schema."""
 
+from typing import override
+
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict
 from loxodrome.rules.measure import Ground
@@ -72,10 +74,12 @@ class GeoLineZ(_Survey):
     Use `height_at` between vertices and `height_um` on a surveyed end.
     """
 
+    @override
     def start(self) -> Surveyed:
         """Its first vertex."""
         return Surveyed(core.geometry_vertex(self._n, 0))
 
+    @override
     def end(self) -> Surveyed:
         """Its last vertex."""
         return Surveyed(core.geometry_vertex(self._n, -1))
@@ -97,10 +101,12 @@ class GeoLineMaybeZ(_Survey):
     should let the rule take another path.
     """
 
+    @override
     def start(self) -> MaybeSurveyed:
         """Its first vertex."""
         return MaybeSurveyed(core.geometry_vertex(self._n, 0))
 
+    @override
     def end(self) -> MaybeSurveyed:
         """Its last vertex."""
         return MaybeSurveyed(core.geometry_vertex(self._n, -1))

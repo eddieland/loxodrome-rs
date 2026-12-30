@@ -200,7 +200,7 @@ def _alternatives(answer: Record, data: Record, layout: Record, judge: Callable[
         for column in kinds[kind]["properties"]:
             if column["name"] != name:
                 continue
-            values = [False, True] if column["type"] == "bool" else list(column.get("choices") or [])
+            values: list[Any] = [False, True] if column["type"] == "bool" else list(column.get("choices") or [])
             if not values or len(values) > 4:
                 return
             if column["optional"]:

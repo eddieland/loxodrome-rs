@@ -184,9 +184,9 @@ def run(args: argparse.Namespace) -> int:
             print(json.dumps(response, ensure_ascii=False, allow_nan=False))
         return 0
     if unused:
-        _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
+        _table(["NAME", "UNUSED", "OPEN"], [(str(u["name"]), str(u["type"]), _at(u)) for u in unused])
     if hits:
-        _table(["RULE", "WHY", "OPEN"], [(r["id"], r["reason"], _at(r)) for r in hits])
+        _table(["RULE", "WHY", "OPEN"], [(str(r["id"]), str(r["reason"]), _at(r)) for r in hits])
     if found:
         print("MEASUREMENTS")
         if args.words:
