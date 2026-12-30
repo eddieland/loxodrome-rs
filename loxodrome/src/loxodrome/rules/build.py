@@ -11,7 +11,7 @@ from pathlib import Path
 
 from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Use, python_folder, schema_at
+from loxodrome.rules.load import Loaded, Use, python_folder, schema_at
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -100,25 +100,14 @@ def run(args: argparse.Namespace) -> int:
         if not args.report:
             raise SchemaError("Give the map to judge with --map FILE.")
         args.map = args.report.with_name("map.json")
-    checking = args.command == "check"
     multi = args.command == "judge" or export
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
-    use = _relative(args.use if checking or multi else args.rule if directory else args.rule.parent.parent)
-    if checking or multi or directory:
+    use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
+    if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        if checking:
-            files = _rules(use, suffixes=(".py",), allow_empty=True)
-            skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (use / "rules").glob(ext) if f.is_file())
-            if skipped:
-                noun = "file" if skipped == 1 else "files"
-                print(
-                    f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked.",
-                    file=sys.stderr,
-                )
-        else:
-            files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
+        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -144,7 +133,7 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError("--out needs a .wasm filename")
         else:
             out = args.out.parent
-    rows = None if checking or args.command == "compile" else _map(use, args.map, args.command)
+    rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
     work.mkdir(parents=True, exist_ok=True)
@@ -155,11 +144,7 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     folder.write_text(layout, schema.layout)
-    requested = folder.select(use, files, args.rule) if checking and args.rule else files
-    # Build each module once. Repeating it in the host would create a duplicate id.
-    files = list(dict.fromkeys(requested))
-    validate = partial(_validate, warn=False) if checking else _validate
-    batch = folder.Folder(use, files, validate) if checking or directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -197,11 +182,6 @@ def run(args: argparse.Namespace) -> int:
         modules.append(module)
         if multi:
             sources[str(module)] = core.digest(file.read_bytes())
-    budgets = use / "budgets.toml"
-    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
-    loaded = [str(path) for path in modules + measures]
-    if checking and batch:
-        return batch.checked(schema, requested, work, [*flags, str(layout), *loaded])
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)
@@ -218,6 +198,9 @@ def run(args: argparse.Namespace) -> int:
         if not args.make:
             print(f"{modules[0]}\n{layout}")
         return 0
+    budgets = use / "budgets.toml"
+    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    loaded = [str(path) for path in modules + measures]
     if args.command == "try":
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
@@ -253,6 +236,43 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         flags.append("--json")
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
+
+
+def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
+    """Build each distinct Python source once and run the judge's checks without a map."""
+    if not rules:
+        return {}
+    root = _relative(use.folder)
+    work = Path("target", "try", root)
+    work.mkdir(parents=True, exist_ok=True)
+    layout = work / "schema.json"
+    folder.write_text(layout, use.schema.layout)
+    sources = {root / "rules" / rule.file.name: rule for rule in rules}
+    batch = folder.Folder(root, list(sources), partial(_validate, warn=False), loaded=use)
+    modules: dict[str, Path] = {}
+    for file in sources:
+        if file in batch.errors:
+            continue
+        base = work / file.stem
+        module = Path(f"{base}.wasm")
+        try:
+            batch.compile(file, base, module, False)
+        except (ValueError, SchemaError) as error:
+            batch.errors[file] = str(error)
+        else:
+            modules[str(module)] = file
+    budgets = root / "budgets.toml"
+    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    measures = sorted((root / "measures").glob("*.wasm"))
+    try:
+        stopped = core.check_files([*flags, str(layout), *modules, *map(str, measures)])
+    except ValueError as error:
+        raise SchemaError(str(error)) from None
+    for name, why in stopped.items():
+        if name not in modules:
+            raise SchemaError(why)
+        batch.errors[modules[name]] = why
+    return {sources[file].file: why for file, why in batch.errors.items() if file in sources}
 
 
 def _relative(path: Path) -> Path:

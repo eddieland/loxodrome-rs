@@ -25,9 +25,8 @@ def main() -> int:
 
     upgrade = command("upgrade", "Show changes to old rule examples without importing code")
     upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
-    one = command("check", "Check types, compile and run Python and compiled examples without a map")
-    one.add_argument("rule", nargs="*", help="only these Python rule ids or paths")
-    one.set_defaults(make=False)
+    one = command("check", "Check the schema, and every rule with its examples")
+    one.add_argument("rule", nargs="*", help="only these rules")
     command("said", "Print what a rule says about itself, as JSON").add_argument("rule", help="its id or its file")
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
@@ -86,7 +85,7 @@ def main() -> int:
             return find.run(given)
         if given.command == "fuzz":
             return fuzz.run(given)
-        if given.command in ("check", "try", "judge", "report", "profile", "compile"):
+        if given.command in ("try", "judge", "report", "profile", "compile"):
             return build.run(given)
         return int(globals()[f"_{given.command}"](given))
     except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.
@@ -97,6 +96,40 @@ def main() -> int:
     except (SchemaError, OSError) as wrong:
         print(f"lox: {wrong}", file=sys.stderr)
         return 2
+
+
+def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules.check import check
+
+    skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (given.use / "rules").glob(ext) if f.is_file())
+    if skipped:
+        noun = "file" if skipped == 1 else "files"
+        print(
+            f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked.", file=sys.stderr
+        )
+    errors: dict[Path, str] = {}
+    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
+    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
+    schema = use.schema
+    print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
+    for file, why in errors.items():
+        print(f"FAILS {file}: {why}")
+    # Preserve Python's diagnostics. Only a passing result needs the compiled checks.
+    results = [check(schema, rule) if isinstance(rule.examples, (list, tuple)) else None for rule in rules]
+    rejected = build.check(use, [rule for rule, wrong in zip(rules, results) if wrong == []])
+    failed = len(errors)
+    for rule, wrong in zip(rules, results):
+        if wrong is None:
+            print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
+            failed += 1
+            continue
+        if not wrong and rule.file in rejected:
+            wrong = [rejected[rule.file]]
+        failed += bool(wrong)
+        print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")
+        for text in wrong:
+            print(f"      {text}")
+    return 1 if failed else 0
 
 
 def _said(given: argparse.Namespace) -> int:

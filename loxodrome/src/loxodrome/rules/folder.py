@@ -18,8 +18,7 @@ from uuid import uuid4
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Loaded, Use, check_duplicates, rule_ids
-from loxodrome.rules.schema import Schema
+from loxodrome.rules.load import Loaded, Use
 
 # Bound the type checker's working set and the size of a retry after a bad file.
 _BATCH = 320
@@ -91,26 +90,12 @@ def compile_rule(
     return 0
 
 
-def select(use: Path, files: list[Path], names: list[str]) -> list[Path]:
-    """Keep the order and multiplicity of the request, even when two selectors name the same file."""
-    with redirect_stdout(sys.stderr):
-        ids = rule_ids(use, files)
-    check_duplicates(ids)
-    by_id = {name: file for file, name in ids.items()}
-    by_path = {file.resolve(): file for file in files}
-    chosen = []
-    for name in names:
-        match = by_id.get(name) or by_path.get(Path(name).resolve())
-        if match is None:
-            raise SchemaError(f"there is no rule {name}. There are: {', '.join(ids.values())}")
-        chosen.append(match)
-    return chosen
-
-
 class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
-    def __init__(self, use: Path, files: list[Path], validate: Callable[[list[Path]], int]) -> None:
+    def __init__(
+        self, use: Path, files: list[Path], validate: Callable[[list[Path]], int], *, loaded: Use | None = None
+    ) -> None:
         self.errors: dict[Path, str] = {}
         self.reused = 0
         self.compiler = _digest(Path(_loxodrome_rs.__file__))
@@ -120,10 +105,11 @@ class Folder:
         if python:
             for start in range(0, len(python), _BATCH):
                 _check(python[start : start + _BATCH], validate, self.errors)
-            with redirect_stdout(sys.stderr):
-                loaded = Use.collect(use, self.errors, set(python))
+            if loaded is None:
+                with redirect_stdout(sys.stderr):
+                    loaded = Use.collect(use, self.errors)
             self.schema = loaded.schema
-            self.rules = {r.file: r for r in loaded.rules}
+            self.rules = {use / "rules" / r.file.name: r for r in loaded.rules}
             self.ids = loaded.ids
 
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
@@ -141,37 +127,6 @@ class Folder:
         flags = ["--lines"] if lines else []
         if compile_rule(file, base, module, declared, one.times, flags, key):
             raise SchemaError("compilation failed, see compiler diagnostic")
-
-    def checked(self, schema: Schema, files: list[Path], work: Path, args: list[str]) -> int:
-        """Require both the judge's admission checks and the original Python examples."""
-        from loxodrome.rules.check import check
-
-        print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
-        try:
-            stopped = core.check_files(args)
-        except ValueError as error:
-            raise SchemaError(str(error)) from None
-        failed = False
-        for file in set(files):
-            module = str(work / f"{file.stem}.wasm")
-            if module in stopped:
-                self.errors[file] = stopped.pop(module)
-        for file in files:
-            name = self.ids.get(file, str(file))
-            why = self.errors.get(file)
-            if why is not None:
-                print(f"FAILS {name} ({file}): {why}")
-                failed = True
-                continue
-            rule = self.rules[file]
-            wrong = check(schema, rule)
-            failed |= bool(wrong)
-            print(f"{'FAILS' if wrong else 'ok   '} {name}: {len(rule.examples)} examples")
-            for text in wrong:
-                print(f"      {text}")
-        for why in stopped.values():
-            print(f"FAILS {why}")
-        return int(failed or bool(stopped))
 
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""

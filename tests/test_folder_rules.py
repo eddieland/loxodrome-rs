@@ -1,6 +1,7 @@
 """Folder commands share checks and never judge stale or ambiguous builds."""
 
 import json
+import os
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -123,7 +124,9 @@ def test_bad_source(garden: Path) -> None:
     assert "2 built, 0 reused, 1 set aside" in built
     assert sorted(f.name for f in (garden / "built").glob("*.wasm")) == ["a.wasm", "c.wasm"]
     checked = run(garden, "check", ".", code=1)
-    assert "b.py" in checked and "swing.c" in checked
+    assert checked.splitlines()[1].startswith("FAILS rules/b.py:") and "swing.c" in checked
+    for name in ("swing.c", "rules/b.py"):
+        assert run(garden, "check", ".", name, code=2) == ""
     report = json.loads(run(garden, *command, code=1))
     assert list(report["builds"]) == ["swing.a", "swing.c"]
     assert report["stopped"][0]["file"] == "rules/b.py"
@@ -342,7 +345,7 @@ def test_check_runs_compiled_examples_even_on_cache_hit(garden: Path) -> None:
     settings.write_text("trial = true\n" + settings.read_text())
     assert "3 built" in run(garden, "compile", ".")
     checked = run(garden, "check", ".", "swing.c", "rules/c.py", code=1)
-    assert checked.count("FAILS swing.c") == 2 and "stopped" in checked and "swing.a" not in checked
+    assert checked.count("FAILS swing.c: 7 examples") == 2 and "stopped" in checked and "swing.a" not in checked
 
 
 def test_check_uses_judge_build_and_settings_without_a_map(garden: Path) -> None:
@@ -462,7 +465,10 @@ def test_filtered_duplicate_is_a_setup_error(garden: Path) -> None:
     path.write_text(path.read_text().replace("swing.c", "swing.a"))
     for name in ("swing.a", "rules/a.py", "swing.b"):
         assert run(garden, "check", ".", name, code=2) == ""
-    assert run(garden, "check", ".", code=1).count("FAILS swing.a") == 2
+    output = run(garden, "check", ".", code=1).splitlines()
+    assert output[1].startswith("FAILS rules/a.py: two rules are called swing.a")
+    assert output[2].startswith("FAILS rules/c.py: two rules are called swing.a")
+    assert output[3] == "ok    swing.b: 7 examples"
 
 
 def test_check_computed_selector(garden: Path) -> None:
@@ -480,3 +486,50 @@ def test_check_counts_other_sources_without_reading_them(garden: Path) -> None:
     )
     assert result.returncode == 0 and result.stdout.count("ok   ") == 3
     assert result.stderr == "lox check: skipped 3 Rust or TypeScript files. Only Python rules were checked.\n"
+
+
+def test_check_against_release(garden: Path) -> None:
+    """Set LOX_010 to the absolute path of lox in a venv with the released loxodrome==0.1.0."""
+    release = os.environ.get("LOX_010")
+    if not release:
+        pytest.skip("set LOX_010 to compare with the released command")
+    differences = []
+
+    def compare(label: str, *args: str) -> None:
+        def call(*cli: str) -> tuple[int, bytes, bytes]:
+            result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True)
+            return result.returncode, result.stdout, result.stderr
+
+        old = call(release)
+        new = call(sys.executable, "-m", "loxodrome.rules.command")
+        if new != old:
+            differences.append((label, args, old, new))
+
+    file = garden / "rules/c.py"
+    for args in (
+        (".",),
+        (str(garden), str(file)),
+        (".", "swing.b", "rules/a.py", "swing.b"),
+        (".", "missing"),
+        (".", "rules/gone.py"),
+        ("missing",),
+    ):
+        compare("selectors", *args)
+    source = file.read_text()
+    settings = file.with_suffix(".toml")
+    original = settings.read_text()
+    for label, text in (
+        ("syntax", "def broken(\n"),
+        ("import", "import missing_helper\n" + source),
+        ("exception", "raise RuntimeError('broken')\n"),
+        ("no rule", ""),
+        ("duplicate", source.replace("swing.c", "swing.a")),
+        ("examples", source.partition("EXAMPLES =")[0] + "EXAMPLES = 1\n"),
+        ("wrong", source.replace("mm(1_199)", "mm(1_198)")),
+        ("settings", source),
+    ):
+        file.write_text(text)
+        settings.write_text("[" if label == "settings" else original)
+        for selectors in ((), ("swing.b",), ("swing.c",), ("rules/c.py",)):
+            compare(label, ".", *selectors)
+    assert not differences, differences[0]

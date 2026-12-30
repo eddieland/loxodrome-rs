@@ -70,20 +70,16 @@ class Use:
     """Load a folder with schema.toml and Python rules.
 
     Pass `Path(".")` from the project root. To isolate a broken neighbour
-    set `only` to a path or a set of paths under the same folder. Loading generates
+    set `only` to one source path under the same folder. Loading generates
     kinds.py and imports trusted code. Invalid schemas, duplicate rule ids
     and malformed declarations raise SchemaError.
     """
 
-    def __init__(
-        self, folder: Path, only: Path | set[Path] | None = None, *, errors: dict[Path, str] | None = None
-    ) -> None:
+    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
-        if isinstance(only, Path):
-            only = {only}
         if errors is None:
             self._load(only, errors)
             return
@@ -96,13 +92,13 @@ class Use:
             finally:
                 sys.pycache_prefix = previous
 
-    def _load(self, only: set[Path] | None, errors: dict[Path, str] | None) -> None:
+    def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
         folder = self.folder
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
         for file in files(folder / "rules"):
-            if only is not None and file not in only:
+            if only is not None and only != file:
                 continue
             if errors is None or file not in errors:
                 try:
@@ -119,14 +115,25 @@ class Use:
             # Do not execute a rejected file just to find out which id it claims.
             if (declared := _declared_id(file)) is not None:
                 self.ids[file] = declared
-        check_duplicates(self.ids, errors)
+        by_id: dict[str, list[Path]] = {}
+        for file, name in self.ids.items():
+            by_id.setdefault(name, []).append(file)
+        for name, group in by_id.items():
+            if len(group) == 1:
+                continue
+            paths = ", ".join(map(str, group))
+            reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
+            if errors is None:
+                raise SchemaError(reason)
+            for file in group:
+                errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
         #: Loaded rules, ordered by source file name.
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
     @classmethod
-    def collect(cls, folder: Path, errors: dict[Path, str], only: set[Path] | None = None) -> Use:
+    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
-        return cls(folder, only, errors=errors)
+        return cls(folder, errors=errors)
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
@@ -142,37 +149,6 @@ class Use:
             if one.rule.id == id or one.file == Path(id):
                 return one
         raise SchemaError(f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}")
-
-
-def check_duplicates(ids: dict[Path, str], errors: dict[Path, str] | None = None) -> None:
-    """Reject an ambiguous selection, or set aside each claimant in a full build."""
-    by_id: dict[str, list[Path]] = {}
-    for file, name in ids.items():
-        by_id.setdefault(name, []).append(file)
-    for name, group in by_id.items():
-        if len(group) == 1:
-            continue
-        paths = ", ".join(map(str, group))
-        reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
-        if errors is None:
-            raise SchemaError(reason)
-        for file in group:
-            errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
-
-
-def rule_ids(folder: Path, sources: list[Path]) -> dict[Path, str]:
-    """Read ids before Ruff can edit any file. Only computed ids need an import."""
-    ids = {file: name for file in sources if (name := _declared_id(file)) is not None}
-    unknown = set(sources) - ids.keys()
-    if unknown:
-        # Discovery must not leave an old copy of a rule loaded across a Ruff edit.
-        modules = {_name(file) for file in unknown} - sys.modules.keys()
-        try:
-            ids.update(Use.collect(folder, {}, unknown).ids)
-        finally:
-            for module in modules:
-                sys.modules.pop(module, None)
-    return ids
 
 
 def python_folder(folder: Path) -> None:
