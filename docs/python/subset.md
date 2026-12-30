@@ -54,6 +54,9 @@ total = 0
 | From `math` | `ceil(slope)`, `floor(slope)`, `sqrt(slope)` |
 | Quantities | `gap + mm(150)`, `gap * 2`, `gap / 2`, `gap > mm(300)`, `abs(gap)`, `gap.count("mm")`, `gap.part_of(mm(1700))` |
 | Text | `sign == "DRY"`, `sign in ("WET PAINT", "DRY")`, `"PAINT" in sign`, `sign.startswith("WET")`, `sign.endswith("PAINT")` |
+| Units | `m(5)`, `300 * mm`, `gap.count(mm)`, `gap / cm(25)`, `6 / 2 * m`, `gap * m(3)`, `gap / seconds(2)` |
+| Collections | `sum([gap, gap], Length.zero())`, `min([gap, m(1)])`, `max([gap, m(1)])`, `sorted([m(1), gap])` |
+| Directions | `deg(-1).bearing()`, `deg(359).turn_to(deg(1))` |
 | Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
 
 The conditions above compare ordinary values. In a plain rule, write
@@ -138,6 +141,7 @@ A rule with a good reason can ask for more in `budgets.toml`.
 | `while count > 0: total += 1` | never ends | the rule ran out of steps |
 | `sqrt(slope - 3)` | ValueError | arithmetic |
 | `square_root(slope - 3, bench)` | arithmetic | arithmetic |
+| `gap / Length.zero()` | arithmetic | arithmetic |
 | `count // (count - 3)` | arithmetic | arithmetic |
 | `raise NoVerdict("cannot_measure", bench)` | cannot_measure | cannot_measure |
 | `seats[3]` | IndexError | index out of bounds. Check the length before indexing |
@@ -172,6 +176,10 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `[count, slope]` | a list holds values of one type, and here are int and float | `[float(count), slope]` |
 | `seats == [3, 1, 2]` | list[int] cannot be compared with list[int] | `all(a == b for a, b in zip(seats, [3, 1, 2], strict=True))` |
 | `count and slope` | as a value, `and` joins only what is true or false. So does `or` after such a value. Write `… if … else …` | `slope if count else 0.0` |
+| `6 / (2 * m)` | `/` does not work with int and Length | `6 / 2 * m` |
+| `gap > 0` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `gap > Length.zero()` |
+| `m(2) == 2` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `m(2) == m(2)` |
+| `m(1) + 2` | `+` does not work with Length and int. Give the number a unit, such as mm(300) | `m(1) + m(2)` |
 | `not gap` | Length is neither true nor false. Compare it with another one | `gap == mm(0)` |
 | `count & 1` | the line should end here. Here is `&` | `count % 2` |
 | `seats[::2]` | a compiled rule has only `[a:b]` and `[::-1]` | `[seats[at] for at in range(0, len(seats), 2)]` |

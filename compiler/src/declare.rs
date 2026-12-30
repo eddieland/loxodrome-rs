@@ -61,6 +61,27 @@ impl Reader<'_> {
     }
   }
 
+  /// Format 3 stores only a quantity name on a limit or input. Two different
+  /// scales under that name would make the same slot mean different things.
+  fn declared_quantity(&self, q: usize, at: Span) -> Done<usize> {
+    let current = &self.world.quantities[q];
+    if crate::units::quantity(&current.name) == Some(q)
+      && let Some(file) = self.world.schema
+      && let Some(Item::Quantity(own)) = self.world.item(file, &current.name)
+      && *own != q
+    {
+      let units = &self.world.quantities[*own].units;
+      if units.len() != current.units.len() || !units.iter().all(|u| current.units.contains(u)) {
+        let name = &current.name;
+        return Err(Problem::new(
+          at,
+          format!("the schema's {name} and the built-in {name} cannot mix"),
+        ));
+      }
+    }
+    Ok(q)
+  }
+
   /// The value behind a name at the top of the file.
   fn named<'e>(&'e self, value: &'e Expr) -> &'e Expr {
     if let Kind::Name(name) = &value.kind
@@ -97,19 +118,13 @@ impl Reader<'_> {
       });
     };
     let wrong = || Problem::new(value.at, "a compiled rule needs a length such as `mm(300)`");
-    let name = self.known(function);
-    let (quantity, unit) = match name {
-      "mm" => (0, "mm".into()),
-      "meters" => (0, "m".into()),
-      _ => {
-        let Kind::Name(name) = &function.kind else {
-          return Err(wrong());
-        };
-        let Some(Item::Quantity(number)) = self.world.item(self.file, name) else {
-          return Err(wrong());
-        };
-        (*number, self.text(values.get(1).ok_or_else(wrong)?)?)
-      }
+    let Kind::Name(name) = &function.kind else {
+      return Err(wrong());
+    };
+    let (quantity, unit) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned()),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?),
+      _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
@@ -198,7 +213,7 @@ pub fn rule(world: &World) -> Done<Rule> {
   let of = match of.map(|value| (value.at, &value.kind)) {
     None => None,
     Some((at, Kind::Name(name))) => match world.item(0, name) {
-      Some(Item::Quantity(number)) => Some(*number),
+      Some(Item::Quantity(number)) => Some(read.declared_quantity(*number, at)?),
       _ => {
         return Err(Problem::new(
           at,
@@ -275,7 +290,7 @@ pub fn rule(world: &World) -> Done<Rule> {
         None => None,
         Some(value) => match &value.kind {
           Kind::Name(n) => match world.item(0, n) {
-            Some(Item::Quantity(q)) => Some(*q),
+            Some(Item::Quantity(q)) => Some(read.declared_quantity(*q, value.at)?),
             _ => return Err(wants("numbers")),
           },
           _ => {

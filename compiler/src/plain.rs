@@ -92,35 +92,34 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
         )),
         None,
       ) => true,
-      (
-        None,
-        Some((
-          _,
-          Expr {
-            kind: Kind::Call(unit, values, keys),
-            ..
-          },
-        )),
-      ) if keys.is_empty() => {
-        let unit = match (name(unit), values.as_slice()) {
-          ("mm", [_]) if of == "Length" => "mm",
-          ("meters", [_]) if of == "Length" => "m",
-          (
-            q,
+      (None, Some((_, step))) => {
+        let symbol = |word: &Expr| {
+          crate::units::unit(name(word))
+            .filter(|(q, _)| Some(*q) == crate::units::quantity(of))
+            .map(|(_, u)| u)
+        };
+        let (value, unit) = match &step.kind {
+          Kind::Math("*", value, word) => (&**value, symbol(word).ok_or_else(wrong)?),
+          Kind::Call(word, args, keys) if keys.is_empty() => match args.as_slice() {
+            [value] => (value, symbol(word).ok_or_else(wrong)?),
             [
-              _,
+              value,
               Expr {
                 kind: Kind::Text(u), ..
               },
-            ],
-          ) if q == of => u.as_str(),
+            ] if name(word) == of => (value, u.as_str()),
+            _ => return Err(wrong()),
+          },
           _ => return Err(wrong()),
         };
         let suffix = format!("_{}", unit.replace('/', "_per_").to_lowercase());
-        if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&suffix) {
+        if !arg.name.ends_with(&suffix) {
+          return Err(Problem::new(at, "round_to must use the quantity and unit of the limit"));
+        }
+        if !matches!(value.kind, Kind::Int(1) | Kind::Float(1.0)) {
           return Err(Problem::new(
             at,
-            "format 3 can round only to one unit of the limit's name",
+            "format 3 can round only to one named unit. This step needs format 4 in 0.2.0",
           ));
         }
         false

@@ -116,6 +116,7 @@ IMPORTS = {
     "math": {"ceil", "floor", "sin", "sqrt"},
     "typing": {"Literal", "NamedTuple"},
     "loxodrome.rules": {"AtMost", "Length", "Links", "Measured", "NoVerdict", "in_order", "meters", "mm", "rule"}
+    | {"m", "cm", "deg", "seconds"}
     | {"Drawn", "Example", "draw", "fails", "logarithm", "square_root"},
     "{folder}.kinds": {"Bench", "Post"},
     "{folder}.words": {"longest"},
@@ -245,7 +246,8 @@ def _same(name: str, value: Any) -> list[str]:
         case None:
             return [f"{name} is None"]
         case Quantity():
-            return [f'{name}.count("um") == {value.count("um")!r}']
+            unit = next(u for u, scale in value.units.items() if scale == 1)
+            return [f'{name}.count("{unit}") == {value.count(unit)!r}']
         case Thing():
             return [f"{name} == bench" if value.id == "B" else f"{name} == bench.posts[{'PQ'.index(value.id)}]"]
         case list() | tuple():

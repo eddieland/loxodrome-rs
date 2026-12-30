@@ -7,7 +7,8 @@ use super::{Body, Done, Fault, code, float, get, gets, set, tee};
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
-use crate::types::{AREA, LENGTH, LINE, POINT, Type};
+use crate::types::{AREA, LINE, POINT, Type};
+use crate::units::{ANGLE, AREA_SIZE, SLOPE};
 use crate::words::{FROM, MEASURE};
 use crate::world::Item;
 use crate::{Problem, hint};
@@ -43,7 +44,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
       for (base, words) in [
         (POINT, &["place"][..]),
         (LINE, &["start", "end", "places", "length", "nearest"][..]),
-        (AREA, &["places", "holds", "square_meters"][..]),
+        (AREA, &["places", "holds", "square_meters", "size"][..]),
       ] {
         if kinds.is(base) {
           add(crate::types::BASES[base], words);
@@ -51,7 +52,12 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         }
       }
     }
-    Type::Quantity(_) => add("Quantity", &["count", "rounded", "part_of"]),
+    Type::Quantity(one) => {
+      add("Quantity", &["count", "rounded", "part_of"]);
+      if one.number == ANGLE {
+        add("Angle", &["bearing", "turn_to"]);
+      }
+    }
     Type::Profile => add(
       "Profile",
       &[
@@ -78,7 +84,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         add("GeoLineZ", &["height_at", "knows_height"]);
       }
     }
-    Type::Geometry("GeoPolygon") => add("GeoPolygon", &["holds", "square_meters"]),
+    Type::Geometry("GeoPolygon") => add("GeoPolygon", &["holds", "square_meters", "size"]),
     Type::Surveyed | Type::MaybeSurveyed => {
       add("Ground", &["distance_to"]);
       add(
@@ -220,19 +226,23 @@ impl Body<'_, '_> {
         };
         return self.measured(value, out);
       }
-      Some(Item::Known(unit @ ("mm" | "meters"))) => {
+      Some(Item::Unit(q, symbol)) => {
         let ([value], []) = (values, named) else {
-          return Err(Problem::new(at, format!("`{unit}` takes one number")));
+          return Err(Problem::new(at, format!("`{name}` takes one number")));
         };
-        let (quantity, unit) = match unit {
-          "mm" => (LENGTH, "mm"),
-          _ => (LENGTH, "m"),
+        return self.in_unit(q, symbol, value, at, out);
+      }
+      Some(Item::Known("slope")) => {
+        let ([fall, run], []) = (values, named) else {
+          return Err(Problem::new(at, "write `slope(fall, run)` with two lengths"));
         };
-        let unit = Expr {
-          at,
-          kind: Kind::Text(unit.into()),
-        };
-        return self.amount(quantity, value, &unit, out);
+        self.fitting(fall, &Type::length(), "the fall is", out)?;
+        out.extend([float(1000.), Op::W(W::F64Mul)]);
+        self.fitting(run, &Type::length(), "the run is", out)?;
+        self.nonzero(at, out);
+        out.push(Op::W(W::F64Div));
+        self.shared.used.calls.insert("slope".to_owned());
+        return Ok(self.shared.world.quantity_type(SLOPE));
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
       Some(Item::Known(math @ ("square_root" | "logarithm"))) => {
@@ -594,7 +604,29 @@ impl Body<'_, '_> {
         format!("write a number and a unit: `{name}(1, \"…\")`"),
       ));
     };
+    if !matches!(unit.kind, Kind::Text(_)) {
+      return Err(Problem::new(unit.at, "write the unit in quotes"));
+    }
     self.amount(number, count, unit, out)
+  }
+
+  pub(super) fn in_unit(
+    &mut self,
+    number: usize,
+    symbol: &str,
+    count: &Expr,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    self.amount(
+      number,
+      count,
+      &Expr {
+        at,
+        kind: Kind::Text(symbol.into()),
+      },
+      out,
+    )
   }
 
   /// A number of a unit, in whole base units.
@@ -946,6 +978,28 @@ impl Body<'_, '_> {
     Ok(())
   }
 
+  /// Match Angle.bearing, including a tiny negative angle that wraps to a full
+  /// turn.
+  fn bearing(&mut self, out: &mut Vec<Op>) {
+    let angle = self.local(ValType::F64);
+    out.extend([
+      tee(angle),
+      get(angle),
+      float(360000.),
+      Op::W(W::F64Div),
+      Op::W(W::F64Floor),
+      float(360000.),
+      Op::W(W::F64Mul),
+      Op::W(W::F64Sub),
+      tee(angle),
+      float(0.),
+      get(angle),
+      float(360000.),
+      Op::W(W::F64Ne),
+      Op::W(W::Select),
+    ]);
+  }
+
   // Words.
 
   pub(super) fn method(
@@ -966,6 +1020,10 @@ impl Body<'_, '_> {
           let address = self.new_measured(0, at, out);
           out.push(get(address));
           return Ok(Type::Measured);
+        }
+        Some(Item::Quantity(q)) if name == "zero" && values.is_empty() && named.is_empty() => {
+          out.push(float(0.));
+          return Ok(self.shared.world.quantity_type(*q));
         }
         Some(Item::Kind(_) | Item::Quantity(_)) => {
           return Err(Problem::new(
@@ -1125,7 +1183,7 @@ impl Body<'_, '_> {
       (Type::Thing(_), "nearest" | "holds") => &[Type::Place],
       (Type::Measured, "at") | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
-      (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
+      (Type::Quantity(_), "part_of" | "turn_to") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
       _ => &[],
     };
@@ -1142,6 +1200,36 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     match (&kind, name) {
+      (Type::Quantity(_), "bearing" | "turn_to") => {
+        self.bearing(out);
+        if name == "turn_to" {
+          let before = self.keep(&kind, out)[0];
+          self.fitting(&values[0], &kind, "turn_to takes", out)?;
+          self.bearing(out);
+          let change = self.local(ValType::F64);
+          out.extend([
+            get(before),
+            Op::W(W::F64Sub),
+            tee(change),
+            float(360000.),
+            Op::W(W::F64Sub),
+            get(change),
+            get(change),
+            float(180000.),
+            Op::W(W::F64Gt),
+            Op::W(W::Select),
+            tee(change),
+            float(360000.),
+            Op::W(W::F64Add),
+            get(change),
+            get(change),
+            float(-180000.),
+            Op::W(W::F64Le),
+            Op::W(W::Select),
+          ]);
+        }
+        return Ok(kind);
+      }
       (Type::Quantity(one), "count") => {
         let factor = self.factor(one.number, &values[0])?;
         out.extend([float(factor), Op::W(W::F64Div)]);
@@ -1309,7 +1397,7 @@ impl Body<'_, '_> {
         out.extend([number(1), Op::W(W::I32Eq)]);
         return Ok(Type::Bool);
       }
-      (Type::Thing(_) | Type::Geometry(_), "square_meters") => {
+      (Type::Thing(_) | Type::Geometry(_), "square_meters" | "size") => {
         Self::word(
           if matches!(kind, Type::Geometry(_)) {
             "geometry_size"
@@ -1318,6 +1406,10 @@ impl Body<'_, '_> {
           },
           out,
         );
+        if name == "size" {
+          out.extend([float(100.), Op::W(W::F64Mul)]);
+          return Ok(self.shared.world.quantity_type(AREA_SIZE));
+        }
         return Ok(Type::Float);
       }
       (Type::Geometry(_), "knows_height") => {

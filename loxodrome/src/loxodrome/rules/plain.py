@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NoReturn
 
+from loxodrome.rules import quantities
 from loxodrome.rules.errors import SchemaError
 
 
@@ -33,7 +34,7 @@ KINDS = {
 WORDS = [kind.word for kind in KINDS.values()]
 SIGNS = {ast.LtE: "<=", ast.GtE: ">=", ast.Lt: "<", ast.Gt: ">", ast.Eq: "==", ast.NotEq: "!="}
 ANSWERS = ("check", "Pass", "Fail", "Skip", "Gap", "Done")
-UNITS = {"mm": "mm", "meters": "m"}
+UNITS = {word: unit for word, unit in vars(quantities).items() if isinstance(unit, quantities.Unit)}
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,9 @@ class Literals:
                 return pairs
             case ast.Call(ast.Name(word), [arg], []) if key and word in UNITS:
                 if self.millimetres is None or (word == "mm" and key in self.millimetres):
-                    return self._amount(node, word, arg, UNITS[word], key)
+                    return self._amount(node, word, arg, UNITS[word].symbol, key)
+            case ast.BinOp(arg, ast.Mult(), ast.Name(word)) if key and word in UNITS and self.millimetres is None:
+                return self._amount(node, word, arg, UNITS[word].symbol, key)
             case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []) if key and self.millimetres is None:
                 return self._amount(node, word, arg, unit, key)
         if self.millimetres is not None or path:
@@ -210,10 +213,10 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         if not matches(key, number, step):
             no(arg, f"{key}: round_to must use the quantity and unit of the limit")
         for one in [value, *(number.range or ())]:
-            if one is not None and base(one) % number.round_to.count:
+            if one is not None and isinstance(step.count, int) and base(one) % step.count:
                 no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
         if step.count != 1:
-            no(arg, f"{key}: format 3 can round only to one {step.unit}. Use exact=True or a step of one unit")
+            no(arg, f"{key}: format 3 can round only to one {step.unit}. This step needs format 4 in 0.2.0")
     return number
 
 
@@ -228,7 +231,7 @@ def matches(key: str, number: Number, value: Any) -> bool:
         return type(value) is int
     if not isinstance(value, Amount):
         return False
-    of = "Length" if value.word in UNITS else value.word
+    of = UNITS[value.word].kind.__name__ if value.word in UNITS else value.word
     return number.of == of and key.endswith(suffix(value.unit))
 
 
@@ -534,7 +537,10 @@ def _imports(
     tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST]
 ) -> None:
     """Only lower direct imports whose names still mean what the author wrote."""
-    reserved = {*UNITS, *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
+    # A short name such as s can still be an unrelated local in an old rule.
+    symbols = {node.id for expr in judge.args.defaults for node in ast.walk(expr) if isinstance(node, ast.Name)}
+    reserved = {"mm", "meters", *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
+    reserved.update(UNITS.keys() & symbols)
     reserved.update(("emit", "distance", "height_at", "knows_height", "When", "Length"))
     direct: set[str] = set()
     for statement in tree.body:
@@ -545,10 +551,16 @@ def _imports(
             key = item.asname or item.name
             if key == "*":
                 no(statement, "name the imports of a plain check")
+            if ours and (item.name in UNITS or item.name in {unit.kind.__name__ for unit in UNITS.values()}):
+                reserved.add(item.name)
             if key in reserved:
                 if not ours or item.asname or key in direct or statement.lineno > judge.lineno:
                     no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
                 direct.add(key)
+    for number in numbers.values():
+        for item in (number.value, number.round_to, *(number.range or ())):
+            if isinstance(item, Amount) and item.word in UNITS and number.of not in direct:
+                no(number.arg, f"the schema's {number.of} and the built-in {number.of} cannot mix")
     for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
             if node.id not in direct or not isinstance(node.ctx, ast.Load):

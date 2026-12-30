@@ -90,6 +90,8 @@ class Quantity:
         if isinstance(unit, str):
             return unit
         if type(self) is not unit.kind:
+            if type(self).__name__ == unit.kind.__name__:
+                raise TypeError(f"the schema's {unit.kind.__name__} and the built-in {unit.kind.__name__} cannot mix")
             raise TypeError(f"{unit.symbol} measures {unit.kind.__name__}, not {type(self).__name__}")
         return unit.symbol
 

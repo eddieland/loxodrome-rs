@@ -253,8 +253,8 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
     // give a list, and Python would remember what comes into it.
     let unit = |name: &Expr| match &name.kind {
       Kind::Name(name) => match world.item(file, name) {
-        Some(Item::Quantity(_)) => true,
-        Some(Item::Known(name)) => ["mm", "meters", "sqrt", "ceil", "floor"].contains(name),
+        Some(Item::Quantity(_) | Item::Unit(..)) => true,
+        Some(Item::Known(name)) => ["sqrt", "ceil", "floor"].contains(name),
         None => ["abs", "bool", "float", "int", "max", "min", "round"].contains(&name.as_str()),
         _ => false,
       },
@@ -774,8 +774,26 @@ impl<'s, 'a> Body<'s, 'a> {
   fn factor(&mut self, quantity: usize, unit: &Expr) -> Done<f64> {
     let known = &self.shared.world.quantities[quantity];
     let names = || known.units.iter().map(|one| one.0.as_str());
-    let Kind::Text(name) = &unit.kind else {
-      return Err(Problem::new(unit.at, "write the unit in quotes"));
+    let name = match &unit.kind {
+      Kind::Text(name) => name.as_str(),
+      Kind::Name(word) if let Some(Item::Unit(q, symbol)) = self.item(word) => {
+        if *q != quantity {
+          let of = &self.shared.world.quantities[*q].name;
+          let message = if *of == known.name {
+            format!("the schema's {of} and the built-in {of} cannot mix")
+          } else {
+            format!("{word} measures {of}, not {}", known.name)
+          };
+          return Err(Problem::new(unit.at, message));
+        }
+        *symbol
+      }
+      _ => {
+        return Err(Problem::new(
+          unit.at,
+          "write the unit in quotes or use an imported unit",
+        ));
+      }
     };
     let Some((name, factor)) = known.units.iter().find(|one| one.0 == *name) else {
       let known = names().collect::<Vec<_>>().join(", ");
@@ -1240,6 +1258,12 @@ impl<'s, 'a> Body<'s, 'a> {
     }
     if !got.fits(wanted) {
       let more = match (got, wanted) {
+        (Type::Quantity(a), Type::Quantity(b)) if a.name == b.name => {
+          return Err(Problem::new(
+            at,
+            format!("the schema's {} and the built-in {} cannot mix", a.name, b.name),
+          ));
+        }
         (Type::Ground, Type::Place) => ". Get Place from the thing itself, as in `slide.nearest(post.place())`",
         (Type::Int | Type::Float, Type::Quantity(_)) => ". Give the number a unit, such as mm(300)",
         (Type::Int | Type::Bool, Type::Float) => ". In Python it stays a whole number: write `2.0` or `float(…)`",

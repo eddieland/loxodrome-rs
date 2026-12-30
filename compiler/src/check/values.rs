@@ -7,6 +7,7 @@ use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_PROPERTY, COUNT, Helper, Op, Own, VALUES, at as offset};
 use crate::types::{THING, Type};
+use crate::units::{AREA_SIZE, DURATION, SPEED};
 use crate::world::{Holds, Item};
 
 impl Body<'_, '_> {
@@ -632,6 +633,12 @@ impl Body<'_, '_> {
   }
 
   fn math(&mut self, sign: &str, left: &Expr, right: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    if sign == "*"
+      && let Kind::Name(name) = &right.kind
+      && let Some(Item::Unit(q, symbol)) = self.item(name)
+    {
+      return self.in_unit(*q, symbol, left, at, out);
+    }
     let one = self.value(left, out)?;
     let mut second = Vec::new();
     let two = self.value(right, &mut second)?;
@@ -696,8 +703,20 @@ impl Body<'_, '_> {
       (a, "+" | "-" | "*", b) if whole(a) && whole(b) => Type::Int,
       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
       (Type::Quantity(a), "+" | "-", Type::Quantity(b)) if a == b => one.clone(),
+      (Type::Quantity(a), _, Type::Quantity(b)) if a != b && a.name == b.name => {
+        return Err(Problem::new(at, incomparable([&one, &two])));
+      }
       (Type::Quantity(_), "*" | "/", b) if b.is_number() => one.clone(),
       (a, "*", Type::Quantity(_)) if a.is_number() => two.clone(),
+      (Type::Quantity(a), "*", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => {
+        out.append(&mut second);
+        out.extend([Op::W(W::F64Mul), float(1e10), Op::W(W::F64Div)]);
+        return Ok(self.shared.world.quantity_type(AREA_SIZE));
+      }
+      (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => Type::Float,
+      (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && b.number == DURATION => {
+        self.shared.world.quantity_type(SPEED)
+      }
       (Type::Quantity(_), "/", Type::Quantity(_)) => {
         return wrong(". Write `one.part_of(other)` for a part such as 0.5");
       }
@@ -719,10 +738,7 @@ impl Body<'_, '_> {
     self.number_as_float(&two, right.at, &mut second);
     out.append(&mut second);
     if sign == "/" && !safe {
-      let divisor = self.local(ValType::F64);
-      out.extend([tee(divisor), float(0.0), Op::W(W::F64Eq)]);
-      self.fail_if(code(Fault::Zero, at), out);
-      out.push(get(divisor));
+      self.nonzero(at, out);
     }
     out.push(Op::W(match sign {
       "+" => W::F64Add,
@@ -731,6 +747,13 @@ impl Body<'_, '_> {
       _ => W::F64Div,
     }));
     Ok(result)
+  }
+
+  pub(super) fn nonzero(&mut self, at: Span, out: &mut Vec<Op>) {
+    let divisor = self.local(ValType::F64);
+    out.extend([tee(divisor), float(0.0), Op::W(W::F64Eq)]);
+    self.fail_if(code(Fault::Zero, at), out);
+    out.push(get(divisor));
   }
 
   // Lists.
@@ -1200,10 +1223,20 @@ fn incomparable(kinds: [&Type; 2]) -> String {
   let [one, two] = kinds;
   let more = if kinds.contains(&&Type::Place) {
     ". For places, write `one.distance_to(other) <= mm(1)`"
+  } else if let [Type::Quantity(a), Type::Quantity(b)] = kinds
+    && a.name == b.name
+  {
+    return format!("the schema's {} and the built-in {} cannot mix", a.name, b.name);
   } else if kinds.iter().any(|kind| matches!(kind, Type::Maybe(_))) {
     ". One of them can be None: test it first with `is not None`"
   } else if kinds.iter().any(|kind| matches!(kind, Type::Quantity(_))) && kinds.iter().any(|kind| kind.is_number()) {
-    ". Give the number a unit, such as mm(300)"
+    let q = if one.is_number() { two } else { one };
+    return format!(
+      "{} cannot be compared with {}. Give the number a unit, such as mm(300). For zero use {}.zero()",
+      one.shown(),
+      two.shown(),
+      q.shown()
+    );
   } else {
     ""
   };

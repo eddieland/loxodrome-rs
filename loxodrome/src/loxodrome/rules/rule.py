@@ -1022,6 +1022,11 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
 
     def declaration(n: Limit) -> dict[str, Any]:
+        if n.of is not None:
+            name = n.of.__name__
+            own = getattr(schema.module, name, None)
+            if isinstance(own, type) and issubclass(own, Quantity) and own is not n.of and own.units != n.of.units:
+                raise SchemaError(f"{n.name}: the schema's {name} and the built-in {name} cannot mix")
         data: dict[str, Any] = dict(
             name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__
         )

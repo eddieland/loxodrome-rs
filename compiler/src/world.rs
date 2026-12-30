@@ -8,6 +8,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+use loxodrome_digest::units::QUANTITIES;
+
 use crate::ast::{Block, Class, Constant, Expr, File, Function, Kind, Span};
 use crate::types::{AREA, BASES, Kinds, LINE, Named, POINT, Type};
 use crate::{Problem, hint};
@@ -21,6 +23,7 @@ pub enum Item {
   Constant(usize),
   Kind(usize),
   Quantity(usize),
+  Unit(usize, &'static str),
   /// A name of `loxodrome.rules`, `math` or `typing`.
   Known(&'static str),
   /// A compiled rule has no use for it, and says so where it is used.
@@ -181,7 +184,8 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 70] = [
+const LOX: &[&str] = &[
+  "slope",
   "distance",
   "height_at",
   "knows_height",
@@ -213,7 +217,6 @@ const LOX: [&str; 70] = [
   "Below",
   "Drawn",
   "Example",
-  "Length",
   "Line",
   "Links",
   "Measured",
@@ -231,8 +234,6 @@ const LOX: [&str; 70] = [
   "square_root",
   "fails",
   "link",
-  "meters",
-  "mm",
   "near",
   "near_drawn",
   "near_if_covered",
@@ -260,16 +261,6 @@ pub const KINDS: &str = "kinds";
 pub const SCRIPT: &str = "$typescript";
 const SCRIPT_WORDS: [&str; 7] = ["$at", "$first", "$found", "$maybe_at", "$maybe_at_end", "$or", "$round"];
 const MATH: [&str; 3] = ["ceil", "floor", "sqrt"];
-const LENGTH: [(&str, f64); 7] = [
-  ("um", 1.0),
-  ("mm", 1e3),
-  ("cm", 1e4),
-  ("m", 1e6),
-  ("km", 1e9),
-  ("in", 25_400.0),
-  ("ft", 304_800.0),
-];
-
 impl Property {
   fn unclear(owner: usize, name: &str) -> Self {
     Self {
@@ -364,11 +355,13 @@ impl World {
         strange: Vec::new(),
       });
     }
-    world.quantities.push(QuantityOf {
-      name: "Length".into(),
-      units: LENGTH.iter().map(|(unit, factor)| ((*unit).into(), *factor)).collect(),
-      words: HashMap::new(),
-    });
+    for (name, units) in QUANTITIES {
+      world.quantities.push(QuantityOf {
+        name: name.into(),
+        units: units.iter().map(|(unit, factor)| ((*unit).into(), *factor)).collect(),
+        words: HashMap::new(),
+      });
+    }
     for (number, (name, file)) in files.iter().enumerate() {
       world.names.push(crate::path(name));
       world.scopes.push(HashMap::new());
@@ -439,6 +432,8 @@ impl World {
     for (number, (_, file)) in files.iter().enumerate() {
       for (from, name, at, here) in &file.imports {
         let item = match from.as_str() {
+          "loxodrome.rules" if let Some((q, symbol)) = crate::units::unit(name) => Item::Unit(q, symbol),
+          "loxodrome.rules" if let Some(q) = crate::units::quantity(name) => Item::Quantity(q),
           "typing" | "math" | "__future__" | "loxodrome.rules" | "collections.abc" => known(name)
             .filter(|name| (from == "math") == MATH.contains(name))
             .filter(|name| (from == "collections.abc") == (*name == "Iterable"))
@@ -453,7 +448,6 @@ impl World {
                 "Thing" | "Point" | "Line" | "Area" => {
                   Item::Kind(BASES.iter().position(|one| *one == name).unwrap_or_default())
                 }
-                "Length" => Item::Quantity(0),
                 _ => Item::Known(name),
               },
             ),
