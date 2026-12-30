@@ -13,7 +13,13 @@ import it and Ruff can edit it. The wheel builds Python.
    ```sh
    lox find . Bin.level
    lox find . --words "too full"
+   lox find . --words "crosses itself"
    ```
+
+   Before writing a measurement or computing it outside the rule, search
+   by what it does. Check the measurements even if no rule matches. See
+   “Find a measurement” in the Python guide under “Write a rule”.
+   Import `own_crossings` for one line or `crossings` for two from `kinds.py`.
 
    Read the closest rule and its settings. A field hit means it can read the
    field. A word hit may just be a comment. Extend a suitable rule.
@@ -25,6 +31,9 @@ import it and Ruff can edit it. The wheel builds Python.
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
    Repeat for exceptions. Omit a needed field.
+   For a permit without geometry, use `Measured(int(not permit.signed))`
+   and `fails("P", 1)` for an unsigned permit. Omit the pin only if no
+   kind in the key declares geometry. Optional drawings count.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Start with the [complete Python rule](references/bin.md). Put severity and
    exceptions on `@rule`, value and reason on each limit. Write each value

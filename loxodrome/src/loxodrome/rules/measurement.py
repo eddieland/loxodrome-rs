@@ -24,7 +24,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place
 from loxodrome.rules.quantities import Length, Quantity
-from loxodrome.rules.schema import Line, Schema, Thing
+from loxodrome.rules.schema import Line, Links, Property, Schema, Thing
 
 _Function = TypeVar("_Function", bound=Callable[..., Any])
 
@@ -154,6 +154,22 @@ class _Neighbours(Sequence[_Near]):
             raise IndexError(at)
         one = int(raw)
         return cast(_Near, self.kinds[core.kind(one)](one))
+
+
+def incoming(thing: Thing, link: Links[_Near], /) -> Links[_Near]:
+    """One source per forward entry, including repeats.
+
+    Give a reverse property as in `incoming(post, Post.carries)`. Order is
+    concrete kind number, live table row and forward list position.
+    Incomplete evidence gives the same gap as reading `post.carries`.
+    """
+    prop = cast(Property, link)
+    if not isinstance(prop, Property) or prop.reverse_of is None or not isinstance(thing, prop.owner):
+        raise TypeError("incoming needs a reverse list of this kind")
+    found = core.incoming(thing._n, prop.number)
+    if found < 0:
+        raise prop.missing(thing, "missing_link")
+    return tuple(_Neighbours[_Near](found, thing.schema.kinds))
 
 
 def line_through(places: Iterable[Place], /) -> Line:
@@ -472,6 +488,7 @@ __all__ = [
     "edited",
     "editions",
     "engine_word",
+    "incoming",
     "line_through",
     "measurement",
     "named_in",

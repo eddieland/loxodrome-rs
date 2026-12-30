@@ -12,6 +12,7 @@ Run `lox upgrade FOLDER` to preview mechanical edits.
 | `schema.toml` | `name`, `version`, `crs = "OGC:CRS84"`, `kind`, `about`, `is` for inheritance. A field has `holds`, `choice`, `link` or `links`. Keep `unit`, `required`, `may_be_none`, `at_least` and `reverse`. Keep `yes or no`, `whole number`, `Length`, `point` and `line` geometry. Map positions are longitude then latitude in integer nanodegrees. |
 | `rules/NAME.py`, `.ts` or `.rs`, optional `rules/NAME.toml` for Python | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). Settings give the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
 | Values | A missing field is unknown. Where allowed, null means known absence. An empty list is supplied. A missing table is unknown on a map. Examples supply empty tables. A gap proves no pass. |
+| Links in 0.1.x | Forward lists preserve order and repeats. A reverse property gives each source once in ascending map ID byte order. |
 | Limits | By default, round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
 | Examples | Draw metres east then north. Check the measured value, place and comparison key on failure. Expect a reason for a gap. A broken target on a complete map can give `schema`. |
 
@@ -47,7 +48,10 @@ main `stopped` list even if its settings say `trial = true`.
 Keep `findings`, `gaps`, `stopped`
 and their counterparts in `tried`. A rule finding gives `rule`, `key`,
 `subjects`, `measured`, `unit`, `severity`, `limit.value` and `at`
-(`lon_ndeg`, `lat_ndeg`). A gap gives `rule`, `key`, `subjects`, `reason`
+(`lon_ndeg`, `lat_ndeg`). A finding on kinds without drawings can now
+give `at: null` with `no_place: true` where the rule used to stop.
+Check for coordinates before plotting and keep the finding in lists.
+A gap gives `rule`, `key`, `subjects`, `reason`
 and `about`. Keep repeated keys. Join escaped subject ids with `/` after the
 rule id for a single subject or link.
 See [escaping and schema findings](results.md).
@@ -61,6 +65,14 @@ Zero means success. Read diagnostics on failure.
   Module bytes, imports, budgets and the host protocol can change on any build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
+  - **[Repaired wrong pass](geometry.md#when-siblings-share-a-forward-field).**
+    With `links = "Net"` and `reverse = "posts"` on `Post.carries`, 0.1.0
+    scanned both Net and Slide for `Frame.posts` but checked only Net's
+    coverage. Replaying a saved pass can now give `outside_coverage` about
+    `slide`. An empty window cannot rule out slides beyond it. If you have
+    the complete `slide` table, send it (even if empty) and set
+    `covers.kinds.slide` to `"world"`. To accept both kinds, declare
+    `links = "Frame"`. Both tables still need coverage.
 - Ignore extra JSON fields. Wording, order, text output, timings and digests
   can change. Private names, names beginning with an underscore, implementation
   modules and Rust `printed` items can change. This includes `engine_word`,
@@ -71,6 +83,9 @@ Zero means success. Read diagnostics on failure.
 
 These work today. Keep examples if you depend on them.
 
+- **[Incoming occurrences](geometry.md#which-row-came-first)** in all
+  three languages. `incoming` counts repeated entries separately and
+  follows the live order supplied to each table.
 - **[Exact comparison](numbers.md#full-readings).** Opt in per limit
   with `exact` in the rule or `[comparison]` in its settings. The engine
   compares the full reading and keeps the named unit in reports.
@@ -114,6 +129,14 @@ These work today. Keep examples if you depend on them.
   flags, JSON formats and exit codes. This includes folder forms of
   [compile and try](many-rules.md), build reuse, source diagnostics
   and how `make judge` accepts 4.
+
+## Should 0.2.0 change the reverse default?
+
+- Keep distinct sources in ID order and leave `incoming` opt-in.
+- Counting repeats could turn a `post.load` pass into a finding.
+- Changing the first side can move the pin in `post.strip`.
+- Row order can change between exports of the same survey.
+- A switch would need a new core revision, frozen cases and a migration for old rules.
 
 ## Names to settle first
 

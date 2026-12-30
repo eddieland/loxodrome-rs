@@ -60,7 +60,12 @@ Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
 Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.
 `shelf.written(Shelf.books)` counts entries, including repeats and
 absent targets. `len(shelf.books)` needs the targets. Supply `[]` for none.
-A reverse list counts each source once. A source with an omitted list
+A reverse list gives each source once in ascending map ID byte order.
+If Z names B twice and A once, B sees A then Z, even if Z came first.
+For every entry import `incoming` from `loxodrome.rules`. With
+`Book.shelves` reversing `Shelf.books`, `incoming(book, Book.shelves)`
+gives Z, Z, A in that case. It follows concrete kind number, then
+supplied row order, then list position. A source with an omitted list
 can give `unknown_incoming`. Supply all tables on maps. Examples treat
 unmentioned tables as empty.
 

@@ -36,7 +36,7 @@ uv run lox judge . --map next.json \
 ## Match the same key
 
 Check `problems` and `stopped` in both reports first.
-Compare **active** keys. Keep repeated occurrences. A missing finding alone
+Compare **active** keys, including findings with `no_place`. Keep repeated occurrences. A missing finding alone
 proves nothing. B might have been deleted or left without a count.
 
 ```{include} ../results.md

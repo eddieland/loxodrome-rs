@@ -29,6 +29,7 @@ _INTERNAL = {
     "number_of",
     "text_of",
     "link_at",
+    "incoming",
     "link_count",
     "links_to",
     "written",

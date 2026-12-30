@@ -306,7 +306,7 @@ def _diff(last: Record, result: Record) -> list[Record]:
                 change.update(change="new", after=new.pop())
                 if "before" in change:
                     moved = kind == "finding" and any(
-                        change["before"].get(k) != change["after"].get(k) for k in ("at", "shown")
+                        change["before"].get(k) != change["after"].get(k) for k in ("at", "no_place", "shown")
                     )
                     change["change"] = "moved" if moved else "changed"
             changes.append(change)

@@ -128,3 +128,31 @@ from 121 to 93 on carts and docks, and from 146 to 93 on racks.
 All six reports matched their baselines apart from builds. Some
 paired timings were inconclusive. The trial does not show that
 guided code runs faster.
+
+## Find a measurement by what it does
+
+Two fresh agents each ran the same eight searches with an installed
+wheel, `lox-write` and `lox-port`. One used main at `9811564`, the other
+the new search and skills. Each worked offline without the checkout.
+Both had the park schema, its measurement module and just three compiled
+rules, `chute.drops`, `pit.size` and `post.load`. Neither saw rule source.
+
+Each agent got the need and the exact phrase for `lox find park --words`.
+The table records useful answers. The old CLI found none, though the
+skills answered two. The new CLI answered all eight. The trial says little about how
+often an author will think to search.
+
+| Need | Phrase | Before | After |
+| --- | --- | --- | --- |
+| A kerb meets itself | crosses itself | No matches | `own_crossings` |
+| Distance between drawings | how far | Unrelated `chute.drops`. Skill gave `distance_to` | `distance_to` |
+| Width along two sides | width | No matches | `nearest_gap`, `paired_gap` |
+| Nearest neighbours | closest | No matches. Skill gave `near` | `near`, alongside the park's post-specific `closest` |
+| Contacts along a shared stretch | overlap | No matches | `crossings` |
+| Change of direction | bend | No matches | `line_direction_deg`, `turn_deg` |
+| Steepest grade | slope | No matches | `heights(line).max_rate()` |
+| Stretch bounded by two offsets | between | Rejected as a common word | `profile.between(start, end)` |
+
+The second reader found `crossings` but could not tell what it returned
+on a shared stretch. The description now says that each drawn position
+there counts. [The search tests](../tests/test_find.py) check this detail.

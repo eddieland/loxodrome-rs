@@ -8,7 +8,7 @@ Giving both workers the border rows helps. Now both might judge P. Removing dupl
 
 ## When the snapshot has bad rows
 
-The source rejects every claimant to a repeated id and lists each occurrence in `report.findings`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. Rebuild plans when updating workers.
+The source rejects every claimant to a repeated id and lists each occurrence in `report.findings`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. The opaque row carries its original table position, covered by the row digest. Workers restore row order for `incoming` even if delivery is shuffled. Rebuild plans when updating workers.
 
 ## Give the job one owner
 

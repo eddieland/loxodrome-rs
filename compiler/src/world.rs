@@ -89,6 +89,28 @@ pub struct Property {
   pub reverse_of: Option<usize>,
 }
 
+/// Methods that can take a property as an argument. A value has no link,
+/// a single link has `Some(false)` and a list has `Some(true)`.
+pub const fn property_words(several: Option<bool>, reverse: bool) -> &'static [&'static str] {
+  match several {
+    None => &["knows"],
+    Some(false) => &["knows", "links_to"],
+    Some(true) if reverse => &["links_to"],
+    Some(true) => &["knows", "links_to", "written"],
+  }
+}
+
+impl Property {
+  pub fn words(&self) -> &'static [&'static str] {
+    let several = match self.holds {
+      Holds::Links(_, many) => Some(many),
+      Holds::Value(_) => None,
+      Holds::Unclear => return &[],
+    };
+    property_words(several, self.reverse_of.is_some())
+  }
+}
+
 /// Map the location and value of a use to the literal's definition.
 type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 
@@ -155,7 +177,7 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 61] = [
+const LOX: [&str; 62] = [
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -204,6 +226,7 @@ const LOX: [&str; 61] = [
   "mm",
   "near",
   "near_if_covered",
+  "incoming",
   "no_verdict",
   "position",
   "reverse",
@@ -939,7 +962,11 @@ pub struct Used {
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,
+  /// Indices into the module's properties passed to Thing.knows.
+  pub known_properties: BTreeSet<usize>,
   /// Keep the type of each additional subject before lowering to an integer
   /// handle.
   pub reports: BTreeSet<(&'static str, usize)>,
+  /// Resolved library calls before several spellings become one operation.
+  pub calls: BTreeSet<String>,
 }

@@ -7,7 +7,7 @@ A finite sample cannot certify a maximum.
 * The names are the imports in [each_word](../engine/src/session.rs), including
   the [built-in measurements](../schema/src/engine.toml), plus the
   [park's measurements](../tests/park/schema.toml). Language spellings and
-  [checked arithmetic](../RULES.md#where-the-languages-differ) differ.
+  [checked arithmetic](../docs/languages.md#when-porting) differ.
   [The contract](../contract.md) governs the result. An absent required drawing
   rejects its row. An optional drawing can be absent. A malformed survey blocks
   height reads with its schema cause and leaves the plan usable. An unanswered
@@ -63,7 +63,8 @@ A finite sample cannot certify a maximum.
 | `number_of`, `text_of`, knows | Omitted gives NaN or −1, explicit none gives +∞ or −2. False and zero are values. A checked read of missing data blocks. | Exact text and flags. Row quantities scale in F then round halves away, ≤½ base unit from that product. Decimal tie can differ. |
 | `written`, knows(list) | Forward entries including repeated and unresolved ids, ignoring minimum. Empty is known zero, omitted unknown. | Exact. |
 | `links_to` | Supplied list meeting minimum, membership by id without resolving other targets. Reverse needs all incoming evidence. | Exact. |
-| `link_count`, `link_at`, each | Follow targets in written order including repeats, none is zero. Absent target needs every destination table, then global coverage, else missing_table or outside_coverage. Global absence or rejection gives schema gap. Each retains other occurrences. Reverse counts each source once, unknown forward gives unknown_incoming. | Exact. Reverse needs global tables or proved incoming_m around the target, including its interior. Undrawn target needs global coverage. |
+| `link_count`, `link_at`, each | Follow targets in written order including repeats, none is zero. Absent target needs every destination table, then global coverage, else missing_table or outside_coverage. Global absence or rejection gives schema gap. Each retains other occurrences. Reverse lists each source once in ascending map ID byte order. Unknown forward gives unknown_incoming. | Exact. Reverse needs global tables or proved incoming_m around the target, including its interior. Undrawn target needs global coverage. |
+| `incoming` | One source per matching forward entry, including repeats, in concrete kind number, live row and forward list order. Needs the same evidence as a reverse count, even for an empty list. | Exact source IDs, order and multiplicity. |
 | `list_new`, `list_add`, `list_count`, `list_at` | Empty, append, count, zero-based read. End gives NaN. Counting or passing the known prefix of an incomplete search blocks. | Exact sequence of supplied F values. |
 | `unknown`, `why` | Measurement records a reason, caller takes it once. Missing reason for an unknown answer stops the rule. | Exact. No stale reasons across calls. |
 | `geometry_of`, `position_count`, `geometry_vertex`, `place_on`, start/end/places | Ticket bound to owner, column and survey type. Written order including repeats, negative place indices count from end. No ticket survives an edit or new judgement. | Exact. Open for optional absent geometry in a spatial search. |
@@ -291,7 +292,7 @@ survey can lose answers but cannot add a pass. A checked partition with
 all evidence must give every answer, including gaps and multiplicities.
 
 [hosts.py](../tests/hunt/hosts.py) generates seven small rules, compiles
-them alongside all 31 park rules and runs the native judge, interpreted
+them alongside all park rules and runs the native judge, interpreted
 Python and [WebAssembly](../tests/hunt/page.mjs). Native and page workers
 also judge the cut map and join in reverse reply order. Run the Python
 rule bodies on the delivered rows for each owner too, unless an
@@ -316,10 +317,13 @@ does not certify long-arc tangencies.
 [data.py](../tests/hunt/data.py) checks all seven length units, including
 values on each side of a half base unit. It checks the ten park
 measurements, including equal drops and equidistant posts. It checks
-the four searches, height probes, empty lists and missing fields. It
-counts steps from the contract on a one-piece profile, tests the cache,
-checks exhaustion one step short and tries expired tickets. The
-strict share rule checks both sides of an exactly parallel walk. The
+the four searches, height probes, empty lists and missing fields.
+On 256 seeded random parks it builds a list per post from net and slide
+rows and compares it with `incoming`. It checks `post.carries` against
+the sorted distinct IDs from the same list. It counts steps from the
+contract on a one-piece profile, tests the cache, checks exhaustion
+one step short and tries expired tickets. The strict share rule checks
+both sides of an exactly parallel walk. The
 math rule compares a square root followed by a logarithm with half the
 decimal logarithm. It exercises arithmetic gaps too. The mean and
 paired height rules test the two profile rounding examples above.
