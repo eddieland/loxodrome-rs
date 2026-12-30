@@ -27,8 +27,9 @@ so the engine can report an unselected owner. Two different kinds need no
 ordering test. The interpreter uses the same search and emission calls.
 The `near_pair` search keeps the shorter of the two local projections
 for a same-kind pair. Both the cutoff and the reading use that distance.
-The engine sees this operation in `reads` and checks all length limits
-against the radius, even when the primary limit is a count.
+The plain checker records the names of limits compared directly with
+`distance(a, b)` or `distance(b, a)`. Settings and profiles check only
+those names against the radius. Calculations and helpers are left alone.
 
 Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 

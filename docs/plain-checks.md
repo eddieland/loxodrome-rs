@@ -124,26 +124,26 @@ as `other=other` in the [tested rule](../tests/plain/rules/post_pair.py).
 That rule leaves out `at=post` so `explain` still shows the default pin.
 A lone post has no comparison and earns no pass.
 
-The search includes the boundary. For two posts the engine looks a little
-farther for candidates, then measures in the local plane of each post.
-The two projections can differ by a fraction of a millimetre. The shorter
-distance decides whether the pair is in range and supplies
-`distance(post, other)` in either order. Changing ids can move the pin
-but leaves that distance alone. Rounding applies only to the reading.
-At 999.6 mm the reading rounds to 1000 mm and passes. With `exact=True` it
-fails.
+`within` chooses which pairs the rule judges, including the boundary.
+A pair farther apart gets no verdict. `m(2)` means `meters(2)` and supplies
+the rule's reach. Leave out `reach` and `horizon`.
 
-`m(2)` means `meters(2)`. The radius sets the rule's reach and, for
-a primary length limit, its horizon. Give the radius in whole units of that
-limit, such as whole millimetres for `min_apart_mm`. Leave out both
-decorator options.
+For two posts the engine searches a little wider, then measures in each
+post's local plane. The shorter distance decides membership and gives
+the same reading for `distance(post, other)` and `distance(other, post)`.
+Changing ids can move the pin but leaves that distance alone.
 
-A one-metre radius cannot cover a 1500 mm minimum. The build checks every
-length limit, including defaults, range ends and exceptions. Profiles must
-stay within the radius too. The engine cannot tell which reading each limit
-will check, so this applies even if the first comparison counts things or a
-helper supplies the distance. A length used as a `setting` can be larger.
-Widen the search before raising a limit.
+The build and profiles check only limits compared directly with
+`distance(post, other)` in either order. Defaults, range ends and exceptions
+must all fit within the radius.
+For a rounded `>` or `<=`, allow another half step. For instance, 1000.094 mm
+rounds to 1000 mm and fails `> 1000`, so use at least `within=m(1.0005)`
+when rounding to millimetres. For `>=` or `<` the change happens below
+the limit. Exact comparisons need no rounding allowance.
+
+A 2000 mm height difference limit is fine with a one-metre radius.
+The guard skips calculations such as `distance(a, b) - mm(250) >= min_mm`,
+so set `within` wide enough to cover the extra 250 mm.
 
 For `each=pairs(Post, Slide, within=m(2))`, take `post: Post, slide: Slide`.
 Every post gets each slide within two metres of it, even a slide with a
@@ -179,5 +179,10 @@ return Done()
 
 Use this option directly in a `for` loop over the same kind. It yields only
 larger ids, nearest first. Existing `post.precedes(other)` guards still work.
-Both forms of `near` measure from the searching post's plane. At an exact
-boundary a loop can therefore miss a pair that `pairs` includes.
+Both forms of `near` measure from the searching post's plane. Moving a rule
+from a loop to `pairs` can change a verdict right at the search or rounding
+boundary. The pair distance can differ from `post.distance_to(other)` by
+about a micrometre. For example, at `[0, 45000000000]` and
+`[6355, 45000007782]` the loop starting at the first post measures
+999.500184 mm and the pair measures 999.499319 mm. Rounded to millimetres,
+the loop passes a 1000 mm minimum and the pair fails.
