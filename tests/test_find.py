@@ -428,10 +428,15 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Pit", "Post", "Slide", "Net"}
-    assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
-        u.name for u in uses if u.type == "field"
-    }
+    assert targets == {"Chute", "Edging", "Net", "Pit", "Post", "Slide", "Walk"}
+    assert {
+        "Frame.geometry",
+        "Pit.geometry",
+        "Chute.geometry",
+        "Post.geometry",
+        "Edging.geometry",
+        "Walk.geometry",
+    } <= {u.name for u in uses if u.type == "field"}
 
 
 def test_height_profile_on_a_named_survey(tmp_path: Path) -> None:

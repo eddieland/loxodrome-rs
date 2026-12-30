@@ -79,7 +79,7 @@ def test_a_table_still_has_to_be_present_and_a_link_list_has_to_be_known() -> No
 def test_the_generated_header_names_concrete_tables_and_the_forward_property() -> None:
     types = typescript(PARK.schema)
     assert "covers?:" in types
-    assert 'incoming_m?: Partial<Record<"frame.posts", number>>' in types
+    assert 'incoming_m?: Partial<Record<"frame.posts" | "walk.left" | "walk.right", number>>' in types
     kinds = next(line for line in types.splitlines() if "kinds?: Partial" in line)
     assert '"net"' in kinds and '"slide"' in kinds and '"frame"' not in kinds
 
