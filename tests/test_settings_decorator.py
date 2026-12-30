@@ -297,6 +297,8 @@ def test_watch_follows_an_external_import_even_after_a_refusal(tmp_path: Path) -
     )
     with watching(tmp_path, file.relative_to(tmp_path)) as answer:
         assert "received 1" in answer()["build"]["error"]
+        outside.write_text("READY =\n")
+        assert "SyntaxError" in answer()["build"]["error"]
         outside.write_text("READY = True\n")
         assert "judge" in answer()
         outside.write_text(

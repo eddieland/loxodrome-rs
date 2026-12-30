@@ -194,7 +194,9 @@ class _Watch:
                 raise
         code, inline = "", None
         if self.file.suffix == ".py" and (not proc.returncode or checked.is_file()):
-            code, inline, self.imports = json.loads(checked.read_text(encoding="utf-8"))
+            code, inline, imports = json.loads(checked.read_text(encoding="utf-8"))
+            # A failed import disappears from sys.modules. Keep watching for its repair.
+            self.imports = list(set(self.imports).union(imports)) if proc.returncode else imports
         if proc.returncode:
             raise SchemaError(output.strip().replace(str(self.work / "source") + "/", ""))
         if previous and code == previous:
