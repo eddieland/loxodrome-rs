@@ -9,9 +9,7 @@ import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Literal, TypedDict
-
-from typing_extensions import NotRequired
+from typing import Any, Literal, NotRequired, TypedDict
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
@@ -238,12 +236,12 @@ def _no_number(rows: Rows) -> str:
     def bad(value: Any) -> bool:
         if isinstance(value, dict):
             return any(bad(v) for v in value.values())
-        if isinstance(value, list | tuple):
+        if isinstance(value, (list, tuple)):
             return any(bad(v) for v in value)
         return isinstance(value, float) and not math.isfinite(value)
 
     for kind, some in rows.items():
-        for row in some if isinstance(some, list | tuple) else (some,):
+        for row in some if isinstance(some, (list, tuple)) else (some,):
             if not isinstance(row, dict):
                 if bad(row):
                     return ""

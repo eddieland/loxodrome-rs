@@ -4,13 +4,15 @@ Install the published package with `uv add loxodrome` in a uv project.
 If you receive a wheel directly, use a trusted builder. Record the source
 commit and wheel filename with your project.
 
-The project targets CPython 3.10–3.14 on Linux (x86-64 or arm64,
-glibc 2.28 or newer) and macOS (Apple silicon). Check the wheel filename
-against your operating system, processor and Python.
+The project targets CPython 3.12–3.14 on Linux (x86-64 or arm64,
+glibc 2.28 or newer) and macOS (Apple silicon). The 0.1.x
+versions also run on [CPython 3.10 and 3.11](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-stability.md#python-310-and-311).
+Check the wheel filename against your operating system, processor and Python.
 
-- `cp313-cp313` needs CPython 3.13. A local build usually matches one
-  Python minor version. `cp310-cp310` needs CPython 3.10.
-- `cp311-abi3` covers CPython 3.11–3.14 in the project’s test range.
+- `cp312-abi3` covers CPython 3.12–3.14 in the project’s test range.
+  A local build has this tag too.
+- Of the 0.1.x wheels, `cp310-cp310` needs CPython 3.10 and `cp311-abi3`
+  covers 3.11–3.14.
 - A local build can require a newer system. For example,
   `manylinux_2_35_x86_64` needs x86-64 Linux with glibc 2.35 or newer.
 

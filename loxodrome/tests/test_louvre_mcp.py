@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from test_louvre import park, playground
@@ -70,6 +70,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Louvre]:
     monkeypatch.delenv("LOUVRE_TOKEN_FILE", raising=False)
 
     class Handler(BaseHTTPRequestHandler):
+        @override
         def log_message(self, format: str, *args: Any) -> None:
             pass
 

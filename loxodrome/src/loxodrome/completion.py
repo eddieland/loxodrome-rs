@@ -78,7 +78,7 @@ def complete(args: list[str]) -> None:
     if len(args) < 2:
         return
     try:
-        spec = dict(record.partition(" ")[::2] for record in args[0].split("|"))
+        spec = dict((name, said) for name, _, said in (record.partition(" ") for record in args[0].split("|")))
         i = int(args[1]) - 1
         words = args[2:]
         prefix = words[i] if i < len(words) else ""

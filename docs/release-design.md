@@ -18,17 +18,17 @@ versions on PyPI and npm. Check the original release by ID, including edits,
 and resolve its live tag to the build SHA. Never move a tag. Registry uploads
 and GitHub reads are separate operations.
 
-Six native builds run together with fifteen isolated installs. The npm
+Three native builds run together with nine isolated installs. The npm
 consumer uses the Linux x86-64 stable ABI wheel while ARM builds. We ruled
 out a second dispatch, rebuilding at publish time and dropping platforms.
-The owner's dry run at `1e49270` took 7.5 minutes.
+The owner's dry run at `1e49270`, then with six builds, took 7.5 minutes.
 
 A bare environment starts unasked. The gate, a rehearsal and each publisher check that eddie-on-gh
 is its sole required reviewer. GitHub enforces approval on every attempt.
 Keep bypass disabled. Only publishers receive OIDC.
 
-A full retry selects all seven artifacts from one attempt or rebuilds all
-seven before publication starts. An existing npm version must match the
-tested tarball before PyPI can publish. PyPI must have exactly the six tested
+A full retry selects all four artifacts from one attempt or rebuilds all
+four before publication starts. An existing npm version must match the
+tested tarball before PyPI can publish. PyPI must have exactly the three tested
 SHA-256 digests before npm. Check npm's SHA-512 before [Rust](publishing-crates.md).
 A mismatch, unexpected PyPI file or yanked wheel stops the run.
