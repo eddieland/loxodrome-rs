@@ -155,6 +155,9 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
   let schema = Schema::read(schema)?;
   let mut said: Value =
     loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
+  let pairs = said["reads"]
+    .as_array()
+    .is_some_and(|ops| ops.iter().any(|word| word == "near_pair"));
   let rule = said
     .get_mut("rule")
     .filter(|rule| rule.is_object())
@@ -305,11 +308,11 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     }
   }
   rule["comparison"] = json!(comparison);
-  if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
+  if pairs || !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
-    Settings::of(&schema, &declared, &unit, &kinds)?;
+    Settings::of(&schema, &declared, &unit, &kinds, pairs)?;
   }
   // After checking for conflicts we can keep the original representation
   // of rules which chose rounding throughout.
@@ -347,6 +350,22 @@ pub fn smallest(limit: &str) -> String {
   format!("severity = \"warning\"\n{limit} = …\nwhy = \"where the number comes from\"")
 }
 
+// Format 3 does not identify which reading supplied a comparison. Check
+// every length limit, in its own unit, including limits after a count.
+// Settings used as inputs have no comparison and impose no such bound.
+fn check_pair_limit(radius: f64, name: &str, unit: &Unit, limits: impl Iterator<Item = f64>) -> Result<(), String> {
+  if unit.of == "Length"
+    && let Some(value) = limits.into_iter().find(|v| v * unit.factor > radius)
+  {
+    return Err(format!(
+      "{name} = {value} {} is beyond the horizon set by within = {} mm. Increase within or lower {name}",
+      unit.name,
+      radius / 1000.
+    ));
+  }
+  Ok(())
+}
+
 fn check_exception(numbers: &[Number], overrides: &BTreeMap<String, i64>, profile: bool) -> Result<(), String> {
   for (name, &value) in overrides {
     let number = numbers
@@ -360,7 +379,7 @@ fn check_exception(numbers: &[Number], overrides: &BTreeMap<String, i64>, profil
 
 impl Settings {
   #[doc = "What a rule says about itself. `kinds` are those that it judges, on both\nends of a link."]
-  pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
+  pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8], pairs: bool) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
     let mut numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
     let mut choices = rule.comparison.clone();
@@ -393,6 +412,29 @@ impl Settings {
           return Err(format!("Give input {} its own value and why", n.name));
         }
         reference(schema, key, &n.name, &n.unit)?;
+      }
+    }
+    if pairs {
+      let radius = rule.reach(schema)?.ok_or("pairs needs within")?;
+      check_pair_limit(
+        radius,
+        &rule.limit.name,
+        unit,
+        std::iter::once(unit.count(schema, &rule.limit.value)?)
+          .chain(rule.range.into_iter().flatten())
+          .chain(exceptions.iter().filter_map(|e| e.limit)),
+      )?;
+      for n in numbers.iter().filter(|n| n.stricter != 0) {
+        check_pair_limit(
+          radius,
+          &n.name,
+          &n.unit,
+          n.value
+            .into_iter()
+            .chain(n.range.into_iter().flatten())
+            .chain(exceptions.iter().filter_map(|e| e.numbers.get(&n.name).copied()))
+            .map(|v| v as f64),
+        )?;
       }
     }
     for one in &exceptions {
@@ -694,6 +736,32 @@ impl Settings {
             lines.numbers.entry(n.name.clone()).or_insert(value);
           }
         }
+      }
+    }
+    if section.pairs() {
+      let radius = rule.reach(schema)?.ok_or("pairs needs within")?;
+      check_pair_limit(
+        radius,
+        &rule.limit.name,
+        unit,
+        lines
+          .limit
+          .into_iter()
+          .chain(lines.except.iter().filter_map(|e| e.limit))
+          .map(|v| v as f64),
+      )?;
+      for n in self.numbers.iter().filter(|n| n.stricter != 0) {
+        check_pair_limit(
+          radius,
+          &n.name,
+          &n.unit,
+          lines
+            .numbers
+            .get(&n.name)
+            .into_iter()
+            .chain(lines.except.iter().filter_map(|e| e.numbers.get(&n.name)))
+            .map(|&v| v as f64),
+        )?;
       }
     }
     if let Some(end) = self.end(&self.upper) {

@@ -942,7 +942,7 @@ impl Rule {
     };
     let ends = link.iter().flat_map(|link| &link.to);
     let judged: Vec<u8> = kinds.iter().chain(ends).copied().collect();
-    let own = Settings::of(&schema, rule, &unit, &judged)?;
+    let own = Settings::of(&schema, rule, &unit, &judged, section.pairs())?;
     Ok(Self {
       settings: own.clone(),
       own,
@@ -981,7 +981,7 @@ impl Rule {
     let ends = self.link.iter().flat_map(|link| &link.to);
     let judged: Vec<u8> = self.kinds.iter().chain(ends).copied().collect();
     if let Some(newer) = newer {
-      self.settings = Settings::of(&self.schema, &newer.rule, &self.unit, &judged)?;
+      self.settings = Settings::of(&self.schema, &newer.rule, &self.unit, &judged, self.section.pairs())?;
     }
     if !profile.is_empty() {
       self

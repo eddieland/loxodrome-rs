@@ -385,3 +385,55 @@ def test_gap_after_a_reading_has_the_scope_of_an_unscoped_emit(tmp_path: Path) -
         return vars(out), guest
 
     assert answers(with_gap(LOOP, "emit(", 12)) == answers(with_gap(PAIR, "return check(", 4))
+
+
+@pytest.mark.parametrize("count_first", [False, True])
+def test_every_length_limit_must_fit(tmp_path: Path, count_first: bool) -> None:
+    source = (
+        PAIR.split("EXAMPLES =")[0]
+        .replace("within=m(2)", "within=m(1)")
+        .replace("AtLeast, Example,", "AtLeast, When, setting, Skip, Example,")
+        .replace(
+            ") -> Result:",
+            """    second_mm: AtLeast[Length] = limit(mm(800), exact=True, range=(mm(500), mm(1000)), why="Passage"),
+    height_mm: Length = setting(mm(2000), why="Separate input"),
+) -> Result:""",
+        )
+        .replace("    return check(", '    if height_mm < mm(100):\n        return Skip("low")\n    return check(')
+        .replace(", at=post", ", distance(post, other) >= second_mm, at=post")
+    )
+    if count_first:
+        source = source.replace(
+            "min_apart_mm: AtLeast[Length] = limit(mm(1000), round_to=mm(1)", "minimum: AtLeast[int] = limit(1"
+        )
+        source = source.replace("distance(post, other) >= min_apart_mm", "1 >= minimum")
+    message = "second_mm = 1500 mm .*within = 1000 mm"
+    for too_far in (
+        source.replace("mm(800), exact=True, range=(mm(500), mm(1000))", "mm(1500), exact=True"),
+        source.replace("mm(500), mm(1000)", "mm(500), mm(1500)"),
+        source.replace(", range=(mm(500), mm(1000))", "").replace(
+            'severity="error"',
+            'severity="error", exceptions=[When({"age_group": "all"}, limits={"second_mm": mm(1500)})]',
+        ),
+    ):
+        with pytest.raises(SchemaError, match=message):
+            compile_rule(tmp_path, too_far)
+    rule, wasm = compile_rule(tmp_path, source)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    profile = PROFILE.replace("min_apart_mm=", "second_mm=")
+    with closing(Judge(SCHEMA, rule)) as judge:
+        judge.lay(profile=profile + "1000")
+        host.lay(SCHEMA.layout, "", profile + "1000")
+        with pytest.raises(SchemaError, match=message):
+            judge.lay(profile=profile + "1500")
+        with pytest.raises(ValueError, match=message):
+            host.lay(SCHEMA.layout, "", profile + "1500")
+
+    # Once the search actually covers 1225 mm, raising the second limit
+    # to 1500 mm finds the previously unseen pair.
+    wider = source.replace("within=m(1)", "within=m(2)").replace("mm(500), mm(1000)", "mm(500), mm(1500)")
+    rule, wasm = compile_rule(tmp_path, wider)
+    rows = {"crs": "OGC:CRS84", "post": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [11004, 0]}]}
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule, profile + "1500")) as judge:
+        [hit] = judge.all().findings
+        assert hit["key"] == "post.pair/A@B" and hit["limit"]["name"] == "second_mm"

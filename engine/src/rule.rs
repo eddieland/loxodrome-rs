@@ -428,6 +428,14 @@ impl Unit {
 }
 
 impl Section {
+  /// Both Python and compiled pair rules declare the same search operation.
+  pub(crate) fn pairs(&self) -> bool {
+    self
+      .reads
+      .as_ref()
+      .is_some_and(|ops| ops.iter().any(|word| word == "near_pair"))
+  }
+
   /// Read a rule declaration before a layout is available. Use
   /// [`Self::read`] to check the schema, dependencies and numbers too.
   ///
