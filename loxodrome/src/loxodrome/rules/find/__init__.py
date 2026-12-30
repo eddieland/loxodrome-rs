@@ -31,6 +31,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
     )
+    parser.set_defaults(structured=False)
     parser.add_argument(
         "folder", nargs="?", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build"
     )

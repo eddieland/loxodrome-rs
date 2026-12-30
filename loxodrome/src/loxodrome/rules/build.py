@@ -29,6 +29,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        parser.set_defaults(structured=False, force_text=False)
         if name == "judge":
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
