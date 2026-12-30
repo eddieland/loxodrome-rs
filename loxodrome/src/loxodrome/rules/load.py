@@ -9,14 +9,11 @@ import os
 import sys
 import types
 from hashlib import sha256
-from importlib.abc import MetaPathFinder
-from importlib.machinery import ModuleSpec, PathFinder, SourceFileLoader
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
-from typing import Sequence
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
@@ -36,11 +33,21 @@ class Loaded:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
-        self.source = core.digest(file.read_bytes()) if file.is_file() else None
+        source = file.read_bytes() if file.is_file() else None
+        self.source = core.digest(source) if source is not None else None
         found = rules_in(module)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
+        if source is not None:
+            _limit_searches(module, file, source)
+        # A rule can use shared functions from words.py, including ones
+        # already imported by the caller before loading the rules.
+        project, _, _ = module.__name__.rpartition("rules.")
+        words = sys.modules.get(project + "words")
+        if words and (shared := getattr(words, "__file__", None)):
+            if Path(shared).resolve() == (file.parent.parent / "words.py").resolve():
+                _limit_searches(words, Path(shared))
         #: Decorated measuring function.
         self.judge: Judge = self.rule.judge
         #: Examples declared by the module, in source order.
@@ -140,7 +147,7 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        return _import(self.folder / file, self.folder)
+        return _import(self.folder / file)
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -392,7 +399,7 @@ class _Searches(ast.NodeTransformer):
     def visit_Compare(self, node: ast.Compare) -> ast.Compare:
         self.generic_visit(node)
         for at, op in enumerate(node.ops):
-            if isinstance(op, (ast.In, ast.NotIn)):
+            if isinstance(op, (ast.In, ast.NotIn)):  # codespell:ignore notin
                 node.comparators[at] = self.receiver(node.comparators[at])
         return node
 
@@ -403,41 +410,36 @@ class _Searches(ast.NodeTransformer):
         return node
 
 
-class _RuleSource(SourceFileLoader):
-    def exec_module(self, module: types.ModuleType) -> None:
-        # Keep the source locations and never cache rewritten code as ordinary Python.
-        tree = ast.parse(self.get_data(self.path), filename=self.path)
-        _Searches().visit(tree)
-        module.__dict__["<text receiver>"] = _receiver
-        exec(compile(ast.fix_missing_locations(tree), self.path, "exec", dont_inherit=True), module.__dict__)
+def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None = None) -> None:
+    """Give search receivers the byte limit, even when the rule was imported before Use."""
+    namespace = vars(module)
+    if "<text receiver>" in namespace:
+        return
+    tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+
+    def functions() -> dict[str, types.CodeType]:
+        code = compile(tree, str(file), "exec", dont_inherit=True)
+        return {one.co_name: one for one in code.co_consts if isinstance(one, types.CodeType)}
+
+    # Compare with the code that was loaded. Never run a decorator or
+    # module body twice, or substitute code from a later edit to the file.
+    before = functions()
+    _Searches().visit(tree)
+    ast.fix_missing_locations(tree)
+    for name, checked in functions().items():
+        fn = namespace.get(name)
+        if not isinstance(fn, types.FunctionType) or fn.__globals__ is not namespace:
+            continue
+        if fn.__code__ == before.get(name) and fn.__code__ != checked:
+            namespace["<text receiver>"] = _receiver
+            fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
-class _RuleFiles(MetaPathFinder):
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder.resolve()
-
-    def find_spec(
-        self, fullname: str, path: Sequence[str] | None, target: types.ModuleType | None = None
-    ) -> ModuleSpec | None:
-        spec = PathFinder.find_spec(fullname, path, target)
-        if spec and isinstance(spec.loader, SourceFileLoader) and spec.origin:
-            file = Path(spec.origin)
-            if file.parent in (self.folder, self.folder / "rules", self.folder / "words"):
-                spec.loader = _RuleSource(fullname, spec.origin)
-                return spec
-        return None
-
-
-def _import(file: Path, folder: Path) -> types.ModuleType:
+def _import(file: Path) -> types.ModuleType:
     name = _name(file)
-    # Include helpers imported by the rule, and leave other imports alone.
-    finder = _RuleFiles(folder)
-    sys.meta_path.insert(0, finder)
     try:
         return importlib.import_module(name)
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
-    finally:
-        sys.meta_path.remove(finder)

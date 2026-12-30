@@ -1,10 +1,11 @@
 """Compare rule-language text searches with their byte limit in Python."""
 
+from importlib import import_module
 from pathlib import Path
 from shutil import copy
 
 import pytest
-from loxodrome.rules.load import Use
+from loxodrome.rules.load import Use, schema_at
 
 from example.judge import judge
 
@@ -48,6 +49,8 @@ EXAMPLES = [
 '''
     )
     monkeypatch.chdir(tmp_path)
+    schema_at(Path("roadsigns"))
+    import_module("roadsigns.rules.sign_slow")
     use = Use(Path("roadsigns"))
     limit = "🦆" * 1024
     tests = ["helper", "inside", "outside", "prefix", "suffix"]
