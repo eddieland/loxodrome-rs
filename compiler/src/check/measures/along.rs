@@ -47,7 +47,8 @@ impl Body<'_, '_> {
               crate::world::Holds::Value(Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"))
             )
         });
-        if !has_survey {
+        // A generic Line can carry samples copied by line_through.
+        if kinds.number() != LINE && !has_survey {
           return Err(Problem::new(value.at, "height profiles require a surveyed line"));
         }
       }

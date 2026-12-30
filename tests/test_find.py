@@ -427,7 +427,7 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Pit", "Post", "Slide", "Net"}
+    assert targets == {"Chute", "Kerb", "Pit", "Post", "Slide", "Net"}
     assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
         u.name for u in uses if u.type == "field"
     }
@@ -567,9 +567,10 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
     found = measurements.search(schema, "", {})
     assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
     own = next(m for m in found if m.name == "own_crossings")
-    assert own.kinds == ["Chute", "Frame", "Net", "Pit", "Slide"]
-    assert next(m for m in found if m.name == "heights").kinds == ["Chute"]
-    assert all(m.kinds == ["Chute"] for m in measurements.search(schema, "slope", {}))
+    assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide"]
+    assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
+    assert all(m.kinds == ["Chute", "Kerb"] for m in measurements.search(schema, "slope", {}))
+    assert "Kerb" not in next(m for m in found if m.name == "knows").kinds
     assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide"]
 
 
