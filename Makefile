@@ -136,16 +136,17 @@ lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 test-profile: types measures ## Profile one rule in each language, and look for the names of its author
 	fast=1 node tests/profile.mjs
 
-node_modules/.package-lock.json: package-lock.json
-	npm ci --no-audit --no-fund -s
+# pnpm writes this file in each install. package.json pins the version of pnpm.
+node_modules/.modules.yaml: pnpm-lock.yaml
+	pnpm install --frozen-lockfile --silent
 	touch $@
 
 .PHONY: kinds
-kinds: node_modules/.package-lock.json
+kinds: node_modules/.modules.yaml
 	@test ! -f "$(rule)" || $(schema) typescript $(use)/schema.toml > $(use)/kinds.ts
 
 .PHONY: types
-types: node_modules/.package-lock.json ## Print the kinds for TypeScript, and check the types of its rules
+types: node_modules/.modules.yaml ## Print the kinds for TypeScript, and check the types of its rules
 	for folder in $(patsubst %/schema.toml,%,$(wildcard */*/schema.toml)); do \
 	  cargo run -q --locked -p loxodrome-schema -- typescript $$folder/schema.toml > $$folder/kinds.ts || exit 1; done
 	node typescript/check.mjs tsconfig.json
@@ -292,7 +293,7 @@ wasm-checks: page-rules
 	node tests/mistakes.mjs
 
 .PHONY: test-random-rules
-test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
+test-random-rules: node_modules/.modules.yaml page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
 	uv sync -q --locked
 	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
@@ -360,11 +361,13 @@ ci-replay: test-try test-profile
 	$(call park_scripts,$(replay_rules))
 	$(MAKE) replay-checks
 
+# pnpm keeps each global package in a folder of its own, so "pnpm root -g" is not enough for Node.
+playwright = NODE_PATH="$$(pnpm list -g playwright --json | sed -n 's|^ *"path": "\(.*\)/playwright",*$$|\1|p'):$$NODE_PATH"
 .PHONY: test-page
-test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
+test-page: page ## Compare the page with Python in Chromium. Needs Playwright from pnpm add -g
 	$(MAKE) -s show use=example/playground
-	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/page.mjs
-	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/report.mjs
+	$(playwright) node tests/page.mjs
+	$(playwright) node tests/report.mjs
 
 .PHONY: bench bench-build
 bench: bench-build ## Time opening, judging and one edit on three maps, native and WebAssembly
@@ -440,7 +443,7 @@ fixtures = $(sort $(basename $(notdir $(wildcard $(fixed)/rules/*.toml))))
 frozen = target/frozen
 
 .PHONY: test-frozen
-test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged and check their examples and maps
+test-frozen: node_modules/.modules.yaml ## Build the frozen rules unchanged and check their examples and maps
 	@mkdir -p $(frozen)
 	@$(schema) typescript $(fixed)/schema.toml > $(fixed)/kinds.ts
 	@uv sync -q --locked
