@@ -40,20 +40,15 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, near
 
 @rule("bench.lawn", version=1, limit=AtMost("max_lawns"), reach=meters(1))
 def bench_lawn(bench: Bench) -> Measured:
-    """Keep benches off lawns."""
+    """Keep benches a metre from lawns."""
     if bench.geometry is None:
         return Measured.nothing()
-    spot = bench.place()
-    count = 0
-    for lawn in near(Lawn, spot, meters(1)):
-        if lawn.holds(spot):
-            count += 1
-    return Measured(count).at(spot)
+    return Measured(len(near(Lawn, bench, meters(1))))
 
 
 L = draw(Lawn, "L", [(-1, -1), (1, -1), (0, 1)])
 EXAMPLES = [
-    Example("Outside", [draw(Bench, "B", [(2, 0)]), L]),
+    Example("Outside", [draw(Bench, "B", [(3, 0)]), L]),
     Example("Inside", [draw(Bench, "B", [(0, 0)]), L], fails("B", 1, at=(0, 0))),
 ]
 ''')
