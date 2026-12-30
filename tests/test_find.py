@@ -485,6 +485,7 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("how far", "distance_to"),
         ("width", "nearest_gap"),
         ("closest", "near"),
+        ("pin at equal distances", "nearest_pin"),
         ("overlap", "crossings"),
         ("bend", "turn_deg"),
         ("slope", "heights"),
@@ -537,6 +538,7 @@ def test_measurement_evidence(compiled: Path) -> None:
     assert sand["kinds"] == ["Chute"] and "mm" in sand["unit"]
     assert sand["rule"] == "chute.drops"
     assert "chute.drops" in find(compiled, "measure:sand")
+    assert "post.near" in find(compiled, "measure:nearest_pin")
     assert "No matches." not in find(compiled, "measure:own_crossings")
     none = find(compiled, "--words", "turnstile")
     assert "turnstile" in none and "rules" in none and "measurements" in none and "lox find" in none
@@ -624,6 +626,11 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     catalogue = {word["name"]: word for word in answer["measurements"]}
     assert catalogue["sand"]["rule"] == "chute.drops"
     assert catalogue["near"]["rule"] == "post.room"
+    pin = catalogue["nearest_pin"]
+    assert pin["signature"] == "nearest_pin(drawing: Thing, spot: Place) -> Place"
+    assert pin["source"] == "kinds.py" and pin["rule"] == "post.near"
+    assert "not for measuring" in pin["about"] and "0.32 mm" in pin["about"]
+    assert pin["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide"]
     assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
     assert catalogue["own_crossings"]["rule"] is None
     assert catalogue["own_crossings"]["source"] == "kinds.py"
@@ -643,6 +650,7 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     examples = {word["name"]: word["rule"] for word in older["measurements"]}
     assert examples["near"] is None and examples["distance_to"] is None
     assert examples["sand"] == "chute.drops"
+    assert examples["nearest_pin"] == "post.near"
 
 
 def test_line_through_needs_places_and_a_resolved_example(tmp_path: Path) -> None:
@@ -715,6 +723,8 @@ def test_unquoted_words_only_extend_measurement_search(compiled: Path) -> None:
         ("last drawn position", {"end"}),
         ("vertices of a line", {"places"}),
         ("nearest point on a line", {"nearest"}),
+        ("equally near", {"nearest_pin"}),
+        ("first edge drawn", {"nearest_pin"}),
         ("closest point on the border", {"border_nearest"}),
         ("height at a point", {"height_at"}),
         ("minimum", {"min"}),

@@ -27,7 +27,9 @@ or “area of a polygon”. The search uses a small set of synonyms and
 can match a description’s first sentence, such as “Every drawn position”.
 Read the line under each match. For “How far along the line is this point?”
 use `length_before`. For the shortest distance from the point to the line
-use `distance_to`.
+use `distance_to`. For a pin when two places are equally near, try
+`lox find tests/park --words pin at equal distances`. The park's
+[`post.near`](../tests/park/rules/post_near.py) uses `nearest_pin` for display.
 
 Use `lox find FOLDER --measurements` to browse what this schema can use.
 A folder with points alone has no line width.
