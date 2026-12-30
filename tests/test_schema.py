@@ -292,21 +292,44 @@ def test_load_preserves_an_unrecognized_file(tmp_path: Path, monkeypatch: pytest
     assert "kinds" not in sys.modules
 
 
-def test_matching_output_needs_no_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_header_survives_a_fresh_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, eol: str) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     file = tmp_path / "schema.toml"
     file.write_text(GARDEN)
     kinds = tmp_path / "kinds.py"
-    compatible = printed("python", file).replace("\n", "\r\n").encode()
+    compatible = printed("python", file).replace("\n", eol).encode()
     kinds.write_bytes(compatible)
     assert schema_at(tmp_path).version == 1
     assert kinds.read_bytes() == compatible
     monkeypatch.delitem(sys.modules, "kinds")
     file.write_text(GARDEN.replace("version = 1", "version = 2"))
+    assert schema_at(tmp_path).version == 2
+    assert kinds.read_bytes() == printed("python", file).encode()
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
+@pytest.mark.parametrize("edit", ["heading", "removed", "body", "extra line", "mixed newlines"])
+def test_no_receipt_and_an_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file, kinds = tmp_path / "schema.toml", tmp_path / "kinds.py"
+    file.write_text(GARDEN)
+    original = printed("python", file).encode()
+    changed = {
+        "removed": original.partition(b"\n")[2],
+        "heading": original.replace(b"sha256 ", b"sha256 a"),
+        "body": original.replace(b"garden.", b"castle."),
+        "extra line": original + b"# mine\n",
+        "mixed newlines": original.replace(b"\n", b"\r\n", 1),
+    }[edit]
+    assert changed != original
+    kinds.write_bytes(changed)
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     with pytest.raises(SchemaError, match="Move it aside"):
         schema_at(tmp_path)
-    assert kinds.read_bytes() == compatible
+    assert kinds.read_bytes() == changed
 
 
 def test_preserve_edits_even_with_a_generated_heading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

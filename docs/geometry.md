@@ -151,6 +151,8 @@ A row with no position, including an explicit null, could be closer
 than **any** known neighbour. Both `near` and `near_if_covered` return
 the drawn matches. A breach stands. A would-be pass or an empty
 return gives a `missing_value` gap naming one unlocated row.
+For a minimum count, “0, at least 1” can stand because the rule counts
+only the matches found, even if an unlocated row might have been nearby.
 Use `near_drawn` (`nearDrawn` in TypeScript) only for a rule about
 the drawn subset. All three need a located centre, a supplied table
 and enough coverage. A coverage window cannot locate an undrawn thing.
@@ -208,10 +210,12 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 `kinds.py` beside it is printed from it by `lox check`, so run that after a change. In the checkout a page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
 
-The loader refreshes a changed schema automatically when the bytes of
-`kinds.py` still match its last generation recorded in `__pycache__`.
-If they differ or that record is gone, it leaves the file alone.
-This includes stale files generated before upgrading to this version.
+The loader refreshes `kinds.py` when its contents match the SHA-256
+digest in its header or the receipt in `__pycache__`. In a fresh checkout
+a file from 0.1.0 has neither. The loader compares the entire file with
+what 0.1.0 would have printed for the current schema. Both checks allow
+a checkout with CRLF throughout. A changed description alone can prevent
+a match. If unsure, the loader leaves the file alone.
 Close editors and stop other writers before generation. Refresh needs
 exclusive access and a writable file. Each refresh keeps the old file
 in `__pycache__/kinds-*/original` until cache cleanup. Look there for
