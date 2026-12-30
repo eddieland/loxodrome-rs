@@ -67,3 +67,17 @@ and reject the new format on readers that cannot implement it.
 3. Rust can use newtypes, `m(5.0)`, `5.0 * M` and `d.count(MM)`.
 4. Implement length products with `Mul` and use checked `Result` division and `slope(fall, run, chute)?`.
 5. Both use binary64 `(fall_um * 1000) / run_um` and give an arithmetic gap for either signed zero.
+
+## Compile time
+
+On this Linux x86-64 workspace with CPython 3.12 and the release extension,
+[the compiler benchmark](../bench/units.py) took **102.9 ms before and
+106.9 ms after** for all 40 unchanged Python park rules. For just the
+five conversions, the originals on main took **11.65 ms** and the new rules
+on this branch took **12.15 ms**. The ranges overlap in both comparisons.
+
+Time the compiler call and output writes with the declarations already
+prepared. Leave out loading, type checking, judging and the first build.
+Use the same checkout directory and swap the release extension and library
+between runs. Each figure is the median of six runs, each reporting the
+median of 11 warm builds. Alternate which version goes first in each pair.
