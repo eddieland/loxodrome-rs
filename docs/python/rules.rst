@@ -35,6 +35,51 @@ Declare a rule
 
 .. autofunction:: also
 
+.. _plain-checks:
+
+Plain checks
+------------
+
+Plain checks are new. Existing rules that return ``Measured`` keep working.
+
+Put the subjects first in the function signature, then the limits and
+settings. Give the function the return type ``Result``. See
+`Write a Python rule as plain checks <https://github.com/eddieland/loxodrome-rs/blob/main/docs/plain-checks.md>`_
+for a complete rule and its examples.
+
+.. autofunction:: limit
+
+.. autofunction:: check
+
+.. autoclass:: Comparison
+
+.. autofunction:: at_most(reading, limit) -> Comparison
+
+.. autofunction:: at_least(reading, limit) -> Comparison
+
+.. autofunction:: below(reading, limit) -> Comparison
+
+.. autofunction:: above(reading, limit) -> Comparison
+
+.. data:: Result
+
+   Write ``-> Result`` on the rule. Each path returns the :class:`Checked`
+   answer from :func:`check`, a :class:`Skip`, a :class:`Gap` or :class:`Done`.
+
+.. autoclass:: Checked
+
+.. autoclass:: Skip
+
+.. autoclass:: Gap
+
+.. autoclass:: Done
+
+.. autofunction:: distance
+
+.. autofunction:: height_at(line, place) -> Length
+
+.. autofunction:: knows_height(line, place) -> bool
+
 Return an answer
 ----------------
 
