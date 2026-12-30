@@ -382,6 +382,18 @@ def test_compiled_helper_needs_no_source_but_checks_one_if_present(tmp_path: Pat
     assert "other words" in find(tmp_path, "Swing.seats", status=2)
 
 
+def test_required_links_come_from_the_layout_and_compiled_reads(compiled: Path) -> None:
+    # The existing frame lists have a read minimum, but allow empty rows.
+    assert not hits(compiled, "required:link")
+    (compiled / "rules/pace.wasm").write_bytes(_module(PARK / "rules/walk_pace.py"))
+    for term in ("required:link", "required:Walk.kerb"):
+        matches = hits(compiled, term)
+        assert list(matches) == ["walk.pace"]
+        [link] = matches["walk.pace"]["matches"]
+        assert link["direction"] == "forward" and link["path"] == ["Walk", "kerb"]
+    assert not hits(compiled, "required:Frame.posts")
+
+
 def test_only_counts_a_reverse_link_once(compiled: Path) -> None:
     fields = ["Frame.age_group", "Post.geometry", "Frame.geometry"]
     assert "post.load" not in hits(compiled, "--only", *fields)
@@ -427,7 +439,7 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Pit", "Post", "Slide", "Net"}
+    assert targets == {"Chute", "Pit", "Post", "Slide", "Net", "Kerb"}
     assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
         u.name for u in uses if u.type == "field"
     }

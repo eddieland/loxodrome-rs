@@ -77,6 +77,81 @@ pub(crate) fn open() -> Map {
 }
 
 #[test]
+fn require_written_links_even_in_typed_batches() {
+  use crate::map::{Batch, Cells};
+
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("warning");
+  link["at_least"] = json!(2);
+  let schema = Schema::read(&signed(layout.clone()).to_string()).unwrap();
+  let mut map = Map::new(schema).unwrap();
+  let batch = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(2, Cells::Links(vec![Some((0, 1)), Some((1, 0))], vec!["A"]))],
+    ..Batch::default()
+  };
+  map.add(&batch).unwrap();
+  map.connect();
+  // One id meets the row requirement. Two are needed only to read the list.
+  assert_eq!(map.things(2).collect::<Vec<_>>(), [0]);
+  assert_eq!(map.links(0, 3), Some([0].as_slice()));
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["key"], "schema.required_link/B@likes");
+  assert_eq!(findings[0]["severity"], "warning");
+  assert_eq!(findings[0]["found"], json!([]));
+  let override_level = "[\"schema.required_link\"]\nseverity='error'\nwhy='Review all sheets'";
+  assert_eq!(map.validation(override_level).unwrap().findings[0]["severity"], "error");
+
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["C"],
+      starts: vec![0, 0],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert_eq!(map.blocked_incoming(0, 3), Some(("unknown_incoming", "C".into())));
+  assert!(map.validation("").unwrap().findings[1]["found"].is_null());
+  things(&mut map, &json!([{"id":"C","likes":["A","A"]}])).unwrap();
+  assert_eq!(map.links(0, 3).unwrap().len(), 2);
+
+  let reverse = &mut layout["kinds"][2]["properties"][3];
+  reverse["required"] = json!(true);
+  reverse["severity"] = json!("error");
+  assert!(Schema::read(&signed(layout).to_string()).is_err());
+}
+
+#[test]
+fn require_written_links_in_packed_rows() {
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("error");
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  let mut file = format!("LOXROW1\n{}", schema.digest).into_bytes();
+  // In separate frames, supply id, size, sort, likes, width and count.
+  for (id, tag) in [(b'A', 0), (b'B', 1)] {
+    let frame = [2, 1, 0, 0, 0, id, 0, 0, tag, 0, 0];
+    file.extend((frame.len() as u32).to_le_bytes());
+    file.extend(frame);
+  }
+  file.extend(0u32.to_le_bytes());
+  let map = crate::rows::packed::open(schema, file.as_slice(), || || {}).unwrap();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 2);
+  assert_eq!(findings[0]["key"], "schema.required_link/A@likes");
+  assert!(findings[0]["found"].is_null());
+  assert_eq!(findings[1]["found"], json!([]));
+  assert_eq!(findings[1]["row"], 2);
+}
+
+#[test]
 fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
   use crate::map::{ABSENT, Batch};
 

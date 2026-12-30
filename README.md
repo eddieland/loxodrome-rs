@@ -92,6 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
+- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.

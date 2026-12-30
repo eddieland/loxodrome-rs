@@ -24,6 +24,25 @@ def sample(engine: core.Fuzzer, index: int, faulty: bool = False) -> tuple[Rows,
     return json.loads(raw), said
 
 
+def test_required_kerbs_survive_generation_and_shrinking() -> None:
+    engine = fuzz(PARK / "rules/walk_pace.py")
+    layout = Layout(json.loads(schema_at(PARK).layout), json.loads(engine.sections()))
+
+    def linked(rows: Rows) -> None:
+        ids = {k["id"] for k in rows["kerb"]}
+        for walk in rows["walk"]:
+            assert walk["kerb"] and set(walk["kerb"]) <= ids
+
+    for i in range(64):
+        rows, _ = sample(engine, i)
+        assert rows["walk"]
+        linked(rows)
+        if i < 8:
+            for smaller in layout.smaller(rows):
+                linked(smaller)
+    sample(engine, 0, faulty=True)
+
+
 def test_two_clearances_beside_an_unknown_partner() -> None:
     engine = fuzz(PARK / "rules/chute_crossings.py")
     assert json.loads(engine.sections())[0]["format"] == 3

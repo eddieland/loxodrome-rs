@@ -97,6 +97,18 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 ## Links and searches
 
+When every walk must name a kerb, put `links = "Kerb"` and `required = true`
+under `[kind.Walk.kerb]` with its `about`. In [walk.pace](tests/park/rules/walk_pace.py)
+use `return Measured(walk.pace).at(walk.kerb[0].start())`. The same pin is
+`walk.kerb[0].start()` in [TypeScript](tests/park/rules/walk_pace.ts) and
+`walk.kerb()?[0].start()` in [Rust](tests/park/rules/walk_pace.rs).
+Draw `draw(Walk, "W", pace=100, kerb=["K"])` and `draw(Kerb, "K", [(2, 0), (3, 0)])`.
+For an omitted or empty list expect `no_verdict("W", "schema")`.
+The loader rejects W with `schema.required_link`. An omitted list can
+block a reverse lookup with the same cause. A known empty list contributes
+no incoming links. A written id can still
+lead outside the survey. Only a successful read guarantees the first kerb.
+
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
 For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
@@ -140,7 +152,7 @@ In `post.clear`, a missing support list on a nearer frame gives a gap naming tha
 | What the rule needs | Reason |
 | --- | --- |
 | A value the row omits | `missing_value` |
-| An unknown link or too few links | `missing_link` |
+| An unknown link or too few links on an admitted row | `missing_link` |
 | A reverse read when a source omits its forward list, such as `post.carries` when slide S omits `posts` | `unknown_incoming` about S. Give `"posts": []` for a known empty list. |
 | A missing id | `missing_table` about an omitted destination table, or `schema` with `cause` pointing to `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |

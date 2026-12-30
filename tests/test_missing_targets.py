@@ -77,17 +77,18 @@ FREE: Row = dict(id="free", rank=1, geometry=[0, 0])
 F: Row = dict(id="F", rank=1, geometry=[0, 0], posts=["P", "Q", "P"], braces=["P", "Q", "P"], main="Q", spare="Q")
 
 
-def installation(folder: Path) -> Use:
+def installation(folder: Path, required: bool) -> Use:
     rules = folder / "rules"
     rules.mkdir(parents=True)
-    (folder / "schema.toml").write_text(SCHEMA)
+    schema = SCHEMA.replace("[kind.Frame.posts]", "[kind.Frame.posts]\nrequired = true") if required else SCHEMA
+    (folder / "schema.toml").write_text(schema)
     for name, (expression, limit) in PROBES.items():
         each = name == "frame.each"
         kind = name.split(".")[0].title()
         path = rules / (name.replace(".", "_") + ".py")
         path.write_text(f'''
 from loxodrome.rules import AtMost, Measured, rule
-from installation.kinds import Frame, Post
+from {folder.name}.kinds import Frame, Post
 
 @rule("{name}", version=1, limit=AtMost("max_count"){", each=Frame.posts" if each else ""})
 def measure(it: {kind}{", post: Post" if each else ""}) -> Measured:
@@ -138,9 +139,12 @@ def compile_rules(use: Use) -> list[bytes]:
     return modules
 
 
-def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("required", [False, True])
+def test_the_same_links_drawn_loaded_and_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, required: bool
+) -> None:
     monkeypatch.chdir(tmp_path)
-    use = installation(tmp_path / "installation")
+    use = installation(tmp_path / ("supports" if required else "installation"), required)
     modules = compile_rules(use)
     worker = Pieces(use.schema.layout, modules, record_passes=True)
 
@@ -286,5 +290,18 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
         ("frame.each/G/Q", "schema.missing_target/G@posts"),
     ]
     short = compare([dict(F, braces=["P"], spare=None, posts=[])], [P, Q])
-    assert [(g["key"], g["reason"]) for g in short["gaps"]] == [("frame.braces/F", "missing_link")]
-    assert {"frame.spare/F", "frame.posts/F", "frame.mixed/F"} <= set(short["passed"])
+    if not required:
+        assert [(g["key"], g["reason"]) for g in short["gaps"]] == [("frame.braces/F", "missing_link")]
+        assert {"frame.spare/F", "frame.posts/F", "frame.mixed/F"} <= set(short["passed"])
+        return
+
+    # Every rule loses this frame, including "each" and the independent grade.
+    omitted = compare([{k: v for k, v in F.items() if k != "posts"}], [P, Q])
+    for result in (short, omitted):
+        lost = [g for g in result["gaps"] if g["rule"].startswith("frame.")]
+        assert [g["key"] for g in lost] == [name + "/F" for name in missing["frame"]]
+        assert all(g["reason"] == "schema" and g["cause"] == "schema.required_link/F@posts" for g in lost)
+        assert not any(key.startswith("frame.") for key in result["passed"])
+    assert "post.frames/P" in short["passed"]
+    [gap] = [g for g in omitted["gaps"] if g["key"] == "post.frames/P"]
+    assert (gap["reason"], gap["about"], gap["cause"]) == ("schema", "F", "schema.required_link/F@posts")

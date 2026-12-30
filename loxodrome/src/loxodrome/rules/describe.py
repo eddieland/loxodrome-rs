@@ -125,7 +125,7 @@ def _type(one: Property) -> str:
             "GeoPolygon": "{ shell: Position[] }",
         }[one.type.__name__]
     elif one.links:
-        plain = "string[]" if one.several else "string"
+        plain = ("[string, ...string[]]" if one.required else "string[]") if one.several else "string"
     elif one.choices:
         plain = " | ".join(json.dumps(choice) for choice in one.choices)
     elif one.type is str:

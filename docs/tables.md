@@ -379,8 +379,9 @@ rules. Use this order.
 4. Every other field has a u8 tag. Zero is unknown. One means explicitly
    empty for an optional value or a list. Two introduces a value. A link
    is a u32 count followed by that many id strings (one for a single
-   link). A text is a string. All numbers use f64, including flags
-   (0 or 1), whole numbers and quantities (whole base units). Apply the
+   link). A required forward link with tag zero, or a required list with
+   no ids, gives `schema.required_link` on that row. A text is a string.
+   All numbers use f64, including flags (0 or 1), whole numbers and quantities (whole base units). Apply the
    [contract's rounding](../contract.md) at export.
 5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
 

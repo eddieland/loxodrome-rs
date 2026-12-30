@@ -39,6 +39,8 @@ Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
+Use `required = true` on forward links when a missing or empty list
+invalidates the row. See [the first kerb](RULES.md#links-and-searches).
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).

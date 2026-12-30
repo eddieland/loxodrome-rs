@@ -644,15 +644,20 @@ impl Map {
   // A batch in a fresh snapshot. Keep the table's original row numbers.
   // On error the reader must discard the entire unfinished map.
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
+  pub(crate) fn append(&mut self, batch: &Batch<'_>, offset: usize) -> Result<(), String> {
     self.fits(batch)?;
     self.check_new_ids(batch)?;
     if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
       return Err("too many positions".into());
     }
-    let offset = self.tables[usize::from(batch.kind)].things.len();
+    let before = self.omitted.len();
     self.insert_rows(batch, Defects::default(), offset);
-    if let Some(row) = self.omitted.first() {
+    // An unknown or empty link is a well-formed cell. Keep the schema
+    // evidence, but still refuse malformed drawings in strict snapshots.
+    if let Some(row) = self.omitted[before..]
+      .iter()
+      .find(|row| row.finding["rule"] != "schema.required_link")
+    {
       return Err(
         row.finding["detail"]
           .as_str()
@@ -676,6 +681,19 @@ impl Columns {
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
+    // Require written ids before admitting a row, even on a typed import
+    // that leaves out the entire column. Resolve targets only after loading.
+    let required_links: Vec<_> = schema
+      .of(batch.kind)
+      .filter(|p| p.required && !p.link.is_empty())
+      .map(|p| {
+        let ranges = batch.cells.iter().find_map(|(number, cells)| match cells {
+          Cells::Links(ranges, _) if *number == p.number => Some(ranges),
+          _ => None,
+        });
+        (&p.name, ranges)
+      })
+      .collect();
     let line = schema.of(batch.kind).find(|p| p.geometry());
     // Project sound batches together. Only retry row by row when the grid
     // is invalid, so a bad drawing cannot discard a sound neighbour.
@@ -725,7 +743,17 @@ impl Columns {
             Defect::new("invalid_position", "at", serde_json::json!(points), why)
           })
         })
-        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
+        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)))
+        .or_else(|| {
+          required_links.iter().find_map(|(name, ranges)| {
+            let found = match ranges.and_then(|all| all[row]) {
+              Some((_, 0)) => serde_json::json!([]),
+              Some(_) => return None,
+              None => serde_json::Value::Null,
+            };
+            Some(Defect::new("required_link", name, found, "at least one written id"))
+          })
+        });
       if let Some(defect) = defect {
         let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
         if located {
@@ -942,6 +970,7 @@ impl Map {
       let name = &p.name;
       if !p.geometry()
         && p.required
+        && p.link.is_empty()
         && count != 0
         && !batch.cells.iter().any(|(index, values)| {
           *index == p.number
