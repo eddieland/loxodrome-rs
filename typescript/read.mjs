@@ -1448,7 +1448,7 @@ class Body {
       if (given[1]) args.push(name === "setting" ? this.lox(given[1], this.symbolOf(bare(given[1]))?.name) : this.expr(given[1]));
       return this.make(node, "call", this.lox(called, name), args, []);
     }
-    if (this.isLox(called, "near", "nearIfCovered")) {
+    if (this.isLox(called, "near", "nearDrawn", "nearIfCovered")) {
       const name = snake(this.symbolOf(called).name);
       return this.make(node, "call", this.lox(called, name), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
     }

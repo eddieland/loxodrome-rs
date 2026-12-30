@@ -456,26 +456,32 @@ export function _measuredOrNone<T>(name: string, types: string, given: Given, ma
  * Everything of a kind that is so near to a place or a thing, seen from above, the nearest first. Between two that are as
  * near, the lower id decides. A thing does not find itself, but a place finds the thing that it is on. What lies in an
  * area is not away from it at all. The rule has to say how far it looks, with `reach`, or it stops here.
+ * Unlocated neighbours allow findings but turn a pass into a gap. See nearDrawn.
  * That counts from what is judged: from a thing that a link leads to, less is left, and beyond it there is no verdict.
  */
 export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
-  return neighboursOf(kind, to, within, false)!;
+  return neighboursOf(kind, to, within, "all")!;
+}
+
+/** Count only drawn neighbours. The centre and survey coverage are still required. */
+export function nearDrawn<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
+  return neighboursOf(kind, to, within, "drawn")!;
 }
 
 /** Like near, but outside the survey return null and keep a gap unless the rule gives { value, soFar: true }. */
 export function nearIfCovered<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] | null {
-  return neighboursOf(kind, to, within, true);
+  return neighboursOf(kind, to, within, "covered");
 }
 
-function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, ifCovered: boolean): T[] | null {
+function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, mode: "all" | "covered" | "drawn"): T[] | null {
   if (!kind._kinds.length) return fault("near finds a kind of the schema");
   if (!(within instanceof Length)) return fault(`near takes a length, and not ${within}`);
   const kinds = passedList(kind._kinds);
   const number = passed(to);
   core.why();
   const find = to instanceof Place
-    ? (ifCovered ? core.near_place_if_covered : core.near_place)
-    : (ifCovered ? core.near_thing_if_covered : core.near_thing);
+    ? (mode === "drawn" ? core.near_place_drawn : mode === "covered" ? core.near_place_if_covered : core.near_place)
+    : (mode === "drawn" ? core.near_thing_drawn : mode === "covered" ? core.near_thing_if_covered : core.near_thing);
   const found = find(number, kinds, passed(within));
   if (found === -2) return null;
   if (found >= 0) {

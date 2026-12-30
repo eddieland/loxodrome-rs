@@ -151,7 +151,13 @@ A row with no position, including an explicit null, could be closer
 than **any** known neighbour. Both `near` and `near_if_covered` return
 the drawn matches. A breach stands. A would-be pass or an empty
 return gives a `missing_value` gap naming one unlocated row.
-A missing search centre gives a gap immediately. See [edging](../tests/survey/rules/edging_close.py),
+Use `near_drawn` (`nearDrawn` in TypeScript) only for a rule about
+the drawn subset. All three need a located centre, a supplied table
+and enough coverage. A coverage window cannot locate an undrawn thing.
+A piece carries one witness for each affected table, regardless of distance.
+Links in either direction and their counts still include undrawn things.
+
+See [edging](../tests/survey/rules/edging_close.py),
 [benches on lawns](../tests/survey/rules/bench_lawn.py) and
 [a separate height survey](../tests/survey/rules/walk_peak.py).
 

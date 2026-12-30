@@ -198,8 +198,8 @@ impl Body<'_, '_> {
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
       }
-      Some(Item::Known(word @ ("near" | "near_if_covered"))) => {
-        return self.near(word == "near_if_covered", values, named, at, out);
+      Some(Item::Known(word @ ("near" | "near_drawn" | "near_if_covered"))) => {
+        return self.near(word, values, named, at, out);
       }
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),

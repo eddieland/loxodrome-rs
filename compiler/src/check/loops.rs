@@ -79,10 +79,10 @@ impl Body<'_, '_> {
     let source = if let Kind::Call(function, values, named) = &list.kind
       && let Kind::Name(name) = &function.kind
       && !self.hides(name)
-      && matches!(self.item(name), Some(crate::world::Item::Known("near")))
+      && let Some(crate::world::Item::Known(mode @ ("near" | "near_drawn"))) = self.item(name)
     {
       self
-        .search(false, values, named, list.at, out)
+        .search(mode, values, named, list.at, out)
         .map(|(list, of)| Source::Nearby(list, self.local(ValType::F64), of))
     } else {
       self.source(list, out)

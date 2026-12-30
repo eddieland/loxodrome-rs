@@ -156,7 +156,12 @@ impl Reads {
         self.sites.push(json!({"word":word, "via":export, "when":"possible"}));
         // A table can contain an imported word. Its operands are unknown.
         match word {
-          "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
+          "near_thing"
+          | "near_place"
+          | "near_place_drawn"
+          | "near_place_if_covered"
+          | "near_thing_drawn"
+          | "near_thing_if_covered" => {
             self.uncertain.insert("near".into());
           }
           "number_of" | "text_of" | "drawing_state" | "written" | "link_count" | "links_to" | "geometry_of"
@@ -214,7 +219,12 @@ impl Reads {
             } else if from == "core" {
               if matches!(
                 word,
-                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered"
+                "near_thing"
+                  | "near_place"
+                  | "near_place_drawn"
+                  | "near_place_if_covered"
+                  | "near_thing_drawn"
+                  | "near_thing_if_covered"
               ) {
                 // The shared compiler builds a list from the last imported kind
                 // mask immediately before calling near. Rust uses literal
@@ -236,7 +246,12 @@ impl Reads {
                   Some(&before)
                 }
                 "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
-                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
+                "near_thing"
+                | "near_place"
+                | "near_place_drawn"
+                | "near_place_if_covered"
+                | "near_thing_drawn"
+                | "near_thing_if_covered" => {
                   near = true;
                   None
                 }

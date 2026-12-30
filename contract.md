@@ -103,6 +103,10 @@ inside an emission affects only that target. Passing emissions from a
 shared incomplete search give one gap on the judgement. Checked pieces
 carry one witness per table and edits to a witness can matter anywhere.
 Links and reverse counts still include live unlocated things.
+`near_place_drawn` and `near_thing_drawn` have the same signatures
+as `near_place` and `near_thing`. They search only drawn rows, so
+unlocated neighbours cannot prevent a pass. They still require a located
+centre and apply all checks on coverage, tables and rejected rows.
 
 ### The file beside a rule, and a profile
 

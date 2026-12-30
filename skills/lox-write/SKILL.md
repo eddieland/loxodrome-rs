@@ -35,7 +35,7 @@ import it and Ruff can edit it. The wheel builds Python.
    Even with `required = false`, pass the thing to `near` and `nearest_gap`.
    A missing or null drawing turns a search pass into a gap. Breaches stand.
    Use `is_drawn(thing)` from `loxodrome.rules` to choose another source.
-   Test an empty search with an unknown neighbour too.
+   Use `near_drawn` only for a rule about the drawn subset. Test both cases.
 5. Run these checks on your rule. Use your map for watch.
 
    ```sh

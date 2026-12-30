@@ -19,6 +19,12 @@ const NONE: i32 = -2;
 /// the thing, and another one that touches it there too.
 const GRID_UM: f64 = 200.0;
 
+enum Search {
+  All,
+  IfCovered,
+  Drawn,
+}
+
 impl Session {
   /// What is known, or nothing and a reason.
   pub(super) fn known<T>(&mut self, answer: Known<T>) -> Option<T> {
@@ -230,7 +236,7 @@ impl Session {
     all: impl FnOnce(&Map, &Home) -> (Shape, i32),
     kinds: i32,
     within: f64,
-    if_covered: bool,
+    mode: Search,
   ) -> Option<i32> {
     let kinds = self.full_list(kinds)?.clone();
     // A `reach` is whole micrometers, so a third of a meter is not above
@@ -282,7 +288,7 @@ impl Session {
       && let Some(kind) = window.outside(requested, from.ecef, &frame, &own, within)
     {
       let table = map.schema.table(kind).to_owned();
-      if if_covered {
+      if matches!(mode, Search::IfCovered) {
         self.unfinished(super::Unfinished::Search, table);
         return Some(NONE);
       }
@@ -293,10 +299,14 @@ impl Session {
     // Cache just one id per table. Real matches can prove a breach,
     // but a search cannot prove a pass without the unlocated rows.
     let tree = map.tree();
-    let unlocated = tree
-      .unknown
-      .iter()
-      .find_map(|(kind, &thing)| kinds.contains(&f64::from(*kind)).then_some(thing));
+    let unlocated = if tree.unknown.is_empty() || matches!(mode, Search::Drawn) {
+      None
+    } else {
+      tree
+        .unknown
+        .iter()
+        .find_map(|(kind, &thing)| kinds.contains(&f64::from(*kind)).then_some(thing))
+    };
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
     // A usable outline can rule out a distant omission. An unlocated
     // member of a requested kind can change even an empty answer.
@@ -374,15 +384,20 @@ impl Session {
 /// [`super::why`]. The requested radius must fit the rule's reach, allowing 0.5
 /// µm.
 pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
-  around_place(place, kinds, within, false)
+  around_place(place, kinds, within, Search::All)
 }
 
 /// As for [near_place], with −2 and a pending gap outside the survey.
 pub fn near_place_if_covered(place: i32, kinds: i32, within: f64) -> i32 {
-  around_place(place, kinds, within, true)
+  around_place(place, kinds, within, Search::IfCovered)
 }
 
-fn around_place(place: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
+/// As for [near_place], restricted to drawn neighbours.
+pub fn near_place_drawn(place: i32, kinds: i32, within: f64) -> i32 {
+  around_place(place, kinds, within, Search::Drawn)
+}
+
+fn around_place(place: i32, kinds: i32, within: f64, mode: Search) -> i32 {
   handle(with(|session| {
     let Some(place) = session.place(place) else {
       let reach = session
@@ -401,28 +416,33 @@ fn around_place(place: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
         super::NOTHING,
       )
     };
-    session.near(&place, own, kinds, within, if_covered)
+    session.near(&place, own, kinds, within, mode)
   }))
 }
 
 /// As [`near_place`] around the entire drawing, excluding the thing itself.
 /// Use a radius in micrometres. Returns −1 on failure.
 pub fn near_thing(thing: i32, kinds: i32, within: f64) -> i32 {
-  around_thing(thing, kinds, within, false)
+  around_thing(thing, kinds, within, Search::All)
 }
 
 /// As for [near_thing], with −2 and a pending gap outside the survey.
 pub fn near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32 {
-  around_thing(thing, kinds, within, true)
+  around_thing(thing, kinds, within, Search::IfCovered)
 }
 
-fn around_thing(thing: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
+/// As for [near_thing], restricted to drawn neighbours.
+pub fn near_thing_drawn(thing: i32, kinds: i32, within: f64) -> i32 {
+  around_thing(thing, kinds, within, Search::Drawn)
+}
+
+fn around_thing(thing: i32, kinds: i32, within: f64, mode: Search) -> i32 {
   handle(with(|session| {
     let thing = session.drawn(thing)?;
     let map = session.map()?;
     let first = (!map.ecef(thing).is_empty()).then(|| Place::vertex(map, thing, 0));
     let first = session.known(first.ok_or(geometry::TooShort(thing)))?;
     let own = |map: &Map, home: &Home| (shape(map, &home.plane_from(&first), thing), thing as i32);
-    session.near(&first, own, kinds, within, if_covered)
+    session.near(&first, own, kinds, within, mode)
   }))
 }

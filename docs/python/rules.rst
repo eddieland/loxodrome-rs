@@ -84,6 +84,8 @@ Find neighbours
 
 .. autofunction:: near
 
+.. autofunction:: near_drawn
+
 .. autofunction:: near_if_covered
 
 Measure along lines

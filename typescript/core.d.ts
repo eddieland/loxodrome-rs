@@ -48,8 +48,10 @@ declare module "core" {
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;
   export function near_place(place: number, kinds: number, within: number): number;
+  export function near_place_drawn(place: number, kinds: number, within: number): number;
   export function near_place_if_covered(place: number, kinds: number, within: number): number;
   export function near_thing(thing: number, kinds: number, within: number): number;
+  export function near_thing_drawn(thing: number, kinds: number, within: number): number;
   export function near_thing_if_covered(thing: number, kinds: number, within: number): number;
   export function list_new(): number;
   export function list_add(list: number, value: number): number;
