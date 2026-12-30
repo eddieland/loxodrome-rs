@@ -5,6 +5,10 @@ use std::collections::HashMap;
 use loxodrome_host::State;
 use wasmtime::{AsContext, Instance, Module, Store, WasmBacktrace};
 
+use crate::lines::{Lines, Site};
+use crate::look::QUESTION_LIMIT;
+use crate::look::across::Count;
+
 /// What runs at that moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Leaf {
@@ -48,7 +52,10 @@ pub struct Stacks {
   pub all: Vec<Stack>,
   pub repeats_lower_bound: bool,
   pub word_time: HashMap<usize, std::time::Duration>,
-  pub across: HashMap<(usize, usize), crate::look::across::Count>,
+  pub lines: Lines,
+  pub sites_limited: bool,
+  offsets: HashMap<usize, Option<Site>>,
+  pub across: HashMap<(usize, Option<Site>), Count>,
   pub named: Vec<Named>,
   /// Between judgements: finding limits, and writing findings.
   pub around: f64,
@@ -61,6 +68,13 @@ pub struct Stacks {
 }
 
 impl Stacks {
+  pub fn new(lines: Lines) -> Self {
+    Self {
+      lines,
+      ..Self::default()
+    }
+  }
+
   /// The rule has started anew.
   pub fn started(&mut self, store: &Store<State>, instance: Instance) {
     self.rule = Some(instance.module(store).clone());
@@ -86,10 +100,40 @@ impl Stacks {
     self.all[at].ticks += ticks as f64 * self.weight;
   }
 
-  /// The number of the stack that asks this word now.
-  pub fn here(&mut self, store: impl AsContext<Data = State>, word: usize) -> usize {
-    let raw = self.raw(store);
-    self.at(raw, Leaf::Word(word), false)
+  // The counting pass needs only the innermost line of the author.
+  // Never intern a call path in the sampler just to find that line.
+  pub fn here(&mut self, store: impl AsContext<Data = State>) -> Option<Site> {
+    if !self.lines.are_there() {
+      return None;
+    }
+    let trace = WasmBacktrace::force_capture(store);
+    let rule = self.rule.as_ref()?;
+    for frame in trace.frames() {
+      if !Module::same(rule, frame.module()) {
+        continue;
+      }
+      let Some(offset) = frame.module_offset() else { continue };
+      if self.offsets.len() >= QUESTION_LIMIT && !self.offsets.contains_key(&offset) {
+        // An unknown inner frame could be the author's. Do not blame its
+        // caller.
+        self.sites_limited = true;
+        return None;
+      }
+      if let Some(site) = *self.offsets.entry(offset).or_insert_with(|| self.lines.site(offset)) {
+        return Some(site);
+      }
+    }
+    None
+  }
+
+  pub fn tally(&mut self, word: usize, site: Option<Site>) -> &mut Count {
+    // Reserve one slot per word for calls with no source line.
+    let mut key = (word, site);
+    if site.is_some() && self.across.len() >= QUESTION_LIMIT - crate::words::COUNT && !self.across.contains_key(&key) {
+      self.sites_limited = true;
+      key.1 = None;
+    }
+    self.across.entry(key).or_default()
   }
 
   fn at(&mut self, raw: Vec<Raw>, leaf: Leaf, is_first: bool) -> usize {
@@ -133,4 +177,26 @@ fn number(all: &mut Vec<Named>, named: Named) -> usize {
     all.push(named);
     all.len() - 1
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn counting_locations_is_bounded_and_keeps_no_sample_stacks() {
+    let mut stacks = Stacks::default();
+    for line in 1..=QUESTION_LIMIT as u32 + 1 {
+      stacks.tally(0, Some((0, line))).calls += 1;
+    }
+    assert!(stacks.sites_limited);
+    stacks.tally(0, Some((0, 1))).calls += 1;
+    assert_eq!(stacks.across[&(0, Some((0, 1)))].calls, 2);
+    assert!(stacks.across[&(0, None)].calls > 0);
+    for word in 0..crate::words::COUNT {
+      stacks.tally(word, None).calls += 1;
+    }
+    assert!(stacks.across.len() <= QUESTION_LIMIT);
+    assert!(stacks.all.is_empty() && stacks.known.is_empty());
+  }
 }

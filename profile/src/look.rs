@@ -18,6 +18,7 @@ use loxodrome_engine::session::{self, with};
 use loxodrome_host::{State, Watch, asked};
 use wasmtime::{AsContext, AsContextMut, Caller, Instance, Linker, Store, UpdateDeadline};
 
+use crate::lines::Site;
 use crate::stack::{Leaf, Stacks};
 use crate::words::{COUNT, Takes, number_of, word_at};
 
@@ -89,8 +90,8 @@ pub struct Again {
   /// The thing that it was about.
   pub of: i32,
   pub times: u32,
-  /// Which step of the rule asked it, as [`Stacks`] numbers them.
-  pub stack: usize,
+  /// Where the second call came from, when known.
+  pub site: Option<Site>,
 }
 
 type Quick<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
@@ -136,7 +137,7 @@ struct Look {
   across: across::Across,
   /// Each question of this judgement: how often, its word, the thing, and from
   /// where it was asked the second time.
-  questions: Quick<Key, (u32, usize, i32, usize)>,
+  questions: Quick<Key, (u32, usize, i32, Option<Site>)>,
   /// What stands for a place, by its number.
   places: Quick<i32, u64>,
   /// Things for which it is noted from where each question comes.
@@ -293,12 +294,12 @@ fn end(judged: Judged, code: Option<i32>, _: &[u8]) {
         if look.is_close {
           let mut again: Vec<_> = look.questions.values().filter(|one| one.0 > 1).copied().collect();
           again.sort_unstable_by_key(|one| (std::cmp::Reverse(one.0), one.1, one.2));
-          let again = again.into_iter().take(20).map(|(times, word, of, stack)| Again {
+          let again = again.into_iter().take(20).map(|(times, word, of, site)| Again {
             judged,
             word,
             of,
             times,
-            stack,
+            site,
           });
           look.again.extend(again);
         }
@@ -436,8 +437,8 @@ impl Look {
     let Some(time) = elapsed else { return };
     *self.stacks.word_time.entry(word).or_default() += time;
     if let Some(question) = self.across.observe(self.asked.len(), word, given, answer) {
-      let site = self.stacks.here(caller.as_context_mut(), word);
-      let count = self.stacks.across.entry((word, site)).or_default();
+      let site = self.stacks.here(caller.as_context_mut());
+      let count = self.stacks.tally(word, site);
       count.calls += 1;
       if question.repeat {
         count.repeats += 1;
@@ -483,12 +484,7 @@ impl Look {
   }
 
   fn local(&mut self, caller: &mut Caller<'_, State>, key: Key, word: usize, of: i32) {
-    let Some(entry) = bounded(
-      &mut self.questions,
-      key,
-      (0, word, of, usize::MAX),
-      &mut self.across.limited,
-    ) else {
+    let Some(entry) = bounded(&mut self.questions, key, (0, word, of, None), &mut self.across.limited) else {
       return;
     };
     entry.0 += 1;
@@ -496,9 +492,9 @@ impl Look {
       return;
     }
     self.now.again[word] += 1;
-    if self.is_close && entry.3 == usize::MAX {
+    if self.is_close && entry.0 == 2 {
       // The first time that it asks again is in the loop, if there is one.
-      entry.3 = self.stacks.here(caller.as_context_mut(), word);
+      entry.3 = self.stacks.here(caller.as_context_mut());
     }
   }
 }

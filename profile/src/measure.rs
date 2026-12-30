@@ -94,7 +94,6 @@ pub struct Thing {
 /// A rule, and everything that was seen of it.
 pub struct Rules {
   pub facts: Value,
-  pub lines: Lines,
   /// Making machine code of its module.
   pub ready: Duration,
   plain: Rule,
@@ -173,7 +172,7 @@ impl Rules {
       Err(why) => (None, Some(why)),
     };
     Ok(Self {
-      lines: Lines::new(module, files.collect())?,
+      stacks: Stacks::new(Lines::new(module, files.collect())?),
       facts,
       ready,
       plain,
@@ -189,7 +188,6 @@ impl Rules {
       counted: Counted::default(),
       start: Duration::ZERO,
       each: Vec::new(),
-      stacks: Stacks::default(),
       again: Vec::new(),
       costs: Vec::new(),
       before,

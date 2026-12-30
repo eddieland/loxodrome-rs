@@ -117,6 +117,13 @@ pub fn table(report: &Value) -> String {
      around: the engine finds limits and writes findings. to ready: making machine code, once for each process.\n",
   );
   for rule in &rules {
+    if rule["repeat_sites_limited"] == true {
+      let _ = writeln!(
+        out,
+        "\nFor {} the profiler reached its source location limit. Calls from further locations still count without a line.",
+        text(&rule["id"])
+      );
+    }
     if rule["repeats_lower_bound"] == true {
       let _ = writeln!(
         out,
