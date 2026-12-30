@@ -68,3 +68,76 @@ nearest distance, still at most 320 µm above the strict reading.
 An edge can qualify even if another is closer everywhere. This costs
 a scan of the right edges in addition to the walk for extrema.
 See [the profile contract](../contract.md#profiles-along-lines).
+
+## What can change for a 0.1.0 rule?
+
+[Stability](rule-stability.md) covers rule source, settings, schema,
+examples and the default comparison. It allows differences at rounding
+edges. Geometry methods and exact limits are experimental. Rebuild
+generated files and modules together. For this change, format 3 and
+core revision 3 stay the same. Existing imports still give the same
+answers, including after recompilation of unchanged calls. A module
+using a new import needs an engine that supplies it.
+
+Switching to display pins is an explicit source edit. Use the pin
+only for `at` and `show`. A measured distance does not change by
+even 0.1 mm. **A measurement made from the new pin can.** For example,
+on generated map 5 below, measure from the start of A to B. The
+distance is 918.498193 mm. Measuring to the strict pin gives
+918.498194 mm and to the display pin 918.687772 mm. With an inclusive
+maximum of 918 mm, the first two round to a pass and the last to a
+finding. On 52 of 256 maps the two pin distances differed by at least
+0.1 mm. On nine they rounded to different millimetres. Following a
+different arm can also change height, a search, a gap, a key or a
+verdict by much more. The display operations cost extra work. Check
+budgets when adopting them.
+
+### Comparing engines
+
+Use a clean checkout of tag `v0.1.0` (9811564) in a separate directory.
+Run these commands from the new checkout. The current Makefile names
+the build targets and uses the sources and tools in the old directory.
+Use the same pinned toolchain for both builds.
+
+```sh
+old=../old
+(cd "$old" && uv sync --locked && make measures types)
+make -C "$old" -f "$PWD/Makefile" park-sources park-rust test-frozen page/engine.wasm
+make test-native
+node bench/nearest.mjs "$old"
+```
+
+[The comparison](../bench/nearest.mjs) runs the **same old modules**
+and old layout through both Wasm engines with one Node page host.
+Compare complete reports with passing keys and trial results, plus
+the example checks. Include seven deliberate failure fixtures only
+in the example comparison. Totals across languages count repeated
+implementations separately.
+
+| Maps | Modules (Python, TypeScript, Rust) | Findings | Gaps | Passes | Changed reports |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 3 frozen | 12, 12, 12 | 48 | 39 | 36 | 0 |
+| 9 park | 31, 30, 30 | 280 | 576 | 378 | 0 |
+| 256 generated | 31, 30, 30 | 3383 | 0 | 11721 | 0 |
+
+Seed 71071 mixes randomly placed and turned kerbs with perturbed ends
+and irregular polylines. On each map also compare the unrounded distances
+from the start and the whole line, and the min, max and start values of
+both gap profiles. All eight numbers agreed exactly across engines and
+with the display operations. Ordinary pin coordinates agreed too.
+
+Then run the old and newly opted-in `post.near` and `post.passage`
+on the new engine. In each language none of 16 findings on the park
+maps changed position. On the generated maps 136 of 434 findings moved
+their main pin or a shown position. Apart from build identities and
+positions every report field matched, including values and verdicts.
+
+For a separate native check, load each of the 31 tagged Python-built
+park modules alone with `core.Fuzzer`, the old layout and park measures
+in each checkout. Use `map(71071, i, False)` for i from 0 through 31
+and `run(rows, "whole", "", [[], []])`. The generated rows and complete
+answers agreed on 992 runs (909 distinct map strings). Both gave 681
+findings, 255 gaps, 1424 passes and two stops in `slide.total`.
+
+These comparisons sample maps and rules. They cannot prove invariance
+for all inputs, future builds, architectures or browser runtimes.
