@@ -17,7 +17,7 @@ use crate::measure::Place;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Error {
   Short(Thing),
-  Height(Thing),
+  Height(Thing, usize),
   Limit,
 }
 type Answer<T> = Result<T, Error>;
@@ -83,8 +83,11 @@ impl Edge {
   }
 
   fn value(&self, after: f64) -> Answer<[f64; 2]> {
-    if (!self.known[0] && after != self.end) || (!self.known[1] && after != self.start) {
-      return Err(Error::Height(self.line));
+    if !self.known[0] && after != self.end {
+      return Err(Error::Height(self.line, self.index + usize::from(self.backwards)));
+    }
+    if !self.known[1] && after != self.start {
+      return Err(Error::Height(self.line, self.index + usize::from(!self.backwards)));
     }
     Ok(between(self.a, self.b, self.fraction(after)))
   }
@@ -184,7 +187,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
         before += length;
       } else if signed && previous != next {
         return Err(if previous.is_none() || next.is_none() {
-          Error::Height(line)
+          Error::Height(line, if previous.is_none() { a } else { b })
         } else {
           Error::Short(line)
         });
@@ -410,7 +413,7 @@ impl Profile {
       Ok(curve) => curve.value(p.fraction(after)),
       // A missing observation can block the curve without blocking a
       // spot at its measured end. Rates still require the entire piece.
-      Err(Error::Height(_)) => {
+      Err(Error::Height(..)) => {
         let left = self.track.left[p.left].value(after)?[0];
         match self.track.right.get(p.right) {
           Some(right) => left - right.value(after)?[0],
