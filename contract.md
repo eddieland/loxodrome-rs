@@ -67,8 +67,9 @@ distinguishes a finding from a gap, including when the pin is null.
 
 Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
 into the rule's own `texts` (−1 for a pass), independent of map text
-numbers. Reasons must contain non-whitespace, at most 512 UTF-8 bytes,
-and no control characters. Use bytes 24 and 28 as for a reading, with
+numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
+and contain no control characters. Whitespace and invisible formatting
+characters alone are empty. Use bytes 24 and 28 as for a reading, with
 −1 and 0 for a pass. Call `judge_decided(rule, code, reason, place)`.
 For an emission use `emit_decided(other, code, reason, place)` with four
 i32 arguments and the same result and station rules as `emit`.
