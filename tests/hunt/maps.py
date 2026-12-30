@@ -43,6 +43,9 @@ def park_map(i: int) -> Rows:
         crs=CRS,
         units={"pit": {"depth": "mm"}},
         net=[],
+        # No walks were drawn. Omitting their table makes both reverse
+        # kerb links incomplete on every piece and prevents Python replay.
+        walk=[],
         post=[
             dict(id="P", geometry=origin, age_group=None),
             dict(id="Q", geometry=pt(-999500 + near, 0), age_group=None),
@@ -104,7 +107,9 @@ def run(long: bool) -> None:
             if long and i % 60 == 0:
                 print(f"Whole maps and cuts, rotations {i} to {i + 59}", flush=True)
             rows = park_map(i)
+            replayed = h.replayed
             answers = h.compare(rows)
+            assert h.replayed == replayed + 1, f"Python replay skipped park rotation {i}"
             park.check(rows, answers)
             if i % 15 == 0:
                 assert lower(answers) == lower(h.compare(altered(rows)))
@@ -116,7 +121,7 @@ def run(long: bool) -> None:
 def limits() -> Rows:
     # Half a millimetre on both edges of a band. Put the second pair a
     # metre north of the first so that each crosses just one partner.
-    rows: Rows = dict(crs=CRS, slide=[], net=[], post=[], pit=[], chute=[])
+    rows: Rows = dict(crs=CRS, slide=[], net=[], walk=[], post=[], pit=[], chute=[])
     for name, other, y, x, z0, z1 in [
         ("A", "B", 0, 18, 73, 1743),
         ("C", "D", 9000, 17, 217, 4947),
@@ -168,6 +173,7 @@ def paired(h: Hosts) -> None:
             crs=CRS,
             slide=[],
             net=[],
+            walk=[],
             post=[],
             pit=[],
             chute=[
@@ -185,7 +191,7 @@ def paired(h: Hosts) -> None:
 def midpoints(h: Hosts) -> None:
     # Height on the first line uses the station, on the other it uses
     # the foot from the returned pin. Here one step changes the verdict.
-    rows: Rows = dict(crs=CRS, slide=[], net=[], post=[], pit=[], chute=[])
+    rows: Rows = dict(crs=CRS, slide=[], net=[], walk=[], post=[], pit=[], chute=[])
     wanted = {}
     for i, (west, east, y) in enumerate(
         [
@@ -224,6 +230,7 @@ def boundaries(h: Hosts) -> None:
         crs=CRS,
         slide=[],
         net=[],
+        walk=[],
         post=[],
         pit=[],
         chute=[
@@ -263,6 +270,7 @@ def boundaries(h: Hosts) -> None:
             crs=CRS,
             slide=[dict(id="S", geometry=b)],
             net=[],
+            walk=[],
             post=[],
             pit=[],
             chute=[dict(id="C", geometry=[[*q, None] for q in a], is_wet=False)],
@@ -408,6 +416,7 @@ def bounds(h: Hosts) -> None:
             slide=[],
             pit=[],
             net=[],
+            walk=[],
             post=[],
             chute=[dict(id="C", geometry=[[*v, 0] for v in path], is_wet=False)],
             covers=dict(shell=whole, kinds=dict(post=dict(shell=shell))),
