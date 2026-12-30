@@ -14,6 +14,15 @@ description: Move an existing check from another system to loxodrome. Match its 
    id. Search before adding it. Use the project's schema and Python rules
    as patterns. For a new project, see [preparing the map](references/compare.md).
    Source builds can reformat rules.
+
+   Before writing a measurement or computing it outside the rule, search
+   by what it does. Check the measurements even if no rule matches. See
+   “Find a measurement” in the Python guide under “Write a rule”.
+   For example, `kinds.py` supplies `own_crossings` and `crossings`.
+
+   ```sh
+   lox find . --words "crosses itself"
+   ```
 3. Work out edge examples before coding. Return the reading. Put policy in
    TOML. Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
@@ -21,6 +30,22 @@ description: Move an existing check from another system to loxodrome. Match its 
 4. Show a person every difference. Record their decision and reason beside
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.
+
+## Which links did the old checker count?
+
+Forward lists keep written order and repeats. A reverse list gives each
+source once in ascending map ID byte order. Try Z naming X twice and A
+naming X once, with Z first in the table. X sees A then Z. Compare counts
+and first choices after swapping rows and after renaming Z to 0.
+
+For every entry, import experimental `incoming` from the rule library.
+Use `incoming(x, Walk.after)` in Python or TypeScript, or
+`incoming(x, Walk::AFTER)?` in Rust. X gets Z, Z, A. Compare concrete
+tables by layout kind number, then live rows, then list entries.
+Check the sequence supplied by the table or GeoParquet reader. A sort
+can lose the original order. Checked pieces restore snapshot order and
+kept maps preserve it. A report alone cannot tell you the order.
+Both reads need the same evidence. Test a missing source list too.
 
 ## Ready to keep?
 

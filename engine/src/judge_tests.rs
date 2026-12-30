@@ -88,8 +88,7 @@ fn width(thing: i32, _: i32) -> Option<f64> {
 #[test]
 fn the_limit_is_the_one_of_the_innermost_place() {
   let rule = open(&section()).unwrap();
-  // Findings need a place, and things of this kind have none: so they point at
-  // a line.
+  // An explicit pin on a line is valid even for things with no drawing.
   let row =
     |id: &str, width: i64, sort: Value, likes: Value| json!({"id": id, "width": width, "sort": sort, "likes": likes});
   map(&json!({"crs":"OGC:CRS84",
@@ -109,8 +108,8 @@ fn the_limit_is_the_one_of_the_innermost_place() {
     place_on(0, 0);
     width(thing, other)
   });
-  // Without a place of its own there is nowhere to point, and the rule has to
-  // say so.
+  // The helper passed 0, an invalid explicit handle. Never treat it as the
+  // default.
   assert!(
     judge_said(rule)
       .unwrap_err()
@@ -614,10 +613,103 @@ fn an_example_says_where_a_finding_points_and_what_it_shows() {
     judge_measured(rule, 1000.0, place_on(0, -1));
     example_differs(rule, 1).unwrap()
   };
+  assert!(said(Value::Null, json!({})).contains("expected no place"));
   assert_eq!(said(json!([3, 0]), json!({"here": [0, 0]})), "");
   assert!(said(json!([0, 0]), json!({})).contains("the finding points 3000 mm away from (0, 0)"));
   assert!(said(json!([3, 0]), json!({"here": [0, 1]})).contains("here points 1000 mm away"));
   assert!(said(json!([3, 0]), json!({"there": [0, 0]})).contains("does not show there"));
+}
+
+#[test]
+fn a_null_pin_is_an_assertion_in_every_drawing() {
+  let mut section = section();
+  let example = &mut section["examples"][0];
+  example["things"][0]["values"]["width"]["count"] = json!(1);
+  example["expect"] = json!([{"on":"a","value":{"count":1,"unit":"mm","of":"Length"}}]);
+  assert!(open(&section).is_err());
+  for (pin, error) in [(Value::Null, ""), (json!([0, 0]), "expected a pin")] {
+    section["examples"][0]["expect"][0]["at"] = pin;
+    let rule = open(&section).unwrap();
+    assert_eq!(example_count(rule), Ok(8));
+    for at in 0..4 {
+      let handle = example_open(rule, at).unwrap();
+      assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+      assert_eq!(judge_measured(rule, 1000., -1), 1);
+      let message = example_differs(rule, at).unwrap();
+      assert_eq!(message.is_empty(), error.is_empty(), "{message}");
+      assert!(message.contains(error), "{message}");
+      crate::session::drop_map(handle);
+    }
+    drop_rule(rule);
+  }
+}
+
+#[test]
+fn the_default_checks_both_ends_and_each_emitted_target() {
+  use crate::judge::judge_emitted;
+  use crate::session::emit;
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  section["rule"]["link"] = json!("likes");
+  let rule = open(&section).unwrap();
+  map(&json!({"left":[{"id":"L","plan":[0,0]}],"thing":[{"id":"A","likes":["B"]},{"id":"B"}]}));
+  let begin = || assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+  begin();
+  assert_eq!(judge_measured(rule, 1000., -1), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["key"], "thing.wide/A/B");
+  assert_eq!(said["findings"][0]["no_place"], true);
+  begin();
+  assert_eq!(emit(2, 1000., -1), 0);
+  assert_eq!(judge_emitted(rule), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["key"], "thing.wide/A/B@B");
+  assert_eq!(said["findings"][0]["no_place"], true);
+  begin();
+  assert_eq!(emit(0, 1000., -1), 0);
+  assert_eq!(judge_emitted(rule), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
+
+  // The second end has a point. The engine must not choose it silently.
+  let mut layout = on();
+  layout["kinds"][2]["properties"][2]["type"] = json!("left");
+  layout["kinds"][2]["properties"][3]["reverse_of"] = Value::Null;
+  let layout = signed(layout);
+  section["schema"] = layout["digest"].clone();
+  let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut data,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"L","plan":[0,0]}],"thing":[{"id":"A","likes":["L"]}]}"#,
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 0));
+  assert_eq!(judge_measured(rule, 1000., -1), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 0));
+  assert_eq!(judge_measured(rule, 1000., place_on(0, 0)), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["at"], json!({"lon_ndeg":0,"lat_ndeg":0}));
+  assert!(said["findings"][0].get("no_place").is_none());
+}
+
+#[test]
+fn missing_inherited_geometry_is_not_a_kind_without_geometry() {
+  let mut layout = on();
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let mut section = section();
+  section["schema"] = layout["digest"].clone();
+  section["rule"]["kind"] = json!("both");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(&mut data, r#"{"crs":"OGC:CRS84","left":[{"id":"L"}]}"#).unwrap();
+  with(|s| s.hold_map(data));
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, 1000., -1), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
 }
 
 /// A module can come from anywhere, so its text can say anything.

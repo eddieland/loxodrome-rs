@@ -126,6 +126,41 @@ def installations() -> Rows:
     )
 
 
+def mountings() -> Rows:
+    first = dict(id="Z", geometry=[[20000, 0], [21000, 0]], posts=["P"])
+    last = dict(id="A", geometry=[[30000, 0], [31000, 0]], posts=["P"])
+    return timeline(
+        ["post.entries"],
+        dict(post=[dict(id="P", geometry=[0, 0])], slide=[first, last], net=[]),
+        dict(slide=[dict(first, posts=["P", "P"])]),
+        dict(removed=["Z"]),
+        dict(slide=[first]),
+        dict(net=[dict(id="N", geometry=[[5000, 0], [6000, 0]], posts=["P"])]),
+        dict(covers=dict(shell=SHELL)),
+        dict(covers=None, net=None),
+        dict(net=[], slide=[dict(id="Z", geometry=first["geometry"])]),
+        dict(slide=[last, dict(first, age_group="invalid")]),
+    )
+
+
+def test_reverse_entries_in_live_row_order() -> None:
+    first, repeated, one, moved, inherited, edge, missing, unknown, rejected = replay(mountings())
+    assert one["passed"] == ["post.entries/P"]
+    for result, count, pin in [(first, 2, 20000), (repeated, 3, 20000), (moved, 2, 30000), (inherited, 3, 5000)]:
+        [finding] = result["findings"]
+        assert (finding["measured"], finding["at"]["lon_ndeg"]) == (count, pin)
+    for result, reason in [
+        (edge, "outside_coverage"),
+        (missing, "missing_table"),
+        (unknown, "unknown_incoming"),
+        (rejected, "schema"),
+    ]:
+        assert not result["passed"]
+        [gap] = result["gaps"]
+        assert gap["reason"] == reason
+    assert rejected["gaps"][0]["cause"] == "schema.invalid_choice/Z@age_group"
+
+
 def sheets() -> Rows:
     frame = dict(id="F", geometry=[[0, 0], [1000, 0]])
     return timeline(
@@ -371,4 +406,4 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))
+    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks(), sheets(), mountings()]))

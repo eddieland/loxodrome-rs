@@ -209,6 +209,8 @@ def check(rows: Rows, answers: Answers) -> None:
         carried = [s for s in rows["slide"] if name in s["posts"]]
         load = sum(s["age_group"] != "all" for s in carried)
         want("post.load/" + name, load >= 2, load)
+        entries = sum(frame["posts"].count(name) for frame in rows["net"] + rows["slide"])
+        want("post.entries/" + name, entries > 1, entries)
         want("post.depth/" + name, False)
         if carried:
             walk = rope(origin, [slides[s["id"]] for s in carried])

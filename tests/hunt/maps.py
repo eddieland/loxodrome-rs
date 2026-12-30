@@ -310,6 +310,7 @@ def boundaries(h: Hosts) -> None:
         park.expect(answers, "frame.posts/A", None if n is None else n > 2, n)
         park.expect(answers, "frame.sheet/A", None if n is None else n < 1, n)
         park.expect(answers, "post.load/P", None if n is None else True, 5 + int(bool(n)))
+        park.expect(answers, "post.entries/P", None if n is None else True, 5 + (n or 0))
         if not n:
             park.expect(answers, "post.room/P@A", None)
         else:
@@ -323,6 +324,7 @@ def boundaries(h: Hosts) -> None:
     del rows["net"]
     absent = h.compare(rows)
     assert absent["gap", "post.load/P", "missing_table", "net"] == 1
+    assert absent["gap", "post.entries/P", "missing_table", "net"] == 1
     rows["net"] = []
     # Keep every drawing intersecting the survey. The omitted post Q
     # stands to its west. No new conclusive verdict can appear.
@@ -392,6 +394,7 @@ def unresolved(h: Hosts) -> None:
         if source == "global":
             park.expect(answers, "schema.missing_target/A@posts", True)
             park.expect(answers, "post.load/P", True, 2)
+            park.expect(answers, "post.entries/P", True, 3)
 
 
 def bounds(h: Hosts) -> None:

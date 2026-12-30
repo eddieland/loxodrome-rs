@@ -87,6 +87,7 @@ const inNode = (run) => class extends Rule {
       text_of: (thing, at) => core.text_of(thing, facts.properties[at]),
       written: (thing, at) => core.written(thing, facts.properties[at]),
       links_to: (thing, at, other) => core.links_to(thing, facts.properties[at], other),
+      incoming: (thing, at) => core.incoming(thing, facts.properties[at]),
       link_count: (thing, at) => core.link_count(thing, facts.properties[at]),
       link_at: (thing, at, one) => core.link_at(thing, facts.properties[at], one),
       text_number: (at) => texts[at],

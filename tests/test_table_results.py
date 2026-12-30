@@ -1,10 +1,12 @@
 """Arrow keeps result identity, including each end of a link and each emitted target."""
 
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 from loxodrome.ext.tables import to_arrow
 from loxodrome.rules import SchemaError
+from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map, Outcome
 
 from tests.test_combinations import rides, settings
@@ -12,6 +14,15 @@ from tests.test_numbers import RULE
 from tests.test_results import ROWS, USE
 
 pytest.importorskip("pyarrow")
+
+
+def test_a_permit_has_no_wkb_point() -> None:
+    park = Use(Path("tests/park"))
+    rows = {"crs": "OGC:CRS84", "permit": [{"id": "P", "signed": False}]}
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, park.rule("permit.signed"))) as judge:
+        [row] = to_arrow(judge.all(), geometry=True).to_pylist()
+    assert row["key"] == "permit.signed/P" and row["no_place"] is True
+    assert row["geometry"] is row["lon_ndeg"] is row["lat_ndeg"] is None
 
 
 def test_arrow_findings_and_gaps_share_key_and_subjects() -> None:

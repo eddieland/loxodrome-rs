@@ -133,9 +133,14 @@ def _measurement(a: Record) -> Iterator[str]:
             exact = amount(read["value"], "mm", full_readings(a))
             drawn = amount(read["drawn_mm"], "mm")
             yield f"{distance_label(read)} is {exact}. The rounded map points are {drawn} apart."
+    pins = []
+    if a.get("no_place"):
+        yield "No map pin. The kinds in this key have no geometry."
     if a.get("at"):
         label = "Marked" if a["explicit"] else "Default map pin (first position only)"
-        pins = [f"{label} {point(a['at'])}"] + [f"{k} {point(v)}" for k, v in a["shown"].items()]
+        pins.append(f"{label} {point(a['at'])}")
+    pins.extend(f"{k} {point(v)}" for k, v in a.get("shown", {}).items())
+    if pins:
         yield " · ".join(pins) + " (longitude, latitude in nanodegrees)"
 
 
@@ -397,6 +402,8 @@ def _read(r: Record, full: bool) -> str:
         return prop + " = " + (known if r["known"] else "unknown") + " (selector)"
     if op == "parent":
         return f"{prop} = {value} (direct link)"
+    if op == "incoming":
+        return f"{prop} in source row order = {value}"
     if op == "links_to":
         return f"{prop} names {r['other']} = {value}"
     if op == "precedes":
