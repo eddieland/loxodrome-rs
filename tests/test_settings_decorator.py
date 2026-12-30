@@ -171,6 +171,13 @@ def test_settings_are_literals_at_every_depth(tmp_path: Path, old: str, new: str
     )
 
 
+def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    source = file.read_text().replace("max_posts", "max_posts_mm").replace("value=2", "value=mm(2)")
+    with pytest.raises(SchemaError, match="literal value here"):
+        settings.read(file, source.encode())
+
+
 def test_named_default_is_refused_even_with_a_warm_cache(tmp_path: Path) -> None:
     from tests.test_watch import MAP
 
@@ -281,6 +288,13 @@ def test_computed_defaults_are_refused_before_import(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
     file.write_text("from missing import DEFAULT\n" + file.read_text().replace("value=2", "value=DEFAULT+1"))
     assert "literal value here" in command(tmp_path, "check", PARK, status=1)
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "compile", file.relative_to(tmp_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode and "literal value here" in result.stderr and "shared number" in result.stderr
 
 
 def command(folder: Path, *args: str | Path, status: int = 0) -> str:

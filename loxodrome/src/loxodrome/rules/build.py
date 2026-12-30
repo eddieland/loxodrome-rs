@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import core, folder
+from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -287,6 +287,15 @@ def _validate(files: list[Path]) -> int:
     # A missing module can instead give exit 1 and only a launcher error.
     if checked.returncode and not checked.stdout.strip():
         raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
+    if checked.returncode:
+        # A missing name in a setting has the same repair as a bound name.
+        try:
+            for file in files:
+                if not file.with_suffix(".toml").is_file():
+                    settings.read(file)
+        except SchemaError as error:
+            print(error, file=sys.stderr)
+            return 1
     if checked.stdout or checked.stderr:
         print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:

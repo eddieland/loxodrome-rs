@@ -136,6 +136,7 @@ def read(file: Path, source: bytes | None = None) -> Settings:
 def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) -> Settings:
     """Translate literal settings to the engine's settings text."""
     result = Settings(file)
+    millimetres = set[str]()
 
     def refused(line: int) -> SchemaError:
         return SchemaError(
@@ -169,7 +170,7 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 items[key] = literal(value, key)
             return items
         if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
-            if name.endswith("_mm") and len(arg.args) == 1 and not arg.keywords:
+            if name in millimetres and len(arg.args) == 1 and not arg.keywords:
                 count = literal(arg.args[0])
                 if type(count) is int:
                     return count
@@ -178,6 +179,41 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
     def emit(line: int, text: str) -> None:
         result.lines.append(line)
         result.text += text + "\n"
+
+    edits: list[tuple[int, int, int | None]] = []
+    for i, number in enumerate(numbers):
+        args = {k.arg: k.value for k in number.keywords}
+        ends = 2 if isinstance(number.func, ast.Name) and number.func.id == "Band" else 1
+        unit = number.args[ends] if len(number.args) > ends else args.get("of")
+        if "exact" in args:
+            literal(args["exact"])
+        for index, prefix in enumerate(("", "upper_")):
+            fields = {k: args[prefix + k] for k in FIELDS if prefix + k in args}
+            if index and not fields and ends == 1:
+                continue
+            token = number.args[index] if index < len(number.args) else args.get("upper" if index else "name")
+            if not token or not isinstance(name := literal(token), str):
+                raise SchemaError(f"{file}:{number.lineno}: give a literal limit name")
+            if name.endswith("_mm") and isinstance(unit, ast.Name) and unit.id == "Length":
+                millimetres.add(name)
+            if index and not fields:
+                continue
+            result.locations[name] = token.lineno
+            values: dict[str, Any] = {}
+            for k, arg in fields.items():
+                result.locations.setdefault(k, arg.lineno)
+                values[k] = literal(arg, name if k != "why" else "")
+                if k == "value":
+                    if type(values[k]) is not int:
+                        raise refused(arg.lineno)
+                    token = arg.args[0] if isinstance(arg, ast.Call) else arg
+                    if token.lineno == token.end_lineno:
+                        edits.append((token.lineno - 1, token.col_offset, token.end_col_offset))
+                if not i and not index:
+                    emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")
+            if i or index:
+                line = fields.get("value", number).lineno
+                emit(line, f"numbers.{_toml(name)} = {_toml(values)}")
 
     for key in call.keywords:
         if key.arg in OPTIONS:
@@ -200,50 +236,21 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                     change = When(
                         *(literal(a) for a in item.args), **{str(k.arg): literal(k.value) for k in item.keywords}
                     )
-                    fields = {k: v for k, v in vars(change).items() if v is not None and k != "limits"}
-                    if "any_of" in fields:
-                        fields["any"] = fields.pop("any_of")
+                    override = {k: v for k, v in vars(change).items() if v is not None and k != "limits"}
+                    if "any_of" in override:
+                        override["any"] = override.pop("any_of")
                     for option in item.keywords:
                         if option.arg == "severity":
                             result.locations.setdefault(_toml(change.severity), option.lineno)
                     if change.limits is not None:
                         if not isinstance(change.limits, dict) or EXCEPTION.intersection(change.limits):
                             raise ValueError("use limits={name: value} only for limit overrides")
-                        fields.update(change.limits)
-                    emit(item.lineno, _toml(fields) + ",")
+                        override.update(change.limits)
+                    emit(item.lineno, _toml(override) + ",")
                 except (TypeError, ValueError) as error:
                     raise SchemaError(f"{file}:{item.lineno}: {error}") from None
             emit(key.lineno, "]")
 
-    edits: list[tuple[int, int, int | None]] = []
-    for i, number in enumerate(numbers):
-        args = {k.arg: k.value for k in number.keywords}
-        if "exact" in args:
-            literal(args["exact"])
-        for index, prefix in enumerate(("", "upper_")):
-            fields = {k: args[prefix + k] for k in FIELDS if prefix + k in args}
-            if index and not fields and not (isinstance(number.func, ast.Name) and number.func.id == "Band"):
-                continue
-            token = number.args[index] if index < len(number.args) else args.get("upper" if index else "name")
-            if not token or not isinstance(name := literal(token), str):
-                raise SchemaError(f"{file}:{number.lineno}: give a literal limit name")
-            if index and not fields:
-                continue
-            result.locations[name] = token.lineno
-            values: dict[str, Any] = {}
-            for k, arg in fields.items():
-                result.locations.setdefault(k, arg.lineno)
-                values[k] = literal(arg, name if k != "why" else "")
-                if k == "value":
-                    if type(values[k]) is not int:
-                        raise refused(arg.lineno)
-                    token = arg.args[0] if isinstance(arg, ast.Call) else arg
-                    if token.lineno == token.end_lineno:
-                        edits.append((token.lineno - 1, token.col_offset, token.end_col_offset))
-                if not i and not index:
-                    emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")
-            if i or index:
-                emit(number.lineno, f"numbers.{_toml(name)} = {_toml(values)}")
     # Python also accepts e.g. 0x1. Only plain decimal edits can skip the guest compiler.
     code = source.splitlines(True)
     for row, start, end in sorted(edits, reverse=True):
