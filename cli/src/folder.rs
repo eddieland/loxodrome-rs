@@ -1,9 +1,13 @@
 //! Find compiled rules, their schema and a map. Sources are never skipped.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use loxodrome_digest::module::single_section;
 use loxodrome_host::Measures;
+use serde_json::{Value, json};
 
 /// Extensions of rules that someone has to compile first.
 const SOURCES: [&str; 3] = ["py", "rs", "ts"];
@@ -56,8 +60,7 @@ impl Folder {
       return Err(format!("{path} has no schema.toml"));
     }
     let rules = at("rules");
-    let mut sources = files(&rules, &SOURCES)?;
-    sources.retain(|file| !file.ends_with("__init__.py"));
+    let (inside, sources) = rules_in(&rules)?;
     if let Some(source) = sources.iter().find(|file| refused(file)) {
       return Err(format!(
         "{source}: lox-rs judges compiled rules. Run lox judge, or compile them with lox compile {} --out DIR",
@@ -65,8 +68,9 @@ impl Folder {
       ));
     }
     let mut modules = Vec::new();
-    let mut measures = files(&at("measures"), &["wasm"])?;
-    for file in files(if from_toml { &rules } else { &path }, &["wasm"])? {
+    let mut measures = files(&at("measures"), "wasm")?;
+    let found = if from_toml { inside } else { flat(&path, &inside)? };
+    for file in found {
       let bytes = fs::read(&file).map_err(|error| format!("{file}: {error}"))?;
       if Measures::are_in(&bytes) {
         &mut measures
@@ -104,6 +108,35 @@ impl Folder {
     &self.modules[self.count..]
   }
 
+  /// Rules that share an id, as entries for `stopped`. None of them can be
+  /// judged, on trial or not, because a key would not say which one it means.
+  pub fn twins(&self) -> Result<Vec<Value>, String> {
+    let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    // The words name them in the order of the files, as in lox.
+    let mut files: Vec<&String> = self.rules().iter().collect();
+    files.sort();
+    for file in files {
+      let bytes = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+      // The host has the words for a module without an id.
+      if let Some(id) = id_in(&bytes) {
+        named.entry(id).or_default().push(file);
+      }
+    }
+    let mut twins = Vec::new();
+    for (id, files) in named.iter().filter(|(_, files)| files.len() > 1) {
+      let what = if files.len() == 2 {
+        "two rules are called"
+      } else {
+        "duplicate id"
+      };
+      let why = format!("{what} {id}: {}", files.join(", "));
+      twins.extend(files.iter().map(|file| (*file, id, why.clone())));
+    }
+    twins.sort_unstable();
+    let entry = |(file, id, why)| json!({"file": file, "rule": id, "why": why});
+    Ok(twins.into_iter().map(entry).collect())
+  }
+
   /// The map that was asked for, or the first one of the folder.
   pub fn map(&self, given: Option<&str>) -> Result<String, String> {
     if let Some(given) = given {
@@ -115,7 +148,7 @@ impl Folder {
       };
     }
     let data = join(&self.path, "data");
-    let mut maps = files(&data, &["json"])?;
+    let mut maps = files(&data, "json")?;
     let here = Path::new(&self.path);
     if let (Some(above), Some(name)) = (here.parent(), here.file_name()) {
       let other = above.join("data").join(name);
@@ -136,17 +169,34 @@ pub fn join(folder: &str, name: &str) -> String {
 }
 
 /// A file by its full path, to tell whether two names mean the same one.
+/// Follows links and `..` even to a file that does not exist yet.
 pub fn whole(name: &str) -> PathBuf {
-  let path = Path::new(name);
-  let parent = || Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?));
-  let here = || Some(std::env::current_dir().ok()?.join(path));
-  let beside = path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
-  let named = || if beside { here() } else { parent() };
+  let parts = |path: &Path| -> Vec<OsString> {
+    let parts = path.components().map(|part| part.as_os_str().to_owned());
+    parts.collect::<Vec<_>>().into_iter().rev().collect()
+  };
+  let here = std::env::current_dir().unwrap_or_default();
+  let mut path = here.canonicalize().unwrap_or(here);
+  // As many links as Linux follows. A loop stays as it is.
+  let mut links = 40;
+  let mut ahead = parts(Path::new(name));
+  while let Some(part) = ahead.pop() {
+    let next = path.join(&part);
+    match Path::new(&part).components().next() {
+      Some(Component::ParentDir) => {
+        path.pop();
+      }
+      Some(Component::CurDir) => {}
+      _ => match fs::read_link(&next) {
+        Ok(target) if links > 0 => {
+          links -= 1;
+          ahead.extend(parts(&target));
+        }
+        _ => path = next,
+      },
+    }
+  }
   path
-    .canonicalize()
-    .ok()
-    .or_else(named)
-    .unwrap_or_else(|| path.to_owned())
 }
 
 fn relative(given: &str) -> String {
@@ -158,27 +208,67 @@ fn relative(given: &str) -> String {
   crate::spelling::path(&inside().unwrap_or_else(|| given.to_owned()))
 }
 
-/// Files with one of these endings, in the order of their names without it.
-pub fn files(folder: &str, endings: &[&str]) -> Result<Vec<String>, String> {
+/// Everything in a folder with this ending, in the order of the names. All
+/// of `lox-rs` lists a folder here, whether for maps, rules or measurements.
+///
+/// A link to nothing counts, and so does a folder with such a name. Whoever
+/// reads it then says what is wrong. Without it the rest would be judged alone
+/// and could look like a pass.
+pub fn files(folder: &str, ending: &str) -> Result<Vec<String>, String> {
   let entries = match fs::read_dir(folder) {
     Ok(entries) => entries,
     Err(_) if !Path::new(folder).is_dir() => return Ok(Vec::new()),
     Err(error) => return Err(format!("{folder}: {error}")),
   };
+  let ending = format!(".{ending}");
   let mut all = Vec::new();
   for entry in entries {
     let name = entry.map_err(|error| format!("{folder}: {error}"))?.file_name();
+    if !name.as_encoded_bytes().ends_with(ending.as_bytes()) {
+      continue;
+    }
     let Some(name) = name.to_str() else {
       return Err(format!("{folder}: {} is not UTF-8", name.display()));
     };
-    let file = join(folder, name);
-    if let Some((stem, ending)) = name.rsplit_once('.')
-      && endings.contains(&ending)
-      && Path::new(&file).is_file()
-    {
-      all.push((stem.to_owned(), file));
-    }
+    all.push(join(folder, name));
   }
   all.sort();
-  Ok(all.into_iter().map(|(_, file)| file).collect())
+  Ok(all)
+}
+
+/// The modules and the sources of a folder with rules, in the order in which
+/// `lox` builds and judges them: by name without the ending, so that `gate`
+/// comes before `gate-low`.
+pub fn rules_in(rules: &str) -> Result<(Vec<String>, Vec<String>), String> {
+  let stem = |file: &String| Path::new(file).with_extension("");
+  let mut modules = files(rules, "wasm")?;
+  modules.sort_by_key(stem);
+  let mut sources = Vec::new();
+  for ending in SOURCES {
+    sources.extend(files(rules, ending)?);
+  }
+  let package = join(rules, "__init__.py");
+  sources.retain(|file| *file != package);
+  sources.sort_by_key(stem);
+  Ok((modules, sources))
+}
+
+/// The id of the rule in a module, read from its section. Nothing is compiled.
+pub fn id_in(module: &[u8]) -> Option<String> {
+  let section = single_section(module, "rule").ok()??;
+  let said: Value = serde_json::from_slice(section).ok()?;
+  said["rule"]["id"].as_str().map(str::to_owned)
+}
+
+/// The modules that `lox compile --out` wrote beside `schema.json`.
+fn flat(folder: &str, inside: &[String]) -> Result<Vec<String>, String> {
+  let mut modules = files(folder, "wasm")?;
+  if !modules.is_empty() && !inside.is_empty() {
+    return Err(format!(
+      "{folder} has compiled rules in rules/ and beside schema.json. Keep them in one place"
+    ));
+  }
+  modules.extend_from_slice(inside);
+  modules.sort_by_key(|file| Path::new(file).with_extension(""));
+  Ok(modules)
 }

@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Failure;
 use crate::explain::list;
-use crate::folder::{files, join};
+use crate::folder::{self, join, rules_in};
 use crate::spelling::{Dump, read_file, truthy};
 
 /// Column types that hold a drawing.
@@ -221,9 +221,8 @@ pub fn possible(column: &Value, words: &[Value]) -> bool {
 /// Modules of a folder that hold rules, or the refusal of a source.
 pub fn rules(folder: &str) -> Result<Vec<String>, String> {
   let rules = join(folder, "rules");
-  let modules = files(&rules, &["wasm"])?;
-  let mut sources = files(&rules, &["py", "rs", "ts"])?;
-  sources.retain(|file| !file.ends_with("__init__.py") && !modules.contains(&beside(file, "wasm")));
+  let (modules, mut sources) = rules_in(&rules)?;
+  sources.retain(|file| !modules.contains(&beside(file, "wasm")));
   let is_rule = |file: &&String| file.ends_with(".py") || Path::new(&beside(file, "toml")).is_file();
   if let Some(source) = sources.iter().find(is_rule) {
     return Err(format!(
@@ -262,7 +261,7 @@ pub fn sections(
   } else {
     Ok(schema.layout.to_string())
   };
-  let mut measures: Vec<Vec<u8>> = crate::folder::files(&join(&schema.folder, "measures"), &["wasm"])?
+  let mut measures: Vec<Vec<u8>> = folder::files(&join(&schema.folder, "measures"), "wasm")?
     .iter()
     .map(read)
     .collect::<Result<_, _>>()?;

@@ -7,11 +7,10 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use loxodrome_host::keep::report_in;
-use serde_json::Value;
 
 use crate::commands::{self, SHELLS};
 use crate::explain::list;
-use crate::folder::files;
+use crate::folder::{files, id_in};
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::{shell as quote, truthy};
 
@@ -284,17 +283,16 @@ fn findings(file: &Path) -> Option<Vec<String>> {
 
 /// Read from the section of each module. Nothing is compiled.
 fn ids(folder: &str) -> Vec<String> {
-  let inside = files(&format!("{folder}/rules"), &["wasm"]).unwrap_or_default();
+  let inside = files(&format!("{folder}/rules"), "wasm").unwrap_or_default();
   let modules = if inside.is_empty() && Path::new(folder).join("schema.json").is_file() {
-    files(folder, &["wasm"]).unwrap_or_default()
+    files(folder, "wasm").unwrap_or_default()
   } else {
     inside
   };
   let id = |file: &String| {
-    let bytes = fs::read(file).ok()?;
-    let section = loxodrome_digest::module::single_section(&bytes, "rule").ok()??;
-    let section: Value = serde_json::from_slice(section).ok()?;
-    section["rule"]["id"].as_str().map(str::to_owned)
+    // Never wait for a pipe.
+    let bytes = Path::new(file).is_file().then(|| fs::read(file).ok())??;
+    id_in(&bytes)
   };
   modules.iter().filter_map(id).collect()
 }

@@ -108,7 +108,12 @@ impl Format {
   }
 
   /// The arguments without the two flags, which can stand anywhere before `--`.
+  /// A command with its own `--json` still sees it, and can refuse it beside a
+  /// short form of `--text`.
   pub fn strip(&self, args: Vec<String>) -> Vec<String> {
+    if self.mode == Mode::Plain {
+      return args;
+    }
     let mut open = true;
     let mut keep = |word: &String| {
       open &= word != "--";

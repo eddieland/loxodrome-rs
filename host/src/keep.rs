@@ -9,7 +9,7 @@ use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::{VERSION, rows, session};
 #[cfg(feature = "replay")]
-pub use native::{open_file, replay_command, replay_file, report_in, save_file};
+pub use native::{new_file, open_file, replay_command, replay_file, report_in, save_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

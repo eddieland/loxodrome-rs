@@ -206,14 +206,14 @@ ci-python: workers = 3
 ci-python: lint-python
 test-python ci-python: check measures
 	uv run lox check --text tests/park
-	uv run pytest -q --ignore tests/test_rust_command.py $(if $(workers),-n $(workers) --dist loadfile)
+	uv run pytest -q --ignore-glob 'tests/test_rust_*.py' $(if $(workers),-n $(workers) --dist loadfile)
 
 .PHONY: cli-bin test-command
 cli-bin: ## Build lox-rs, the command for compiled rules without Python
 	cargo build -q --locked -p loxodrome-cli
 test-command: cli-bin ## Compare lox-rs with the Python command, byte for byte
 	uv sync -q --locked
-	.venv/bin/pytest -q -n 4 --dist loadgroup tests/test_rust_command.py
+	.venv/bin/pytest -q -n 4 --dist loadgroup tests/test_rust_command.py tests/test_rust_folders.py
 
 .PHONY: library
 library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules

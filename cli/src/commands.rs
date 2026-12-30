@@ -54,9 +54,13 @@ fn option(name: &'static str, value: &'static str, help: &'static str) -> Arg {
 }
 
 fn number(name: &'static str, help: &'static str) -> Arg {
-  option(name, "N", help)
-    .value_parser(value_parser!(i64))
-    .allow_negative_numbers(true)
+  option(name, "N", help).value_parser(value_parser!(i64))
+}
+
+/// Known so that `--ma` is as ambiguous as in `lox`. The Makefile builds
+/// sources with it, and here is nothing to build.
+fn make() -> Arg {
+  flag("make", "").hide(true)
 }
 
 fn folder(help: &'static str) -> Arg {
@@ -79,8 +83,10 @@ pub fn root(paging: bool) -> Command {
     .arg(flag("packed", "Read a LOXROW1 map with --map"))
     .arg(option("spill", "DIR", "Batch JSON output on disk without --keep"))
     .arg(flag("record-passes", "Include passing comparison keys"))
-    .arg(flag("text", "Print the report for people").conflicts_with("json"))
+    .arg(flag("text", "Print the report for people"))
     .arg(flag("json", "Print the full report as JSON"))
+    .group(ArgGroup::new("form").args(["text", "json"]))
+    .arg(make())
     .after_help(
       "Examples after lox compile . --out built\n  lox-rs judge built --map map.json\n  \
        lox-rs judge built --map map.json --keep run.lox\n\n\
@@ -92,8 +98,9 @@ pub fn root(paging: bool) -> Command {
       return command;
     }
     command
-      .arg(number("limit", "JSON items per list").conflicts_with("full"))
+      .arg(number("limit", "JSON items per list"))
       .arg(flag("full", "All JSON items"))
+      .group(ArgGroup::new("page").args(["limit", "full"]))
       .arg(number("offset", "Skip N items per list"))
   };
   let schema = |name: &'static str, about: &'static str| {
@@ -108,6 +115,7 @@ pub fn root(paging: bool) -> Command {
        The other commands of lox, such as check and try, need Python. Run lox for them.",
     )
     .disable_help_subcommand(true)
+    .disable_version_flag(true)
     .subcommand_required(true)
     .arg(flag(
       "json",
@@ -159,7 +167,19 @@ pub fn root(paging: bool) -> Command {
     // forms, as in Python.
     .mut_subcommands(|one| {
       let short = one.get_name() != "find";
-      one.infer_long_args(short)
+      // As in argparse the last value of an option holds, and -1 is a value.
+      let mut one = one.infer_long_args(short).args_override_self(true);
+      // The envelope gives every command the two formats. The words are taken
+      // off the line before, but short forms can be ambiguous with them.
+      for name in ["json", "text"] {
+        if paging && one.get_arguments().all(|arg| arg.get_id() != name) {
+          one = one.arg(flag(name, "").hide(true));
+        }
+      }
+      one.mut_args(|arg| {
+        let takes = arg.get_action().takes_values();
+        arg.allow_negative_numbers(takes)
+      })
     })
 }
 
@@ -184,6 +204,7 @@ fn explain() -> Command {
     .arg(option("report", "FILE", "Compare the rule build with a JSON report"))
     .arg(option("html", "FILE", "Write a self-contained page"))
     .arg(flag("json", "Print the evidence for this key as JSON"))
+    .arg(make())
     .after_help(
       "Examples\n  lox-rs explain bin.fill/B built --map map.json\n  lox-rs explain bin.fill/B run.lox --html key.html\n\n\
        Exit 0 success, 2 usage or setup, 3 refused map, 1 stopped rule.",
