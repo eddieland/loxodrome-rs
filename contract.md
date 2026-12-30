@@ -114,7 +114,10 @@ running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
-People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+Python authors give settings in [the decorator](docs/tree-example.md) or in
+[a file beside the rule](docs/settings-decorator.md). Supplying both is an error.
+Rust and TypeScript use the file. The Python loader translates literal settings
+to the same TOML. **Only the engine judges settings** and applies profiles.
 
 ```toml
 severity = "error"
@@ -658,6 +661,27 @@ import alone adds no link expansion to piece inputs. For a forward list,
 `frame.knows(Frame::POSTS)` in Rust test whether `written` is nonnegative.
 They give false for an omitted list and true even for an empty list.
 Membership still requires the schema minimum.
+
+A forward `link` or `links` with `required = true` needs at least one written
+id on each source row. Use the existing layout fields `required` and
+`severity` (default `error`). Refuse a required reverse or optional link.
+`at_least` on a list still sets a separate minimum for reads. For example
+one id meets the load check even if a read needs two.
+
+Reject a row without an entry as for a bad drawing. Report
+`schema.required_link` with `found` null for an omitted list and `[]` for a
+known empty list (including list null). Preserve that distinction for
+incoming links. An omitted list can block a reverse read with a schema
+gap citing the rejection. A known empty list contributes no incoming ids.
+A rejected first subject gets a `schema` gap citing the
+finding even if the rule never reads the field. A drawn example can
+expect that gap. Apply the same check on replacement rows and typed loads.
+A written id satisfies the requirement regardless of destination coverage.
+A successful list read therefore has index zero. Resolution can still fail.
+
+Format 3, core revision 3 and the imports stay unchanged. Existing 0.1.0
+modules run with their matching layouts. Opting in changes the schema
+digest. Rebuild together and use a host that accepts required links.
 
 When every possible destination table is supplied (even as `[]`) and global,
 report `schema.missing_target`

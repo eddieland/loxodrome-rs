@@ -2,8 +2,8 @@
 
 Decide what to measure before choosing the limit. A rule checks one
 kind of thing at a time. The schema gives that thing its fields.
-The Python function measures it. A TOML file beside the function sets
-the limit and explains why it matters.
+The Python function measures it. The decorator sets the limit and explains
+why it matters.
 
 ## Find a measurement
 
@@ -41,19 +41,31 @@ you need one implementation shared across rule languages.
 Building it needs a checkout, as shown in
 [Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
 
+## Require a link
+
+If every walk needs a kerb, put `links = "Kerb"` and `required = true`
+under `[kind.Walk.kerb]` with its `about`. Then
+[walk.pace](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_pace.py)
+can return `Measured(walk.pace).at(walk.kerb[0].start())`.
+A successful read has a first kerb. A written id alone meets the schema
+requirement, even when following it leads outside the survey.
+Use `lox find . required:link` to find rules that read required links.
+
 ## Choose the comparison
+
+Add `why` to each of these limits to explain the number to a reviewer.
 
 | Allowed answers | Limit |
 | --- | --- |
-| Three or fewer | `AtMost("max_apples")` |
-| Three or more | `AtLeast("min_apples")` |
-| Fewer than three | `Below("max_apples")` |
-| More than three | `Above("min_apples")` |
+| Three or fewer | `AtMost("max_apples", value=3)` |
+| Three or more | `AtLeast("min_apples", value=3)` |
+| Fewer than three | `Below("max_apples", value=3)` |
+| More than three | `Above("min_apples", value=3)` |
 
 For a count, return `Measured(tree.apples)` as in the
-[tree rule](tutorial.md#write-four-files). For a length, choose a unit
+[tree rule](tutorial.md#write-three-files). For a length, choose a unit
 in the limit name. The engine [rounds](rounding.md) by default.
-Use `AtMost("max_gap_mm", Length, exact=True)` to compare the full
+Use `AtMost("max_gap_mm", Length, value=300, exact=True)` to compare the full
 reading and keep the setting in millimetres.
 
 ## Give a landing a depth
@@ -83,20 +95,20 @@ An omitted depth is unknown. Reading it gives a [gap](gaps.md).
 
 ```{include} ../in-and-out.md
 :start-after: "A lowercase list gave our second park **zero examples**."
-:end-before: "Put the number and its reason"
+:end-before: "Run this beside your schema."
 ```
 
 ## Set the limit
 
-Give the settings the same file name ending in `.toml`.
-For a new rule on a real run, add `trial = true` until you trust it.
-
-`rules/pit_depth.toml`
-
-```{include} ../in-and-out.md
-:start-after: "Put the number and its reason in `rules/pit_depth.toml`."
-:end-before: "Run this beside your schema."
-```
+Give the number once on the limit with a reason in `why`. Its name tells the engine the unit
+and lets profiles override it. Set `severity` on `@rule`. Add `trial=True`
+to collect evidence while you review a new rule. Write literal settings,
+including inside ranges and exceptions. A `Length` limit ending in `_mm` can take
+`value=mm(300)` or `value=300`.
+Loxodrome does not support code in another file that rebinds `mm` or
+other names the rule imports from `loxodrome.rules`.
+Use a [separate settings file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md)
+for shared schema numbers, rules in several languages or independent review.
 
 ## Join places
 
@@ -126,7 +138,12 @@ from loxodrome.rules import (
 )
 
 
-@rule("chute.offset", version=1, limit=AtMost("max_offset_mm", Length))
+@rule(
+    "chute.offset",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_offset_mm", Length, value=mm(500), why="Keep the exit near the centre of the landing."),
+)
 def chute_offset(chute: Chute) -> Measured:
     """How far from the centre of the landing is the exit?"""
     end = chute.end()
@@ -154,14 +171,6 @@ EXAMPLES = [
     Example("One millimetre over", _ride(0.501), fails("C", mm(501), at=(0.2505, 0))),
     Example("No landing given", [draw(Chute, "C", [(-2, 0), (0, 0)])], no_verdict("C", "missing_link")),
 ]
-```
-
-`rules/chute_offset.toml`
-
-```toml
-severity = "warning"
-max_offset_mm = 500
-why = "Keep the exit near the centre of the landing."
 ```
 
 Check both rules from the folder with `schema.toml`.

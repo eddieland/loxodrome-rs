@@ -3,7 +3,13 @@ from loxodrome.rules import AtMost, Drawn, Example, Length, Measured, draw, fail
 from example.nightly.kinds import Chute, Pit
 
 
-@rule("chute.exit", version=1, limit=AtMost("max_offset_mm", Length))
+@rule(
+    "chute.exit",
+    version=1,
+    limit=AtMost("max_offset_mm", Length, value=500, why="Try keeping the exit near the centre of the landing."),
+    severity="warning",
+    trial=True,
+)
 def chute_exit(chute: Chute) -> Measured:
     """How far from the centre of the landing is the exit?"""
     end = chute.end()

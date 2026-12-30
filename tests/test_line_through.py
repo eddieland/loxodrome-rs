@@ -126,7 +126,7 @@ def walk_pin(walk: Walk) -> Measured:
     place = walk.left.end()
     return Measured(1).at(place).show(near=nearest_pin(join, place))
 
-EXAMPLES = [Example("Join", [draw(Walk, "W", left="L", right="R"),
+EXAMPLES = [Example("Join", [draw(Walk, "W", left="L", right="R", kerb=["L", "R"]),
     draw(Kerb, "L", [(0, 2), (1, 1)]), draw(Kerb, "R", [(0, 0), (1, 0)])],
     fails("W", 1, at=(1, 1), near=(0, 1)))]
 ''')
@@ -151,7 +151,7 @@ def test_keep_the_route_across_batches_and_reversed_places(tmp_path: Path) -> No
     right[-1][0] = -10000
     rows = {
         "crs": "OGC:CRS84",
-        "walk": [{"id": "W", "left": "L", "right": "R"}],
+        "walk": [{"id": "W", "left": "L", "right": "R", "kerb": ["L", "R"]}],
         "kerb": [{"id": "L", "geometry": left}, {"id": "R", "geometry": right}],
     }
     file = tmp_path / "outline.lox"

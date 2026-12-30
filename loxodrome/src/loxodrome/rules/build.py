@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import core, folder
+from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -147,7 +147,6 @@ def run(args: argparse.Namespace) -> int:
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     schema = schema_at(use)
-    folder.write_text(layout, schema.layout)
     batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
@@ -186,6 +185,8 @@ def run(args: argparse.Namespace) -> int:
         modules.append(module)
         if multi:
             sources[str(module)] = core.digest(file.read_bytes())
+    if modules or args.command != "compile":
+        folder.write_text(layout, schema.layout)
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)
@@ -260,7 +261,7 @@ def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allo
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)
     if not by_name and not allow_empty:
-        raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
+        raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
     return [by_name[name] for name in sorted(by_name)]
 
 
@@ -280,6 +281,18 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
+def _settings_error(files: list[Path]) -> bool:
+    # Give the same repair even when mypy or Ruff also rejects the spelling.
+    try:
+        for file in files:
+            if not file.with_suffix(".toml").is_file():
+                settings.read(file)
+    except SchemaError as error:
+        print(error, file=sys.stderr)
+        return True
+    return False
+
+
 def _validate(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
@@ -292,6 +305,8 @@ def _validate(files: list[Path]) -> int:
     # A missing module can instead give exit 1 and only a launcher error.
     if checked.returncode and not checked.stdout.strip():
         raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
+    if checked.returncode and _settings_error(files):
+        return 1
     if checked.stdout or checked.stderr:
         print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:
@@ -322,6 +337,8 @@ def _validate(files: list[Path]) -> int:
                 raise SchemaError(
                     (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
                 )
+            if _settings_error(files):
+                return 1
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0

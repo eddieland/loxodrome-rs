@@ -9,6 +9,8 @@ import { resolve } from "node:path";
 const row = (id, count, y) => ({ id, age_group: "all", posts: [0, 1, 2].map((one) => `${id}-${one}`), geometry: Array.from({ length: count }, (_, x) => [x*100,y]) });
 const slides = [...Array.from({ length: 60 }, (_, at) => row(`S${at}`, 40, at * 5000)), row("LONG", 9000, -5000)];
 const post = slides.flatMap(({ id, geometry, posts }) => posts.map((one, x) => ({ id: one, age_group: "all", geometry: [geometry.at(x * -1)[0], geometry[0][1]+300] })));
+// The same link written twice gives two judgements of the same pair.
+slides[0].posts.push(slides[0].posts[0]);
 mkdirSync("target/profile", { recursive: true });
 writeFileSync("target/profile/park.json", JSON.stringify({ crs: "OGC:CRS84", slide: slides, post }));
 
@@ -28,6 +30,14 @@ for (const end of ["py", "rs", "ts"]) {
   expect(`the function that is judged has a name: ${JSON.stringify(rule.functions[0])}`, /^(post_near|judge)$/.test(rule.functions[0]?.name));
   expect("the long slide is the slowest", rule.each.worst.slice(0, 3).every((one) => one.ids[0] === "LONG" && one.at.length === 2));
   const words = Object.fromEntries(rule.words.map((one) => [one.word, one.calls]));
+  const links = post.length + 1;
+  const places = rule.words.find((one) => one.word === "place_on");
+  const repeated = rule.across.find((one) => one.word === "place_on");
+  expect("each written link has a judgement", rule.judged === links && rule.each.count === links);
+  expect("two of each three post places repeat locally", places?.calls === 3 * links && places.again === 2 * links);
+  expect("only the first place on the repeated link counts across judgements",
+    repeated?.calls === places?.calls && repeated?.repeats === 1 &&
+    repeated.lines.some((one) => one.line === line && one.file?.endsWith(`post_near.${end}`) && one.repeats === 1));
   same.add(JSON.stringify([rule.things, rule.judged, rule.findings, words.nearest_pin]));
   const built = readFileSync(`target/profile/tests/park/post_near.${end}.wasm`, "latin1");
   for (const folder of buildFolders) expect(`${folder} is in the module`, !built.includes(folder));

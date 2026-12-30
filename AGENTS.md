@@ -5,9 +5,12 @@ For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTIN
 Run source commands only on trusted code. They import the rules and
 Ruff can edit them. Search for an existing rule first. Before adding a
 measurement, try `lox find . --words crosses itself` with your own question.
-See [Find a measurement](docs/python/write.md#find-a-measurement). Agree what the
-rule should say before writing it. Keep limits in settings. Work out
-examples by hand. An unknown value stays unknown. A gap never proves a pass.
+See [Find a measurement](docs/python/write.md#find-a-measurement).
+
+Agree what the rule should say before writing it. For Python, put literal
+settings on the decorator. Use TOML for shared numbers, shared rules or
+independent review. Work out examples by hand. An unknown value stays
+unknown. A gap never proves a pass.
 For [nearly tied places](docs/nearest.md), measure to the drawing.
 Use `nearest_pin` only to choose where to point.
 
@@ -43,6 +46,8 @@ Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
+Use `required = true` on forward links when a missing or empty list
+invalidates the row. See [the first kerb](RULES.md#links-and-searches).
 Use `fails("P", 1)` for a finding without a pin only when no kind in
 the key declares geometry. A missing drawing still needs attention.
 

@@ -91,6 +91,7 @@ pub struct Generator {
   selectors: BTreeSet<String>,
   words: BTreeSet<String>,
   links: BTreeSet<usize>,
+  required_targets: BTreeSet<u8>,
   shared: BTreeSet<String>,
   strict: bool,
 }
@@ -116,6 +117,7 @@ impl Generator {
       selectors: BTreeSet::new(),
       words: BTreeSet::new(),
       links: BTreeSet::new(),
+      required_targets: BTreeSet::new(),
       shared: BTreeSet::new(),
       strict: false,
     };
@@ -204,6 +206,14 @@ impl Generator {
       let before = result.kinds.clone();
       for k in &before {
         for p in result.schema.of(*k) {
+          // Even an unread required link needs a real row. Reserve one
+          // concrete destination before drawing any links, including cycles.
+          if p.required
+            && let Some(&k) = p.to.first()
+          {
+            result.required_targets.insert(k);
+            result.kinds.insert(k);
+          }
           if result.links.contains(&p.number) || result.selectors.contains(&p.name) {
             result.kinds.extend(&p.to);
           }
@@ -366,7 +376,10 @@ impl Generator {
       } else {
         (1 + rng.pick(3)).max(if sweep { 2 } else { 1 })
       };
-      let n = scenario.population(k).unwrap_or(n);
+      let n = scenario
+        .population(k)
+        .unwrap_or(n)
+        .max(usize::from(self.required_targets.contains(&k)));
       for j in ids.len()..n {
         let mut id = format!("t{k}_{j}");
         while !taken.insert(id.clone()) {
@@ -590,12 +603,12 @@ impl Case<'_> {
           ids
             .iter()
             .cycle()
-            .take(length.max((p.at_least as usize).min(12)))
+            .take(length.max((p.at_least as usize).min(12)).max(usize::from(p.required)))
             .collect::<Vec<_>>()
         ));
       }
       return Some(match (i + j) % 8 {
-        1 => json!([]),
+        1 if !p.required => json!([]),
         2 => json!([first, first]),
         3 => json!(ids),
         _ => json!([first]),

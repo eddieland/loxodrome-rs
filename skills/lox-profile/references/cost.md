@@ -29,3 +29,15 @@ Successful profiles replace the previous comparison in `target/profile/`.
 Copy it before another experiment. Use `--against` with the saved
 module for alternating timings or its JSON for a weaker comparison.
 Use an ordinary build for distribution.
+
+Read `again` for repeats within one judgement and `across` for the
+first matching call in a later judgement on the same map. A link
+written twice can give two judgements. The milliseconds in `across`
+estimate the cost of the repeats found.
+
+A low count can miss work. The profiler skips temporary lines and
+their profiles. It can miss the middle height in `chute.steep` when
+two reads use different geometry tickets. If `repeats_lower_bound` is
+true, check `untracked` for calls beyond the history limit. If
+`repeat_sites_limited` is true, some calls count without a line.
+Never keep a handle or a dictionary in a rule between judgements.

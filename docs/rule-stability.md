@@ -10,11 +10,18 @@ Run `lox upgrade FOLDER` to preview mechanical edits.
 | Keep | Meaning |
 | --- | --- |
 | `schema.toml` | `name`, `version`, `crs = "OGC:CRS84"`, `kind`, `about`, `is` for inheritance. A field has `holds`, `choice`, `link` or `links`. Keep `unit`, `required`, `may_be_none`, `at_least` and `reverse`. Keep `yes or no`, `whole number`, `Length`, `point` and `line` geometry. Map positions are longitude then latitude in integer nanodegrees. |
-| `rules/NAME.py`, `.ts` or `.rs`, and `rules/NAME.toml` | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). The TOML gives the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
+| `rules/NAME.py`, `.ts` or `.rs`, optional `rules/NAME.toml` for Python | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). Settings give the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
 | Values | A missing field is unknown. Where allowed, null means known absence. An empty list is supplied. A missing table is unknown on a map. Examples supply empty tables. A gap proves no pass. |
 | Links in 0.1.x | Forward lists preserve order and repeats. A reverse property gives each source once in ascending map ID byte order. |
 | Limits | By default, round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
 | Examples | Draw metres east then north. Check the measured value, place and comparison key on failure. Expect a reason for a gap. A broken target on a complete map can give `schema`. |
+
+For Python, write the integer `value`, `why` and optional `range` on the
+limit and `severity` and optional `trial` on `@rule`. You can rely on those
+literal arguments and on the same answers with a [separate file](settings-decorator.md).
+Existing files stay supported without warnings or an end date.
+Write values directly in the decorator. Use a file for [shared numbers](numbers.md#share-a-number).
+Choose one source for all settings. `lox upgrade` leaves them in place.
 
 Keep these imports and calls for those uses. Get the declared kinds and fields
 from generated `kinds`. See [the park](../tests/park/rules) for each spelling.
@@ -58,6 +65,13 @@ Zero means success. Read diagnostics on failure.
   Module bytes, imports, budgets and the host protocol can change on any build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
+  - **Repairs on an edited map.** In 0.1.0, replacing an invalid choice
+    or an out-of-range coordinate with a valid row using Rust’s `Map::add`
+    could leave the old finding and list the repaired subject twice.
+    Replacing a target of the wrong kind could leave its source refused.
+    Finish the typed edits with `Map::connect`. The engine now drops the
+    old rejection and checks the links again. `Map::subjects` lists each
+    repaired row once. Recheck maps judged after such edits with 0.1.0.
   - **[Repaired wrong pass](geometry.md#when-siblings-share-a-forward-field).**
     With `links = "Net"` and `reverse = "posts"` on `Post.carries`, 0.1.0
     scanned both Net and Slide for `Frame.posts` but checked only Net's
@@ -103,6 +117,8 @@ These work today. Keep examples if you depend on them.
   | Rust | `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `nearestPin`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 
+- **Experimental Python settings.** The spelling of `When`, extra numbers,
+  band ends, `mm(…)` in settings and `when` may change.
 - **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,
   `where`, `any`, `off`, nested overrides and shared references.
   In the schema, `limits_by`, `quantity`, `units`, `shared`, `of`, `value`,
