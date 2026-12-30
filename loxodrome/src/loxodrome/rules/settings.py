@@ -188,6 +188,10 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
                     for key, node in zip(keys, part.keys):
                         result.locations.setdefault(key, node.lineno if node else part.lineno)
             value = ast.literal_eval(expr)
+            if isinstance(value, float):
+                raise SchemaError(
+                    f"{file}:{arg.lineno}: got {value!r}. Give a whole number or a quantity in whole units"
+                )
             _toml(value)
             return value
         except (ValueError, TypeError):

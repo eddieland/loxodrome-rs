@@ -896,13 +896,22 @@ impl Parser {
     let at = self.here();
     if self.takes("-") {
       // The magnitude of the smallest signed integer only fits after the minus.
+      let start = self.at;
+      while self.takes("(") {}
       if self.word().0 == Token::Int(i64::MIN.unsigned_abs()) {
+        let brackets = self.at - start;
         self.at += 1;
+        for _ in 0..brackets {
+          if !self.takes(")") {
+            return Err(overflow(at));
+          }
+        }
         return Ok(Expr {
           at: at.to(self.before()),
           kind: Kind::Int(i64::MIN),
         });
       }
+      self.at = start;
       let value = self.deeper(Self::minus)?;
       let kind = match value.kind {
         Kind::Int(value) => Kind::Int(value.checked_neg().ok_or_else(|| overflow(at))?),

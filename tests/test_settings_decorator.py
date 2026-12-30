@@ -94,7 +94,7 @@ def test_same_declaration(tmp_path: Path, name: str) -> None:
     original = declaration()
     inline(file)
     if name == "frame_posts":
-        file.write_text(file.read_text().replace("value=2", "value=2, range=(-9223372036854775808, 10)"))
+        file.write_text(file.read_text().replace("value=2", "value=2, range=(-(9223372036854775808), 10)"))
     assert declaration() == original
     # Even an empty side file competes. Both paths must survive the CLI.
     side.touch()
@@ -119,6 +119,13 @@ def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) 
     line = code[: code.index(new)].count("\n") + 1
     file.write_text(code)
     assert f"{file.name}:{line}:" in command(tmp_path, "check", PARK, status=1)
+
+
+def test_fractional_limit_is_a_literal_of_the_wrong_type(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    file.write_text(file.read_text().replace("value=2", "value=2.5"))
+    error = command(tmp_path, "check", PARK, status=1)
+    assert file.name in error and "2.5" in error and "whole number or a quantity" in error
 
 
 def test_literal_and_constant(tmp_path: Path) -> None:
