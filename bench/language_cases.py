@@ -1,5 +1,6 @@
 """Compile one change at a time in the body of swing.room. Keep the original examples."""
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -126,6 +127,7 @@ def probes(work: Path) -> None:
 
 def tools(work: Path) -> None:
     """Give discovery exactly one language. The same stem would otherwise hide two rules."""
+    reports = {}
     for ext in LANGUAGES:
         for other in LANGUAGES:
             (work / SWING.with_suffix("." + other)).unlink(missing_ok=True)
@@ -144,6 +146,18 @@ def tools(work: Path) -> None:
             print(ext, "lox", args, flush=True)
             run = subprocess.run(["lox", *args.split()], cwd=work)
             print("exit", run.returncode, flush=True)
+        for profile in ("", "--profile example/data/busy.toml"):
+            command = (
+                f"lox judge --make {PARK} --map example/data/playground.json --record-passes --json --keep run.lox"
+            )
+            run = subprocess.run(command.split() + profile.split(), cwd=work, stdout=subprocess.PIPE)
+            assert run.returncode == (0 if profile else 4)
+            report = json.loads(run.stdout)
+            print(ext, profile or "defaults", report.pop("builds"), flush=True)
+            assert reports.setdefault(profile, report) == report
+            with TemporaryDirectory(dir="target") as empty:
+                shutil.move(work / "run.lox", empty)
+                subprocess.run(["lox", "replay", "run.lox"], cwd=empty, check=True)
 
 
 if __name__ == "__main__":

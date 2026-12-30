@@ -77,4 +77,12 @@ With matching filenames `lox find` takes Wasm first, then Python, Rust and TypeS
 
 In the [playground editor](../page/index.html) the language menu switches compiled modules. Drag a beam end to judge again. Run `make test-page` with Chromium and Playwright to repeat it.
 
+## What stays the same
+
+One [schema](../example/playground/schema.toml) supplies the types. Each rule returns a reading. The engine applies the same [settings](../example/playground/rules/swing_room.toml), including the 1200 mm minimum and 900 mm exception for toddlers. On the [playground map](../example/data/playground.json) all three gave two passes, one finding and a gap at `new-one`. Missing seat counts never prove a pass. The [busy profile](../example/data/busy.toml) raised the default to 1300 mm and put two findings under `tried`.
+
+Keep the exact modules with their layout. Rebuild together after changing the schema. [`lox replay run.lox`](keep.md) checked each saved report in an empty directory, including the recorded passes. The archive carries the map, settings, profile and compiled modules. The source and module digests differ by language.
+
+## Repeat the comparison
+
 From a prepared checkout run `uv run --locked python -m bench.language_cases` to [repeat the probes](../bench/language_cases.py). The script edits a private copy of the swing rule and prints the refusals. Use trusted sources. The tools import code and Ruff can edit it.
