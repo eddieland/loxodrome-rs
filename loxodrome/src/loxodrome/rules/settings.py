@@ -84,6 +84,8 @@ class Settings:
 
     def fill(self, layout: str, said: str) -> str:
         """Fill a declaration and point back to the author's source on failure."""
+        if self.expected:
+            raise SchemaError(f"{self.path}:{self.lines[0]}: load the rule to compare its settings before use")
         try:
             return core.fill_settings(layout, said, self.text)
         except ValueError as wrong:
@@ -312,9 +314,10 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
             if i or index:
                 extra = values["value"] if len(values) == 1 and isinstance(values.get("value"), str) else values
                 emit(fields.get("value", token).lineno, f"numbers.{_toml(name)} = {_toml(extra)}")
-    # Only direct integer edits are safe to reuse. Constants can also affect code and examples.
+    # Python also accepts e.g. 0x1. Only plain decimal edits can skip the guest compiler.
     code = source.splitlines(True)
     for row, start, end in sorted(edits, reverse=True):
-        code[row] = code[row][:start] + b"?" + code[row][end:]
+        if code[row][start:end].isdigit():
+            code[row] = code[row][:start] + b"?" + code[row][end:]
     result.code = b"".join(code)
     return result

@@ -132,6 +132,8 @@ def test_literal_and_constant(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
     raw = file.read_text()
     declared = settings.read(file)
+    with pytest.raises(SchemaError, match="compare"):
+        declared.fill("", "")
     constant = "COUNT = 2\n" + raw.replace("value=2", "value=COUNT")
     file.write_text(constant)
     assert settings.read(file).text == declared.text
@@ -257,6 +259,60 @@ def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
         file.write_text(source.replace("MAXIMUM = 2", "MAXIMUM = 2\nfrom helpers import MAXIMUM"))
         error = answer()["build"]["error"]
         assert "kinds.py:" in error and "literal" in error
+
+
+def test_watch_compares_on_helper_and_literal_edits(tmp_path: Path) -> None:
+    from tests.test_watch import MAP, watching
+
+    file, helper = helper_rule(tmp_path)
+    shutil.copy(MAP, tmp_path / MAP)
+    with watching(tmp_path, file.relative_to(tmp_path)) as answer:
+        assert "judge" in answer()
+        helper.write_text(
+            "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
+        )
+        error = answer()["build"]["error"]
+        assert "2 in the source" in error and "received 1" in error
+        helper.write_text("READY = True\n")
+        assert "judge" in answer()
+        direct = file.read_text().replace("value=MAXIMUM", "value=1")
+        file.write_text(direct)
+        assert "judge" in answer()
+        file.write_text(direct.replace("value=1", "value=0x1"))
+        assert "error" in answer()["build"]
+        assert "error" in command(
+            tmp_path, "watch", file.relative_to(tmp_path), PARK, "--map", MAP, "--json", "--once", status=2
+        )
+
+
+def test_watch_follows_an_external_import_even_after_a_refusal(tmp_path: Path) -> None:
+    from tests.test_watch import MAP, watching
+
+    file, helper = helper_rule(tmp_path)
+    shutil.copy(MAP, tmp_path / MAP)
+    helper.write_text("from outside import READY\n")
+    outside = tmp_path / "outside.py"
+    outside.write_text(
+        "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
+    )
+    with watching(tmp_path, file.relative_to(tmp_path)) as answer:
+        assert "received 1" in answer()["build"]["error"]
+        outside.write_text("READY = True\n")
+        assert "judge" in answer()
+        outside.write_text(
+            "from sys import modules\n"
+            "from pathlib import Path\n"
+            "owner = modules['tests.park.rules.frame_posts']\n"
+            "if 'value=3' in Path(owner.__file__).read_text():\n"
+            "    owner.LEVEL = 'info'\n"
+            "READY = True\n"
+        )
+        source = file.read_text().replace("MAXIMUM = 2", "LEVEL = 'warning'")
+        source = source.replace('severity="warning"', "severity=LEVEL").replace("value=MAXIMUM", "value=2")
+        file.write_text(source)
+        assert "judge" in answer()
+        file.write_text(source.replace("value=2", "value=3"))
+        assert "received 'info'" in answer()["build"]["error"]
 
 
 def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
