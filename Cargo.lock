@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-python"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "loxodrome-compiler",
  "loxodrome-digest",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "geographiclib-rs",

@@ -245,6 +245,8 @@ def main() -> None:
         kept_run(tables, "run.lox")
         shell(tables, "uv run lox check . --text")
         coverage(tables)
+        # tests/test_python_subset.py compiles every snippet on this page.
+        blocks("subset")
         reference(tables)
     for name, document in PAGES.items():
         for block in document.select("article pre"):
