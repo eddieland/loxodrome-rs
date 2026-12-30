@@ -8,7 +8,7 @@ import sys
 # One description, two examples (after init), then a next command.
 COMMANDS = {
     "init": ("Write a small working project in an empty folder", "init", "init mill", "check ."),
-    "describe": ("Read the schema", "describe .", "describe . --json", "find ."),
+    "describe": ("Read the schema", "describe .", "describe . > schema.md", "find ."),
     "find": ("Find rules by fields or words", "find . Bin.level", "find . --words full", "check ."),
     "said": ("Read a rule declaration and its settings", "said . bin.fill", "said . rules/bin_fill.py", "try ."),
     "check": ("Check the schema and Python examples", "check .", "check . bin.fill", "try ."),
@@ -61,8 +61,8 @@ COMMANDS = {
         "compile rules/bin_fill.py -o built/bin.wasm",
         "try .",
     ),
-    "types": ("Print TypeScript row types", "types .", "types . --json", "check ."),
-    "layout": ("Print the compiled schema", "layout .", "layout . --json", "compile ."),
+    "types": ("Print TypeScript row types", "types .", "types . > kinds.ts", "check ."),
+    "layout": ("Print the compiled schema", "layout .", "layout . > layout.json", "compile ."),
     "schema-change": (
         "Check a proposed schema against existing rules and data",
         "schema-change . schema.toml",
@@ -100,9 +100,9 @@ def main() -> int:
 
 def _main(argv: list[str]) -> int:
     reason = "terminal" if sys.stdout.isatty() else "default"
-    mode = "text"
+    mode = "legacy"
     args = argv
-    if args in ([], ["help"]):
+    if args == ["help"] or (not args and (mode != "legacy" or sys.stdout.isatty())):
         groups = "\n".join(f"  {group:<8} {names}" for group, names in _GROUPS.items())
         help_text = (
             "Run map checks with lox COMMAND [OPTIONS].\n"
@@ -124,6 +124,7 @@ def _main(argv: list[str]) -> int:
 
 def help_for(command: str, mode: str, reason: str, body: str) -> int:
     """Tell the reader which output format this invocation selected."""
+    mode = "text"
     if command in ("said", "layout"):
         mode, reason = "raw JSON", "declaration"
     print(f"Output: {mode} ({reason})", body, sep="\n")

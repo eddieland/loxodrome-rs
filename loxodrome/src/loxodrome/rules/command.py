@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import os
-import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
 from typing import NoReturn
 
-from loxodrome.completion import SHELLS, project, script
+from loxodrome.completion import SHELLS, script
 from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
 from loxodrome.rules.errors import SchemaError
@@ -25,45 +23,51 @@ class _Parser(argparse.ArgumentParser):
 
 def run(argv: list[str], mode: str, reason: str) -> int:
     """Route help, usage errors, diagnostics and results through one boundary."""
-    guide = argv[0] == "help"
+    guide = argv[:1] == ["help"]
     if guide:
         argv = argv[1:]
-    name = argv[0]
-    original = Path.cwd()
+    name = argv[0] if argv else "lox"
     try:
-        root, parsers = _parsers(name)
-        if name in ("--help", "-h"):
-            root.print_help()
-            return 0
-        if name not in parsers:
-            if name.startswith("-"):
-                raise SchemaError(_unknown("option", name, ["--help", "--version"]))
-            raise SchemaError(_unknown("command", name, list(COMMANDS)))
-        parser = parsers[name]
+        # Preserve argparse's exact usage, error streams and status for existing scripts.
+        legacy = mode == "legacy" and not guide and name not in ("init", "completion") and not sys.stdout.isatty()
+        root, parsers = _parsers(name, legacy)
         if name == "report" and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in argv):
-            raise SchemaError("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
-        if guide or name in ("init", "completion"):
-            _guide(name, parser)
-        if guide:
-            return help_for(name, mode, reason, parser.format_help().rstrip())
-        for arg in argv[1:]:
-            if arg == "--":
-                break
-            if arg in ("-h", "--help"):
-                if name in ("init", "completion"):
-                    return help_for(name, mode, reason, parser.format_help().rstrip())
-                parser.print_help()
+            message = "Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token."
+            if legacy:
+                root.error(message)
+            raise SchemaError(message)
+        if legacy:
+            given = root.parse_args(argv)
+        else:
+            if name in ("--help", "-h"):
+                root.print_help()
                 return 0
-            option = arg.partition("=")[0]
-            if option.startswith("--") and option not in parser._option_string_actions:
-                if not parser.allow_abbrev or not any(k.startswith(option) for k in parser._option_string_actions):
-                    raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
-        given = parser.parse_args(argv[1:])
+            if name not in parsers:
+                if name.startswith("-"):
+                    raise SchemaError(_unknown("option", name, ["--help", "--version"]))
+                raise SchemaError(_unknown("command", name, list(COMMANDS)))
+            parser = parsers[name]
+            if guide or name in ("init", "completion"):
+                _guide(name, parser)
+            if guide:
+                return help_for(name, mode, reason, parser.format_help().rstrip())
+            for arg in argv[1:]:
+                if arg == "--":
+                    break
+                if arg in ("-h", "--help"):
+                    if name in ("init", "completion"):
+                        return help_for(name, mode, reason, parser.format_help().rstrip())
+                    parser.print_help()
+                    return 0
+                option = arg.partition("=")[0]
+                if option.startswith("--") and option not in parser._option_string_actions:
+                    if not parser.allow_abbrev or not any(k.startswith(option) for k in parser._option_string_actions):
+                        raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
+            given = parser.parse_args(argv[1:])
         given.command = name
         if name == "completion":
             print(script(given.shell, parsers), end="")
             return 0
-        _paths(given)
         return _dispatch(given)
     except BrokenPipeError:
         raise
@@ -72,8 +76,6 @@ def run(argv: list[str], mode: str, reason: str) -> int:
     except (SchemaError, OSError, ValueError) as wrong:
         print(f"lox: {wrong}", file=sys.stderr)
         return 2
-    finally:
-        os.chdir(original)
 
 
 def _unknown(what: str, word: str, choices: list[str]) -> str:
@@ -83,57 +85,10 @@ def _unknown(what: str, word: str, choices: list[str]) -> str:
     return f"Unknown {what} {word}" + (f". Did you mean {near[0]}?" if near else "")
 
 
-def _paths(args: argparse.Namespace) -> None:
-    """Keep explicit operands relative to the caller while building from the import root."""
-    here = Path.cwd()
-    root = project(here)
-    if args.command in ("init", "completion", "replay") or not (root / "schema.toml").is_file():
-        return
-    if args.command in ("report", "explain") and (args.use.is_file() or (args.report and args.report.suffix == ".lox")):
-        return
-    base = root
-    # A dotted import like example.playground.kinds starts above the schema.
-    for file in (root / "rules").glob("*.py"):
-        if not file.is_file():
-            continue
-        with file.open("rb") as source:
-            found = re.search(rb"^from ([\w.]+)\.kinds import ", source.read(8192), re.M)
-        if found:
-            package = Path(*found[1].decode().split("."))
-            if root.parts[-len(package.parts) :] == package.parts:
-                base = root.parents[len(package.parts) - 1]
-                break
-    if base == here:
-        return
-
-    def path(value: Path, folder: bool = False) -> Path:
-        resolved = Path(os.path.abspath(value))
-        if folder and resolved == here:
-            resolved = root
-        elif not value.exists() and not value.is_absolute() and (root / value).exists():
-            resolved = (root / value).resolve()
-        return Path(os.path.relpath(resolved, base))
-
-    for key, value in vars(args).items():
-        if isinstance(value, Path):
-            if key in ("keep", "html", "out", "spill"):
-                setattr(args, key, Path(os.path.relpath(value, base)))
-            else:
-                setattr(args, key, path(value, key in ("folder", "use", "source", "rule", "old", "new")))
-    if args.command == "profile" and args.against and args.against != "clean":
-        args.against = str(path(Path(args.against)))
-    if args.command in ("check", "said"):
-
-        def one(name: str) -> str:
-            return str(path(Path(name))) if name.endswith(".py") else name
-
-        args.rule = one(args.rule) if isinstance(args.rule, str) else [one(x) for x in args.rule]
-    os.chdir(base)
-
-
-def _parsers(selected: str) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     root = argparse.ArgumentParser(prog="lox", description=__doc__)
-    parser_type: type[argparse.ArgumentParser] = _Parser
+    root.epilog = "Start in an empty folder with lox init, then lox check . For examples, run lox help COMMAND."
+    parser_type = argparse.ArgumentParser if legacy else _Parser
     commands = root.add_subparsers(dest="command", required=True, parser_class=parser_type)
 
     def command(name: str, text: str) -> argparse.ArgumentParser:
@@ -161,14 +116,13 @@ def _parsers(selected: str) -> tuple[argparse.ArgumentParser, dict[str, argparse
     replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
     replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
     # Leave the compiler, finder and fuzzing imports out of check.
-    if selected not in commands.choices or selected == "completion":
+    if legacy or selected not in commands.choices:
         from loxodrome.rules import build, find, fuzz
 
         build.arguments(commands)
         find.arguments(commands)
         fuzz.arguments(commands)
-    # Register additions after constructing the published 0.1.0 help.
-    if selected not in ("--help", "-h"):
+    if not legacy and selected not in ("--help", "-h"):
         init = commands.add_parser("init")
         init.add_argument("folder", nargs="?", type=Path, default=Path("."), help="empty or new directory")
         completion = commands.add_parser("completion")

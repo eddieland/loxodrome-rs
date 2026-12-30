@@ -92,21 +92,6 @@ def complete(args: list[str]) -> None:
         return
 
 
-def project(path: Path) -> Path:
-    """Find the closest enclosing schema, including the working directory."""
-    return Path(_root(str(path)))
-
-
-def _root(path: str) -> str:
-    current = path
-    while not os.path.isfile(os.path.join(current, "schema.toml")):
-        parent = os.path.dirname(current)
-        if current == parent:
-            return path
-        current = parent
-    return current
-
-
 def _values(before: list[str], words: list[str], options: dict[str, bool]) -> list[str]:
     command, *args = before
     last = before[-1]
@@ -124,7 +109,7 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
     if skip and last not in ("--any", "--only", "--without", "--profile"):
         return {"--jobs": ["auto"], "--to": ["louvre"]}.get(last, [])
     folder = positional[0] if positional and os.path.isdir(positional[0]) else "."
-    directory = _root(os.path.abspath(folder))
+    directory = os.path.abspath(folder)
     if command in ("check", "said") and positional:
         return _ids(directory)
     if last != "--profile" and command not in ("find", "explain"):
