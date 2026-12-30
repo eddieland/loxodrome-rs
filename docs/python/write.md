@@ -214,6 +214,9 @@ An omitted depth is unknown. Reading it gives a [gap](gaps.md).
 :end-before: "Run this beside your schema."
 ```
 
+The build compiles this function and its helpers. See
+[which Python compiles](subset.md) before writing a longer one.
+
 ## Set the limit
 
 Give the number once on the limit with a reason in `why`. Its name tells the engine the unit

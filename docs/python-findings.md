@@ -5,9 +5,11 @@ The documentation changes leave the calculations and checks alone.
 
 ## Installing the package
 
-The first check needed a local wheel. PyPI now supplies the rule commands
-in 0.1.0. The [package README](../loxodrome/README.md#start-an-empty-project)
-starts from an empty project with the published package.
+The first check needed a local wheel. The PyPI package has included
+`lox` since 0.1.0. The [tutorial](python/tutorial.md#install-the-wheel)
+uses 0.1.1 or later for settings on `@rule`. The
+[package README](../loxodrome/README.md#start-an-empty-project) shows
+the same rule with a separate settings file.
 
 ## Comparing runs
 

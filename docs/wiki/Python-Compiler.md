@@ -26,12 +26,14 @@ The compiler has no kind of the playground in it, and no quantity but the length
 
 ## What it refuses
 
-Each refusal suggests a way to rewrite the code. Try the first case with `an_underscore_cannot_be_assigned_twice_in_one_target` in [lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs).
+For a table of what compiles, what does not and what to write instead, see [which Python compiles](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/subset.md). A [test](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_python_subset.py) builds each of its snippets, so change that page with the compiler. The reasons behind the refusals are here.
+
+Most refusals suggest a way to rewrite the code. Try the first case with `an_underscore_cannot_be_assigned_twice_in_one_target` in [lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs).
 
 - **A name used twice in one unpacking**. Python keeps the last value, but the compiler takes a tuple off the stack in reverse order. Write `first, last = pair`. Even `_` is an ordinary name, also inside a loop, a comprehension or a `lambda`.
 - **Shared state.** A `global` assignment could make the answer depend on call order.
 - **Catching an unknown.** A `try` could hide a missing value and turn a gap into a pass.
-- **Implicit conditions.** Say what zero means. Use an explicit test on a quantity or a list.
+- **Implicit conditions.** A quantity is neither true nor false, as in Python. Compare it. A list, a number or a text works as a condition.
 - **Unordered values.** Avoid sets and ordering comparisons between things.
 - **Unsupported constructs.** These include dictionaries, powers, user-defined decorators, nested functions, files and wildcard imports.
 
