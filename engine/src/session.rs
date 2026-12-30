@@ -275,7 +275,7 @@ pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
 impl Session {
   /// Append a slot on this thread. Selection clears scratch handles.
   pub fn hold_map(&mut self, map: Map) -> i32 {
-    self.map_epoch += 1;
+    self.changed_map();
     self.clear();
     self.maps.push(Some(map));
     self.open = self.maps.len() - 1;
@@ -299,7 +299,7 @@ impl Session {
   /// empty slot is harmless. Dropping the current map expires scratch data.
   pub fn drop_map(&mut self, number: i32) {
     if number == self.selected() {
-      self.map_epoch += 1;
+      self.changed_map();
       self.clear();
     }
     if let Some(map) = self.maps.get_mut(number as usize) {
@@ -313,6 +313,10 @@ impl Session {
   pub(crate) fn map_stamp(&self) -> (i32, u64) {
     (self.selected(), self.revision)
   }
+  fn changed_map(&mut self) {
+    self.map_epoch += 1;
+    self.forget_tracks();
+  }
   pub(crate) fn map_epoch(&self) -> u64 {
     self.map_epoch
   }
@@ -323,7 +327,7 @@ impl Session {
       return None;
     }
     self.revision += 1;
-    self.map_epoch += 1;
+    self.changed_map();
     self.clear();
     self.maps.get_mut(self.open)?.as_mut()
   }
@@ -787,7 +791,7 @@ pub const WORDS: &[&str] = each_word!(names);
 pub fn select(map: i32) -> i32 {
   with(|session| {
     if session.selected() != map {
-      session.map_epoch += 1;
+      session.changed_map();
     } else if session.active.is_some() {
       session.retire();
       return i32::from(session.map().is_some());

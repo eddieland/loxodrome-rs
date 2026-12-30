@@ -654,3 +654,21 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 [Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A spot exactly at a drawn vertex needs just that observation on that side. Interpolation and rates need both ends of their edge. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
+
+### Reusing work between judgements
+
+The engine may retain a whole paired or height profile and its summary
+for the same field and ordered lists of map lines on this snapshot.
+This includes a failed summary with the line that lacked a height. It
+never retains a guest handle for reuse. Read the links, touch the lines,
+check surveys and apply storage limits on every opening as before.
+Create each gap and reason in the reader's own judgement or emission.
+Temporary lines can grow. Nearest profiles have their own work budget.
+Neither is eligible.
+
+Each new handle pays the usual opening and first summary charges, even
+on a hit. A repeated opening that already returned the same handle within
+one judgement still does so. No steps depend on who asked first.
+Eviction, another worker or a fresh instance may require the same
+calculation again. The module remains stateless. No change to format 3
+or core revision 3 is needed.

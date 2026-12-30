@@ -31,6 +31,18 @@ for (const field of [0, 1, 2, 3]) {
     }
   }
 }
+// Start fresh judgements on opposite sides. The same summary still
+// costs the first reader of each new handle its full charge.
+for (const reader of [a, b]) {
+  core.begin(reader, -1);
+  const profiles = [0, 1, 2].map(field => core.along_open(field, side(a), side(b)));
+  for (const p of profiles) {
+    actual.push(core.along_stat(p, 0, 0), core.along_steps(), core.along_stat(p, 1, 0), core.along_steps());
+    assert(actual.at(-3) > 0);
+    assert.equal(actual.at(-1), 0);
+  }
+}
+assert.deepEqual(actual.slice(-24, -12), actual.slice(-12));
 core.drop_map(map);
 const bitsOf = (value) => {
   const bits = Buffer.alloc(8);

@@ -3,6 +3,7 @@
 import json
 import math
 import struct
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,19 @@ def _draw(name: str, *xy: tuple[float, float]) -> dict[str, object]:
     # Near the date line, with no coordinates shared between the banks of the bend.
     at = [position(179.99999, 42, meters(x), meters(y)) for x, y in xy]
     return {"id": name, "geometry": [[*xy, None] for xy in at]}
+
+
+def test_switch_maps_with_the_same_line_numbers() -> None:
+    def rows(gap: float) -> dict[str, object]:
+        return {"crs": "OGC:CRS84", "chute": [_draw("A", (0, 0), (4, 0)), _draw("B", (0, gap), (4, gap))]}
+
+    with closing(Map.of_rows(PARK.schema, rows(1))) as first, closing(Map.of_rows(PARK.schema, rows(2))) as second:
+        for on, gap in [(first, 1), (second, 2), (first, 1)]:
+            on.use()
+            a, b = _lines()
+            for reader in (b, a):
+                core.begin(reader._n, -1)
+                assert paired_gap(a, b).mean().count("m") == pytest.approx(gap, abs=0.0003)
 
 
 def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
@@ -211,6 +225,10 @@ def _bits() -> list[str]:
                 values.extend([r.value.count("um"), r.after.count("um")])
                 for place in (r.at, r.beside):
                     values.extend([core.place_lat_ndeg(place._n), core.place_lon_ndeg(place._n)])
+        for reader in (a, b):
+            core.begin(reader._n, -1)
+            for p in (paired_gap(a, b), height_above(a, b), heights(a)):
+                values.extend([p.mean().count("um"), core.along_steps(), p.max_rate(), core.along_steps()])
         return [struct.pack(">d", v).hex() for v in values]
     finally:
         on.close()

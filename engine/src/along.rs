@@ -57,7 +57,7 @@ impl Default for Work {
   }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Field {
   Paired,
   Nearest,
@@ -395,10 +395,6 @@ impl Profile {
 
   pub fn count(&self) -> usize {
     self.range().len()
-  }
-
-  pub fn summarized(&self) -> bool {
-    self.summary.get().is_some()
   }
 
   pub fn at(&self, offset: f64) -> Answer<Reading> {

@@ -346,6 +346,7 @@ fn texts(number: i32, require_tables: bool) -> Result<Vec<i32>, String> {
         Ok(())
       })?;
     }
+    with(|session| session.forget_tracks());
     Ok(numbers_of(&rule.section.texts))
   })
 }

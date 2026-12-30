@@ -1,6 +1,9 @@
 //! Profiles and readings live for one judgement, like places. Sections share
 //! the track. Only places that somebody asks to see go onto the place shelf.
 
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+
 use super::{Session, Shelf, handle, number, with};
 use crate::along::{Error, Field, Profile, Reading, Work};
 use crate::judge::TOO_SHORT;
@@ -11,11 +14,55 @@ const MISSING_HEIGHT: i32 = 3;
 // A list can repeat a very long line. Bound the expansion before allocating.
 const MOST: usize = 1_000_000;
 
+// An opening and its first summary cost exactly the same on a hit.
+// Only the ticket (including its fuel history) belongs to this judgement.
+struct Ticket {
+  profile: Rc<Profile>,
+  charged: bool,
+}
+
+#[derive(Hash, PartialEq, Eq, Clone)]
+struct Inputs {
+  field: Field,
+  left: Vec<Thing>,
+  right: Vec<Thing>,
+}
+
+// A paired or height track has at most one edge and one piece per
+// position. Bound storage by positions, not just the number of answers.
+// The queue shares keys, and eviction never invalidates a live ticket.
+#[derive(Default)]
+struct Tracks {
+  known: HashMap<Rc<Inputs>, Rc<Profile>>,
+  order: VecDeque<(Rc<Inputs>, usize)>,
+  positions: usize,
+}
+
+impl Tracks {
+  const LIMIT: usize = 65536;
+
+  fn keep(&mut self, inputs: &Inputs, profile: &Rc<Profile>, positions: usize) {
+    if positions > Self::LIMIT {
+      return;
+    }
+    while self.positions + positions > Self::LIMIT {
+      let (old, size) = self.order.pop_front().expect("positions belong to a track");
+      self.known.remove(&old);
+      self.positions -= size;
+    }
+    let key = Rc::new(inputs.clone());
+    self.known.insert(key.clone(), profile.clone());
+    self.order.push_back((key, positions));
+    self.positions += positions;
+  }
+}
+
 #[derive(Default)]
 pub(super) struct Along {
-  profiles: Shelf<Profile>,
+  profiles: Shelf<Ticket>,
+  tracks: Tracks,
   readings: Shelf<(i32, Reading)>,
-  last: Option<(Field, Vec<Thing>, Vec<Thing>, i32)>,
+  last: Option<(Inputs, i32)>,
   positions: usize,
   nearest_pieces: usize,
   work: Work,
@@ -43,6 +90,10 @@ impl Along {
 }
 
 impl Session {
+  pub(crate) fn forget_tracks(&mut self) {
+    self.along.tracks = Tracks::default();
+  }
+
   fn trouble(&mut self, error: Error) {
     let (reason, line) = match error {
       Error::Limit => return,
@@ -83,13 +134,16 @@ impl Session {
     }
     // Lines made by a measurement can still grow.
     let stable = left.iter().chain(&right).all(|&line| line < made::FIRST);
+    let inputs = Inputs { field, left, right };
     if stable
-      && let Some((kind, a, b, number)) = &self.along.last
-      && (*kind, a, b) == (field, &left, &right)
+      && let Some((last, number)) = &self.along.last
+      && last == &inputs
     {
       return Some(*number);
     }
-    for &line in left.iter().chain(&right) {
+    // Repeat every read, survey check, position limit and fuel charge.
+    let before = self.along.positions;
+    for &line in inputs.left.iter().chain(&inputs.right) {
       if matches!(field, Field::Height | Field::Above) {
         self.check_survey(line)?;
       }
@@ -104,32 +158,56 @@ impl Session {
       }
       self.along.work.charge(count as i32 * 128).ok()?;
     }
-    let mut work = std::mem::take(&mut self.along.work);
-    let profile = self
-      .map()
-      .map(|map| Profile::new(map, field, &left, &right, &mut work, MOST - self.along.nearest_pieces));
-    self.along.work = work;
-    let profile = profile?.map_err(|e| self.trouble(e)).ok()?;
-    if field == Field::Nearest {
-      self.along.nearest_pieces += profile.count();
-    }
-    let number = self.along.profiles.put(profile);
+    // Nearest has a separate, work-dependent budget and piece limit.
+    let reusable = stable && field != Field::Nearest;
+    let profile = if reusable && let Some(found) = self.along.tracks.known.get(&inputs) {
+      found.clone()
+    } else {
+      let mut work = std::mem::take(&mut self.along.work);
+      let profile = self.map().map(|map| {
+        Profile::new(
+          map,
+          field,
+          &inputs.left,
+          &inputs.right,
+          &mut work,
+          MOST - self.along.nearest_pieces,
+        )
+      });
+      self.along.work = work;
+      let profile = Rc::new(profile?.map_err(|e| self.trouble(e)).ok()?);
+      if field == Field::Nearest {
+        self.along.nearest_pieces += profile.count();
+      }
+      if reusable {
+        self.along.tracks.keep(&inputs, &profile, self.along.positions - before);
+      }
+      profile
+    };
+    let number = self.along.profiles.put(Ticket {
+      profile,
+      charged: false,
+    });
     if stable {
-      self.along.last = Some((field, left, right, number));
+      self.along.last = Some((inputs, number));
     }
     Some(number)
   }
 
   fn query<T>(&mut self, profile: i32, cost: Cost, ask: impl FnOnce(&Profile) -> Result<T, Error>) -> Option<T> {
     self.why = None;
-    let p = self.along.profiles.get(profile)?;
+    let ticket = self.along.profiles.get_mut(profile)?;
+    let p = &ticket.profile;
     let each = match cost {
-      Cost::Summary if !p.summarized() => 160,
+      Cost::Summary if !ticket.charged => 160,
       Cost::Walk => 80,
       _ => 0,
     };
     if each != 0 {
       self.along.work.charge(each * p.count() as i32).ok()?;
+    }
+    if matches!(cost, Cost::Summary) {
+      ticket.charged = true;
     }
     ask(p).map_err(|e| self.trouble(e)).ok()
   }
@@ -200,7 +278,10 @@ pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
       2 => p.section(a, b),
       _ => p.section(0., a.min(p.length())),
     })?;
-    Some(s.along.profiles.put(section))
+    Some(s.along.profiles.put(Ticket {
+      profile: Rc::new(section),
+      charged: false,
+    }))
   }))
 }
 
@@ -291,7 +372,7 @@ pub fn reading_place(reading: i32, side: i32) -> i32 {
       1 => true,
       _ => return None,
     };
-    let place = s.along.profiles.get(profile)?.place(s.map()?, r, other);
+    let place = s.along.profiles.get(profile)?.profile.place(s.map()?, r, other);
     Some(s.places.put(place))
   }))
 }
@@ -486,5 +567,88 @@ mod tests {
     let above = along_open(1, left, right);
     assert!(along_stat(above, 0, 0.).is_nan());
     assert_eq!(reason(), MISSING_HEIGHT);
+  }
+
+  #[test]
+  fn another_judgement_gets_its_own_ticket_reads_limits_and_charges() {
+    let mut map = open();
+    draw(&mut map, "line", "a", &[[0., 0.], [4., 0.]]);
+    draw(&mut map, "line", "b", &[[0., 2.], [4., 2.]]);
+    draw(&mut map, "line", "c", &[[0., 3.], [4., 3.]]);
+    let slot = with(|s| s.hold_map(map));
+    let paired = || along_open(0, side(&[0]), side(&[1]));
+    let track = |p| with(|s| s.along.profiles.get(p).unwrap().profile.clone());
+    begin(0, -1);
+    let first = paired();
+    let building = along_steps();
+    let mean = along_stat(first, 0, 0.).to_bits();
+    let summary = along_steps();
+    assert!(summary > 0);
+    let original = track(first);
+    begin(2, -1);
+    let next = paired();
+    assert_eq!(along_steps(), building);
+    assert_ne!(next, first);
+    assert!(Rc::ptr_eq(&track(next), &original));
+    assert_eq!(with(|s| s.touched().to_vec()), [0, 1, 2]);
+    assert!(along_stat(first, 0, 0.).is_nan());
+    along_budget(f64::from(summary - 1));
+    assert!(along_stat(next, 0, 0.).is_nan());
+    assert_eq!(along_steps(), summary);
+    assert_eq!(along_stat(next, 0, 0.).to_bits(), mean);
+    assert_eq!(along_steps(), summary);
+    assert_eq!(along_stat(next, 0, 0.).to_bits(), mean);
+    assert_eq!(along_steps(), 0);
+    let other = along_open(0, side(&[1]), side(&[0]));
+    assert!(!Rc::ptr_eq(&track(other), &original));
+    let again = paired();
+    assert!(Rc::ptr_eq(&track(again), &original));
+    assert_eq!(along_stat(again, 0, 0.).to_bits(), mean);
+    assert_eq!(along_steps(), summary);
+
+    begin(1, -1);
+    along_host_budget((building - 1) as u64);
+    assert_eq!(paired(), -1);
+    assert_eq!(along_steps(), building);
+    assert_eq!(why(), -1);
+    with(|s| {
+      let map = s.map_mut().unwrap();
+      draw(map, "line", "b", &[[0., 1.], [4., 1.]]);
+    });
+    begin(2, -1);
+    let edited = paired();
+    assert!(!Rc::ptr_eq(&track(edited), &original));
+    let changed = along_stat(edited, 0, 0.);
+    assert!(changed.is_finite());
+    assert_ne!(changed.to_bits(), mean);
+    with(|s| s.drop_map(slot));
+    assert!(with(|s| s.along.tracks.known.is_empty()));
+  }
+
+  #[test]
+  fn a_missing_height_is_about_the_same_line_for_every_reader() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,700],[0,1000,null]]},
+      {"id":"B","plan":[[0,1000,900],[0,0,700]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    for reader in [1, 0, 1] {
+      begin(reader, -1);
+      let p = along_open(2, side(&[0]), -1);
+      assert!(along_stat(p, 0, 0.).is_nan());
+      assert!(along_steps() > 0);
+      let gap = why();
+      with(|s| {
+        let reason = s.reason(gap).unwrap();
+        assert_eq!((reason.reason, reason.subject), (MISSING_HEIGHT, 0));
+      });
+      let spot = along_read(p, 2, 0.);
+      assert_eq!(reading_length(spot, 0), 700_000.);
+    }
   }
 }
