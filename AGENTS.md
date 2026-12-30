@@ -46,7 +46,9 @@ Omit an unsurveyed optional drawing or give `null`. An empty shape is
 invalid. If a rule needs the missing drawing, give a gap.
 Rebuild the schema and modules together.
 Use `fails("P", 1)` for a finding without a pin only when no kind in
-the key declares geometry. A missing drawing still needs attention.
+the key declares geometry. A missing optional drawing gives a gap when
+the default pin needs it. Use `.at(spot)` to pin the finding elsewhere.
+A witness from `.show(...)` stays on either answer.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).

@@ -25,6 +25,24 @@ def test_a_permit_has_no_wkb_point() -> None:
     assert row["geometry"] is row["lon_ndeg"] is row["lat_ndeg"] is None
 
 
+def test_a_shown_witness_on_a_gap_does_not_become_a_pin() -> None:
+    outcome = Outcome()
+    point = {"lon_ndeg": 123, "lat_ndeg": 456}
+    outcome.gaps.append(
+        dict(
+            rule="walk.middle",
+            key="walk.middle/S",
+            subjects=["S"],
+            reason="missing_value",
+            about="path",
+            shown={"middle": point},
+        )
+    )
+    [row] = to_arrow(outcome, geometry=True).to_pylist()
+    assert row["shown"] == [dict(name="middle", **point)]
+    assert row["no_place"] is row["geometry"] is row["lon_ndeg"] is row["lat_ndeg"] is None
+
+
 def test_arrow_findings_and_gaps_share_key_and_subjects() -> None:
     out = Outcome()
     with closing(Map.of_rows(USE.schema, ROWS)):

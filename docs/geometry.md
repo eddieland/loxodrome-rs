@@ -145,7 +145,10 @@ For a named view, narrow `None`, `null` or Rust's `Option` before use.
 A plan with unknown heights is drawn. Only a measurement that needs a
 missing sample gives `missing_height`. A pass needs no location. For a
 finding on an undrawn thing, give another place with `.at(spot)` or
-the missing pin gives a gap naming the drawing.
+the missing pin gives a gap naming the drawing. When no kind in the key
+declares geometry, the same default gives a finding with `no_place: true`.
+Both answers keep places from `.show(...)` in `shown`. Use `.at(spot)`
+to make one of those places the pin.
 
 A row with no position, including an explicit null, could be closer
 than **any** known neighbour. Both `near` and `near_if_covered` return

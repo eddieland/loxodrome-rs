@@ -63,8 +63,9 @@ Choose `near_drawn` explicitly for a rule about the surveyed subset.
 
 The engine checks a 0.1.0 module's built-in examples as originally
 compiled so it can still load. Judging the very same rows as a map
-applies the repair. Old modules still read omission and null alike and stop on a finding
-without a place or pin. New builds on schemas with optional drawings
+applies the repair. Old modules still read omission and null alike. If the
+first subject lacks its optional drawing and the rule gives no explicit
+pin, a finding still stops an old module. New builds on schemas with optional drawings
 distinguish omission from null and give a gap for a missing automatic
 pin. The [module declaration](../contract.md#package-and-engine-versions)
 tells hosts which behaviour to use. Both use core revision 3.

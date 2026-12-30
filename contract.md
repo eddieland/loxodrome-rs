@@ -66,8 +66,11 @@ If any of those kinds declares geometry, including optional or inherited
 geometry, the default still needs the first position of the first subject.
 For a permit linked to a post, give a pin explicitly. The engine cannot
 choose a point on the post for the author. A missing or unusable drawing
-does not change the kind. Keep read failures, schema gaps and invalid pins
-as before. Save the distinction when rechecking a passing measurement.
+does not change the kind. For a [missing optional drawing](#optional-drawings)
+on the first subject, a new rule gives a gap naming the drawing. Keep
+named witnesses in `shown` on that gap as on an unpinned finding. A witness
+never supplies the default pin. Keep read failures, schema gaps and invalid
+pins as before. Save the distinction when rechecking a passing measurement.
 A null `at` without `no_place`, as on some schema findings, means the
 position is unavailable. Readers must not infer the kind from that null.
 
@@ -131,8 +134,9 @@ drawing, give the same gap unless the rule supplies another place.
 
 Unmarked revision 3 modules retain their original reads. Both kinds of
 absence give −1 from `geometry_of` without blocking. Owner operations
-keep their original empty-input behaviour and a finding without a place
-or explicit pin stops the rule. The following search correction applies
+keep their original empty-input behaviour. If the first subject lacks
+its optional drawing, a finding without an explicit pin still stops an
+unmarked rule. The following search correction applies
 to both marked and unmarked modules.
 
 After reach, table and window checks, a nonnegative search returns
@@ -714,7 +718,7 @@ bad rows. Packed rows reserve a zero vertex count for absence.
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
 
 For a pin on a line built with `line_extend`, `constructed` gives the ordered vertices.
-With `no_place`, it gives the vertices of the first such line in `shown` by label.
+With `no_place` or a gap for a missing default pin, it gives the vertices of the first such line in `shown` by label.
 Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.

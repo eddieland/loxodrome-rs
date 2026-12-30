@@ -173,7 +173,7 @@ def _plan(a: Record) -> str:
         if abs(y - v) > abs(x - u):
             beside.add(middle)
             below.add((x, y) if y > v else (u, v))
-    mark = "witness" if a.get("no_place") else "pin"
+    mark = "witness" if not a.get("at") else "pin"
     for pin in pins:
         x, y = xy(pin)
         out.append(f'<circle class="{mark}" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')

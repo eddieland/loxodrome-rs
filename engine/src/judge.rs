@@ -859,7 +859,7 @@ pub(crate) fn position(place: i32) -> Option<Value> {
 
 // A temporary path has no map row to draw. Snapshot its vertices
 // before the next judgement, including when we keep a passing reading.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Pin {
   at: Option<Value>,
   constructed: Option<Vec<crate::grid::GridPosition>>,
@@ -1129,7 +1129,7 @@ impl Rule {
           cause: one.cause.clone(),
         });
       }
-      self.note_cause(first, gap, Some((&one.target, &one.named)), one.cause);
+      self.record_gap(first, gap, Some((&one.target, &one.named)), one.cause, None);
       return Ok(2);
     }
     self.shown.clear();
@@ -1280,7 +1280,7 @@ impl Rule {
         });
         self.look_up(&[thing], thing);
         if !self.blocked() && !self.is_off() {
-          self.note_cause(thing, (reason.into(), about), None, cause);
+          self.record_gap(thing, (reason.into(), about), None, cause, None);
         }
         return NEXT;
       }
@@ -1339,11 +1339,18 @@ impl Rule {
     }
   }
 
-  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
-    self.note_cause(thing, (reason, about), emitted, None);
+  fn note(&mut self, thing: i32, gap: Gap, emitted: Option<Target<'_>>) {
+    self.record_gap(thing, gap, emitted, None, None);
   }
 
-  fn note_cause(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>, cause: Option<String>) {
+  fn record_gap(
+    &mut self,
+    thing: i32,
+    (reason, about): Gap,
+    emitted: Option<Target<'_>>,
+    cause: Option<String>,
+    missing_pin: Option<Pin>,
+  ) {
     if reason == NOT_IN_DATA && emitted.is_none() {
       if self.focus().is_some() {
         let (key, subjects) = self.identity(thing, self.now.map_or(NOTHING, |n| n.1), None);
@@ -1361,6 +1368,14 @@ impl Rule {
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "reason": reason, "about": about,
     });
+    if let Some(pin) = missing_pin
+      && !self.shown.is_empty()
+    {
+      gap["shown"] = std::mem::take(&mut self.shown).into();
+      if let Some(points) = pin.constructed {
+        gap["constructed"] = json!(points);
+      }
+    }
     let cause = with(|s| {
       cause.or_else(|| s.cause()).or_else(|| {
         if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
@@ -1414,9 +1429,9 @@ impl Rule {
   fn pin_evidence(&self, first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Pin {
     let at = pin(first, second, emitted, place);
     let constructed = with(|s| {
-      // Only a deliberately unpinned finding can take its route from a
-      // witness. Keep one path, in label order, without moving the pin.
-      let line = if at == Some(Value::Null) {
+      // A shown witness never supplies the pin. Keep its route on both
+      // an unpinned finding and a gap caused by a missing default pin.
+      let line = if place < 0 && at.as_ref().is_none_or(Value::is_null) {
         *self.shown_lines.values().next()?
       } else {
         s.place(place)?.thing
@@ -1574,9 +1589,9 @@ impl Rule {
       {
         verdict = Err(("missing_value".into(), name));
       }
-      pin
+      Some(pin)
     } else {
-      Pin::default()
+      None
     };
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
@@ -1624,7 +1639,7 @@ impl Rule {
     }
     let breach = match verdict {
       Err(gap) => {
-        self.note(first, gap, gap_target);
+        self.record_gap(first, gap, gap_target, None, pin);
         return Ok(2);
       }
       Ok(None) => {
@@ -1670,6 +1685,7 @@ impl Rule {
         .chain(held.upper.and_then(|(_, by)| by))
         .map(|at| (at, None)),
     );
+    let pin = pin.expect("a breach has a pin decision");
     if pin.at.is_none() {
       return Err(format!("{} has no place, so say where the finding points", id(first)));
     }

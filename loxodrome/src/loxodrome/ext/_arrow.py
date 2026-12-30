@@ -436,13 +436,11 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         limit = item["limit"]
         if "certain" not in limit or "alternatives" not in limit:
             raise SchemaError("Run the rules again to include certainty and alternatives for each finding.")
-        shown = [dict(name=name, **p) for name, p in item["shown"].items()]
         rows.append(
             dict(
                 item,
                 status="finding",
                 **(item["at"] or {}),
-                shown=shown,
                 limit_name=limit["name"],
                 comparison=limit.get("comparison"),
                 limit_value=limit["value"],
@@ -463,8 +461,10 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         dict(status="not_in_data", rule=rule, about=column, count=n)
         for (rule, column), n in sorted(outcome.not_in_data.items())
     )
-    # A list can mix strings with integers wider than 64 bits.
     for row in rows:
+        if "shown" in row:
+            row["shown"] = [dict(name=name, **p) for name, p in row["shown"].items()]
+        # A list can mix strings with integers wider than 64 bits.
         if "sources" in row:
             row["sources"] = [
                 dict(kind=s["kind"], id=str(s["id"]), integer=isinstance(s["id"], int)) if s else None

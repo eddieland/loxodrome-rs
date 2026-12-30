@@ -705,11 +705,43 @@ fn missing_inherited_geometry_is_not_a_kind_without_geometry() {
   section["rule"]["exceptions"] = json!([]);
   let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
   let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
-  edit(&mut data, r#"{"crs":"OGC:CRS84","left":[{"id":"L"}]}"#).unwrap();
+  edit(
+    &mut data,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"L"},{"id":"N","plan":null}],
+    "right":[{"id":"R","plan":[23,27]}],"thing":[{"id":"T"}]}"#,
+  )
+  .unwrap();
+  let [left, none, right, thing] = ["L", "N", "R", "T"].map(|id| data.ids.find(id).unwrap() as i32);
   with(|s| s.hold_map(data));
-  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  assert_eq!((judge_begin(rule, left), judge_at(rule, left, 0)), (1, -1));
   assert_eq!(judge_measured(rule, 1000., -1), -1);
   assert!(judge_said(rule).unwrap_err().contains("say where"));
+  drop_rule(rule);
+
+  // The same witness on a new rule. Only the key decides the default pin.
+  section["requires_optional_drawings"] = json!(true);
+  for (kind, row) in [("both", left), ("both", none), ("thing", thing)] {
+    section["rule"]["kind"] = json!(kind);
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    assert_eq!((judge_begin(rule, row), judge_at(rule, row, 0)), (1, -1));
+    assert_eq!(judge_shows(rule, 0, place_on(right, 0)), 0);
+    assert_eq!(judge_measured(rule, 1000., -1), if row == thing { 1 } else { 2 });
+    let answer = judge_said(rule).unwrap();
+    let record = if row == thing {
+      let finding = &answer["findings"][0];
+      assert_eq!(finding["no_place"], true);
+      assert_eq!(finding.get("at"), Some(&Value::Null));
+      finding
+    } else {
+      let gap = &answer["gaps"][0];
+      assert_eq!(gap["reason"], "missing_value");
+      assert_eq!(gap["about"], "plan");
+      assert!(gap.get("at").is_none() && gap.get("no_place").is_none());
+      gap
+    };
+    assert_eq!(record["shown"]["here"], json!({"lon_ndeg":23,"lat_ndeg":27}));
+    drop_rule(rule);
+  }
 }
 
 /// A module can come from anywhere, so its text can say anything.

@@ -226,10 +226,10 @@ gap naming one unlocated id. Use `near_drawn` for the drawn subset.
 A rule can judge whether a bench is broken without knowing its position.
 A rule that needs the position can call `bench.place()` directly. A missing
 drawing gives a gap. Use `is_drawn(bench)` when another fact can answer.
-Give an unlocated finding an explicit pin with `.at(spot)`. A finding on
-a kind without a place stops the rule if it has no explicit pin. For an
-absent optional drawing, the missing default pin gives a gap naming that
-drawing. Never substitute the origin. `POINT EMPTY` supplies a point with no usable position.
+Use `.at(spot)` to give a finding an explicit pin. Without one, a missing
+optional drawing on the judged thing gives a gap naming that drawing.
+When no kind in the key declares geometry, the finding has `no_place: true`.
+Both answers keep named witnesses in `shown`. Never substitute the origin. `POINT EMPTY` supplies a point with no usable position.
 Treating it as missing would hide a faulty drawing. The same holds for
 an empty line or polygon, a null vertex or a nonfinite X or Y.
 
