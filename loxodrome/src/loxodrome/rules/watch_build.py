@@ -12,10 +12,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import core, watch_process
+from loxodrome.rules import build, core, watch_process
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import printed
+from loxodrome.rules.load import _checked_kinds, printed
 from loxodrome.rules.watch_python import Python
 from loxodrome.rules.watch_rust import Rust
 
@@ -61,9 +61,10 @@ class Compiler:
         self.python = Python()
         self.rust = Rust()
         self.guarded = False
-        self.why = ""
+        self.slow = self.warned = False
         self.reads: set[Path] = set()
         self.search: set[Path] = set()
+        self.directories: set[Path] = set()
         self.worker: subprocess.Popen[bytes] | None = None
 
     def close(self) -> None:
@@ -78,40 +79,34 @@ class Compiler:
         """Never infer the compiler inputs from a previous successful import."""
         self.reads.clear()
         self.search.clear()
-        if self.file.suffix == ".rs":
-            if not self.guarded:
-                self.rust.close()
-                if observe and not self.why:
-                    self.why = "no SDK monitor"
-                    print(f"Rust build reuse off for {self.file} — {self.why}.", file=sys.stderr, flush=True)
-            with TemporaryDirectory(dir=self.work) as tmp:
-                work = Path(tmp)
-                reason = self.rust.build(work, self.file)
-                if not reason:
-                    self.why = ""
-                    return self._result(work)
-                if observe and self.why != reason:
-                    self.why = reason
-                    print(f"Rust build reuse off for {self.file} — {reason}.", file=sys.stderr, flush=True)
-        if observe and self.file.suffix == ".py":
-            with TemporaryDirectory(dir=self.work) as tmp:
-                work = Path(tmp)
-                reason = self.python.build(work, self.file)
-                if not reason:
-                    self.why = ""
-                    return self._result(work)
-                if self.why != reason:
-                    self.why = reason
-                    print(f"Python build reuse off for {self.file} — {reason}.", file=sys.stderr, flush=True)
+        self.directories.clear()
+        if self.file.suffix == ".py":
+            _checked_kinds(self.file.parent.parent)
+        self.slow = not observe
         with TemporaryDirectory(dir=self.work) as tmp:
             work = Path(tmp)
+            if self.file.suffix == ".rs":
+                if not self.guarded:
+                    self.rust.close()
+                if not (reason := self.rust.build(work, self.file)):
+                    return self._result(work)
+                language = "Rust"
+            elif observe and self.file.suffix == ".py":
+                if not (reason := self.python.build(work, self.file)):
+                    return self._result(work)
+                language = "Python"
+            else:
+                reason = "declarations can read outside the project"
+                language = "TypeScript"
+            self.slow = True
+            if observe and not self.warned:
+                print(
+                    f"{language} build reuse off for {self.file} — {reason}. Judging afresh on every save.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self.warned = True
             try:
-                if observe and self.file.suffix == ".ts":
-                    if self.why != "declarations can read outside the project":
-                        self.why = "declarations can read outside the project"
-                        print(f"TypeScript rebuilds every save — {self.why}.", file=sys.stderr, flush=True)
-                    if sys.platform == "linux" and self.python.run(work, self.file):
-                        return self._result(work)
                 return self._build(work, observe)
             finally:
                 if observe:
@@ -119,7 +114,12 @@ class Compiler:
 
     def _dependencies(self, work: Path) -> None:
         # Keep failed lookups too. Adding the missing file can fix a build.
-        for name, paths in (("reads", self.reads), ("reads.data", self.reads), ("search", self.search)):
+        for name, paths in (
+            ("reads", self.reads),
+            ("reads.data", self.reads),
+            ("search", self.search),
+            ("reads.dirs", self.directories),
+        ):
             listing = work / name
             if listing.is_file():
                 paths.update(Path(p) for p in json.loads(listing.read_bytes()) if os.path.isabs(p))
@@ -179,12 +179,15 @@ class Compiler:
 def _compile(work: Path, file: Path, observe: bool) -> int:
     builds = Builds(work)
     reads: set[str] = set()
+    directories: set[str] = set()
     original_stat = os.stat
     if observe and file.suffix == ".ts":
         os.environ["LOX_WATCH_INPUTS"] = str(work / "reads")
     if observe and file.suffix == ".py":
         # Observe source, data and import attempts in this disposable process.
         def opened(event: str, args: tuple[object, ...]) -> None:
+            if event in {"os.listdir", "os.scandir"} and isinstance(args[0], (str, bytes)):
+                directories.add(os.path.abspath(os.fsdecode(args[0])))
             if event == "open" and isinstance(args[0], (str, bytes)) and args[1] in ("r", "r+", None):
                 reads.add(os.path.abspath(os.fsdecode(args[0])))
 
@@ -199,7 +202,34 @@ def _compile(work: Path, file: Path, observe: bool) -> int:
         os.stat = probed
     try:
         builds.stage(file.parent.parent)
-        # Rust uses the ordinary judge module even on a full checkout build.
+        if file.suffix == ".py":
+            from functools import partial
+
+            from loxodrome.rules.watch_project import project
+
+            # Mypy can import project helpers. Keep its project cache local
+            # to this turn and let Ruff edit only the copy.
+            for variable in ("PYTHONPATH", "MYPYPATH"):
+                if value := os.environ.get(variable):
+                    os.environ[variable] = os.pathsep.join(os.path.abspath(p) for p in value.split(os.pathsep))
+            paths = [p for p in os.getenv("MYPYPATH", "").split(os.pathsep) if p and p != str(builds.origin)]
+            os.environ["MYPYPATH"] = os.pathsep.join([*paths, str(builds.root), str(builds.origin)])
+            os.environ["MYPY_CACHE_DIR"] = os.devnull
+            if not file.is_file():
+                raise SchemaError(f"missing rule {file}")
+            with builds.inside():
+                source = file.read_bytes()
+                status = build._compile(
+                    file.parent.parent,
+                    file,
+                    work / "module",
+                    work / "rule.wasm",
+                    False,
+                    coverage=True,
+                    load=partial(project, builds.origin),
+                )
+                file.write_bytes(source)
+                return status
         wasm = builds.plain(file, 1) if file.suffix == ".rs" else builds.module(file)
         (work / "rule.wasm").write_bytes(wasm)
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
@@ -209,6 +239,7 @@ def _compile(work: Path, file: Path, observe: bool) -> int:
         if observe and file.suffix == ".py":
             os.stat = original_stat
             (work / "reads").write_text(json.dumps(sorted(reads)), encoding="utf-8")
+            (work / "reads.dirs").write_text(json.dumps(sorted(directories)), encoding="utf-8")
             (work / "search").write_text(json.dumps(sys.path), encoding="utf-8")
     return 0
 

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from contextlib import suppress
@@ -142,18 +143,31 @@ def _shadows(file: Path) -> str:
     # The cold build adds its staged directory in front of the checkout.
     # A regular package (even one installed later) can take precedence
     # over a namespace. Do not ask Python to execute a finder to check.
-    suffixes = all_suffixes()
+    suffixes = [*all_suffixes(), ".pyi"]
 
     def module(p: Path) -> bool:
         return any(p.with_suffix(ext).is_file() for ext in suffixes)
 
-    if os.environ.get("PYTHONPATH") or "sitecustomize" in sys.modules or "usercustomize" in sys.modules:
+    if (
+        os.environ.get("PYTHONPATH")
+        or os.environ.get("MYPYPATH")
+        or "sitecustomize" in sys.modules
+        or "usercustomize" in sys.modules
+    ):
         return "custom Python startup"
     if module(Path("sitecustomize")) or module(Path("usercustomize")) or module(Path("loxodrome")):
         return "local Python startup or compiler"
+    # A checkout can also shadow the checker's built-in types.
+    if any(
+        p.stem in sys.stdlib_module_names and (p.suffix in (".py", ".pyi") or module(p / "__init__"))
+        for p in Path.cwd().iterdir()
+    ):
+        return "local module may shadow library types"
     for parent in file.parents:
         if module(parent / "__init__") or (parent.name and module(parent)):
             return "project package initializer or shadowing module"
+    if module(Path("loxodrome/__init__")) or (file.parent.parent / "kinds.pyi").exists():
+        return "local type or library overrides"
     if module(file.with_suffix("") / "__init__"):
         return "a package shadows the rule file"
     head = file.parts[0]
@@ -255,6 +269,7 @@ class Python:
             return ""
         self.key = None
         if self.run(work, file):
+            (root / file).write_bytes(files[file])
             self.wasm = output.read_bytes()
             self.key = digest.digest()
             return ""
@@ -292,7 +307,7 @@ class Python:
             result = proc.stdout.read(1)
             if result == b"+" and (work / "rule.wasm").is_file():
                 return True
-            if result == b"-" and file.suffix == ".ts":
+            if result == b"-":
                 message = (work / "diagnostics").read_text(encoding="utf-8", errors="replace").strip()
                 raise SchemaError(message.replace(str(work / "source") + "/", "") or f"could not build {file}")
         except BrokenPipeError:
@@ -303,8 +318,21 @@ class Python:
 
 def serve() -> None:
     """The process that holds the imported compiler never loads a rule."""
+    seed: Path | None = None
     for line in sys.stdin.buffer:
         work, file = map(Path, json.loads(line))
+        # Seed mypy with the installed library alone in an empty directory.
+        # Every project file (including kinds) is checked in a disposable
+        # copy, so a same-size edit within one second cannot hit its cache.
+        if seed is None:
+            seed = work.parent / "types"
+            seed.mkdir(exist_ok=True)
+            subprocess.run(
+                [*build._mypy(), "-c", "import loxodrome.rules"],
+                cwd=seed,
+                env=dict(os.environ, MYPY_CACHE_DIR=str(seed)),
+                stdout=subprocess.DEVNULL,
+            )
         pid = os.fork()
         if pid == 0:
             try:
@@ -313,19 +341,16 @@ def serve() -> None:
                     os.dup2(2, 1)
                 with open(os.devnull) as empty:
                     os.dup2(empty.fileno(), 0)
-                if file.suffix == ".ts":
-                    from loxodrome.rules.watch_build import _compile
-
-                    os.environ.update(
-                        TMPDIR=str(work), CARGO_BUILD_BUILD_DIR=str(work / "cargo"), NODE_DISABLE_COMPILE_CACHE="1"
-                    )
-                    status = _compile(work, file, True)
-                else:
-                    os.chdir(work / "source")
-                    sys.path.insert(0, str(Path.cwd()))
-                    status = build._compile(file.parent.parent, file, work / "module", work / "rule.wasm", True)
+                shutil.copytree(seed, work / "types")
+                os.environ["MYPY_CACHE_DIR"] = str(work / "types")
+                os.chdir(work / "source")
+                sys.path.insert(0, str(Path.cwd()))
+                status = build._compile(
+                    file.parent.parent, file, work / "module", work / "rule.wasm", False, coverage=True
+                )
                 sys.stderr.flush()
-            except BaseException:
+            except BaseException as problem:
+                print(problem, file=sys.stderr, flush=True)
                 os._exit(1)
             os._exit(status)
         _, code = os.waitpid(pid, 0)

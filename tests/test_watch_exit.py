@@ -59,6 +59,8 @@ def _run(folder: Path, build: str, stop: str) -> None:
     source = RULE.with_suffix(".rs") if build == "cargo" else RULE
     park(root, source)
     env = dict(os.environ, TMPDIR=str(scratch), STARTED=str(started))
+    if build in ("cargo", "detached"):
+        (root / "slow.py").write_text(_SLOW)
     if build == "cargo":
         # Exercise the full Make path. The stand-in Cargo starts another
         # process and waits, just as it would for a busy compiler.
@@ -66,11 +68,10 @@ def _run(folder: Path, build: str, stop: str) -> None:
         cargo = root / "cargo"
         cargo.write_text('#!/bin/sh\n"$PYTHON" slow.py &\nwait\n')
         cargo.chmod(0o755)
-        (root / "slow.py").write_text(_SLOW)
         env.update(PATH=str(root) + os.pathsep + env["PATH"], PYTHON=sys.executable)
     elif build == "detached":
         (root / source).write_text(
-            f'import subprocess, sys\nsubprocess.run([sys.executable, "-c", {_SLOW!r}], start_new_session=True)\n'
+            'import subprocess, sys\nsubprocess.run([sys.executable, "slow.py"], start_new_session=True)\n'
         )
     elif build == "python":
         (root / source).write_text(_SLOW)

@@ -246,9 +246,14 @@ class _Watch:
         finally:
             self.building = None
             if self.monitor:
-                self.monitor.extend(self.compiler.reads, self.compiler.search)
+                self.monitor.extend(self.compiler.reads, self.compiler.search, self.compiler.directories)
         if current != self.inputs():
             raise _Changed
+        if self.compiler.slow:
+            # A declaration can depend on arbitrary code. Even when the
+            # emitted bytes match, run all examples and all subjects.
+            self.active = self.module = None
+            self.map_layout = ""
         if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
             measures = [core.Measures(module.layout, data) for data in module.measures]
         else:
@@ -273,7 +278,7 @@ class _Watch:
                 if core.fill_settings(self.layout, self.active.section, settings) == module.section:
                     return
         self.rule = core.WatchRule(
-            self.layout, module.wasm, self.measures, module.times, not self.fresh and self.file.suffix in (".py", ".ts")
+            self.layout, module.wasm, self.measures, module.times, not self.compiler.slow and self.file.suffix == ".py"
         )
         self.active = module
 

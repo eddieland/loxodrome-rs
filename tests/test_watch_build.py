@@ -79,7 +79,7 @@ def test_import_cannot_change_the_next_build(tmp_path: Path) -> None:
     )
     (tmp_path / RULE).write_text("# edit\n" + source)
     with watching(tmp_path) as answer:
-        assert answer()["judge"]["builds"]["post.clear"]["version"] == 6
+        assert "cannot write" in answer()["build"]["error"]
         (tmp_path / RULE).write_text(source)
         assert answer()["judge"] == _fresh(tmp_path)
     assert helper.read_text() == "REVISION = 5\n"
@@ -94,6 +94,7 @@ def test_replacement_during_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     for version in (5, 6):
         (other / str(version)).write_text(source.replace("version=5", f"version={version}"))
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [sys.path[0]])
     before = core.selected()
     work = tmp_path / "work"
     work.mkdir()
@@ -156,8 +157,9 @@ def test_import_that_previously_failed(tmp_path: Path) -> None:
     park(tmp_path)
     package = tmp_path / "plants"
     package.mkdir()
+    (package / "constants.pyi").write_text("COUNT: int\n")
     (package / "choices.py").write_text(
-        "try:\n    from plants.constants import COUNT\nexcept ImportError:\n    COUNT = 5\n"
+        "try:\n    from plants.constants import COUNT as COUNT\nexcept ImportError:\n    COUNT = 5\n"
     )
     rule = tmp_path / RULE
     rule.write_text(
@@ -258,6 +260,7 @@ def test_external_read_and_missing_path(tmp_path: Path) -> None:
 def test_default_map_and_override_are_resolved_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     park(tmp_path)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [sys.path[0]])
     data = MAP.parent / "data"
     data.mkdir()
     MAP.rename(data / "original.json")

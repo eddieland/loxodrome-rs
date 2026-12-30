@@ -146,6 +146,9 @@ def _prepare(root: Path) -> None:
         (plants / f"{name}.py").write_text(f"LEVEL = {level}\n")
     (root / PARK).mkdir(parents=True)
     (root / PARK / "shade.py").symlink_to(plants / "oak.py")
+    # Type information is available even when the optional packages aren't.
+    (plants / "constants.pyi").write_text("BEDS: int\n")
+    (root / "pavilions.pyi").write_text("PAVILIONS: int\n")
     (plants / "helpers.py").write_text(
         "from pathlib import Path\n"
         "from tests.park.shade import LEVEL\n"
@@ -338,6 +341,8 @@ def _run(source: Path, turns: int, seed: int, dependencies: bool) -> Counter[str
                 change = next(saves)
                 result, calls = _compare(root, proc, f"{source} {seed=} save {i + 1} ({change})")
                 counts[change] += 1
+                if dependencies and "calls" in result:
+                    assert result["calls"] == calls
                 if change.startswith("move") and 0 < result["calls"] < calls:
                     counts["partial moves"] += 1
                 if change in ("gone", "rename", "broken", "broken settings"):
@@ -353,7 +358,8 @@ def _run(source: Path, turns: int, seed: int, dependencies: bool) -> Counter[str
 
 def test_live_bytes() -> None:
     counts = _run(RULE, turns=16, seed=43, dependencies=True)
-    assert all(counts[k] for k in ["partial moves", "package", "outside", "replace helper"])
+    assert counts["partial moves"] == 0
+    assert all(counts[k] for k in ["package", "outside", "replace helper"])
 
 
 def test_helper_and_budget(tmp_path: Path) -> None:

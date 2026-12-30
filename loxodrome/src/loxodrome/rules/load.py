@@ -167,12 +167,8 @@ def files(folder: Path) -> list[Path]:
     return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
 
 
-def schema_at(folder: Path) -> Schema:
-    """Load the folder's schema and generate kinds.py without replacing local edits.
-
-    Run from a directory where the generated module can be imported.
-    Invalid schema declarations raise SchemaError. No rule files are loaded.
-    """
+def _checked_kinds(folder: Path) -> tuple[str, bytes | None, bool]:
+    """Check the author's generated file before preparing a real or private replacement."""
     file, kinds = folder / "schema.toml", folder / "kinds.py"
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")
@@ -185,6 +181,17 @@ def schema_at(folder: Path) -> Schema:
     stale = previous is None or previous.replace(b"\r\n", b"\n") != content
     if stale:
         _check_previous(kinds, previous)
+    return text, previous, stale
+
+
+def schema_at(folder: Path) -> Schema:
+    """Load the folder's schema and generate kinds.py without replacing local edits.
+
+    Run from a directory where the generated module can be imported.
+    Invalid schema declarations raise SchemaError. No rule files are loaded.
+    """
+    file, kinds = folder / "schema.toml", folder / "kinds.py"
+    text, previous, stale = _checked_kinds(folder)
     name = _name(kinds)
     layout = printed("layout", file)
     if name in sys.modules:
@@ -193,7 +200,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         if stale:
-            _generate(kinds, previous, content)
+            _generate(kinds, previous, text.encode("utf-8"))
         module = types.ModuleType(name)
         module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)

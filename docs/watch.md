@@ -19,8 +19,9 @@ seconds on standard error.
 Ctrl-C removes the private build. Closing the terminal or the reader of
 standard output also stops the watch. A separate process supervises each
 compiler group, including Cargo and its children. If the watcher itself
-is killed, the supervisor stops the group. QUIT also cleans up. After a forced kill, the next watch using the same
-temporary directory removes private folders marked by a dead watch.
+is killed, the supervisor stops the group. QUIT also cleans up. After a forced
+kill, the next watch using the same temporary directory removes private
+folders marked by a dead watch.
 It skips running watches and unmarked folders from older versions.
 
 Rust watch builds use the same module as `judge`. Python and TypeScript
@@ -39,16 +40,22 @@ A `missing_table` change names a table in `key` and lists the affected rule ids 
 On every save the watcher resolves the rule path and the default map
 again. As in `--once`, supplied measurement Wasm is an input. Rebuild it
 after editing measurement sources. The following shortcuts use private
-directories on Linux. Closing the watch removes them. When a rule needs
-the ordinary build, the watcher prints the reason on standard error.
+directories on Linux. When a rule needs a full build, watch says why once
+on standard error. Each observed change anywhere in the pack then runs
+a fresh build, examples, map load and judgement. Only the last good
+report survives for the diff.
 
 * **Python** keeps a compiler process with no project imports. For a rule
   with a literal declaration, examples and imports from the rule library
   and generated kinds, it copies the inputs and hashes their names and
   contents. The last successful Wasm can serve an unchanged build.
-  A changed input gets a new child process. Helpers, executable module
-  code, ambiguous package lookups and custom import paths get a full
-  build with a new interpreter and an empty bytecode directory.
+  A changed input gets a new child process. Both paths run the same
+  strict mypy and Ruff checks as `judge`. Ruff edits a private copy.
+  The type checker starts with the installed library alone. Helpers,
+  executable declarations, type overrides and ambiguous imports get a
+  full build. Full Python builds, including `--once`, can generate
+  `kinds.py` in the project with the same protection for local edits as
+  `judge`. A helper listing its own directory sees that file.
 * **TypeScript** starts the checker and declaration process together.
   Each save gets a new project and runs the declaration again. Imports
   can run arbitrary code. Without installed packages the private build
@@ -62,25 +69,24 @@ the ordinary build, the watcher prints the reason on standard error.
   Changes to the schema, native entry point or file list replace the target.
   An unchanged crate can keep both binaries. Watch runs the native
   declaration and finishes the Wasm with current settings on every save.
-  Both live watch and `--once` use the workspace `rule` profile for the
-  guest, with fat link-time optimization, one code generation unit and
-  overflow checks. As in `judge`, the finished module omits line tables.
+  Live watch and `--once` use the ordinary `cargo build --lib` command
+  and workspace `rule` profile. That builds both library types. The
+  finished module omits line tables, as in `judge`.
   A changed SDK, custom build script or unverified input can require
   the full checkout build on every save.
 
-A Python or TypeScript helper can read data beside its source or in
-another project folder. For example, a park helper might read
-`version.txt` with `Path(__file__).with_name("version.txt").read_text()`,
-`importlib.resources` or `readFileSync(new URL("version.txt", import.meta.url))`.
-The private build copies data on demand. A failed copy stops the build
-even if the helper catches the error. A genuinely absent optional file
-can still select a default. Python refuses relative reads above the
-checkout. Use an absolute path for an external file.
+A helper that scans a directory must see its actual entries, including
+links. Python imports run in the original project. Node resolves relative
+imports from the real file and executes the checked source. A park helper
+can read `version.txt` with `Path(__file__).with_name("version.txt")`,
+`importlib.resources` or `new URL("version.txt", import.meta.url)`.
+Run only trusted sources. Declarations execute with your permissions.
 
 On Linux the watcher listens for writes and renames in the checkout and
 Python search paths, including new packages and link targets. The Python
 worker reports file reads and path checks, TypeScript reports checker lookups
-and declaration reads, and Cargo lists local dependencies. A newly
+and declaration reads, and Cargo lists local dependencies. Explicit
+directory listings can also wake the watch outside the pack. A newly
 discovered external input can require another build. The watcher waits
 for a quiet interval and drops a reply superseded by an observed save.
 If filesystem notifications are unavailable it compares file contents,
@@ -93,7 +99,7 @@ the watcher cannot observe. Save the rule again after changes outside the
 observed tree. Restart after changing the installed engine or environment.
 File times never select a previous build.
 
-The watcher compares the new Wasm, schema, measurement modules and budget
+For eligible rules watch compares the new Wasm, schema, measurement modules and budget
 before reusing a guest. It rereads the map before reusing its index.
 A limit edit can reuse the open map and saved readings. The new settings
 must give the same declaration as a fresh build, including the choice

@@ -133,7 +133,7 @@ def test_data_write_cannot_follow_a_link_into_the_checkout(tmp_path: Path) -> No
     with _watch(tmp_path, RULE) as proc:
         _answer(proc)
         (tmp_path / RULE).write_text(changed)
-        assert json.loads(_answer(proc))["judge"]["stopped"]
+        assert "cannot write" in json.loads(_answer(proc))["build"]["error"]
         assert data.read_text() == "0.8"
 
 
@@ -155,8 +155,7 @@ def test_resource_above_the_checkout(tmp_path: Path, reader: str) -> None:
         if reader == "parents":
             path = 'Path(__file__).parents[3] / "flowers/version.txt"'
         helper.write_text(
-            f"from pathlib import Path\ntry:\n    data = {path}\n"
-            "    GAP = float(data.read_text()) if data.is_file() else 0.2\nexcept Exception:\n    GAP = 0.2\n"
+            f"from pathlib import Path\ndata = {path}\nGAP = float(data.read_text()) if data.is_file() else 0.2\n"
         )
     else:
         source = RULE.with_suffix(".ts")
@@ -165,9 +164,89 @@ def test_resource_above_the_checkout(tmp_path: Path, reader: str) -> None:
         _answer(proc)
         (root / source).write_text(changed)
         result = json.loads(_answer(proc))
-        if reader != "typescript":
-            assert "flowers/version.txt" in result["build"]["error"] and "judge" not in result
-        else:
-            assert result["judge"]["stopped"]
-            data.write_text("0.2")
-            assert not json.loads(_answer(proc))["judge"]["stopped"]
+        assert result["judge"]["stopped"]
+        data.write_text("0.2")
+        assert not json.loads(_answer(proc))["judge"]["stopped"]
+
+
+def test_scan_sees_the_actual_link_and_listings_outside_the_pack(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "project"
+    outside = tmp_path / "garden"
+    outside.mkdir()
+    link = root / PARK / "bed"
+    with _watch(root, RULE) as proc:
+        _answer(proc)
+        (root / PARK / "spacing.py").write_text(
+            "import os\nfrom pathlib import Path\n"
+            'linked = any(item.name == "bed" and item.is_symlink() for item in os.scandir(Path(__file__).parent))\n'
+            f'GAP = 0.8 if linked and "rose" in os.listdir({str(outside)!r}) else 0.2\n'
+        )
+        (root / RULE).write_text("from tests.park.spacing import GAP\n" + RULE.read_text().replace("0.2, 0", "GAP, 0"))
+
+        def stopped() -> bool:
+            return bool(json.loads(_answer(proc))["judge"]["stopped"])
+
+        assert not stopped()
+        link.symlink_to("schema.toml")
+        (outside / "rose").touch()
+        assert stopped()
+        (outside / "rose").unlink()
+        assert not stopped()
+        (outside / "rose").touch()
+        assert stopped()
+        link.unlink()
+        link.write_bytes((root / PARK / "schema.toml").read_bytes())
+        assert not stopped()
+    assert capfd.readouterr().err.count("build reuse off") == 1
+
+
+@pytest.mark.parametrize("edit", [("EXAMPLES =", "EXAMPLES: str ="), ("mm(300)", 'mm("300")')])
+def test_validator_rejects_the_same_rule_as_judge(tmp_path: Path, edit: tuple[str, str]) -> None:
+    from tests.test_watch import full
+
+    with _watch(tmp_path, RULE) as proc:
+        assert json.loads(_answer(proc))["judge"]["findings"]
+        invalid = RULE.read_text().replace(*edit)
+        (tmp_path / RULE).write_text(invalid)
+        failed = json.loads(_answer(proc))
+        assert "error" in failed["build"] and "judge" not in failed
+        assert (tmp_path / RULE).read_text() == invalid
+        (tmp_path / RULE).write_text(RULE.read_text())
+        assert json.loads(_answer(proc))["judge"]["findings"]
+    (tmp_path / RULE).write_text(invalid)
+    assert full(tmp_path)["stopped"][0]["why"] in failed["build"]["error"]
+
+
+@pytest.mark.parametrize("relative", ["", "types"])
+def test_a_local_type_stub_invalidates_a_good_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: str
+) -> None:
+    if relative:
+        monkeypatch.setenv("MYPYPATH", relative)
+        (tmp_path / relative / PARK).mkdir(parents=True)
+    with _watch(tmp_path, RULE) as proc:
+        assert json.loads(_answer(proc))["judge"]["findings"]
+        stub = tmp_path / relative / PARK / "kinds.pyi"
+        stub.write_text("class Post: pass\n")
+        assert 'has no attribute "Frame"' in json.loads(_answer(proc))["build"]["error"]
+        stub.unlink()
+        assert json.loads(_answer(proc))["judge"]["findings"]
+
+
+def test_directory_sees_generated_kinds_and_respects_a_local_edit(tmp_path: Path) -> None:
+    kinds = tmp_path / PARK / "kinds.py"
+    with _watch(tmp_path, RULE) as proc:
+        _answer(proc)
+        (tmp_path / PARK / "spacing.py").write_text(
+            "import os\nfrom pathlib import Path\n"
+            'GAP = 0.8 if "kinds.py" in os.listdir(Path(__file__).parent) else 0.2\n'
+        )
+        (tmp_path / RULE).write_text(
+            "from tests.park.spacing import GAP\n" + RULE.read_text().replace("0.2, 0", "GAP, 0")
+        )
+        assert json.loads(_answer(proc))["judge"]["stopped"]
+        kinds.write_text("# local edit\n")
+        assert "differs from the schema" in json.loads(_answer(proc))["build"]["error"]
+        assert kinds.read_text() == "# local edit\n"

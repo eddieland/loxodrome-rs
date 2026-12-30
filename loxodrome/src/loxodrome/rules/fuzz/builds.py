@@ -44,13 +44,14 @@ class Builds:
                 shutil.copyfile(init, self.root / init)
         for source in original.iterdir():
             if source.is_file() and (
-                source.name.startswith("words.")
+                source.suffix == ".pyi"
+                or source.name.startswith("words.")
                 or (source.suffix in (".py", ".ts", ".toml", ".rs") and source.stem != "kinds")
             ):
                 shutil.copyfile(source, folder / source.name)
         for sub in ("rules", "measures"):
             for source in (original / sub).rglob("*"):
-                if source.suffix in (".py", ".ts", ".rs", ".toml", ".wasm") and source.is_file():
+                if source.suffix in (".py", ".pyi", ".ts", ".rs", ".toml", ".wasm") and source.is_file():
                     dest = folder / source.relative_to(original)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
@@ -176,9 +177,7 @@ class Builds:
 def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False) -> None:
     folder = file.parent.parent
     if file.suffix == ".py":
-        from loxodrome.rules.fuzz.resources import resources
-
-        status = build._compile(folder, file, base, module, True, explain=explain, resources=resources(origin))
+        status = build._compile(folder, file, base, module, True, explain=explain)
     else:
         tools = _typescript(origin, base.parent.parent)
         schema = folder / "schema.toml"

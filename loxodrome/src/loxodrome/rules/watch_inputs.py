@@ -53,8 +53,11 @@ class Inputs:
         self.root = Path.cwd()
         self.paths = set(p.absolute() for p in paths)
         self.project = paths[0].absolute().parent.parent
-        self.generated = {self.project / f"kinds.{ext}" for ext in ("py", "ts")}
+        if paths[0].suffix == ".py":
+            self.paths.add(self.project / "__pycache__/kinds.py.sha256")
+        self.listings: set[Path] = set()
         self.search = {Path(p).absolute() for p in sys.path[1:]}
+        self.search.update(Path(p).absolute() for p in os.getenv("MYPYPATH", "").split(os.pathsep) if p)
         self.host = {
             Path(sys.executable),
             Path(sys.executable).resolve(),
@@ -62,6 +65,7 @@ class Inputs:
             Path(__file__).absolute().parent.parent,
             Path(__file__).resolve().parent.parent,
             Path(sys.prefix) / "pyvenv.cfg",
+            Path(sys.executable).parent / "ruff",
         }
         # Imports can traverse a linked file at any depth. Keep both the
         # logical path (retargets) and every installed target (in-place edits).
@@ -71,7 +75,9 @@ class Inputs:
                 if path.is_file():
                     self.host.update((path, path.resolve()))
         self.startup = {p.resolve() for p in self.search if p.is_dir()}
-        self.host.update(p / name for p in self.startup for name in ("loxodrome", "sitecustomize", "usercustomize"))
+        self.host.update(
+            p / name for p in self.startup for name in ("loxodrome", "sitecustomize", "usercustomize", "mypy", "ruff")
+        )
         self.parents = {parent for path in self.host for parent in path.parents}
         self.custom = {name + ext for name in ("loxodrome", "sitecustomize", "usercustomize") for ext in all_suffixes()}
         self.sdk: set[Path] = set()
@@ -133,7 +139,7 @@ class Inputs:
                     return True
         return (
             path.name in _SKIP
-            or path in self.generated
+            or path == self.project / "kinds.ts"
             or path in (self.work, self.root / "target", self.root / ".venv")
         )
 
@@ -200,7 +206,7 @@ class Inputs:
                     self._file(path)
                 return
 
-    def extend(self, reads: set[Path], search: set[Path]) -> None:
+    def extend(self, reads: set[Path], search: set[Path], directories: set[Path] | None = None) -> None:
         """Repeat the build after subscribing to any newly discovered external inputs."""
         new = {
             p
@@ -213,7 +219,13 @@ class Inputs:
             and not p.is_relative_to("/proc")
         }
         roots = {p for p in search - self.search if p not in self.trees and not p.is_relative_to(self.work)}
-        if new or roots:
+        listings = {
+            p
+            for p in (directories or set()) - self.listings
+            if p not in self.trees and not p.is_relative_to(self.work) and p not in self.work.parents
+        }
+        if new or roots or listings:
+            self.listings.update(listings)
             self.paths.update(new)
             self.search.update(roots)
             self.generation += 1
@@ -270,6 +282,14 @@ class Inputs:
         for path in tuple(self.host):
             if path.is_dir():
                 self._tree(path.resolve())
+        for listing in self.listings:
+            self._path(listing)
+            if listing.is_dir() and (folder := listing.resolve()) not in self.trees:
+                self._watch(folder)
+                self.trees.add(folder)
+                if self.fd < 0:
+                    for entry in folder.iterdir():
+                        self._path(entry)
         for file in [*self.paths, *self.host]:
             self._path(file.absolute())
         for name in ("node", "npm", "cargo", "rustc", "make"):
@@ -327,7 +347,12 @@ class Inputs:
                         continue
                     folder = dirs[wd]
                     path = folder / name
-                    if fd == self.fd and folder not in self.trees and name and name not in self.names[folder]:
+                    if (
+                        fd == self.fd
+                        and folder not in self.trees
+                        and name
+                        and name not in self.names.get(folder, set())
+                    ):
                         continue
                     if self._ignore(path) and path not in self.host and path not in self.parents:
                         continue

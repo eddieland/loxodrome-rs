@@ -212,7 +212,11 @@ def test_checkout_cannot_replace_the_compiler(tmp_path: Path, shadow: str) -> No
         alternate.parent.mkdir(parents=True, exist_ok=True)
         alternate.write_text("REVISION = 7\n")
         (tmp_path / MAP).write_bytes(MAP.read_bytes() + b" ")
-        assert _compare(tmp_path, proc, "local module")[0]["examples"] == original["examples"]
+        result, _ = _compare(tmp_path, proc, "local module")
+        if shadow == "typing.py":
+            assert "shadows library module" in result["build"]["error"]
+        else:
+            assert result["examples"] == original["examples"]
 
 
 def test_schema_error_path(tmp_path: Path) -> None:

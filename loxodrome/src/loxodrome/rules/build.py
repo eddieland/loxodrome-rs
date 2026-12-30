@@ -6,7 +6,7 @@ import argparse
 import shutil
 import subprocess
 import sys
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable
 from pathlib import Path
 
 from loxodrome.rules import core, folder
@@ -276,11 +276,23 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
+def _mypy() -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "mypy",
+        "--config-file=",
+        "--strict",
+        "--explicit-package-bases",
+        "--no-error-summary",
+    ]
+
+
 def _validate(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
+        [*_mypy(), *files],
         capture_output=True,
         text=True,
     )
@@ -332,18 +344,14 @@ def _compile(
     *,
     explain: bool = False,
     coverage: bool = False,
-    resources: AbstractContextManager[None] | None = None,
+    load: Callable[[Path, Path], Use] = Use,
 ) -> int:
     if not lines and (status := _validate([file])):
         return status
-    # A rule can read project resources while declaring examples. Output
-    # publication then needs the real filesystem, including temporary files.
-    with resources if resources is not None else nullcontext():
-        loaded = Use(use, file)
-        one = loaded.rule(str(file))
-        declared = one.said(loaded.schema)
+    loaded = load(use, file)
+    one = loaded.rule(str(file))
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    return folder.compile_rule(file, base, module, declared, one.times, flags)
+    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:
