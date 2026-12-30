@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -65,7 +65,7 @@ class Builds:
         (folder / "kinds.py").write_text(printed("python", folder / "schema.toml"), encoding="utf-8")
 
     @contextmanager
-    def inside(self) -> Iterator[None]:
+    def inside(self) -> Generator[None]:
         """Load Python modules from the copy without caching a changed file."""
         before = sys.dont_write_bytecode
         sys.dont_write_bytecode = True

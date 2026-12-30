@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
@@ -49,7 +49,7 @@ def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Pa
 
 
 @contextmanager
-def _offline() -> Iterator[None]:
+def _offline() -> Generator[None]:
     # Cold checkout builds can otherwise ask a package manager for tools.
     # This does not sandbox code in a trusted rule folder.
     # pnpm reads pnpm_config_* and not npm_config_*. Corepack may stand before it and download it.

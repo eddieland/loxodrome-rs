@@ -23,7 +23,7 @@ PLATFORMS = {
     "aarch64-unknown-linux-gnu": r"manylinux_2_28_aarch64",
     "aarch64-apple-darwin": r"macosx_\d+_\d+_arm64",
 }
-ABIS = {"cp310": "cp310-cp310", "abi3": "cp311-abi3"}
+ABI = "cp312-abi3"
 
 
 def check_order(version: str) -> None:
@@ -43,8 +43,8 @@ def check_order(version: str) -> None:
 
 
 def select_attempt(current: int, artifacts: list[dict[str, Any]]) -> int:
-    """Use seven files from one attempt or build all seven in the current attempt."""
-    required = {f"wheels-{target}-{abi}" for target in PLATFORMS for abi in ABIS} | {"npm-local"}
+    """Use four files from one attempt or build all four in the current attempt."""
+    required = {f"wheels-{target}" for target in PLATFORMS} | {"npm-local"}
     if any(not item.get("name") or not isinstance(item.get("expired"), bool) for item in artifacts):
         sys.exit("GitHub omitted an artifact name or expiry status.")
     available = {item["name"] for item in artifacts if not item["expired"]}
@@ -75,14 +75,12 @@ def _folder(name: str) -> Path:
 
 
 def wheels(version: str) -> dict[Path, str]:
-    """Require one matching wheel for every build, before inspecting the registry."""
+    """Require one matching wheel for every platform, before inspecting the registry."""
     expected: dict[Path, str] = {}
     for target, platform in PLATFORMS.items():
-        for abi, tag in ABIS.items():
-            folder = _folder(f"wheels-{target}-{abi}")
-            pattern = rf"loxodrome-{re.escape(version)}-{tag}-{platform}\.whl"
-            wheel, digest = _tested(folder, pattern)
-            expected[wheel] = digest
+        pattern = rf"loxodrome-{re.escape(version)}-{ABI}-{platform}\.whl"
+        wheel, digest = _tested(_folder(f"wheels-{target}"), pattern)
+        expected[wheel] = digest
     return expected
 
 
@@ -186,7 +184,7 @@ def _wait_for_pypi(version: str, expected: dict[Path, str]) -> None:
         if not missing_wheels(version, expected):
             return
         time.sleep(5)
-    sys.exit(f"PyPI does not have all six tested wheels for {version}")
+    sys.exit(f"PyPI does not have all three tested wheels for {version}")
 
 
 if __name__ == "__main__":
