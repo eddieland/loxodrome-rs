@@ -856,6 +856,25 @@ pub(crate) fn position(place: i32) -> Option<Value> {
   (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
 }
 
+// A pin on a temporary path has no map row to draw. Snapshot its vertices
+// before the next judgement, including when we keep a passing reading.
+#[derive(Clone, Default)]
+struct Pin {
+  at: Option<Value>,
+  constructed: Option<Vec<crate::grid::GridPosition>>,
+}
+
+fn pin_evidence(first: i32, place: i32) -> Pin {
+  let constructed = with(|s| {
+    let point = s.place(place)?;
+    Some(s.map()?.made.extended(point.thing)?.positions.clone())
+  });
+  Pin {
+    at: pin(first, place),
+    constructed,
+  }
+}
+
 fn pin(first: i32, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
@@ -1387,7 +1406,7 @@ impl Rule {
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = pin(self.now.ok_or("nothing is judged")?.0, place);
+      let at = pin_evidence(self.now.ok_or("nothing is judged")?.0, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
@@ -1476,7 +1495,7 @@ impl Rule {
     &mut self,
     value: f64,
     place: i32,
-    saved: Option<Option<Value>>,
+    saved: Option<Pin>,
     emitted: Option<Target<'_>>,
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
@@ -1503,10 +1522,10 @@ impl Rule {
     }
     // Only a finding needs a pin. A rule with independent evidence can
     // still prove a pass or point at another place on the map.
-    let at = if matches!(verdict, Ok(Some(_))) {
-      let at = saved.unwrap_or_else(|| pin(first, place));
+    let Pin { at, constructed } = if matches!(verdict, Ok(Some(_))) {
+      let pin = saved.unwrap_or_else(|| pin_evidence(first, place));
       if self.section.requires_optional_drawings
-        && at.is_none()
+        && pin.at.is_none()
         && place < 0
         && let Some(name) = with(|s| {
           let map = s.map()?;
@@ -1516,9 +1535,9 @@ impl Rule {
       {
         verdict = Err(("missing_value".into(), name));
       }
-      at
+      pin
     } else {
-      None
+      Pin::default()
     };
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
@@ -1627,6 +1646,9 @@ impl Rule {
       "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
+    if let Some(points) = constructed {
+      finding["constructed"] = json!(points);
+    }
     if breach.slot == 0
       && let Some(bound) = bound
     {

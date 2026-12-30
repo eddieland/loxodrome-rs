@@ -156,6 +156,41 @@ class _Neighbours(Sequence[_Near]):
         return cast(_Near, self.kinds[core.kind(one)](one))
 
 
+def line_through(places: Iterable[Place], /) -> Line:
+    """Join two or more places in order for this judgement. Repeat the first to close.
+
+    Use places from any drawings. Heights remain optional. A path collapsed
+    on the plan grid or extending over 20 km from its start raises NoVerdict.
+    Fewer than two places or an expired place stops the rule. Neither the
+    line nor a place on it can be the origin of a nearby search.
+    """
+    try:
+        line = core.line_new()
+        first = None
+        count = 0
+        for point in places:
+            if not isinstance(point, Place):
+                raise TypeError("line_through takes places from this judgement")
+            count = core.line_extend(line, point._n, point._n)
+            if count < 0:
+                why = core.why()
+                if why < 0:
+                    raise ValueError("line_through needs places from this judgement")
+                raise Unknown("line_through", why)
+            if first is None:
+                first = point
+        if first is None or count < 2:
+            raise ValueError("line_through needs at least two places")
+        if core.line_has_extent(line) != 1:
+            raise NoVerdict("too_short", core.id_of(core.place_thing(first._n)))
+        return Line(line)
+    except NoVerdict:
+        raise
+    except Exception as wrong:
+        vars(_now).setdefault("fault", wrong)
+        raise
+
+
 def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
     """Find things of this kind within a plan distance, nearest first.
 
@@ -454,6 +489,7 @@ __all__ = [
     "edited",
     "editions",
     "engine_word",
+    "line_through",
     "measurement",
     "named_in",
     "near",

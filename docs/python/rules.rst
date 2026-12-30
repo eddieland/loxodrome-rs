@@ -91,6 +91,8 @@ Find neighbours
 Measure along lines
 -------------------
 
+.. autofunction:: line_through
+
 .. autofunction:: nearest_gap
 
 .. autofunction:: paired_gap
