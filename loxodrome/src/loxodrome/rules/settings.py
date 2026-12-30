@@ -262,7 +262,10 @@ def read(file: Path, source: bytes | None = None) -> Settings:
         }
         if call := _decorator(tree, imports):
             judge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and call in n.decorator_list)
-            if plain.name(judge.returns) == "Result" or any(plain.is_call(v, "limit") for v in judge.args.defaults):
+            result_type = imports.get(plain.name(judge.returns) or "")
+            if (result_type and result_type.name == "Result") or any(
+                plain.is_call(v, "limit") for v in judge.args.defaults
+            ):
                 try:
                     signature = plain.read(tree, judge, call, None if side is None else bool(side.text.strip()))
                 except plain.Refused as error:

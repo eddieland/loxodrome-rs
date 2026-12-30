@@ -31,15 +31,24 @@ class Loaded:
     or loading raises SchemaError. Examples come from uppercase `EXAMPLES`.
     """
 
-    def __init__(self, module: types.ModuleType, file: Path, author: settings.Settings | None = None) -> None:
+    def __init__(
+        self, module: types.ModuleType | None, file: Path, author: settings.Settings | None = None, *, kinds: str = ""
+    ) -> None:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.digest is not None and self._settings.digest != self.source:
-            raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+        if self._settings.signature:
+            try:
+                checked = core.check_plain(str(file), kinds)
+            except ValueError as wrong:
+                raise SchemaError(str(wrong)) from None
+            if checked != self.source or checked != self._settings.digest:
+                raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+        if module is None:
+            module = _import(file)
         found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
@@ -86,6 +95,16 @@ class Loaded:
 
         A declaration that does not fit raises SchemaError.
         """
+        return self.for_compiler(self.section(schema))
+
+    def for_compiler(self, declaration: str) -> str:
+        """Attach the signature's source digest only to the compiler input."""
+        if self.rule.plain:
+            return json.dumps(dict(json.loads(declaration), plain_source=self.source))
+        return declaration
+
+    def section(self, schema: Schema) -> str:
+        """The format 3 declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
@@ -126,9 +145,7 @@ class Use:
                 continue
             if errors is None or file not in errors:
                 try:
-                    # Reject computed defaults before executing trusted rule code.
-                    author = settings.read(file)
-                    one = Loaded(self.module(f"rules/{file.name}"), file, author)
+                    one = Loaded(None, file, kinds=self.schema.module.__name__)
                 except (SchemaError, OSError, ValueError) as error:
                     if errors is None:
                         raise

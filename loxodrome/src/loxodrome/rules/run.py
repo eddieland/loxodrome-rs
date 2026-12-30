@@ -274,7 +274,7 @@ class Judge:
         try:
             self._profile, self._override = profile, ""
             self._layout = schema.layout
-            self._section = rule.said(schema)
+            self._section = rule.section(schema)
             rule.check_profile(profile)
             self.number = core.open_rule(self._layout, self._section, "", profile)
             facts = json.loads(core.rule_facts(self.number))

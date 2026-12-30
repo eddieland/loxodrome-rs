@@ -736,6 +736,8 @@ def check(
     for pair in (first, *others):
         if not isinstance(pair, Comparison) or pair.limit.name in values:
             raise SchemaError("give check(…) one comparison per limit")
+        if pair.reading is None:
+            raise SchemaError(f"{pair.limit.name} needs a reading. Test for None before check(…)")
         values[pair.limit.name] = pair.reading
     for key in additional:
         if key not in values:

@@ -117,6 +117,8 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 /// Everything that the files of a rule say.
 #[derive(Debug, Default)]
 pub struct World {
+  /// The Python rule declares its numbers in the signature.
+  pub plain: bool,
   is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.

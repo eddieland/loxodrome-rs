@@ -165,23 +165,31 @@ struct Checks {
   scopes: BTreeMap<String, Limits>,
 }
 
-pub(super) fn lower(file: &mut File) -> Done<()> {
+pub(super) fn lower(file: &mut File) -> Done<bool> {
+  // Measured imported as Result still declares a legacy rule.
+  if !file
+    .imports
+    .iter()
+    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Result" && here == "Result")
+  {
+    return Ok(false);
+  }
   let functions = &mut file.inside.functions;
   let Some(main) = functions
     .iter_mut()
     .find(|f| f.decorator.is_some() && f.returns.as_ref().is_some_and(|e| name(e) == "Result"))
   else {
-    return Ok(());
+    return Ok(false);
   };
   let Some(Expr {
     kind: Kind::Call(word, _, options),
     ..
   }) = &mut main.decorator
   else {
-    return Ok(());
+    return Ok(false);
   };
   if name(word) != "rule" {
-    return Ok(());
+    return Ok(false);
   }
   if options
     .iter()
@@ -262,7 +270,7 @@ pub(super) fn lower(file: &mut File) -> Done<()> {
   file
     .imports
     .push(("loxodrome.rules".into(), " point".into(), at, " point".into()));
-  Ok(())
+  Ok(true)
 }
 
 impl Checks {
@@ -428,6 +436,12 @@ impl Checks {
     }
     let mut result = call(" Measured", vec![primary], at);
     for (label, place) in named {
+      if label == "self" {
+        return Err(Problem::new(
+          place.at,
+          "self is reserved in check(…). Use another name for this place, such as beside",
+        ));
+      }
       if label == "could_grow" {
         let Kind::Call(gap, args, named) = &place.kind else {
           return Err(Problem::new(place.at, "could_grow takes a gap"));
@@ -524,7 +538,7 @@ def load(post: Post, most: AtMost[int] = limit(3, why="steps"), stop: Below[int]
     let declared = declare::rule(&read(&files, None).unwrap()).unwrap().said;
     assert_eq!(declared["limit"]["name"], "most");
     assert_eq!(declared["numbers"][0]["break_at"], true);
-    let said = json!({"rule":declared, "examples":[]});
+    let said = json!({"rule":declared, "examples":[], "plain_source":loxodrome_digest::digest(source)});
     wasmparser::validate(&compile(&files, &said, 1).unwrap()).unwrap();
     for op in ["and", "or"] {
       files[0].1 = source.replace("stop), 3", &format!("stop) {op} 3"));

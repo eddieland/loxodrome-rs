@@ -1,0 +1,88 @@
+"""Regression tests for the Python and standalone paths through a plain rule."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from loxodrome.rules import core
+from loxodrome.rules.check import check
+
+from tests.test_plain_build import SCHEMA, compile_rule
+from tests.test_settings_decorator import PARK, command
+
+PLAIN = Path("tests/plain/rules")
+DEPTH = '''from loxodrome.rules import AtMost, Example, Length, Result, check, draw, limit, mm, rule
+from tests.park.kinds import Pit
+
+@rule("pit.depth", version=1, severity="error")
+def judge(
+    p: Pit,
+    depth_mm: AtMost[Length] = limit(mm(500), exact=True, why="Shallow"),
+    flags: AtMost[int] = limit(0, why="No alarms"),
+) -> Result:
+    """Check both the depth and the alarm."""
+    alarm = 1
+    return check(p.depth <= depth_mm, alarm <= flags)
+
+EXAMPLES = [Example("alarm", [draw(Pit, "P", [(0, 0), (1, 0), (0, 1)], depth=None)])]
+'''
+
+
+def project(tmp_path: Path) -> Path:
+    folder = tmp_path / PARK
+    (folder / "rules").mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", folder)
+    return folder / "rules"
+
+
+@pytest.mark.parametrize(
+    ("source", "problem"),
+    [
+        (DEPTH, "It can be None"),
+        ((PLAIN / "post_load.py").read_text().replace("crowded_at))", "crowded_at), self=post)"), "self is reserved"),
+    ],
+)
+def test_both_hosts_refuse_before_running(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], source: str, problem: str
+) -> None:
+    file = project(tmp_path) / "bad.py"
+    file.write_text(source)
+    result = command(tmp_path, "check", PARK, "--text", status=1)
+    assert problem in result, result
+    # Ask the standalone compiler directly, even though Python refused the rule.
+    valid = source.replace("p.depth <=", "mm(123) <=").replace(", self=post", "")
+    rule, _ = compile_rule(tmp_path, valid)
+    said = tmp_path / "said.json"
+    said.write_text(json.dumps(dict(json.loads(rule.said(SCHEMA)), plain_source=core.digest(file.read_bytes()))))
+    assert core.command("compile", [str(file), str(said), str(tmp_path / "bad.wasm")]) == 2
+    message = capfd.readouterr().err.partition("bad.py:")[2].strip()
+    assert problem in message and message in result
+
+
+@pytest.mark.parametrize("replacement", ["1", "2 - 1"])
+def test_standalone_needs_the_matching_declaration(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], replacement: str
+) -> None:
+    source = (PLAIN / "post_load.py").read_text().replace("limit(2,", "limit(3,")
+    _, wasm = compile_rule(tmp_path, source)
+    assert "plain_source" not in json.loads(core.rule_section(wasm))
+    file, said = tmp_path / "dual.py", tmp_path / "dual.json"
+    file.write_text(source.replace("limit(3,", f"limit({replacement},"))
+    out = tmp_path / "changed.wasm"
+    assert core.command("compile", [str(file), str(said), str(out)]) == 2
+    assert "Run `lox said` again" in capfd.readouterr().err
+    assert not out.exists()
+
+
+def test_legacy_measured_alias(tmp_path: Path) -> None:
+    file = PARK / "rules/post_load.py"
+    source = (
+        file.read_text()
+        .replace("Measured,", "Measured as Result,")
+        .replace("-> Measured:", "-> Result:")
+        .replace("return Measured(", "return Result(")
+    )
+    rule, _ = compile_rule(tmp_path, source, file.with_suffix(".toml").read_text())
+    assert not rule.rule.plain
+    assert not check(SCHEMA, rule)
