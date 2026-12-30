@@ -73,6 +73,11 @@ These work today. Keep examples if you depend on them.
   compares the full reading and keeps the named unit in reports.
   The optional `.within(...)` tolerance applies only to an example's
   expected measurement. It never changes the verdict.
+- **[Lines through places](python/write.md#join-places).** Rust
+  `line_through`, Python `line_through` and TypeScript `lineThrough` give
+  `too_short` for a path that collapses to one plan point. Rust's
+  `AnyLine::through` keeps its 0.1.0 behaviour, including accepting such
+  paths. If you need only a single place, use it directly.
 - **Remaining imports.** All other public methods and fields,
   other public imports from the rule libraries, helper support and declaration options such as
   `reach`, `horizon` and `numbers` are experimental. This
@@ -82,9 +87,9 @@ These work today. Keep examples if you depend on them.
   | --- | --- |
   | All three | `Area`, `Line`, `Point`, `Thing`, `Place`, `Ground`, `GeoPoint`, `GeoLine`, `GeoLineZ`, `GeoLineMaybeZ`, `GeoPolygon`, `Surveyed`, `MaybeSurveyed`, `Profile`, `Reading`, `near`, `heights`, `logarithm` |
   | Python and Rust | `Band`, `NoVerdict`, `height_above`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
-  | Python | `Input`, `Links`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
-  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
-  | Rust | `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
+  | Python | `Input`, `Links`, `line_through`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
+  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `lineThrough`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
+  | Rust | `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 
 - **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,

@@ -9,6 +9,7 @@ import { loadCore } from "../page/core.mjs";
 import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { compiled, python, same } from "./same.mjs";
+import { walks, checkWalks } from "./walks.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -144,6 +145,17 @@ for (const rule of offsets) {
 }
 core.drop_map(farPost);
 checked(park, "target/chute_bare", 4);
+{
+  const outlines = checked(park, "target/walk_outline", 5);
+  const middles = checked(park, "target/walk_middle", 4);
+  const map = openMap(core, park, readFileSync(walks, "utf8"));
+  for (const [i, outline] of outlines.entries()) {
+    const said = report(core, [outline, middles[i]]);
+    checkWalks(said);
+    writeFileSync(`target/walks.${LANGUAGES[i]}.json`, JSON.stringify(said));
+  }
+  core.drop_map(map);
+}
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
