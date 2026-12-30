@@ -1,0 +1,12 @@
+# What `lox check` would ship beside rule.toml if it ran pyrefly.
+preset = "strict"
+# An own pyproject.toml must not change what a rule may say.
+use-ignore-files = false
+python-version = "3.12"
+
+[errors]
+# mypy --strict has these too. The preset leaves them off.
+no-any-return = "error"
+unannotated-return = "error"
+unused-type-ignore = "error"
+incompatible-comparison = "error"
