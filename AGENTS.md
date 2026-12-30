@@ -40,6 +40,9 @@ longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
 
+When comparing a port with [`lox fuzz`](docs/fuzz.md), check the completed
+map count and any schema refusals. An incomplete search proves no pass.
+
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 

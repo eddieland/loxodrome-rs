@@ -60,6 +60,8 @@ class Search:
         if not self.layout.ownership and "selected" in self.checks:
             self.checks.remove("selected")
         self.counts: Counter[str] = Counter()
+        self.refused: set[int] = set()
+        self.refused_checks: Counter[str] = Counter()
         self.met: set[int] = set()
         self.allowed: list[Record] = options["allowed"]
         self.used: set[int] = set()
@@ -78,8 +80,14 @@ class Search:
             raw = self.engine.map(self.options["seed"], i, self.options["faulty"])
             data = json.loads(raw)
             before = self._judge(data)
-            if bool(before["invalid"]) != self.options["faulty"]:
-                raise SchemaError(f"unexpected schema validation for case {i} {before['invalid'][:1]}")
+            # Only an explicit row finding excuses an ordinary drawing.
+            # Loader errors propagate and a rule stop is still a witness.
+            if before["invalid"] and not self.options["faulty"] and not before.get("stopped"):
+                self.refused.add(i)
+                result.setdefault("first_refusal", {"index": i, "finding": before["invalid"][0]})
+                continue
+            if self.options["faulty"] and not before["invalid"]:
+                raise SchemaError(f"expected a schema finding for faulty case {i}")
             result["cases"] += 1
             self.counts["calls"] += before["calls"]
             self.met.update(before["exceptions"])
@@ -90,11 +98,17 @@ class Search:
                 self.witness = (i, data, failure)
                 break
             last = monotonic() - start
+        result["refused"] = len(self.refused)
+        result["refused_checks"] = self.refused_checks
         if self.witness:
             self.index, data, failure = self.witness
             result["failure"] = self._shrink(data, failure) | {"index": self.index}
             if error := result["failure"].get("error"):
                 result["incomplete"] = error
+        elif len(self.refused) > result["cases"]:
+            result.setdefault("incomplete", "the schema refused more than half the generated maps")
+        elif any(n > self.counts[check] for check, n in self.refused_checks.items()):
+            result.setdefault("incomplete", "the schema refused more than half the maps for a check")
         exceptions = self.rule.get("exceptions", [])
         result["exceptions"] = {
             "total": len(exceptions),
@@ -117,6 +131,13 @@ class Search:
         pending.replace(self.progress)
         raw = self.engine.run(json.dumps(data, sort_keys=True), mode, json.dumps(edit), cuts)
         return dict(json.loads(raw))
+
+    def _refused_change(self, after: Record, check: str, record: bool) -> bool:
+        if after.get("stopped") or not after["invalid"]:
+            return False
+        if record:
+            self.refused_checks[check] += 1
+        return True
 
     def _check(self, data: Record, before: Record, only: str = "") -> Record | None:
         if before.get("stopped"):
@@ -168,8 +189,8 @@ class Search:
             elif check == "window":
                 changed, touches = self.layout.window(data, self.index)
                 after = self._judge(changed)
-                if after["invalid"]:
-                    raise SchemaError(f"invalid window {after['invalid'][:1]}")
+                if self._refused_change(after, check, not only):
+                    continue
                 if not only:
                     self.counts[check] += 1
                     self.counts["window_smaller"] += any(len(changed[t]) < len(data[t]) for t in self.layout.fields)
@@ -188,6 +209,8 @@ class Search:
                 continue
             else:
                 after = self._judge(data, check)
+            if check in ("rows", "ids") and self._refused_change(after, check, not only):
+                continue
             if not only:
                 self.counts[check] += 1
             if after.get("stopped"):
@@ -227,6 +250,8 @@ class Search:
     def _omit(self, data: Record, before: Record, *, record: bool) -> Record | None:
         for changed, name in self.layout.omit(data, self.index):
             after = self._judge(changed)
+            if self._refused_change(after, "omit", record):
+                continue
             if record:
                 self.counts["omit"] += 1
             if after.get("stopped"):
@@ -262,9 +287,9 @@ class Search:
                 }
         return None
 
-    def distinguish(self, alternate: core.Fuzzer, first: int, drawings: int) -> Record | None:
+    def distinguish(self, alternate: core.Fuzzer, indices: list[int]) -> Record | None:
         """Find a drawing whose Example would detect this particular change."""
-        for index in range(first, first + drawings):
+        for index in indices:
             if monotonic() >= self.deadline:
                 break
             self.index = index
