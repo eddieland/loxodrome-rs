@@ -32,7 +32,17 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 }
 ```
 
+The [`lox find` report](docs/find.md) keeps rule hits separate from the
+`measurements` catalogue in JSON format 1. Measurement search leaves
+rule filters, scores and evidence unchanged. A declaration alone gives
+no evidence of a compiled call.
+
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
+
+The optional `lox.calls` section lists the library calls resolved by
+the compiler as JSON strings such as `"near"` and `"Line.places"`.
+It supplies examples for `lox find`. Like `lox.reports`, it changes the
+module digest and has no effect on execution.
 
 - **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
 - **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
@@ -327,7 +337,7 @@ The trade-off is lost verdicts near the edge and, without a justified link bound
 
 This is an optional host protocol. The module format, words and ordinary whole-map calls stay the same. The source has one JSON snapshot, including any [coverage claim](#map-coverage). Rules must be deterministic, use handles only as handles and retain no state between judgements. A worker cannot prove that the source itself saw every row. The participants are trusted. [Digests](#what-a-digest-is) detect mix-ups.
 
-* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. An optional empty section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Hosts can ignore or strip both diagnostic sections.
+* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. The optional section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Its JSON array lists the zero-based indices in `properties` passed to `Thing.knows`. Older modules have an empty marker without the indices. Hosts can ignore or strip both diagnostic sections.
 * `lox try` and `lox fuzz` measure branch coverage on a diagnostic copy of the module. Coverage leaves verdicts and the step budget of the original unchanged. The JSON field `branches` contains the total number of sides, every missing side and an incomplete count.
 * Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all three link words at run time, including a count of zero. A breach during work stops the rule on that piece.
 * To collect [passing keys](#reports), set `record_passes: true` in each rule's inputs before cutting. Omit it by default. The plan, workers and merger must agree. A comparison blocked by `outside_coverage` gives a gap and contributes no passing key on the worker or in the joined report. Keep a job's `said.passed` even for a job with only passes. A job with no measurements can have status `passed` and no keys. Use the joined report for the final list.
