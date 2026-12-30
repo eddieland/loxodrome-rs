@@ -64,7 +64,9 @@ With `--lines` the module also says for each instruction which line it comes fro
 ## Ordering things
 
 `in_order` in Python and `inOrder` in TypeScript copy resolved things,
-optionally with one reading per occurrence. A bottom-up merge takes
+optionally with one reading per occurrence. Check each floating key before
+sorting, even on a singleton. NaN and either infinity give an `arithmetic`
+gap on the thing being keyed. A bottom-up merge takes
 O(n log n) comparisons and O(n) space. Charge each pass before starting it.
 Byte 60 holds the first subject so even a helper can put it second when
 calling `precedes`. This keeps a sort out of symmetric pair selection.

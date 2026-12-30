@@ -3,10 +3,10 @@
 use wasm_encoder::{BlockType, Instruction as W, ValType};
 
 use super::loops::Source;
-use super::{Body, Done, get, set, tee};
+use super::{Body, Done, float, get, set, tee};
 use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
-use crate::code::{COUNT, FIRST, Helper, Op, VALUES, at as offset};
+use crate::code::{ABOUT_THING, COUNT, FIRST, Helper, Op, VALUES, at as offset};
 use crate::types::Type;
 
 impl Body<'_, '_> {
@@ -67,6 +67,27 @@ impl Body<'_, '_> {
           let by = own.unary(key, item, out)?;
           if !by.has_order() {
             return Err(Problem::new(key.at, "order by a number or quantity"));
+          }
+          if by != Type::Int {
+            // One comparison rejects NaN and both infinities before the merge.
+            let value = own.local(ValType::F64);
+            out.extend([
+              tee(value),
+              W::F64Abs.into(),
+              float(f64::INFINITY),
+              W::F64Lt.into(),
+              W::I32Eqz.into(),
+              W::If(BlockType::Empty).into(),
+            ]);
+            own.miss(
+              "arithmetic",
+              ABOUT_THING,
+              get(thing),
+              W::I32Const(0).into(),
+              key.at,
+              out,
+            );
+            out.extend([W::End.into(), get(value)]);
           }
           add(own, &Type::Tuple(vec![item.clone(), by]), out)
         } else {

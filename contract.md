@@ -658,7 +658,9 @@ In addition to the ordinary word cost, charge 16 steps per input line, 128 per n
 ## Library operations on things
 
 `in_order` copies the complete list, preserving duplicates. It compares an optional
-finite numeric reading first and breaks ties by id using `precedes`. Equal ids with equal
+finite numeric reading first and breaks ties by id using `precedes`. Read each key
+once in input order, even for a singleton. A NaN or infinity gives an `arithmetic`
+gap about the thing that produced it. Equal ids with equal
 readings retain input order. To avoid claiming a symmetric pair, compare distinct
 ids with the first judged thing second and invert the answer when necessary.
 The shared compiler can mark this operation for offline search with an empty

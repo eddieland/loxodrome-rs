@@ -46,6 +46,8 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 export const SAME = [
   count("Walk", "for (const w of inOrder(it.beside, w => -w.pace)) w.nameInFinding(); return it.beside.length;"),
   count("Walk", "for (const w of inOrder(it.beside, w => it.distanceTo(w))) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "return inOrder(it.beside, w => w.pace * 1e308 * 0.0).length;"),
+  count("Walk", "return inOrder(it.beside, w => w.length().times(1e308)).length;"),
   count("Walk", "for (const w of reachable(it, w => w.beside)) w.nameInFinding(); return it.beside.length;"),
   count("Walk", "return reachable(it, w => w.beside, 1).length;"),
   count("Slide", "return it.written(Frame.posts);"),

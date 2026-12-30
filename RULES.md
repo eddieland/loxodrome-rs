@@ -192,7 +192,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 
 **In TypeScript `judge` and what it calls have a part of the language**, and the examples have all of it. There are `const` and `let`, `if`, `for (const one of list)`, `for (let i = 0; …)`, `while`, functions at the top of the file, lists with `map`, `filter`, `find`, `some`, `every`, `reduce`, `entries`, `at`, `includes`, `indexOf`, `slice` and `[...a, ...b]`, `push` to a list that is made in the same function, a fixed table of numbers, texts or quantities at the top, `new Set([…]).has(…)`, and of `Math` `abs`, `ceil`, `floor`, `max`, `min`, `round`, `sqrt` and `trunc`. There is no `try`, `switch`, `class`, `Map`, object of your own, text that is put together, function in a function, or function that calls itself. The message has the place and what to write instead.
 
-- **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
+- **Sort things with [`inOrder`](#first-by-id).** Use `inOrder(walk.beside, w => w.pace)` for ascending pace with ties by id. For numbers use `toSorted((a, b) => a - b)` and for lengths `toSorted((a, b) => a.count("mm") - b.count("mm"))`.
 - **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
 - Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
 
@@ -226,7 +226,9 @@ of symmetric pairs. Ordinary Python sorting would keep input order on equal read
 | Highest pace first | `in_order(side, lambda w: -w.pace)` | `inOrder(side, w => -w.pace)` | `in_order_by(&side, \|w\| Ok(-w.pace()?))?` |
 
 Use a pure expression giving a finite number or quantity. Keys are read once per occurrence
-in input order, including a singleton. A missing key gives a gap. Ties always use ascending id.
+in input order, including a singleton. A missing key keeps its gap. NaN or infinity
+gives an `arithmetic` gap on the thing whose key failed. Ties always use ascending id.
+Rust accepts `i64`, `f64` and schema quantities as [`OrderKey`](rust/src/order.rs).
 Negate only a reading that fits after negation. For a quantity use its count in a suitable unit.
 
 ## Connected walks

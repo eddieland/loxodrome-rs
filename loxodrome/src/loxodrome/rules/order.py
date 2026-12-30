@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from functools import cmp_to_key
+from math import isfinite
 from typing import TypeVar
 
 from loxodrome.rules.errors import NoVerdict
@@ -15,11 +16,17 @@ def in_order(things: Sequence[_T], key: Callable[[_T], float | Quantity] | None 
     """Copy in ascending id order, keeping repeats. An optional numeric reading comes before id.
 
     Read each key once in input order. An unavailable key propagates its gap.
+    A non-finite key gives an arithmetic gap on that thing.
     """
 
     def reading(thing: _T) -> float:
-        value = key(thing) if key else 0
-        return value._base if isinstance(value, Quantity) else value
+        if key is None:
+            return 0
+        value = key(thing)
+        number = value._base if isinstance(value, Quantity) else value
+        if isinstance(number, float) and not isfinite(number):
+            raise NoVerdict("arithmetic", thing)
+        return number
 
     def compare(left: tuple[float, _T], right: tuple[float, _T]) -> int:
         x, a = left

@@ -922,9 +922,14 @@ export class Reading {
 
 const judged: Thing[] = [];
 
-/** Copy in ascending reading then id order, keeping repeats and reading each key once. */
+/** Copy in ascending reading then id order, keeping repeats and reading each key once.
+ * A non-finite key gives an arithmetic gap on that thing. */
 export function inOrder<T extends Thing>(things: readonly T[], key?: (one: T) => Value): T[] {
-  const keyed = things.map(one => ({ one, value: key ? key(one).valueOf() : 0 }));
+  const keyed = things.map(one => {
+    const value = key ? key(one).valueOf() : 0;
+    if (!Number.isFinite(value)) throw noVerdictOn("arithmetic", one);
+    return { one, value };
+  });
   keyed.sort(({ one: a, value: x }, { one: b, value: y }) => {
     if (x !== y) return x < y ? -1 : 1;
     if (a.equals(b)) return 0;

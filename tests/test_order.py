@@ -85,6 +85,33 @@ def test_order_and_input(tmp_path: Path, expression: str, expected: str) -> None
         assert gap["reason"] == "missing_value"
 
 
+@pytest.mark.parametrize(
+    "key", ["w.pace * 1e308 * 0.0", "w.pace * 1e308", "-w.pace * 1e308", "w.length() * ((w.pace - 1) * 1e308)"]
+)
+def test_nonfinite_key_names_the_first_bad_reading(tmp_path: Path, key: str) -> None:
+    # Keep the calibration examples finite. Only C in the survey overflows.
+    code = PROBE.replace("pace=2", "pace=1").format(expression=f"in_order(links, lambda w: {key})")
+    rule, worker = probe(tmp_path, code)
+    line = [[0, 0], [1000, 0]]
+    for links in ("BC", "CB", "C"):
+        rows = dict(
+            crs="OGC:CRS84",
+            walk=[
+                dict(id="A", geometry=line, beside=list(links)),
+                dict(id="B", geometry=line, beside=[], pace=1),
+                dict(id="C", geometry=line, beside=[], pace=2),
+            ],
+        )
+        with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+            answer = judge.all(record_passes=True).sorted()
+        report = joined(worker, rows)
+        assert report["gaps"] == answer.gaps
+        assert report["passed"] == answer.passed == ["walk.probe/B", "walk.probe/C"]
+        assert report["findings"] == answer.findings == []
+        [gap] = answer.gaps
+        assert (gap["key"], gap["reason"], gap["about"]) == ("walk.probe/A", "arithmetic", "C")
+
+
 def test_sorting_self_does_not_assign_symmetric_pairs() -> None:
     use = Use(Path("tests/park"))
     line = [[0, 0], [1000, 0]]
