@@ -107,6 +107,38 @@ to either side. For two bearings use `angle_between(a, b)`. The helpers use plan
 
 See [what compiles](docs/languages.md#what-compiles) before using a library or writing a helper. Check [arithmetic differences](docs/languages.md#when-porting) before translating a rule.
 
+## Text on notices
+
+A `Notice` is a notice board in the park. Declare `Notice.words` with
+`holds = "text"`. The [`notice.slow` rule](tests/notices/rules/notice_slow.py)
+returns `Measured(1 if "SLOW" in notice.words else 0).at(notice.place())`.
+Try `lox find tests/notices text:contains`.
+
+| Test | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Anywhere | `part in text`, `part not in text` | `text.includes(part)` | `text.contains(part)` |
+| At the start | `text.startswith(part)` | `text.startsWith(part)` | `text.starts_with(part)` |
+| At the end | `text.endswith(part)` | `text.endsWith(part)` | `text.ends_with(part)` |
+
+Both texts can come from fields. In Rust read `let text = notice.words()?;`
+and pass `"SLOW"` or another `Text`, as in [notice.match](tests/notices/rules/notice_match.rs). A missing read leaves a gap, even
+with an empty pattern. Handle an explicit optional null first.
+A choice works on either side in all three languages.
+
+The Python rule compiler rejects a zero byte in a text literal, which
+TypeScript and Rust accept. TypeScript rejects a lone UTF-16 surrogate
+because it has no UTF-8 spelling.
+
+Match exact UTF-8. `SLOW` matches `SLOWER` but misses `slow`. The single
+letter `é` differs from `e` followed by a combining acute accent. Prepare
+case and normalization in the data if needed. Use one literal or field,
+without offsets, slicing or regular expressions. Within the limit an empty
+pattern always matches, even in empty text. Over 4096 UTF-8 bytes on
+either side gives `cannot_measure` for that comparison. Nothing is truncated.
+The limit applies to all compiled code and, in interpreted Python, only
+to code in the rule’s own folder, so `lox judge` decides.
+[Fuel and host compatibility](contract.md#text-tests).
+
 ## Links and searches
 
 When every walk must name a kerb, put `links = "Kerb"` and `required = true`

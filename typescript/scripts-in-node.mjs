@@ -32,7 +32,7 @@ export function toldOf(wrong) {
 }
 
 /** From now on a rule can be imported. `core` is the script that stands for the engine. Gives the address of `rules.ts`. */
-export function scripts(core) {
+export function scripts(core, prepare) {
   process.removeAllListeners("warning");
   const lox = pathToFileURL(join(import.meta.dirname, "rules.ts")).href;
   registerHooks({
@@ -51,6 +51,7 @@ export function scripts(core) {
       for (const [start, end] of (written.get(path) ?? []).toReversed()) {
         source = `${source.slice(0, start)}_still(${source.slice(start, end)})${source.slice(end)}`;
       }
+      if (prepare && url !== lox) source = prepare(path, source);
       return { format: "module", source, shortCircuit: true };
     },
   });

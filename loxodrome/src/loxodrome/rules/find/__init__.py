@@ -41,7 +41,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         nargs="*",
         metavar="TERM",
         help="require each use, e.g. Swing, Swing.seats, judge:Swing, required:link, angle, measure:turns "
-        "or search:near_drawn",
+        "or search:near_drawn. For text fields and choices, use text:contains, text:starts_with or text:ends_with",
     )
     parser.add_argument("--any", nargs="+", default=[], metavar="TERM", help="also require at least one of these uses")
     parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
@@ -104,7 +104,9 @@ def run(args: argparse.Namespace) -> int:
         args.any or args.without or args.only or args.unused or reference or text or args.measurements
     ):
         prefix, _, name = args.terms[0].rpartition(":")
-        if prefix in ("", "measure", "search"):
+        if prefix == "text":
+            exact = "text_" + name
+        elif prefix in ("", "measure", "search"):
             exact = name
     used: set[str] = set()
     for file, section in entries:
@@ -322,6 +324,7 @@ class _Query:
                     "height",
                     "angle",
                     "measure",
+                    "text",
                     "search",
                     "setting",
                     "limit",
@@ -331,6 +334,8 @@ class _Query:
 
     def matches(self, term: str, u: Use) -> bool:
         cat, _, name = term.rpartition(":")
+        if u.type == "text" and cat == "measure":
+            return name == "text_" + u.name
         owner, dot, field = name.partition(".")
         one = self.names.get(owner.lower(), owner)
         key = one + dot + field

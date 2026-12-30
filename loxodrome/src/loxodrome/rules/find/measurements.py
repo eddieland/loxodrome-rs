@@ -17,6 +17,9 @@ from loxodrome.rules.load import printed
 
 # Index the author's question too. Leave rule text and its ranking alone.
 _ALIASES = {
+    "text_contains": "substring includes anywhere string phrase",
+    "text_starts_with": "prefix startswith begins beginning string",
+    "text_ends_with": "suffix endswith ending string",
     "in_order": "first by id stable sort",
     "reachable": "connected downstream breadth first",
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
@@ -179,7 +182,7 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
     groups = _groups(schema)
     query = terms(text)
     hits = []
-    for word in (*_generated(schema, groups), *_core(groups, examples)):
+    for word in (*_generated(schema, groups), *_core(groups, examples), *_text(groups)):
         if word.name in {"max_rate", "rate_at"} and query & _SLOPE and word.source == "loxodrome.rules":
             # A rate can also describe a gap, but a slope needs a survey.
             word.kinds = sorted(groups.get("survey", ()))
@@ -217,6 +220,8 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
             groups.setdefault(group, set()).add(name)
         for field in fields.values():
             shape = field["type"]
+            if not field["link"] and shape == "str":
+                groups.setdefault("str", set()).add(name)
             for method in _property_words(field):
                 groups.setdefault("Thing." + method, set()).add(name)
             if field["link"] or shape not in GEOMETRY:
@@ -316,6 +321,19 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
             kinds,
             "measures/" if own else "kinds.py",
         )
+
+
+def _text(groups: dict[str, set[str]]) -> Iterator[Measurement]:
+    """Show Python syntax for text fields and choices, including inherited ones."""
+    kinds = sorted(groups.get("str", ()))
+    if not kinds:
+        return
+    for name, expression, meaning in (
+        ("text_contains", "part in text", "Look for an exact substring anywhere in the text."),
+        ("text_starts_with", "text.startswith(part)", "Test for an exact prefix at the start of the text."),
+        ("text_ends_with", "text.endswith(part)", "Test for an exact suffix at the end of the text."),
+    ):
+        yield Measurement(name, f"{expression} -> bool", meaning, "none", kinds, "Python")
 
 
 # Public spellings in the Python rule library.

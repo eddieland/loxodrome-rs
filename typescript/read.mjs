@@ -1118,6 +1118,7 @@ class Body {
         return this.surely(bare(node.expression));
       case Is.ElementAccessExpression: {
         const table = !node.questionDotToken && this.tableOf(node.expression);
+        if (this.sortOf(node.expression) === "text") throw this.textProblem(node);
         if (table) return this.lookup(node, table, node.argumentExpression);
         const { list, at } = this.position(node);
         if (this.isTuple(node.expression)) return this.make(node, "index", list, at);
@@ -1147,6 +1148,7 @@ class Body {
   }
   /** A property, or the length of a list. The thing before the dot is there. */
   ask(node) {
+    if (this.sortOf(node.expression) === "text") throw this.textProblem(node);
     const { expression: owner, name } = node;
     if (this.isList(owner) && name.text === "length") return this.built(node, "len", this.expr(owner));
     if (this.sortOf(owner) === "Reading" && ["value", "after", "at", "beside"].includes(name.text)) {
@@ -1385,6 +1387,19 @@ class Body {
 
   // Calls.
 
+  textProblem(node) {
+    switch (node.expression.name?.text) {
+      case "toUpperCase":
+      case "toLowerCase":
+        return new Refused(node, "text tests match case. Fold both texts in the data first, then write text.includes(part)");
+      case "slice":
+      case "substring":
+      case "substr":
+        return new Refused(node, "text cannot be sliced. Write text.startsWith(part) for a prefix or text.endsWith(part) for a suffix");
+    }
+    return new Refused(node, "compare two texts with text.includes(part), text.startsWith(part) or text.endsWith(part). Give one text without offsets");
+  }
+
   called(node) {
     const { expression: called, arguments: given } = node;
     if (called.kind === Is.Identifier) return this.named(node, called, given);
@@ -1394,6 +1409,12 @@ class Body {
     if (this.isBuiltIn(owner, "Math")) return this.math(node, name, given);
     if (this.isList(owner)) return this.list(node, name, bare(owner), given);
     const sort = this.sortOf(owner);
+    if (sort === "text") {
+      if (given.length !== 1 || !["includes", "startsWith", "endsWith"].includes(name)) throw this.textProblem(node);
+      // Keep the receiver first, including when both operands read missing data.
+      const method = name === "includes" ? "$includes" : name.toLowerCase();
+      return this.call(node, this.expr(owner), method, this.expr(given[0]));
+    }
     if (sort.startsWith("Set<") || sort.startsWith("ReadonlySet<")) return this.member(node, name, owner, given);
     const word = snake(name);
     if (this.quantities.has(sort)) {

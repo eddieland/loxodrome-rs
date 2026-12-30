@@ -167,6 +167,11 @@ The engine keeps each rejected row's kind, id, usable positions and known links 
 
 ## Words
 
+[Text tests](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#text-tests)
+borrow map strings by number and resolve negative literal numbers in the
+current rule. The engine checks both UTF-8 lengths before comparing.
+An operand over 4096 bytes leaves a gap even if the rule ignores the result.
+
 A rule asks the engine with words, such as `place_distance` or `line_length`. [`session.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session.rs) lists them once, in `each_word`, and each host links that list. A word takes and gives only numbers.
 
 A rule holds numbers for places, lists and reasons in temporary storage. The engine clears the storage at the next judgement and keeps numbering forward. So a rule that kept a number from an earlier judgement finds nothing there. If the numbers began again at 0, it would find something else, and nobody would see the fault.

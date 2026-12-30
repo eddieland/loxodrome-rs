@@ -159,7 +159,9 @@ pub use along::{Profile, Reading, Side, WithSurvey, height_above, heights, neare
 pub use answer::{Judge, Judged, Measured, checked_round, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
-pub use map::{Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Thing, incoming, is_drawn};
+pub use map::{
+  Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Text, TextPattern, Thing, incoming, is_drawn,
+};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, line_through, near, near_drawn, near_if_covered};
 pub use order::{OrderKey, in_order, in_order_by, reachable, reachable_with_limit};
 pub use quantity::{Length, Value, meters, mm};
@@ -172,7 +174,9 @@ pub use serde_json::Value as Json;
 pub mod printed {
   pub use crate::declare::{Leads, Probe, Property, Said, Several, To, of_schema, plain};
   pub use crate::drawing::required;
-  pub use crate::map::{Held, known, linked, maybe, maybe_linked, maybe_one_of, one_of, several};
+  pub use crate::map::{
+    Held, choice_text, known, linked, maybe, maybe_linked, maybe_one_of, maybe_text, one_of, several, text,
+  };
   pub use crate::measure::{Passed, made, measured, taken};
   pub use crate::quantity::factor;
 }

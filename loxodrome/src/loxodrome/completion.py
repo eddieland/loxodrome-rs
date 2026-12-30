@@ -156,6 +156,8 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
                 if field["link"]:
                     if field.get("required"):
                         terms.extend(["required:link", "required:" + key])
+                elif field["type"] == "str":
+                    terms.extend(["text:contains", "text:starts_with", "text:ends_with"])
                 elif field["type"] in ("point", "polygon", "line", "line_z", "line_maybe_z") and not field["required"]:
                     terms.append("search:near_drawn")
         return terms

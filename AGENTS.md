@@ -67,6 +67,8 @@ A witness from `.show(...)` stays on either answer.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+For [free text](RULES.md#text-on-notices), try `"SLOW" in notice.words`. Check case, empty and missing text separately.
+
 For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
 Use `lox find FOLDER angle` to find rules that measure angles.
 Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
