@@ -18,7 +18,7 @@ const SEARCH: [&str; 6] = [
   "near_thing_if_covered",
 ];
 /// Bookkeeping, as distinct from operations an author can ask for.
-const INTERNAL: [&str; 28] = [
+const INTERNAL: [&str; 27] = [
   "why",
   "unknown",
   "name",
@@ -32,7 +32,6 @@ const INTERNAL: [&str; 28] = [
   "number_of",
   "text_of",
   "link_at",
-  "incoming",
   "link_count",
   "links_to",
   "written",

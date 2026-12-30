@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use loxodrome_schema::Kind;
 use serde_json::{Value, json};
 
-use super::words::terms;
+use super::words::{calls, terms};
 use crate::explain::list;
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::truthy;
@@ -79,7 +79,7 @@ pub fn remember(examples: &mut Examples, schema: &Schema, section: &Value) {
   let mut add = |key: String| {
     examples.entry(key).or_insert_with(|| rule.to_owned());
   };
-  for call in list(section, "calls").iter().map(text) {
+  for call in calls(section) {
     if call != "Thing.knows" || is_an_example_of_knows(schema, section) {
       add(call.to_owned());
     }
@@ -259,6 +259,9 @@ fn groups(schema: &Schema) -> Groups {
       let (shape, link) = (text(&column["type"]), truthy(&column["link"]));
       if !link && shape == "str" {
         add("str");
+      }
+      if !column["reverse_of"].is_null() {
+        add("reverse");
       }
       for method in property_words(column) {
         add(&format!("Thing.{method}"));

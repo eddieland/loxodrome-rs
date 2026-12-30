@@ -41,6 +41,17 @@ impl Line {
   }
 }
 
+/// The helpers of the library. Modules without a `lox.calls` entry for
+/// `incoming` still have it among their sites.
+pub fn calls(section: &Value) -> BTreeSet<&str> {
+  let mut names: BTreeSet<_> = list(section, "calls").iter().map(text).collect();
+  let is_incoming = |site: &Value| site["word"] == "incoming" && site["via"] == "judge";
+  if list(section, "sites").iter().any(is_incoming) {
+    names.insert("incoming");
+  }
+  names
+}
+
 /// The same text as in the declaration, plus comments if the settings file is
 /// beside the module.
 pub fn lines(file: &str, section: &Value, schema: &str) -> Vec<Line> {
@@ -76,8 +87,13 @@ pub fn lines(file: &str, section: &Value, schema: &str) -> Vec<Line> {
   };
   // A lowered helper can be invisible in the author's wording. Keep the
   // evidence separate from the title and from map dependencies.
-  let calls = |name: &str| truthy(&section[name]) || list(section, "calls").iter().any(|one| one == name);
+  let helpers = calls(section);
+  let calls = |name: &str| truthy(&section[name]) || helpers.contains(name);
   let title = text(&rule["text"]);
+  if helpers.contains("incoming") {
+    let what = "incoming follows reverse links in row order, including repeats";
+    add("operation", what, None);
+  }
   if calls("reachable") || pieces(title).any(|(word, _)| word.eq_ignore_ascii_case("reachable")) {
     let what = "reachable follows links downstream to connected things in breadth first order and excludes the start";
     add("operation", what, None);
