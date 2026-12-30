@@ -213,6 +213,12 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Run the judge's checks up to the point where it would open a map.
+  #[pyfunction]
+  fn check_files(args: Vec<String>) -> PyResult<std::collections::BTreeMap<String, String>> {
+    loxodrome_host::judging::check_files(args).map_err(PyValueError::new_err)
+  }
+
   /// Check one rule for a folder report, with the same coverage as the
   /// single-file command.
   #[pyfunction]
@@ -220,6 +226,16 @@ mod rules {
     loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples))
       .map(|v| v.to_string())
       .ok_or_else(|| PyValueError::new_err("give a schema, a map and a rule"))
+  }
+
+  #[pyfunction]
+  fn source_path(name: &str) -> PyResult<Option<String>> {
+    rule_compiler::command::source_path(name).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  fn compile_sources(args: Vec<String>, files: Vec<(String, String)>) -> PyResult<()> {
+    rule_compiler::command::run(&args, Some(&files)).map_err(PyValueError::new_err)
   }
 
   /// Include every local import read by the compiler in a folder build's cache

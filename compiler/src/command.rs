@@ -23,7 +23,7 @@ TIMES is how many times the usual steps and memory it may take: `lox-schema time
 /// zero on success. A usage, input or compilation failure prints a diagnostic
 /// on standard error and returns 2.
 pub fn command(given: Vec<String>) -> u8 {
-  match run(&given.iter().map(String::as_str).collect::<Vec<_>>()) {
+  match run(&given, None) {
     Ok(()) => 0,
     Err(error) => {
       eprintln!("lox-compile: {error}");
@@ -32,7 +32,14 @@ pub fn command(given: Vec<String>) -> u8 {
   }
 }
 
-fn run(given: &[&str]) -> Result<(), String> {
+/// Build a rule with the exact Python sources its caller loaded, or read them
+/// from the command's paths when called on their own.
+///
+/// # Errors
+/// Returns a diagnostic for invalid arguments, I/O or compilation.
+pub fn run(args: &[String], sources_read: Option<&[(String, String)]>) -> Result<(), String> {
+  let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+  let given = args.as_slice();
   let (build, given) = match given {
     ["--lines", given @ ..] => (Build::Lines, given),
     ["--explain", given @ ..] => (Build::Explain, given),
@@ -59,10 +66,52 @@ fn run(given: &[&str]) -> Result<(), String> {
     let shown = |number: usize| tree["files"][number]["path"].as_str().unwrap_or("kinds.ts").to_owned();
     return write(out, made, shown);
   }
-  let files = sources(rule)?;
+  let disk;
+  let files = if let Some(files) = sources_read {
+    files
+  } else {
+    disk = sources(rule)?;
+    &disk
+  };
   let generated = files.iter().position(|(name, _)| Some(name.as_str()) == generated);
   let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
-  write(out, made(&files, &said, times, build, generated), shown)
+  write(out, made(files, &said, times, build, generated), shown)
+}
+
+/// The source of a local dotted import, relative to the import root.
+/// A directory alone can be a namespace package with no code of its own.
+///
+/// # Errors
+/// Refuses competing definitions, including those of a parent package.
+pub fn source_path(name: &str) -> Result<Option<String>, String> {
+  let mut stem = String::new();
+  let mut parts = name.split('.').peekable();
+  while let Some(part) = parts.next() {
+    if !stem.is_empty() {
+      stem.push('/');
+    }
+    stem.push_str(part);
+    let file = format!("{stem}.py");
+    let package = format!("{stem}/__init__.py");
+    let module = Path::new(&file).is_file();
+    let init = Path::new(&package).is_file();
+    if module && init {
+      return Err(format!("Both {file} and {package} define the same import. Keep one."));
+    }
+    if parts.peek().is_none() {
+      return Ok(if module {
+        Some(file)
+      } else if init {
+        Some(package)
+      } else {
+        None
+      });
+    }
+    if module {
+      return Err(format!("{file} is a module and cannot contain `{name}`"));
+    }
+  }
+  Ok(None)
 }
 
 /// The complete Python inputs in compiler order, including generated kinds and
@@ -84,14 +133,19 @@ pub fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
     rule.strip_prefix("./").unwrap_or(rule)
   };
   let name = display.strip_suffix(".py");
-  let mut files = vec![(name.ok_or(HELP)?.replace('/', "."), text(rule)?)];
+  let name = name.ok_or(HELP)?.replace('/', ".");
+  source_path(&name)?;
+  let mut seen = std::collections::HashSet::from([name.clone()]);
+  let mut files = vec![(name, text(rule)?)];
   // The files of the user that it imports, and what those import.
   let mut at = 0;
   while let Some((_, source)) = files.get(at) {
     for from in imports(source) {
-      let file = path(&from);
-      if files.iter().all(|(name, _)| *name != from) && fs::exists(&file).unwrap_or(false) {
-        files.push((from, text(&file)?));
+      if seen.insert(from.clone())
+        && let Some(file) = source_path(&from)?
+      {
+        let name = file.trim_end_matches(".py").replace('/', ".");
+        files.push((name, text(&file)?));
       }
     }
     at += 1;

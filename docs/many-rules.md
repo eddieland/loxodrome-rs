@@ -32,8 +32,25 @@ Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nurs
 
 ## What changed
 
-One process loads a folder. It checks types and formats up to 64 files at a time.
-If one fails it checks the survivors again. It remembers successful compiles
+Run `lox check FOLDER [ID or PATH …]` for Python rules. An `ok` means the
+rule passed strict typing, lint, compilation and its examples in both Python
+and WebAssembly, including trial rules. This uses the judge's budgets and
+measurements without opening a map. A rule failure exits 1. A setup error
+exits 2. A filtered check requires the folder to load and reports each
+selector in order, including repeats.
+
+The wheel reports skipped Rust and TypeScript files on stderr or in the
+JSON `warning` field. With no Python rules it checks the schema alone.
+Use `make judge use=FOLDER map=FILE` in a checkout for other languages.
+
+Ruff can edit a rule and the local helpers it imports, even outside the
+schema folder. Run from the directory where the imports start. A name
+such as `words` must have at most one of `words.py` and `words/__init__.py`.
+Rename one and update its imports if both exist. A namespace directory
+such as `shared/` in `from shared.words import room` needs no initializer.
+
+After Ruff finishes, mypy checks the edited files. One process loads the
+folder once. Each `Use` gets fresh local modules. The builder remembers successful compiles
 under `target/try`. It checks the compiler, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
@@ -164,7 +181,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   alone could still fail if someone changed the limit by one.
 - Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
   rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
-- `uv run lox check .` tests Python alone. The compiler accepts [part of Python](python/subset.md). Keep the measuring
+- `uv run lox check .` also compiles each Python rule. The compiler accepts [part of Python](python/subset.md). Keep the measuring
   function simple, without dictionaries, and put test data in `EXAMPLES`.
   For a subfolder `yard` run `lox judge yard` from its parent and write `from yard.kinds import Tree`.
 - Building Rust and TypeScript sources, custom Rust measurements and the map viewer needs

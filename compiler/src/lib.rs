@@ -209,9 +209,14 @@ fn made(
   build: Build,
   generated: Option<usize>,
 ) -> Result<Vec<u8>, Problem> {
-  let words = files
-    .iter()
-    .filter(|(name, _)| name == "words" || name.ends_with(".words"));
+  // The schema stamps only words.py beside kinds.py. Another package's
+  // words.py is an ordinary helper, even when the rule imports both.
+  let adjacent = generated.and_then(|n| files[n].0.strip_suffix("kinds"));
+  let words = files.iter().filter(|(name, _)| {
+    name
+      .strip_suffix("words")
+      .is_some_and(|prefix| adjacent.map_or_else(|| prefix.is_empty() || prefix.ends_with('.'), |dir| prefix == dir))
+  });
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
   written(
     &read(files, generated)?,

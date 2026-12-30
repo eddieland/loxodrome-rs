@@ -149,7 +149,8 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
 
     upgrade = command("upgrade", "Show changes to old rule examples without importing code")
     upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
-    one = command("check", "Check the schema, and every rule with its examples")
+    what = "Check the schema, compile Python rules and test their examples"
+    one = command("check", "Check the schema, and every rule with its examples" if legacy else what)
     one.add_argument("rule", nargs="*", help="only these rules")
     command("said", "Print what a rule says about itself, as JSON").add_argument("rule", help="its id or its file")
     command("describe", "Print the schema as a page to read")
@@ -166,7 +167,7 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
     replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
     replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
-    # Leave the compiler, finder and fuzzing imports out of check.
+    # Load only the argument parsers needed for this command.
     if legacy or selected not in commands.choices:
         from loxodrome.rules import build, find, fuzz
 
@@ -309,11 +310,13 @@ def _dispatch(given: argparse.Namespace) -> int:
 
 
 def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules import build
     from loxodrome.rules.check import check
 
     errors: dict[Path, str] = {}
-    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
-    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
+    use, batch = build.checking(given.use, given.rule, errors)
+    unavailable = {name for file in errors for name in (str(file), use.ids.get(file))}
+    rules = [use.rule(id) for id in given.rule if id not in unavailable] if given.rule else use.rules
     schema = use.schema
     given.result = dict(
         schema=dict(
@@ -321,6 +324,20 @@ def _check(given: argparse.Namespace) -> int:
         ),
         rules=[],
     )
+    skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (given.use / "rules").glob(ext) if f.is_file())
+    if skipped:
+        noun = "file" if skipped == 1 else "files"
+        if rules or errors:
+            warning = (
+                f"The wheel gives an ok only for Python rules. Skipped {skipped} Rust or TypeScript {noun}. "
+                "Use make judge in a checkout."
+            )
+        else:
+            warning = f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked."
+        if given.structured:
+            given.result["warning"] = warning
+        else:
+            print(warning, file=sys.stderr)
     if not given.structured:
         print(
             f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties",
@@ -330,11 +347,21 @@ def _check(given: argparse.Namespace) -> int:
         given.issues.append(
             output.problem(why, "Fix the declaration and run lox check .", str(file), use.ids.get(file))
         )
-        if not given.structured:
+        if given.rule:
+            name = use.ids[file]
+            count = use.sources.example_count(file)
+            given.result["rules"].append(dict(id=name, file=str(file), examples=count, ok=False))
+            if not given.structured:
+                print(f"FAILS {name}: {count} examples\n      {why}")
+        elif not given.structured:
             print(f"FAILS {file}: {why}")
+    # Keep Python failures and selector order. Only passing examples need the build.
+    results = [check(schema, rule) if isinstance(rule.examples, (list, tuple)) else None for rule in rules]
+    passing = [rule for rule, wrong in zip(rules, results) if wrong == []]
+    rejected = build.check(batch, passing)
     failed = len(errors)
-    for rule in rules:
-        if not isinstance(rule.examples, (list, tuple)):
+    for rule, wrong in zip(rules, results):
+        if wrong is None:
             given.issues.append(
                 output.problem("Invalid EXAMPLES", "Give a list of examples.", str(rule.file), rule.rule.id)
             )
@@ -342,11 +369,17 @@ def _check(given: argparse.Namespace) -> int:
                 print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
             failed += 1
             continue
-        wrong = check(use.schema, rule)
+        if not wrong and rule.file in rejected:
+            why = rejected[rule.file]
+            wrong = [why]
+            given.issues.append(
+                output.problem(why, "Correct the rule and rerun lox check .", str(rule.file), rule.rule.id)
+            )
+        else:
+            given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
         given.result["rules"].append(
             dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
         )
-        given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
         failed += bool(wrong)
         if given.structured:
             continue

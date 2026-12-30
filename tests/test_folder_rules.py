@@ -1,6 +1,8 @@
 """Folder commands share checks and never judge stale or ambiguous builds."""
 
 import json
+import os
+import py_compile
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -123,7 +125,9 @@ def test_bad_source(garden: Path) -> None:
     assert "2 built, 0 reused, 1 set aside" in built
     assert sorted(f.name for f in (garden / "built").glob("*.wasm")) == ["a.wasm", "c.wasm"]
     checked = run(garden, "check", ".", code=1)
-    assert "b.py" in checked and "swing.c" in checked
+    assert checked.splitlines()[1].startswith("FAILS rules/b.py:") and "swing.c" in checked
+    for name in ("swing.c", "rules/b.py"):
+        assert run(garden, "check", ".", name, code=2) == ""
     report = json.loads(run(garden, *command, code=1))
     assert list(report["builds"]) == ["swing.a", "swing.c"]
     assert report["stopped"][0]["file"] == "rules/b.py"
@@ -312,3 +316,368 @@ def test_try_releases_map(garden: Path) -> None:
         assert not core.select(core.selected())
     finally:
         core.select(previous)
+
+
+def test_check_rejects_python_only_rules(garden: Path) -> None:
+    power = garden / "rules/a.py"
+    power.write_text(power.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
+    bad = garden / "rules/b.py"
+    bad.write_text(bad.read_text() + '\nx: int = "bad"\n')
+    for command in (["check", "."], ["judge", ".", "--map", "map.json"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *command], cwd=garden, capture_output=True, text=True
+        )
+        assert result.returncode == 1, result
+        if command[0] == "check":
+            assert "ok    swing.c" in result.stdout
+            assert "FAILS swing.a" in result.stdout and "FAILS swing.b" in result.stdout
+            assert "ok    swing.a" not in result.stdout and "ok    swing.b" not in result.stdout
+        assert "rules/a.py:" in result.stderr and "write `x * x`" in result.stderr
+        assert "rules/b.py:" in result.stdout + result.stderr and "assignment" in result.stdout + result.stderr
+
+
+def test_check_runs_compiled_examples_even_on_cache_hit(garden: Path) -> None:
+    # Python integers have no upper bound. The same example stops the guest.
+    path = garden / "rules/c.py"
+    path.write_text(
+        path.read_text().replace("swing.seats == 0", "swing.seats == 0 or swing.seats * 4611686018427387904 < 0")
+    )
+    settings = garden / "rules/c.toml"
+    settings.write_text("trial = true\n" + settings.read_text())
+    assert "3 built" in run(garden, "compile", ".")
+    checked = run(garden, "check", ".", "swing.c", "rules/c.py", code=1)
+    assert checked.count("FAILS swing.c: 7 examples") == 2 and "stopped" in checked and "swing.a" not in checked
+
+
+def test_check_uses_judge_build_and_settings_without_a_map(garden: Path) -> None:
+    (garden / "data").mkdir()
+    (garden / "data/bad.json").write_text("{")
+    assert run(garden, "check", ".").count("ok   ") == 3
+    assert "0 built, 3 reused" in run(garden, "compile", ".")
+    (garden / "target/try/b.toml").write_text("[")
+    (garden / "rules/c.toml").write_text("[")
+    checked = run(garden, "check", ".", code=1)
+    assert "ok    swing.a" in checked and "FAILS swing.b" in checked and "FAILS swing.c" in checked
+    assert "rules/c.toml" in checked
+
+
+def test_check_reports_each_compiler_refusal(garden: Path) -> None:
+    expressions = ["[swing.seats].pop()", "sum([float(swing.seats)])", "_copy(swing.seats)"]
+    for name, expression in zip("abc", expressions):
+        source = garden / f"rules/{name}.py"
+        source.write_text(source.read_text().replace("swing.seats == 0", f"{expression} == 0"))
+    path = garden / "rules/c.py"
+    path.write_text(
+        path.read_text()
+        + "\n\ndef _copy(n: int) -> int:\n    if n <= 0:\n        return n\n    return 1 + _copy(n - 1)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and result.stdout.count("FAILS") == 3 and "ok " not in result.stdout
+    for name, reason in zip("abc", ["pop", "add floats in a loop", "calls itself"]):
+        assert any(f"rules/{name}.py:" in line and reason in line for line in result.stderr.splitlines()), result
+
+
+def test_check_types_after_ruff(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    path.write_text("from typing import Literal\n" + path.read_text() + "\nCOUNT = 1  # type: Literal[1]\n")
+    checked = run(garden, "check", ".", code=1)
+    assert "import Literal" not in path.read_text()
+    assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
+
+
+def test_check_absolute_selector(garden: Path) -> None:
+    checked = run(garden, "check", str(garden), str(garden / "rules/b.py"))
+    assert "ok    swing.b" in checked and checked.count("ok   ") == 1
+
+
+def test_check_repeats_selectors_in_order(garden: Path) -> None:
+    checked = run(garden, "check", ".", "swing.b", "rules/a.py", "rules/b.py", "swing.b")
+    assert [line.split()[1] for line in checked.splitlines()[1:]] == ["swing.b:", "swing.a:", "swing.b:", "swing.b:"]
+
+
+def test_check_filter_does_not_edit_neighbours(garden: Path) -> None:
+    neighbour = garden / "rules/c.py"
+    before = "import os\n" + neighbour.read_text()
+    neighbour.write_text(before)
+    assert "ok    swing.b" in run(garden, "check", ".", "swing.b")
+    assert neighbour.read_text() == before
+
+
+def test_filtered_duplicate_is_a_setup_error(garden: Path) -> None:
+    path = garden / "rules/c.py"
+    path.write_text(path.read_text().replace("swing.c", "swing.a"))
+    for name in ("swing.a", "rules/a.py", "swing.b"):
+        assert run(garden, "check", ".", name, code=2) == ""
+    output = run(garden, "check", ".", code=1).splitlines()
+    assert output[1].startswith("FAILS rules/a.py: two rules are called swing.a")
+    assert output[2].startswith("FAILS rules/c.py: two rules are called swing.a")
+    assert output[3] == "ok    swing.b: 7 examples"
+
+
+def test_check_computed_selector(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    source = path.read_text().replace('"swing.a"', "NAME").replace("@rule(", 'NAME = "swing.a"\n\n\n@rule(')
+    path.write_text(source)
+    assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+
+
+def test_filtered_check_after_said_reads_current_examples(garden: Path) -> None:
+    file = garden / "rules/a.py"
+    run(garden, "said", ".", "swing.a")
+    # Another interpreter can leave timestamp-based bytecode beside the rule.
+    py_compile.compile(str(file), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+    before = file.stat()
+    file.write_text(file.read_text().replace("mm(2_400), 2", "mm(2_400), 5"))
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    output = run(garden, "check", ".", "swing.a", code=1)
+    assert "FAILS swing.a:" in output and "480 mm" in output
+
+
+@pytest.mark.parametrize("suffix", [".ts", ".rs"])
+def test_check_without_python_rules(garden: Path, suffix: str) -> None:
+    for file in (garden / "rules").glob("*.py"):
+        file.unlink()
+    (garden / "rules/a").with_suffix(suffix).write_bytes(b"\xff")
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 0 and "ok " not in result.stdout
+    assert result.stderr == "lox check: skipped 1 Rust or TypeScript file. Only Python rules were checked.\n"
+
+
+def test_check_mixed_folder_reports_only_python_rules(garden: Path) -> None:
+    expected = run(garden, "check", ".")
+    (garden / "rules/other.ts").write_text('export default rule({ id: "swing.a" });')
+    (garden / "rules/broken.rs").write_bytes(b"\xff")
+    warning = (
+        "The wheel gives an ok only for Python rules. Skipped 2 Rust or TypeScript files. Use make judge in a checkout."
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 0 and result.stdout == expected
+    assert result.stderr == warning + "\n"
+    report = json.loads(run(garden, "--json", "check", "."))
+    assert report["warning"] == warning and not report["cli"]["problems"]
+    assert [r["id"] for r in report["rules"] if r["ok"]] == ["swing.a", "swing.b", "swing.c"]
+    run(garden, "check", ".", "missing", code=2)
+
+
+def test_check_against_release(garden: Path) -> None:
+    """Compare with the released command, including whitespace, stderr and exit codes."""
+    release = os.environ.get("LOX_011") or os.environ.get("LOX_010")
+    if not release:
+        pytest.skip("set LOX_011 to the absolute path of the released command")
+    differences = []
+
+    def compare(label: str, *args: str) -> None:
+        def call(*cli: str) -> tuple[int, bytes, bytes]:
+            result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True)
+            return result.returncode, result.stdout, result.stderr
+
+        old = call(release)
+        new = call(sys.executable, "-m", "loxodrome.rules.command")
+        if new != old:
+            differences.append((label, args, old, new))
+
+    file = garden / "rules/c.py"
+    for args in (
+        (".",),
+        (str(garden), str(file)),
+        (".", "swing.b", "rules/a.py", "swing.b"),
+        (".", "missing"),
+        (".", "rules/gone.py"),
+        ("missing",),
+    ):
+        compare("selectors", *args)
+    source = file.read_text()
+    settings = file.with_suffix(".toml")
+    original = settings.read_text()
+    for label, text in (
+        ("syntax", "def broken(\n"),
+        ("import", "import missing_helper\n" + source),
+        ("exception", "raise RuntimeError('broken')\n"),
+        ("no rule", ""),
+        ("duplicate", source.replace("swing.c", "swing.a")),
+        ("examples", source.partition("EXAMPLES =")[0] + "EXAMPLES = 1\n"),
+        ("wrong", source.replace("mm(1_199)", "mm(1_198)")),
+        ("settings", source),
+    ):
+        file.write_text(text)
+        settings.write_text("[" if label == "settings" else original)
+        for selectors in ((), ("swing.b",), ("swing.c",), ("rules/c.py",)):
+            compare(label, ".", *selectors)
+    assert not differences, differences[0]
+
+
+def test_check_reloads_the_edited_declaration(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    label = 'def _label() -> str:\n    return str(globals()["os"].name)\n\n\n'
+    source = path.read_text().replace('"Two seats on 2.4 m, which is just enough"', "_label()")
+    path.write_text("import os\n" + source.replace("EXAMPLES =", label + "EXAMPLES ="))
+    checked = run(garden, "check", ".", "swing.a", code=1)
+    assert "FAILS swing.a: 7 examples" in checked and "KeyError" in checked
+    assert "import os" not in path.read_text()
+    run(garden, "compile", "rules/a.py", code=2)
+
+
+@pytest.mark.parametrize("via", ["rules.a", "seat_values", "seats"])
+def test_check_reloads_imports_after_ruff(garden: Path, via: str) -> None:
+    a, b = garden / "rules/a.py", garden / "rules/b.py"
+    # Make the first import visible in another rule's examples.
+    a.write_text(
+        "import os\nfrom pathlib import Path\n\n"
+        + a.read_text()
+        + '\nSEATS = 2 if Path(__file__).read_text().startswith("import os") else 5\n'
+    )
+    if via != "rules.a":
+        (garden / "seat_values.py").write_text("from rules.a import SEATS as SEATS\n")
+    if via == "seats":
+        (garden / "seats").mkdir()
+        (garden / "seats/__init__.py").write_text("from seat_values import SEATS as SEATS\n")
+    source = b.read_text().replace("from words", f"from {via} import SEATS\nfrom words")
+    b.write_text(source.replace("mm(2_400), 2", "mm(2_400), SEATS"))
+    before = b.read_bytes()
+    checked = run(garden, "check", ".", code=1)
+    assert not a.read_text().startswith("import os") and b.read_bytes() == before
+    assert "FAILS swing.b: 7 examples" in checked and "480 mm" in checked
+    assert "ok    swing.a" in checked and "ok    swing.c" in checked
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.b" and "480 mm" in stop["why"]
+
+
+def test_check_json_keeps_compiler_locations(garden: Path) -> None:
+    file = garden / "rules/a.py"
+    file.write_text(file.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
+    (garden / "rules/other.ts").write_bytes(b"\xff")
+    report = json.loads(run(garden, "--json", "check", ".", code=1))
+    assert report["warning"] == (
+        "The wheel gives an ok only for Python rules. Skipped 1 Rust or TypeScript file. Use make judge in a checkout."
+    )
+    assert report["cli"]["exit"] == 1 and not report["cli"]["ok"]
+    assert [(r["id"], r["ok"]) for r in report["rules"]] == [("swing.a", False), ("swing.b", True), ("swing.c", True)]
+    [compiler] = report["cli"]["problems"]
+    assert compiler["file"] == "rules/a.py" and compiler["rule"] == "swing.a"
+    assert "write `x * x`" in compiler["message"] and "**" in file.read_text().splitlines()[compiler["line"] - 1]
+    page = json.loads(run(garden, "check", ".", "--json", "--limit", "1", "--offset", "2", code=1))
+    assert page["rules"] == report["rules"][2:] and page["cli"]["page"]["totals"]["cli.problems"] == 1
+    assert page["warning"] == report["warning"]
+
+
+def test_one_name_cannot_mean_a_file_and_a_package(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import SchemaError, core
+    from loxodrome.rules.load import Use
+
+    monkeypatch.chdir(garden)
+    package = Path("words/__init__.py")
+    package.parent.mkdir()
+    package.write_text(Path("words.py").read_text().replace("/ swing.seats", "/ 1"))
+    for error, load in (
+        (SchemaError, lambda: Use(Path("."))),
+        (ValueError, lambda: core.compiler_sources("rules/a.py")),
+    ):
+        with pytest.raises(error, match=r"words.py.*words/__init__.py"):
+            load()
+    checked = run(garden, "check", ".", code=1)
+    assert "ok " not in checked and "words.py" in checked and str(package) in checked
+    judged = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))
+    assert not judged["builds"] and len(judged["stopped"]) == 3
+    assert all("words.py" in stop["why"] and str(package) in stop["why"] for stop in judged["stopped"])
+
+
+def test_check_loads_the_edited_words_once(garden: Path) -> None:
+    calls = garden / "calls"
+    calls.write_text("")
+    helper = garden / "words.py"
+    source = helper.read_text().replace(
+        "from loxodrome.rules", "import os\nfrom pathlib import Path\n\nfrom loxodrome.rules"
+    )
+    helper.write_text(source + '\nCALLS = Path("calls")\nWROTE = CALLS.write_text(CALLS.read_text() + "x")\n')
+    assert run(garden, "check", ".").count("ok   ") == 3
+    assert calls.read_text() == "x" and "import os" not in helper.read_text()
+    assert "3 reused" in run(garden, "compile", ".")
+    assert calls.read_text() == "xx"
+
+
+def test_use_reads_helpers_once_per_load(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules.check import check
+    from loxodrome.rules.load import Use
+
+    monkeypatch.chdir(garden)
+    helper = Path("words.py")
+    helper.write_text(helper.read_text() + '\nwith open("calls", "a") as log: log.write("x")\n')
+    first = Use(Path("."))
+    before = helper.stat()
+    helper.write_text(helper.read_text().replace("/ swing.seats", "/ (1 + 1 + 1)"))
+    assert before.st_size == helper.stat().st_size
+    os.utime(helper, ns=(before.st_atime_ns, before.st_mtime_ns))
+    second = Use(Path("."))
+    assert Path("calls").read_text() == "xx"
+    assert check(first.schema, first.rule("swing.a")) == []
+    assert check(second.schema, second.rule("swing.a"))
+
+
+def test_two_import_roots_in_one_interpreter(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from shutil import copytree
+
+    from loxodrome.rules.check import check
+    from loxodrome.rules.load import Use
+
+    other = copytree(garden, garden / "other", ignore=lambda _folder, _names: {"other"})
+    helper = other / "words.py"
+    helper.write_text(helper.read_text().replace("/ swing.seats", "/ 1"))
+    monkeypatch.chdir(garden)
+    first = Use(Path("."))
+    monkeypatch.chdir(other)
+    second = Use(Path("."))
+    assert check(second.schema, second.rule("swing.a"))
+    assert check(first.schema, first.rule("swing.a")) == []
+
+
+@pytest.mark.parametrize("package", [False, True])
+def test_imported_words_under_a_namespace(garden: Path, package: bool) -> None:
+    words = garden / "words.py"
+    lib = garden / "shared"
+    lib.mkdir()
+    target = lib / "words.py"
+    if package:
+        (lib / "words").mkdir()
+        (lib / "words/__init__.py").write_text("from shared.parts import draw_swing as draw_swing, room as room\n")
+        target = lib / "parts.py"
+    words.rename(target)
+    for rule in (garden / "rules").glob("*.py"):
+        rule.write_text(rule.read_text().replace("from words", "from shared.words"))
+    assert run(garden, "check", ".").count("ok   ") == 3
+    assert "3 reused" in run(garden, "compile", ".")
+    target.write_text(target.read_text().replace("/ swing.seats", "/ 1"))
+    assert run(garden, "check", ".", code=1).count("FAILS") == 3
+    assert "3 built" in run(garden, "compile", ".")
+
+
+def test_check_follows_helpers_outside_the_folder(garden: Path) -> None:
+    yard = garden / "yard"
+    yard.mkdir()
+    for name in ("schema.toml", "rules", "words.py"):
+        (garden / name).rename(yard / name)
+    for file in [yard / "words.py", *(yard / "rules").glob("*.py")]:
+        file.write_text(
+            file.read_text().replace("from kinds", "from yard.kinds").replace("from words", "from yard.words")
+        )
+    helper = garden / "seat_values.py"
+    helper.write_text(
+        'import os\nfrom pathlib import Path\n\nSEATS = 2 if Path(__file__).read_text().startswith("import os") else 5\n'
+    )
+    (garden / "shared").mkdir()
+    (garden / "shared/seats.py").write_text("from seat_values import SEATS as SEATS\n")
+    (yard / "values.py").write_text("from shared.seats import SEATS as SEATS\n")
+    rule = yard / "rules/b.py"
+    rule.write_text("from yard.values import SEATS\n" + rule.read_text().replace("mm(2_400), 2", "mm(2_400), SEATS"))
+    checked = run(garden, "check", "yard", "swing.b", code=1)
+    assert "import os" not in helper.read_text().splitlines()
+    assert "FAILS swing.b: 7 examples" in checked and "480 mm" in checked
+    [stop] = json.loads(run(garden, "judge", "yard", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.b" and "480 mm" in stop["why"]

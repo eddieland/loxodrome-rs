@@ -1,8 +1,8 @@
 # Which Python compiles
 
-A rule file is ordinary Python. `lox check` runs it as Python. `lox try` and
-`lox judge` also compile it to WebAssembly, and the compiler knows only a part
-of the language. It compiles the function under `@rule`, the helpers that this
+A rule file is ordinary Python. `lox check` runs examples in Python and
+in the same WebAssembly module that `lox judge` builds. The compiler knows
+only a part of the language. It compiles the function under `@rule`, the helpers that this
 function calls and the constants that they name. `EXAMPLES` and unused helpers
 can use all of Python.
 

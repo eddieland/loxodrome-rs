@@ -94,7 +94,9 @@ def count(posts: Links[Post]) -> int:
     helper.write_text(source.replace("Links[Post]", "tuple[Post, ...]"))
     bad = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
     assert bad.returncode == 2
-    assert "words.py:6:" in bad.stderr
+    # Ruff can remove the now unused Links import before try compiles the helper.
+    line = next(i for i, text in enumerate(helper.read_text().splitlines(), 1) if "tuple[Post" in text)
+    assert f"words.py:{line}:" in bad.stderr
     assert "tuple[Post, ...]" in bad.stderr and "Links[Post]" in bad.stderr and "loxodrome.rules" in bad.stderr
     assert "a value is missing" not in bad.stderr
 

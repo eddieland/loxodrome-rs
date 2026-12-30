@@ -91,6 +91,8 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
 In the same uv project, try `uv run lox init mill` and `uv run lox help judge`.
+Run `uv run lox check .` to test Python rules and their compiled examples without a map.
+Ruff can edit [imported helpers](docs/many-rules.md#what-changed) as well as the rules.
 See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works

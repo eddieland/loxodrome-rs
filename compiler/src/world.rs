@@ -373,8 +373,15 @@ impl World {
       }
       world.top(number, &file.inside);
     }
-    world.imports(files);
-    world.classes(files);
+    // Keep the real file name in diagnostics. A package exports its names
+    // under the package name, without the final .__init__.
+    let modules: HashMap<_, _> = files
+      .iter()
+      .enumerate()
+      .map(|(n, (name, _))| (name.strip_suffix(".__init__").unwrap_or(name), n))
+      .collect();
+    world.imports(files, &modules);
+    world.classes(files, &modules);
     let mut inside: Vec<(usize, usize)> = Vec::new();
     for (number, (_, file)) in files.iter().enumerate() {
       for (at, class) in file.classes.iter().enumerate() {
@@ -428,7 +435,7 @@ impl World {
   }
 
   /// Names from `loxodrome.rules`, and then from the other files of the user.
-  fn imports(&mut self, files: &[(String, File)]) {
+  fn imports(&mut self, files: &[(String, File)], modules: &HashMap<&str, usize>) {
     let mut open = Vec::new();
     for (number, (_, file)) in files.iter().enumerate() {
       for (from, name, at, here) in &file.imports {
@@ -478,10 +485,10 @@ impl World {
         self.blocked.insert((number, here.clone()));
       }
     }
-    self.connect(files);
+    self.connect(files, modules);
     for (number, from, name, at, here) in open {
       if !self.scopes[number].contains_key(here) {
-        let there = files.iter().position(|(file, _)| file == from);
+        let there = modules.get(from.as_str()).copied();
         let text = match there {
           None => format!("the compiler was not given the file `{from}`"),
           Some(_) => format!("`{from}` has no `{name}`"),
@@ -492,11 +499,11 @@ impl World {
   }
 
   /// Names that one file takes from another.
-  fn connect(&mut self, files: &[(String, File)]) {
+  fn connect(&mut self, files: &[(String, File)], modules: &HashMap<&str, usize>) {
     for _ in files {
       for (number, (_, file)) in files.iter().enumerate() {
         for (from, name, _, here) in &file.imports {
-          let there = files.iter().position(|(file, _)| file == from);
+          let there = modules.get(from.as_str()).copied();
           if self.blocked.contains(&(number, here.clone())) {
             continue;
           }
@@ -510,7 +517,7 @@ impl World {
 
   /// Which class is a kind, and which a quantity. A base can stand in another
   /// file.
-  fn classes(&mut self, files: &[(String, File)]) {
+  fn classes(&mut self, files: &[(String, File)], modules: &HashMap<&str, usize>) {
     let mut open: Vec<(usize, &Class)> = files
       .iter()
       .enumerate()
@@ -550,14 +557,14 @@ impl World {
         self.scopes[file].insert(class.name.clone(), item);
         false
       });
-      self.connect(files);
+      self.connect(files, modules);
     }
     for (file, class) in open {
       let text = "a compiled rule knows classes with one base: a kind of thing, or `Quantity`";
       let item = Item::Strange(Problem::new(class.at, text));
       self.scopes[file].insert(class.name.clone(), item);
     }
-    self.connect(files);
+    self.connect(files, modules);
   }
 
   fn quantity(&mut self, class: &Class) -> Item {

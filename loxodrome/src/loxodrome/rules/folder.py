@@ -8,7 +8,7 @@ import os
 import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -18,11 +18,11 @@ from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Loaded, Use
 
 # Bound the type checker's working set and the size of a retry after a bad file.
-_BATCH = 64
+_BATCH = 320
 
 
 @dataclass
@@ -73,50 +73,47 @@ def write_text(path: Path, text: str) -> None:
 
 
 def compile_rule(
-    file: Path, base: Path, module: Path, declared: str, times: int, flags: list[str], key: str | None = None
-) -> int:
+    one: Loaded, base: Path, module: Path, declared: str, flags: list[str], key: str | None = None
+) -> None:
     """Compile our own declaration and stamp the bytes we built, even if another build finishes first."""
     said = Path(f"{base}.said.json")
     with pending(said) as declaration, pending(module) as built:
         declaration.path.write_text(declared + "\n", encoding="utf-8")
-        status = core.command("compile", [*flags, str(file), str(declaration.path), str(built.path), str(times)])
-        if status:
-            return status
+        assert one.inputs is not None
+        args = [*flags, str(one.file), str(declaration.path), str(built.path), str(one.times)]
+        try:
+            core.compile_sources(args, one.inputs)
+        except ValueError as error:
+            print(f"lox-compile: {error}", file=sys.stderr)
+            raise SchemaError(str(error)) from None
         if key is not None:
             key += _digest(built.path)
         declaration.publish()
         built.publish()
         if key is not None:
             write_text(Path(f"{base}.cache"), key)
-    return 0
 
 
 class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
-    def __init__(self, use: Path, files: list[Path], validate: Callable[[list[Path]], int]) -> None:
-        self.errors: dict[Path, str] = {}
+    def __init__(self, use: Use, errors: dict[Path, str]) -> None:
+        self.errors = errors
         self.reused = 0
         self.compiler = _digest(Path(_loxodrome_rs.__file__))
-        python = [f for f in files if f.suffix == ".py"]
-        self.rules: dict[Path, Loaded] = {}
-        self.ids: dict[Path, str] = {}
-        if python:
-            for start in range(0, len(python), _BATCH):
-                _check(python[start : start + _BATCH], validate, self.errors)
-            with redirect_stdout(sys.stderr):
-                loaded = Use.collect(use, self.errors)
-            self.schema = loaded.schema
-            self.rules = {r.file: r for r in loaded.rules}
-            self.ids = loaded.ids
+        self.schema = use.schema
+        self.rules = {one.file: one for one in use.rules}
+        self.ids = use.ids
 
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
         one = self.rules[file]
+        if not isinstance(one.examples, (list, tuple)):
+            raise SchemaError("give a list of examples in EXAMPLES")
         declared = one.said(self.schema)
         flags = ["--lines"] if lines else []
         flags.extend(["--kinds", self.schema.module.__name__])
-        inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, flags]
+        inputs = [self.compiler, one.inputs, declared, one.times, flags]
         if one.rule._received:
             inputs.append("compared decorator settings v1")
         key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
@@ -124,8 +121,7 @@ class Folder:
         if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
             self.reused += 1
             return
-        if compile_rule(file, base, module, declared, one.times, flags, key):
-            raise SchemaError("compilation failed, see compiler diagnostic")
+        compile_rule(one, base, module, declared, flags, key)
 
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""
@@ -142,6 +138,12 @@ def _digest(module: Path) -> str:
     return digest.hexdigest()
 
 
+def validate(files: list[Path], tool: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:
+    """Run one validation step on all sources before starting the next step."""
+    for start in range(0, len(files), _BATCH):
+        _check(files[start : start + _BATCH], tool, errors)
+
+
 def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:
     """Recheck the surviving group. A syntax error can stop mypy before it reaches other files."""
     while files:
@@ -151,6 +153,8 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
         if not status:
             print(output, end="", file=sys.stderr)
             return
+        if NEAREST in output:
+            print(NEAREST, file=sys.stderr)
         known = {str(file): file for file in files}
         for line in output.splitlines():
             name, _, message = line.partition(":")

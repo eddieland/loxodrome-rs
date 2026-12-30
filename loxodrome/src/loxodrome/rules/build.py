@@ -7,12 +7,16 @@ import json
 import shutil
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Use, python_folder, schema_at
+from loxodrome.rules.load import Loaded, Use, declared_id, python_folder, schema_at
+from loxodrome.rules.load import files as python_files
+from loxodrome.rules.schema import Schema
+from loxodrome.rules.sources import Sources, name_of
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -149,8 +153,19 @@ def run(args: argparse.Namespace) -> int:
         _make("own-measures", f"use={use}")
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
-    schema = schema_at(use)
-    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
+    python = [file for file in files if file.suffix == ".py"]
+    schema, errors = _prepare(use, [] if lines else python, warn=True)
+    batch = None
+    loaded = None
+    if directory or args.command == "judge":
+        with redirect_stdout(sys.stderr):
+            loaded = Use(use, errors=errors, schema=schema)
+        batch = folder.Folder(loaded, errors)
+    elif errors:
+        print(next(iter(errors.values())), file=sys.stderr)
+        return 1
+    elif python:
+        loaded = Use(use, None if export else python[0], schema=schema)
     modules = []
     sources = {}
     for file in files:
@@ -170,7 +185,7 @@ def run(args: argparse.Namespace) -> int:
                 if batch:
                     batch.compile(file, base, module, args.command == "try")
                 else:
-                    status = _compile(use, file, base, module, lines, coverage=args.command == "try")
+                    status = _compile(use, file, base, module, lines, coverage=args.command == "try", loaded=loaded)
                     if status:
                         return status
             elif export:
@@ -187,7 +202,10 @@ def run(args: argparse.Namespace) -> int:
             continue
         modules.append(module)
         if multi:
-            sources[str(module)] = core.digest(file.read_bytes())
+            if file.suffix == ".py" and loaded:
+                sources[str(module)] = core.digest(loaded.sources.read(file))
+            else:
+                sources[str(module)] = core.digest(file.read_bytes())
     if modules or args.command != "compile":
         folder.write_text(layout, schema.layout)
     if batch:
@@ -216,7 +234,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     budgets = use / "budgets.toml"
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
-    loaded = [str(path) for path in modules + measures]
+    paths = [str(path) for path in modules + measures]
     if args.command == "try":
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
@@ -224,9 +242,9 @@ def run(args: argparse.Namespace) -> int:
             args.rule_files = [file for file in files if file not in batch.errors]
             return folder.tried(inputs, modules, measures, batch, args.json, args.result if args.structured else None)
         if args.structured:
-            args.result = json.loads(core.try_files([*inputs, *loaded]))
+            args.result = json.loads(core.try_files([*inputs, *paths]))
             return int(bool(args.result.get("wrong")))
-        return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
+        return core.command("try", [*(["--json"] if args.json else []), *inputs, *paths])
     assert rows is not None
     if multi:
         if args.profile:
@@ -234,7 +252,7 @@ def run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *loaded], sources)
+            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *paths], sources)
         if args.keep:
             from loxodrome.rules.keep import from_files
 
@@ -253,12 +271,62 @@ def run(args: argparse.Namespace) -> int:
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []
         with output.native(args):
-            status = core.command("judge", [*flags, "--", str(layout), str(rows), *loaded], sources, stopped)
+            status = core.command("judge", [*flags, "--", str(layout), str(rows), *paths], sources, stopped)
         # Existing Make callers treat findings as a completed judgement.
         return 0 if args.make and not args.structured and status == 4 else status
     if args.json:
         flags.append("--json")
-    return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
+    return _profile(args, use, out / files[0].name, [*flags, str(layout), *paths, str(rows)])
+
+
+def checking(use: Path, selectors: list[str], errors: dict[Path, str]) -> tuple[Use, folder.Folder]:
+    """Select sources before editing, then load the declarations and examples once."""
+    python_folder(use)
+    files = python_files(use / "rules")
+    if selectors:
+        ids = {file: declared_id(file) for file in files}
+        files = [file for file, name in ids.items() if str(file) in selectors or name in selectors or name is None]
+    before = {file: file.read_bytes() for file in files} if selectors else {}
+    schema, refused = _prepare(use, files, warn=False)
+    loaded = Use(use, errors=errors, schema=schema)
+    if selectors:
+        # A broken folder still fails selector setup. A selected rule that broke
+        # during a fix is a failed check, even if its examples no longer load.
+        for file, why in errors.items():
+            if file not in before or before[file] == loaded.sources.read(file) or file not in loaded.ids:
+                raise SchemaError(why)
+    return loaded, folder.Folder(loaded, refused)
+
+
+def check(batch: folder.Folder, rules: list[Loaded]) -> dict[Path, str]:
+    """Run judge's admission checks, including trials and cached builds, without a map."""
+    if not rules:
+        return {}
+    root = _relative(batch.schema.folder)
+    work = Path("target", "try", root)
+    work.mkdir(parents=True, exist_ok=True)
+    layout = work / "schema.json"
+    folder.write_text(layout, batch.schema.layout)
+    modules: dict[str, Path] = {}
+    for file in dict.fromkeys(rule.file for rule in rules):
+        if file in batch.errors:
+            continue
+        base = work / file.stem
+        module = Path(f"{base}.wasm")
+        try:
+            batch.compile(file, base, module, False)
+        except (ValueError, SchemaError) as error:
+            batch.errors[file] = str(error)
+        else:
+            modules[str(module)] = file
+    budgets = root / "budgets.toml"
+    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    measures = sorted((root / "measures").glob("*.wasm"))
+    for name, why in core.check_files([*flags, "--", str(layout), *modules, *map(str, measures)]).items():
+        if name not in modules:
+            raise SchemaError(why)
+        batch.errors[modules[name]] = why
+    return batch.errors
 
 
 def _relative(path: Path) -> Path:
@@ -311,7 +379,44 @@ def _settings_error(files: list[Path]) -> bool:
     return False
 
 
-def _validate(files: list[Path]) -> int:
+def _prepare(use: Path, rules: list[Path], *, warn: bool) -> tuple[Schema, dict[Path, str]]:
+    """Finish every Ruff edit before type checking or importing any trusted source."""
+    if not rules or not (use / "schema.toml").is_file():
+        return schema_at(use), {}
+    kinds = _relative(use / "kinds.py")
+    sources = Sources(name_of(kinds))
+    errors: dict[Path, str] = {}
+    inputs: dict[Path, list[Path]] = {}
+    for file in rules:
+        try:
+            inputs[file] = [path for path in sources.files(file, before_fixes=True) if path != kinds]
+        except SyntaxError as error:
+            path = _relative(Path(error.filename or file))
+            errors[file] = f"{path}:{error.lineno}:{error.offset}: {error.msg}"
+        except (OSError, SchemaError, ValueError, ImportError) as error:
+            errors[file] = str(error)
+    paths = list(dict.fromkeys(path for group in inputs.values() for path in group))
+    if warn and paths:
+        what = rules[0] if len(rules) == 1 else f"{len(rules)} files"
+        print(
+            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
+    diagnostics: dict[Path, str] = {}
+    folder.validate(paths, _ruff, diagnostics)
+    # The layout includes a digest of words.py, which Ruff may have edited.
+    schema = schema_at(use)
+    folder.validate([p for p in paths if p not in diagnostics], _types, diagnostics)
+    for rule, group in inputs.items():
+        for path in group:
+            if path in diagnostics:
+                errors[rule] = diagnostics[path]
+                break
+    return schema, errors
+
+
+def _types(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(
@@ -334,15 +439,12 @@ def _validate(files: list[Path]) -> int:
             for line in checked.stdout.splitlines()
         ):
             print(NEAREST, file=sys.stderr)
-        return checked.returncode
+    return checked.returncode
+
+
+def _ruff(files: list[Path]) -> int:
     config = Path(__file__).with_name("rule.toml")
-    ruff = [*run, "ruff", "--config", str(config)]
-    what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
+    ruff = [sys.executable, "-m", "ruff", "--config", str(config)]
     for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
         result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
         if result.returncode:
@@ -363,15 +465,26 @@ def _validate(files: list[Path]) -> int:
 
 
 def _compile(
-    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+    use: Path,
+    file: Path,
+    base: Path,
+    module: Path,
+    lines: bool,
+    *,
+    explain: bool = False,
+    coverage: bool = False,
+    loaded: Use | None = None,
 ) -> int:
-    if not lines and (status := _validate([file])):
-        return status
-    loaded = Use(use, file)
+    loaded = loaded or Use(use, file)
     one = loaded.rule(str(file))
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
     flags.extend(["--kinds", loaded.schema.module.__name__])
-    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
+    declared = one.said(loaded.schema)
+    try:
+        folder.compile_rule(one, base, module, declared, flags)
+    except SchemaError:
+        return 2
+    return 0
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:

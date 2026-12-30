@@ -461,8 +461,8 @@ def editions(schema: Schema, names: Iterable[str]) -> dict[str, str]:
     return {name: declared[name]["edition"] for name in names}
 
 
-def named_in(module: types.ModuleType, *, helpers: list[types.ModuleType] | None = None) -> list[str]:
-    """Find imported measurements and optionally collect the local helper modules visited along the way."""
+def named_in(module: types.ModuleType, *, modules: dict[str, types.ModuleType] | None = None) -> list[str]:
+    """Find measurements in the rule and in its local helper modules."""
     folder = Path(module.__file__ or "").resolve().parent.parent
     found: set[str] = set()
     seen = {module.__name__}
@@ -475,7 +475,11 @@ def named_in(module: types.ModuleType, *, helpers: list[types.ModuleType] | None
             if isinstance(value, Measurement):
                 found.add(value.name)
                 continue
-            other = value if isinstance(value, types.ModuleType) else sys.modules.get(getattr(value, "__module__", ""))
+            other = (
+                value
+                if isinstance(value, types.ModuleType)
+                else (modules or sys.modules).get(getattr(value, "__module__", ""))
+            )
             if other is None or other.__name__ in seen:
                 continue
             # A file with words can have the name too.
@@ -493,11 +497,13 @@ def named_in(module: types.ModuleType, *, helpers: list[types.ModuleType] | None
                         if isinstance(here, Measurement) and not isinstance(here, EngineWord)
                     ]
                     found.update(here.name for here in some if here.name in used)
-            elif Path(getattr(other, "__file__", None) or "/").resolve().is_relative_to(folder):
+            elif (
+                other.__name__ in modules
+                if modules is not None
+                else Path(getattr(other, "__file__", None) or "/").resolve().is_relative_to(folder)
+            ):
                 seen.add(other.__name__)
                 left.append(other)
-                if helpers is not None:
-                    helpers.append(other)
     return sorted(found)
 
 

@@ -9,7 +9,9 @@ from tempfile import TemporaryDirectory
 
 from loxodrome.console import COMMANDS
 
-CASES = """check .
+# Compare a cold compile first. A successful check now warms the judge's cache.
+CASES = """compile .
+check .
 check . bin.fill
 find . Bin.level
 find . Bin.level --json
@@ -20,7 +22,6 @@ said . bin.fill
 schema-change . schema.toml
 schema-change . schema.toml --json
 upgrade .
-compile .
 compile .
 try . --json
 try rules/bin_fill.py --json

@@ -1,10 +1,8 @@
 """Read a folder containing `schema.toml` and `rules/`."""
 
 from __future__ import annotations
-import __future__
 
 import ast
-import importlib
 import json
 import os
 import sys
@@ -21,7 +19,8 @@ from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
-from loxodrome.rules.schema import Schema, _MapText, schema_of
+from loxodrome.rules.schema import Schema, schema_of
+from loxodrome.rules.sources import Sources, name_of
 
 
 class Loaded:
@@ -31,11 +30,19 @@ class Loaded:
     or loading raises SchemaError. Examples come from uppercase `EXAMPLES`.
     """
 
-    def __init__(self, module: types.ModuleType, file: Path, author: settings.Settings | None = None) -> None:
+    def __init__(
+        self,
+        module: types.ModuleType,
+        file: Path,
+        author: settings.Settings | None = None,
+        *,
+        sources: Sources | None = None,
+    ) -> None:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
-        source = file.read_bytes() if file.is_file() else None
+        self.inputs = sources.inputs(file) if sources else None
+        source = sources.read(file) if sources else file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         found = rules_in(module)
         if len(found) != 1:
@@ -47,17 +54,8 @@ class Loaded:
         self.examples: list[Example] = getattr(module, "EXAMPLES", [])
         #: Budget multiplier from `budgets.toml` beside the schema.
         self.times = 1
-        helpers: list[types.ModuleType] = []
         #: Names of the measurements that it can ask for.
-        self.measures = named_in(module, helpers=helpers)
-        if source is not None:
-            _limit_searches(module, file, source)
-        for helper in helpers:
-            # As in the compiler, only a file at its local import path is a
-            # rule source. A project can also contain a virtual environment.
-            path = Path(*helper.__name__.split(".")).with_suffix(".py")
-            if (origin := getattr(helper, "__file__", None)) and Path(origin).resolve() == path.resolve():
-                _limit_searches(helper, path)
+        self.measures = named_in(module, modules=sources.modules if sources else None)
         #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
         self._settings = author or settings.read(file, source)
@@ -95,19 +93,20 @@ class Use:
     and malformed declarations raise SchemaError.
     """
 
-    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        only: Path | None = None,
+        *,
+        errors: dict[Path, str] | None = None,
+        schema: Schema | None = None,
+    ) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
-        self.schema: Schema = schema_at(folder)
-        # Ignore old timestamp-based bytecode, even for same-size edits.
-        with TemporaryDirectory() as cache:
-            previous = sys.pycache_prefix
-            try:
-                sys.pycache_prefix = cache
-                self._load(only, errors)
-            finally:
-                sys.pycache_prefix = previous
+        self.schema = schema or schema_at(folder)
+        self.sources = Sources(self.schema.module.__name__, self.schema.module)
+        self._load(only, errors)
 
     def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
         folder = self.folder
@@ -120,8 +119,8 @@ class Use:
             if errors is None or file not in errors:
                 try:
                     # Reject computed defaults before executing trusted rule code.
-                    author = settings.read(file)
-                    one = Loaded(self.module(f"rules/{file.name}"), file, author)
+                    author = settings.read(file, self.sources.read(file))
+                    one = Loaded(self.module(f"rules/{file.name}"), file, author, sources=self.sources)
                 except (SchemaError, OSError, ValueError) as error:
                     if errors is None:
                         raise
@@ -132,7 +131,7 @@ class Use:
                     loaded.append(one)
                     continue
             # Do not execute a rejected file just to find out which id it claims.
-            if (declared := _declared_id(file)) is not None:
+            if (declared := declared_id(file)) is not None:
                 self.ids[file] = declared
         by_id: dict[str, list[Path]] = {}
         for file, name in self.ids.items():
@@ -156,7 +155,13 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        return _import(self.folder / file)
+        path = self.folder / file
+        try:
+            return self.sources.module(name_of(path))
+        except SchemaError:
+            raise
+        except (Exception, SystemExit) as wrong:
+            raise SchemaError(f"{path} does not load. {told(wrong)}") from wrong
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -206,7 +211,7 @@ def schema_at(folder: Path) -> Schema:
         _check_previous(kinds, previous)
     name = _name(kinds)
     layout = printed("layout", file)
-    if name in sys.modules:
+    if name in sys.modules and Path(getattr(sys.modules[name], "__file__", "") or "").resolve() == kinds.resolve():
         schema = schema_of(sys.modules[name])
         if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
@@ -214,7 +219,7 @@ def schema_at(folder: Path) -> Schema:
         if stale:
             _generate(kinds, previous, content)
         module = types.ModuleType(name)
-        module.__file__ = str(kinds)
+        module.__file__ = str(kinds.absolute())
         exec(compile(text, str(kinds), "exec"), module.__dict__)
         sys.modules[name] = module
         schema = schema_of(module)
@@ -374,14 +379,15 @@ def _budgets(folder: Path) -> dict[str, tuple[int, str]]:
 def _name(file: Path) -> str:
     """Files are imported by their path from here, such as `example.playground.kinds`."""
     here = Path.cwd()
+    # Callers of schema_at can also import the generated types directly.
     if str(here) not in sys.path:
         sys.path.insert(0, str(here))
     if not file.resolve().is_relative_to(here.resolve()):
         raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
-    return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
+    return name_of(file)
 
 
-def _declared_id(file: Path) -> str | None:
+def declared_id(file: Path) -> str | None:
     """Recover a single literal @rule id when validation or import failed."""
     try:
         body = ast.parse(file.read_bytes(), filename=str(file)).body
@@ -406,69 +412,3 @@ def _declared_id(file: Path) -> str | None:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 ids.append(arg.value)
     return ids[0] if len(ids) == 1 else None
-
-
-def _receiver(value: object) -> object:
-    # Python dispatches 'part in text' on text alone. A map value already
-    # knows the byte limit, but a literal or a constant on the right does not.
-    return _MapText(value) if type(value) is str else value
-
-
-class _Searches(ast.NodeTransformer):
-    @staticmethod
-    def receiver(value: ast.expr) -> ast.Call:
-        name = ast.Name(id="<text receiver>", ctx=ast.Load())
-        return ast.copy_location(ast.Call(func=name, args=[value], keywords=[]), value)
-
-    def visit_Compare(self, node: ast.Compare) -> ast.Compare:
-        self.generic_visit(node)
-        for at, op in enumerate(node.ops):
-            if isinstance(op, (ast.In, ast.NotIn)):  # codespell:ignore notin
-                node.comparators[at] = self.receiver(node.comparators[at])
-        return node
-
-    def visit_Call(self, node: ast.Call) -> ast.Call:
-        self.generic_visit(node)
-        if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
-            node.func.value = self.receiver(node.func.value)
-        return node
-
-
-def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None = None) -> None:
-    """Give search receivers the byte limit, even when the rule was imported before Use."""
-    namespace = vars(module)
-    if "<text receiver>" in namespace:
-        return
-    tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
-    # An editor or test running compile() can pass on its annotation mode.
-    functions_here = (
-        fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace
-    )
-    flags = next((fn.__code__.co_flags for fn in functions_here), 0) & __future__.annotations.compiler_flag
-
-    def functions() -> dict[str, types.CodeType]:
-        code = compile(tree, str(file), "exec", flags, dont_inherit=True)
-        return {one.co_name: one for one in code.co_consts if isinstance(one, types.CodeType)}
-
-    # Compare with the code that was loaded. Never run a decorator or
-    # module body twice, or substitute code from a later edit to the file.
-    before = functions()
-    _Searches().visit(tree)
-    ast.fix_missing_locations(tree)
-    for name, checked in functions().items():
-        fn = namespace.get(name)
-        if not isinstance(fn, types.FunctionType) or fn.__globals__ is not namespace:
-            continue
-        if fn.__code__ == before.get(name) and fn.__code__ != checked:
-            namespace["<text receiver>"] = _receiver
-            fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
-
-
-def _import(file: Path) -> types.ModuleType:
-    name = _name(file)
-    try:
-        return importlib.import_module(name)
-    except SchemaError:
-        raise
-    except (Exception, SystemExit) as wrong:
-        raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong

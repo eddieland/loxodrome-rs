@@ -4,6 +4,7 @@ A rule can come from any language. The engine sees only what is on this page: da
 
 For [promises to rule authors](docs/rule-stability.md), keep the source,
 examples, schema and settings. Rebuild compiled modules against this contract.
+For Python rules, `lox check` runs the examples in Python and in the compiled module before reporting `ok`.
 
 ## What it says about itself
 

@@ -1,6 +1,8 @@
 # Python compiler
 
-A Python rule can pass its examples in Python and still fail to build. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
+Run `lox check FOLDER` to test Python rules and their compiled examples before judging a map. Ruff finishes editing the local sources before the folder loads. Each load has its own modules, including helpers imported by other helpers. The compiler's `source_path` resolves dotted names for both readers and rejects competing file and package definitions. Python passes the same source text to the cache and the compiler.
+
+The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
 ## Why there is one
 

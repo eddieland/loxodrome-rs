@@ -603,24 +603,55 @@ pub(crate) fn on<T>(map: Map, judge: impl FnOnce() -> Result<T, String>) -> Resu
   said
 }
 
-pub(crate) fn judge(
-  schema: &str,
-  modules: &[Module],
-  Options {
-    source,
-    cost,
-    setup,
-    jobs,
-    mut limits,
-    spill,
-    unmeasured,
-    record_passes,
-  }: Options<'_>,
+/// Run the same admission checks as the judge, including trials, without a map.
+/// Give optional budget flags followed by the layout and module paths.
+/// Each failure names its module and the reason it was set aside.
+///
+/// # Errors
+/// Unreadable inputs, invalid budgets or failure to set up the host or
+/// measurements.
+pub fn check_files(given: Vec<String>) -> Result<BTreeMap<String, String>, String> {
+  let args = Arguments::parse(given)?;
+  let asked = (args.budgets.unwrap_or_default(), args.grants);
+  let [schema, modules @ ..] = args.files.as_slice() else {
+    return Err("give a schema and modules".into());
+  };
+  let schema = text(schema)?;
+  let modules = modules
+    .iter()
+    .map(|name| Module::read(name, None))
+    .collect::<Result<Vec<_>, _>>()?;
+  let ready = prepare(&schema, &modules, &asked, "", 1, false)?;
+  ready
+    .aside
+    .iter()
+    .chain(&ready.tried)
+    .map(|one| {
+      // A duplicate module id has no unambiguous file in the report.
+      // Python source duplicates have already been rejected by the builder.
+      let why = one["why"].as_str().ok_or("missing reason for stopped rule")?;
+      let file = one["file"].as_str().ok_or_else(|| why.to_owned())?;
+      Ok((file.to_owned(), why.to_owned()))
+    })
+    .collect()
+}
+
+struct Prepared<'a> {
+  all: Vec<Rule>,
+  pool: Option<crate::parallel::Pool<'a>>,
+  aside: Vec<Value>,
+  tried: Vec<Value>,
+  stopped_builds: BTreeMap<String, Value>,
+}
+
+fn prepare<'a>(
+  schema: &'a str,
+  modules: &'a [Module],
   (budgets, grants): &(Budgets, u32),
   profile: &str,
-  input: impl FnOnce() -> Result<Option<Map>, Value>,
-) -> Result<Value, String> {
-  let timings = setup.is_some();
+  jobs: usize,
+  cost: bool,
+) -> Result<Prepared<'a>, String> {
   strangers(profile, &[])?;
   let host = Host::new()?;
   let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
@@ -704,6 +735,40 @@ pub(crate) fn judge(
       }
     }
   }
+  Ok(Prepared {
+    all,
+    pool,
+    aside,
+    tried,
+    stopped_builds,
+  })
+}
+
+pub(crate) fn judge(
+  schema: &str,
+  modules: &[Module],
+  Options {
+    source,
+    cost,
+    setup,
+    jobs,
+    mut limits,
+    spill,
+    unmeasured,
+    record_passes,
+  }: Options<'_>,
+  asked: &(Budgets, u32),
+  profile: &str,
+  input: impl FnOnce() -> Result<Option<Map>, Value>,
+) -> Result<Value, String> {
+  let timings = setup.is_some();
+  let Prepared {
+    mut all,
+    pool,
+    aside,
+    tried,
+    stopped_builds,
+  } = prepare(schema, modules, asked, profile, jobs, cost)?;
   let default = limits.remove("");
   for rule in &mut all {
     rule.step_limit = limits.remove(rule.id()).or(default);
