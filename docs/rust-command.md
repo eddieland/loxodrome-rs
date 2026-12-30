@@ -113,6 +113,14 @@ exit code.
 - Completion of commands, options, kinds, columns, profiles and finding keys,
   and pressing Tab in bash and zsh in a real terminal. fish is asked what it
   would offer.
+- Every finding and gap of the starter written out by hand, because a fault in
+  the host would give the same wrong bytes twice.
+
+[`tests/test_rust_folders.py`](../tests/test_rust_folders.py) makes small
+folders at random, with links to nothing, folders named like files, names that
+sort in an unusual way and rules that share an id. It also makes command lines
+at random and compares how they end. `LOX_FOLDERS=400` runs more of them than
+the 24 of each kind in CI.
 
 `lox` accepts modules in `rules/` for the four commands below, so both run
 in the same compiled park.
@@ -134,20 +142,25 @@ None differed.
 
 The test removes the first three before it compares. For usage errors it
 checks the exit code, the stream and all of the envelope except `message`.
-The other rows are not compared.
+Where the exit code differs, the row says so and a test holds both codes. In
+every other case the Python code is right.
 
 | What | Python | Rust | Why |
 | --- | --- | --- | --- |
 | A line on stderr | "Ruff may rewrite …" | nothing | Nothing is rewritten |
-| `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` takes such a report with the compiled folder and refuses it with the sources, as another build |
-| Path of a module in `stopped` | `target/try/FOLDER/x.wasm` | `FOLDER/rules/x.wasm` | It is judged where it lies |
+| `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` refuses such a report with the sources, as another build, and takes it with a folder that has `schema.toml` and the modules in `rules/`. The folder from `lox compile --out` has `schema.json` instead, so there only `lox-rs report` works |
+| Path of a module in `stopped` | `target/try/FOLDER/x.wasm`, or `FOLDER/rules/x.py` for two rules with one id | `FOLDER/rules/x.wasm` | It is judged where it lies |
 | Help and usage errors | argparse | clap | They follow from one declaration. In the envelope only `message` differs |
 | Completion of `explain` without a run or report nearby | nothing | the ids of the compiled rules, as `post.near/` | A module says its id, so nothing has to be judged first |
 | Completion in bash after `:`, `=` or `@` | only `:` in `find` | all three | Bash cuts a word there, and the key of a pair has an `@` |
 | Completed words in bash | file names are quoted | all are | Each stays one word for the shell |
 | Completion of a damaged kept run | its keys if the JSON can be read | nothing | The digest of the report is checked |
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
-| `--ma` for `--map` | ambiguous with the hidden `--make` | accepted | `--make` is for the Makefile alone |
+| `--make` | hidden, builds other languages in the checkout | handed over, or refused with exit 2 | It is for the Makefile, and here is nothing to build |
+| A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | handed over, or refused with exit 2 | It needs Python, and without it the answer would lack a rule |
+| A module in `rules/` that cannot be read | left out by `explain`, `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass |
+| A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
+| Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
 | `report --to` | publishes to a Louvre | handed over, or refused with exit 2 | It needs a client that only the Python extra has |
 | A `--report` that is not JSON | the message of the parser | the same with the name of the file | |
@@ -158,7 +171,8 @@ The other rows are not compared.
 | Bytes of a kept run | zlib | miniz | The manifest and the inflated parts have the same form. Without a source digest the settings differ too. Each command replays the runs of the other |
 | `describe` and `types` | refuse if someone edited `kinds.py`, and write it if it is missing | neither | They read the schema alone |
 | A folder outside the working directory | refused | judged | Python has to import from there |
-| A manifest that is not UTF-8 | the words of the decoder | "Invalid kept run manifest." | Exit 2 in both |
+| A manifest, or a map for `--keep`, that is not UTF-8 | the words of the decoder | "Invalid kept run manifest." or the name of the map | Exit 2 in both |
+| `--keep` into a folder that is not there | names a random file | names the run | Exit 2 in both |
 | Ctrl-C | exit 130, with an envelope under `--json` | ended by the signal | A shell reports 130 for it too |
 | An argument that is not UTF-8 | used as it is | refused with exit 2 | The host takes text |
 
@@ -347,6 +361,11 @@ nothing of it is built here.
   `rules/*.wasm`, or `schema.json` with the modules beside it, as
   `lox compile --out` writes it. Measurements lie in `measures/` or beside
   the rules, as for `lox find`. Copy `budgets.toml` along if there is one.
+- **One function lists every folder**, in the order of the names. Rules sort
+  by name without the ending, as in `lox`. A link to nothing counts as a file
+  and stops the command, because the rest alone could look like a pass.
+- **Two rules with one id are both set aside**, even if one is on trial, and
+  the run cannot be kept. The host alone would judge the first.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` leaves the folder to `lox`, or refuses with exit 2, even with
   a module of the same name beside it. It cannot tell whether that module is an older build. `find`

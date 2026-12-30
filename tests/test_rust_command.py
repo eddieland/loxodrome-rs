@@ -103,15 +103,22 @@ class Pair:
         ]
         (out, err), (rust_out, rust_err) = [run.communicate(timeout=100) for run in runs]
         assert b"Traceback" not in err, err
+        # A rule that Python sets aside is named by its source.
+        out, err = (re.sub(rb"\b(rules/\w+)\.py\b", rb"\1.wasm", text) for text in (out, RUFF.sub(b"", err)))
         assert _built(out) == _built(rust_out), line
         assert _built(err) == _built(rust_err), line
         assert runs[0].returncode == runs[1].returncode, (line, err)
         return rust_out.decode(), runs[1].returncode
 
 
+RUFF = re.compile(
+    rb"Ruff may rewrite (?:[^\n]*\.py|\d+ files) to format it and apply lint fixes, including removing unused imports\.\n"
+)
+
+
 def _built(text: bytes) -> bytes:
     """Remove what only a run from sources can say, and where its modules lie."""
-    text = re.sub(rb"Ruff may rewrite [^\n]*\n", b"", text)
+    text = RUFF.sub(b"", text)
     text = re.sub(rb',\s*"source": ?"[0-9a-f]{16}"(?=\s*\})', b"", text)
     return re.sub(rb"(?:target/try/(?:tests/park/)?|(?:tests/park/)?rules/)(\w+\.wasm)", rb"MODULES/\1", text)
 
@@ -237,6 +244,38 @@ def test_calls_of_judge(mill: Pair, line: str, code: int) -> None:
     said = mill.same(line, code)
     if line.startswith("--json"):
         assert json.loads(said)["cli"]["exit"] == code
+    if code == 4:
+        # Both share the host, so a fault there gives the same bytes twice.
+        _is_right(said, line)
+
+
+def _is_right(said: str, line: str) -> None:
+    """The answers for map.json by hand: A holds 800 mm, B 801 and F does not say whether it is open."""
+    if "twice" in line:
+        keys = [f"schema.duplicate_id/B/bin/{row}@id" for row in (1, 2)]
+        if said.startswith("{"):
+            report = json.loads(said)
+            assert [one["key"] for one in report["findings"]] == keys
+            assert [one["key"] for one in report["gaps"]] == ["bin.fill/B"]
+        assert "duplicate_id" in said and "was left out" in said
+        return
+    limit = 750 if "low.toml" in line else 800
+    found = [(id, level) for id, level in (("A", 800), ("B", 801)) if level > limit]
+    if not said.startswith("{"):
+        for id, level in found:
+            lon = {"A": "0.000000000", "B": "0.000010000"}[id]
+            why = f"{level} mm, the limit is {limit} mm (max_level_mm)"
+            assert f"warning: bin.fill: {id}: longitude {lon}°, latitude 0.000000000°: {why}" in said
+        assert f"findings: {len(found)}, without a verdict: 1, rules that stopped: 0" in said
+        if "--text" in line:
+            assert f"First finding key: bin.fill/{found[0][0]} " in said
+        return
+    report = json.loads(said)
+    start = 1 if "--offset" in line else 0
+    seen = [(one["key"], one["measured"], one["limit"]["value"]) for one in report["findings"]]
+    assert seen == [(f"bin.fill/{id}", level, limit) for id, level in found[start:]]
+    assert [one["key"] for one in report["gaps"]] == ["bin.fill/F"][start:]
+    assert report["stopped"] == report["problems"] == []
 
 
 @pytest.mark.xdist_group("park")
@@ -297,6 +336,116 @@ def test_the_choice_of_a_format(mill: Pair) -> None:
     assert mill.same(f"{judge} --record-passes", 4, CLAUDECODE="1").startswith("{\n")
     assert mill.same("types .", 0, OPENCODE="1").startswith("//")
     assert mill.same("types .", 0, LOX_OUTPUT="json").startswith('{"cli"')
+
+
+@pytest.mark.parametrize(
+    ("maps", "code"),
+    [
+        ({"a.json": "low", "a.1.json": "high"}, 4),  # a.1.json comes first.
+        ({"a.json": "high", "a.1.json": "low"}, 0),
+        ({"a.json": "low", "0.json": "nowhere"}, 3),
+        ({"a.json": "low", "b.json": "nowhere"}, 0),
+        ({"a.json": "low", "0.json": "folder"}, 3),
+        ({"a.json": "low", ".0.json": "high"}, 4),
+        ({"a.json": "low", "0.JSON": "high"}, 0),
+    ],
+)
+@pytest.mark.xdist_group("first")
+def test_which_map_comes_first(mill: Pair, maps: dict[str, str], code: int) -> None:
+    rows = (mill.python / "map.json").read_bytes()
+    for side in (mill.python, mill.rust):
+        shutil.rmtree(side / "data", ignore_errors=True)
+        (side / "data").mkdir()
+        for name, what in maps.items():
+            if what == "nowhere":
+                (side / "data" / name).symlink_to("nowhere")
+            elif what == "folder":
+                (side / "data" / name).mkdir()
+            else:
+                (side / "data" / name).write_bytes(rows if what == "high" else rows.replace(b"801", b"799"))
+    said = json.loads(mill.same("--json judge", code))
+    assert [one["key"] for one in said.get("findings", [])] == (["bin.fill/B"] if code == 4 else [])
+    mill.same("judge", code)
+
+
+def test_a_source_that_cannot_be_read_is_never_passed_over(tmp_path: Path) -> None:
+    """Python sets it aside with 1. Without Python nothing can be said, so 2."""
+    pair = _mill(tmp_path)
+    line = ["judge", "--map", "low.json"]
+    pair.write("low.json", (pair.python / "map.json").read_bytes().replace(b"801", b"799"))
+    pair.same(" ".join(line), 0)
+    pair.write("rules/__init__.py", b"")
+    pair.same(" ".join(line), 0)
+    for name in ("fault__init__.py", "other.py"):
+        for is_link in (False, True):
+            for side in (pair.python, pair.rust):
+                file = side / "rules" / name
+                file.symlink_to("nowhere.py") if is_link else file.write_text("def (")
+            assert subprocess.run([LOX, *line], cwd=pair.python, capture_output=True).returncode == 1
+            assert name in rust(*line, cwd=pair.rust, code=2).stderr
+            for side in (pair.python, pair.rust):
+                (side / "rules" / name).unlink()
+    # A module that cannot be read is missing from the answer as well.
+    (pair.rust / "rules/other.wasm").symlink_to("nowhere")
+    assert "rules/other.wasm" in rust(*line, cwd=pair.rust, code=2).stderr
+
+
+def test_two_rules_with_one_id(tmp_path: Path) -> None:
+    """Neither is judged, even if the last one is on trial."""
+    pair = _mill(tmp_path)
+    rule = (pair.python / "rules/bin_fill.py").read_text()
+    pair.write("low.json", (pair.python / "map.json").read_bytes().replace(b"801", b"799"))
+    twins = [rule.replace("version=1,", "version=1, trial=True,"), rule.replace("version=1,", "version=2,")]
+    assert rule not in twins
+    for n, text in enumerate(twins):
+        # Compile it alone. A folder with both sets them aside.
+        alone = tmp_path / f"alone{n}"
+        shutil.copytree(pair.python, alone, ignore=shutil.ignore_patterns("target", "kinds.py", "__pycache__"))
+        (alone / "rules/bin_fill.py").write_text(text)
+        subprocess.run([LOX, "compile", "rules/bin_fill.py"], cwd=alone, check=True, capture_output=True)
+        (pair.python / f"rules/twin_{n}.py").write_text(text)
+        shutil.copy(alone / "target/try/bin_fill.wasm", pair.rust / f"rules/twin_{n}.wasm")
+        for form in ("judge --map low.json", "--json judge --map low.json", "judge --map low.json --json"):
+            report = pair.same(form, 1)
+            assert ("two rules are called bin.fill" if n == 0 else "duplicate id bin.fill") in report
+        assert json.loads(report)["builds"] == {}
+        assert not json.loads(pair.same("--json judge --map low.json", 1))["cli"]["ok"]
+        for form in ("judge --map low.json --keep run.lox", "--json judge --map low.json --keep run.lox"):
+            pair.same(form, 2)
+        assert not (pair.rust / "run.lox").exists()
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_kept_run_replaces_no_input(mill: Pair) -> None:
+    for side in (mill.python, mill.rust):
+        (side / "away").mkdir(exist_ok=True)
+        # The file does not exist yet, whichever name it has.
+        for name, target in (("to-budgets.toml", "budgets.toml"), ("round.lox", "away/../budgets.toml")):
+            (side / name).symlink_to(target)
+        (side / "here").symlink_to(".")
+    for name in ("rules/../budgets.toml", "to-budgets.toml", "round.lox", "here/budgets.toml", "none/../budgets.toml"):
+        for form in ("judge --map map.json --keep", "--json judge --map map.json --keep"):
+            assert "separate" in mill.same(f"{form} {name}", 2) or form.startswith("judge")
+        assert not (mill.rust / "budgets.toml").exists()
+    for name in ("rules/../schema.toml", "here/map.json"):
+        mill.same(f"judge --map map.json --keep {name}", 2)
+    mill.same("judge --map map.json --keep away/../run.lox", 4)
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_kept_run_leaves_the_files_of_others(mill: Pair) -> None:
+    """The names that lox-rs would take for a file that is not finished."""
+    folder = mill.rust / "crowd"
+    folder.mkdir()
+    # exec keeps the process id, so the files are there under that very id.
+    names = "crowd/.run.lox.$$.tmp crowd/.lox-$$-0.tmp crowd/.lox-$$-1.tmp"
+    line = f"for f in {names}; do echo mine > $f; done; exec {RUST} judge --map map.json --keep crowd/run.lox"
+    done = subprocess.run(["bash", "-c", line], cwd=mill.rust, capture_output=True)
+    assert done.returncode == 4, done.stderr
+    left = sorted(folder.iterdir())
+    assert len(left) == 4 and [file.read_text() for file in left[:3]] == ["mine\n"] * 3
+    mill.write("run.lox", (folder / "run.lox").read_bytes())
+    mill.same("replay run.lox", 0)
 
 
 def test_a_first_map_and_budgets(tmp_path: Path) -> None:
@@ -660,7 +809,15 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         ("find . Bin.level", 0),
         ("find . --like rules/bin_fill.py", 0),
         ("schema-change . schema.toml", 0),
+        ("judge . --map map.json --make", 0),
+        ("judge . --map map.json --keep broken.lox", 2),
+        ("judge . --map map.json", 1),
+        ("--json judge . --map map.json", 1),
     ]:
+        if code == 1 or "broken" in line:
+            # One source that is not there. It is set aside, not passed over.
+            (here / "rules/other.py").unlink(missing_ok=True)
+            (here / "rules/other.py").symlink_to("nowhere.py")
         runs = [
             subprocess.run(
                 [program, *line.split()], cwd=here, capture_output=True, env={**os.environ, "LOX_PYTHON": str(LOX)}
@@ -669,6 +826,7 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         ][1:]
         assert [run.returncode for run in runs] == [code, code], (line, runs)
         assert runs[0].stdout == runs[1].stdout and runs[0].stderr == runs[1].stderr, line
+    (here / "rules/other.py").unlink()
     # The same through PATH, and only there.
     ways: list[tuple[dict[str, str], int]] = [
         ({"LOX_PYTHON": "", "PATH": f"{LOX.parent}:{os.environ['PATH']}"}, 0),
@@ -860,8 +1018,105 @@ def test_a_press_of_tab(shell: str, tmp_path: Path) -> None:
     assert not (here / "bad").exists()
 
 
+@pytest.mark.xdist_group("mill")
+def test_a_wrong_number_of_workers(mill: Pair) -> None:
+    said = json.loads(mill.same("--json judge --map map.json --jobs -1", 2))
+    [problem] = said["cli"]["problems"]
+    assert problem["message"] == "--jobs needs a positive integer or auto"
+    assert problem["action"] == "Fix the diagnostic and retry."
+    mill.same("judge --map map.json --jobs 0 --jobs 2", 4)
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_folder_for_scratch_files_that_is_not_there(mill: Pair) -> None:
+    assert '"exit":4' in mill.same("--json judge --map map.json --spill .", 4, TMPDIR="/nowhere")
+    mill.same("--json judge --map map.json --spill nowhere", 2)
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_folder_that_python_cannot_import(mill: Pair) -> None:
+    """Modules import nothing, so lox-rs judges below a name with a hyphen."""
+    for side in (mill.python, mill.rust):
+        shutil.copytree(side / "rules", side / "new-place/rules")
+        shutil.copy(side / "schema.toml", side / "new-place")
+    line = ["judge", "new-place", "--map", "map.json"]
+    python = subprocess.run([LOX, *line], cwd=mill.python, capture_output=True, text=True)
+    assert python.returncode == 2 and "hyphen" in python.stderr
+    assert "bin.fill/B" in rust(*line, "--json", cwd=mill.rust, code=4).stdout
+
+
+@pytest.mark.xdist_group("built")
+def test_a_report_of_a_run_with_the_folder_of_its_modules(built: Pair, tmp_path: Path) -> None:
+    """A run of lox-rs has no digests of sources. This is what the page promises."""
+    out = f"--map tests/park/three.json --out {tmp_path}/page.html"
+    line = f"report tests/park --report run.json {out}"
+    built.same(line, 4)
+    done = subprocess.run(
+        [LOX, *f"report {PARK} {out} --report run.json".split()], cwd=built.python, capture_output=True
+    )
+    assert done.returncode == 2
+    # The folder that compile writes has no schema.toml. Only lox-rs reads it.
+    for side in (built.python, built.rust):
+        shutil.copytree(side / "tests/park/rules", side / "flat", dirs_exist_ok=True)
+        for module in (side / "tests/park/measures").glob("*.wasm"):
+            shutil.copy(module, side / "flat")
+        (side / "flat/schema.json").write_bytes(rust("layout", "tests/park", cwd=side, code=0).stdout.encode())
+    line = line.replace("report tests/park", "report flat")
+    python = subprocess.run([LOX, *line.split()], cwd=built.python, capture_output=True, text=True)
+    assert python.returncode == 2 and "flat has no schema.toml" in python.stderr
+    rust(*line.split(), cwd=built.rust, code=4)
+
+
+@pytest.mark.parametrize("target", ["/dev/full", "closed"])
+@pytest.mark.xdist_group("mill")
+def test_output_that_nobody_can_read(mill: Pair, target: str) -> None:
+    """The host decides the exit where it writes. Python adds 120 and 2 of its own."""
+
+    def run(line: str) -> tuple[list[int], list[str]]:
+        ends = []
+        for program, side in ((LOX, mill.python), (RUST, mill.rust)):
+            if target == "closed":
+                read, write = os.pipe()
+                os.close(read)
+            else:
+                write = os.open(target, os.O_WRONLY)
+            env = {name: value for name, value in os.environ.items() if name != "PYTHONUNBUFFERED"}
+            ends.append(
+                subprocess.run([program, *line.split()], cwd=side, stdout=write, stderr=subprocess.PIPE, env=env)
+            )
+            os.close(write)
+        return [end.returncode for end in ends], [_built(end.stderr).decode() for end in ends]
+
+    said = {
+        "judge --map map.json --json": 1,
+        "judge --map map.json": 1,
+        "judge --map broken.json --json": 1,
+        "judge --map broken.json --json --spill .": 1,
+        "judge --map map.json --json --spill .": 2,
+    }
+    for line, code in said.items():
+        ends, why = run(line)
+        assert ends == [code, code], (line, why)
+        if code == 2:
+            assert why[0] == why[1] and "cannot finish report" in why[1]
+    for line in (
+        "layout .",
+        "describe .",
+        "--json layout .",
+        "--help",
+        "replay run.lox",
+        "judge --map map.json --keep x.lox",
+    ):
+        if "run.lox" in line:
+            mill.same("judge --map map.json --keep run.lox", 4)
+        [python, other], why = run(line)
+        assert other == 1 and python in (1, 2, 120), (line, python, why)
+        assert ("No space left" in why[1]) == (target != "closed")
+
+
 @pytest.mark.xdist_group("park")
 def test_a_closed_pipe_is_quiet(park: Pair) -> None:
     line = f"set -o pipefail; {RUST} judge tests/park --map tests/park/results.json --json | head -c 1"
     done = subprocess.run(["bash", "-c", line], cwd=park.rust, capture_output=True, text=True)
-    assert done.stdout == "{" and done.stderr == ""
+    # The report can fit into the pipe before head ends, and is then written in full.
+    assert done.stdout == "{" and done.stderr == "" and done.returncode in (1, 4)

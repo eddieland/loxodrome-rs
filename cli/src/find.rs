@@ -277,7 +277,7 @@ impl Call {
   fn entries(&self, schema: &Schema) -> Result<(Vec<Entry>, Option<Entry>), Failure> {
     let mut modules = rules(&self.folder)?;
     if modules.is_empty() {
-      modules = files(&self.folder, &["wasm"])?;
+      modules = files(&self.folder, "wasm")?;
     }
     let (mut own, mut extra) = (Vec::new(), Vec::new());
     for file in modules {
