@@ -169,7 +169,7 @@ def run(args: argparse.Namespace) -> int:
             limitations=_LIMITS,
         )
         if args.structured:
-            args.response = response
+            args.result = response
         else:
             print(json.dumps(response, ensure_ascii=False, allow_nan=False))
         return 0
