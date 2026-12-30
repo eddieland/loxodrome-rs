@@ -8,7 +8,7 @@ import sys
 # One description, two examples (after init), then a next command.
 COMMANDS = {
     "init": ("Write a small working project in an empty folder", "init", "init mill", "check ."),
-    "describe": ("Read the schema", "describe .", "describe . --json", "find ."),
+    "describe": ("Read the schema", "describe .", "describe . > schema.md", "find ."),
     "find": ("Find rules by fields or words", "find . Bin.level", "find . --words full", "check ."),
     "said": ("Read a rule declaration and its settings", "said . bin.fill", "said . rules/bin_fill.py", "try ."),
     "check": ("Check the schema and Python examples", "check .", "check . bin.fill", "try ."),
@@ -61,8 +61,8 @@ COMMANDS = {
         "compile rules/bin_fill.py -o built/bin.wasm",
         "try .",
     ),
-    "types": ("Print TypeScript row types", "types .", "types . --json", "check ."),
-    "layout": ("Print the compiled schema", "layout .", "layout . --json", "compile ."),
+    "types": ("Print TypeScript row types", "types .", "types . > kinds.ts", "check ."),
+    "layout": ("Print the compiled schema", "layout .", "layout . > layout.json", "compile ."),
     "schema-change": (
         "Check a proposed schema against existing rules and data",
         "schema-change . schema.toml",
@@ -122,6 +122,8 @@ _LOCAL_JSON = {"schema-change", "try", "judge", "watch", "explain", "profile", "
 
 
 def _format(flags: list[str]) -> tuple[str, str]:
+    if not flags and not sys.stdout.isatty():
+        return "legacy", "default"
     formats = [word for word in flags if word in ("--text", "--json")]
     paging = any(word.partition("=")[0] in ("--limit", "--offset", "--full") for word in flags)
     if formats:
@@ -136,7 +138,7 @@ def _format(flags: list[str]) -> tuple[str, str]:
 def _main(args: list[str], mode: str, reason: str) -> int:
     if mode != "legacy" and args and args[0] in ("-h", "--h", "--he", "--hel", "--help"):
         args[0] = "help"
-    if args in ([], ["help"]):
+    if args == ["help"] or (not args and (mode != "legacy" or sys.stdout.isatty())):
         groups = "\n".join(f"  {group:<8} {names}" for group, names in _GROUPS.items())
         help_text = (
             "Run map checks with lox COMMAND [OPTIONS].\n"

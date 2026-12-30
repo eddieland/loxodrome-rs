@@ -92,6 +92,10 @@ def test_file_tab(shell: str) -> None:
         pytest.skip(f"{shell} unavailable")
     Path("complete.rc").write_text(invoke("completion " + shell).stdout)
     Path("map-unique.json").touch()
+    Path("winter map.json").touch()
+    Path("profiles").mkdir()
+    Path("profiles/first choice.toml").touch()
+    Path("profiles/O'Brien.toml").touch()
     parent, child = pty.openpty()
     flags = ["--norc", "--noprofile"] if shell == "bash" else ["-f"]
     with subprocess.Popen(
@@ -104,6 +108,7 @@ def test_file_tab(shell: str) -> None:
         os.close(child)
         try:
             setup = "autoload -Uz compinit; compinit -D; bindkey -e; " if shell == "zsh" else ""
+            setup += 'lox() { echo "ARGS-$# <$3>"; }; '
             os.write(parent, (setup + "source complete.rc; echo READY-$((3+4))\n").encode())
 
             def until(needle: bytes) -> None:
@@ -114,9 +119,14 @@ def test_file_tab(shell: str) -> None:
                     buf += os.read(parent, 4096)
 
             until(b"READY-7")
-            # Ctrl-A inserts echo before the completed command.
-            os.write(parent, b"lox judge --map map-uni\t\x01echo SEEN-7 \n")
-            until(b"SEEN-7 lox judge --map map-unique.json")
+            for flag, prefix, name in (
+                ("--map", "map-uni", "map-unique.json"),
+                ("--map", "win", "winter map.json"),
+                ("--profile", "profiles/fi", "profiles/first choice.toml"),
+                ("--profile", "profiles/O", "profiles/O'Brien.toml"),
+            ):
+                os.write(parent, f"lox judge {flag} {prefix}\t\n".encode())
+                until(f"ARGS-3 <{name}>".encode())
         finally:
             os.close(parent)
             proc.terminate()
