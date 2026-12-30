@@ -1,0 +1,28 @@
+crs = "OGC:CRS84"
+name = "paths"
+version = 1
+
+[kind.Bank]
+about = "Part of a bank of a walk."
+
+[kind.Bank.geometry]
+holds = "line"
+required = true
+about = "The bank as surveyed in the park."
+
+[kind.Walk]
+about = "A walk between two edges."
+
+[kind.Walk.left]
+links = "Bank"
+at_least = 1
+about = "One bank in order."
+
+[kind.Walk.right]
+links = "Bank"
+at_least = 1
+about = "The other bank in order."
+
+[kind.Walk.beside]
+links = "Walk"
+about = "The neighbouring walks in survey order."

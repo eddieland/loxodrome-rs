@@ -1,0 +1,6 @@
+severity = "warning"
+max_difference_mm = 500
+why = "A half metre difference stands out."
+
+[comparison]
+max_difference_mm = "exact"

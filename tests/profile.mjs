@@ -44,5 +44,27 @@ const most = Math.max(...drops.measurements.map(({ share }) => share));
 if (!(most > 0.2)) wrong.push(`measurements have ${JSON.stringify(drops.measurements)}`);
 if (drops.try.some(({ what }) => what === "asked again")) wrong.push(drops.try[0].text);
 
+// New handles on every judgement. The first walk is the only one nobody
+// has yet seen when it measures itself. Avoid assertions on sampled time.
+const width = "bench/width/rules/odd_width.py";
+const walk = Array.from({ length: 400 }, (_, i) => ({
+  id: String(i), left: ["l" + i], right: ["r" + i],
+  beside: [i - 2, i - 1, i + 1, i + 2].filter(j => j >= 0 && j < 400).map(String),
+}));
+const bank = walk.flatMap(({ left, right }, i) => [...left, ...right].map((id, side) => {
+  const y = i * 50000 + side * 12000;
+  return { id, geometry: [[0, y], [6000, y]] };
+}));
+writeFileSync("target/profile/walks.json", JSON.stringify({ crs: "OGC:CRS84", bank, walk }));
+const widths = run(width, "walks").rules[0];
+const lines = readFileSync(width, "utf8").split("\n");
+for (const word of ["along_open", "along_stat"]) {
+  const one = widths.across.find(item => item.word === word);
+  const repeats = text => one?.lines.find(at => at.file.endsWith(width) && lines[at.line - 1].includes(text))?.repeats;
+  if (one?.calls !== 1994 || one.repeats !== 1594 || repeats("walk.right") !== 399 || repeats("other.right") !== 1195) {
+    wrong.push(`lost the two sources of repeated widths for ${word}: ${JSON.stringify(one)}`);
+  }
+}
+
 console.log(wrong.length ? wrong.join("\n") : "a profile has the names and lines of the author, in three languages");
 process.exitCode = wrong.length ? 1 : 0;
