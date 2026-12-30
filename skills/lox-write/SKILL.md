@@ -13,7 +13,13 @@ import it and Ruff can edit it. The wheel builds Python.
    ```sh
    lox find . Bin.level
    lox find . --words "too full"
+   lox find . --words "crosses itself"
    ```
+
+   Before writing a measurement or computing it outside the rule, search
+   by what it does. Check the measurements even if no rule matches. See
+   “Find a measurement” in the Python guide under “Write a rule”.
+   Import `own_crossings` for one line or `crossings` for two from `kinds.py`.
 
    Read the closest rule and its settings. A field hit means it can read the
    field. A word hit may just be a comment. Extend a suitable rule.
