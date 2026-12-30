@@ -71,6 +71,7 @@ distances
 
 geometry
 rules
+Python that compiles <subset>
 kinds
 maps
 extras
