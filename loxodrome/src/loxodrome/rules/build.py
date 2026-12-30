@@ -317,7 +317,14 @@ def _settings_error(files: list[Path]) -> bool:
 
 def _emitting_returns(tree: ast.Module, source: bytes) -> bytes | None:
     """Show mypy the Done() implicit in a checked bare return, preserving line numbers."""
-    judge = next(fn for fn in tree.body if isinstance(fn, ast.FunctionDef) and fn.decorator_list)
+    judge = next(
+        fn
+        for fn in tree.body
+        if isinstance(fn, ast.FunctionDef)
+        and fn.decorator_list
+        and isinstance(fn.returns, ast.Name)
+        and fn.returns.id == "Result"
+    )
     bare = [node for node in ast.walk(judge) if isinstance(node, ast.Return) and node.value is None]
     if not bare:
         return None

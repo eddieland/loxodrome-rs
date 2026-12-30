@@ -236,6 +236,24 @@ def test_bare_return_finishes_emissions(tmp_path: Path) -> None:
     assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
 
 
+def test_lox_check_finds_the_emitting_rule_after_a_decorated_helper(tmp_path: Path) -> None:
+    from tests.test_plain_review import project
+    from tests.test_settings_decorator import PARK, command
+
+    source = project(tmp_path) / "chute_visits.py"
+    helper = """from functools import cache
+
+
+@cache
+def label() -> str:
+    return "park"
+
+
+"""
+    source.write_text(CROSSINGS.replace("@rule(", helper + "@rule(").replace("return Done()", "return"))
+    assert "chute.visits" in command(tmp_path, "--text", "check", PARK)
+
+
 def test_return_a_decision_helper(tmp_path: Path) -> None:
     source = SURVEY.replace(
         "    known =", "    return decide(chute)\n\ndef decide(chute: Chute) -> Result:\n    known ="
