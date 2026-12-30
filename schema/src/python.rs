@@ -23,6 +23,10 @@ fn source(layout: &Layout, legacy: bool) -> String {
   let mut names = BTreeSet::from(["Schema"]);
   let mut body = String::new();
   for (name, units) in &layout.quantities {
+    if layout.implicit.contains(name) {
+      names.insert(name);
+      continue;
+    }
     if built_in(name).is_some() {
       if layout
         .kinds
@@ -208,4 +212,25 @@ fn escaped(text: &str) -> String {
     }
   }
   out
+}
+
+#[cfg(test)]
+mod tests {
+  use super::print;
+  use crate::read;
+
+  #[test]
+  fn implicit_and_explicit_quantities() {
+    let header = "name='park'\nversion=1\ncrs='OGC:CRS84'\n";
+    let plain = read("park", header).unwrap();
+    assert_eq!(plain.quantities.len(), 1);
+    let chute = "[kind.Chute]\nabout='A slide.'\n[kind.Chute.grade]\nabout='Slope.'\nholds='Slope'\nunit='pct'";
+    let implicit = read("park", &format!("{header}{chute}")).unwrap();
+    assert_eq!(implicit.quantities["Slope"]["pct"], 10.);
+    assert!(print(&implicit).contains("Schema, Slope, Thing"));
+    assert!(!print(&implicit).contains("class Slope"));
+    let own = read("park", &format!("{header}[quantity.Slope]\nunits={{pct=1}}\n{chute}")).unwrap();
+    assert_eq!(own.quantities["Slope"]["pct"], 1.);
+    assert!(print(&own).contains("class Slope(Quantity)"));
+  }
 }

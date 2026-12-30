@@ -392,6 +392,22 @@ vertex. The engine checks the height in the survey unit after conversion.
 JSON files that differ only in writing `2000.0` or `2000` have different
 source digests because `map_digest` hashes the original bytes.
 
+## Units in Python rules
+
+A quantity still occupies one base-unit f64. For a quantity absent from
+the layout, use the [default scales](digest/src/units.rs). Explicit
+tables keep their meaning. A column or measurement using a default type
+includes its units in the printed layout. A rule using the type alone
+needs no new layout entry. The module still records the named units it
+uses. Format 3 supports exact comparison or rounding to one named unit.
+
+Length divided by length gives a plain f64. For a slope in mm/m, multiply
+the signed fall in µm by 1000 before dividing by the horizontal run in µm.
+For area in dm² multiply the lengths in µm then divide by 10¹⁰, or multiply
+the polygon measurement in m² by 100. For speed in mm/s divide µm by ms.
+Keep fractions in each operation. Division by either signed zero leaves
+an arithmetic gap. The existing `part_of` keeps its zero fallback.
+
 ## Map coverage
 
 Without `covers`, supplied tables have their usual global scope. For a window the host can give this header alongside the tables.
