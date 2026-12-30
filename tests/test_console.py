@@ -1,10 +1,12 @@
 """Public command protocol and real shell adapters."""
 
+import json
 import os
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from loxodrome.console import COMMANDS
@@ -48,3 +50,133 @@ def test_named_starter() -> None:
     assert "not empty" in invoke("init", 2).stderr
     os.chdir("rules")
     assert "ok    bin.fill" in invoke("check . bin.fill").stdout
+
+
+def machine(args: str, code: int = 0, /, **env: str) -> dict[str, Any]:
+    data = dict(json.loads(invoke(args, code, **env).stdout))
+    cli = data["cli"]
+    assert cli["version"] and cli["next"].startswith("lox ")
+    assert cli["exit"] == code and cli["ok"] == (code == 0)
+    for problem in cli["problems"]:
+        assert {"rule", "file", "line", "action", "message"} <= problem.keys()
+    return data
+
+
+def test_results() -> None:
+    calls = {
+        "init": "",
+        "check": ".",
+        "said": ". bin.fill",
+        "describe": ".",
+        "layout": ".",
+        "types": ".",
+        "compile": ".",
+        "find": ". Bin.level",
+        "try": ".",
+        "upgrade": ".",
+        "schema-change": ". schema.toml",
+        "judge": "--map map.json --keep run.lox",
+        "replay": "run.lox",
+        "report": "run.lox",
+        "watch": "rules/bin_fill.py --map map.json --once",
+        "profile": "rules/bin_fill.py --map map.json",
+        "fuzz": ". --cases 2",
+        "explain": "bin.fill/B run.lox",
+        "completion": "fish",
+    }
+    assert calls.keys() == COMMANDS.keys()
+    for name, options in calls.items():
+        data = machine(f"--json {name} {options}", 4 if name in ("judge", "report") else 0)
+        assert data["cli"]["command"] == name
+        assert len(data) > 1
+    assert machine("--json explain bin.fill/B run.lox")["version"] == 1
+    assert invoke("init", 2).stderr
+    os.chdir("rules")
+    judged = machine("--json judge .. --map ../map.json", 4)
+    assert judged["cli"]["status"] == "findings"
+    assert judged["findings"][0]["key"] == "bin.fill/B"
+    invoke(judged["cli"]["next"].removeprefix("lox "))
+    assert machine("check . bin.fill --json")["rules"][0]["ok"]
+    assert machine("--json try bin_fill.py")["rule"]["id"] == "bin.fill"
+
+
+def test_judge_text() -> None:
+    invoke("init")
+    assert "bin.fill/B" in invoke("judge --text --map map.json", 4).stdout
+    Path("map.json").write_text("{")
+    for opt in ("", " --keep refused.lox"):
+        bad = invoke("judge --map map.json --text" + opt, 3)
+        assert "map.json" in bad.stderr and not bad.stdout
+    assert machine("--json judge --map map.json", 3)["cli"]["problems"]
+
+
+def test_diagnostics() -> None:
+    invoke("init")
+    path = Path("rules/bin_fill.py")
+    path.write_text('print("source noise")\n' + path.read_text().replace('fails("B", mm(801)', 'fails("B", mm(802)'))
+    result = invoke("check . --json", 1)
+    assert "source noise" in result.stderr and "source noise" not in result.stdout
+    issue = json.loads(result.stdout)["cli"]["problems"][0]
+    assert issue["file"] == str(path) and issue["rule"] == "bin.fill" and "802" in issue["message"]
+    assert 'Example("Over"' in path.read_text().splitlines()[issue["line"] - 1]
+    assert machine("--json find .", 2)["cli"]["problems"]
+    path.write_text(path.read_text().partition("\n")[2])
+    for name in ("find .", "layout .", "describe .", "said . bin.fill"):
+        assert "may rewrite" not in invoke(name + " --json").stderr
+
+
+def test_pages_and_empty_returns() -> None:
+    invoke("init")
+    path = Path("map.json")
+    rows = json.loads(path.read_text())
+    args = "judge . --map map.json"
+    rows["bin"] = [dict(rows["bin"][1], id=str(i)) for i in range(500)]
+    path.write_text(json.dumps(rows))
+    page = machine("--json " + args + " --limit 10", 4)
+    assert len(page["findings"]) == 10
+    assert page["cli"]["page"]["totals"]["findings"] == 500
+    more = machine(args + " --json " + page["cli"]["page"]["more"], 4)
+    full = machine("--json " + args, 4)
+    assert len(full["findings"]) == 500 and full["findings"][10:20] == more["findings"]
+    tried = machine("--json try rules/bin_fill.py --map map.json --limit 10")
+    assert tried["map"]["findings"] == 500 and len(tried["map"]["fail"]) == 10
+    rows["bin"] = []
+    path.write_text(json.dumps(rows))
+    assert "No measurements" in invoke(args + " --text").stdout
+    assert machine("--json " + args)["unmeasured"] == ["bin.fill"]
+    assert machine("--json " + args + " --keep empty.lox")["unmeasured"] == ["bin.fill"]
+    assert machine("replay empty.lox --json")["same"]
+    rows["bin"] = [dict(id="A", geometry=[0, 0], level=800, open_top=False)]
+    path.write_text(json.dumps(rows))
+    assert "No measurements" not in invoke(args + " --text").stdout
+    rule = Path("rules/bin_fill.py")
+    rule.write_text(
+        rule.read_text().replace(
+            "return Measured(bin.level)",
+            "if bin.level == mm(799):\n        return Measured.nothing()\n    return Measured(bin.level)",
+        )
+    )
+    rows["bin"][0]["level"] = 799
+    path.write_text(json.dumps(rows))
+    assert "No measurements" in invoke(args + " --text --jobs 2").stdout
+
+
+def test_local_json_stays_portable() -> None:
+    invoke("init")
+    for cmd in (
+        "judge . --map map.json",
+        "try .",
+        "find . Bin.level",
+        "explain bin.fill/B --map map.json",
+        "schema-change . schema.toml",
+    ):
+        code = 4 if cmd.startswith("judge") else 0
+        raw = json.loads(invoke(cmd + " --json", code).stdout)
+        assert "cli" not in raw
+        result = machine("--json " + cmd, code)
+        assert result.pop("cli")["command"] == cmd.split()[0]
+        assert raw == result
+    assert not invoke("find nowhere --json", 2).stdout
+    assert machine("--json find nowhere", 2)["cli"]["problems"]
+    assert "cli" not in json.loads(invoke("said . bin.fill").stdout)
+    assert "cli" not in json.loads(invoke("layout .").stdout)

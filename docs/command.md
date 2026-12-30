@@ -9,7 +9,7 @@ lox
 lox init
 lox find . Bin.level
 lox check .
-lox judge . --map map.json
+lox judge . --map map.json --text
 lox explain bin.fill/B --map map.json
 ```
 
@@ -48,6 +48,50 @@ Tab reads literal declarations near the start of source files (first 64 KiB).
 Computed names can be missing and commented or invalid declarations can appear.
 It reads up to 16 MiB per report, including preceding expanded slots of a kept
 run. It does no source imports, type checking, compiling or cache writes.
+
+## Explicit formats
+
+Put `--json` **before the command** for a single result with CLI metadata.
+Use `--text` for human output, including the first finding key and notice
+of unmeasured rules on judge. These flags work with help too.
+
+```sh
+lox --json check .
+lox --json judge . --map map.json --limit 10
+lox --json judge . --map map.json --limit 10 --offset 10
+lox --json judge . --map map.json --full --record-passes > run.json
+lox report . --map map.json --report run.json
+```
+
+**0.1.0 callers.** The old `lox judge . --map map.json --json` still writes
+the portable report. The same local option on try, watch, explain, find,
+profile, fuzz and schema-change keeps its original format and error streams.
+A new paging option opts into the envelope. For commands without a previous
+JSON mode, either position works. Ordinary said, layout and judge with
+`--record-passes` keep their original JSON. The enhanced guide is
+`lox help COMMAND`. A bare `--help` keeps the original usage page.
+
+Each JSON response is one object, one per save for watch. The results stay at
+the root where existing clients read them. Added `cli` contains `command`,
+package `version`, `exit`, `ok` (exit zero), `next`, and `problems` with
+`message`, `action`, `file`, `line` and `rule` (null when unknown).
+A rule's `version` and map `problems` keep their meanings. On exit 4, `cli.status` is `findings`.
+A finding is a verdict, separate from CLI diagnostics. Even a usage error gives a JSON
+response. Logs and compiler messages go to stderr. Use `--once` for a single
+watch result. Use `--text` for Markdown, TypeScript and completion scripts.
+
+Use `--limit N` to bound each collection in check, try, judge, explain,
+find, schema-change or fuzz. `cli.page.totals` gives counts before slicing,
+including trials. Append `cli.page.more` to repeat for the next page.
+The entire run determines status. Pages rerun the command, so keep inputs
+fixed. For a folder try, page through rules and run try on one file for
+its later failures. Nested evidence can be large. Use full JSON for disk
+batches with `--spill` and for comparisons.
+
+`unmeasured` names rules that completed with no calls or only empty returns
+and no emitted candidates. Inspect their scope, switches and data. A gap has
+its own explanation. Neither a gap nor an empty return establishes a pass.
+This field belongs to the command. Kept evidence and host comparisons omit it.
 
 ## Exit codes
 

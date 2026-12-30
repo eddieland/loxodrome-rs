@@ -79,7 +79,7 @@ def complete(args: list[str]) -> None:
         prefix = words[i] if i < len(words) else ""
         before = [w for w in words[:i] if w not in ("--json", "--text")]
         if not before:
-            values = ["--version", "--help"] if prefix.startswith("-") else [*spec, "help"]
+            values = ["--json", "--text", "--version", "--help"] if prefix.startswith("-") else [*spec, "help"]
         elif before == ["help"]:
             values = list(spec)
         else:

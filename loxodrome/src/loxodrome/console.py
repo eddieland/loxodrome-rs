@@ -98,24 +98,44 @@ def main() -> int:
         return 130
 
 
+# These commands already had a local --json. Keep the original serializers,
+# whitespace, failures and streaming behaviour for callers of that spelling.
+_LOCAL_JSON = {"schema-change", "try", "judge", "watch", "explain", "profile", "find", "fuzz"}
+
+
+def _format(flags: list[str]) -> tuple[str, str]:
+    formats = [word for word in flags if word in ("--text", "--json")]
+    paging = any(word.partition("=")[0] in ("--limit", "--offset", "--full") for word in flags)
+    if formats:
+        if flags[0] in _LOCAL_JSON and not paging and "--text" not in formats:
+            return "legacy", "local --json"
+        return formats[-1][2:], formats[-1]
+    if paging:
+        return "json", "paging"
+    return "legacy", "terminal" if sys.stdout.isatty() else "default"
+
+
 def _main(argv: list[str]) -> int:
-    reason = "terminal" if sys.stdout.isatty() else "default"
-    mode = "text"
-    args = argv
-    if args in ([], ["help"]):
+    flags = argv[: argv.index("--")] if "--" in argv else argv
+    mode, reason = _format(flags)
+    args = argv if mode == "legacy" else [a for a in flags if a not in ("--json", "--text")] + argv[len(flags) :]
+    if args in ([], ["help"]) or (mode != "legacy" and args in (["--help"], ["-h"])):
         groups = "\n".join(f"  {group:<8} {names}" for group, names in _GROUPS.items())
         help_text = (
             "Run map checks with lox COMMAND [OPTIONS].\n"
             "Empty folder? lox init   Then lox check .   Then lox judge . --map map.json\n"
             "Use trusted sources. Builds import rules and may edit them.\n\n"
             f"{groups}\n\n"
-            "lox help COMMAND for examples, exits and next steps."
+            "lox help COMMAND for examples and exits. Use lox --json COMMAND for structured output."
         )
         return help_for("lox", mode, reason, help_text)
     if args in (["--version"], ["-V"]):
-        from importlib.metadata import version
+        from .output import emit, version
 
-        print("lox", version("loxodrome"))
+        if mode == "json":
+            emit("version", 0, {})
+        else:
+            print("lox", version())
         return 0
     from .rules.command import run
 
@@ -123,8 +143,17 @@ def _main(argv: list[str]) -> int:
 
 
 def help_for(command: str, mode: str, reason: str, body: str) -> int:
-    """Tell the reader which output format this invocation selected."""
-    if command in ("said", "layout"):
-        mode, reason = "raw JSON", "declaration"
-    print(f"Output: {mode} ({reason})", body, sep="\n")
+    """State the decision even when help itself is machine readable."""
+    if mode == "legacy":
+        if command in ("said", "layout") or reason == "local --json":
+            mode, reason = "raw JSON", "0.1.0"
+        else:
+            mode = "text"
+    line = f"Output: {mode} ({reason})"
+    if mode == "json":
+        from .output import emit
+
+        emit(command, 0, {"output": line, "help": body})
+    else:
+        print(line, body, sep="\n")
     return 0

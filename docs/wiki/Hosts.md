@@ -59,6 +59,8 @@ A call on a profile can walk both banks. The native host and profiler give it th
 
 **Fuel cannot bound compilation time or the duration of a single engine call.** A search for crossings between two long lines can take time. Run unfamiliar modules in a process you can stop yourself.
 
+The [command guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/command.md) covers shell completion and agent output. A paged result has `cli.page`. Save full JSON before comparing reports. The native host counts calls and empty returns for `unmeasured` even across workers and disk batches.
+
 **Exit codes for `lox-judge` and `lox judge`**, first match wins.
 
 | Code | What happened |

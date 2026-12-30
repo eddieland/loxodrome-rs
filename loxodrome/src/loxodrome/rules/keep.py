@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import zlib
 from collections.abc import Iterable
 from pathlib import Path
@@ -147,8 +148,18 @@ def from_files(
             jobs=args.jobs,
         )
         _write(args.keep, run)
-        status, output = run.output(not (args.json or args.record_passes))
-        print(output, end="")
+        status, output = run.output(not args.json and (args.force_text or not args.record_passes))
+        if args.structured:
+            args.result = json.loads(output)
+            if run.unmeasured:
+                args.result["unmeasured"] = run.unmeasured
+        elif args.force_text and status == 3:
+            print(f"{rows}: {json.loads(output)['problems'][0]['text']}", file=sys.stderr)
+        else:
+            if args.force_text:
+                for name in run.unmeasured:
+                    print(f"{name}: No measurements on this map. Check subjects, switches and empty returns.")
+            print(output, end="")
         return status
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None

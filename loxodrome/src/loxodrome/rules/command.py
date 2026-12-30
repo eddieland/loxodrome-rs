@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from typing import NoReturn
 
+from loxodrome import output
 from loxodrome.completion import SHELLS, project, script
 from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
@@ -30,6 +34,7 @@ def run(argv: list[str], mode: str, reason: str) -> int:
         argv = argv[1:]
     name = argv[0]
     original = Path.cwd()
+    issues: list[output.Record] = []
     try:
         root, parsers = _parsers(name)
         if name in ("--help", "-h"):
@@ -37,12 +42,15 @@ def run(argv: list[str], mode: str, reason: str) -> int:
             return 0
         if name not in parsers:
             if name.startswith("-"):
-                raise SchemaError(_unknown("option", name, ["--help", "--version"]))
+                raise SchemaError(_unknown("option", name, ["--help", "--version", "--text", "--json"]))
             raise SchemaError(_unknown("command", name, list(COMMANDS)))
         parser = parsers[name]
         if name == "report" and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in argv):
             raise SchemaError("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
-        if guide or name in ("init", "completion"):
+        extended = guide or name in ("init", "completion") or mode != "legacy"
+        if extended:
+            for key, one in parsers.items():
+                _options(key, one)
             _guide(name, parser)
         if guide:
             return help_for(name, mode, reason, parser.format_help().rstrip())
@@ -50,7 +58,7 @@ def run(argv: list[str], mode: str, reason: str) -> int:
             if arg == "--":
                 break
             if arg in ("-h", "--help"):
-                if name in ("init", "completion"):
+                if extended:
                     return help_for(name, mode, reason, parser.format_help().rstrip())
                 parser.print_help()
                 return 0
@@ -60,18 +68,50 @@ def run(argv: list[str], mode: str, reason: str) -> int:
                     raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
         given = parser.parse_args(argv[1:])
         given.command = name
+        given.structured = mode == "json"
+        given.json = given.structured or getattr(given, "json", False)
+        given.force_text = mode == "text"
+        given.result = {}
+        given.issues = issues
         if name == "completion":
-            print(script(given.shell, parsers), end="")
-            return 0
+            given.script = script(given.shell, parsers)
+        if hasattr(given, "offset"):
+            if given.offset < 0 or (given.limit is not None and given.limit < 1):
+                raise SchemaError("Use a positive --limit and a nonnegative --offset.")
+            if given.full and given.offset:
+                raise SchemaError("Omit --offset to request the full result.")
+            if given.full or given.offset or given.limit is not None:
+                if given.force_text:
+                    raise SchemaError("Use --json for paging.")
+                if not given.full and given.limit is None:
+                    given.limit = 10
+            if given.limit and getattr(given, "spill", None):
+                raise SchemaError("Use --full with --spill to stream all results.")
         _paths(given)
-        return _dispatch(given)
+        given.caller = original
+        if not given.structured or name == "watch":
+            return _dispatch(given)
+        with output.machine(given):
+            given.status = _dispatch(given)
+        output.finish(given)
+        return int(given.status)
     except BrokenPipeError:
         raise
-    except subprocess.CalledProcessError as failed:
-        return failed.returncode
-    except (SchemaError, OSError, ValueError) as wrong:
-        print(f"lox: {wrong}", file=sys.stderr)
-        return 2
+    except (SchemaError, OSError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt) as wrong:
+        status = 130 if isinstance(wrong, KeyboardInterrupt) else 2
+        if isinstance(wrong, subprocess.CalledProcessError):
+            status = wrong.returncode
+            if mode == "legacy":
+                return status
+        message = str(wrong) or "Interrupted."
+        action = f"lox help {name}" if name in COMMANDS else "lox help"
+        if "has no schema.toml" in message:
+            action = "Run lox init in an empty folder or give the project folder."
+        print(f"lox: {message}", file=sys.stderr)
+        if mode == "json":
+            issues.append(output.problem(message, action, getattr(wrong, "filename", None)))
+            output.emit(name, status, {}, issues=issues)
+        return status
     finally:
         os.chdir(original)
 
@@ -173,8 +213,18 @@ def _parsers(selected: str) -> tuple[argparse.ArgumentParser, dict[str, argparse
         init.add_argument("folder", nargs="?", type=Path, default=Path("."), help="empty or new directory")
         completion = commands.add_parser("completion")
         completion.add_argument("shell", choices=list(SHELLS))
-        completion.add_argument("--text", action="store_true", help="print the script")
     return root, dict(commands.choices)
+
+
+def _options(name: str, parser: argparse.ArgumentParser) -> None:
+    if "--json" not in parser._option_string_actions:
+        parser.add_argument("--json", action="store_true", help="structured result")
+    parser.add_argument("--text", action="store_true", help="human output")
+    if name in ("check", "find", "try", "judge", "fuzz", "schema-change", "explain"):
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument("--limit", type=int, metavar="N", help="JSON items per list")
+        group.add_argument("--full", action="store_true", help="all JSON items")
+        parser.add_argument("--offset", type=int, default=0, metavar="N", help="skip N items per list")
 
 
 def _guide(name: str, parser: argparse.ArgumentParser) -> None:
@@ -192,7 +242,7 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
         "profile": "1 failed rule",
     }
     summary, first, second, after = COMMANDS[name]
-    parser.description = summary
+    parser.description = summary + "\nFor the CLI envelope, put --json before the command."
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     examples = "Examples after lox init" if name not in ("completion", "init") else "Examples"
     if name == "replay":
@@ -224,15 +274,27 @@ def _dispatch(given: argparse.Namespace) -> int:
         given.next_step = "lox check ."
         if given.folder != Path("."):
             given.next_step = f"cd {shlex.quote(str(given.folder))} && lox check ."
-        print("Created " + ", ".join(files))
-        print(f"Next: {given.next_step}")
-        print("Then try lox find . Bin.level and lox judge . --map map.json")
-        print("Trace B with lox explain bin.fill/B --map map.json")
+        given.result = {"files": files}
+        if not given.structured:
+            print("Created " + ", ".join(files))
+            print(f"Next: {given.next_step}")
+            print("Then try lox find . Bin.level and lox judge . --map map.json --text")
+            print("Trace B with lox explain bin.fill/B --map map.json")
+        return 0
+    if given.command == "completion":
+        given.result = {"shell": given.shell, "script": given.script}
+        if not given.structured:
+            print(given.script, end="")
         return 0
     if given.command == "upgrade":
         from loxodrome.rules.upgrade import run as apply_edits
 
-        return apply_edits(given.use, given.write)
+        if not given.structured:
+            return apply_edits(given.use, given.write)
+        with redirect_stdout(StringIO()) as diff:
+            status = apply_edits(given.use, given.write)
+        given.result = dict(diff=diff.getvalue(), write=given.write)
+        return status
     if given.command == "replay":
         from loxodrome.rules import keep
 
@@ -240,7 +302,12 @@ def _dispatch(given: argparse.Namespace) -> int:
             raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
         if given.packed:
             raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
-        return keep.command(given.file, given.jobs)
+        if not given.structured:
+            return keep.command(given.file, given.jobs)
+        with redirect_stdout(StringIO()) as line:
+            status = keep.command(given.file, given.jobs)
+        given.result = dict(same=status == 0, comparison=line.getvalue().strip())
+        return status
     if given.command in ("report", "explain") and (
         (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
         or (given.report and given.report.suffix == ".lox")
@@ -259,7 +326,12 @@ def _dispatch(given: argparse.Namespace) -> int:
     if given.command == "schema-change":
         from loxodrome.rules.schema_change import run
 
-        return run(given.old, given.new, given.json)
+        if not given.structured:
+            return run(given.old, given.new, given.json)
+        with redirect_stdout(StringIO()) as buf:
+            status = run(given.old, given.new, True)
+        given.result = json.loads(buf.getvalue())
+        return status
     if given.command == "find":
         from loxodrome.rules import find
 
@@ -283,17 +355,41 @@ def _check(given: argparse.Namespace) -> int:
     use = Use(given.use) if given.rule else Use.collect(given.use, errors)
     rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
     schema = use.schema
-    print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
+    given.result = dict(
+        schema=dict(
+            name=schema.name, version=schema.version, kinds=len(schema.kinds), properties=len(schema.properties)
+        ),
+        rules=[],
+    )
+    if not given.structured:
+        print(
+            f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties",
+            flush=True,
+        )
     for file, why in errors.items():
-        print(f"FAILS {file}: {why}")
+        given.issues.append(
+            output.problem(why, "Fix the declaration and run lox check .", str(file), use.ids.get(file))
+        )
+        if not given.structured:
+            print(f"FAILS {file}: {why}")
     failed = len(errors)
     for rule in rules:
         if not isinstance(rule.examples, (list, tuple)):
-            print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
+            given.issues.append(
+                output.problem("Invalid EXAMPLES", "Give a list of examples.", str(rule.file), rule.rule.id)
+            )
+            if not given.structured:
+                print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
             failed += 1
             continue
         wrong = check(use.schema, rule)
+        given.result["rules"].append(
+            dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
+        )
+        given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
         failed += bool(wrong)
+        if given.structured:
+            continue
         print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")
         for text in wrong:
             print(f"      {text}")
@@ -303,28 +399,49 @@ def _check(given: argparse.Namespace) -> int:
 def _said(given: argparse.Namespace) -> int:
     use = Use(given.use, Path(given.rule) if given.rule.endswith(".py") else None)
     rule = use.rule(given.rule)
-    print(rule.said(use.schema))
+    text = rule.said(use.schema)
+    if given.structured:
+        given.result = json.loads(text)
+    elif given.force_text:
+        print(f"{rule.rule.id} ({rule.file})  {rule.judge.__doc__ or ''}")
+        print(rule.settings, end="")
+    else:
+        print(text)
     return 0
 
 
 def _describe(given: argparse.Namespace) -> int:
     from loxodrome.rules.describe import markdown
 
-    print(markdown(schema_at(given.use)), end="")
+    text = markdown(schema_at(given.use))
+    if given.structured:
+        given.result = {"markdown": text}
+    else:
+        print(text, end="")
     return 0
 
 
 def _types(given: argparse.Namespace) -> int:
     from loxodrome.rules.describe import typescript
 
-    print(typescript(schema_at(given.use)), end="")
+    text = typescript(schema_at(given.use))
+    if given.structured:
+        given.result = {"typescript": text}
+    else:
+        print(text, end="")
     return 0
 
 
 def _layout(given: argparse.Namespace) -> int:
     from loxodrome.rules.load import printed
 
-    print(printed("layout", given.use / "schema.toml"), end="")
+    if given.force_text:
+        return _describe(given)
+    text = printed("layout", given.use / "schema.toml")
+    if given.structured:
+        given.result = json.loads(text)
+    else:
+        print(text, end="")
     return 0
 
 

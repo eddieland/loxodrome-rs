@@ -48,7 +48,7 @@ def run(args: argparse.Namespace) -> int:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
             try:
-                return _loop(watch, last, state if args.once else None, args.json)
+                return _loop(watch, last, state if args.once else None, args.json, args.structured)
             finally:
                 if watch.opened is not None:
                     core.drop_map(watch.opened)
@@ -57,7 +57,7 @@ def run(args: argparse.Namespace) -> int:
         return 130
 
 
-def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
+def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool, structured: bool) -> int:
     previous = None
     while True:
         current = watch.inputs()
@@ -90,7 +90,14 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     out = Path(tmp) / "last.json"
                     out.write_text(json.dumps(last), encoding="utf-8")
                     out.replace(state)
-        if machine:
+        if structured:
+            from loxodrome.output import emit, problem
+
+            status = int(bool(report["stopped"])) if good else 3 if report else 2
+            failure = result.get("build", {}).get("error")
+            issues = [problem(failure, "Fix the build and save again.")] if failure else []
+            emit("watch", status, dict(result, diff=changes), issues=issues)
+        elif machine:
             print(json.dumps(dict(result, diff=changes), ensure_ascii=False), flush=True)
         else:
             print(_text(result, changes), flush=True)

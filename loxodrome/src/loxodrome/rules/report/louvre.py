@@ -108,6 +108,7 @@ def send(args: argparse.Namespace, data: Record, status: int) -> int:
         print(f"lox: {error} The inspection is in {args.out}.", file=sys.stderr)
         return 5
     if result:
+        args.result["publication"] = vars(result)
         print(f"{result.url} (artifact {result.artifact_id}, version {result.version})")
     return status
 

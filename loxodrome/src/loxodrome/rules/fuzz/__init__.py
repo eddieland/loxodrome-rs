@@ -146,7 +146,9 @@ def run(args: argparse.Namespace) -> int:
             if not args.json:
                 _print(report)
             reports.append(report)
-    if args.json:
+    if args.structured:
+        args.result = {"seed": args.seed, "rules": reports}
+    elif args.json:
         print(json.dumps({"seed": args.seed, "rules": reports}, ensure_ascii=False))
     if any("error" in r or "incomplete" in r for r in reports):
         return 2
