@@ -4,7 +4,7 @@ Start with the field the rule would need. To ask about a speed limit on a lane,
 use `lox find FOLDER Lane.speed_limit`. In the invented park, try
 
 ```sh
-lox find tests/signs Sign.words text:contains
+lox find tests/notices Notice.words text:contains
 lox find tests/park Pit.depth
 lox find tests/park judge:Post --any search:Frame Post.carries --without measure:rope
 lox find tests/park --words "water crossings"

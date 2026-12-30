@@ -34,6 +34,13 @@ you need one implementation shared across rule languages.
 Building it needs a checkout, as shown in
 [Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
 
+## Read a notice board
+
+The park's `notice.slow` rule tests `"SLOW" in notice.words` on each `Notice`.
+Use `notice.words.startswith("SLOW")` or `notice.words.endswith("SLOW")`
+when the position matters. The tests match case. Missing text or either
+text over 4096 UTF-8 bytes leaves a gap.
+
 ## Choose the comparison
 
 | Allowed answers | Limit |

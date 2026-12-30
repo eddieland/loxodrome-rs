@@ -188,7 +188,7 @@ lint-python: types measures
 	uv run lox check tests/park
 	uv run lox check tests/frozen
 	uv run lox check tests/survey
-	uv run lox check tests/signs
+	uv run lox check tests/notices
 	uv run lox check example/nightly
 	uv run ruff check
 	uv run ruff format --check
@@ -419,10 +419,10 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 
 .PHONY: test-text
 test-text: page/engine.wasm types host-bin
-	$(schema) layout tests/signs/schema.toml > target/signs.json
-	$(foreach name,sign_slow sign_match,$(call module,tests/signs/rules/$(name).py,target/$(name).py.wasm) && ) true
-	$(foreach name,sign_slow sign_match,$(call rust,tests/signs,$(name),target/$(name).rs.wasm) && ) true
-	$(foreach name,sign_slow sign_match,$(call script,tests/signs,$(name),target/$(name).ts.wasm) && ) true
+	$(schema) layout tests/notices/schema.toml > target/notices.json
+	$(foreach name,notice_slow notice_match,$(call module,tests/notices/rules/$(name).py,target/$(name).py.wasm) && ) true
+	$(foreach name,notice_slow notice_match,$(call rust,tests/notices,$(name),target/$(name).rs.wasm) && ) true
+	$(foreach name,notice_slow notice_match,$(call script,tests/notices,$(name),target/$(name).ts.wasm) && ) true
 	node tests/text.mjs
 
 # One implementation per language. Keep the compiled files apart too.

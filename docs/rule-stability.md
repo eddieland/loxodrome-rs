@@ -84,7 +84,7 @@ These work today. Keep examples if you depend on them.
   compares the full reading and keeps the named unit in reports.
   The optional `.within(...)` tolerance applies only to an example's
   expected measurement. It never changes the verdict.
-- **[Text tests](../RULES.md#text-on-signs).** Free text fields, substring,
+- **[Text tests](../RULES.md#text-on-notices).** Free text fields, substring,
   prefix and suffix tests and their 4096-byte limit.
 - **[Lines through places](python/write.md#join-places).** Rust
   `line_through`, Python `line_through` and TypeScript `lineThrough` give

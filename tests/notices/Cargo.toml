@@ -1,6 +1,6 @@
 [package]
-name = "signs"
-description = "Free text on park signs."
+name = "notices"
+description = "Free text on notice boards in the park."
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
@@ -11,7 +11,7 @@ path = "lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "signs-says"
+name = "notices-says"
 path = "say.rs"
 
 [dependencies]

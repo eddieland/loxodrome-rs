@@ -47,7 +47,7 @@ the key declares geometry. A missing drawing still needs attention.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
-For [free text](RULES.md#text-on-signs), try `"SLOW" in sign.words`. Check case, empty and missing text separately.
+For [free text](RULES.md#text-on-notices), try `"SLOW" in notice.words`. Check case, empty and missing text separately.
 
 When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
 A reverse property lists each source once in map ID order. `incoming`

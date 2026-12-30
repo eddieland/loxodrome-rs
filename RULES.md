@@ -97,11 +97,12 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 See [what compiles](docs/languages.md#what-compiles) before using a library or writing a helper. Check [arithmetic differences](docs/languages.md#when-porting) before translating a rule.
 
-## Text on signs
+## Text on notices
 
-Declare `holds = "text"`. [The complete rule](tests/signs/rules/sign_slow.py)
-measures `Measured(1 if "SLOW" in sign.words else 0).at(sign.place())`.
-Try `lox find tests/signs text:contains`.
+A `Notice` is a notice board in the park. Declare `Notice.words` with
+`holds = "text"`. The [`notice.slow` rule](tests/notices/rules/notice_slow.py)
+returns `Measured(1 if "SLOW" in notice.words else 0).at(notice.place())`.
+Try `lox find tests/notices text:contains`.
 
 | Test | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
@@ -109,8 +110,8 @@ Try `lox find tests/signs text:contains`.
 | At the start | `text.startswith(part)` | `text.startsWith(part)` | `text.starts_with(part)` |
 | At the end | `text.endswith(part)` | `text.endsWith(part)` | `text.ends_with(part)` |
 
-Both texts can come from fields. In Rust read `let text = sign.words()?;`
-and pass `"SLOW"` or another `Text`, as in [sign.match](tests/signs/rules/sign_match.rs). A missing read leaves a gap, even
+Both texts can come from fields. In Rust read `let text = notice.words()?;`
+and pass `"SLOW"` or another `Text`, as in [notice.match](tests/notices/rules/notice_match.rs). A missing read leaves a gap, even
 with an empty pattern. Handle an explicit optional null first.
 A choice works on either side in all three languages.
 

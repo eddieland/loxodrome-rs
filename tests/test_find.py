@@ -30,12 +30,12 @@ def hits(folder: Path, *args: str) -> dict[str, Any]:
 
 
 def test_find_text_tests_by_compiled_operation() -> None:
-    signs = Path("tests/signs")
-    both = {"sign.match", "sign.slow"}
-    assert hits(signs, "text:contains", "Sign.words").keys() == both
-    assert hits(signs, "measure:text_contains").keys() == both
+    notices = Path("tests/notices")
+    both = {"notice.match", "notice.slow"}
+    assert hits(notices, "text:contains", "Notice.words").keys() == both
+    assert hits(notices, "measure:text_contains").keys() == both
     for operation in ("starts_with", "ends_with"):
-        assert list(hits(signs, "text:" + operation)) == ["sign.match"]
+        assert list(hits(notices, "text:" + operation)) == ["notice.match"]
     assert not hits(PLAY, "text:contains")
 
 
