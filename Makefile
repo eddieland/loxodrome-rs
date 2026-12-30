@@ -128,7 +128,7 @@ cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
 lines_target = target/lines
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
-	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
+	  cargo rustc -q --locked --lib --crate-type cdylib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(call rule_settings,$(use),$(one)) \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)

@@ -40,7 +40,10 @@ extern "C" fn note(_: c_int, _: *mut c_void, context: *mut c_void) {
 
 fn clock(every_us: c_long) {
   // SAFETY: ITIMER_PROF with two valid timevals.
-  assert_eq!(unsafe { setitimer(2, &[0, every_us, 0, every_us], std::ptr::null_mut()) }, 0);
+  assert_eq!(
+    unsafe { setitimer(2, &[0, every_us, 0, every_us], std::ptr::null_mut()) },
+    0
+  );
 }
 
 /// Where this program lies in memory, and its functions by address.
@@ -62,7 +65,9 @@ fn functions() -> (usize, usize, Vec<(usize, String)>) {
       let mut parts = line.splitn(3, ' ');
       let at = usize::from_str_radix(parts.next()?, 16).ok()?;
       let kind = parts.next()?;
-      "tTwW".contains(kind).then(|| (at, parts.next().unwrap_or("?").to_owned()))
+      "tTwW"
+        .contains(kind)
+        .then(|| (at, parts.next().unwrap_or("?").to_owned()))
     })
     .collect();
   (base, ends.last().unwrap()[1], names)
@@ -98,7 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   if !examples {
     open_map(&schema, &fs::read_to_string(map)?)?;
   }
-  println!("rule, ms for the map, calls, words of the engine per call, own steps per call, % rule code, % crossing, % engine and report");
+  println!(
+    "rule, ms for the map, calls, words of the engine per call, own steps per call, % rule code, % crossing, % engine and report"
+  );
   let mut total = [0.0; 4];
   let mut hot = std::collections::BTreeMap::<String, usize>::new();
   for (file, bytes) in rules {
@@ -134,7 +141,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         continue;
       }
-      let at = names.partition_point(|(start, _)| *start <= rip - from).saturating_sub(1);
+      let at = names
+        .partition_point(|(start, _)| *start <= rip - from)
+        .saturating_sub(1);
       let name = &names[at].1;
       if name.contains("wasmtime") || name.contains("loxodrome_host::running") {
         between += 1;
@@ -179,7 +188,9 @@ fn named(rip: usize) -> bool {
   static FILES: OnceLock<Vec<[usize; 2]>> = OnceLock::new();
   let files = FILES.get_or_init(|| {
     let maps = fs::read_to_string("/proc/self/maps").unwrap();
-    let with_file = maps.lines().filter(|line| line.contains('/') || line.contains("[vdso]"));
+    let with_file = maps
+      .lines()
+      .filter(|line| line.contains('/') || line.contains("[vdso]"));
     with_file
       .map(|line| {
         let (from, to) = line.split_once(' ').unwrap().0.split_once('-').unwrap();

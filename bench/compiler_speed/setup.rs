@@ -46,7 +46,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ("winch", Strategy::Winch, OptLevel::None),
   ] {
     let mut config = Config::new();
-    config.consume_fuel(true).wasm_backtrace_max_frames(None).strategy(strategy);
+    config
+      .consume_fuel(true)
+      .wasm_backtrace_max_frames(None)
+      .strategy(strategy);
     if strategy != Strategy::Winch {
       config.cranelift_opt_level(level);
     }
@@ -69,7 +72,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       }
     };
     let (ms, off) = timed(rounds, || {
-      files.iter().map(|one| Module::new(&engine, one).unwrap()).collect::<Vec<_>>()
+      files
+        .iter()
+        .map(|one| Module::new(&engine, one).unwrap())
+        .collect::<Vec<_>>()
     });
     let kept: Vec<_> = made.iter().map(|one| one.serialize().unwrap()).collect();
     // SAFETY: these bytes came out of `serialize` two lines above.
@@ -107,7 +113,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .map(|one| Measures::new(&host, &schema, one))
     .collect::<Result<_, _>>()?;
   let open = timed(rounds, || {
-    let all = rules.iter().map(|one| Rule::new(&host, &schema, one, &measures).unwrap());
+    let all = rules
+      .iter()
+      .map(|one| Rule::new(&host, &schema, one, &measures).unwrap());
     all.collect::<Vec<_>>()
   });
   println!("Rule::new, compile included: {:.2} ± {:.2} ms", open.0, open.1);
@@ -128,6 +136,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   }
   slow.sort_by(|a, b| b.0.total_cmp(&a.0));
   let all: f64 = slow.iter().map(|one| one.0).sum();
-  println!("Rule::check, the examples: {all:.2} ms, slowest {:?}", &slow[..slow.len().min(3)]);
+  println!(
+    "Rule::check, the examples: {all:.2} ms, slowest {:?}",
+    &slow[..slow.len().min(3)]
+  );
   Ok(())
 }

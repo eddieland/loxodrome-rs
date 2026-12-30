@@ -1,7 +1,7 @@
 """Time one saved rule in TypeScript or Rust through `lox try --make`, and each program that the Makefile starts.
 
 `python bench/compiler_speed/foreign.py RULE [--rounds 5] [--command try]` from the root. The rule gets a new
-comment for each round and its old text at the end. Shims for cargo, node and rustc in front of PATH write down the clock.
+comment for each round and its old text at the end. Shims for cargo and node in front of PATH write down the clock.
 """
 
 from __future__ import annotations
