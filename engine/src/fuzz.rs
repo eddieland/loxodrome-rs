@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
+use crate::grid::MAX_EXTENT_M;
 use crate::measure::drawn_at;
 use crate::pieces::Inputs;
 use crate::rule::Unit;
@@ -670,6 +671,8 @@ impl Case<'_> {
       (i + j) % 10
     };
     let count = self.count();
+    // A rule may compare a measured length as a plain number of
+    // millimetres. Keep those boundaries and bound the shape below.
     let meters = match self.edge.quantity.as_str() {
       "Length" => count * self.edge.factor / 1e6,
       "share" => count,
@@ -677,9 +680,9 @@ impl Case<'_> {
       _ => count / 1000.0,
     };
     let d = if self.edge.role == Role::Literal {
-      meters.abs().min(19_999.999)
+      meters.abs().min(MAX_EXTENT_M)
     } else {
-      meters.abs().clamp(0.001, 19_999.999)
+      meters.abs().clamp(0.001, MAX_EXTENT_M)
     };
     let mut span = if self.edge.name.ends_with("_for_each_m") {
       1.0
@@ -692,7 +695,7 @@ impl Case<'_> {
     if p.datum.is_some() && end_edge {
       for e in &self.generator.edges {
         if e.role == Role::Input && e.quantity == "Length" {
-          span = span.max(((e.count + 1.0) * e.factor / 1e6).min(19_999.999));
+          span = span.max(((e.count + 1.0) * e.factor / 1e6).min(MAX_EXTENT_M));
         }
       }
     }
@@ -760,12 +763,20 @@ impl Case<'_> {
         _ => vec![[0.0, y], [span, y]],
       },
     };
+    // drawn_at measures from the origin. The schema measures from the
+    // first vertex, by chord. At 20 km the chord can be about 25 mm
+    // longer than its projection. Leave room for that and grid rounding,
+    // and scale the entire shape together to preserve its angles.
+    const PLAN_M: f64 = MAX_EXTENT_M - 0.1;
+    let mut extent = PLAN_M;
+    for &[x, y] in &xy {
+      extent = extent.max(x.hypot(y)).max((x - xy[0][0]).hypot(y - xy[0][1]));
+    }
+    let scale = PLAN_M / extent;
     let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
     let mut path = Vec::new();
     for (at, pair) in xy.into_iter().enumerate() {
-      // Far corners can fall outside the example plane at the largest reach.
-      let pos = drawn_at(0.0, lon, 0.0, pair)
-        .or_else(|| drawn_at(0.0, lon, 0.0, pair.map(|v| v / 3.0)))
+      let pos = drawn_at(0.0, lon, 0.0, pair.map(|v| v * scale))
         .expect("bounded drawing")
         .position;
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
