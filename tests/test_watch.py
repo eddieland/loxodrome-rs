@@ -430,7 +430,7 @@ def languages() -> None:
                 "rust-toolchain.toml",
                 "tsconfig.json",
                 "package.json",
-                "package-lock.json",
+                "pnpm-lock.yaml",
             ):
                 copy.mkdir(exist_ok=True)
                 shutil.copy2(filename, copy / filename)
@@ -457,7 +457,7 @@ def languages() -> None:
                     ignore=shutil.ignore_patterns("__pycache__", "*.wasm", "kinds.py", "kinds.ts"),
                 )
             shutil.copytree("node_modules", copy / "node_modules", symlinks=True)
-            (copy / "node_modules/.package-lock.json").touch()
+            (copy / "node_modules/.modules.yaml").touch()
             shutil.rmtree(copy / PARK / "rules")
             lib = copy / PARK / "lib.rs"
             lib.write_text(

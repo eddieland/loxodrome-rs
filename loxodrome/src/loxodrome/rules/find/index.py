@@ -52,7 +52,14 @@ def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Pa
 def _offline() -> Iterator[None]:
     # Cold checkout builds can otherwise ask a package manager for tools.
     # This does not sandbox code in a trusted rule folder.
-    flags = dict(CARGO_NET_OFFLINE="true", npm_config_offline="true", UV_OFFLINE="1", RUSTUP_AUTO_INSTALL="0")
+    # pnpm reads pnpm_config_* and not npm_config_*. Corepack may stand before it and download it.
+    flags = dict(
+        CARGO_NET_OFFLINE="true",
+        pnpm_config_offline="true",
+        COREPACK_ENABLE_NETWORK="0",
+        UV_OFFLINE="1",
+        RUSTUP_AUTO_INSTALL="0",
+    )
     before = {k: os.environ.get(k) for k in flags}
     os.environ.update(flags)
     try:
