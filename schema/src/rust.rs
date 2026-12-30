@@ -35,7 +35,14 @@ pub fn print(layout: &Layout) -> String {
   for (table, kind) in &layout.kinds {
     for (name, one) in &kind.properties {
       if let (Some(choices), true) = (&one.choices, one.of == *table) {
-        choice(&mut out, &format!("{}{}", kind.class, camel(name)), choices, &one.about);
+        let (_, first) = layout.number(name, one);
+        choice(
+          &mut out,
+          &format!("{}{}", kind.class, camel(name)),
+          choices,
+          &one.about,
+          first,
+        );
       }
     }
     one_kind(&mut out, layout, table, kind);
@@ -139,7 +146,7 @@ fn held_as(held: &Held, any: bool) -> String {
   }
 }
 
-fn choice(out: &mut String, class: &str, choices: &[String], about: &str) {
+fn choice(out: &mut String, class: &str, choices: &[String], about: &str, first: usize) {
   let names: Vec<_> = choices.iter().map(|choice| variant(choice)).collect();
   let _ = write!(
     out,
@@ -147,6 +154,18 @@ fn choice(out: &mut String, class: &str, choices: &[String], about: &str) {
      impl printed::Said for {class} {{\n  fn said(self) -> loxodrome_rules::Json {{\n    {choices:?}[self as usize].into()\n  }}\n}}\n",
     names.join(",\n  "),
   );
+  // Use the same text numbers as the accessor, on either side of a test.
+  let _ = writeln!(
+    out,
+    "impl From<{class}> for loxodrome_rules::TextPattern<'_> {{\n  fn from(value: {class}) -> Self {{\n    Self::Field(printed::choice_text({first}, value as i32))\n  }}\n}}\nimpl {class} {{"
+  );
+  for method in ["contains", "starts_with", "ends_with"] {
+    let _ = writeln!(
+      out,
+      "  pub fn {method}<'a>(self, part: impl Into<loxodrome_rules::TextPattern<'a>>) -> bool {{\n    printed::choice_text({first}, self as i32).{method}(part)\n  }}"
+    );
+  }
+  out.push_str("}\n");
 }
 
 /// `RopeNet` for `rope-net`.

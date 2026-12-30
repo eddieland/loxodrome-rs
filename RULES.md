@@ -110,6 +110,11 @@ Try `lox find tests/signs text:contains`.
 Both texts can come from fields. In Rust read `let text = sign.words()?;`
 and pass `"SLOW"` or another `Text`, as in [sign.match](tests/signs/rules/sign_match.rs). A missing read leaves a gap, even
 with an empty pattern. Handle an explicit optional null first.
+A choice works on either side in all three languages.
+
+The Python rule compiler rejects a zero byte in a text literal, which
+TypeScript and Rust accept. TypeScript rejects a lone UTF-16 surrogate
+because it has no UTF-8 spelling.
 
 Match exact UTF-8. `SLOW` matches `SLOWER` but misses `slow`. The single
 letter `é` differs from `e` followed by a combining acute accent. Prepare

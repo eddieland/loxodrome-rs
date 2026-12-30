@@ -354,6 +354,14 @@ impl Text {
   }
 }
 
+/// Look up a choice in the current rule's text table.
+///
+/// # Panics
+/// Requires a WebAssembly host.
+pub fn choice_text(first: i32, variant: i32) -> Text {
+  Text(core::number(first + variant))
+}
+
 /// Read an optional free text. Explicit null gives `None`.
 ///
 /// # Errors

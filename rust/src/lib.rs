@@ -170,7 +170,9 @@ pub use serde_json::Value as Json;
 pub mod printed {
   pub use crate::declare::{Leads, Property, Said, Several, To, of_schema, plain};
   pub use crate::drawing::required;
-  pub use crate::map::{Held, known, linked, maybe, maybe_linked, maybe_one_of, maybe_text, one_of, several, text};
+  pub use crate::map::{
+    Held, choice_text, known, linked, maybe, maybe_linked, maybe_one_of, maybe_text, one_of, several, text,
+  };
   pub use crate::measure::{Passed, made, measured, taken};
   pub use crate::quantity::factor;
 }
