@@ -1,10 +1,11 @@
 """A gate can fail a lane count check without a map position."""
 
 import ast
+from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import Point, SchemaError
+from loxodrome.rules import SchemaError
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.example import Drawing
 from loxodrome.rules.fuzz.maps import Layout
@@ -80,10 +81,13 @@ def test_real_origin_survives_reference_and_example() -> None:
 
 def test_required_point_still_rejects_missing_geometry() -> None:
     pytest.importorskip("numpy")
-    from loxodrome.ext._positions import _shape
+    from loxodrome.ext.tables import Table, open_map
+    from loxodrome.rules.load import schema_at
 
-    with pytest.raises(SchemaError, match="missing geometry or coordinate"):
-        _shape(None, Point, "gate")
+    # Only the schema knows whether the absent point was required.
+    post = Table({"id": ["P"], "geometry": [None]}, crs="OGC:CRS84")
+    with pytest.raises(SchemaError, match=r"post\.geometry row 0.*schema\.geometry.*required drawing"):
+        open_map(schema_at(Path("tests/park")), post=post)
 
 
 @pytest.mark.parametrize("shape", ["point", "line", "polygon"])
