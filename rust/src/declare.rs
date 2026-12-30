@@ -10,7 +10,7 @@ use crate::quantity::{Length, Value};
 use crate::rule::Rule;
 
 /// The form of the data, and the edition of the words in `core.rs`.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const WORDS_OF_CORE: u32 = 3;
 
 /// One entry in the native registry built by [`rules!`](crate::rules).
@@ -135,6 +135,7 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
     rule.id
   );
   let mut said = json!({
+    "verdict": "numeric",
     "id": rule.id,
     "version": rule.version,
     "text": text,

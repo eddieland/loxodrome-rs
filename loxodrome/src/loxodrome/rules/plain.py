@@ -213,7 +213,7 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
             if one is not None and base(one) % number.round_to.count:
                 no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
         if step.count != 1:
-            no(arg, f"{key}: format 3 can round only to one {step.unit}. Use exact=True or a step of one unit")
+            no(arg, f"{key}: format 4 can round only to one {step.unit}. Use exact=True or a step of one unit")
     return number
 
 
@@ -459,7 +459,7 @@ class Checker:
             if any(is_call(part, "Pass", "Fail") for part in ast.walk(node.args[1])):
                 return
             if (node.keywords or len(node.args) > 2) and not isinstance(node.args[1], ast.Lambda):
-                no(node, "format 3 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
+                no(node, "format 4 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
         if word in ANSWERS:
             self.placement(node)
 
@@ -517,9 +517,9 @@ def read(
     checker = Checker(tree, judge, numbers)
     checker.run()
     if checker.unnumbered:
-        no(checker.unnumbered, "format 3 needs a number. Pass and Fail without a number are not supported")
+        no(checker.unnumbered, "format 4 needs a number. Pass and Fail without a number are not supported")
     if not any(one.kind for one in numbers.values()):
-        no(judge, "format 3 needs a limit in the signature")
+        no(judge, "format 4 needs a limit in the signature")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
     _imports(tree, judge, numbers, checker.up)

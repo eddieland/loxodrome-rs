@@ -4,10 +4,10 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 3, "words_of_core": 3,
+//! {"format": 4, "words_of_core": 3,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
-//!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
+//!  "rule": {"verdict":"numeric","id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
 //!           "numbers": [], "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
@@ -21,7 +21,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use crate::FORMAT;
+/// Current rule module format. Layouts and measurements version separately.
+pub const FORMAT: u32 = 4;
 use crate::example::Example;
 use crate::grid::MAX_EXTENT_M;
 use crate::rows::whole;
@@ -443,7 +444,7 @@ impl Section {
     let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
     let raw = loxodrome_digest::json::read(text).map_err(wrong)?;
     let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
-    if format != FORMAT && format != 4 {
+    if format != FORMAT && format != 3 {
       return Err(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
@@ -453,8 +454,8 @@ impl Section {
     }
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
     match (format, section.rule.verdict.as_deref(), &section.rule.limit) {
-      (3, None, Some(_)) | (4, Some("decision"), None) => {}
-      _ => return Err("Declare a numeric limit or a format 4 decision without a limit".into()),
+      (3, None, Some(_)) | (4, Some("numeric"), Some(_)) | (4, Some("decision"), None) => {}
+      _ => return Err("For format 4 declare verdict numeric with a limit or decision without one".into()),
     }
     let id = &section.rule.id;
     if id == "shared" {

@@ -310,7 +310,7 @@ fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -
   let code = checked(world, &rule)?;
   let mut section = said.clone();
   if world.plain {
-    // Build input only. No change to a format 3 rule section.
+    // Build input only. Keep source checks out of the executable section.
     section.as_object_mut().unwrap().shift_remove("plain_source");
   }
   section["properties"] = json!(world.properties_of(&code.used));

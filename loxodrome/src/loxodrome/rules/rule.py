@@ -978,7 +978,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
         return data
 
     said: dict[str, Any] = {
-        "format": 3,
+        "format": 4,
         "words_of_core": core.WORDS_OF_CORE,
         "schema": json.loads(schema.layout)["digest"],
         "rule": {
@@ -987,6 +987,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "text": rule.text,
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
+            "verdict": "numeric",
             "limit": declaration(rule.limit),
             "numbers": [declaration(n) for n in rule.numbers],
             **({} if rule.horizon is None else {"horizon": _plain(rule.horizon)}),

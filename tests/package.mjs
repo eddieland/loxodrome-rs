@@ -137,10 +137,10 @@ for (const end of ["py", "rs", "ts"]) {
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
 for (const [fieldName, version, diagnosis] of [
-  ['"format":3', 1, /rebuild for format 3/],
+  ['"format":4', 1, /rebuild for format 4/],
   ['"words_of_core":3', 0, /rebuild for revision 3/],
   ['"words_of_core":3', 2, /rebuild for revision 3/],
-  ['"format":3', 2, /rebuild for format 3/],
+  ['"format":4', 2, /rebuild for format 4/],
   ['"words_of_core":3', 4, /rebuild for revision 3/],
 ]) {
   const bytes = readFileSync("page/swing_room.py.wasm");

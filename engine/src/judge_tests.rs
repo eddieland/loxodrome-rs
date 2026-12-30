@@ -515,7 +515,7 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
+    ("/format", json!(2), "rebuild for format"),
     ("/format", json!(5), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
@@ -1499,7 +1499,7 @@ fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_
   old["format"] = json!(2);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 2 is unsupported, rebuild for format 3."
+    "Rule format 2 is unsupported, rebuild for format 4."
   );
   old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
@@ -2836,4 +2836,26 @@ fn skip_reasons_are_optional_and_survive_reuse() {
     json!([{"key":"thing.wide/A","rule":"thing.wide","subjects":["A"],"reason":"survey missing"}])
   );
   assert_eq!(told["passed"], json!([]));
+}
+
+#[test]
+fn the_rule_header_distinguishes_both_formats_and_verdicts() {
+  let mut s = section();
+  let old = open(&s).unwrap();
+  s["format"] = json!(4);
+  assert!(open(&s).is_err());
+  s["rule"]["verdict"] = json!("decision");
+  assert!(open(&s).is_err());
+  s["rule"]["verdict"] = json!("numeric");
+  let fresh = open(&s).unwrap();
+  s["format"] = json!(3);
+  assert!(open(&s).is_err());
+  map(&json!({"thing":[{"id":"A","sort":"x","likes":[]}]}));
+  let report = |r| {
+    judge_begin(r, 0);
+    judge_at(r, 0, 0);
+    judge_measured(r, 0., -1);
+    judge_said(r).unwrap().to_string()
+  };
+  assert_eq!(report(old), report(fresh));
 }

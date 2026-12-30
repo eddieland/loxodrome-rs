@@ -120,7 +120,7 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
         if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&suffix) {
           return Err(Problem::new(
             at,
-            "format 3 can round only to one unit of the limit's name",
+            "format 4 can round only to one unit of the limit's name",
           ));
         }
         false
@@ -230,7 +230,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
       }
     }
   }
-  let primary = first.ok_or_else(|| Problem::new(at, "format 3 needs a limit in the signature"))?;
+  let primary = first.ok_or_else(|| Problem::new(at, "format 4 needs a limit in the signature"))?;
   numbers.extend(inputs);
   options.push((
     "numbers".into(),
@@ -383,7 +383,7 @@ impl Checks {
       return Ok(());
     }
     if word != "check" {
-      return Err(Problem::new(at, "format 3 needs a numeric check"));
+      return Err(Problem::new(at, "format 4 needs a numeric check"));
     }
     let mut readings = BTreeMap::new();
     let count = args.len();

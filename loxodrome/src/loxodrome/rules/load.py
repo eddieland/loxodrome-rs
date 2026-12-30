@@ -101,7 +101,7 @@ class Loaded:
         return declaration
 
     def section(self, schema: Schema) -> str:
-        """The format 3 declaration used by a judge."""
+        """The format 4 declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:

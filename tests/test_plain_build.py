@@ -1,4 +1,4 @@
-"""Check the original source and its format 3 module against the same examples."""
+"""Check the original source and its format 4 module against the same examples."""
 
 import json
 import re
@@ -74,7 +74,7 @@ def test_both_endpoints(tmp_path: Path, pairs: str) -> None:
     rule, wasm = compile_rule(tmp_path, SOURCE.replace("PAIRS", pairs))
     assert not check(SCHEMA, rule)
     section = core.rule_section(wasm)
-    assert json.loads(section)["format"] == 3
+    assert json.loads(section)["format"] == 4
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
@@ -162,7 +162,7 @@ run_mm = {value=500, range=[300,700], why="skip steps"}
         ("exact=False, ", "say how it compares"),
         ("exact=True, round_to=mm(1), ", "say how it compares"),
         ("round_to=mm(0), ", "takes a step with a unit"),
-        ("round_to=mm(10), ", "format 3 can round only to one mm"),
+        ("round_to=mm(10), ", "format 4 can round only to one mm"),
         ("round_to=mm(1.00000000000000001), ", "whole units"),
         ("round_to=meters(1), ", "quantity and unit of the limit"),
     ],
@@ -218,7 +218,7 @@ def test_legacy_declarations_keep_their_examples(tmp_path: Path, name: str) -> N
     assert not rule.rule.plain
     assert not check(SCHEMA, rule)
     section = core.rule_section(wasm)
-    assert json.loads(section)["format"] == 3
+    assert json.loads(section)["format"] == 4
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
@@ -240,8 +240,8 @@ def test_checked_source_matches_the_loaded_function(tmp_path: Path) -> None:
     [
         ('Skip("")', "Skip needs its reason"),
         ("Fail()", "Fail needs its reason"),
-        ('Fail("survey missing")', "format 3 needs a number"),
-        ("Pass()", "format 3 needs a number"),
+        ('Fail("survey missing")', "format 4 needs a number"),
+        ("Pass()", "format 4 needs a number"),
     ],
 )
 def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error: str) -> None:
