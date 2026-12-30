@@ -501,11 +501,18 @@ pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
 /// Finish a call with an empty return. Zero means no measurements, otherwise
 /// one plus the number without a verdict. On error returns -1 and records why.
 pub fn judge_emitted(rule: i32) -> i32 {
+  finish_emissions(rule).0
+}
+
+/// As [`judge_emitted`], also say whether the call was empty or only skipped.
+/// Count before draining, independently of the optional skip report.
+pub fn finish_emissions(rule: i32) -> (i32, bool) {
   let pending = with(session::Session::take_emissions);
   if pending.is_empty() {
-    return 0;
+    return (0, true);
   }
-  answered(rule, |rule| {
+  let mut skipped = true;
+  let result = answered(rule, |rule| {
     if with(|s| {
       s.call
         .numbers
@@ -519,11 +526,13 @@ pub fn judge_emitted(rule: i32) -> i32 {
     }
     let mut result = 1;
     for one in pending {
+      skipped &= matches!(one.value, Some(session::Outcome::Skip(_)));
       result += i32::from(rule.finish_emission(one)? == 2);
     }
     Ok(result)
   })
-  .unwrap_or(-1)
+  .unwrap_or(-1);
+  (result, skipped && result == 1)
 }
 
 /// Use [`REASONS`] for the code. `about` tags `subject` as 0 a text, 1 a

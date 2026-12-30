@@ -261,3 +261,70 @@ def test_reasons_must_be_visible(tmp_path: Path, why: str, message: str) -> None
     file.write_text(SURVEY.replace(message, why))
     with pytest.raises(SchemaError, match="visible literal reason"):
         settings.read(file)
+
+
+@pytest.mark.parametrize("emitting", [True, False])
+@pytest.mark.parametrize("record", [True, False])
+def test_a_skipped_call_is_unmeasured(tmp_path: Path, emitting: bool, record: bool) -> None:
+    source = SURVEY
+    if emitting:
+        source = (
+            source.replace("import Example", "import Done, emit, Example")
+            .replace('return Skip("short ride")', 'emit(chute, lambda: Skip("short ride"))\n        return Done()')
+            .replace(
+                'return Pass() if known else Fail("survey missing", at=chute)',
+                'emit(chute, lambda: Pass() if known else Fail("survey missing", at=chute))\n    return Done()',
+            )
+            .replace('fails("C",', 'fails("C@C",')
+        )
+    _, wasm = compile_rule(tmp_path, source)
+    for rows, empty in [(ROWS["chute"][-1:], True), (ROWS["chute"], False)]:
+        run = core.Kept.capture(
+            SCHEMA.layout, "", "", False, [("survey", wasm, None, "")], json.dumps(dict(ROWS, chute=rows)), skips=record
+        )
+        assert run.unmeasured == (["chute.survey"] if empty else [])
+        assert not json.loads(run.output(False)[1])["stopped"]
+
+
+def test_find_indexes_a_numeric_skip(tmp_path: Path) -> None:
+    from tests.test_plain_build import DUAL
+    from tests.test_plain_review import project
+    from tests.test_settings_decorator import PARK, command
+
+    rule = project(tmp_path) / "chute_dual.py"
+    rule.write_text(DUAL.replace('Skip("step")', 'Skip("winter closure")'))
+    assert "winter closure" in command(tmp_path, "--text", "find", PARK, "--words", "winter closure")
+
+
+def test_changed_skip_in_fuzz_text(capsys: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.rules.fuzz import _print
+
+    def skipped(why: str) -> dict[str, object]:
+        return {"skipped": [{"key": "chute.survey/C", "reason": why}]}
+
+    _print(
+        dict(
+            rule="chute.survey",
+            seed=0,
+            cases=1,
+            checks={"order": 1},
+            faulty=False,
+            untried=[],
+            skipped=[],
+            intended=[],
+            advice=[],
+            exceptions=dict(total=0, missing=[]),
+            branches=dict(total=0, missing=[]),
+            literals={"unavailable": "test"},
+            failure=dict(
+                minimal=True,
+                index=0,
+                check="order",
+                example="",
+                actual=skipped("closed"),
+                expected=skipped("short ride"),
+            ),
+        )
+    )
+    text = capsys.readouterr().out
+    assert "closed" in text and "short ride" in text

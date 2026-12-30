@@ -76,7 +76,7 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
         add("message" if i else "title", part, file)
     if rule.get("when"):
         add("message", rule["when"], file)
-    if rule.get("verdict") == "decision":
+    if section.get("format") == 4:
         for literal in section.get("texts", []):
             add("message", literal, file)
     for example in section.get("examples", []):

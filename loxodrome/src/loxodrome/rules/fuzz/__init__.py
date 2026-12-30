@@ -278,7 +278,15 @@ def _print(report: Record) -> None:
             print(f"  advice   omit case {item['index']}   left out {item['omitted']}   {message}")
             for side in ("before", "after"):
                 print(
-                    "   ", side, json.dumps({k: item[side][k] for k in ("findings", "passed", "gaps", "not_in_data")})
+                    "   ",
+                    side,
+                    json.dumps(
+                        {
+                            k: item[side][k]
+                            for k in ("findings", "passed", "gaps", "not_in_data", "skipped")
+                            if k in item[side]
+                        }
+                    ),
                 )
     if failure := report.get("failure"):
         print(f"  case {failure['index']}   {failure['check']} failed")
@@ -311,7 +319,7 @@ def _print(report: Record) -> None:
                         or {
                             k: v
                             for k, v in value.items()
-                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes", "invalid")
+                            if v and k in ("findings", "gaps", "passed", "skipped", "not_in_data", "holes", "invalid")
                         }
                     ),
                 )

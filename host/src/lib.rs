@@ -899,8 +899,8 @@ impl Rule {
     };
     match code {
       NOTHING => {
-        let done = judge::judge_emitted(number);
-        self.asked.nothing += usize::from(done == 0);
+        let (done, empty) = judge::finish_emissions(number);
+        self.asked.nothing += usize::from(empty);
         self.asked.no_verdict += done.saturating_sub(1).max(0) as usize;
         taken(number, if done == 0 { judge::judge_nothing(number) } else { done })
       }
@@ -922,8 +922,8 @@ impl Rule {
           }
         }
         if code != MEASURED {
-          self.asked.nothing += usize::from(code == 5);
           let said = judge::judge_decided(number, code, running.int(REASON)?, running.int(PLACE)?);
+          self.asked.nothing += usize::from(code == 5 && said == 0);
           self.asked.no_verdict += usize::from(said == NO_VERDICT);
           return taken(number, said);
         }
