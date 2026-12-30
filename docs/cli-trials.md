@@ -66,13 +66,15 @@ receives 783 characters for `find . Bin.level`, down from 2,694. The matching
 read is still present. Use `--full` to include every other use of this rule.
 A folder try now gives a command for each rule with more failed comparisons.
 
-[The compatibility check](../bench/cli_compatibility.py) compares exact
-bytes for stdout and stderr and checks each exit code. It includes usage
-errors, redirected bare `lox`, a hyphenated project, and `check .` and
-`upgrade .` inside `rules/`. These calls retain the wheel's behaviour.
-The root help now names `lox init`. Main's measurement search in
-`f313b0d` also changes the root and find help and adds `measurements`
-to local find JSON.
+[The compatibility check](../bench/cli_compatibility.py) compared 55
+calls. All exit codes and stderr streams matched both references. The
+usage errors, redirected bare `lox`, `check .` in a hyphenated project
+and `check .` and `upgrade .` inside `rules/` also matched on stdout.
+
+Against `1f73d2a`, 54 calls matched byte for byte. Root help adds a hint
+about `lox init`. Against 0.1.0, 52 matched. Main's measurement search
+in `f313b0d` also changes the root and find help and adds `measurements`
+to local find JSON. The strict comparison reports these differences.
 
 Use `lox help COMMAND` for examples. At a terminal bare `lox` shows
 the welcome, and the nearest command or option is suggested for typos.
