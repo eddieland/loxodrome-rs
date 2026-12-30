@@ -675,6 +675,8 @@ def test_unquoted_words_only_extend_measurement_search(compiled: Path) -> None:
         ("count the pins", set()),
         ("width of a point", set()),
         ("distance between two points", {"distance_to"}),
+        ("How far along the line is this point?", {"length_before"}),
+        ("How far is this point from the line?", {"distance_to"}),
         ("is a point inside a polygon", {"holds"}),
         ("is a post inside a pit", {"holds"}),
         ("temperature of the sand", set()),

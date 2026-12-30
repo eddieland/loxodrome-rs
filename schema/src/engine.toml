@@ -14,7 +14,7 @@ may_be_none = true
 
 [measure.length_before]
 about = """
-How long a line is from its start to a place, or if that lies beside it, to the place of the line that is nearest."""
+How far along the line a point lies, measured from the start to the nearest place on the line."""
 takes = { line = "Line", spot = "Place" }
 gives = "Length"
 

@@ -130,6 +130,10 @@ def _score(word: Measurement, text: str, query: set[str], groups: dict[str, set[
         if word.name in {"nearest_gap", "paired_gap"} and direct & {"width", "gap"}:
             # Show both ways to measure a width, with the named one first.
             missing -= terms("paired nearest")
+    # "How far along" asks for a length along the line. A straight
+    # distance to it cannot answer that question.
+    if "far" in query and "along" in missing:
+        return 0
     missing -= _CONTEXT
     if missing and not missing <= terms(" ".join(word.kinds)):
         return 0
