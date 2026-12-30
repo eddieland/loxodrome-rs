@@ -40,7 +40,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--only", nargs="+", metavar="TERM", help="allow only these map fields, links or kinds")
-    group.add_argument("--words", metavar="TEXT", help='rank rules and measurements, e.g. "crosses itself"')
+    group.add_argument(
+        "--words", metavar="TEXT", help='rank rule text and look up measurement names or phrases like "crosses itself"'
+    )
     group.add_argument("--measurements", action="store_true", help="list all Python measurements for this schema")
     group.add_argument("--like", type=Path, metavar="RULE", help="five nearest rules by compiled use and words")
     group.add_argument("--unused", action="store_true", help="list kinds, links and fields no rule can use")

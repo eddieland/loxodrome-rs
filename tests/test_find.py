@@ -659,6 +659,17 @@ def test_unquoted_words_only_extend_measurement_search(compiled: Path) -> None:
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
+        ("area of a polygon", {"square_meters"}),
+        ("every drawn position", {"places"}),
+        ("first drawn position", {"start"}),
+        ("last drawn position", {"end"}),
+        ("vertices of a line", {"places"}),
+        ("nearest point on a line", {"nearest"}),
+        ("closest point on the border", {"border_nearest"}),
+        ("height at a point", {"height_at"}),
+        ("minimum", {"min"}),
+        ("maximum", {"max"}),
+        ("average", {"mean"}),
         ("is a pin inside a fence", {"holds"}),
         ("count the posts", {"how_many"}),
         ("count the pins", set()),

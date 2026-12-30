@@ -20,7 +20,11 @@ _ALIASES = {
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
     "crossings": "intersect intersection touch overlap crossing border",
     "distance_to": "how far apart distance clearance separation",
+    "places": "vertices positions",
     "length": "how long along",
+    "min": "minimum",
+    "max": "maximum",
+    "mean": "average",
     "length_before": "along offset chainage",
     "place_along": "offset interpolate",
     "border_distance": "distance edge boundary",
@@ -84,6 +88,12 @@ def terms(text: str) -> set[str]:
 # themselves. A pin can be inside an area. It cannot have a width.
 _CONTEXT = terms("which two between along")
 _SUBJECTS = {
+    "square_meters": "polygon",
+    "Line.places": "line",
+    "Area.places": "polygon",
+    "nearest": "point",
+    "border_nearest": "point",
+    "height_at": "point",
     "holds": "pin place point polygon fence area",
     "distance_to": "pin place point line path polygon area drawing",
     "own_crossings": "path kerb",
@@ -102,6 +112,8 @@ def _score(word: Measurement, text: str, query: set[str], groups: dict[str, set[
     meaning = terms(aliases)
     direct = query & (names | meaning)
     about = terms(word.about.partition(". ")[0])
+    if query and query == about:
+        return 500
     # A shared object is not enough. The declaration must account for the
     # rest of the question too, including an unfamiliar quantity.
     missing = query - direct - about
@@ -110,7 +122,8 @@ def _score(word: Measurement, text: str, query: set[str], groups: dict[str, set[
         # description when it accounts for the entire question.
         return int(word.source == "measures/" and not missing and bool(query - _CONTEXT))
     if missing and word.source != "measures/":
-        missing -= terms(_SUBJECTS.get(word.name, ""))
+        spelling = word.signature.partition("(")[0]
+        missing -= terms(_SUBJECTS.get(spelling, _SUBJECTS.get(word.name, "")))
         if word.name == "holds":
             # The pin can come from any other drawing.
             missing -= terms(" ".join(groups["located"]))
@@ -142,7 +155,10 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
                     word.about += " An overlap includes each drawn position on the shared stretch."
                 word.rule = examples.get(("measure:" if word.source == "measures/" else "word:") + word.name)
             hits.append((score, word))
-    return [word for _, word in sorted(hits, key=lambda hit: (-hit[0], hit[1].name))]
+    # A custom description alone is a fallback. For "every drawn position"
+    # prefer places() to a measurement of the drop between positions.
+    direct = [hit for hit in hits if hit[0] > 1]
+    return [word for _, word in sorted(direct or hits, key=lambda hit: (-hit[0], hit[1].name))]
 
 
 def _groups(schema: Schema) -> dict[str, set[str]]:

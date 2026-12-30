@@ -22,9 +22,11 @@ Try `lox find tests/park --words crosses itself`. Even with an empty
 Use it on a line or the border of an area. Use `crossings` for two.
 See [which Python word to use](python/write.md#find-a-measurement).
 
-Search by name, description or a phrase such as “self intersection”,
-“how far” or “width”. Use `lox find FOLDER --measurements` to browse
-what this schema can use. A folder with points alone has no line width.
+Try a name or a short phrase such as “self intersection”, “how far”
+or “area of a polygon”. The search uses a small set of synonyms and
+can match a description’s first sentence, such as “Every drawn position”.
+Use `lox find FOLDER --measurements` to browse what this schema can use.
+A folder with points alone has no line width.
 “Count the posts” finds `how_many`. “Temperature of the sand” finds no
 measurement, even though the park has one for sand depth.
 
