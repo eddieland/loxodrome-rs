@@ -438,7 +438,7 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Pit", "Post", "Slide", "Net"}
+    assert targets == {"Chute", "Kerb", "Pit", "Post", "Slide", "Net"}
     assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
         u.name for u in uses if u.type == "field"
     }

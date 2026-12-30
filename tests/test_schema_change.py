@@ -24,13 +24,14 @@ about = "A first slide for toddlers."
 is = "Slide"
 about = "A slide for older children."
 """
+CHUTE = '[kind.Chute.geometry]\nholds = "line_maybe_z"\nrequired = true\n'
 CASES = [
     ("Add optional paint", "swing_room", "", '\n[kind.Swing.paint]\nholds = "text"\nabout = "The colour."\n', 0),
     ("Rename seats", "swing_room", "Swing.seats", "Swing.seat_count", 1),
     ("Add a choice", "swing_room", '"toddlers", "all"', '"toddlers", "all", "teens"', 0),
     ("Remove a choice", "swing_room", '"toddlers", "all"', '"all"', 1),
     ("Survey the beam", "swing_room", 'holds = "line"', 'holds = "line_maybe_z"\nunit = "mm"\ndatum = "bench"', 1),
-    ("Record heights in micrometers", "chute_ends", 'unit = "mm"\ndatum', 'unit = "um"\ndatum', 0),
+    ("Record heights in micrometers", "chute_ends", CHUTE + 'unit = "mm"', CHUTE + 'unit = "um"', 0),
     ("Split Slide in two", "post_clear", "", SPLIT, 1),
     ("Link to several pits", "chute_ends", 'link = "Pit"', 'links = "Pit"', 1),
     ("Require the seat count", "swing_room", 'holds = "whole number"', 'holds = "whole number"\nrequired = true', 1),

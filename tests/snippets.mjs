@@ -40,6 +40,11 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 export const SAME = [
   count("Slide", 'return Math.round(angleBetween(359, 1).count("mdeg"));'),
   count("Slide", 'for (const [at, turn] of turns(it)) return { value: Math.round(turn.count("mdeg")), at }; return 0;'),
+  size("Slide", "const path = lineThrough(it.places()); return { value: path.length(), at: path.end() };"),
+  size("Chute", "return heights(lineThrough(it.places())).mean();"),
+  count("Slide", "return crossings(lineThrough([it.start(), it.end()]), it).length;"),
+  count("Slide", "return ownCrossings(lineThrough([it.start(), it.start()])).length;"),
+  count("Slide", "return ownCrossings(lineThrough(it.places().slice(0, 1))).length;"),
   count("Slide", "return it.written(Frame.posts);"),
   count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),
@@ -315,6 +320,7 @@ export const REFUSED = [
   no("Slide", 'return it.geometry.nearest(it.start()).distanceTo(it.end()).count("mm");', "slide.nearest(post.place())"),
   no("Slide", 'return Math.round(it.nearest(it.posts[0]!.geometry.place()).distanceTo(it.end()).count("mm"));', "slide.nearest(post.place())"),
   no("Slide", "return it.start().height();", "does not exist"),
+  no("Slide", "return lineThrough([it]).length();", "not assignable|missing"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.
