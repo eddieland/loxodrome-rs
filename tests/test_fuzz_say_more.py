@@ -43,6 +43,67 @@ def test_required_kerbs_survive_generation_and_shrinking() -> None:
     sample(engine, 0, faulty=True)
 
 
+def test_required_links_form_a_cycle_even_when_the_rule_reads_neither(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = Path("circuit")
+    root = tmp_path / folder
+    (root / "rules").mkdir(parents=True)
+    (root / "schema.toml").write_text("""name = "circuit"
+version = 1
+crs = "OGC:CRS84"
+[kind.Walk]
+about = "A walk."
+[kind.Walk.geometry]
+holds = "point"
+required = true
+about = "Where the walk begins."
+[kind.Walk.pace]
+holds = "whole number"
+about = "Steps per minute."
+[kind.Walk.kerb]
+links = "Kerb"
+required = true
+about = "A raised edge."
+[kind.Kerb]
+about = "A kerb."
+[kind.Kerb.walk]
+link = "Walk"
+required = true
+about = "A walk along this edge."
+""")
+    shutil.copy(PARK / "rules/walk_pace.toml", root / "rules")
+    (root / "rules/walk_pace.py").write_text("""from circuit.kinds import Walk
+from loxodrome.rules import AtMost, Measured, rule
+
+@rule("walk.pace", version=1, limit=AtMost("max_pace"))
+def walk_pace(walk: Walk) -> Measured:
+    "Check the pace alone."
+    return Measured(walk.pace)
+
+EXAMPLES = []
+""")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    engine = fuzz(folder / "rules/walk_pace.py")
+    layout = Layout(json.loads(schema_at(folder).layout), json.loads(engine.sections()))
+
+    def connected(rows: Rows) -> None:
+        for walk in rows["walk"]:
+            assert walk["kerb"] and set(walk["kerb"]) <= {k["id"] for k in rows["kerb"]}
+        for kerb in rows["kerb"]:
+            assert kerb["walk"] in {w["id"] for w in rows["walk"]}
+
+    for i in range(24):
+        rows, _ = sample(engine, i)
+        assert rows["walk"] and rows["kerb"]
+        connected(rows)
+        if edit := layout.edit(rows, i):
+            connected(edit[0])
+        for smaller in layout.smaller(rows):
+            connected(smaller)
+
+
 def test_two_clearances_beside_an_unknown_partner() -> None:
     engine = fuzz(PARK / "rules/chute_crossings.py")
     assert json.loads(engine.sections())[0]["format"] == 3
