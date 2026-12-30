@@ -392,7 +392,8 @@ def _number(seen: list[int]) -> int:
 """
     path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats") + helper)
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
-    path.write_text(path.read_text().replace("return -3", "return 3037000500"))
+    # Keep the Python examples passing so the compiled square reaches the overflow check.
+    path.write_text(path.read_text().replace("return -3", "return 3037000500").replace("!= -9", ">= 0"))
     assert "stopped" in run(garden, "check", ".", "swing.a", code=1)
 
 
