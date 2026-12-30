@@ -22,7 +22,22 @@ All 12 maps agreed. For the five rule IDs the reports contain 14 passes,
 match. Python and Wasm agree on each edition's pass readings, findings,
 gaps, missing data, trials and notes. Rebuilding all 40 unchanged park
 rules against `6cf9a4a` and this branch gave byte-identical declarations,
-Wasm modules and original Python reports with passes recorded.
+Wasm modules and Python reports with passes recorded. With the park
+measurements loaded, the compiled host also returned byte-identical
+JSON and text on all 12 maps.
+
+Standalone Python lengths print in metric units with enough digits to
+recover the reading. The [judge](../engine/src/judge/verdict.rs) writes
+a finding in its limit's unit. That includes old limits in feet or inches
+and the empty unit of old integer readings such as `chute.grade`.
+Changing those units would change old report bytes. The existing
+[explanation printer](../loxodrome/src/loxodrome/rules/explain/text.py)
+also keeps its compact rendering for non-exact readings.
+
+All three new chute checks read heights through the plain
+[`height_at` function](../loxodrome/src/loxodrome/rules/rule.py).
+It still returns a length. A future change to surveyed heights can
+start there without changing the geometry method for old rules.
 
 ## The two half steps
 
@@ -43,10 +58,12 @@ unit step rounds halfway values away from zero. This also applies to
 negative readings. An ordinary ratio still divides the two lengths directly.
 
 [The arithmetic test](../tests/test_units_bits.py) compares 4,124 pairs
-from the study. It checks the raw and rounded binary64 results, including
-signed zero, directly in the compiled module's measurement slot. It also
-runs both hosts and checks for an arithmetic gap on either signed zero
-divisor. All pairs agree.
+from the study. It reads the binary64 bits of the raw slope, the
+rounded slope and the fall recovered by `grade.over(run)` directly
+from the compiled module. The last operation multiplies the slope in
+mm/m by the run in µm before dividing by 1000. Both hosts preserve
+the fractions and give an arithmetic gap for either signed zero divisor.
+All pairs agree.
 
 ## What format 4 needs
 
@@ -63,18 +80,18 @@ and reject the new format on readers that cannot implement it.
 ## Five lines for the other languages
 
 1. TypeScript can brand each quantity and type `m(5)` and `d.count(mm)` with the same unit object.
-2. Use `a.ratio(b)`, `a.area(b)`, `a.speed(t)` and `slope(a, b)` with a checked divisor.
-3. Rust can use newtypes, `m(5.0)`, `5.0 * M` and `d.count(MM)`.
-4. Implement length products with `Mul` and use checked `Result` division and `slope(fall, run, chute)?`.
+2. Use `a.ratio(b)`, `a.area(b)`, `a.speed(t)` and `slope(a, b).over(run)` with checked divisors.
+3. Rust can use newtypes, `m(5.0)` and `d.count(MM)`.
+4. Implement length products with `Mul` and checked division with `Result`. Both languages keep bearings separate from turns.
 5. Both use binary64 `(fall_um * 1000) / run_um` and give an arithmetic gap for either signed zero.
 
 ## Compile time
 
 On this Linux x86-64 workspace with CPython 3.12 and the release extension,
-[the compiler benchmark](../bench/units.py) took **102.9 ms before and
-106.9 ms after** for all 40 unchanged Python park rules. For just the
-five conversions, the originals on main took **11.65 ms** and the new rules
-on this branch took **12.15 ms**. The ranges overlap in both comparisons.
+[the compiler benchmark](../bench/units.py) took **98.08 ms before and
+98.30 ms after** for all 40 unchanged Python park rules. For just the
+five conversions, the originals at `6cf9a4a` took **11.82 ms** and the new rules
+on this branch took **11.77 ms**. The ranges overlap in both comparisons.
 
 Time the compiler call and output writes with the declarations already
 prepared. Leave out loading, type checking, judging and the first build.
