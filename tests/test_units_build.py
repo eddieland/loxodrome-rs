@@ -181,3 +181,20 @@ about = "An invented ramp."
         )
     loaded = _loaded(schema, tmp_path)
     assert [one.type for one in loaded.properties] == kinds
+
+
+@pytest.mark.parametrize(
+    ("reading", "reason"),
+    [
+        ("mm_per_m(mm(5).count(m_per_s))", "m_per_s measures Speed, not Length"),
+        ('mm_per_m(deg(359).turn_to(SurveyAngle(1, "deg")).count(deg))', "cannot mix"),
+    ],
+)
+def test_compiler_rejects_mixed_units(tmp_path: Path, reading: str, reason: str) -> None:
+    imports = "from loxodrome.rules import deg\nfrom tests.park.kinds import Angle as SurveyAngle\n"
+    with pytest.raises(SchemaError, match=reason):
+        compile_rule(tmp_path, imports + GRADE.replace("READING", reading).replace("EXPECT", ""))
+
+
+def test_part_of_still_returns_zero(tmp_path: Path) -> None:
+    both(tmp_path, GRADE.replace("READING", "mm_per_m(mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
