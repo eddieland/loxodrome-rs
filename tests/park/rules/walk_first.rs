@@ -34,6 +34,6 @@ pub fn examples() -> Vec<Example> {
     example("Swap the paces", pair(9, 3)).fails("A", 9, (0., 0.)),
     example("At the limit", pair(5, 9)),
     example("One over", pair(6, 3)).fails("A", 6, (0., 0.)),
-    example("Unknown list", [a(), edge()]).no_verdict("A", "missing_link"),
+    example("Unknown list", [edge(), a()]).no_verdict("A", "missing_link"),
   ]
 }

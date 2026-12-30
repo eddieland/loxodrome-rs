@@ -113,13 +113,20 @@ for(const lang of ["py","rs","ts"]){
     if(i===1) {
       const damaged=structuredClone(one);
       const [piece]=damaged.plan.pieces;
-      const [lost]=Object.keys(piece.expected);
-      const left=damaged.rows[0].filter(r=>JSON.parse(r)[1].id!==lost);
+      // Withhold the same nearby chute in each language. Its distant pit
+      // can sort first in the inventory but neither post rule follows into.
+      const lost=rows.chute[0].id;
+      const without=id=>damaged.rows[0].filter(r=>JSON.parse(r)[1].id!==id);
+      const left=without(lost);
       const result=worker.work(piece,left);
-      for(const job of piece.jobs.filter(j=>j.need.includes(lost))){
+      const noPit=worker.work(piece,without(rows.pit[0].id));
+      const affected=piece.jobs.filter(j=>j.need.includes(lost));
+      assert.equal(affected.length,2);
+      for(const job of affected){
         const a=result.answers.find(a=>a.ordinal===job.ordinal);
         assert.equal(a.status,"no_verdict");
         assert.deepEqual(a.missing,[lost]);
+        assert.equal(noPit.answers.find(a=>a.ordinal===job.ordinal).status,"passed");
       }
       assert.throws(()=>worker.work(piece,[...left,left[0]??"invalid"]),/twice|expected/);
       assert.throws(()=>worker.join(one.plan,[one.replies[0],one.replies[0]]),/repeated/);
