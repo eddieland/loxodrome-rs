@@ -37,7 +37,12 @@ pub enum Fault {
   Reach = 13,
   /// A temporary path needs two or more places.
   ShortLine = 14,
+  /// A quantity cannot retain its base-unit precision.
+  Quantity = 15,
 }
+
+/// Shared by the compiler, native host and page.
+pub const QUANTITY_RANGE: &str = "Keep the magnitude of a quantity below 2^53 base units.";
 
 /// Explain the high byte of a stopped call from the Python and TypeScript
 /// compiler.
@@ -82,6 +87,7 @@ pub fn fault(number: u32, file: &str) -> String {
       "invalid measurement. Check the value and type returned by the measurement",
     ),
     (ShortLine, "a line needs at least two places"),
+    (Quantity, QUANTITY_RANGE),
     (Reach, "the search exceeds reach. Increase reach or shorten the search"),
   ];
   reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(

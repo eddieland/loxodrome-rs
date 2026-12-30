@@ -239,8 +239,8 @@ impl Body<'_, '_> {
         };
         let kind = self.value(value, out)?;
         if kind.is_number() {
-          self.number_as_float(&kind, value.at, out);
-          out.extend([float(1000.), Op::W(W::F64Mul)]);
+          self.quantity_number(&kind, value.at, out);
+          out.extend([float(1e9), Op::W(W::F64Mul)]);
         } else {
           self.convert(
             &kind,
@@ -249,8 +249,9 @@ impl Body<'_, '_> {
             value.at,
             out,
           )?;
+          out.extend([float(1e6), Op::W(W::F64Mul)]);
         }
-        self.bearing(out);
+        self.bearing(at, out);
         self.shared.used.calls.insert("bearing".to_owned());
         return Ok(Type::Bearing);
       }
@@ -272,6 +273,7 @@ impl Body<'_, '_> {
         self.fitting(run, &Type::length(), "the run is", out)?;
         self.nonzero(at, out);
         out.push(Op::W(W::F64Div));
+        self.exact(at, out);
         self.shared.used.calls.insert("slope".to_owned());
         return Ok(self.shared.world.quantity_type(SLOPE));
       }
@@ -638,7 +640,7 @@ impl Body<'_, '_> {
     if !matches!(unit.kind, Kind::Text(_)) {
       return Err(Problem::new(unit.at, "write the unit in quotes"));
     }
-    self.amount(number, count, unit, None, out)
+    self.amount(number, count, unit, None, false, out)
   }
 
   pub(super) fn in_unit(
@@ -658,6 +660,7 @@ impl Body<'_, '_> {
         kind: Kind::Text(symbol.into()),
       },
       product,
+      true,
       out,
     )
   }
@@ -669,6 +672,7 @@ impl Body<'_, '_> {
     count: &Expr,
     unit: &Expr,
     product: Option<&str>,
+    direct: bool,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let kind = self.value(count, out)?;
@@ -688,6 +692,7 @@ impl Body<'_, '_> {
     }
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
+    let raw = direct && factor == 1.;
     let last = crate::code::last(out);
     let written = match last.map(|at| &out[at]) {
       Some(Op::W(W::I64Const(count))) if count.unsigned_abs() < 1 << 53 => Some(*count as f64),
@@ -695,7 +700,7 @@ impl Body<'_, '_> {
       _ => None,
     };
     if let Some(base) = written
-      .map(|count| whole(count * factor))
+      .map(|count| if raw { count } else { whole(count * factor) })
       .filter(|base| base.abs() < EXACT)
     {
       out.truncate(last.unwrap_or_default());
@@ -708,14 +713,30 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
-    self.number_as_float(&kind, count.at, out);
-    out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
+    if self.checked_units() {
+      self.quantity_number(&kind, count.at, out);
+    } else {
+      self.number_as_float(&kind, count.at, out);
+    }
+    if !raw {
+      out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
+    }
     self.exact(count.at, out);
     Ok(gives)
   }
 
-  /// End the call if a whole number is too large for a float to hold it.
-  fn exact(&mut self, at: Span, out: &mut Vec<Op>) {
+  /// Convert an integer before checking the scaled result. Out-of-range
+  /// integers round to at least 2^53, so the same guard catches them.
+  fn quantity_number(&mut self, kind: &Type, at: Span, out: &mut Vec<Op>) {
+    if *kind == Type::Int {
+      out.push(Op::W(W::F64ConvertI64S));
+    } else {
+      self.number_as_float(kind, at, out);
+    }
+  }
+
+  /// Also reject NaN and infinities before they can reach a comparison.
+  pub(super) fn exact(&mut self, at: Span, out: &mut Vec<Op>) {
     let kept = self.local(ValType::F64);
     out.extend([
       tee(kept),
@@ -724,7 +745,12 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    self.fail_if(code(Fault::Whole, at), out);
+    let fault = if self.checked_units() {
+      Fault::Quantity
+    } else {
+      Fault::Whole
+    };
+    self.fail_if(code(fault, at), out);
     out.push(get(kept));
   }
 
@@ -1029,25 +1055,19 @@ impl Body<'_, '_> {
     Ok(())
   }
 
-  /// Match the Python bearing constructor, including a tiny negative angle that
-  /// wraps to a full turn.
-  pub(super) fn bearing(&mut self, out: &mut Vec<Op>) {
-    let angle = self.local(ValType::F64);
+  /// Round to whole nanodegrees before reducing a direction modulo a circle.
+  pub(super) fn bearing(&mut self, at: Span, out: &mut Vec<Op>) {
+    self.exact(at, out);
     out.extend([
-      tee(angle),
-      get(angle),
-      float(360000.),
-      Op::W(W::F64Div),
-      Op::W(W::F64Floor),
-      float(360000.),
-      Op::W(W::F64Mul),
-      Op::W(W::F64Sub),
-      tee(angle),
-      float(0.),
-      get(angle),
-      float(360000.),
-      Op::W(W::F64Ne),
-      Op::W(W::Select),
+      Op::Own(Own::Whole),
+      Op::W(W::I64TruncF64S),
+      Op::W(W::I64Const(360_000_000_000)),
+      Op::W(W::I64RemS),
+      Op::W(W::I64Const(360_000_000_000)),
+      Op::W(W::I64Add),
+      Op::W(W::I64Const(360_000_000_000)),
+      Op::W(W::I64RemS),
+      Op::W(W::F64ConvertI64S),
     ]);
   }
 
@@ -1256,10 +1276,11 @@ impl Body<'_, '_> {
       (Type::Quantity(_), "over") => {
         self.fitting(&values[0], &Type::length(), "over takes", out)?;
         out.extend([Op::W(W::F64Mul), float(1000.), Op::W(W::F64Div)]);
+        self.exact(at, out);
         return Ok(Type::length());
       }
       (Type::Bearing, "count") => {
-        let factor = self.factor(ANGLE, &values[0])?;
+        let factor = 1e6 * self.factor(ANGLE, &values[0])?;
         out.extend([float(factor), Op::W(W::F64Div)]);
         return Ok(Type::Float);
       }
@@ -1271,21 +1292,23 @@ impl Body<'_, '_> {
           get(before),
           Op::W(W::F64Sub),
           tee(change),
-          float(360000.),
+          float(360e9),
           Op::W(W::F64Sub),
           get(change),
           get(change),
-          float(180000.),
+          float(180e9),
           Op::W(W::F64Gt),
           Op::W(W::Select),
           tee(change),
-          float(360000.),
+          float(360e9),
           Op::W(W::F64Add),
           get(change),
           get(change),
-          float(-180000.),
+          float(-180e9),
           Op::W(W::F64Le),
           Op::W(W::Select),
+          float(1e6),
+          Op::W(W::F64Div),
         ]);
         return Ok(self.shared.world.quantity_type(ANGLE));
       }

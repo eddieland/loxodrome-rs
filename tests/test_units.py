@@ -17,6 +17,7 @@ from loxodrome.rules import (
     km,
     m,
     m_per_s,
+    mdeg,
     meters,
     mm,
     mm_per_m,
@@ -66,6 +67,10 @@ def test_directions() -> None:
     assert bearing(deg(350)) + deg(20) == bearing(10)
     assert not hasattr(deg(350), "turn_to")
     assert not hasattr(deg(350), "bearing")
+    assert bearing(1) + mdeg(1) == bearing(1.001)
+    assert bearing(180.123456789).turn_to(bearing(0.123456789)) == deg(180)
+    assert bearing(0.123456789).turn_to(bearing(180.123456789)) == deg(180)
+    assert bearing(359.9999999995) == bearing(0)
 
 
 def test_metric_printing() -> None:
@@ -139,3 +144,15 @@ area_ratio: float = area / area
             10,
             11,
         ], diagnostics
+
+
+def test_pasteable_readings() -> None:
+    from loxodrome import rules
+
+    assert repr(m(5)) == "m(5)"
+    assert repr(um(1) / 2) == "um(0.5)"
+    assert repr(bearing(1.001)) == "bearing(1.001)"
+    assert str(m(5)) == "5 m"
+    for reading in (m(5), um(1) / 2, mm(0), bearing(1.001), pct(5), m(3) * mm(1), seconds(1), m_per_s(2), deg(1)):
+        assert eval(repr(reading), vars(rules)) == reading
+    assert um(9007199254740991).count(um) == 9007199254740991

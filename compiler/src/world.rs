@@ -122,6 +122,8 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 pub struct World {
   /// The Python rule declares its numbers in the signature.
   pub plain: bool,
+  /// Direct imports from the unit vocabulary introduced after 0.1.1.
+  pub map_units: bool,
   is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.
@@ -434,6 +436,14 @@ impl World {
     let mut open = Vec::new();
     for (number, (_, file)) in files.iter().enumerate() {
       for (from, name, at, here) in &file.imports {
+        if from == "loxodrome.rules"
+          && !matches!(name.as_str(), "meters" | "mm" | "Length")
+          && (crate::units::unit(name).is_some()
+            || crate::units::quantity(name).is_some()
+            || matches!(name.as_str(), "bearing" | "Bearing" | "slope" | "area"))
+        {
+          self.map_units = true;
+        }
         let item = match from.as_str() {
           "loxodrome.rules" if let Some((q, symbol)) = crate::units::unit(name) => Item::Unit(q, symbol),
           "loxodrome.rules" if let Some(q) = crate::units::quantity(name) => Item::Quantity(q),

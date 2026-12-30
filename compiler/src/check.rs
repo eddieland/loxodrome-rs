@@ -1243,6 +1243,12 @@ impl<'s, 'a> Body<'s, 'a> {
 
   // Types.
 
+  /// Keep the 0.1.1 instruction sequence (and stored module digests) for
+  /// Measured rules using only the old vocabulary.
+  fn checked_units(&self) -> bool {
+    self.shared.world.plain || self.shared.world.map_units
+  }
+
   /// A value of exactly this type.
   fn fitting(&mut self, value: &Expr, wanted: &Type, what: &str, out: &mut Vec<Op>) -> Done {
     let got = self.value(value, out)?;

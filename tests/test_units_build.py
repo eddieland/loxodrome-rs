@@ -203,11 +203,9 @@ def test_part_of_still_returns_zero(tmp_path: Path) -> None:
     both(tmp_path, GRADE.replace("READING", "mm_per_m(mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
 
 
-@pytest.mark.parametrize(
-    "reading", ["mm(1)", "seconds(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)", 'Weight(1, "kg")']
-)
+@pytest.mark.parametrize("reading", ["mm(1)", "seconds(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)"])
 def test_ratios(tmp_path: Path, reading: str) -> None:
-    imports = "from loxodrome.rules import dm2, deg\nfrom tests.park.kinds import Weight\n"
+    imports = "from loxodrome.rules import dm2, deg\n"
     source = imports + GRADE
     for factor, expect in [(1, 'fails("C", mm_per_m(501), at=(0, 0))'), (0, 'no_verdict("C", "arithmetic")')]:
         ratio = f"mm_per_m(({reading} * 501) / ({reading} * {factor}))"
@@ -221,10 +219,13 @@ def test_ratios(tmp_path: Path, reading: str) -> None:
         "(bearing(deg(350)) + deg(20)).count(deg) + 491",
         "bearing(180).turn_to(bearing(0)).count(deg) + 321",
         "501 if bearing(-1e-16) == bearing(0) else 0",
+        "501 if bearing(1) + mdeg(1) == bearing(1.001) else 0",
+        "501 if bearing(180.123456789).turn_to(bearing(0.123456789)) == deg(180) else 0",
+        "501 if um(0.5) == um(1) / 2 else 0",
     ],
 )
 def test_grade_and_bearings(tmp_path: Path, reading: str) -> None:
-    source = "from loxodrome.rules import bearing, deg, m\n" + GRADE
+    source = "from loxodrome.rules import bearing, deg, m, mdeg\n" + GRADE
     both(
         tmp_path,
         source.replace("READING", f"mm_per_m({reading})").replace("EXPECT", 'fails("C", mm_per_m(501), at=(0,0))'),
@@ -257,3 +258,16 @@ def test_unit_product_precedence(tmp_path: Path) -> None:
     source = "from loxodrome.rules import m\n" + GRADE
     reading = "mm_per_m((6 / 2 * m).count(m) + (5 * m).count(m) + 493)"
     both(tmp_path, source.replace("READING", reading).replace("EXPECT", 'fails("C", mm_per_m(501), at=(0, 0))'))
+
+
+def test_schema_keeps_part_of(tmp_path: Path) -> None:
+    from tests.park.kinds import Weight
+
+    load = Weight(1, "kg")
+    assert load.part_of(load) == 1.0
+    with pytest.raises(TypeError, match="part_of"):
+        load / load
+    source = "from tests.park.kinds import Weight\n" + GRADE
+    ratio = 'mm_per_m(Weight(1, "kg") / Weight(1, "kg"))'
+    with pytest.raises(SchemaError, match="part_of"):
+        compile_rule(tmp_path, source.replace("READING", ratio).replace("EXPECT", ""))

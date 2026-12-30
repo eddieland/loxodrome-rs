@@ -136,9 +136,13 @@ impl Reader<'_> {
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
+    let base = whole(count * factor);
+    if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
+      return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
+    }
     Ok(Amount {
       kind: self.world.quantity_type(quantity),
-      base: whole(count * factor),
+      base,
     })
   }
 }

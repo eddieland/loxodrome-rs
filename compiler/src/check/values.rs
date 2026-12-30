@@ -714,8 +714,10 @@ impl Body<'_, '_> {
       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
       (Type::Bearing, "+", Type::Quantity(q)) if q.number == ANGLE => {
         out.append(&mut second);
+        out.extend([float(1e6), Op::W(W::F64Mul)]);
+        self.bearing(at, out);
         out.push(Op::W(W::F64Add));
-        self.bearing(out);
+        self.bearing(at, out);
         return Ok(Type::Bearing);
       }
       (Type::Bearing, _, _) | (_, _, Type::Bearing) => return Err(Problem::new(at, BEARING_ADVICE)),
@@ -728,9 +730,18 @@ impl Body<'_, '_> {
       (Type::Quantity(a), "*", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => {
         out.append(&mut second);
         out.extend([Op::W(W::F64Mul), float(1e10), Op::W(W::F64Div)]);
+        self.exact(at, out);
         return Ok(self.shared.world.quantity_type(AREA_SIZE));
       }
-      (Type::Quantity(a), "/", Type::Quantity(b)) if a == b => Type::Float,
+      (Type::Quantity(a), "/", Type::Quantity(b)) if a == b => {
+        if crate::units::quantity(&a.name) != Some(a.number) {
+          return Err(Problem::new(
+            at,
+            "For a schema quantity, write one.part_of(other) for a ratio.",
+          ));
+        }
+        Type::Float
+      }
       (a, "/", Type::Quantity(b)) if a.is_number() => {
         let name = &b.name;
         return Err(Problem::new(
@@ -772,6 +783,9 @@ impl Body<'_, '_> {
       "*" => W::F64Mul,
       _ => W::F64Div,
     }));
+    if self.checked_units() && matches!(result, Type::Quantity(_)) {
+      self.exact(at, out);
+    }
     Ok(result)
   }
 
