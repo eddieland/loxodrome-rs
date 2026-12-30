@@ -96,6 +96,7 @@ class Settings:
     signature: dict[str, plain.Number] = field(default_factory=dict)
     subjects: tuple[str, ...] = ()
     digest: str | None = None
+    tree: ast.Module | None = None
 
     def compare(self, received: dict[str, str], units: dict[str, Any] | None = None) -> None:
         """Require the same settings before publishing or reusing a module."""
@@ -300,6 +301,7 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 )
                 result.signature = signature
                 result.digest = core.digest(source)
+                result.tree = tree
                 return result
             if side:
                 return side

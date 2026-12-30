@@ -54,7 +54,8 @@ class Loaded:
         #: Names of the measurements that it can ask for.
         self.measures = named_in(module, helpers=helpers)
         if source is not None:
-            _limit_searches(module, file, source)
+            tree, self._settings.tree = self._settings.tree, None
+            _limit_searches(module, file, source, tree)
         for helper in helpers:
             # As in the compiler, only a file at its local import path is a
             # rule source. A project can also contain a virtual environment.
@@ -425,12 +426,22 @@ class _Searches(ast.NodeTransformer):
         return node
 
 
-def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None = None) -> None:
+def _limit_searches(
+    module: types.ModuleType, file: Path, source: bytes | None = None, tree: ast.Module | None = None
+) -> None:
     """Give search receivers the byte limit, even when the rule was imported before Use."""
     namespace = vars(module)
     if "<text receiver>" in namespace:
         return
-    tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    if tree is None:
+        tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    elif not any(
+        isinstance(n, (ast.In, ast.NotIn)) or (isinstance(n, ast.Attribute) and n.attr in ("startswith", "endswith"))
+        for n in ast.walk(tree)
+    ):
+        # A checked signature already supplied the tree. No text operations
+        # means there is no bytecode to replace.
+        return
     # An editor or test running compile() can pass on its annotation mode.
     functions_here = (
         fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace

@@ -285,7 +285,14 @@ class Checker:
     def __init__(self, tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number]) -> None:
         self.judge, self.numbers = judge, numbers
         self.helpers = {one.name: one for one in tree.body if isinstance(one, ast.FunctionDef) and one is not judge}
-        self.up = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        # Index parents once. Examples can be longer than the rule itself.
+        self.up: dict[ast.AST, ast.AST] = {}
+        pending: list[ast.AST] = [tree]
+        while pending:
+            parent = pending.pop()
+            for child in ast.iter_child_nodes(parent):
+                self.up[child] = parent
+                pending.append(child)
         self.used: set[str] = set()
         self.unnumbered: ast.Call | None = None
         self.scopes: dict[str, Scope] = {}
@@ -498,7 +505,7 @@ def read(tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: 
         no(judge, "format 3 needs a limit in the signature")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
-    _imports(tree, judge, numbers)
+    _imports(tree, judge, numbers, checker.up)
     for scope in checker.scopes.values():
         for statement in scope.function.body:
             for part in ast.walk(statement):
@@ -538,7 +545,9 @@ def _bare(value: ast.expr) -> ast.expr:
     return value.args[0] if isinstance(value, ast.Call) else value
 
 
-def _imports(tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number]) -> None:
+def _imports(
+    tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST]
+) -> None:
     """Only lower direct imports whose names still mean what the author wrote."""
     reserved = {
         "rule",
@@ -575,7 +584,7 @@ def _imports(tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number
                     ):
                         no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
                     direct.add(key)
-    for node in ast.walk(tree):
+    for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
             if node.id not in direct or not isinstance(node.ctx, ast.Load):
                 no(node, f"write from loxodrome.rules import {node.id} above @rule and keep that name")
