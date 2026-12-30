@@ -1,5 +1,7 @@
 # A surveyed slide in the park
 
+For [schema declarations](#what-there-is-on-a-map), [map rows and edits](#a-map) or [measurements](#what-the-engine-measures), see below.
+
 Create a Python package `park/` with empty `__init__.py` files in it and in
 `park/rules/`. Work in its parent directory. Put this in `park/schema.toml`.
 
@@ -122,3 +124,170 @@ where = { kind = "chute", id = "west", property = "run" }
 severity = "info"
 why = "West is fenced off"
 ```
+
+## What there is on a map
+
+Use format 3 for the schema layout, rules and measurements. See the [earlier layout 2 benchmarks](../bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
+
+[`schema.toml`](../example/playground/schema.toml) has a table for each kind of thing and for each property. This smaller schema replaces seat count and age group with an optional height.
+
+```toml
+name = "playground"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Swing]
+about = "A frame with seats that hang from its beam."
+
+[kind.Swing.geometry]
+holds = "line"
+required = true
+about = "The beam, from post to post."
+
+[kind.Swing.height]
+holds = "Length"             # or text, number, whole number, yes or no, or a quantity of your own
+unit = "m"                   # the one that people see. Every quantity needs it
+may_be_none = true           # it can have none, which is an answer
+about = "From the ground to the beam. None: it hangs from a tree."
+```
+
+- Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
+- `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
+- `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
+- There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
+- **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
+- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group. For an optional choice or link, `where = { age_group = false }` selects an explicit null.
+
+`kinds.py` beside it is printed from it by `lox check`, so run that after a change. In the checkout a page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
+
+The loader refreshes a changed schema automatically when the bytes of
+`kinds.py` still match its last generation recorded in `__pycache__`.
+If they differ or that record is gone, it leaves the file alone.
+This includes stale files generated before upgrading to this version.
+Close editors and stop other writers before generation. Refresh needs
+exclusive access and a writable file. Each refresh keeps the old file
+in `__pycache__/kinds-*/original` until cache cleanup. Look there for
+late saves before clearing the cache. This cannot coordinate other
+writers or make the source and cache changes atomic across a crash.
+Move the old file to a safe unused name outside the rules folder, run
+`lox check <folder>` again and compare the two before discarding anything.
+
+What rules ask again and again is a function beside them, as in [`words.py`](../example/playground/words.py), [`words.rs`](../example/playground/words.rs) and [`words.ts`](../example/playground/words.ts).
+
+## A map
+
+[Data in, verdicts out](in-and-out.md) follows a park survey through a nightly Python run, an inspection lookup and a comparison with the last run. See [which fixes can be proved](results.md#when-a-finding-disappears).
+
+In Python, [open a map from coordinates, Shapely or Arrow](tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
+
+All hosts take JSON rows of each kind, with the names and the units that you have.
+
+```json
+{
+  "crs": "OGC:CRS84",
+  "units": { "swing": { "height": "m" } },
+  "swing": [
+    { "id": "A", "geometry": [[20000000000, 10000000000], [20000022211, 10000000000]], "height": 2.5 },
+    { "id": "B", "geometry": [[20000000000, 10000060000], [20000022211, 10000060000]], "height": null }
+  ]
+}
+```
+
+- Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
+  Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
+  Include `"crs":"OGC:CRS84"` on every map and edit.
+- If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
+- `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
+- **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
+- An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
+- A link is an id or a list of ids. An id missing from a globally complete set of destinations gives a schema finding on the source property. A read that needs the absent or rejected target gives a gap. A wrong-kind target rejects the source row. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. If `frame.knows(Frame.posts)` is true, `frame.written(Frame.posts)` counts every entry even when an end is absent. A supplied `[]` counts as zero. Both rows claiming the same id are rejected.
+- An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
+- **Keep each drawing within 20 km of its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
+- An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. In an edit, `"swing": null` withdraws the whole table. Omitting it leaves it unchanged. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, you withdraw its table or you open a fresh map. See [anonymous edits](wiki/Missing-values.md#anonymous-edits).
+
+`lox layout .` (or `lox-schema layout` in the checkout) prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](../page/core.mjs).
+
+## What the engine measures
+
+Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. Keep `frame.nearest(place)` for the pin. Measuring to that pin can change a verdict because it lies on a 0.1 mm grid.
+
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
+
+```python
+for place in crossings(chute, pit):  # where the chute comes over the border of the pit
+    after = place_along(chute, length_before(chute, place) + meters(1))
+```
+
+`near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
+
+```python
+@rule("post.clear", version=5, limit=AtLeast("min_room_mm", Length), reach=meters(2), horizon=meters(2))
+def post_clear(post: Post) -> Measured:
+    """A post stands apart from other posts and from what it does not carry."""
+    place = post.place()
+    # The post itself is there too.
+    if len(near(Post, place, mm(300))) > 1:
+        return Measured(mm(0)).at(place)
+    # On a tie, near visits frames in id order. The first free frame gets the pin.
+    for frame in near(Frame, post, meters(2)):
+        if frame.links_to(Frame.posts, post):
+            continue
+        frame.name_in_finding()
+        return Measured(post.distance_to(frame)).at(frame.nearest(place))
+    return Measured.nothing()
+```
+
+An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
+
+## A value all along a line
+
+A garden stream opens from a point. How much of its first 12 m is narrower than 850 mm? Take what there is if the stream is shorter. Leave out a meter at each end of that stretch, where the banks meet the garden walls.
+
+```python
+from loxodrome.rules import meters, mm, nearest_gap
+
+water = nearest_gap(stream.left, stream.right).up_to(meters(12)).trim(meters(1))
+share = water.share_below(mm(850))
+```
+
+Walk the left bank. At every place, `nearest_gap` measures to the closest place anywhere on the right bank, even around a bend. Only the walk gets shorter when you trim it. If the rule means halfway along one bank with halfway along the other, write `paired_gap` instead. It pairs equal fractions of the original lengths, turning the second bank to match the ends. [A detour can change a verdict](../bench/along/design.md). Each bank can be one line or several in order, joined end to end, each drawn either way.
+
+Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length. Multiply the share by `water.length()` for the total length below the threshold across all narrow patches.
+
+If all 12 m must be there, write `.first(meters(12))` in place of `.up_to(meters(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(meters(2)).after` is 3 m from the original start.
+
+For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The values are computed in a local plane. Remeasuring the displayed places can differ on long edges. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+
+See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [TypeScript](../tests/park/rules/post_passage.ts) and [Rust](../tests/park/rules/post_passage.rs). [How the engine measures](wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
+
+## Measurements for all three
+
+In a source checkout, if rules in several languages need the same measurement, write it once, as a module that they call. The schema says what it takes and gives:
+
+```toml
+[measure.sand]
+about = "How deep the sand is into which a chute leads. None if there is no sand."
+takes = { chute = "Chute" }
+gives = "Length"
+may_be_none = true
+```
+
+A crate beside it has the function, here in [`tests/park/measures`](../tests/park/measures/lib.rs). `lox-schema` prints a function `sand(chute)` with the same types for rules, and units that do not fit do not compile:
+
+```rust
+kinds::make!(sand);
+
+pub fn sand(chute: Chute) -> Known<Option<Length>> {
+  chute.into()?.depth()
+}
+```
+
+A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
+
+In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](../tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
+
+`measures` in the [`Makefile`](../Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](../contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from tests.park.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
+
+A host gets the module beside those of the rules: `lox-judge` as one more file, and a page as `new Measures(core, schema, bytes)`: `new Rule(core, schema, bytes, [measures])`.
