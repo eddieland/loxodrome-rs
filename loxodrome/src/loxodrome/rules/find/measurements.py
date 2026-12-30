@@ -20,6 +20,7 @@ _ALIASES = {
     "text_contains": "substring includes anywhere string phrase",
     "text_starts_with": "prefix startswith begins beginning string",
     "text_ends_with": "suffix endswith ending string",
+    "incoming": "reverse links row order repeats",
     "in_order": "first by id stable sort",
     "reachable": "connected downstream breadth first",
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
@@ -96,7 +97,7 @@ def _knows_example(schema: Schema, section: Record) -> bool:
 def remember(examples: dict[str, str], schema: Schema, section: Record) -> None:
     """Keep resolved library calls and direct imports of generated measurements."""
     rule = section["rule"]["id"]
-    for spelling in section.get("calls", ()):
+    for spelling in words.calls(section):
         if spelling == "Thing.knows" and not _knows_example(schema, section):
             continue
         examples.setdefault(spelling, rule)
@@ -222,6 +223,8 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
             shape = field["type"]
             if not field["link"] and shape == "str":
                 groups.setdefault("str", set()).add(name)
+            if field["reverse_of"] is not None:
+                groups.setdefault("reverse", set()).add(name)
             for method in _property_words(field):
                 groups.setdefault("Thing." + method, set()).add(name)
             if field["link"] or shape not in GEOMETRY:
@@ -353,6 +356,7 @@ _METHODS = {
     "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
+    "incoming": "reverse",
     "in_order": "Thing",
     "reachable": "Thing",
     "line_through": "Place",
@@ -408,6 +412,8 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 signature = signature.replace("GeoLineZ.", "survey.")
                 surveys = {"line_z": "GeoLineZ", "line_maybe_z": "GeoLineMaybeZ"}
                 about += " Use a " + " or ".join(label for shape, label in surveys.items() if shape in groups) + "."
+            if name == "incoming":
+                about += " Give a reverse list. Sources follow table and row order."
             if name == "knows":
                 about += " Skip reverse links."
                 if "optional_drawing" in groups:

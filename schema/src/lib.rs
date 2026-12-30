@@ -139,6 +139,7 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
   match what {
     "layout" => Ok(layout.json()),
     "python" => Ok(python::print(&layout)),
+    "python-0.1.0" => Ok(python::released(&layout)),
     "rust" => Ok(rust::print(&layout)),
     "typescript" => Ok(typescript::print(&layout)),
     _ => Err(format!(

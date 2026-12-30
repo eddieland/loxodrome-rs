@@ -108,6 +108,8 @@ Pass the thing to `near` or `nearest_gap` even with `required = false`.
 A missing plan gives a gap. Use `is_drawn(thing)` from `loxodrome.rules`
 to choose another survey. An unlocated neighbour, even
 one with a null plan, turns a pass or empty return into a gap. Breaches stand.
+A minimum count uses only the neighbours found, so “0, at least 1” can
+stand even if an unlocated row might have been nearby.
 Use `near_drawn` only for a rule about the drawn subset. Try
 `lox find . --words only surveyed neighbours` or `lox find . --words has a drawing`.
 See [gaps](gaps.md) for how to read the result.

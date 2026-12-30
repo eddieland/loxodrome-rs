@@ -157,6 +157,8 @@ next command. “No rules to search” means the folder had no candidates.
 Check the path before starting a new rule. A draft given to `--like`
 is excluded from its own results.
 
+Try `lox find tests/park --words incoming` for reverse links in row order,
+including repeats. The catalogue shows `incoming` on kinds with a reverse list.
 Try `lox find tests/park --words "first by id"`, `--words connected`, `--words "breadth first"` or
 `--words downstream`. These queries also find the helpers before you write a rule.
 The Python and TypeScript compilers record uses in `lox.calls` for
