@@ -12,6 +12,7 @@ Run `lox upgrade FOLDER` to preview mechanical edits.
 | `schema.toml` | `name`, `version`, `crs = "OGC:CRS84"`, `kind`, `about`, `is` for inheritance. A field has `holds`, `choice`, `link` or `links`. Keep `unit`, `required`, `may_be_none`, `at_least` and `reverse`. Keep `yes or no`, `whole number`, `Length`, `point` and `line` geometry. Map positions are longitude then latitude in integer nanodegrees. |
 | `rules/NAME.py`, `.ts` or `.rs`, and `rules/NAME.toml` | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). The TOML gives the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
 | Values | A missing field is unknown. Where allowed, null means known absence. An empty list is supplied. A missing table is unknown on a map. Examples supply empty tables. A gap proves no pass. |
+| Links in 0.1.x | Forward lists preserve order and repeats. A reverse property gives each source once in ascending map ID byte order. |
 | Limits | By default, round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
 | Examples | Draw metres east then north. Check the measured value, place and comparison key on failure. Expect a reason for a gap. A broken target on a complete map can give `schema`. |
 
@@ -64,6 +65,9 @@ Zero means success. Read diagnostics on failure.
 
 These work today. Keep examples if you depend on them.
 
+- **[Incoming occurrences](geometry.md#which-row-came-first)** in all
+  three languages. `incoming` counts repeated entries separately and
+  follows the live order supplied to each table.
 - **[Exact comparison](numbers.md#full-readings).** Opt in per limit
   with `exact` in the rule or `[comparison]` in its settings. The engine
   compares the full reading and keeps the named unit in reports.
@@ -100,6 +104,14 @@ These work today. Keep examples if you depend on them.
   flags, JSON formats and exit codes. This includes folder forms of
   [compile and try](many-rules.md), build reuse, source diagnostics
   and how `make judge` accepts 4.
+
+## Should 0.2.0 change the reverse default?
+
+- Keep distinct sources in ID order and leave `incoming` opt-in.
+- Counting repeats could turn a `post.load` pass into a finding.
+- Changing the first side can move the pin in `post.strip`.
+- Row order can change between exports of the same survey.
+- A switch would need a new core revision, frozen cases and a migration for old rules.
 
 ## Names to settle first
 
