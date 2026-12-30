@@ -162,16 +162,13 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     );
   }
   for (name, one) in own() {
-    // A text that can be anything has no number that a module could know.
-    if one.holds != "str" || one.choices.is_some() {
-      let (gives, read) = read(layout, name, one);
-      let _ = write!(
-        out,
-        "\n  /** {} */\n  get {}(): {gives} {{\n    return {read};\n  }}\n",
-        comment(&one.about),
-        low(name)
-      );
-    }
+    let (gives, read) = read(layout, name, one);
+    let _ = write!(
+      out,
+      "\n  /** {} */\n  get {}(): {gives} {{\n    return {read};\n  }}\n",
+      comment(&one.about),
+      low(name)
+    );
   }
   out.push_str("}\n");
 }
@@ -258,6 +255,8 @@ fn read(layout: &Layout, name: &str, one: &Property) -> (String, String) {
   let read = if let Some(choices) = &one.choices {
     let all: Vec<_> = choices.iter().map(|choice| text(choice)).collect();
     format!("lox._text(this, {number}, {first}, [{}])", all.join(", "))
+  } else if one.holds == "str" {
+    format!("lox._freeText(this, {number})")
   } else {
     let make = match one.holds.as_str() {
       "int" | "float" => "Number",

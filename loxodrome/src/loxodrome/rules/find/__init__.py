@@ -27,7 +27,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         allow_abbrev=False,
         epilog=(
             "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, "
-            "judge:Post, report:Slide, measure:sand, search:near, search:Frame, geometry:point, "
+            "judge:Post, report:Slide, measure:sand, text:contains, search:near, search:Frame, geometry:point, "
             "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
     )
@@ -241,6 +241,7 @@ class _Query:
                     "geometry",
                     "height",
                     "measure",
+                    "text",
                     "search",
                     "setting",
                     "limit",
@@ -250,6 +251,8 @@ class _Query:
 
     def matches(self, term: str, u: Use) -> bool:
         cat, _, name = term.rpartition(":")
+        if u.type == "text" and cat == "measure":
+            return name == "text_" + u.name
         owner, dot, field = name.partition(".")
         one = self.names.get(owner.lower(), owner)
         key = one + dot + field

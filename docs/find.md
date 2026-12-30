@@ -4,6 +4,7 @@ Start with the field the rule would need. To ask about a speed limit on a lane,
 use `lox find FOLDER Lane.speed_limit`. In the invented park, try
 
 ```sh
+lox find tests/signs Sign.words text:contains
 lox find tests/park Pit.depth
 lox find tests/park judge:Post --any search:Frame Post.carries --without measure:rope
 lox find tests/park --words "water crossings"
@@ -27,6 +28,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A link in either direction, outwards or back | `Frame.posts`, `forward:Frame.posts`, `reverse:Frame.posts` (also `Post.carries`) |
 | A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
+| A compiled substring, prefix or suffix test | `text:contains`, `text:starts_with`, `text:ends_with` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
 

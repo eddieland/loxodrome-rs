@@ -213,7 +213,9 @@ class _Rule:
             if possible(p, unknown):
                 self.fields[number].append(dict(when="possible", via="computed operand"))
         for word, sites in self.words.items():
-            if word not in _INTERNAL | _SEARCH:
+            if word in {"text_contains", "text_starts_with", "text_ends_with"}:
+                self.add("text", word.removeprefix("text_"), _best(sites))
+            elif word not in _INTERNAL | _SEARCH:
                 self.add("measure", word, _best(sites))
 
     def searches(self) -> None:

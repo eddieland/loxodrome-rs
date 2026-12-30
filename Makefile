@@ -188,6 +188,7 @@ lint-python: types measures
 	uv run lox check tests/park
 	uv run lox check tests/frozen
 	uv run lox check tests/survey
+	uv run lox check tests/signs
 	uv run lox check example/nightly
 	uv run ruff check
 	uv run ruff format --check
@@ -296,7 +297,7 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
 
 .PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin
-test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-text test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
 	$(MAKE) explain-checks host-checks piece-checks replay-checks
 explain-checks:
 	.venv/bin/python -m tests.test_explain
@@ -323,7 +324,7 @@ piece-checks: host-bin
 .PHONY: ci-rust ci-python ci-surveys ci-packages
 ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
-ci-surveys: test-typescript test-geometry test-random-rules
+ci-surveys: test-typescript test-text test-geometry test-random-rules
 ci-packages: test-frozen
 
 # Only these groups have independent outputs. In particular, both engine
@@ -415,6 +416,14 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 	$(call script,tests/survey,chute_drop,target/chute_drop.ts.wasm)
 	$(call script,tests/survey,chute_exit,target/chute_exit.ts.wasm)
 	node tests/geometry.mjs
+
+.PHONY: test-text
+test-text: page/engine.wasm types host-bin
+	$(schema) layout tests/signs/schema.toml > target/signs.json
+	$(foreach name,sign_slow sign_match,$(call module,tests/signs/rules/$(name).py,target/$(name).py.wasm) && ) true
+	$(foreach name,sign_slow sign_match,$(call rust,tests/signs,$(name),target/$(name).rs.wasm) && ) true
+	$(foreach name,sign_slow sign_match,$(call script,tests/signs,$(name),target/$(name).ts.wasm) && ) true
+	node tests/text.mjs
 
 # One implementation per language. Keep the compiled files apart too.
 fixed = tests/frozen

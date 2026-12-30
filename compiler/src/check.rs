@@ -372,6 +372,13 @@ fn gets(slots: &[u32], out: &mut Vec<Op>) {
   out.extend(slots.iter().map(|&slot| get(slot)));
 }
 
+fn text_problem(at: Span) -> Problem {
+  Problem::new(
+    at,
+    "compare two texts with `part in text`, `text.startswith(part)` or `text.endswith(part)`. Give one text without offsets",
+  )
+}
+
 fn code(fault: Fault, at: Span) -> i32 {
   ((fault as i32) << 24) | ((at.file as i32 & 0xff) << 16) | (at.line as i32 & 0xffff)
 }
@@ -692,6 +699,15 @@ impl<'s, 'a> Body<'s, 'a> {
       Op::W(W::I64Sub),
       Op::W(W::GlobalSet(STEPS_LEFT)),
     ]);
+  }
+
+  /// Prepay the maximum scan, including in a page without host fuel.
+  fn text_test(&mut self, word: &str, at: Span, out: &mut Vec<Op>) {
+    let cost = self.local(ValType::I64);
+    out.extend([Op::W(W::I64Const(8192)), set(cost)]);
+    self.pay_all(cost, at, out);
+    out.push(Op::W(W::I32Const(-1)));
+    Self::word(word, out);
   }
 
   /// Call a word of the core.

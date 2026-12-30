@@ -433,7 +433,14 @@ pub fn judge_begin(rule: i32, thing: i32) -> i32 {
 #[doc = "A disabled comparison, a replay or an unavailable link can give −2.\n\n# Panics"]
 /// Link lookup requires the same live selected map throughout the call.
 pub fn judge_at(rule: i32, thing: i32, at: i32) -> i32 {
-  on(rule, |rule| Ok(rule.at(thing, at))).unwrap_or(NEXT)
+  on(rule, |one| {
+    let other = one.at(thing, at);
+    if other != NEXT {
+      with(|s| s.call.text_rule = Some(rule));
+    }
+    Ok(other)
+  })
+  .unwrap_or(NEXT)
 }
 
 /// Add a pin using the zero-based index of a declared label. Returns

@@ -69,6 +69,8 @@ These work today. Keep examples if you depend on them.
   compares the full reading and keeps the named unit in reports.
   The optional `.within(...)` tolerance applies only to an example's
   expected measurement. It never changes the verdict.
+- **[Text tests](../RULES.md#text-on-signs).** Free text fields, substring,
+  prefix and suffix tests and their 4096-byte limit.
 - **Remaining imports.** All other public methods and fields,
   other public imports from the rule libraries, helper support and declaration options such as
   `reach`, `horizon` and `numbers` are experimental. This
@@ -80,7 +82,7 @@ These work today. Keep examples if you depend on them.
   | Python and Rust | `Band`, `NoVerdict`, `height_above`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
   | Python | `Input`, `Links`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
   | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
-  | Rust | `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
+  | Rust | `Text`, `TextPattern`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 
 - **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,

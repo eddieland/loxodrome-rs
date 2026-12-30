@@ -43,5 +43,7 @@ Rebuild the schema and modules together.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+For [free text](RULES.md#text-on-signs), try `"SLOW" in sign.words`. Check case, empty and missing text separately.
+
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).

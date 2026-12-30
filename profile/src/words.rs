@@ -59,6 +59,21 @@ const ALL: &[Word] = &[
   asks("geometry_size", "area of a shell", &[Other]),
   asks("geometry_holds", "whether a shell holds a place", &[Other, Place]),
   asks("text_of", "a text or a choice of a thing", &[Thing, Other]),
+  word(
+    "text_ends_with",
+    "whether one text ends with another",
+    &[Other, Other, Other],
+  ),
+  word(
+    "text_starts_with",
+    "whether one text starts with another",
+    &[Other, Other, Other],
+  ),
+  word(
+    "text_contains",
+    "whether one text contains another",
+    &[Other, Other, Other],
+  ),
   asks("links_to", "whether a link names a thing", &[Thing, Other, Thing]),
   asks("link_count", "how many links a thing has", &[Thing, Other]),
   asks("link_at", "a thing at a link", &[Thing, Other, Other]),

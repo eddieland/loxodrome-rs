@@ -540,6 +540,9 @@ impl Body<'_, '_> {
       _ => None,
     };
     let Some(kind) = kind else {
+      if kinds.iter().any(|k| k.is_text()) {
+        return Err(super::text_problem(at));
+      }
       return Err(Problem::new(at, incomparable(kinds)));
     };
     self.convert(kinds[0], &kind, "this is", at, left)?;
@@ -590,7 +593,7 @@ impl Body<'_, '_> {
         let kind = Kind::Any(parts);
         self.truth(&Expr { at: one.at, kind }, true, out)?;
       }
-    } else {
+    } else if let Some(source) = self.source_or_text(list, out)? {
       let each = crate::ast::Each {
         value: equal(called(" each", one.at)),
         target: called(" each", one.at),
@@ -601,7 +604,14 @@ impl Body<'_, '_> {
         at: list.at,
         kind: Kind::Each(Box::new(each)),
       };
-      self.fold("any", &all, None, out)?;
+      self.any_or_all("any", &all, &source, out)?;
+    } else {
+      let part = &self.names[" one"];
+      if !part.kind.is_text() {
+        return Err(super::text_problem(one.at));
+      }
+      out.push(get(part.slots[0]));
+      self.text_test("text_contains", list.at, out);
     }
     for (name, before) in outside.into_iter().rev() {
       self.release(&name, before);
@@ -629,6 +639,9 @@ impl Body<'_, '_> {
       let text = format!("`{sign}` does not work with {} and {}{more}", one.shown(), two.shown());
       Err(Problem::new(at, text))
     };
+    if one.is_text() || two.is_text() {
+      return Err(super::text_problem(at));
+    }
     if sign == "|" {
       return wrong("");
     }
@@ -736,9 +749,12 @@ impl Body<'_, '_> {
 
   /// `list[i]`, `list[a:b]`, `list[::-1]` and `pair[0]`.
   fn position(&mut self, list: &Expr, index: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let kind = self.value(list, out)?;
+    if kind.is_text() {
+      return Err(super::text_problem(list.at));
+    }
     if let Kind::Slice(from, to, turned) = &index.kind {
       if *turned {
-        let kind = self.value(list, out)?;
         let Some(of) = kind.holds() else {
           let text = format!("only a list can be turned round, and this is {}", kind.shown());
           return Err(Problem::new(list.at, text));
@@ -748,7 +764,6 @@ impl Body<'_, '_> {
         out.push(get(made));
         return Ok(kind);
       }
-      let kind = self.value(list, out)?;
       let Some(of) = kind.holds().cloned() else {
         let text = format!("only a list has parts, and this is {}", kind.shown());
         return Err(Problem::new(list.at, text));
@@ -765,7 +780,6 @@ impl Body<'_, '_> {
       out.push(get(made));
       return Ok(kind);
     }
-    let kind = self.value(list, out)?;
     match &kind {
       Type::List(of) | Type::Links(of) => {
         let address = self.address(of, index, out)?;
@@ -848,6 +862,9 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     let kind = self.value(owner, out)?;
+    if kind.is_text() {
+      return Err(super::text_problem(at));
+    }
     if kind == Type::Reading {
       return self.reading(name, at, out);
     }

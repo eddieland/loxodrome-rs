@@ -324,6 +324,13 @@ export function _number<T>(thing: Thing, property: number, make: (count: number)
   return count === Infinity ? null : make(count);
 }
 
+/** Only the Node reference interpreter needs a copy of the text. */
+export function _freeText(thing: Thing, property: number): string | null {
+  const found = core.text_of(thing._number, property);
+  if (found === -1) throw new _Unknown("missing_value", thing._number, property);
+  return found === -2 ? null : core.text(found);
+}
+
 /** `first`: where these texts begin in the list of all texts of the schema. */
 export function _text<T extends string>(thing: Thing, property: number, first: number, texts: readonly T[]): T | null {
   const found = core.text_of(thing._number, property);

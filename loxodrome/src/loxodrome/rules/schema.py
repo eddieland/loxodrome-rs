@@ -51,6 +51,31 @@ _EMPTY = math.inf
 _NO_KIND = ("units", "removed", "crs", "covers")
 
 
+class _MapText(str):
+    """Apply the compiled search limit when running examples in Python."""
+
+    def _check_size(self, part: str) -> None:
+        for value in (self, part):
+            if len(value) > 4096 or len(value.encode("utf-8")) > 4096:
+                raise NoVerdict("cannot_measure", "text over 4096 UTF-8 bytes")
+
+    def __contains__(self, part: object, /) -> bool:
+        if not isinstance(part, str):
+            raise TypeError("compare two texts with 'part in text'")
+        self._check_size(part)
+        return super().__contains__(part)
+
+    def startswith(self, prefix: str | tuple[str, ...], *args: Any) -> bool:
+        if isinstance(prefix, str):
+            self._check_size(prefix)
+        return super().startswith(prefix, *args)
+
+    def endswith(self, suffix: str | tuple[str, ...], *args: Any) -> bool:
+        if isinstance(suffix, str):
+            self._check_size(suffix)
+        return super().endswith(suffix, *args)
+
+
 class Property:
     """An attribute of a kind: a column of the data, and how a rule reads it."""
 
@@ -122,7 +147,7 @@ class Property:
         code = core.text_of(thing._n, self.number)
         if code == -1:
             raise self.missing(thing)
-        return None if code == -2 else core.text(code)
+        return None if code == -2 else _MapText(core.text(code))
 
     def _several(self, thing: Thing) -> Links[Any]:
         count = core.link_count(thing._n, self.number)

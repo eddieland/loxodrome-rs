@@ -90,6 +90,7 @@ const inNode = (run) => class extends Rule {
       link_count: (thing, at) => core.link_count(thing, facts.properties[at]),
       link_at: (thing, at, one) => core.link_at(thing, facts.properties[at], one),
       text_number: (at) => texts[at],
+      text: (number) => ask(core, "text", "", number),
       label: (name) => this.labels.indexOf(name),
       measure: (name, ...given) => {
         const [from, own] = name.split(".");

@@ -95,6 +95,30 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 **A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
 
+## Text on signs
+
+Declare `holds = "text"`. [The complete rule](tests/signs/rules/sign_slow.py)
+measures `Measured(1 if "SLOW" in sign.words else 0).at(sign.place())`.
+Try `lox find tests/signs text:contains`.
+
+| Test | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Anywhere | `part in text`, `part not in text` | `text.includes(part)` | `text.contains(part)` |
+| At the start | `text.startswith(part)` | `text.startsWith(part)` | `text.starts_with(part)` |
+| At the end | `text.endswith(part)` | `text.endsWith(part)` | `text.ends_with(part)` |
+
+Both texts can come from fields. In Rust read `let text = sign.words()?;`
+and pass `"SLOW"` or another `Text`, as in [sign.match](tests/signs/rules/sign_match.rs). A missing read leaves a gap, even
+with an empty pattern. Handle an explicit optional null first.
+
+Match exact UTF-8. `SLOW` matches `SLOWER` but misses `slow`. The single
+letter `é` differs from `e` followed by a combining acute accent. Prepare
+case and normalization in the data if needed. Use one literal or field,
+without offsets, slicing or regular expressions. Within the limit an empty
+pattern always matches, even in empty text. Over 4096 UTF-8 bytes on
+either side gives `cannot_measure` for that comparison. Nothing is truncated.
+[Fuel and host compatibility](contract.md#text-tests).
+
 ## Links and searches
 
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.

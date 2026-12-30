@@ -29,6 +29,16 @@ def hits(folder: Path, *args: str) -> dict[str, Any]:
     return {r["id"]: r for r in result["rules"]}
 
 
+def test_find_text_tests_by_compiled_operation() -> None:
+    signs = Path("tests/signs")
+    both = {"sign.match", "sign.slow"}
+    assert hits(signs, "text:contains", "Sign.words").keys() == both
+    assert hits(signs, "measure:text_contains").keys() == both
+    for operation in ("starts_with", "ends_with"):
+        assert list(hits(signs, "text:" + operation)) == ["sign.match"]
+    assert not hits(PLAY, "text:contains")
+
+
 def test_first_search_distinguishes_an_empty_folder(tmp_path: Path) -> None:
     shutil.copy(PLAY / "schema.toml", tmp_path)
     (tmp_path / "rules").mkdir()

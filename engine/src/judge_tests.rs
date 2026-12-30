@@ -305,6 +305,40 @@ fn text_lookup_distinguishes_an_omitted_table_from_an_empty_one() {
 }
 
 #[test]
+fn text_tests_resolve_each_rules_own_literals_and_reject_bad_numbers() {
+  use crate::session::{list_add, text_contains, text_ends_with, text_starts_with};
+
+  map(&json!({"thing": [{"id":"a", "sort":"y"}]}));
+  for (part, expected) in [("雪", 1), ("x", 0)] {
+    let mut section = section();
+    section["rule"]["exceptions"] = json!([]);
+    section["texts"] = json!(["y雪", part, "y", ""]);
+    let rule = open(&section).unwrap();
+    assert_eq!(rule_texts(rule).unwrap(), [-3, -4, 0, -6]);
+    assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+    assert_eq!(text_ends_with(-3, -4, -1), expected);
+    assert_eq!(text_contains(-3, 0, -1), 1);
+    assert_eq!(text_starts_with(-3, 0, -1), 1);
+    assert_eq!(text_ends_with(-3, 0, -1), 0);
+    assert_eq!(text_contains(0, -6, -1), 1);
+    let bytes = list_new();
+    for b in "雪".bytes() {
+      list_add(bytes, b.into());
+    }
+    assert_eq!(text_ends_with(-3, 0, bytes), 1);
+    list_add(bytes, 255.0);
+    assert_eq!(text_contains(0, 0, bytes), -1);
+    for bad in [-1, -2, -7, i32::MIN, i32::MAX] {
+      assert_eq!(text_contains(bad, 0, -1), -1);
+      assert_eq!(text_contains(0, bad, -1), -1);
+    }
+    judge_measured(rule, 200_000.0, -1);
+    assert!(judge_said(rule).unwrap_err().contains("invalid text"));
+    drop_rule(rule);
+  }
+}
+
+#[test]
 fn a_gap_says_what_is_missing() {
   let mut section = section();
   section["rule"]["exceptions"] = json!([]);

@@ -627,6 +627,37 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
   }
 
   #[test]
+  fn text_tests_take_two_texts_and_explain_unsupported_operations() {
+    let none = json!({});
+    for test in [
+      r#""雪" in "雨雪""#,
+      r#""a" not in "b""#,
+      r#""abc".startswith("a")"#,
+      r#""abc".endswith("c")"#,
+      r#""ab" in ["a", "b"]"#,
+      r#"1 in range(3)"#,
+    ] {
+      asks(&format!("ok = {test}"), &none).unwrap();
+    }
+    for test in [
+      r#""abc"[0]"#,
+      r#""abc"[:2]"#,
+      r#""abc".lower()"#,
+      r#""abc".startswith(("a", "b"))"#,
+      r#""abc".endswith("c", 1)"#,
+      r#"1 in "abc""#,
+      r#"len("abc")"#,
+      r#""abc" + "d""#,
+    ] {
+      let why = asks(&format!("ok = {test}"), &none).unwrap_err();
+      assert!(
+        why.contains("text") && why.contains("startswith") && why.contains("part in text"),
+        "{why}"
+      );
+    }
+  }
+
+  #[test]
   fn a_profile_takes_lines_and_lengths() {
     let check = |line: &str| asks(line, &json!({}));
     let banks = "near(Rope, post, mm(50))";

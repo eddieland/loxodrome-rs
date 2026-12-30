@@ -1,0 +1,20 @@
+name = "signs"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Sign]
+about = "A sign in the park."
+
+[kind.Sign.geometry]
+holds = "point"
+required = true
+about = "Where it stands."
+
+[kind.Sign.words]
+holds = "text"
+about = "What the sign says."
+
+[kind.Sign.part]
+holds = "text"
+may_be_none = true
+about = "A phrase to look for."

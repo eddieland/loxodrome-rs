@@ -9,12 +9,14 @@ mod views;
 pub use views::*;
 mod along;
 mod geometry;
+mod texts;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
 pub use self::along::*;
 pub use self::geometry::*;
+pub use self::texts::*;
 use crate::made;
 use crate::map::{Map, TEXT_EMPTY, TEXT_UNKNOWN, Thing};
 use crate::measure::{Home, Place, drawn_at, holds, length_um, nearest, size_m2};
@@ -126,6 +128,8 @@ impl BadAnswer {
 /// caller must never bring back a view that has expired.
 #[derive(Default)]
 pub(crate) struct Judgement {
+  /// Resolve negative text numbers against the rule that made this call.
+  pub(crate) text_rule: Option<i32>,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -491,6 +495,7 @@ impl Session {
 
   pub(crate) fn clear(&mut self) {
     self.call.invalid = false;
+    self.call.text_rule = None;
     self.call.cause = None;
     self.call.numbers.clear();
     self.call.bound = None;
@@ -687,6 +692,9 @@ macro_rules! each_word {
       geometry_holds(ticket: i32, place: i32) -> i32;
       number_of(thing: i32, property: i32) -> f64;
       text_of(thing: i32, property: i32) -> i32;
+      text_ends_with(text: i32, part: i32, bytes: i32) -> i32;
+      text_starts_with(text: i32, part: i32, bytes: i32) -> i32;
+      text_contains(text: i32, part: i32, bytes: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
       link_at(thing: i32, property: i32, at: i32) -> i32;
       links_to(thing: i32, property: i32, other: i32) -> i32;

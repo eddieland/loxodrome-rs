@@ -22,6 +22,12 @@ description: Move an existing check from another system to loxodrome. Match its 
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.
 
+For text, port `part in text`, `text.startswith(part)` and `text.endswith(part)`
+to `includes`, `startsWith` and `endsWith` in TypeScript or `contains`,
+`starts_with` and `ends_with` in Rust. Compare exact UTF-8. Check case,
+composed and decomposed accents, empty patterns, missing text and the
+4096-byte limit on each operand. Prepare any folding in the data.
+
 ## Ready to keep?
 
 Give the reviewer one short sheet. Fill in each line with evidence or
