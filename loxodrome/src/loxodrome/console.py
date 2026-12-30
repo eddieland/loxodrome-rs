@@ -70,7 +70,12 @@ COMMANDS = {
         "check .",
     ),
     "upgrade": ("Preview edits to older rule examples", "upgrade .", "upgrade . --write", "check ."),
-    "completion": ("Print a shell script without editing any files", "completion bash", "completion fish", "--help"),
+    "completion": (
+        "Print a shell script without editing any files",
+        "completion bash --text",
+        "completion fish --text",
+        "help",
+    ),
 }
 _GROUPS = {
     "Start": "init describe find said",
@@ -93,23 +98,45 @@ def main() -> int:
         return 130
 
 
+# These commands already had a local --json. Keep the original serializers,
+# whitespace, failures and streaming behaviour for callers of that spelling.
+_LOCAL_JSON = {"schema-change", "try", "judge", "watch", "explain", "profile", "find", "fuzz"}
+
+
+def _format(flags: list[str]) -> tuple[str, str]:
+    formats = [word for word in flags if word in ("--text", "--json")]
+    paging = any(word.partition("=")[0] in ("--limit", "--offset", "--full") for word in flags)
+    if formats:
+        if flags[0] in _LOCAL_JSON and not paging and "--text" not in formats:
+            return "legacy", "local --json"
+        return formats[-1][2:], formats[-1]
+    if paging:
+        return "json", "paging"
+    setting = os.getenv("LOX_OUTPUT")
+    if setting in ("json", "text"):
+        return setting, "LOX_OUTPUT=" + setting
+    if sys.stdout.isatty():
+        return "legacy", "terminal"
+    for key in ("OPENCODE", "CLAUDECODE", "GEMINI_CLI"):
+        if os.getenv(key) == "1":
+            return "json", key + "=1"
+    if os.getenv("CODEX_THREAD_ID"):
+        return "json", "CODEX_THREAD_ID"
+    return "legacy", "default"
+
+
 def _main(argv: list[str]) -> int:
     flags = argv[: argv.index("--")] if "--" in argv else argv
     mode, reason = _format(flags)
-    if reason == "default" and "--record-passes" in flags and flags[:1] == ["judge"]:
-        # Preserve the bare portable report (without the CLI envelope) for old readers.
-        reason = "legacy --record-passes"
-    if reason == "default" and flags[:1] in (["said"], ["layout"]):
-        reason = "legacy declaration"
-    args = [a for a in flags if a not in ("--json", "--text")] + argv[len(flags) :]
-    if args in ([], ["-h"], ["--help"]):
+    args = argv if mode == "legacy" else [a for a in flags if a not in ("--json", "--text")] + argv[len(flags) :]
+    if args in ([], ["help"]) or (mode != "legacy" and args in (["--help"], ["-h"])):
         groups = "\n".join(f"  {group:<8} {names}" for group, names in _GROUPS.items())
         help_text = (
             "Run map checks with lox COMMAND [OPTIONS].\n"
             "Empty folder? lox init   Then lox check .   Then lox judge . --map map.json\n"
             "Use trusted sources. Builds import rules and may edit them.\n\n"
             f"{groups}\n\n"
-            "lox COMMAND --help for examples and exits. Override with --text, --json or LOX_OUTPUT."
+            "lox help COMMAND for examples and exits. Override with --text, --json or LOX_OUTPUT."
         )
         return help_for("lox", mode, reason, help_text)
     if args in (["--version"], ["-V"]):
@@ -127,9 +154,12 @@ def _main(argv: list[str]) -> int:
 
 def help_for(command: str, mode: str, reason: str, body: str) -> int:
     """State the decision even when help itself is machine readable."""
-    line = f"Output: {mode} ({reason})" if not reason.startswith("legacy") else "Output: raw JSON (--record-passes)"
-    if reason == "legacy declaration":
-        line = "Output: raw JSON (legacy declaration)"
+    if mode == "legacy":
+        if command in ("said", "layout") or reason == "local --json":
+            mode, reason = "raw JSON", "0.1.0"
+        else:
+            mode = "text"
+    line = f"Output: {mode} ({reason})"
     if mode == "json":
         from .output import emit
 
@@ -137,20 +167,3 @@ def help_for(command: str, mode: str, reason: str, body: str) -> int:
     else:
         print(line, body, sep="\n")
     return 0
-
-
-def _format(flags: list[str]) -> tuple[str, str]:
-    for flag in reversed(flags):
-        if flag in ("--json", "--text"):
-            return flag[2:], flag
-    setting = os.getenv("LOX_OUTPUT")
-    if setting in ("json", "text"):
-        return setting, "LOX_OUTPUT=" + setting
-    if sys.stdout.isatty():
-        return "text", "terminal"
-    for key in ("OPENCODE", "CLAUDECODE", "GEMINI_CLI"):
-        if os.getenv(key) == "1":
-            return "json", key + "=1"
-    if os.getenv("CODEX_THREAD_ID"):
-        return "json", "CODEX_THREAD_ID"
-    return "text", "default"

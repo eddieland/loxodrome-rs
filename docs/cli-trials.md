@@ -8,9 +8,9 @@ judge the sample map and explain the first finding.
 | Reader | Steps | Mistakes | Characters sent to the reader |
 | --- | ---: | ---: | ---: |
 | [Terminal, released wheel](cli-trials/before-person.txt) | 9 | 2 | 3,416 |
-| [Terminal, this branch](cli-trials/after-person.txt) | 8 | 0 | 2,203 |
+| [Terminal, this branch](cli-trials/after-person.txt) | 8 | 0 | 2,207 |
 | [Agent, released wheel](cli-trials/before-agent.txt) | 11 | 3 | 11,326 |
-| [Agent, this branch](cli-trials/after-agent.txt) | 10 | 1 | 8,546 |
+| [Agent, this branch](cli-trials/after-agent.txt) | 10 | 1 | 8,599 |
 
 These are walkthroughs by coding agents, including the terminal role.
 They are small usability probes. They cannot measure how long people take
@@ -28,7 +28,10 @@ Both readers recovered by moving their files. The [terminal reader](cli-trials/f
 needed 12 invocations and 5,442 characters, and the [agent](cli-trials/first-agent.txt)
 needed 11 and 9,363. Each saw one unexpected failure. Their questions also
 led to a visible finding key, an explicit status for exit 4 and examples
-after init. The table uses the following pair of fresh readers.
+after init. The last pair used the four-part revision. The terminal recorder gave
+stdout a pseudo-terminal. The agent read ordinary captured streams. After merging main at `c3efaf3`,
+we replayed both final transcripts in new folders. Every exit and both
+output streams matched, including the diagnostic for the mistaken find.
 
 A step is one invocation, including help. A mistake is an unexpected
 nonzero exit. The broken example (1) and map finding (4) are intentional.
@@ -40,7 +43,7 @@ but printed text, so that surprise costs characters and no mistake.
 The final terminal reader followed the starter prompts through to B's
 801 mm measurement and the 800 mm limit. The final agent tried
 `lox find Bin.level` and learned from help to supply the folder first.
-Those two commands cost 1,814 characters. Keeping an explicit folder
+Those two commands cost 1,869 characters. Keeping an explicit folder
 avoids treating a misspelled source directory as permission to load
 code from the current one. The complete evidence in find still accounted
 for 2,694 characters for one rule.
@@ -55,6 +58,24 @@ On the same map, try sent 1,222 characters for the first ten failed
 comparisons and 21,069 for the full result. The follow-up is `--limit 10 --offset 10`. See
 [the command guide](command.md) for full results and harness evidence.
 
+## Compatibility with the wheel
+
+[The compatibility check](../bench/cli_compatibility.py) compared the 0.1.0
+wheel and this branch in separate folders, with matching inputs and the same
+Python interpreter version. All 45 sample calls matched on exit status and
+both streams, byte for byte. They cover all 18 old help pages, successful
+and broken checks, local JSON, a kept run and the first watch event. This
+is a sample. It excludes variable results such as profiling times.
+
+The new starting screen uses a previously invalid invocation, bare `lox`.
+Mistyped commands and options get new suggestions. Paths that used to fail
+from a subfolder can now resolve against the enclosing schema.
+For the revised guides use `lox help COMMAND`. For the first finding key
+and rules without measurements use `lox judge --text`. Existing judge calls
+without a format override keep the old display, including the absence of
+a notice on a completely unmeasured rule. Scripts requesting the new CLI
+metadata put `--json` before the command.
+
 ## Time to first line
 
 [The benchmark](../bench/console.py) starts a fresh process, combines the
@@ -66,4 +87,16 @@ source the generated script, complete a common prefix across 300 source
 files and count the returned ids. This measures the completion function
 including shell startup, without interactive terminal rendering.
 
-TIMINGS
+Both installations used CPython 3.12.14. Times are in milliseconds.
+
+| Invocation | 0.1.0 median | Branch median | 0.1.0 max | Branch max |
+| --- | ---: | ---: | ---: | ---: |
+| `lox --help` | 128.4 | 128.4 | 174.8 | 960.1 |
+| `lox check .` | 145.3 | 118.0 | 1,315.6 | 455.0 |
+| `lox` | — | 46.5 | — | 55.5 |
+| Bash Tab, 300 ids | — | 38.1 | — | 68.6 |
+
+Median help time was unchanged, with a slower outlier. Median check time
+fell by 27.3 ms. The new starting screen skips the rule parser. All eleven
+measured Tabs returned all 300 ids within 100 ms. These are local samples.
+The benchmark does not predict disk latency on a network mount.

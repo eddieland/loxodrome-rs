@@ -7,6 +7,8 @@ import json
 import shutil
 import subprocess
 import sys
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 from loxodrome import output
@@ -27,6 +29,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        parser.set_defaults(structured=False, force_text=False)
         if name == "judge":
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
@@ -189,7 +192,7 @@ def run(args: argparse.Namespace) -> int:
         if batch.errors and getattr(args, "keep", None):
             raise SchemaError("Cannot keep an incomplete build. Correct the sources above first.")
     if args.command == "compile":
-        if args.json:
+        if args.structured:
             args.result = dict(
                 modules=list(map(str, modules)),
                 schema=str(layout),
@@ -214,11 +217,16 @@ def run(args: argparse.Namespace) -> int:
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
         if batch:
-            return folder.tried(inputs, modules, measures, batch, args.result if args.json else None)
-        if args.json:
+            if not args.structured:
+                return folder.tried(inputs, modules, measures, batch, args.json)
+            with redirect_stdout(StringIO()) as buf:
+                status = folder.tried(inputs, modules, measures, batch, True)
+            args.result = json.loads(buf.getvalue())
+            return status
+        if args.structured:
             args.result = json.loads(core.try_files([*inputs, *loaded]))
             return int(bool(args.result.get("wrong")))
-        return core.command("try", [*inputs, *loaded])
+        return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
     assert rows is not None
     if multi:
         if args.profile:
@@ -232,7 +240,7 @@ def run(args: argparse.Namespace) -> int:
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
         flags.extend(["--jobs", args.jobs])
-        if args.json or not args.record_passes or args.force_text:
+        if args.structured or args.force_text:
             flags.append("--coverage")
         if args.packed:
             flags.append("--packed")

@@ -8,8 +8,9 @@ rule should say before writing it. Keep limits in settings. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
 Read [the command guide](docs/command.md) for output selection and exits.
-Use `--json` to save all results. Automatic harness output can be paged.
+Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
 Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+The old local `--json` on judge still writes the portable report.
 
 ## Where to start
 
@@ -46,6 +47,10 @@ Rebuild the schema and modules together.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
+
+Use `line_through` for a path through existing places in a Python rule.
+It checks the whole path. Check individual sides when each must have extent.
+See [the two joins and a middle pin](docs/python/write.md#join-places).
 
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).

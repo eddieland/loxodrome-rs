@@ -170,18 +170,22 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         selves = entries(core.own_crossings(a))
         assert len(selves) == len(p.own(left)), ("own", selves, p.own(left))
         assert len(entries(core.crossings(a, pit))) == len(p.contacts(left, border, False, True))
+        sides = [
+            *(core.place_on(a, k) for k in range(len(x))),
+            *(core.place_on(b, k) for k in reversed(range(len(y)))),
+        ]
         made = core.line_new()
-        for i, h in enumerate(
-            [
-                *(core.place_on(a, k) for k in range(len(x))),
-                *(core.place_on(b, k) for k in reversed(range(len(y)))),
-                start,
-            ],
-            1,
-        ):
+        for i, h in enumerate([*sides, start], 1):
             assert core.line_add(made, h) == i
         faults = entries(core.own_crossings(made))
         assert len(faults) == len(p.own(left + right[::-1], True)), ("strip", left, right, faults)
+        batch = core.line_new()
+        assert core.line_extend(batch, sides[0], sides[-1]) == len(sides)
+        assert core.line_extend(batch, start, start) == len(sides) + 1
+        assert core.line_has_extent(batch) == (len(set(left + right)) > 1)
+        assert [position(core.place_on(batch, i)) for i in range(len(sides) + 1)] == x + y[::-1] + x[:1]
+        pins = entries(core.own_crossings(batch))
+        assert [position(pin) for pin in pins] == [position(pin) for pin in faults]
         if profiles:
             banks = [[(tuple(v[:2]), v[2] * 1000) for v in row["geometry"]] for row in rows["chute"]]
             check_profiles(a, b, *banks)
@@ -289,6 +293,15 @@ def projection_cases(long: bool) -> None:
             (line,) = core.things(2)
             core.begin(line, -1)
             first = core.place_on(line, 0)
+            # One nanodegree east can disappear near a pole. Test the
+            # two-place prefix before extending it to a long line.
+            second = core.place_on(line, 1)
+            made = core.line_new()
+            assert core.line_extend(made, first, second) == 2
+            assert core.line_has_extent(made) == (e.project(origin, route[1]) != (0, 0))
+            last = core.place_on(line, -1)
+            assert core.line_extend(made, last, last) == 3
+            assert core.line_has_extent(made) == 1
             for j, pt in enumerate(route):
                 near_tie += int(e.ambiguous(origin, pt))
                 # One point at plane origin: half a step on each axis,

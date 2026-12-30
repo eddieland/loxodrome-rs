@@ -90,8 +90,8 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
-In this checkout try `uv run --locked lox init mill` for a complete four-file rule.
-See [the command guide](docs/command.md) for completion, JSON, paging and exit codes.
+In this checkout, try `uv run --locked lox init mill` and `uv run --locked lox help judge`.
+See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
 
@@ -119,5 +119,5 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [All three languages](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
 | Set limits | <a name="several-numbers-in-one-rule"></a>[Several limits](docs/limits.md#several-numbers-in-one-rule) | <a name="limits-for-others-and-rules-on-trial"></a>[Profiles and trials](docs/limits.md#limits-for-others-and-rules-on-trial) |
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
-| Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
+| Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | [Join places with `line_through`](docs/python/write.md#join-places) · <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |

@@ -1,6 +1,6 @@
 $ lox [exit 0]
 stdout
-Output: text (default)
+Output: text (terminal)
 Run map checks with lox COMMAND [OPTIONS].
 Empty folder? lox init   Then lox check .   Then lox judge . --map map.json
 Use trusted sources. Builds import rules and may edit them.
@@ -11,12 +11,12 @@ Use trusted sources. Builds import rules and may edit them.
   Build    compile types layout schema-change upgrade
   Shell    completion
 
-lox COMMAND --help for examples and exits. Override with --text, --json or LOX_OUTPUT.
+lox help COMMAND for examples and exits. Override with --text, --json or LOX_OUTPUT.
 $ lox init [exit 0]
 stdout
 Created schema.toml, rules/bin_fill.py, rules/bin_fill.toml, map.json
 Next: lox check .
-Then try lox find . Bin.level and lox judge . --map map.json
+Then try lox find . Bin.level and lox judge . --map map.json --text
 Trace B with lox explain bin.fill/B --map map.json
 $ lox check . [exit 0]
 stdout
@@ -28,7 +28,7 @@ stdout
 schema mill 1: 1 kinds, 3 properties
 FAILS bin.fill: 6 examples
       Over: B: 801 mm measured, 802 expected
-# Restore Over expectation to 801 mm, matching the measurement
+# Repair Over expected measurement to 801 mm
 $ lox check . [exit 0]
 stdout
 schema mill 1: 1 kinds, 3 properties
@@ -37,12 +37,12 @@ $ lox find . Bin.level [exit 0]
 stdout
 RULE      WHY                             OPEN
 bin.fill  can read Bin -> level (always)  rules/bin_fill.py:9
-$ lox judge . --map map.json [exit 4]
+$ lox judge . --map map.json --text [exit 4]
 stdout
 warning: bin.fill: B: longitude 0.000010000°, latitude 0.000000000°: 801 mm, the limit is 800 mm (max_level_mm)
 no verdict: bin.fill: F: missing_value (open_top)
 findings: 1, without a verdict: 1, rules that stopped: 0
-First finding key: bin.fill/B (lox explain --help)
+First finding key: bin.fill/B (lox help explain)
 stderr
 Ruff may rewrite rules/bin_fill.py to format it and apply lint fixes, including removing unused imports.
 map.json: while judging bin row 3 (id "F"), check open_top. Supply the value only if it is known.

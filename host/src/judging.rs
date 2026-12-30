@@ -106,6 +106,13 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
         }
       } else if as_text {
         print!("{}", lines(&said));
+        if human
+          && let Some(key) = said["findings"][0]["key"]
+            .as_str()
+            .or_else(|| said["tried"]["findings"][0]["key"].as_str())
+        {
+          println!("First finding key: {key} (lox help explain)");
+        }
       } else {
         println!("{said:#}");
       }
@@ -298,12 +305,6 @@ pub(crate) fn lines(report: &Value) -> String {
   for table in absent {
     sums += &absent_table(&table);
     sums.push('\n');
-  }
-  if let Some(key) = report["findings"][0]["key"]
-    .as_str()
-    .or_else(|| report["tried"]["findings"][0]["key"].as_str())
-  {
-    sums += &format!("First finding key: {key} (lox explain --help)\n");
   }
   out + &sums
 }

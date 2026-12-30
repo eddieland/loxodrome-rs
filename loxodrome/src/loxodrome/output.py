@@ -70,17 +70,19 @@ def emit(
 
 
 def _metadata(command: str, status: int, data: Record, issues: list[Record], args: argparse.Namespace | None) -> Record:
-    next_step = "lox " + COMMANDS[command][-1] if command in COMMANDS else "lox --help"
+    next_step = "lox " + COMMANDS[command][-1] if command in COMMANDS else "lox help"
     if command == "lox":
         next_step = "lox init"
     if status == 2:
-        next_step = f"lox {command} --help" if command in COMMANDS else "lox --help"
+        next_step = f"lox help {command}" if command in COMMANDS else "lox help"
     if status == 1 and command in ("check", "try", "judge", "compile", "fuzz"):
         next_step = "lox check ."
     if args and status in (0, 4):
         if command == "judge":
             findings = data.get("findings") or data.get("gaps") or data.get("tried", {}).get("findings")
-            if findings and not args.packed:
+            if findings and args.keep:
+                next_step = shlex.join(["lox", "explain", findings[0]["key"], os.path.relpath(args.keep, args.caller)])
+            elif findings and not args.packed:
                 parts = ["lox", "explain", findings[0]["key"], os.path.relpath(args.use, args.caller)]
                 if args.map:
                     parts.extend(["--map", os.path.relpath(args.map, args.caller)])
@@ -88,15 +90,15 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
                     parts.extend(["--profile", os.path.relpath(args.profile, args.caller)])
                 next_step = shlex.join(parts)
             else:
-                next_step = "lox explain --help"
+                next_step = "lox help explain"
         if command == "init":
             next_step = args.next_step
         if command == "replay":
             next_step = shlex.join(["lox", "report", str(args.file)])
         if command == "report":
-            next_step = "lox explain --help"
+            next_step = "lox help explain"
         if command == "try" and not getattr(args, "map", None):
-            next_step = "lox judge --help"
+            next_step = "lox help judge"
     report = data.get("judge", data)
     if command == "try":
         for entry in data.get("rules", [data]):
@@ -261,7 +263,7 @@ def machine(args: argparse.Namespace) -> Iterator[None]:
 @contextmanager
 def native(args: argparse.Namespace) -> Iterator[None]:
     """Read a native command's JSON, keeping spill reports on disk."""
-    if not args.json:
+    if not args.structured:
         yield
         return
     with TemporaryFile() as result:

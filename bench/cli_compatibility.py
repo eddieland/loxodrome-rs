@@ -1,0 +1,74 @@
+"""Compare a released lox with this interpreter's lox, including whitespace."""
+
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from loxodrome.console import COMMANDS
+
+CASES = """check .
+check . bin.fill
+find . Bin.level
+find . Bin.level --json
+describe .
+types .
+layout .
+said . bin.fill
+schema-change . schema.toml
+schema-change . schema.toml --json
+upgrade .
+compile .
+compile .
+try . --json
+try rules/bin_fill.py --json
+judge . --map map.json
+judge . --map map.json --json
+judge . --map map.json --record-passes
+judge . --map map.json --json --keep run.lox
+report run.lox
+replay run.lox
+explain bin.fill/B . --map map.json
+explain bin.fill/B . --map map.json --json
+find nowhere --json
+watch rules/bin_fill.py --map map.json --once --json"""
+
+
+def main() -> None:
+    """Supply the 0.1.0 console executable as the only argument."""
+    released, candidate = Path(sys.argv[1]).absolute(), Path(sys.executable).with_name("lox")
+    env = dict(os.environ, COLUMNS="80")
+    for key in ("LOX_OUTPUT", "OPENCODE", "CLAUDECODE", "GEMINI_CLI", "CODEX_THREAD_ID"):
+        env.pop(key, None)
+    with TemporaryDirectory() as work:
+        old, new = Path(work, "old"), Path(work, "new")
+        old.mkdir()
+        new.mkdir()
+
+        def compare(cmd: str) -> None:
+            args = shlex.split(cmd)
+            a = subprocess.run([released, *args], cwd=old, env=env, capture_output=True)
+            b = subprocess.run([candidate, *args], cwd=new, env=env, capture_output=True)
+            for key in ("returncode", "stdout", "stderr"):
+                assert getattr(a, key) == getattr(b, key), (cmd, key)
+            print(a.returncode, cmd)
+
+        compare("--help")
+        for name in COMMANDS:
+            if name not in ("init", "completion"):
+                compare(f"{name} --help")
+        compare("check .")
+        for folder in (old, new):
+            subprocess.run([candidate, "init"], cwd=folder, env=env, capture_output=True, check=True)
+        for call in CASES.splitlines():
+            compare(call)
+        for folder in (old, new):
+            file = folder / "rules/bin_fill.py"
+            file.write_text(file.read_text().replace('fails("B", mm(801)', 'fails("B", mm(802)'))
+        compare("check .")
+
+
+if __name__ == "__main__":
+    main()

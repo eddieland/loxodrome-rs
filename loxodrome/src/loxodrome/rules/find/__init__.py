@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import asdict
 from pathlib import Path
 
@@ -30,6 +31,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
     )
+    parser.set_defaults(structured=False)
     parser.add_argument(
         "folder", nargs="?", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build"
     )
@@ -129,8 +131,14 @@ def run(args: argparse.Namespace) -> int:
     unused = []
     if args.unused:
         unused = [asdict(u) for u in inventory(schema) if u.name not in used and query.includes(u)]
-    if args.json:
+    if args.structured:
         args.result = dict(format=1, rules=hits, unused=unused, limitations=_LIMITS)
+    elif args.json:
+        print(
+            json.dumps(
+                dict(format=1, rules=hits, unused=unused, limitations=_LIMITS), ensure_ascii=False, allow_nan=False
+            )
+        )
     elif args.unused:
         _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
     elif not entries:

@@ -9,7 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 lox = Path(sys.executable).with_name("lox")
-env = dict(os.environ, LOX_OUTPUT="text", PATH=f"{lox.parent}:{os.environ['PATH']}")
+env = dict(os.environ, PATH=f"{lox.parent}:{os.environ['PATH']}")
+for variable in ("LOX_OUTPUT", "OPENCODE", "CLAUDECODE", "GEMINI_CLI", "CODEX_THREAD_ID"):
+    env.pop(variable, None)
 
 
 def measure(cwd: Path, name: str, argv: list[str], *, tab: bool = False) -> None:
@@ -43,6 +45,7 @@ def main() -> None:
         measure(root, "check", [str(lox), "check", "."])
         if "--tab" not in sys.argv:
             return
+        measure(root, "start", [str(lox)])
         source = (root / "rules/bin_fill.py").read_text()
         for i in range(299):
             (root / f"rules/r{i}.py").write_text(source.replace("bin.fill", f"bin.r{i}"))

@@ -79,7 +79,9 @@ def complete(args: list[str]) -> None:
         prefix = words[i] if i < len(words) else ""
         before = [w for w in words[:i] if w not in ("--json", "--text")]
         if not before:
-            values = ["--json", "--text", "--version", "--help"] if prefix.startswith("-") else list(spec)
+            values = ["--json", "--text", "--version", "--help"] if prefix.startswith("-") else [*spec, "help"]
+        elif before == ["help"]:
+            values = list(spec)
         else:
             options = {k.rstrip("="): k.endswith("=") for k in spec.get(before[0], "").split()}
             values = list(options) if prefix.startswith("-") else _values(before, words, options)
@@ -163,20 +165,28 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
 
 
 def _ids(root: str) -> list[str]:
-    import re
-
-    declaration = re.compile(
-        rb"""(?:@(?:\w+\.)?rule\s*\(\s*(?:id\s*=\s*)?|Rule::new\s*\(\s*|\bid\s*:\s*)["']([\w.-]+)["']"""
-    )
     ids = []
     with os.scandir(os.path.join(root, "rules")) as entries:
         for entry in entries:
             if entry.name.endswith((".py", ".rs", ".ts")) and entry.is_file():
                 with open(entry.path, "rb") as stream:
-                    hit = declaration.search(stream.read(65536))
-                    if hit:
-                        ids.append(hit[1].decode())
+                    if name := _id(stream.read(65536)):
+                        ids.append(name)
     return ids
+
+
+def _id(source: bytes) -> str | None:
+    # The usual spelling avoids loading the regex engine for a single Tab.
+    name = source.partition(b'@rule("')[2].partition(b'"')[0]
+    if name and name.replace(b".", b"").replace(b"-", b"").replace(b"_", b"").isalnum():
+        return name.decode("ascii")
+    import re
+
+    declaration = re.compile(
+        rb"""(?:@(?:\w+\.)?rule\s*\(\s*(?:id\s*=\s*)?|Rule::new\s*\(\s*|\bid\s*:\s*)["']([\w.-]+)["']"""
+    )
+    hit = declaration.search(source)
+    return hit[1].decode() if hit else None
 
 
 def _keys(path: Path) -> list[str]:

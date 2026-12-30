@@ -371,16 +371,9 @@ def test_compiled_park_matches_the_saved_report(tmp_path: Path) -> None:
         module = Path("target/try") / PARK / rule.file.with_suffix(".wasm").name
         saved["report"]["builds"][rule.rule.id]["module"] = core.digest(module.read_bytes())
     saved["report"]["map_digest"] = core.digest(data.read_bytes())
-
-    def portable(raw: bytes) -> dict[str, Any]:
-        result = dict(json.loads(raw))
-        assert result.pop("cli")["command"] == "judge"
-        result.pop("unmeasured", None)
-        return result
-
-    assert portable(full.stdout) == saved["report"]
+    assert json.loads(full.stdout) == saved["report"]
     del saved["report"]["passed"], saved["report"]["tried"]["passed"]
-    assert portable(ordinary.stdout) == saved["report"]
+    assert json.loads(ordinary.stdout) == saved["report"]
 
 
 @pytest.mark.parametrize(
