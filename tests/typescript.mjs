@@ -33,7 +33,7 @@ writeFileSync(`${FOLDER}/tsconfig.json`, JSON.stringify({
   include: [".", "../../typescript/core.d.ts"],
 }));
 
-const LOX = ["inOrder", "reachable", "Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
+const LOX = ["inOrder", "reachable", "Length", "emit", "atMost", "lineThrough", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
 const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
 const all = [...SAME, ...REFUSED].filter(({ body, top }) => `${top}${body}`.includes(word)).map((one, at) => {
   const { kind, body, top, limit } = one;

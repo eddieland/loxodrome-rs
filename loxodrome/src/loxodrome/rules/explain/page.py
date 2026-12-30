@@ -68,7 +68,10 @@ def _plan(a: Record) -> str:
     points = [_xy(p) for t in things for p in t["points"]]
     full = full_readings(a)
     reads = a.get("reads", [])
-    routes = [r["points"] for r in reads if r["op"] == "own_crossings" and r.get("points")]
+    routes = []
+    for route in [a.get("constructed"), *(read.get(key) for read in reads for key in ("points", "other_points"))]:
+        if route and route not in routes:
+            routes.append(route)
     points.extend(_xy(p) for route in routes for p in route)
     distances = [
         r
@@ -196,7 +199,7 @@ def _plan(a: Record) -> str:
     legend = " · ".join(f"[{i}] {t['kind']} {t['id']}" for i, t in enumerate(things, 1))
     out.append(f"<figcaption>{escape(legend)}</figcaption>")
     if routes:
-        out.append("<small>Dashes show where the rule joins drawn places to test for crossings.</small>")
+        out.append("<small>Dashes show the line the rule made through the places.</small>")
     if len(distances) == 1:
         distance = distances[0]
         mark = "Dot" if distance["value"] == 0 else "Dashed segment"

@@ -2,7 +2,7 @@
 
 use loxodrome_rules::{AtMost, Example, Judged, Rule, example, measured, reachable};
 
-use crate::kinds::{Edging, Walk};
+use crate::kinds::{Kerb, Walk};
 
 pub const RULE: Rule<i64> = Rule::new("walk.sideways", 1, AtMost("max_others"));
 
@@ -23,7 +23,7 @@ pub fn examples() -> Vec<Example> {
         .with(Walk::LEFT, left)
         .with(Walk::RIGHT, right)
     };
-    let kerb = |id, y| Edging::draw(id, &[(0., y), (1., y)]);
+    let kerb = |id, y| Kerb::draw(id, &[(0., y), (1., y)]);
     [
       a,
       side("B", 1., "K", "R").with(Walk::BESIDE, []),

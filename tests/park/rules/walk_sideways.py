@@ -1,6 +1,6 @@
 from loxodrome.rules import AtMost, Drawn, Example, Measured, draw, fails, reachable, rule
 
-from tests.park.kinds import Edging, Walk
+from tests.park.kinds import Kerb, Walk
 
 
 @rule("walk.sideways", version=1, limit=AtMost("max_others"))
@@ -17,9 +17,9 @@ def route(*beside: str) -> list[Drawn]:
         draw(Walk, "B", [(0, 1), (1, 1)], beside=[], left="K", right="R"),
         draw(Walk, "C", [(0, 2), (1, 2)], beside=[], left="L", right="K"),
         draw(Walk, "D", [(0, 3), (1, 3)], beside=[], left="L", right="R"),
-        draw(Edging, "K", [(0, 1.5), (1, 1.5)]),
-        draw(Edging, "L", [(0, 4), (1, 4)]),
-        draw(Edging, "R", [(0, -1), (1, -1)]),
+        draw(Kerb, "K", [(0, 1.5), (1, 1.5)]),
+        draw(Kerb, "L", [(0, 4), (1, 4)]),
+        draw(Kerb, "R", [(0, -1), (1, -1)]),
     ]
 
 

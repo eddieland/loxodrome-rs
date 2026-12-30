@@ -28,6 +28,8 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| A closed outline with both joins | [walk_outline](tests/park/rules/walk_outline.py) uses `line_through`, [TypeScript](tests/park/rules/walk_outline.ts) uses `lineThrough`, [Rust](tests/park/rules/walk_outline.rs) uses `line_through`. |
+| A pin between two drawings | [walk_middle](tests/park/rules/walk_middle.py) measures the mean kerb length. |
 | A fault between two values | [`chute_band`](tests/park/rules/chute_band.py) |
 | Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
@@ -234,8 +236,9 @@ Negate only a reading that fits after negation. For a quantity use its count in 
 ## Connected walks
 
 In [walk.sideways](tests/park/rules/walk_sideways.py) one step follows a direct link
-or crosses a kerb to the walks on its other side. Give the rule one step.
-Use the ordinary properties so the compiler can check the kinds and record all five reads.
+or crosses a kerb to the walks on its other side. `Kerb.left_of` and
+`Kerb.right_of` reverse `Walk.left` and `Walk.right`. Use the ordinary properties
+so the compiler can check the kinds and record all five reads.
 
 ```python
 others = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)

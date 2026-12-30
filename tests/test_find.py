@@ -428,13 +428,13 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Edging", "Net", "Pit", "Post", "Slide", "Walk"}
+    assert targets == {"Chute", "Kerb", "Net", "Pit", "Post", "Slide", "Walk"}
     assert {
         "Frame.geometry",
         "Pit.geometry",
         "Chute.geometry",
         "Post.geometry",
-        "Edging.geometry",
+        "Kerb.geometry",
         "Walk.geometry",
     } <= {u.name for u in uses if u.type == "field"}
 
@@ -497,9 +497,7 @@ def test_find_connected_and_downstream(compiled: Path) -> None:
         assert next(iter(matches)) == "walk.sideways"
         assert "excludes the start" in matches["walk.sideways"]["reason"]
         assert "walk.first" not in matches
-    assert "walk.sideways" in hits(
-        compiled, "Walk.beside", "Walk.left", "Walk.right", "Edging.left_of", "Edging.right_of"
-    )
+    assert "walk.sideways" in hits(compiled, "Walk.beside", "Walk.left", "Walk.right", "Kerb.left_of", "Kerb.right_of")
 
 
 def test_downstream_from_a_description_without_a_marker(tmp_path: Path) -> None:

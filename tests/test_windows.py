@@ -145,14 +145,14 @@ def sideways() -> Rows:
     b = dict(a, id="B", geometry=[[20000, 0], [21000, 0]], left="K", beside=[])
     c = dict(a, id="C", geometry=[[30000, 0], [31000, 0]], right="K", beside=[])
     d = dict(a, id="D", beside=[])
-    kerbs = [dict(id=k, geometry=line) for k in "KLR"]
+    kerbs = [dict(id=k, geometry=[[x, y, None] for x, y in line]) for k in "KLR"]
     return timeline(
         ["walk.sideways"],
-        dict(walk=[b, a, d, c], edging=kerbs),
+        dict(walk=[b, a, d, c], kerb=kerbs),
         dict(covers=dict(shell=SHELL)),
         dict(covers=dict(shell=SHELL, incoming_m={"walk.left": 5, "walk.right": 5})),
-        dict(edging=None),
-        dict(edging=kerbs, covers=None, walk=[dict(b, beside=["lost"])]),
+        dict(kerb=None),
+        dict(kerb=kerbs, covers=None, walk=[dict(b, beside=["lost"])]),
         dict(walk=[b, {key: value for key, value in c.items() if key != "beside"}]),
         dict(walk=[c, {key: value for key, value in d.items() if key != "right"}]),
         dict(walk=[d, dict(a, beside=["C"])]),

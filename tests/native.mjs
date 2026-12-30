@@ -1,10 +1,11 @@
 // Outside of a browser, a rule in each language says what Python says. `node tests/native.mjs`, from the folder above.
 
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { compiled, nativeReport, python, same } from "./same.mjs";
+import { walks } from "./walks.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -24,6 +25,8 @@ for (const ending of LANGUAGES) {
   if (!same(said, compiled(wanted, `page/swing_room.${ending}.wasm`))) wrong.push(`${ending}: ${JSON.stringify(said)}`);
   const tried = JSON.parse(judge("--profile", PROFILE, "page/schema.json", MAP, `page/swing_room.${ending}.wasm`));
   if (!same(tried, compiled(python(MAP, PROFILE), `page/swing_room.${ending}.wasm`))) wrong.push(`${ending}, with a profile: ${JSON.stringify(tried)}`);
+  const paths = JSON.parse(judge("target/park.json", walks, `target/walk_outline.${ending}.wasm`, `target/walk_middle.${ending}.wasm`));
+  if (!same(paths, JSON.parse(readFileSync(`target/walks.${ending}.json`, "utf8")))) wrong.push(`walks.${ending}: ${JSON.stringify(paths)}`);
   // It checks the examples of each rule first.
   judge("target/park.json", "tests/park/empty.json", ...PARK.map((name) => `target/${name}.${ending}.wasm`));
 }
