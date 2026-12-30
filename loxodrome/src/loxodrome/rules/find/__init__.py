@@ -161,7 +161,7 @@ def run(args: argparse.Namespace) -> int:
         if exact:
             found = [word for word in found if word.name == exact]
     if args.json:
-        result = dict(
+        response = dict(
             format=1,
             rules=hits,
             measurements=[asdict(word) for word in found],
@@ -169,9 +169,9 @@ def run(args: argparse.Namespace) -> int:
             limitations=_LIMITS,
         )
         if args.structured:
-            args.result = result
+            args.response = response
         else:
-            print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            print(json.dumps(response, ensure_ascii=False, allow_nan=False))
         return 0
     if unused:
         _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
