@@ -110,7 +110,9 @@ pub struct Profile(i32);
 
 /// A value before pin rounding. The two positions describe the same
 /// station on the profile. On a switch between equally near targets
-/// the pin uses the incoming target.
+/// the ordinary read uses the incoming target. Display methods such as
+/// [`Profile::min_pin`] keep the strict value but can show an earlier
+/// station and another target.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
   /// Unrounded gap or signed height in base micrometres. Comparing the
@@ -168,6 +170,34 @@ impl Profile {
   /// As for [`Profile`] or for a non-finite offset.
   pub fn at(self, after: Length) -> Known<Reading> {
     known(core::along_read(self.0, 2, after.base())).map(Reading::new)
+  }
+  /// Keep the minimum. For gaps, pin the first candidate within 0.32 mm.
+  /// The station follows the pin. Heights keep the exact witness.
+  ///
+  /// # Errors
+  /// As for [`Self::min`].
+  /// # Panics
+  /// As for [`Profile`].
+  pub fn min_pin(self) -> Known<Reading> {
+    known(core::along_pin(self.0, 0, 0.)).map(Reading::new)
+  }
+  /// Keep the maximum with display pins as for [`Self::min_pin`].
+  ///
+  /// # Errors
+  /// As for [`Self::max`].
+  /// # Panics
+  /// As for [`Profile`].
+  pub fn max_pin(self) -> Known<Reading> {
+    known(core::along_pin(self.0, 1, 0.)).map(Reading::new)
+  }
+  /// As [`Self::at`], preferring the first nearly tied target of a nearest gap.
+  ///
+  /// # Errors
+  /// As for [`Self::at`].
+  /// # Panics
+  /// As for [`Self::at`].
+  pub fn pin_at(self, after: Length) -> Known<Reading> {
+    known(core::along_pin(self.0, 2, after.base())).map(Reading::new)
   }
   /// Average the continuous value over the first side's plan length.
   /// A short steep section contributes in proportion to its length.

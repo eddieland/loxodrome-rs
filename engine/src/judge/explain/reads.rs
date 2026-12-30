@@ -308,7 +308,7 @@ impl Reads {
         }
         return;
       }
-      "along_read" => {
+      "along_read" | "along_pin" => {
         if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
           self.reading_fields.insert(got, field);
         }

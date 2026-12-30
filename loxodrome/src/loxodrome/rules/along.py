@@ -75,6 +75,18 @@ class Profile:
         """Read at an offset from this stretch's start. Outside it, raise NoVerdict."""
         return Reading(_known(core.along_read(self._n, 2, _um(after))))
 
+    def min_pin(self) -> Reading:
+        """Keep the minimum. For gaps, pin the first candidate within 0.32 mm."""
+        return Reading(_known(core.along_pin(self._n, 0, 0)))
+
+    def max_pin(self) -> Reading:
+        """Keep the maximum. For gaps, pin the first candidate within 0.32 mm."""
+        return Reading(_known(core.along_pin(self._n, 1, 0)))
+
+    def pin_at(self, after: Length, /) -> Reading:
+        """As at, preferring the first nearly tied target of a nearest gap."""
+        return Reading(_known(core.along_pin(self._n, 2, _um(after))))
+
     def mean(self) -> Length:
         """The mean weighted by length."""
         return Length.of_base(_stat(self._n, 0))

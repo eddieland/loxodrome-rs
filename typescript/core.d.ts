@@ -40,6 +40,7 @@ declare module "core" {
   export function along_open(field: number, left: number, right: number): number;
   export function along_slice(profile: number, how: number, a: number, b: number): number;
   export function along_read(profile: number, how: number, offset: number): number;
+  export function along_pin(profile: number, how: number, offset: number): number;
   export function along_stat(profile: number, how: number, value: number): number;
   export function along_walk(profile: number): number;
   export function along_budget(steps: number): number;

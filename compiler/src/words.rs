@@ -66,6 +66,7 @@ pub const WORDS: &[Word] = &[
   word("along_open", &[I, I, I], I),
   word("along_slice", &[I, I, F, F], I),
   word("along_read", &[I, I, F], I),
+  word("along_pin", &[I, I, F], I),
   word("along_stat", &[I, I, F], F),
   word("along_walk", &[I], I),
   word("along_budget", &[F], I),

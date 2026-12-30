@@ -207,7 +207,15 @@ def _bits() -> list[str]:
         for p in (paired_gap(a, b), height_above(a, b), heights(a), nearest_gap(a, b)):
             part = p.first(meters(4)).trim(mm(125))
             values.extend([part.mean().count("um"), part.max_rate(), part.share_below(mm(1450)), part.rate_at(mm(300))])
-            for r in [part.min(), part.max(), part.at(mm(300)), *part.readings()]:
+            for r in [
+                part.min(),
+                part.max(),
+                part.at(mm(300)),
+                part.min_pin(),
+                part.max_pin(),
+                part.pin_at(mm(300)),
+                *part.readings(),
+            ]:
                 values.extend([r.value.count("um"), r.after.count("um")])
                 for place in (r.at, r.beside):
                     values.extend([core.place_lat_ndeg(place._n), core.place_lon_ndeg(place._n)])

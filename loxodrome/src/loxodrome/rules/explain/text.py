@@ -422,7 +422,7 @@ def _read(r: Record, full: bool) -> str:
         return "check at " + at
     if op == "along_open":
         return f"{r['field']} profile along {value} and {_value(r['right'])}"
-    if op in ("along_read", "along_stat"):
+    if op in ("along_read", "along_pin", "along_stat"):
         label = str(r["how"])
         if "offset_mm" in r:
             label += " " + amount(r["offset_mm"], "mm")

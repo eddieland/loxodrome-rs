@@ -658,6 +658,7 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 | `along_open(field, left, right)` | A profile. Lists of lines, each in walking order. 0 pairs equal length fractions for a plan distance, 1 for left height minus right height, 2 for left height alone (right ignored), 3 for plan distance from each place on the left to the nearest on the whole right |
 | `along_slice(profile, how, a, b)` | A new profile. 0 require the first a, 1 trim a from both ends, 2 between a and b, 3 up to a (take the whole stretch if shorter). Offsets are from the current start on the left. An excess of up to 1 µm at the end counts as the end |
 | `along_read(profile, how, offset)` | A reading. 0 first minimum, 1 first maximum, 2 at offset from the current start |
+| `along_pin(profile, how, offset)` | As `along_read`, with display witnesses as described below |
 | `along_stat(profile, how, value)` | 0 length-weighted mean, 1 greatest absolute rate, 2 fraction strictly below value, 3 signed rate at offset value, 4 length of the stretch |
 | `along_walk(profile)` | List of readings at the ends, breaks of the profile (including nearest switches) and interior minima in order |
 | `reading_length(reading, after)` | 0 value, 1 distance along the first side from its original start |
@@ -667,4 +668,14 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 
 [Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A spot exactly at a drawn vertex needs just that observation on that side. Interpolation and rates need both ends of their edge. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
-In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
+`along_pin` gives the unmodified `along_read` value. For plan gaps
+choose the first candidate within 320 µm of the extremum in absolute
+difference, visiting clipped piece starts, interior feet and ends in
+walking order. The station belongs to that pin. Mode 2 keeps its
+requested station. With a nearest gap project there onto each right
+edge, taking the first by original list position then drawn edge index
+within 320 µm above both the station minimum and the requested value.
+Use the original match if no such projection survives numerical rounding.
+Pairing, orientation, signed profiles and all other reads stay unchanged.
+
+In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost for `along_read`. Charge `along_pin` as a read plus 80 per piece for modes 0 and 1 and 96 per opposite edge on nearest profiles for all modes. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.

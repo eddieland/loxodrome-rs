@@ -313,6 +313,7 @@ mod tests {
 
   fn edge(a: Point, b: Point) -> Edge {
     Edge {
+      drawing: 0,
       line: 0,
       index: 0,
       backwards: false,
@@ -329,6 +330,21 @@ mod tests {
     let right: Vec<_> = points.windows(2).map(|pair| edge(pair[0], pair[1])).collect();
     let spans = pieces(&left, &right, &mut Work::default(), 100).unwrap();
     Profile::whole(left, right, spans, true, 10.)
+  }
+
+  #[test]
+  fn one_allowance_for_both_sides_of_a_nearest_gap() {
+    // At the start, the first target is 200 µm above the second.
+    // The whole walk gets 200 µm closer. The two allowances cannot add.
+    let left = vec![edge([0., 0.], [10000., 0.])];
+    let mut right = vec![edge([0., 1400.], [10000., 1400.]), edge([0., 1200.], [10000., 1000.])];
+    right[1].index = 1;
+    let spans = pieces(&left, &right, &mut Work::default(), 100).unwrap();
+    let p = Profile::whole(left, right, spans, true, 10000.);
+    let pin = p.pin(0, 0.).unwrap();
+    assert_eq!(pin.value, p.min().unwrap().value);
+    assert_eq!((pin.after, pin.target), (0., Some(1)));
+    assert_eq!(p.pin(2, 0.).unwrap().target, Some(0));
   }
 
   #[test]
