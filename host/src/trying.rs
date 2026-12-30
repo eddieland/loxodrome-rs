@@ -404,7 +404,7 @@ impl Told {
       }
     }
     let declared = &tried.section["rule"];
-    let decision = declared["verdict"] == "decision";
+    let decision = declared.get("limit").is_none();
     let exact = std::iter::once(&declared["limit"])
       .chain(declared["numbers"].as_array().into_iter().flatten())
       .any(|n| {

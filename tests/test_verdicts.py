@@ -44,7 +44,7 @@ def test_survey(tmp_path: Path) -> None:
     rule, wasm = compile_rule(tmp_path, SURVEY)
     assert not check(SCHEMA, rule)
     section = json.loads(core.rule_section(wasm))
-    assert section["rule"]["verdict"] == "decision" and "limit" not in section["rule"]
+    assert "verdict" not in section["rule"] and "limit" not in section["rule"]
     with closing(Map.of_rows(SCHEMA, ROWS)), closing(Judge(SCHEMA, rule)) as judge:
         assert judge.all().skipped is None
         answer = judge.all(record_passes=True, record_skips=True)

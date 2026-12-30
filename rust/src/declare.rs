@@ -135,7 +135,6 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
     rule.id
   );
   let mut said = json!({
-    "verdict": "numeric",
     "id": rule.id,
     "version": rule.version,
     "text": text,

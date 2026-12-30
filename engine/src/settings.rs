@@ -160,10 +160,7 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     .filter(|rule| rule.is_object())
     .ok_or("Supply a JSON object with a rule object. Regenerate the declaration from the rule source.")?;
   let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-  let decision = rule["verdict"] == "decision";
-  if decision && !rule["limit"].is_null() {
-    return Err("A decision has no limit".into());
-  }
+  let decision = rule.get("limit").is_none();
   let name = text(&rule["limit"]["name"]);
   if !decision && name.is_empty() {
     return Err("Give the primary limit a name".into());

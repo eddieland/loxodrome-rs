@@ -1109,7 +1109,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "text": rule.text,
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
-            **({"verdict": "numeric", "limit": declaration(rule.limit)} if rule.limit else {"verdict": "decision"}),
+            **({"limit": declaration(rule.limit)} if rule.limit else {}),
             "numbers": [declaration(n) for n in rule.numbers],
             **({} if rule.horizon is None else {"horizon": _plain(rule.horizon)}),
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),

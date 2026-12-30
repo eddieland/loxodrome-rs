@@ -7,7 +7,7 @@
 //! {"format": 4, "words_of_core": 3,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
-//!  "rule": {"verdict":"numeric","id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
+//!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
 //!           "numbers": [], "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
@@ -87,7 +87,6 @@ pub(crate) struct Declared {
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
   pub limit: Option<Limit>,
-  verdict: Option<String>,
   /// Choices from the rule file, separate from choices fixed in code.
   #[serde(default)]
   pub comparison: BTreeMap<String, Comparison>,
@@ -449,13 +448,12 @@ impl Section {
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
-    if format == 3 && raw["rule"].get("verdict").is_some() {
-      return Err("Use rule format 4 to declare a verdict".into());
+    if raw["rule"].get("limit").is_some_and(Value::is_null) {
+      return Err("Omit limit for a decision or declare the numeric limit".into());
     }
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
-    match (format, section.rule.verdict.as_deref(), &section.rule.limit) {
-      (3, None, Some(_)) | (4, Some("numeric"), Some(_)) | (4, Some("decision"), None) => {}
-      _ => return Err("For format 4 declare verdict numeric with a limit or decision without one".into()),
+    if format == 3 && section.rule.limit.is_none() {
+      return Err("A format 3 rule needs a limit".into());
     }
     let id = &section.rule.id;
     if id == "shared" {

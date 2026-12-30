@@ -853,7 +853,6 @@ export function _said(rule: Rule, about: Files) {
       text: about.text,
       kind: from._table,
       link: link?.name ?? null,
-      verdict: "numeric",
       limit: { ...limit, of: limit.of?.name ?? null },
       numbers: (rule.numbers ?? []).map((n) => ({ ...n, of: n.of?.name ?? null })),
       ...(reach && { reach: plain(reach) }),

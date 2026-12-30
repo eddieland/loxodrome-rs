@@ -111,7 +111,8 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
         const [header] = WebAssembly.Module.customSections(wasm, "rule");
         const section = JSON.parse(new TextDecoder().decode(header));
         assert.equal(section.format, 4);
-        assert.equal(section.rule.verdict, "numeric");
+        assert.ok(section.rule.limit);
+        assert.equal(section.rule.verdict, undefined);
         assert.equal(section.words_of_core, 3);
         assert.equal(section.requires_optional_drawings, true);
         assert.equal(section.needs, undefined);

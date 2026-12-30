@@ -206,7 +206,6 @@ pub fn rule(world: &World) -> Done<Rule> {
     Ok(())
   };
   let limit_type = if world.plain && argument(rule, "limit", 9).is_none() {
-    said["verdict"] = json!("decision");
     Type::Nothing
   } else {
     let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);

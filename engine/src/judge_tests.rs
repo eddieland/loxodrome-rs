@@ -2742,7 +2742,6 @@ fn decision() -> Value {
   let mut s = section();
   s["format"] = json!(4);
   s["texts"] = json!(["survey missing", "", "another survey", "\u{200b}"]);
-  s["rule"]["verdict"] = json!("decision");
   s["rule"].as_object_mut().unwrap().remove("limit");
   s["rule"]["exceptions"] = json!([{"where":{"sort":"x"},"severity":"error"}]);
   s["examples"] = json!([]);
@@ -2843,11 +2842,10 @@ fn the_rule_header_distinguishes_both_formats_and_verdicts() {
   let mut s = section();
   let old = open(&s).unwrap();
   s["format"] = json!(4);
-  assert!(open(&s).is_err());
-  s["rule"]["verdict"] = json!("decision");
-  assert!(open(&s).is_err());
-  s["rule"]["verdict"] = json!("numeric");
   let fresh = open(&s).unwrap();
+  s["rule"]["limit"] = Value::Null;
+  assert!(open(&s).is_err());
+  s = decision();
   s["format"] = json!(3);
   assert!(open(&s).is_err());
   map(&json!({"thing":[{"id":"A","sort":"x","likes":[]}]}));

@@ -254,7 +254,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
     let is_judged = |one: &&Kind| one.number.is_some_and(|number| rule.kinds.contains(&number));
     let mut judged = rule.schema.kinds.iter().filter(is_judged);
     let has_place = judged.all(|one| one.shape != Shape::None);
-    let mut facts = json!({
+    let facts = json!({
       "id": section.rule.id,
       "text": section.rule.text,
       "kinds": rule.kinds,
@@ -275,14 +275,6 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "trial": rule.settings.trial,
       "when": rule.settings.when,
     });
-    if section.format == 4 {
-      facts["verdict"] = if section.rule.limit.is_none() {
-        "decision"
-      } else {
-        "numeric"
-      }
-      .into();
-    }
     Ok(facts)
   })
 }

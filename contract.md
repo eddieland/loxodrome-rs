@@ -17,7 +17,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
   "rule": {
-    "verdict": "numeric", "id": "swing.room", "version": 1, "text": "Seats hang far enough apart.",
+    "id": "swing.room", "version": 1, "text": "Seats hang far enough apart.",
     "kind": "swing", "link": null, "numbers": [],
     "limit": { "name": "min_room_mm", "value": { "count": 1200, "unit": "mm", "of": "Length" }, "stricter": -1, "why": "Where it comes from" },
     "exceptions": [{ "where": { "age_group": "toddlers" }, "limit": { "count": 900, "unit": "mm", "of": "Length" }, "off": null, "severity": "warning" }],
@@ -56,7 +56,7 @@ module digest and has no effect on execution.
 
 ### Decisions
 
-A format 4 rule with `"verdict":"decision"` in `rule` has no `limit`.
+A format 4 rule declares a decision by omitting `limit` from `rule`.
 Its numbers can only be inputs. Severity, trial, reach, selectors and off
 still apply. A failure needs at least one end certainly enabled. A switch
 that can change the outcome gives a gap. Use the highest possible severity.
@@ -106,8 +106,8 @@ they can load the module but stop the rule on its first unplaced failure.
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Rebuild all rule sources for 0.2.0 with rule format 4. Set `rule.verdict`
-to `numeric` with a primary limit or `decision` without one. The layout
+Rebuild all rule sources for 0.2.0 with rule format 4. A numeric rule has
+a primary limit. A decision omits that field. A null limit is invalid. The layout
 and measurement modules stay at format 3 and core words at revision 3.
 A 0.1.x host rejects format 4 at the header. Upgrade the host before
 loading a new rule. Format 3 rules retain their original numeric meaning,
@@ -117,7 +117,7 @@ bytes to reproduce the build. No version selector or key suffix is required.
 Future schema ranges belong in the layout's property declarations and its
 digest. A changed layout needs matching rebuilt rules and measurements.
 Rules already carry the digest, so ranges need no field in a rule or change
-to its calling convention. An older layout reader must refuse unknown constraints.
+to its calling convention. The native and JavaScript hosts refuse unknown fields on a layout property, including `range`, until they can enforce them.
 
 Keep the layout and measurements with their rule. The author versions of the
 schema and rule are independent. New builds on a schema with optional
