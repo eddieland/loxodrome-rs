@@ -254,6 +254,12 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
         ("def When(**kw):\n    kw['any_of'][0]['staffed'] = 1\n    return condition(**kw)", "staffed", "True", "1"),
         ("def When(**kw):\n    kw['limits']['max_end_mm'] = 451\n    return condition(**kw)", "450", "450", "451"),
         (
+            "def When(**kw):\n    kw['limits'].setdefault('max_start_mm', 1900)\n    return condition(**kw)",
+            "limits=",
+            "<absent>",
+            "1900",
+        ),
+        (
             "def rule(*a, **k):\n    k['severity'] = 'info'\n    return declare(*a, **k)",
             "severity=",
             "'error'",
@@ -270,6 +276,7 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
 def test_received_settings_at_the_literal(tmp_path: Path, change: str, field: str, before: str, after: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
     source = file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500)")
+    source = source.replace("], limits=", "],\n        limits=")
     setup = "from loxodrome.rules import Below, meters\noriginal, condition, declare, extra = mm, When, rule, Input\n"
     source = source.replace("@rule(", f"{setup}{change}\n@rule(")
     file.write_text(source)

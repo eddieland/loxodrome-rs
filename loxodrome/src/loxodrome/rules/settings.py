@@ -51,14 +51,12 @@ def snapshot(values: dict[str, Any]) -> dict[str, str]:
             for name, item in vars(value).items():
                 if item is not None:
                     visit(f"{path}.{name}", item)
-        elif type(value) is dict:
-            for key, item in value.items():
+        elif type(value) in (dict, list, tuple):
+            # Keep an empty container distinct from an absent one. Compare additions at the leaf.
+            result[path] = type(value).__name__
+            entries = value.items() if type(value) is dict else enumerate(value)
+            for key, item in entries:
                 visit(f"{path}[{key!r}]", item)
-            result[path] = repr(sorted(map(repr, value)))
-        elif type(value) in (tuple, list):
-            for i, item in enumerate(value):
-                visit(f"{path}[{i}]", item)
-            result[path] = f"{type(value).__name__} of {len(value)}"
         elif type(value) is _Millimetres:
             result[path] = f"{value.count * 1000} um"
         elif type(value) is Length:
@@ -90,7 +88,8 @@ class Settings:
         for key in dict.fromkeys((*written, *received)):
             before, after = written.get(key, "<absent>"), received.get(key, "<absent>")
             if before != after:
-                line = self.locations.get(key, self.locations.get(key.rpartition(".")[0], self.lines[0]))
+                parent = key.rpartition("[" if key.endswith("]") else ".")[0]
+                line = self.locations.get(key, self.locations.get(parent, self.lines[0]))
                 raise SchemaError(f"{self.path}:{line}: {key} is {before} in the source but @rule received {after}.")
         self.expected.clear()
 
