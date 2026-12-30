@@ -51,6 +51,17 @@ class Loaded:
         #: Text of that file, empty if the file is absent.
         self.settings = self.beside.read_text(encoding="utf-8") if self.beside.is_file() else ""
 
+    def refreshed(self) -> Loaded:
+        """After a Ruff edit, discard the old globals and ignore timestamp-based bytecode."""
+        if self.source == core.digest(self.file.read_bytes()):
+            return self
+        sys.modules.pop(_name(self.file), None)
+        errors: dict[Path, str] = {}
+        loaded = Use(self.file.parent.parent, self.file, errors=errors)
+        if errors:
+            raise SchemaError(errors[self.file])
+        return loaded.rules[0]
+
     def said(self, schema: Schema) -> str:
         """Return the rule declaration as JSON for this schema, including settings.
 

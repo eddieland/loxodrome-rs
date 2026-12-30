@@ -240,6 +240,8 @@ def run(args: argparse.Namespace) -> int:
 
 def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     """Build each distinct Python source once and run the judge's checks without a map."""
+    from loxodrome.rules.check import check as examples
+
     if not rules:
         return {}
     root = _relative(use.folder)
@@ -250,12 +252,19 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     sources = {root / "rules" / rule.file.name: rule for rule in rules}
     batch = folder.Folder(root, list(sources), partial(_validate, warn=False), loaded=use)
     modules: dict[str, Path] = {}
-    for file in sources:
+    for file, rule in sources.items():
         if file in batch.errors:
             continue
         base = work / file.stem
         module = Path(f"{base}.wasm")
         try:
+            fresh = rule.refreshed()
+            if fresh is not rule:
+                if fresh.rule.id != rule.rule.id:
+                    raise SchemaError(f"{file}: the rule id changed during validation")
+                if wrong := examples(use.schema, fresh):
+                    raise SchemaError("\n      ".join(wrong))
+                batch.rules[file] = fresh
             batch.compile(file, base, module, False)
         except (ValueError, SchemaError) as error:
             batch.errors[file] = str(error)

@@ -533,3 +533,14 @@ def test_check_against_release(garden: Path) -> None:
         for selectors in ((), ("swing.b",), ("swing.c",), ("rules/c.py",)):
             compare(label, ".", *selectors)
     assert not differences, differences[0]
+
+
+def test_check_reloads_the_edited_declaration(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    label = 'def _label() -> str:\n    return str(globals()["os"].name)\n\n\n'
+    source = path.read_text().replace('"Two seats on 2.4 m, which is just enough"', "_label()")
+    path.write_text("import os\n" + source.replace("EXAMPLES =", label + "EXAMPLES ="))
+    checked = run(garden, "check", ".", "swing.a", code=1)
+    assert "FAILS swing.a: 7 examples" in checked and "KeyError" in checked
+    assert "import os" not in path.read_text()
+    run(garden, "compile", "rules/a.py", code=2)
