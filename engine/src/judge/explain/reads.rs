@@ -410,8 +410,10 @@ impl Reads {
     {
       self.lists.insert(got, self.events.len());
     }
-    if matches!(op, "place_along" | "crossings" | "line_length" | "line_nearest" | "nearest_pin")
-      && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
+    if matches!(
+      op,
+      "place_along" | "crossings" | "line_length" | "line_nearest" | "nearest_pin"
+    ) && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
     {
       row["points"] = route;
     }
