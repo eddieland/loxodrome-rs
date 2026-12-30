@@ -1,6 +1,7 @@
 """An optional plan is independent of the survey and the other row fields."""
 
 import subprocess
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from copy import copy
 from pathlib import Path
@@ -9,9 +10,11 @@ from typing import Any
 import pytest
 from loxodrome.rules import (
     Area,
+    Length,
     Line,
     Measured,
     Point,
+    Thing,
     core,
     is_drawn,
     meters,
@@ -202,8 +205,12 @@ def test_all_searches_need_the_centre(mode: str) -> None:
     rule = copy(park.rule("bench.lawn"))
 
     def count(one: Any) -> Measured:
-        search = {"ordinary": near, "covered": near_if_covered, "drawn": near_drawn}[mode]
-        found = search(lawn, one, meters(1))
+        searches: dict[str, Callable[[type[Thing], Thing, Length], Sequence[Thing] | None]] = {
+            "ordinary": near,
+            "covered": near_if_covered,
+            "drawn": near_drawn,
+        }
+        found = searches[mode](lawn, one, meters(1))
         return Measured(len(found) if found is not None else 0)
 
     rule.judge = count
