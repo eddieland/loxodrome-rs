@@ -140,3 +140,17 @@ ${choice}` });
   }
   rule.close();
 }
+
+// Compare unrounded angles, including passes, against interpreted Python.
+{
+  const rows = "tests/park/bends.json";
+  const python = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_angles"]));
+  assert.deepEqual(python.stopped, []);
+  assert.equal(python.findings.length, 2);
+  for (const language of ["py", "rs", "ts"]) {
+    const file = `target/chute_bend.${language}.wasm`;
+    const expected = compiled(python, file);
+    assert.deepEqual(JSON.parse(nativeReport(["--record-passes", layout, rows, file])), expected);
+    assert.deepEqual(await judge(schema, readFileSync(rows, "utf8"), [readFileSync(file)], { recordPasses: true }), expected);
+  }
+}

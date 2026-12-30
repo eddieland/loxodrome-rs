@@ -400,6 +400,14 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
 
+With `[quantity.Angle]` the schema writer supplies the ordinary quantity
+`"Angle": {"mdeg": 1, "deg": 1000}` unless units are explicit. The
+[corner and angle helpers](docs/geometry.md#turns-at-corners) compile
+to existing words including `direction_deg` and `turn_deg`. Their readings
+are f64 millidegrees. There is no new import, format or core revision.
+Existing 0.1.0 modules run with their original layouts and measurements.
+Adding a quantity to an existing layout changes its digest as usual.
+
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
 Search reach is stored in whole micrometers. Allow half a micrometer

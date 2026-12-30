@@ -53,6 +53,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 | Report a symmetric pair once | [`post_pair`](tests/park/rules/post_pair.py) |
 | Cannot measure here, or a division that may fail | [`chute_grade`](tests/park/rules/chute_grade.py) |
 | What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
+| [The sharpest corner of a line](docs/geometry.md#turns-at-corners) | [`chute_bend`](tests/park/rules/chute_bend.py) |
 | A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
 
 ## The words
@@ -93,7 +94,12 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
-**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
+For [angles](docs/geometry.md#turns-at-corners) put `[quantity.Angle]` in the schema.
+Import `Angle`, `turns` and `angle_between` from `kinds`. Use
+`for corner, turn in turns(line):` and compare `abs(turn)` for a maximum
+to either side. For two bearings use `angle_between(a, b)`.
+
+**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. The angle helpers use plan directions. They need no general trigonometry in a rule. For the shortest way through a net, take TypeScript or Rust.
 
 ## Links and searches
 

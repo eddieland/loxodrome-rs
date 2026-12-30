@@ -81,7 +81,7 @@ These work today. Keep examples if you depend on them.
   | Python | `Input`, `Links`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
   | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
   | Rust | `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
-  | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
+  | Generated measurements | `Angle`, `turns`, `angle_between`, `angleBetween` with the angle table, `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 
 - **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,
   `where`, `any`, `off`, nested overrides and shared references.

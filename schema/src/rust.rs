@@ -41,6 +41,9 @@ pub fn print(layout: &Layout) -> String {
     one_kind(&mut out, layout, table, kind);
   }
   measures(&mut out, layout);
+  if layout.angles() {
+    out.push_str(crate::angles::RUST);
+  }
   out
 }
 

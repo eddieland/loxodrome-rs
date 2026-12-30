@@ -92,6 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
+- [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` and set a limit in degrees or millidegrees.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.

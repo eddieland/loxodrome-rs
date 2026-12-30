@@ -95,6 +95,12 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
       return Err(file.at(start, &format!("{quantity} is there already, with its units")));
     }
     file.known(said, &["units", "about"], "a quantity")?;
+    if quantity == "Angle" && said.get("units").is_none() {
+      layout
+        .quantities
+        .insert(quantity, [("mdeg".into(), 1.), ("deg".into(), 1000.)].into());
+      continue;
+    }
     let units = said.get("units").and_then(|units| units.get_ref().as_table());
     let units = units.ok_or_else(|| file.at(start, &format!("{quantity} has no `units = {{ … }}`")))?;
     let units: Option<Units> = units

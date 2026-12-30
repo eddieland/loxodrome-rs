@@ -38,6 +38,16 @@ position once.
 
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
+## Turns
+
+The [generated helpers](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/angles.rs)
+use the existing direction and turn words. For each interior vertex,
+take two bearings from that vertex and shift their signed difference
+by a half turn. Both use the same local north. The engine already
+uses pinned `libm::atan2` on whole micrometre components. The walk
+takes linear time and stores the results in the rule.
+See [the sign convention and grid estimates](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
+
 ## Does a strip enclose one area?
 
 The park's `strip_crossings(left, right)` walks the left side, joins the ends, walks the right side back and joins the starts. Draw both from the same end. Opposite directions can make the joins cross. The measurement never swaps ends or pairs distances, however unequal the sides.

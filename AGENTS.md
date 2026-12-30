@@ -43,5 +43,8 @@ Rebuild the schema and modules together.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+For [bends](docs/geometry.md#turns-at-corners), search with `lox find FOLDER angle`.
+Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
+
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).

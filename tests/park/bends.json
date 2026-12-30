@@ -1,0 +1,15 @@
+{
+  "crs": "OGC:CRS84",
+  "chute": [
+    {"id":"one","geometry":[[0,0,null],[10000,0,null]]},
+    {"id":"straight","geometry":[[0,0,null],[10000,0,null],[20000,0,null]]},
+    {"id":"left","geometry":[[-10000,0,null],[0,0,null],[0,10000,null]]},
+    {"id":"right","geometry":[[0,10000,null],[0,0,null],[-10000,0,null]]},
+    {"id":"swing","geometry":[[-10000,0,null],[-10000,0,null],[0,0,null],[0,0,null],[0,0,null],[0,10000,null],[15000,10000,null],[15000,10000,null]]},
+    {"id":"over","geometry":[[-90000,0,null],[0,0,null],[-450,90000,null]]},
+    {"id":"back","geometry":[[1000,2000,null],[5000,8000,null],[1000,2000,null]]},
+    {"id":"pole","geometry":[[-90000000000,89999900000,null],[0,90000000000,null],[0,89999900000,null]]},
+    {"id":"tiny","geometry":[[0,0,null],[1,0,null],[1,1,null]]},
+    {"id":"flat","geometry":[[0,89999999999,null],[1,89999999999,null]]}
+  ]
+}

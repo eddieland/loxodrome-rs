@@ -34,7 +34,7 @@ writeFileSync(`${FOLDER}/tsconfig.json`, JSON.stringify({
 }));
 
 const LOX = ["Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
-const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
+const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const|function) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
 const all = [...SAME, ...REFUSED].filter(({ body, top }) => `${top}${body}`.includes(word)).map((one, at) => {
   const { kind, body, top, limit } = one;
   const isNear = body.includes("near(") || body.includes("nearIfCovered(");

@@ -231,7 +231,7 @@ about = "Spine."
     Example("One unknown", [draw(Shelf, "S", [(0, 0)], books=["X", "B"]), draw(Book, "X"),
             draw(Book, "B", height=mm(101))], no_verdict("S@X", "missing_value"), fails("S@B", mm(101), at=(0, 0))),"""
         else:
-            limit = fragment("AtMost(")
+            limit = fragment('AtMost("max_bags"')
             settings = "max_bags = 0"
             expr = fragment("shelf.written(" if name == "counted" else "len(shelf.")
             measure = f"return Measured({expr})"
@@ -315,3 +315,46 @@ def test_nearest_survey(tmp_path: Path) -> None:
     report = json.loads(_run(tmp_path, "judge", "bank", "--map", "bank/map.json", "--json", status=4))
     assert [f["key"] for f in report["findings"]] == ["gauge.deck/G@Z"]
     assert [(g["key"], g["reason"]) for g in report["gaps"]] == [("gauge.deck/G@A", "missing_height")]
+
+
+def test_corner_fragments(tmp_path: Path) -> None:
+    """Compile a line rule with the shorthand table in a fresh project."""
+    text = (SKILLS / "lox-write/references/choices.md").read_text().split("## Corners")[1].split("## Exceptions")[0]
+
+    snippets: list[str] = re.findall(r"`([^`]+)`", text)
+
+    def fragment(start: str) -> str:
+        (code,) = [s for s in snippets if s.startswith(start)]
+        return code
+
+    (tmp_path / "schema.toml").write_text(f"""name = "street"
+version = 1
+crs = "OGC:CRS84"
+{fragment("[quantity.")}
+[kind.Kerb]
+about = "Edge of the pavement."
+[kind.Kerb.geometry]
+holds = "line"
+required = true
+about = "Plan."
+""")
+    folder = tmp_path / "rules"
+    folder.mkdir()
+    (folder / "bend.toml").write_text('severity = "warning"\nmax_bend_deg = 89\nwhy = "Test a right angle"\n')
+    (folder / "bend.py").write_text(f'''from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+from kinds import Angle, Kerb, turns
+
+@rule("kerb.bend", version=1, limit={fragment("AtMost(")})
+def bend(line: Kerb) -> Measured:
+    """The sharpest corner."""
+    {fragment("worst = Angle")}
+    {fragment("for _, turn")}
+        {fragment("worst = max")}
+    return Measured(worst)
+
+EXAMPLES = [
+    Example("Straight", [draw(Kerb, "K", [(0, 0), (10, 0)])]),
+    Example("Left", [draw(Kerb, "K", [(0, 0), (10, 0), (10, 5)])], fails("K", Angle(90, "deg"), at=(0, 0))),
+]
+''')
+    _run(tmp_path, "try", "rules/bend.py")

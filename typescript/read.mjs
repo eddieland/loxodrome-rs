@@ -191,6 +191,10 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
   function measureOf(name) {
     const symbol = symbolOf(name);
     if (fileNameOf(symbol) !== printed) return null;
+    // Generated helpers share their compiled bodies with kinds.py.
+    if (declaredAs(symbol).kind === Is.FunctionDeclaration && ["turns", "angleBetween"].includes(symbol.name)) {
+      return { name: snake(symbol.name), takes: [] };
+    }
     const [, from, own] = /_measured\w*\("(\w+)\.(\w+)"/.exec(declaredAs(symbol).getText()) ?? [];
     if (!own) return null;
     const said = from === "measure" ? layout.measures[own] : { takes: [], gives: "" };

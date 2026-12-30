@@ -38,6 +38,8 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Slide", 'return Math.round(angleBetween(359, 1).count("mdeg"));'),
+  count("Slide", 'for (const [at, turn] of turns(it)) return { value: Math.round(turn.count("mdeg")), at }; return 0;'),
   count("Slide", "return it.written(Frame.posts);"),
   count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),

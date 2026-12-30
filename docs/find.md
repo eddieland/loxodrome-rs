@@ -26,6 +26,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A field anywhere, on the judged thing, or reached from it | `Swing.seats`, `direct:Swing.seats`, `via:Pit.depth` |
 | A link in either direction, outwards or back | `Frame.posts`, `forward:Frame.posts`, `reverse:Frame.posts` (also `Post.carries`) |
 | A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
+| An angle setting or bearing calculation | `angle`, `angle:max_bend_deg`, `angle:turn_deg` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
@@ -40,6 +41,11 @@ drawing pins too. Either name covers a reverse traversal.
 for missing data. **Possible** includes computed operands and inferred routes.
 Several routes can fit one field. The table gives a sample path for cycles.
 Profiles like `heights` and `height_above` share a call and can match together.
+The `angle` query uses declared Angle settings and compiled calls to
+`direction_deg`, `line_direction_deg` or `turn_deg`. For example,
+`lox find tests/park measure:turns` looks for a vertex walk with
+directions and turns. This and `measure:angle_between` are possible
+matches because hand-written code can call the same engine words.
 Older and Rust modules can leave the type of an extra subject uncertain.
 The analysis uses built settings. It cannot prove a route feasible, apply
 external profiles or predict a verdict.

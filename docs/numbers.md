@@ -62,6 +62,20 @@ known quantity to test equality. Leave room for the grid when testing
 a drawing on either side. Where the checker requires an edge pair,
 give a pass and a failure within one named unit of each exact edge.
 
+## Angular limits
+
+Use [the Angle table and helpers](geometry.md#turns-at-corners).
+`max_bend_deg = 90` passes 90.286° by default. At 90.5° it compares
+91°. A signed −90.5° compares −91°. For finer settings name the limit
+`max_bend_mdeg` and write 90000 for 90°. Both settings take whole numbers.
+
+As with lengths, construction with a unit rounds to whole base units.
+The helpers scale one degree by the measured number and retain fractional
+millidegrees. With `max_bend_deg = "exact"` under `[comparison]`, 90°
+passes and 90.286° fails. The [example](../tests/park/rules/chute_bend.py)
+uses `fails("C", Angle(90.286, "deg"), at=(10, 0)).within(Angle(5, "mdeg"))`.
+That tolerance checks the example reading only.
+
 ## When equality fails
 
 Write the condition that passes. `AtMost` permits equality and `Below`

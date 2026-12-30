@@ -151,6 +151,17 @@ def test_measurements_and_unused(compiled: Path) -> None:
     assert "measurement" in find(compiled, "--unused", status=2)
 
 
+def test_angles_are_compiled_uses(compiled: Path) -> None:
+    for name in ("chute_bend", "chute_shade", "chute_turns"):
+        (compiled / "rules" / (name + ".wasm")).write_bytes(_module(PARK / "rules" / (name + ".py")))
+    # chute.turns counts self-crossings. Its name alone says nothing about angles.
+    assert set(hits(compiled, "angle")) == {"chute.bend", "chute.shade"}
+    assert list(hits(compiled, "measure:turns")) == ["chute.bend"]
+    assert list(hits(compiled, "angle:max_bend_deg")) == ["chute.bend"]
+    assert set(hits(compiled, "angle:turn_deg")) == {"chute.bend", "chute.shade"}
+    assert list(hits(compiled, "angle", "--without", "measure:line_direction_deg")) == ["chute.bend"]
+
+
 def test_playground() -> None:
     assert "Swing -> seats (always)" in find(PLAY, "Swing.seats")
     assert "swing_room.py:18" in find(PLAY, "Swing.seats")
