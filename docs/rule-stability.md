@@ -62,6 +62,11 @@ neighbour in place of a pass or empty answer. A coverage window cannot
 locate that neighbour. A replay can therefore disagree with a kept pass.
 Choose `near_drawn` explicitly for a rule about the surveyed subset.
 
+A search centred on an undrawn place could also stop the entire rule.
+In both old and new modules it now gives a gap on the emission that
+needs that place. Other targets keep their results. A place from an
+earlier judgement still stops the rule.
+
 The engine checks a 0.1.0 module's built-in examples as originally
 compiled so it can still load. Judging the very same rows as a map
 applies the repair. Old modules still read omission and null alike. If the

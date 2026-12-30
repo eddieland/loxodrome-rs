@@ -159,6 +159,14 @@ the drawn subset. All three need a located centre, a supplied table
 and enough coverage. A coverage window cannot locate an undrawn thing.
 A piece carries one witness for each affected table, regardless of distance.
 Links in either direction and their counts still include undrawn things.
+So does `incoming`, in source order and with repeats.
+
+Suppose post P supports seats A and B. Inside `emit(seat, ...)`, a search
+affects just that seat. If A lies on a tag and B has no drawing, keep
+the finding on P@A and give a gap on P@B. This holds even if the rule
+takes `seat.place()` before calling `emit`. All three searches need a centre.
+If the rule instead shares one incomplete search among several emissions,
+keep their breaches and replace their passes with one gap on P.
 
 See [edging](../tests/survey/rules/edging_close.py),
 [benches on lawns](../tests/survey/rules/bench_lawn.py),
