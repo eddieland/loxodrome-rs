@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite, log, sqrt
 from pathlib import Path
-from typing import Any, Generic, Literal, Never, NoReturn, Protocol
+from typing import Any, Concatenate, Generic, Literal, Never, NoReturn, ParamSpec, Protocol
 
 from typing_extensions import TypeVar
 
@@ -326,6 +326,47 @@ def also(name: str, value: Value) -> None:
         raise SchemaError(f"invalid or repeated measurement for {name}")
 
 
+_First = TypeVar("_First", bound=Thing)
+_Second = TypeVar("_Second", bound=Thing)
+_Args = ParamSpec("_Args")
+
+
+@dataclass(frozen=True)
+class _Pairs(Generic[_First, _Second]):
+    first: type[_First]
+    second: type[_Second]
+    within: Length
+
+
+@typing.overload
+def pairs(first: type[_First], /, *, within: Length) -> _Pairs[_First, _First]: ...
+
+
+@typing.overload
+def pairs(first: type[_First], second: type[_Second], /, *, within: Length) -> _Pairs[_First, _Second]: ...
+
+
+def pairs(first: type[Thing], second: type[Thing] | None = None, /, *, within: Length) -> _Pairs[Any, Any]:
+    """Judge nearby things together in a plain rule.
+
+    With `each=pairs(Post, within=meters(1))`, take two posts in increasing
+    map id order. Each distinct pair at most one metre apart is judged once.
+    With `pairs(Post, Slide, within=meters(2))`, take a post then a slide,
+    regardless of their ids. The search includes its boundary.
+
+    Give a positive length. It supplies the reach and, for a primary length
+    limit, the horizon. Return a check, a skip or a gap for the pair.
+    """
+    if first is second:
+        raise SchemaError("give the same kind just once in pairs")
+    for kind in (first, second if second is not None else first):
+        if not isinstance(kind, type) or not issubclass(kind, Thing) or not kind.table:
+            raise SchemaError("give pairs a kind of the schema, such as Post")
+    if type(within) is not Length or within._base <= 0:
+        raise SchemaError("give pairs a positive length, such as within=meters(1)")
+    return _Pairs(first, second if second is not None else first, within)
+
+
 class Rule:
     """What `@rule(…)` says about a function. Its text says what it measures, and its first line is the title."""
 
@@ -349,6 +390,15 @@ class Rule:
         self.limit = limit
         self.numbers = tuple(numbers)
         self._received: dict[str, str] = {}
+        self.pair = each if isinstance(each, _Pairs) else None
+        if self.pair:
+            if not self.plain:
+                raise SchemaError("use pairs with a plain rule returning Result")
+            if reach is not None or horizon is not None:
+                raise SchemaError("within sets the search bounds for pairs. Leave out reach and horizon")
+            reach = self.pair.within
+            if limit.of is Length:
+                horizon = reach
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -362,6 +412,12 @@ class Rule:
 
 
 _Plain = TypeVar("_Plain", bound=Callable[..., "Result"])
+
+
+class _PairDecorator(Protocol[_First, _Second]):
+    def __call__(
+        self, judge: Callable[Concatenate[_First, _Second, _Args], Result], /
+    ) -> Callable[Concatenate[_First, _Second, _Args], Result]: ...
 
 
 @typing.overload
@@ -386,7 +442,20 @@ def rule(
     id: str,
     *,
     version: int,
-    each: Any = None,
+    each: _Pairs[_First, _Second],
+    severity: Severity | None = None,
+    trial: bool | None = None,
+    when: Timing | None = None,
+    exceptions: list[When] | None = None,
+) -> _PairDecorator[_First, _Second]: ...
+
+
+@typing.overload
+def rule(
+    id: str,
+    *,
+    version: int,
+    each: Thing | tuple[Thing, ...] | Property | None = None,
     reach: Length | None = None,
     horizon: Value | None = None,
     severity: Severity | None = None,
@@ -426,7 +495,7 @@ def rule(
     :param trial: Report results separately during review.
     :param when: Tell the host when to run the rule.
     :param exceptions: Places where other limits or severity apply.
-    :param each: Link to judge once per occurrence, such as `Slide.posts`.
+    :param each: A link such as `Slide.posts`, or nearby `pairs(Post, within=meters(1))`.
     :param reach: Maximum search extent from the judged subject, as a Length.
     :param horizon: Declared stopping distance or number of steps for a bounded search.
     :raises SchemaError: For an invalid declaration, including missing rule text
@@ -583,6 +652,10 @@ def _judged(judge: Judge, each: Any, kinds: list[Any] | None = None) -> tuple[ty
             f"{named} takes what it judges, with its type, such as `slide: Slide`, or both ends of a link"
         )
     first = typing.cast(type[Thing], kinds[0])
+    if isinstance(each, _Pairs):
+        if kinds != [each.first, each.second]:
+            raise SchemaError(f"{named} takes {each.first.__name__} then {each.second.__name__} for this pair")
+        return first, None
     if len(kinds) == 1:
         if each is not None:
             raise SchemaError(f"{named} takes one {first.__name__}, so leave out `each=`")
@@ -1136,6 +1209,7 @@ __all__ = [
     "fails",
     "logarithm",
     "no_verdict",
+    "pairs",
     "rule",
     "rules_in",
     "section",

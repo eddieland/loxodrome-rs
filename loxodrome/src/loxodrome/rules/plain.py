@@ -33,7 +33,7 @@ KINDS = {
 WORDS = [kind.word for kind in KINDS.values()]
 SIGNS = {ast.LtE: "<=", ast.GtE: ">=", ast.Lt: "<", ast.Gt: ">", ast.Eq: "==", ast.NotEq: "!="}
 ANSWERS = ("check", "Pass", "Fail", "Skip", "Gap", "Done")
-UNITS = {"mm": "mm", "meters": "m"}
+UNITS = {"mm": "mm", "meters": "m", "m": "m"}
 
 
 @dataclass(frozen=True)
@@ -505,6 +505,29 @@ class Checker:
             no(node, "Done() says that answers were sent with emit(…), and none were")
 
 
+def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Number]) -> bool:
+    options = {item.arg: item.value for item in decorator.keywords}
+    each = options.get("each")
+    if not isinstance(each, ast.Call) or name(each.func) != "pairs":
+        return False
+    if len(each.keywords) != 1 or each.keywords[0].arg != "within":
+        no(each, "give pairs a distance, such as within=meters(1)")
+    if "reach" in options or "horizon" in options:
+        no(each, "within sets the search bounds for pairs. Leave out reach and horizon")
+    kinds = [name(arg) for arg in each.args]
+    if len(kinds) not in (1, 2) or not all(kinds):
+        no(each, "write pairs(Post, within=meters(1)) or pairs(Post, Slide, within=meters(2))")
+    if len(kinds) == 2 and kinds[0] == kinds[1]:
+        no(each.args[1], "give the same kind just once in pairs")
+    subjects = [arg for arg in judge.args.args if arg.arg not in numbers]
+    if len(subjects) != 2:
+        no(judge, "give the rule both members of the pair before the numbers")
+    for arg, kind in zip(subjects, (kinds[0], kinds[-1])):
+        if name(arg.annotation) != kind:
+            no(arg, f"pairs needs {arg.arg}: {kind}")
+    return True
+
+
 def read(
     tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: bool | None, literal: Literals
 ) -> dict[str, Number]:
@@ -515,6 +538,11 @@ def read(
         no(decorator, "keep the numbers in one place. Remove limit= and numbers= from @rule")
     numbers = read_numbers(judge, beside, literal)
     checker = Checker(tree, judge, numbers)
+    paired = _pairs(judge, decorator, numbers)
+    if paired:
+        for node in checker.up:
+            if isinstance(node, ast.Call) and name(node.func) == "emit":
+                no(node, "pairs sends each answer. Return a check instead of calling emit")
     checker.run()
     if checker.unnumbered:
         no(checker.unnumbered, "format 3 needs a number. Pass and Fail without a number are not supported")
@@ -522,7 +550,7 @@ def read(
         no(judge, "format 3 needs a limit in the signature")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
-    _imports(tree, judge, numbers, checker.up)
+    _imports(tree, judge, numbers, checker.up, paired)
     for answer in checker.returns:
         if not is_call(answer.value, *ANSWERS, *checker.scopes):
             no(answer, "return a check, a gap, a skip, Done() or a helper that checks the limits")
@@ -531,11 +559,15 @@ def read(
 
 
 def _imports(
-    tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST]
+    tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST], paired: bool
 ) -> None:
     """Only lower direct imports whose names still mean what the author wrote."""
     reserved = {*UNITS, *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
     reserved.update(("emit", "distance", "height_at", "knows_height", "When", "Length"))
+    if not any(is_call(node, "m") for node in parents):
+        reserved.remove("m")
+    if paired:
+        reserved.add("pairs")
     direct: set[str] = set()
     for statement in tree.body:
         if not isinstance(statement, (ast.Import, ast.ImportFrom)):

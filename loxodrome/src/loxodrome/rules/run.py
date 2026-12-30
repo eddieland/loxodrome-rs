@@ -14,9 +14,9 @@ from typing import Any, Literal, NotRequired, TypedDict
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
-from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
+from loxodrome.rules.measurement import Asked, Unknown, edited, near, raise_fault
 from loxodrome.rules.quantities import Quantity
-from loxodrome.rules.rule import Gap, Input, Measured, _emitted_type, _numbers, setting
+from loxodrome.rules.rule import Done, Gap, Input, Measured, Skip, _emitted_type, _numbers, emit, setting
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 #: A report entry. Use its key to match a comparison across runs.
@@ -486,24 +486,40 @@ class Judge:
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
 
+    def _plain(self, things: tuple[Thing, ...]) -> Measured:
+        declaration = self.rule.rule
+        arguments: dict[str, object] = {declaration.limit.name: declaration.limit}
+        for number in declaration.numbers:
+            if isinstance(number, Input):
+                arguments[number.name] = setting(number.name, number.of) if number.of else setting(number.name)
+            else:
+                arguments[number.name] = number
+
+        def answer(*subjects: Thing) -> Measured:
+            result = self.rule.judge(*subjects, **arguments)
+            if isinstance(result, Gap):
+                raise NoVerdict(result.reason, result.about)
+            return result
+
+        pair = declaration.pair
+        if pair is None:
+            return answer(*things)
+        (first,) = things
+        partners = (
+            near(pair.second, first, pair.within, once_per_pair=True)
+            if pair.first is pair.second
+            else near(pair.second, first, pair.within)
+        )
+        for other in partners:
+            result = answer(first, other)
+            if not isinstance(result, Skip):
+                emit(other, result)
+        return Done()
+
     def _one(self, *things: Thing) -> None:
         try:
             try:
-                declaration = self.rule.rule
-                if declaration.plain:
-                    arguments: dict[str, object] = {declaration.limit.name: declaration.limit}
-                    for number in declaration.numbers:
-                        if isinstance(number, Input):
-                            arguments[number.name] = (
-                                setting(number.name, number.of) if number.of else setting(number.name)
-                            )
-                        else:
-                            arguments[number.name] = number
-                    measured = self.rule.judge(*things, **arguments)
-                    if isinstance(measured, Gap):
-                        raise NoVerdict(measured.reason, measured.about)
-                else:
-                    measured = self.rule.judge(*things)
+                measured = self._plain(things) if self.rule.rule.plain else self.rule.judge(*things)
             finally:
                 raise_fault()
             if core.read_status() == 1:

@@ -219,9 +219,7 @@ def near(
 ) -> Iterable[_Near]: ...
 
 
-def near(
-    kind: type[_Near], to: Place | Thing, within: Length, /, *, once_per_pair: bool = False
-) -> Iterable[_Near]:
+def near(kind: type[_Near], to: Place | Thing, within: Length, /, *, once_per_pair: bool = False) -> Iterable[_Near]:
     """Find things of this kind within a plan distance, nearest first.
 
     Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
