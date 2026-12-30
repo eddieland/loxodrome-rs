@@ -107,6 +107,26 @@ def test_replay_fractional_micrometres_kept_by_0_1_0(tmp_path: Path) -> None:
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
 
 
+def test_replay_explains_a_whole_height_that_used_to_leave_a_gap(tmp_path: Path) -> None:
+    # Kept by 0.1.0 (9811564) with a raw height and no_verdict("C", "schema").
+    file = Path(__file__).with_name("chute-gap-0.1.0.lox").resolve()
+    run = open_run(file)
+    assert not json.loads(run.output(False)[1])["stopped"]
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert type(height) is float and height == 2000.0
+    assert example["expect"] == [{"on": "C", "reason": "schema"}]
+
+    line = invoke("replay", file, cwd=tmp_path, code=1)
+    assert len(line.splitlines()) == 1
+    assert "Different answer" in line and "stopped" in line
+    assert "Decimal summit" in line and "2000.0 mm" in line
+    assert "schema gap" in line and "valid" in line and "Update" in line
+    [stop] = replay(file)["stopped"]
+    assert "Decimal summit" in stop["why"] and "2000.0 mm" in stop["why"]
+
+
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
     file = tmp_path / "park.lox"
     invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)

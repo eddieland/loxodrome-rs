@@ -88,7 +88,7 @@ pub(super) fn required(batch: &mut Batch<'_>, p: &Property, values: &[Option<&Va
   Cells::Numbers(numbers)
 }
 
-fn scaled(p: &Property, z: i64) -> Option<i64> {
+pub(crate) fn scaled(p: &Property, z: i64) -> Option<i64> {
   let factor = match p.unit.as_deref()? {
     "m" => 1_000_000,
     "mm" => 1000,

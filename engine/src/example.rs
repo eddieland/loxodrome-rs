@@ -335,6 +335,35 @@ impl Example {
     Ok(all)
   }
 
+  // Only raw decimals changed from rejected to valid. A Length in a saved
+  // module still goes through the original quantity conversion in draw().
+  fn decimal_heights(&self, schema: &Schema, on: &str) -> Vec<String> {
+    let mut heights = Vec::new();
+    let subjects = on.split('#').next().unwrap_or(on);
+    for thing in &self.things {
+      let id = crate::judge::key_part(&thing.id);
+      if !subjects.split(['/', '@']).any(|part| part == id) {
+        continue;
+      }
+      let Ok(kind) = schema.kind(&thing.kind) else { continue };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing.values.get(&p.name).and_then(Value::as_array))
+        else {
+          continue;
+        };
+        for vertex in vertices {
+          if let Some(z) = vertex.get(2).filter(|v| v.is_f64())
+            && let Some(n) = z.as_f64().and_then(crate::rows::exact)
+            && crate::rows::scaled_height(p, n).is_some()
+          {
+            heights.push(format!("{z} {unit}"));
+          }
+        }
+      }
+    }
+    heights
+  }
+
   fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), String> {
     let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
     let (mut findings, mut gaps) = (list("findings"), list("gaps"));
@@ -364,6 +393,16 @@ impl Example {
           let found = gaps
             .iter()
             .position(|one| one["key"] == key && one["reason"] == **reason);
+          if found.is_none() && reason == "schema" {
+            let heights = self.decimal_heights(&rule.schema, on);
+            if !heights.is_empty() {
+              return Err(format!(
+                "expected a schema gap on {on}. Whole decimal heights are now valid ({}). \
+                 The rule reported “{told}”. Update the expected result and rebuild the rule.",
+                heights.join(", ")
+              ));
+            }
+          }
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding {

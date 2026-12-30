@@ -5,6 +5,7 @@
 mod advice;
 pub(crate) use advice::height as height_advice;
 mod named;
+pub(crate) use named::scaled as scaled_height;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
 mod refusal;
