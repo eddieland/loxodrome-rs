@@ -356,8 +356,14 @@ def pairs(
     With `pairs(Post, Slide, within=meters(2))`, take a post then a slide,
     regardless of their ids. The search includes its boundary.
 
+    Both kinds need a drawing and must be disjoint if given separately.
+    Missing optional drawings have the same effect as in `near`. For a
+    single kind the shorter of the two local projections determines
+    membership and the distance reading, regardless of the ids.
+
     Give a positive length. It supplies the reach and, for a primary length
-    limit, the horizon. Return a check, a skip or a gap for the pair.
+    limit, the horizon. Every length limit must fit within this radius,
+    including profile overrides. Return a check, a skip or a gap for the pair.
     """
     if isinstance(first, Property) and first.links:
         raise SchemaError(f"for a link, write each={first!r}")

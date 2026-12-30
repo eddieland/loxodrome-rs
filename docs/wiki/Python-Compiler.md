@@ -25,6 +25,10 @@ with a larger id. A return ends that call. A skip leaves the next neighbour
 available. The loop calls `precedes` even when the selected end comes second,
 so the engine can report an unselected owner. Two different kinds need no
 ordering test. The interpreter uses the same search and emission calls.
+The `near_pair` search keeps the shorter of the two local projections
+for a same-kind pair. Both the cutoff and the reading use that distance.
+The engine sees this operation in `reads` and checks all length limits
+against the radius, even when the primary limit is a count.
 
 Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 

@@ -124,23 +124,42 @@ as `other=other` in the [tested rule](../tests/plain/rules/post_pair.py).
 That rule leaves out `at=post` so `explain` still shows the default pin.
 A lone post has no comparison and earns no pass.
 
-The search includes the boundary. Rounding applies only to the reading.
+The search includes the boundary. For two posts the engine looks a little
+farther for candidates, then measures in the local plane of each post.
+The two projections can differ by a fraction of a millimetre. The shorter
+distance decides whether the pair is in range and supplies
+`distance(post, other)` in either order. Changing ids can move the pin
+but leaves that distance alone. Rounding applies only to the reading.
 At 999.6 mm the reading rounds to 1000 mm and passes. With `exact=True` it
-fails. `m(2)` means `meters(2)`. The radius sets the rule's reach and, for
+fails.
+
+`m(2)` means `meters(2)`. The radius sets the rule's reach and, for
 a primary length limit, its horizon. Give the radius in whole units of that
 limit, such as whole millimetres for `min_apart_mm`. Leave out both
 decorator options.
-A one-metre radius cannot cover a 1500 mm minimum. The build refuses
-a default, range end or exception beyond the horizon. A profile cannot
-raise the limit past it either. Widen the search before raising the limit.
+
+A one-metre radius cannot cover a 1500 mm minimum. The build checks every
+length limit, including defaults, range ends and exceptions. Profiles must
+stay within the radius too. The engine cannot tell which reading each limit
+will check, so this applies even if the first comparison counts things or a
+helper supplies the distance. A length used as a `setting` can be larger.
+Widen the search before raising a limit.
 
 For `each=pairs(Post, Slide, within=m(2))`, take `post: Post, slide: Slide`.
 Every post gets each slide within two metres of it, even a slide with a
-smaller id. The order follows the two kinds. Use `pairs(Post, …)` for two posts.
+smaller id. The order follows the two kinds. The kinds must be disjoint.
+Since every slide is a frame, use `pairs(Frame, within=m(2))` to check all
+frames, including slides, once per pair.
+
+Each kind must declare a drawing in the schema. Optional drawings work
+as in `near`. A post without its drawing cannot start the search and gets
+a `missing_value` gap. An undrawn neighbour leaves known matches available.
+A breach still stands, but a pass or an empty answer becomes a gap naming
+the undrawn neighbour.
 
 Return a check for each pair. `Skip("same support")` moves on to the next
 partner. A gap has the same scope as in a loop that computes the reading
-before calling `emit`. An undrawn neighbour can prevent a pass. A search
+before calling `emit`. A search
 across the survey edge gives the searching post an `outside_coverage` gap.
 Selecting B alone can leave an `owner_not_selected` gap on A@B. For a gap
 local to one partner, use a loop with `emit(other, lambda: check(…))`.
@@ -160,3 +179,5 @@ return Done()
 
 Use this option directly in a `for` loop over the same kind. It yields only
 larger ids, nearest first. Existing `post.precedes(other)` guards still work.
+Both forms of `near` measure from the searching post's plane. At an exact
+boundary a loop can therefore miss a pair that `pairs` includes.
