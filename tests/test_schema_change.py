@@ -59,6 +59,7 @@ def park(tmp: Path, *names: str) -> Path:
 
 def transcript(tmp: Path) -> str:
     shown = []
+    footer = ""
     for i, (title, name, before, after, status) in enumerate(CASES):
         old = PLAY if name == "swing_room" else park(tmp / str(i), name)
         source = (old / "schema.toml").read_text()

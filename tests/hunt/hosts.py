@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -287,7 +287,7 @@ class Hosts:
 
 
 @contextmanager
-def hosts(long: bool = False, rules: list[Loaded] | None = None) -> Iterator[Hosts]:
+def hosts(long: bool = False, rules: list[Loaded] | None = None) -> Generator[Hosts]:
     OUT.mkdir(exist_ok=True, parents=True)
     if rules is None:
         rules = [*PARK.rules, *generated()]

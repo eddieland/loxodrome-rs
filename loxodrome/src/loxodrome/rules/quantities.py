@@ -163,7 +163,7 @@ class Length(Quantity):
     units = {"um": 1, "mm": 1e3, "cm": 1e4, "m": 1e6, "km": 1e9, "in": 25_400, "ft": 304_800}
 
     __slots__ = ("_given",)
-    _given: tuple[float, str]
+    _given: tuple[float, str]  # pyrefly: ignore[possibly-uninitialized-attribute]
 
     def __init__(self, count: float, unit: str) -> None:
         super().__init__(count, unit)

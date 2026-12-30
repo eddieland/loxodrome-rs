@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 from argparse import Namespace
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,7 +39,7 @@ def limit(mm: int) -> str:
 
 
 @contextmanager
-def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Iterator[Callable[[], Record]]:
+def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Callable[[], Record]]:
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))

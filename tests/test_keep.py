@@ -6,7 +6,7 @@ import sys
 import zlib
 from contextlib import ExitStack, closing
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from loxodrome.rules import SchemaError, core
@@ -152,11 +152,13 @@ class _Repeated(dict[str, Any]):
         super().__init__({key: first})
         self.pairs = [(key, first), (key, second)]
 
+    @override
     def items(self) -> Any:
         return iter(self.pairs)
 
 
 class _First(_Repeated):
+    @override
     def items(self) -> Any:
         return dict.items(self)
 

@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, override
 
 from loxodrome import output
 from loxodrome.completion import SHELLS, script
@@ -23,9 +23,11 @@ class _ShowHelp(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
+    @override
     def print_help(self, file: object = None) -> NoReturn:
         raise _ShowHelp
 
+    @override
     def error(self, message: str) -> NoReturn:
         raise SchemaError(message)
 

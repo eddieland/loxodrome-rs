@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -617,7 +617,7 @@ def tree(root: Path) -> dict[Path, str]:
 
 
 @contextmanager
-def readonly(root: Path) -> Iterator[None]:
+def readonly(root: Path) -> Generator[None]:
     modes = {p: p.stat().st_mode for p in [root, *root.rglob("*")] if not p.is_symlink()}
     try:
         for p, mode in modes.items():

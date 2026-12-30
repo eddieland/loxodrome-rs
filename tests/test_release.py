@@ -154,8 +154,7 @@ def make_wheels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("aarch64-unknown-linux-gnu", "manylinux_2_28_aarch64"),
         ("aarch64-apple-darwin", "macosx_11_0_arm64"),
     ]:
-        for abi, tag in [("cp310", "cp310-cp310"), ("abi3", "cp311-abi3")]:
-            artifact(f"wheels-{target}-{abi}", f"loxodrome-1.2.3-{tag}-{platform}.whl")
+        artifact(f"wheels-{target}", f"loxodrome-1.2.3-cp312-abi3-{platform}.whl")
 
 
 @pytest.mark.parametrize("integrity", ["different", "missing", "matching", "unpublished"])
@@ -175,7 +174,7 @@ def test_check_npm_before_pypi_staging(tmp_path: Path, monkeypatch: pytest.Monke
     with patch("urllib.request.urlopen", side_effect=[npm, missing]) as request:
         if integrity in ("matching", "unpublished"):
             runpy.run_path(script_path, run_name="__main__")
-            assert len(list(Path("dist").glob("*.whl"))) == 6
+            assert len(list(Path("dist").glob("*.whl"))) == 3
         else:
             with pytest.raises(SystemExit, match="npm"):
                 runpy.run_path(script_path, run_name="__main__")
@@ -186,7 +185,7 @@ def test_check_npm_before_pypi_staging(tmp_path: Path, monkeypatch: pytest.Monke
 def test_partial_pypi_and_changed_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     make_wheels(tmp_path, monkeypatch)
     expected = registry.wheels("1.2.3")
-    assert len(expected) == 6
+    assert len(expected) == 3
     urls = [{"filename": p.name, "digests": {"sha256": digest}, "yanked": False} for p, digest in expected.items()]
     data = {"info": {"name": "loxodrome", "version": "1.2.3"}, "urls": urls}
     with patch.object(registry, "_get", return_value=None):
@@ -197,7 +196,7 @@ def test_partial_pypi_and_changed_files(tmp_path: Path, monkeypatch: pytest.Monk
         assert not registry.missing_wheels("1.2.3", expected)
         urls.pop()
         assert registry.missing_wheels("1.2.3", expected) == list(expected)[-1:]
-        with patch.object(registry.time, "sleep"), pytest.raises(SystemExit, match="six"):
+        with patch.object(registry.time, "sleep"), pytest.raises(SystemExit, match="three"):
             registry._wait_for_pypi("1.2.3", expected)
         urls[0]["yanked"] = True
         with pytest.raises(SystemExit, match="Yanked"):
@@ -366,7 +365,7 @@ def test_check_both_registries_before_releasing() -> None:
 
 
 def test_foreign_pypi_upload_stops_even_a_complete_release() -> None:
-    wheels = {Path(f"tested-{i}.whl"): str(i) for i in range(6)}
+    wheels = {Path(f"tested-{i}.whl"): str(i) for i in range(3)}
     files = [{"filename": p.name, "digests": {"sha256": digest}, "yanked": False} for p, digest in wheels.items()]
     data = {"info": {"name": "loxodrome", "version": "1.2.3"}, "urls": files}
     files.append({"filename": "extra.whl", "digests": {"sha256": "extra"}, "yanked": False})
@@ -375,12 +374,12 @@ def test_foreign_pypi_upload_stops_even_a_complete_release() -> None:
 
 
 def test_restore_one_complete_attempt_or_build_everything() -> None:
-    names = [f"wheels-{target}-{abi}" for target in registry.PLATFORMS for abi in registry.ABIS] + ["npm-local"]
+    names = [f"wheels-{target}" for target in registry.PLATFORMS] + ["npm-local"]
     saved = [{"name": "1-" + name, "expired": False} for name in names]
     assert registry.select_attempt(2, saved) == 1
     with pytest.raises(SystemExit, match="artifact"):
         registry.select_attempt(2, [{"name": "1-npm-local"}])
-    for lost in range(7):
+    for lost in range(4):
         partial = [row for i, row in enumerate(saved) if i != lost]
         assert registry.select_attempt(2, partial) == 2
         assert registry.select_attempt(2, partial + [dict(saved[lost], expired=True)]) == 2
