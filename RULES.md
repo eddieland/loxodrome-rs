@@ -4,7 +4,7 @@ For work on a rule see [the six skills](AGENTS.md). This page covers the
 build tools and the example folders. [Choose a language](docs/languages.md) before copying a rule.
 For setup and checks see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Install make, uv and rustup. For TypeScript add Node 22.15 or later and npm. Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
+Install make, uv and rustup. For TypeScript add Node 22.15 or later and [pnpm](CONTRIBUTING.md#build-and-test). Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
 
 ```bash
 make try rule=example/playground/rules/swing_room.py

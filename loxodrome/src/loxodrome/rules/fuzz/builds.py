@@ -221,11 +221,14 @@ def _typescript(origin: Path, work: Path) -> Path:
     if (origin / "node_modules/typescript").is_dir():
         return origin
     tools = work / "typescript-tools"
-    if not (tools / "node_modules/.package-lock.json").is_file():
+    if not (tools / "node_modules/.modules.yaml").is_file():
         shutil.copytree(origin / "typescript", tools / "typescript", dirs_exist_ok=True)
-        for name in ("tsconfig.json", "package.json", "package-lock.json"):
+        for name in ("tsconfig.json", "package.json", "pnpm-lock.yaml"):
             shutil.copyfile(origin / name, tools / name)
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "-s"], cwd=tools, stdout=sys.stderr, check=True)
+        # On another disk pnpm would start an empty store and leave it behind. Name the checkout's.
+        store = subprocess.check_output(["pnpm", "store", "path"], cwd=origin, text=True).strip()
+        install = ["pnpm", "install", "--frozen-lockfile", "--silent", "--store-dir", store]
+        subprocess.run(install, cwd=tools, stdout=sys.stderr, check=True)
     return tools
 
 
