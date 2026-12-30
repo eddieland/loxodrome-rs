@@ -1,0 +1,84 @@
+First reading. Use only this sheet, no other files, tools or docs. Eight independent Python rules with settings. For each, in a sentence say what it does, who decides if it passes, and predict the requested outputs with passing keys recorded. Give a best answer, mark unknowns. No need to guess key punctuation.
+1. Tether at 1500 and 1500.3 mm.
+2. Two crossings of the same frame, one with a known zero height and one without a survey. How many passes and findings? Where?
+3. Two carried frames, one for toddlers, one explicitly null age group. What at equality?
+4. Separate rides a) 999 mm long b) 2 m, both flags false, heights 2001 and 301 mm c) 2 m, both flags omitted, heights 1800 and 301 mm. What gets recorded, how many findings, which limit(s)?
+5. A precedes B and C and is 999 and 1000 mm away respectively. What survives the return on A? And with no neighbours?
+6. Longest known chain is 2, then in a second map 3, each with another unknown branch. What gets recorded?
+7. One wet chute and a dry one dropping 500 mm in 1 m.
+8. Two frames with closest gap 999 mm. How many findings, whose key, where and what else is shown? What about one frame?
+Then write one first attempt, no imports, examples or settings file, using the same API. Give the full Python rule pit.check version 1 on pit: Pit. If pit.empty skip (no comparison). Otherwise require width pit.width at most max_width_mm and depth pit.depth at most max_depth_mm together, both lengths compared at the nearest millimetre, width primary. Read depth first. Pin a failure to pit.start(). Settings supplied externally. Assume these fields exist and are required.
+
+Sheets from 954d37f, in the order printed above. Each included the function
+from @rule through the last return, its docstring, SEARCH or HORIZON if
+needed, and the adjacent settings. No examples or imports. The two variants
+changed only declarations and outcomes as in the table. For the survey
+decision the numeric setting was removed. In the middle column exact=True
+became compare=Full and implicit length rounding became compare=Nearest(mm(1)).
+For the last column the parameter name was the exact settings key, counts
+used e.g. Below[int] and the tether used Annotated[AtMost[Length], Full].
+
+Scoring key, one item per rule, a missing answer separate from an error
+1 pass then finding
+2 one pass and one finding at the unsurveyed crossing
+3 null counted and equality fails
+4 no key, one primary start finding, missing_value gap
+5 B fails C passes, no key when alone
+6 missing_link gap then finding
+7 cannot_measure gap and pass
+8 one post key, at and beside, none with one frame
+Writing checks were signature, skip, order of reads, two comparisons with
+the specified precision and primary, and pin. Hypothetical Pit as specified.
+
+All three got the outcomes above. Excerpts on 4b in column order
+"With false flags, one ride error covers both exceeded limits (2000 and 300 mm)."
+"(b) One chute error with both limits exceeded, 2000 and 300 mm."
+"(b) One chute error for both limits, 2000 mm start and 300 mm end, with start primary."
+Only the last specifies the lead. The second reader also wondered if the gap
+survives a proven failure in 6. No reader predicted that it does.
+
+First attempts, without corrections
+
+@rule(
+    "pit.check",
+    version=1,
+    limit=AtMost("max_width_mm", Length),
+    numbers=[AtMost("max_depth_mm", Length)],
+)
+def pit_check(pit: Pit) -> Measured:
+    """Check the width and depth of a nonempty pit."""
+    if pit.empty:
+        return Measured.nothing()
+    also("max_depth_mm", pit.depth)
+    return Measured(pit.width).at(pit.start())
+
+
+@rule(
+    "pit.check",
+    version=1,
+    limit=AtMost("max_width_mm", Length, compare=Nearest(mm(1))),
+    numbers=[AtMost("max_depth_mm", Length, compare=Nearest(mm(1)))],
+)
+def pit_check(pit: Pit) -> Result:
+    """Check the width and depth of a nonempty pit."""
+    if pit.empty:
+        return Skip("empty pit")
+    compare_also("max_depth_mm", pit.depth)
+    return ForComparison(pit.width).at(pit.start())
+
+
+@rule("pit.check", version=1)
+def pit_check(
+    pit: Pit,
+    max_width_mm: Annotated[AtMost[Length], Nearest(mm(1))],
+    max_depth_mm: Annotated[AtMost[Length], Nearest(mm(1))],
+) -> Result:
+    """Check the width and depth of a nonempty pit."""
+    if pit.empty:
+        return Skip("empty pit")
+    depth = pit.depth
+    width = pit.width
+    return together(
+        reading(width).at_most(max_width_mm),
+        reading(depth).at_most(max_depth_mm),
+    ).at(pit.start())
