@@ -289,6 +289,36 @@ def test_named_default_is_refused_even_with_a_warm_cache(tmp_path: Path) -> None
     assert "frame.posts" not in report["builds"] and "literal value here" in report["stopped"][0]["why"]
 
 
+def test_watch_compares_again_after_an_import_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules.watch import _Watch
+
+    file = inline(park(tmp_path, "post_tether"))
+    source = file.read_text().replace("value=1500", "value=mm(1500)")
+    file.write_text(source.replace("@rule(", "from tests.park.helper import READY  # noqa: F401\n\n@rule("))
+    (tmp_path / PARK / "helper.py").write_text("from bridge import READY\n")
+    (tmp_path / "bridge.py").write_text("try:\n    import outside\nexcept ImportError:\n    pass\nREADY = True\n")
+    outside = tmp_path / "outside.py"
+    outside.write_text("raise ImportError('under repair')\n")
+    monkeypatch.chdir(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    watch = _Watch(work, file.relative_to(tmp_path), Path(MAP[1]), None)
+    watch.prepare(watch.inputs())
+    previous = watch.inputs()
+    outside.write_text(
+        "from sys import modules\nfrom loxodrome.rules import meters\n"
+        "modules['tests.park.rules.post_tether'].mm = meters\n"
+    )
+    assert previous != watch.inputs()
+    with pytest.raises(SchemaError, match="1500000 um .*received 1500000000 um"):
+        watch.prepare(watch.inputs())
+    outside.write_text("raise ImportError('unavailable')\n")
+    watch.prepare(watch.inputs())
+    outside.write_text("READY = True\n")
+    assert watch.inputs()["sources"] != watch.sources
+    watch.prepare(watch.inputs())
+
+
 def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
     from tests.test_watch import MAP, comparable, full, watching
 
