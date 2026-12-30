@@ -130,6 +130,28 @@ impl Body<'_, '_> {
         out.extend([Op::W(W::I32Const(1)), Op::W(W::I32Eq)]);
         return Ok(Type::Bool);
       }
+      Some(Item::Known(" point")) => {
+        let kind = self.value(&values[0], out)?;
+        return match &kind {
+          Type::Thing(kinds) if kinds.is(POINT) => self.ask(&kind, "place", at, out),
+          _ if kind.fits(&Type::Ground) => Ok(kind),
+          _ => Err(Problem::new(at, "give a place or a point")),
+        };
+      }
+      Some(Item::Known(word @ ("distance" | "height_at" | "knows_height"))) => {
+        let ([first, second], []) = (values, named) else {
+          return Err(Problem::new(at, format!("give {word} two arguments")));
+        };
+        let rest = std::slice::from_ref(second);
+        if word == "distance" {
+          return self.method(first, "distance_to", rest, named, at, out);
+        }
+        let owner = Expr {
+          at: first.at,
+          kind: Kind::Attribute(Box::new(first.clone()), "geometry".into()),
+        };
+        return self.method(&owner, word, rest, named, at, out);
+      }
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
