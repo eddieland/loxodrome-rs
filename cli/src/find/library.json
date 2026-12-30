@@ -3,6 +3,7 @@
   "text_contains": "substring includes anywhere string phrase",
   "text_starts_with": "prefix startswith begins beginning string",
   "text_ends_with": "suffix endswith ending string",
+  "incoming": "reverse links row order repeats",
   "in_order": "first by id stable sort",
   "reachable": "connected downstream breadth first",
   "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
@@ -60,6 +61,16 @@
   "rate_at": "surveyed line"
  },
  "words": [
+  {
+   "spelling": "incoming",
+   "name": "incoming",
+   "signature": "incoming(thing: Thing, link: Links[T], /) -> Links[T]",
+   "about": "One source per forward entry, including repeats. Give a reverse list. Sources follow table and row order.",
+   "unit": "none",
+   "types": [
+    "reverse"
+   ]
+  },
   {
    "spelling": "in_order",
    "name": "in_order",
