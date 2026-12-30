@@ -146,6 +146,11 @@ jobs:
           node-version: "24.24.0"
           package-manager-cache: false
 
+      # Installs the version that packageManager in package.json names.
+      - name: Setup pnpm
+        if: env.TEST_NPM == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Test npm with the Linux wheel while ARM builds
         if: env.TEST_NPM == 'true'
         run: |
