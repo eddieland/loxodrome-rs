@@ -12,6 +12,8 @@ Run `make bench` at the root. [Profiling](../docs/wiki/Profiling.md) describes t
 make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
 ```
 
+For 10,000 point searches, see [unlocated neighbours](optional-drawing.md).
+
 For Python tables, [compare rows through JSON and direct column loading](tables.md).
 For [kept runs](../docs/keep.md), compare [Arrow IPC and compressed JSON](keep.md) after loading.
 
