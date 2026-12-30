@@ -16,18 +16,18 @@ from urllib.parse import unquote
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import Use, printed
+from loxodrome.rules.load import printed
 
 Record = dict[str, Any]
 
 
 def run(args: argparse.Namespace) -> int:
     """Keep the map, rule and profile together through all three presentations."""
-    use = build._relative(args.use)
+    use = build.relative(args.use)
     if use.is_file() and use.parent.name == "rules":
         args.rule, use = use, use.parent.parent
     if args.rule and use == Path(".") and args.rule.parent.name == "rules":
-        use = build._relative(args.rule.parent.parent)
+        use = build.relative(args.rule.parent.parent)
     if not (use / "schema.toml").is_file():
         raise SchemaError(f"{use} has no schema.toml")
     rows = build._map(use, args.map, "explain")
@@ -102,7 +102,7 @@ def explain(
         if not isinstance(previous, dict):
             raise SchemaError(f"invalid build for {selected} in {report}")
     current: Record = {}
-    use = build._relative(use)
+    use = build.relative(use)
     raw = rows.read_text(encoding="utf-8")
     files: Record = {}
     lines: list[int] = []
@@ -200,7 +200,7 @@ def _alternatives(answer: Record, data: Record, layout: Record, judge: Callable[
         for column in kinds[kind]["properties"]:
             if column["name"] != name:
                 continue
-            values = [False, True] if column["type"] == "bool" else list(column.get("choices") or [])
+            values: list[Any] = [False, True] if column["type"] == "bool" else list(column.get("choices") or [])
             if not values or len(values) > 4:
                 return
             if column["optional"]:
@@ -240,11 +240,11 @@ def _source(path: Path, original: Path | None = None) -> Record:
 
 def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
     if rule:
-        files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
+        files = [rule if rule.suffix == ".wasm" else build.relative(rule)]
     else:
         binaries = sorted((use / "rules").glob("*.wasm"))
         try:
-            files = build._rules(use)
+            files = build.rule_files(use)
         except SchemaError:
             if not binaries:
                 raise
@@ -259,9 +259,8 @@ def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bo
         if file.suffix != ".wasm" and file.parent != use / "rules":
             raise SchemaError(f"give a source in {use / 'rules'}")
         if file.suffix == ".py":
-            with builds.inside():
-                if Use(use, file).rule(str(file)).rule.id != selected:
-                    continue
+            if builds.python(file, use).rules[file].rule.id != selected:
+                continue
         elif file.suffix in (".rs", ".ts"):
             if not make:
                 skipped = True

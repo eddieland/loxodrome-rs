@@ -71,7 +71,8 @@ the default pin needs it. Use `.at(spot)` to pin the finding elsewhere.
 A witness from `.show(...)` stays on either answer.
 
 When comparing a port with [`lox fuzz`](docs/fuzz.md), check the completed
-map count, schema refusals and any unreached exceptions. An incomplete search proves no pass.
+map count, schema refusals and any unreached exceptions. Leave out `--cases` to let fuzz
+include later exception cases. An incomplete search proves no pass.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).

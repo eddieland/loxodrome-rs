@@ -105,6 +105,14 @@ pub fn source_path(name: &str) -> Result<Option<String>, String> {
       source = Some(package);
     }
   }
+  if let Some(file) = &source
+    && file.is_symlink()
+    && !file
+      .canonicalize()
+      .is_ok_and(|target| target.extension().is_some_and(|ext| ext == "py"))
+  {
+    return Err(format!("{} must link to a .py file.", file.display()));
+  }
   Ok(source.map(|file| file.display().to_string()))
 }
 
@@ -128,12 +136,8 @@ pub fn check_plain(files: &[(String, String)], kinds: &str) -> Result<(), String
   })
 }
 
-/// The complete Python inputs in compiler order, including generated kinds and
-/// local helpers.
-///
-/// # Errors
-/// The source or an imported file cannot be read.
-pub fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
+// Standalone lox-compile has no Python caller to pass in the resolved sources.
+fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
   let text = |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
   let source = Path::new(rule);
   let display = if source.is_absolute() {
@@ -146,8 +150,11 @@ pub fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
   } else {
     rule.strip_prefix("./").unwrap_or(rule)
   };
-  let name = display.strip_suffix(".py");
-  let name = name.ok_or(HELP)?.replace('/', ".");
+  let stem = display.strip_suffix(".py").ok_or(HELP)?;
+  if stem.rsplit('/').next().is_some_and(|name| name.contains('.')) {
+    return Err(format!("Give {rule} a Python name before .py."));
+  }
+  let name = stem.replace('/', ".");
   source_path(&name)?;
   let mut seen = std::collections::HashSet::from([name.clone()]);
   let mut files = vec![(name, text(rule)?)];

@@ -28,6 +28,11 @@ See the [trial tasks and results](docs/skill-trials.md).
 
 You need `make`, [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs) and Node 22.13 or later. uv brings Python, and rustup the toolchain that `rust-toolchain.toml` names.
 
+TypeScript also needs [pnpm](https://pnpm.io/installation). `corepack enable`
+supplies it with Node 22 and 24. `package.json` pins the version and its hash,
+and `make` installs the packages of `pnpm-lock.yaml` when a target needs them.
+npm stays for the upload of `@eddieland/loxodrome` and the test that installs it.
+
 While editing, `make quick` checks Rust formatting and runs Ruff on the
 submitted files. It keeps its tools in `target/quick` and needs no native
 Python extension. Add `types` to check TypeScript too. Try one test below
@@ -151,7 +156,7 @@ make test-native # the same modules outside of a browser
 Compare [generated rules](tests/random_rules/README.md) across Python, TypeScript and Rust with `make test-random-rules`. This also runs in `make test-native`.
 
 ```bash
-make test-page   # drags a swing in Chromium and compares with Python
+make test-page   # drags a swing in Chromium and compares with Python. Needs pnpm add -g playwright
 ```
 
 ## How to work
@@ -176,7 +181,7 @@ make test-page   # drags a swing in Chromium and compares with Python
 ## Conventions
 
 - Units are in names: `_m`, `_mm`, `_deg` for an angle in degrees, `_rad` in radians. Map coordinates are `[longitude, latitude]` in integer nanodegrees. The distance library uses named latitude and longitude arguments.
-- Python: 3.10 and later, `ruff` and `mypy --strict`. What others call stands at the top of a file, `_private` helpers after it. Docstrings where a name does not say enough, with units and what is raised.
+- Python: 3.12 and later, `ruff` and `pyrefly check`. What others call stands at the top of a file, `_private` helpers after it. Docstrings where a name does not say enough, with units and what is raised.
 - Rust: small modules and explicit imports. Unit tests stand in the module that they test. Public items say what they give, when they fail and when they panic, and `unsafe` says why it is safe.
 - `loxodrome/src/loxodrome/_loxodrome_rs.pyi` follows whatever the native module exports, in the same commit.
 - After `make -C loxodrome clean`, run `uv sync --reinstall-package loxodrome` in this folder. The examples and the Python package share the root uv workspace and its environment.

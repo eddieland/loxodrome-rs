@@ -238,13 +238,6 @@ mod rules {
     rule_compiler::command::run(&args, Some(&files)).map_err(PyValueError::new_err)
   }
 
-  /// Include every local import read by the compiler in a folder build's cache
-  /// key.
-  #[pyfunction]
-  fn compiler_sources(file: &str) -> PyResult<Vec<(String, String)>> {
-    rule_compiler::command::sources(file).map_err(PyValueError::new_err)
-  }
-
   /// Run the compiler's source checks before importing a plain rule.
   #[pyfunction]
   fn check_plain(files: Vec<(String, String)>, kinds: &str) -> PyResult<()> {

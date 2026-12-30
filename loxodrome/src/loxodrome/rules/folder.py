@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from stat import S_IMODE
@@ -18,7 +17,7 @@ from uuid import uuid4
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.load import Use
 
 
 @dataclass
@@ -35,7 +34,7 @@ class _Output:
 
 
 @contextmanager
-def pending(path: Path) -> Iterator[_Output]:
+def pending(path: Path) -> Generator[_Output]:
     """Stage beside the actual output when its directory permits new files."""
     try:
         mode = S_IMODE(path.stat().st_mode)
@@ -68,53 +67,46 @@ def write_text(path: Path, text: str) -> None:
         temporary.publish()
 
 
-def compile_rule(
-    one: Loaded, base: Path, module: Path, declared: str, flags: list[str], key: str | None = None
-) -> None:
-    """Compile our own declaration and stamp the bytes we built, even if another build finishes first."""
-    said = Path(f"{base}.said.json")
-    with pending(said) as declaration, pending(module) as built:
-        declaration.path.write_text(declared + "\n", encoding="utf-8")
-        args = [*flags, str(one.file), str(declaration.path), str(built.path), str(one.times)]
-        try:
-            core.compile_sources(args, one.inputs)
-        except ValueError as error:
-            print(f"lox-compile: {error}", file=sys.stderr)
-            raise SchemaError(str(error)) from None
-        if key is not None:
-            key += _digest(built.path)
-        declaration.publish()
-        built.publish()
-        if key is not None:
-            write_text(Path(f"{base}.cache"), key)
-
-
 class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
     def __init__(self, use: Use, errors: dict[Path, str]) -> None:
         self.errors = errors
         self.reused = 0
-        self.compiler = _digest(Path(_loxodrome_rs.__file__))
+        self.compiler = identity(Path(_loxodrome_rs.__file__))
         self.schema = use.schema
         self.rules = {one.file: one for one in use.rules}
         self.ids = use.ids
 
-    def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
+    def compile(self, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False) -> None:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
         one = self.rules[file]
         if not isinstance(one.examples, (list, tuple)):
             raise SchemaError("give a list of examples in EXAMPLES")
         declared = one.said(self.schema)
-        flags = ["--lines"] if lines else []
+        flags = ["--explain"] if explain else ["--lines"] if lines else []
         flags.extend(["--kinds", self.schema.module.__name__])
         inputs = [self.compiler, one.inputs, declared, one.times, flags]
-        key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+        key = core.digest(json.dumps(inputs).encode())
         stamp = Path(f"{base}.cache")
-        if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
-            self.reused += 1
-            return
-        compile_rule(one, base, module, declared, flags, key)
+        if stamp.is_file() and module.is_file():
+            if stamp.read_bytes() == (key + core.digest(module.read_bytes())).encode():
+                self.reused += 1
+                return
+        said = Path(f"{base}.said.json")
+        with pending(said) as declaration, pending(module) as built:
+            declaration.path.write_text(declared + "\n", encoding="utf-8")
+            args = [*flags, str(one.file), str(declaration.path), str(built.path), str(one.times)]
+            try:
+                core.compile_sources(args, one.inputs)
+            except ValueError as error:
+                print(f"lox-compile: {error}", file=sys.stderr)
+                raise SchemaError(str(error)) from None
+            key += core.digest(built.path.read_bytes())
+            declaration.publish()
+            built.publish()
+            with suppress(PermissionError):
+                write_text(stamp, key)
 
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""
@@ -123,12 +115,10 @@ class Folder:
         ]
 
 
-def _digest(module: Path) -> str:
-    digest = hashlib.sha256()
-    with module.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def identity(path: Path) -> tuple[str, int, int, int]:
+    """Recognize edits and replacements without hashing the installed compiler."""
+    info = path.stat()
+    return str(path), info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def tried(

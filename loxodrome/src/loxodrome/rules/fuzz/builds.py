@@ -8,15 +8,16 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.folder import Folder
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.load import printed
+from loxodrome.rules.load import Use, printed
+from loxodrome.rules.sources import Sources, name_of
 
 
 class Builds:
@@ -29,6 +30,8 @@ class Builds:
         self.out = work / "modules"
         self.out.mkdir(exist_ok=True)
         self.prepared: set[Path] = set()
+        self.loaded: dict[Path, Folder] = {}
+        self.imports: set[str] = set()
 
     def stage(self, use: Path, source_folder: Path | None = None, *, measures: bool | None = None) -> None:
         """Copy inputs once and generate kinds out of the source tree."""
@@ -38,19 +41,14 @@ class Builds:
         folder = self.root / use
         folder.mkdir(parents=True, exist_ok=True)
         original = source_folder or use
-        for parent in use.parents if original == use else ():
-            init = parent / "__init__.py"
-            if init.is_file():
-                shutil.copyfile(init, self.root / init)
         for source in original.iterdir():
             if source.is_file() and (
-                source.name.startswith("words.")
-                or (source.suffix in (".py", ".ts", ".toml", ".rs") and source.stem != "kinds")
+                source.suffix in (".ts", ".toml", ".rs") and source.stem != "kinds" or source.name.startswith("words.")
             ):
                 shutil.copyfile(source, folder / source.name)
         for sub in ("rules", "measures"):
             for source in (original / sub).rglob("*"):
-                if source.suffix in (".py", ".ts", ".rs", ".toml", ".wasm") and source.is_file():
+                if source.suffix in (".ts", ".rs", ".toml", ".wasm") and source.is_file():
                     dest = folder / source.relative_to(original)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
@@ -60,23 +58,30 @@ class Builds:
             measures = not any((folder / "measures").glob("*.wasm"))
         if measures and (folder / "measures/Cargo.toml").is_file():
             self._make("own-measures", folder)
-        # The compiler follows Python imports on disk as well as loading
-        # their declarations. Both must see the same generated definitions.
         (folder / "kinds.py").write_text(printed("python", folder / "schema.toml"), encoding="utf-8")
 
-    @contextmanager
-    def inside(self) -> Iterator[None]:
-        """Load Python modules from the copy without caching a changed file."""
-        before = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        os.chdir(self.root)
-        sys.path.insert(0, str(self.root))
-        try:
-            yield
-        finally:
-            sys.dont_write_bytecode = before
-            sys.path.remove(str(self.root))
-            os.chdir(self.origin)
+    def python(self, file: Path, use: Path) -> Folder:
+        """Stage just the selected source and its imports, including package parents."""
+        target = use / "rules" / file.name
+        if target not in self.loaded:
+            original = file.parent.parent if file.parent.name == "rules" else file.parent
+            self.stage(use, original)
+            # A detached schema comparison can point outside the working tree.
+            root, mount = (self.origin, Path()) if original.absolute() == use.absolute() else (original.absolute(), use)
+            local = file.absolute().relative_to(root)
+            with chdir(root):
+                sources = Sources(name_of(use.relative_to(mount) / "kinds.py"))
+                for source in sources.files(local, before_fixes=True, prefix=".".join((*mount.parts, ""))):
+                    dest = target if source.path == local else mount / source.path
+                    self.imports.add(str(source.path))
+                    path = self.root / dest
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(source.data)
+            if file.parent.name != "rules" and file.with_suffix(".toml").exists():
+                shutil.copyfile(file.with_suffix(".toml"), self.root / target.with_suffix(".toml"))
+            with chdir(self.root):
+                self.loaded[target] = Folder(Use(use, target), {})
+        return self.loaded[target]
 
     def _make(self, target: str, path: Path, *, explain: bool = False) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9_./-]+", path.as_posix()):
@@ -88,14 +93,7 @@ class Builds:
         if target == "own-measures":
             args.append(f"use={path}")
         else:
-            args.extend(
-                [
-                    f"rule={path}",
-                    f"use={path.parent.parent}",
-                    f"profiling={self.out}",
-                    f"lines_target={cargo}",
-                ]
-            )
+            args += [f"rule={path}", f"use={path.parent.parent}", f"profiling={self.out}", f"lines_target={cargo}"]
             if explain:
                 args.append("explain=1")
         subprocess.run(
@@ -106,21 +104,24 @@ class Builds:
         """Read a module or build it with line information."""
         if file.suffix == ".wasm":
             return file.read_bytes()
-        if file.parent.name != "rules" or not file.is_file() or file.suffix not in (".rs", ".py", ".ts"):
+        draft = use is not None and file.suffix == ".py"
+        if not file.is_file() or file.suffix not in (".rs", ".py", ".ts") or not (draft or file.parent.name == "rules"):
             raise SchemaError(f"give a rule under rules/ beside schema.toml, got {file}")
         if use is None:
-            file = build._relative(file)
-            self.stage(file.parent.parent)
+            file = build.relative(file)
+            use = file.parent.parent
+        if file.suffix == ".py":
+            self.python(file, use)
         else:
             self.stage(use, file.parent.parent)
-            file = use / "rules" / file.name
+        file = use / "rules" / file.name
         base = self.out / file.name
         module = Path(f"{base}.wasm")
         if file.suffix == ".rs":
             self._make("foreign-lines", self.root / file, explain=explain)
         else:
-            with self.inside():
-                _compile(self.origin, file, base, module, explain=explain)
+            with chdir(self.root):
+                _compile(self.origin, file, base, module, explain=explain, loaded=self.loaded.get(file))
         return module.read_bytes()
 
     def plain(self, file: Path, times: int) -> bytes:
@@ -130,12 +131,13 @@ class Builds:
         if file.suffix == ".rs":
             self._make("foreign-plain", self.root / file)
         else:
-            inputs = ["--kinds", ".".join((*file.parent.parent.parts, "kinds")), str(file)]
-            if file.suffix == ".ts":
-                inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
-            with self.inside():
-                if core.command("compile", [*inputs, f"{base}.said.json", str(module), str(times)]):
-                    raise SchemaError(f"could not build {file}")
+            with chdir(self.root):
+                if file.suffix == ".py":
+                    self.loaded[file].compile(file, base, module, False)
+                else:
+                    inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
+                    if core.command("compile", [*inputs, f"{base}.said.json", str(module), str(times)]):
+                        raise SchemaError(f"could not build {file}")
         return module.read_bytes()
 
     def variant(self, file: Path, number: Record, other: float) -> bytes | None:
@@ -173,42 +175,44 @@ class Builds:
             source.write_text(text, encoding="utf-8")
 
 
-def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False) -> None:
+def _compile(
+    origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False, loaded: Folder | None = None
+) -> None:
     folder = file.parent.parent
     if file.suffix == ".py":
-        status = build._compile(folder, file, base, module, True, explain=explain)
-    else:
-        origin = _typescript(origin, base.parent.parent)
-        schema = folder / "schema.toml"
-        (folder / "kinds.ts").write_text(printed("typescript", schema), encoding="utf-8")
-        layout = printed("layout", schema)
-        data = Path(f"{base}.schema.json")
-        data.write_text(layout, encoding="utf-8")
-        result = subprocess.run(
-            ["node", "typescript/build.mjs", data, folder.resolve(), file.resolve(), base],
-            cwd=origin,
-            stdout=sys.stderr,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if result.returncode:
-            prefix = os.path.relpath(Path.cwd(), origin) + os.sep
-            raise SchemaError(result.stderr.strip().replace(prefix, "") or f"could not build {file}")
-        said = Path(f"{base}.said.json")
-        filled = core.fill_for_compiler(str(schema), said.read_text(encoding="utf-8"), str(file.with_suffix(".toml")))
-        said.write_text(filled, encoding="utf-8")
-        times = core.budgets(str(folder / "budgets.toml")).get(json.loads(filled)["rule"]["id"], (1, ""))[0]
-        status = core.command(
-            "compile",
-            [
-                "--explain" if explain else "--lines",
-                f"{base}.tree.json",
-                str(folder / "kinds.py"),
-                str(said),
-                str(module),
-                str(times),
-            ],
-        )
+        (loaded or Folder(Use(folder, file), {})).compile(file, base, module, True, explain=explain)
+        return
+    origin = _typescript(origin, base.parent.parent)
+    schema = folder / "schema.toml"
+    (folder / "kinds.ts").write_text(printed("typescript", schema), encoding="utf-8")
+    layout = printed("layout", schema)
+    data = Path(f"{base}.schema.json")
+    data.write_text(layout, encoding="utf-8")
+    result = subprocess.run(
+        ["node", "typescript/build.mjs", data, folder.resolve(), file.resolve(), base],
+        cwd=origin,
+        stdout=sys.stderr,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode:
+        prefix = os.path.relpath(Path.cwd(), origin) + os.sep
+        raise SchemaError(result.stderr.strip().replace(prefix, "") or f"could not build {file}")
+    said = Path(f"{base}.said.json")
+    filled = core.fill_for_compiler(str(schema), said.read_text(encoding="utf-8"), str(file.with_suffix(".toml")))
+    said.write_text(filled, encoding="utf-8")
+    times = core.budgets(str(folder / "budgets.toml")).get(json.loads(filled)["rule"]["id"], (1, ""))[0]
+    status = core.command(
+        "compile",
+        [
+            "--explain" if explain else "--lines",
+            f"{base}.tree.json",
+            str(folder / "kinds.py"),
+            str(said),
+            str(module),
+            str(times),
+        ],
+    )
     if status:
         raise SchemaError(f"could not build {file}")
 
@@ -221,11 +225,14 @@ def _typescript(origin: Path, work: Path) -> Path:
     if (origin / "node_modules/typescript").is_dir():
         return origin
     tools = work / "typescript-tools"
-    if not (tools / "node_modules/.package-lock.json").is_file():
+    if not (tools / "node_modules/.modules.yaml").is_file():
         shutil.copytree(origin / "typescript", tools / "typescript", dirs_exist_ok=True)
-        for name in ("tsconfig.json", "package.json", "package-lock.json"):
+        for name in ("tsconfig.json", "package.json", "pnpm-lock.yaml"):
             shutil.copyfile(origin / name, tools / name)
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "-s"], cwd=tools, stdout=sys.stderr, check=True)
+        # On another disk pnpm would start an empty store and leave it behind. Name the checkout's.
+        store = subprocess.check_output(["pnpm", "store", "path"], cwd=origin, text=True).strip()
+        install = ["pnpm", "install", "--frozen-lockfile", "--silent", "--store-dir", store]
+        subprocess.run(install, cwd=tools, stdout=sys.stderr, check=True)
     return tools
 
 

@@ -22,7 +22,7 @@ def rules(folder: Path) -> list[Path]:
     """Prefer a supplied module, and distinguish sources from helpers by their settings."""
     if not folder.is_dir():
         return []
-    files = build._rules(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
+    files = build.rule_files(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
     found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
     if files and not found:
         raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings in @rule or .toml")
@@ -44,21 +44,9 @@ def sections(
         for file in files:
             try:
                 use = _package(file)
-                source = file
-                if file.suffix == ".py" and file.parent.resolve() == schema.folder.resolve():
-                    # A draft beside the schema need not join the rule set.
-                    # Move only the private copies into their usual place.
-                    builds.stage(use, schema.folder)
-                    staged = builds.root / use
-                    source = staged / "rules" / file.name
-                    source.parent.mkdir(exist_ok=True)
-                    for suffix in (".py", ".toml"):
-                        draft = (staged / file.name).with_suffix(suffix)
-                        if draft.exists():
-                            draft.replace(source.with_suffix(suffix))
                 # Source declarations can print. Keep stdout for the complete report.
                 with redirect_stdout(sys.stderr):
-                    module = builds.module(source, use=use)
+                    module = builds.module(file, use=use)
                 folder = schema.folder if file.suffix == ".wasm" else builds.root / use
                 if folder not in inputs:
                     layout = (

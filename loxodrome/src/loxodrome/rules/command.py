@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, override
 
 from loxodrome import output
 from loxodrome.completion import SHELLS, script
@@ -16,6 +16,7 @@ from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
+from loxodrome.rules.sources import relative
 
 
 class _ShowHelp(Exception):
@@ -23,9 +24,11 @@ class _ShowHelp(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
+    @override
     def print_help(self, file: object = None) -> NoReturn:
         raise _ShowHelp
 
+    @override
     def error(self, message: str) -> NoReturn:
         raise SchemaError(message)
 
@@ -313,6 +316,8 @@ def _check(given: argparse.Namespace) -> int:
     from loxodrome.rules import build
     from loxodrome.rules.check import check
 
+    given.use = relative(given.use)
+    given.rule = [str(relative(Path(s))) if s.endswith(".py") else s for s in given.rule]
     errors: dict[Path, str] = {}
     use, batch = build.checking(given.use, given.rule, errors)
     unavailable = {name for file in errors for name in (str(file), use.ids.get(file))}
@@ -390,7 +395,10 @@ def _check(given: argparse.Namespace) -> int:
 
 
 def _said(given: argparse.Namespace) -> int:
-    use = Use(given.use, Path(given.rule) if given.rule.endswith(".py") else None)
+    only = relative(Path(given.rule)) if given.rule.endswith(".py") else None
+    use = Use(relative(given.use), only)
+    if only:
+        given.rule = str(only)
     rule = use.rule(given.rule)
     text = rule.said(use.schema)
     if given.structured:

@@ -14,7 +14,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | First build of one rule | 0.54 s | 1.19 s | 2.69 s |
 | Rebuild after a text edit | 0.56 s | 1.36 s | 2.47 s |
 | Rebuild 100 unchanged rules | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
-| Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and npm | Checkout, Cargo and Wasm target |
+| Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and pnpm | Checkout, Cargo and Wasm target |
 | `for` and `while` | Both | Both, including `for…of` | Both |
 | Transform a list | List comprehension | `map(x => …)` | Iterator, `map`, `collect` |
 | Helper here or in `words` | Both | Both at top level | Both |
@@ -63,7 +63,7 @@ All 15 Python variations passed their examples as Python. Run `lox check` early 
 
 Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. For pace with ties by id, use [`in_order(walk.beside, lambda w: w.pace)`](../RULES.md#first-by-id) in Python or `inOrder(walk.beside, w => w.pace)` in TypeScript. Check a possibly empty lookup for `undefined` before using it.
 
-For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `npm ci`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurement modules](../tests/park/measures/lib.rs) in Rust once for all three.
+For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `pnpm install`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurement modules](../tests/park/measures/lib.rs) in Rust once for all three.
 
 ## One measurement in three languages
 
@@ -118,7 +118,7 @@ In a clean, trusted Linux checkout with [the build tools](../CONTRIBUTING.md#bui
 
 ```sh
 uv sync --locked
-npm ci
+pnpm install --frozen-lockfile
 CHROMIUM=$(command -v chromium) uv run --locked python -m bench.languages
 ```
 

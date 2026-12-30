@@ -32,43 +32,25 @@ Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nurs
 
 ## What changed
 
-Run `lox check FOLDER [ID or PATH …]` for Python rules. An `ok` means the
-rule passed strict typing, lint, compilation and its examples in both Python
-and WebAssembly, including trial rules. This uses the judge's budgets and
-measurements without opening a map. A rule failure exits 1. A setup error
-exits 2. A filtered check requires the folder to load and reports each
-selector in order, including repeats.
-
-The wheel reports skipped Rust and TypeScript files on stderr or in the
-JSON `warning` field. With no Python rules it checks the schema alone.
+Run `lox check FOLDER [ID or PATH …]` from the directory where imports start.
+Only Python rules get an `ok`. The wheel reports skipped Rust and TypeScript files.
 Use `make judge use=FOLDER map=FILE` in a checkout for other languages.
+A rule failure exits 1 and a setup error exits 2.
 
-Ruff can edit a rule and the local helpers it imports, even outside the
-schema folder. Run from the directory where the imports start. A name
-such as `words` must have at most one of `words.py` and `words/__init__.py`.
-Rename one and update its imports if both exist. A namespace directory
-such as `shared/` in `from shared.words import room` needs no initializer.
+Ruff can edit local helpers outside the schema folder. It leaves symlinks alone.
+Use Python identifiers for file names before `.py`, link only to Python files
+and use import statements instead of `__import__` or `import_module`.
+Keep only one of `words.py` and `words/__init__.py`. A file `shared.py`
+blocks imports below `shared`. A namespace such as `shared/` needs no initializer.
 
-A file such as `shared.py` also prevents imports below `shared`. Move it
-into the package or give it another name.
+Each load gives Python and the compiler the same sources. After Ruff finishes,
+strict mypy checks those files. Rules outside the [compiled subset](python/subset.md)
+fail even if their examples pass in Python. The judge checks settings, budgets,
+measurements and WebAssembly examples, including trials, without opening a map.
 
-These cases could pass `lox check` when it ran only the Python examples.
-
-- A rule or local helper still fails Ruff or strict mypy after fixes.
-  This includes helpers reached through re-exports and namespace packages.
-- A rule uses Python outside the [compiled subset](python/subset.md), such as
-  recursion, list mutation, floating-point powers or summing floats with `sum`.
-- The judge rejects the build, its settings, a budget or a measurement.
-- An example fails or stops in WebAssembly, including a trial or an integer
-  overflow. A previous run could also hide a failure by loading an old helper.
-
-After Ruff finishes, mypy checks the edited files. Each `Use` loads its
-own local modules once. The plain source checks, Python and the compiler
-share the same files. The builder remembers successful compiles
-under `target/try`. It checks the compiler, sources including helpers and
-generated kinds, settings, schema, examples, budget, build mode and output
-bytes. It always runs the examples and map again when asked. The cache is
-local to a trusted checkout. Use a separate checkout for concurrent builds.
+Successful validation and builds are cached under `target/try`. A warm check
+still runs examples in Python and WebAssembly. Use a separate trusted checkout
+for concurrent builds.
 
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local

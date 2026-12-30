@@ -5,18 +5,15 @@ from __future__ import annotations
 import ast
 import json
 import re
-import sys
+import tomllib
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
-from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
 from loxodrome.rules import core, plain
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Length, Quantity
-
-tomllib = import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 
 Severity = Literal["info", "warning", "error"]
 Timing = Literal["instant", "debounced", "on demand", "batch"]
@@ -141,7 +138,17 @@ def _toml(value: object) -> str:
     raise ValueError("use strings, booleans and integers")
 
 
-def _decorators(tree: ast.Module, imports: dict[str, ast.alias]) -> list[tuple[ast.FunctionDef, ast.Call]]:
+def rule_imports(tree: ast.Module) -> dict[str, ast.alias]:
+    """Imports that can supply the decorator or a plain signature."""
+    return {
+        item.asname or item.name: item
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
+        for item in stmt.names
+    }
+
+
+def decorators(tree: ast.Module, imports: dict[str, ast.alias]) -> list[tuple[ast.FunctionDef, ast.Call]]:
     """The direct @rule call. Legacy declarations need no rewriting."""
     decorators = {"rule"} | {name for name, item in imports.items() if item.name == "rule"}
     return [
@@ -204,13 +211,8 @@ def read(file: Path, source: bytes | None = None, tree: ast.Module | None = None
             tree = tree or ast.parse(source)
         except SyntaxError as error:
             raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
-        imports = {
-            item.asname or item.name: item
-            for stmt in tree.body
-            if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
-            for item in stmt.names
-        }
-        calls = _decorators(tree, imports)
+        imports = rule_imports(tree)
+        calls = decorators(tree, imports)
         literal = plain.Literals(file, source.splitlines(True))
         for judge, call in calls:
             result_type = imports.get(plain.name(judge.returns) or "")

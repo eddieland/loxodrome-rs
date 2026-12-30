@@ -282,12 +282,12 @@ def _read(
                 raise SchemaError(f"{name}.{key}: expected crs='OGC:CRS84', got {table.crs!r}")
         elif not arrow and table.crs != "OGC:CRS84":
             raise SchemaError(f"{name}.{key}: declare crs='OGC:CRS84', got {table.crs!r}")
-    raw = column(data, name, table.id, None)[0] if arrow else data[table.id]
+    raw = column(data, name, table.id, None)[0] if arrow else data[table.id]  # pyrefly: ignore[unbound-name]
     fields = _fields(schema, kind, table, data, [key for key in names if key not in reserved])
     # GeoPandas exports WKB. Older GEOS can lose later heights in that copy.
     # Check the Arrow metadata, then read the original geometry column.
     if drawing is not None and geoframe and gp is not None and isinstance(table.data[table.geometry], gp.GeoSeries):
-        storage(data, kind, table)
+        storage(data, kind, table)  # pyrefly: ignore[unbound-name]
         data = {table.geometry: table.data[table.geometry]}
     if rows is not None:
         return _recover(schema, kind, table, data, raw, fields, rows, seen, drawing)
@@ -388,7 +388,7 @@ def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: l
             raise SchemaError(f"{where}: already supplied as {seen[prop.name]}")
         seen[prop.name] = key
         if arrow:
-            values, meta = column(data, name, key, prop)
+            values, meta = column(data, name, key, prop)  # pyrefly: ignore[unbound-name]
         else:
             # Unbox a NumPy float column without narrowing, as Arrow does.
             raw = data[key]

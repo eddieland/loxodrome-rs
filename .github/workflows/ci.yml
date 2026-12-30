@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.13"]
+        python: ["3.12", "3.14"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,10 +47,11 @@ jobs:
       - name: Lint and test
         run: make library
 
+      # Shapely has wheels for Python 3.12 from 2.0.2 on.
       - name: Check tables with the oldest supported Shapely
-        if: matrix.python == '3.10'
+        if: matrix.python == '3.12'
         run: |
-          uv pip install 'numpy<2' shapely==2.0.0 pyarrow==20.0.0
+          uv pip install 'numpy<2' shapely==2.0.2 pyarrow==20.0.0
           uv run --no-sync pytest -q tests/test_table_batches.py tests/test_tables.py loxodrome/tests/test_ext_shapely.py
 
       - name: Check reports without the Louvre extra
@@ -99,6 +100,10 @@ jobs:
         with:
           enable-cache: false
 
+      # Installs the version that packageManager in package.json names.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Check submitted sources before any command can format them
         run: make quick types
 
@@ -120,6 +125,10 @@ jobs:
 
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # Installs the version that packageManager in package.json names.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Cache cargo build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

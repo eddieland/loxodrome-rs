@@ -136,16 +136,17 @@ lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 test-profile: types measures ## Profile one rule in each language, and look for the names of its author
 	fast=1 node tests/profile.mjs
 
-node_modules/.package-lock.json: package-lock.json
-	npm ci --no-audit --no-fund -s
+# pnpm writes this file in each install. package.json pins the version of pnpm.
+node_modules/.modules.yaml: pnpm-lock.yaml
+	pnpm install --frozen-lockfile --silent
 	touch $@
 
 .PHONY: kinds
-kinds: node_modules/.package-lock.json
+kinds: node_modules/.modules.yaml
 	@test ! -f "$(rule)" || $(schema) typescript $(use)/schema.toml > $(use)/kinds.ts
 
 .PHONY: types
-types: node_modules/.package-lock.json ## Print the kinds for TypeScript, and check the types of its rules
+types: node_modules/.modules.yaml ## Print the kinds for TypeScript, and check the types of its rules
 	for folder in $(patsubst %/schema.toml,%,$(wildcard */*/schema.toml)); do \
 	  cargo run -q --locked -p loxodrome-schema -- typescript $$folder/schema.toml > $$folder/kinds.ts || exit 1; done
 	node typescript/check.mjs tsconfig.json
@@ -193,7 +194,7 @@ lint-python: types measures
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
-	uv run mypy
+	uv run pyrefly check
 
 .PHONY: test test-rust test-python
 test: check measures check-docs test-rust test-python ## Test distances, the engine, the compiler, and the example in Python
@@ -214,7 +215,7 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 	cargo clippy -q --locked --all-targets --all-features --manifest-path loxodrome-rs/Cargo.toml -- -D warnings
 	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	cd loxodrome && uv sync -q --locked --all-extras --reinstall-package loxodrome && uv run codespell src tests README.md && uv run ruff check src tests \
-	  && uv run ruff format --check src tests && uv run mypy && uv run --all-extras pytest -q
+	  && uv run ruff format --check src tests && uv run pyrefly check && uv run --all-extras pytest -q
 	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py tests/test_keep.py
 
 .PHONY: test-try
@@ -292,7 +293,7 @@ wasm-checks: page-rules
 	node tests/mistakes.mjs
 
 .PHONY: test-random-rules
-test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
+test-random-rules: node_modules/.modules.yaml page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
 	uv sync -q --locked
 	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
@@ -360,11 +361,13 @@ ci-replay: test-try test-profile
 	$(call park_scripts,$(replay_rules))
 	$(MAKE) replay-checks
 
+# pnpm keeps each global package in a folder of its own, so "pnpm root -g" is not enough for Node.
+playwright = NODE_PATH="$$(pnpm list -g playwright --json | sed -n 's|^ *"path": "\(.*\)/playwright",*$$|\1|p'):$$NODE_PATH"
 .PHONY: test-page
-test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
+test-page: page ## Compare the page with Python in Chromium. Needs Playwright from pnpm add -g
 	$(MAKE) -s show use=example/playground
-	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/page.mjs
-	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/report.mjs
+	$(playwright) node tests/page.mjs
+	$(playwright) node tests/report.mjs
 
 .PHONY: bench bench-build
 bench: bench-build ## Time opening, judging and one edit on three maps, native and WebAssembly
@@ -440,7 +443,7 @@ fixtures = $(sort $(basename $(notdir $(wildcard $(fixed)/rules/*.toml))))
 frozen = target/frozen
 
 .PHONY: test-frozen
-test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged and check their examples and maps
+test-frozen: node_modules/.modules.yaml ## Build the frozen rules unchanged and check their examples and maps
 	@mkdir -p $(frozen)
 	@$(schema) typescript $(fixed)/schema.toml > $(fixed)/kinds.ts
 	@uv sync -q --locked
@@ -449,7 +452,7 @@ test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged
 	.venv/bin/python -m tests.frozen_rules
 
 .PHONY: hunt-grid
-hunt-grid: ## Compare the engine with a small rational reference using only Python 3.10+ and Rust
+hunt-grid: ## Compare the engine with a small rational reference using only Python 3.12+ and Rust
 	@mkdir -p target/hunt
 	python3 -m tests.hunt.vectors $(if $(long),--long) > target/hunt/grid.jsonl
 	cargo test -q --locked -p loxodrome-engine --lib check_reference_drawings -- --ignored
@@ -463,8 +466,8 @@ hunt: hunt-grid measures ## Compare park rules and generated rules in three host
 
 .PHONY: docs-site
 docs-site: ## Build the Python manual without compiling Rust
-	uv run --no-project --python 3.12 --with-requirements docs/python/requirements.txt sphinx-build -E -W -b html docs/python target/docs-site
+	uv run --no-project --python 3.13 --with-requirements docs/python/requirements.txt sphinx-build -E -W -b html docs/python target/docs-site
 
 .PHONY: docs-site-test
 docs-site-test: docs-site ## Check the manual's links and run its examples with a fresh wheel
-	uv run --no-project --python 3.12 --with-requirements docs/python/requirements.txt python docs/python/check.py
+	uv run --no-project --python 3.13 --with-requirements docs/python/requirements.txt python docs/python/check.py

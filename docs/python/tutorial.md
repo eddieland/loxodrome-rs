@@ -9,7 +9,7 @@ Loxodrome 0.1.1 includes the `lox` command and lets you put settings
 on `@rule`, as this tutorial does. You can also keep settings in a
 [separate file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md).
 
-In the empty folder, run `uv init --bare --python '==3.12.*'` and then
+In the empty folder, run `uv init --bare --python '==3.13.*'` and then
 `uv add 'loxodrome>=0.1.1'` to install from PyPI.
 
 If you [built a wheel](install.md#build-from-source), put the matching
@@ -17,7 +17,7 @@ If you [built a wheel](install.md#build-from-source), put the matching
 Python minor version your wheel supports.
 
 ```bash
-uv init --bare --python '==3.12.*'
+uv init --bare --python '==3.13.*'
 uv add ./*.whl
 ```
 

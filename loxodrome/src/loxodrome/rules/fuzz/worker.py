@@ -23,7 +23,7 @@ from loxodrome.rules.load import printed
 
 def exercise(file: Path, options: Record, output: TextIO) -> Record:
     """Build every input before the parent starts the search clock."""
-    use = build._relative(Path(options["schema"])).parent if options.get("schema") else file.parent.parent
+    use = build.relative(Path(options["schema"])).parent if options.get("schema") else file.parent.parent
     builds = Builds(Path(options["work"]))
     builds.stage(use)
     root = builds.root / use
@@ -89,7 +89,7 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
         else:
             if file.suffix in (".py", ".ts"):
                 failure["imports"] = drawing.imports(file.read_text(encoding="utf-8"), failure["example"])
-    report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, report["cases"], variants)
+    report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, variants)
     return report
 
 

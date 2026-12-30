@@ -63,7 +63,7 @@ def run(args: argparse.Namespace) -> int:
     if not args.folder:
         if not args.like:
             raise SchemaError("give a rule folder or --like RULE")
-        parent = args.like.resolve().parent if args.like.is_file() else Path.cwd()
+        parent = args.like.absolute().parent if args.like.is_file() else Path.cwd()
         args.folder = parent.parent if parent.name == "rules" else parent
     if not args.folder.is_dir():
         raise SchemaError(f"give a folder with a schema, got {args.folder}")
@@ -82,7 +82,7 @@ def run(args: argparse.Namespace) -> int:
     reference = None
     if args.like:
         options = [args.like, args.folder / args.like, args.folder / "rules" / args.like]
-        reference = next((file.resolve() for file in options if file.is_file()), None)
+        reference = next((file.absolute() for file in options if file.is_file()), None)
         if not reference:
             raise SchemaError(f"no rule file {args.like}")
     entries = list(index.sections(schema, reference))
@@ -184,9 +184,9 @@ def run(args: argparse.Namespace) -> int:
             print(json.dumps(response, ensure_ascii=False, allow_nan=False))
         return 0
     if unused:
-        _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
+        _table(["NAME", "UNUSED", "OPEN"], [(str(u["name"]), str(u["type"]), _at(u)) for u in unused])
     if hits:
-        _table(["RULE", "WHY", "OPEN"], [(r["id"], r["reason"], _at(r)) for r in hits])
+        _table(["RULE", "WHY", "OPEN"], [(str(r["id"]), str(r["reason"]), _at(r)) for r in hits])
     if found:
         print("MEASUREMENTS")
         if args.words:

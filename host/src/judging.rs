@@ -463,6 +463,7 @@ fn judge_files(
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
   let options = Options {
+    check: None,
     unmeasured: args.coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
     cost: args.cost,
@@ -551,6 +552,8 @@ pub fn workers(value: &str) -> Result<usize, String> {
 
 #[derive(Default)]
 pub(crate) struct Options<'a> {
+  /// Stop after checking the examples and collect failures, including trials.
+  pub check: Option<&'a mut BTreeMap<String, String>>,
   pub source: Option<&'a str>,
   pub spill: Option<&'a mut Spill>,
   pub unmeasured: Option<&'a mut Vec<String>>,
@@ -621,37 +624,34 @@ pub fn check_files(given: Vec<String>) -> Result<BTreeMap<String, String>, Strin
     .iter()
     .map(|name| Module::read(name, None))
     .collect::<Result<Vec<_>, _>>()?;
-  let ready = prepare(&schema, &modules, &asked, "", 1, false)?;
-  ready
-    .aside
-    .iter()
-    .chain(&ready.tried)
-    .map(|one| {
-      // A duplicate module id has no unambiguous file in the report.
-      // Python source duplicates have already been rejected by the builder.
-      let why = one["why"].as_str().ok_or("missing reason for stopped rule")?;
-      let file = one["file"].as_str().ok_or_else(|| why.to_owned())?;
-      Ok((file.to_owned(), why.to_owned()))
-    })
-    .collect()
+  let mut errors = BTreeMap::new();
+  let options = Options {
+    check: Some(&mut errors),
+    ..Options::default()
+  };
+  judge(&schema, &modules, options, &asked, "", || Ok(None))?;
+  Ok(errors)
 }
 
-struct Prepared<'a> {
-  all: Vec<Rule>,
-  pool: Option<crate::parallel::Pool<'a>>,
-  aside: Vec<Value>,
-  tried: Vec<Value>,
-  stopped_builds: BTreeMap<String, Value>,
-}
-
-fn prepare<'a>(
-  schema: &'a str,
-  modules: &'a [Module],
+pub(crate) fn judge(
+  schema: &str,
+  modules: &[Module],
+  Options {
+    check,
+    source,
+    cost,
+    setup,
+    jobs,
+    mut limits,
+    spill,
+    unmeasured,
+    record_passes,
+  }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
-  jobs: usize,
-  cost: bool,
-) -> Result<Prepared<'a>, String> {
+  input: impl FnOnce() -> Result<Option<Map>, Value>,
+) -> Result<Value, String> {
+  let timings = setup.is_some();
   strangers(profile, &[])?;
   let host = Host::new()?;
   let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
@@ -735,40 +735,14 @@ fn prepare<'a>(
       }
     }
   }
-  Ok(Prepared {
-    all,
-    pool,
-    aside,
-    tried,
-    stopped_builds,
-  })
-}
-
-pub(crate) fn judge(
-  schema: &str,
-  modules: &[Module],
-  Options {
-    source,
-    cost,
-    setup,
-    jobs,
-    mut limits,
-    spill,
-    unmeasured,
-    record_passes,
-  }: Options<'_>,
-  asked: &(Budgets, u32),
-  profile: &str,
-  input: impl FnOnce() -> Result<Option<Map>, Value>,
-) -> Result<Value, String> {
-  let timings = setup.is_some();
-  let Prepared {
-    mut all,
-    pool,
-    aside,
-    tried,
-    stopped_builds,
-  } = prepare(schema, modules, asked, profile, jobs, cost)?;
+  if let Some(errors) = check {
+    for stop in aside.iter().chain(&tried) {
+      let why = stop["why"].as_str().ok_or("missing reason for stopped rule")?;
+      let file = stop["file"].as_str().ok_or_else(|| why.to_owned())?;
+      errors.insert(file.to_owned(), why.to_owned());
+    }
+    return Ok(Value::Null);
+  }
   let default = limits.remove("");
   for rule in &mut all {
     rule.step_limit = limits.remove(rule.id()).or(default);

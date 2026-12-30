@@ -4,22 +4,36 @@ from __future__ import annotations
 
 import ast
 import builtins
+import os
 import sys
 from collections.abc import Sequence
 from functools import cache, cached_property
 from importlib.machinery import SourceFileLoader
 from importlib.util import find_spec, resolve_name
+from keyword import iskeyword
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, override
 
 from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.schema import _MapText
 
 
+def relative(path: Path) -> Path:
+    """Normalize a command argument without changing a symlink's import name."""
+    try:
+        return Path(os.path.abspath(path)).relative_to(Path.cwd())
+    except ValueError:
+        raise SchemaError(
+            f"{path} is outside this folder. Run from the folder where the rule's imports begin"
+        ) from None
+
+
 def name_of(file: Path) -> str:
     """The import name relative to the working directory."""
+    if not file.stem.isidentifier() or iskeyword(file.stem):
+        raise SchemaError(f"Give {file} a Python name before .py.")
     if file.is_absolute():
         # A standalone Loaded module may come from outside the import root.
         file = file.relative_to(Path.cwd()) if file.is_relative_to(Path.cwd()) else Path(file.name)
@@ -32,11 +46,22 @@ class Source:
     def __init__(self, file: Path, owner: Sources) -> None:
         self.path, self.owner = file, owner
         self.data = file.read_bytes()
+        self.imports: list[ast.Import | ast.ImportFrom] = []
 
     @cached_property
     def tree(self) -> ast.Module:
         """Parse the bytes that will be sent to the compiler."""
-        return ast.parse(self.data, filename=str(self.path.absolute()))
+        tree = ast.parse(self.data, filename=str(self.path.absolute()))
+        for node in ast.walk(tree):
+            match node:
+                case ast.Import() | ast.ImportFrom():
+                    self.imports.append(node)
+                case ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name):
+                    if name in ("import_module", "__import__"):
+                        raise SchemaError(
+                            f"{self.path}:{node.lineno}: use import statements instead of dynamic imports."
+                        )
+        return tree
 
     @cached_property
     def author(self) -> settings.Settings:
@@ -81,22 +106,14 @@ class Source:
 class Sources:
     """Keep local modules private to a folder load, including their package parents."""
 
-    def __init__(self, kinds: str, generated: ModuleType | None = None) -> None:
+    def __init__(self, kinds: str) -> None:
         self.kinds = kinds
-        self.generated = generated
+        self.generated: ModuleType | None = None
         self.modules: dict[str, ModuleType] = {}
         self.failures: dict[str, Exception | SystemExit] = {}
-        self.sources: dict[Path, Source] = {}
+        self.source = cache(lambda file: Source(file, self))
         # Bind each name once for this load, even if a file moves during import.
         self.path = cache(self._path)
-
-    def source(self, file: Path) -> Source:
-        """Share a file across all rules, including re-exports."""
-        if file.is_absolute() and file.is_relative_to(Path.cwd()):
-            file = file.relative_to(Path.cwd())
-        if file not in self.sources:
-            self.sources[file] = Source(file, self)
-        return self.sources[file]
 
     @staticmethod
     def _path(name: str) -> Path | None:
@@ -108,9 +125,11 @@ class Sources:
         if path:
             return Path(path)
         directory = Path(*name.split("."))
-        return directory if directory.is_dir() else None
+        if directory.is_dir() and ("." in name or not getattr(find_spec(name), "origin", None)):
+            return directory
+        return None
 
-    def files(self, rule: Path, *, before_fixes: bool = False) -> list[Source]:
+    def files(self, rule: Path, *, before_fixes: bool = False, prefix: str = "") -> list[Source]:
         """Follow local imports once per name, without executing any code."""
         root = name_of(rule)
         pending, seen = [root], set[str]()
@@ -128,25 +147,24 @@ class Sources:
             if not file:
                 # Do not let an unused, missing import disappear through F401.
                 if before_fixes and not parent and name != self.kinds and find_spec(name) is None:
-                    raise ImportError(f"No module named {name!r}")
+                    raise SchemaError(f"No module named {name!r}")
                 continue
             if file.is_dir() or (before_fixes and name == self.kinds):
                 continue
             source = self.source(file)
             files.append(source)
-            if before_fixes:
-                source.author  # Diagnose malformed settings at their original lines.
             if name == self.kinds:
                 continue
+            source.author  # Parse imports and settings before executing the decorator.
             package = name if file.name == "__init__.py" else parent
-            for node in ast.walk(source.tree):
+            for node in source.imports:
                 if isinstance(node, ast.Import):
-                    pending.extend(item.name for item in node.names)
-                elif isinstance(node, ast.ImportFrom):
-                    origin = resolve_name("." * node.level + (node.module or ""), package)
+                    pending.extend(item.name.removeprefix(prefix) for item in node.names)
+                else:
+                    origin = resolve_name("." * node.level + (node.module or ""), package).removeprefix(prefix)
                     pending.append(origin)
                     path = self.path(origin)
-                    if path and (path.is_dir() or path.name == "__init__.py"):
+                    if path and path.is_dir():
                         pending.extend(f"{origin}.{item.name}" for item in node.names)
         return files
 
@@ -236,6 +254,7 @@ class _Searches(ast.NodeTransformer):
         name = ast.Name(id="<text receiver>", ctx=ast.Load())
         return ast.copy_location(ast.Call(func=name, args=[value], keywords=[]), value)
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> ast.Compare:
         self.generic_visit(node)
         for at, op in enumerate(node.ops):
@@ -243,6 +262,7 @@ class _Searches(ast.NodeTransformer):
                 node.comparators[at] = self.receiver(node.comparators[at])
         return node
 
+    @override
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
         if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):

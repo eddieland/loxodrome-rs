@@ -29,8 +29,8 @@ POLL = 0.04
 
 def run(args: argparse.Namespace) -> int:
     """Keep only successful, settled editions as comparison points."""
-    use = build._relative(args.use or args.rule.parent.parent)
-    file = build._relative(args.rule)
+    use = build.relative(args.use or args.rule.parent.parent)
+    file = build.relative(args.rule)
     if file.parent == Path(".") or (args.use and file.parent == Path("rules")):
         file = use / "rules" / file.name
     if file.parent != use / "rules" or file.suffix not in (".py", ".rs", ".ts"):
@@ -384,20 +384,10 @@ def _text(result: Record, changes: list[Record]) -> str:
 if __name__ == "__main__":
     builds = Builds(Path(sys.argv[1]))
     source = Path(sys.argv[2])
-    imports: set[str] = set()
-
-    def _track(event: str, args: tuple[Any, ...]) -> None:
-        # A helper that raises ImportError disappears from sys.modules. Record it before it runs.
-        if event == "compile" and isinstance(path := args[1], str) and path.endswith(".py"):
-            if Path(path).is_absolute() and not Path(path).is_relative_to(builds.work):
-                imports.add(path)
-
     try:
         builds.stage(source.parent.parent, measures=True if int(sys.argv[3]) else None)
-        if source.suffix == ".py":
-            sys.addaudithook(_track)
         (builds.work / "rule.wasm").write_bytes(builds.module(source))
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         sys.exit(str(problem))
     finally:
-        (builds.work / "imports.json").write_text(json.dumps(sorted(imports)), encoding="utf-8")
+        (builds.work / "imports.json").write_text(json.dumps(sorted(builds.imports)), encoding="utf-8")

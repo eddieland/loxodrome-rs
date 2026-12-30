@@ -33,10 +33,11 @@ def test_ordinary_reports_cannot_tell_a_pass_from_a_missing_pit() -> None:
     rows: Row = {"crs": "OGC:CRS84", "units": {"pit": {"depth": "mm"}}, "pit": []}
     empty = judge(park, rows)
     assert "passed" not in empty and "passed" not in empty["tried"]
-    rows["pit"] = [{"id": "P", "geometry": [0, 0], "depth": 300}]
+    pit: Row = {"id": "P", "geometry": [0, 0], "depth": 300}
+    rows["pit"] = [pit]
     assert judge(park, rows) == empty
     assert judge(park, rows, record_passes=True)["passed"] == ["pit.depth/P"]
-    rows["pit"][0]["depth"] = None
+    pit["depth"] = None
     assert judge(park, rows) == empty
     assert judge(park, rows, record_passes=True)["passed"] == []
 

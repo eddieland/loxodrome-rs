@@ -27,10 +27,14 @@ def garden(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run(path: Path, *args: str, code: int = 0) -> str:
-    result = subprocess.run(
+def invoke(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=path, capture_output=True, text=True
     )
+
+
+def run(path: Path, *args: str, code: int = 0) -> str:
+    result = invoke(path, *args)
     assert result.returncode == code, (result.stderr, result.stdout)
     return result.stdout
 
@@ -181,19 +185,14 @@ def test_validation_setup_failure(garden: Path, failure: str) -> None:
         diagnostic = f"No module named {tool}"
     (garden / f"{tool}.py").write_text(
         "import subprocess, sys\n"
-        'with open("calls", "a") as log: print("call", file=log)\n'
+        f'with open({str(garden / "calls")!r}, "a") as log: print("call", file=log)\n'
         f"raise SystemExit(subprocess.call([sys.executable, *{args!r}]))\n"
     )
     (garden / "spill").mkdir()
     for flags in ([], ["--spill", "spill"]):
         calls = garden / "calls"
         calls.write_text("")
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", "judge", ".", "--map", "map.json", "--json", *flags],
-            cwd=garden,
-            capture_output=True,
-            text=True,
-        )
+        result = invoke(garden, "judge", ".", "--map", "map.json", "--json", *flags)
         assert result.returncode == 2, result.stderr
         assert not result.stdout and diagnostic in result.stderr
         assert "set aside" not in result.stderr
@@ -284,12 +283,7 @@ def test_output_error_is_a_setup_failure(garden: Path, suffix: str) -> None:
     (garden / blocked).mkdir(parents=True)
     (garden / "spill").mkdir()
     for flags in ([], ["--spill", "spill"]):
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", "judge", ".", "--map", "map.json", "--json", *flags],
-            cwd=garden,
-            capture_output=True,
-            text=True,
-        )
+        result = invoke(garden, "judge", ".", "--map", "map.json", "--json", *flags)
         assert result.returncode == 2
         assert not result.stdout and str(blocked) in result.stderr
         assert not list((garden / blocked.parent).glob("*.tmp"))
@@ -324,9 +318,7 @@ def test_check_rejects_python_only_rules(garden: Path) -> None:
     bad = garden / "rules/b.py"
     bad.write_text(bad.read_text() + '\nx: int = "bad"\n')
     for command in (["check", "."], ["judge", ".", "--map", "map.json"]):
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", *command], cwd=garden, capture_output=True, text=True
-        )
+        result = invoke(garden, *command)
         assert result.returncode == 1, result
         if command[0] == "check":
             assert "ok    swing.c" in result.stdout
@@ -371,9 +363,7 @@ def test_check_reports_each_compiler_refusal(garden: Path) -> None:
         path.read_text()
         + "\n\ndef _copy(n: int) -> int:\n    if n <= 0:\n        return n\n    return 1 + _copy(n - 1)\n"
     )
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
-    )
+    result = invoke(garden, "check", ".")
     assert result.returncode == 1 and result.stdout.count("FAILS") == 3 and "ok " not in result.stdout
     for name, reason in zip("abc", ["pop", "add floats in a loop", "calls itself"]):
         assert any(f"rules/{name}.py:" in line and reason in line for line in result.stderr.splitlines()), result
@@ -387,11 +377,6 @@ def test_check_types_after_ruff(garden: Path) -> None:
     assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
     [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
     assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
-
-
-def test_check_absolute_selector(garden: Path) -> None:
-    checked = run(garden, "check", str(garden), str(garden / "rules/b.py"))
-    assert "ok    swing.b" in checked and checked.count("ok   ") == 1
 
 
 def test_check_repeats_selectors_in_order(garden: Path) -> None:
@@ -442,9 +427,7 @@ def test_check_without_python_rules(garden: Path, suffix: str) -> None:
     for file in (garden / "rules").glob("*.py"):
         file.unlink()
     (garden / "rules/a").with_suffix(suffix).write_bytes(b"\xff")
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
-    )
+    result = invoke(garden, "check", ".")
     assert result.returncode == 0 and "ok " not in result.stdout
     assert result.stderr == "lox check: skipped 1 Rust or TypeScript file. Only Python rules were checked.\n"
 
@@ -456,9 +439,7 @@ def test_check_mixed_folder_reports_only_python_rules(garden: Path) -> None:
     warning = (
         "The wheel gives an ok only for Python rules. Skipped 2 Rust or TypeScript files. Use make judge in a checkout."
     )
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
-    )
+    result = invoke(garden, "check", ".")
     assert result.returncode == 0 and result.stdout == expected
     assert result.stderr == warning + "\n"
     report = json.loads(run(garden, "--json", "check", "."))
@@ -469,20 +450,16 @@ def test_check_mixed_folder_reports_only_python_rules(garden: Path) -> None:
 
 def test_check_against_release(garden: Path) -> None:
     """Compare with the released command, including whitespace, stderr and exit codes."""
-    release = os.environ.get("LOX_011") or os.environ.get("LOX_010")
+    release = os.environ.get("LOX_011") or os.environ.get("LOX_010", "")
     if not release:
         pytest.skip("set LOX_011 to the absolute path of the released command")
-    differences = []
 
     def compare(label: str, *args: str) -> None:
         def call(*cli: str) -> tuple[int, bytes, bytes]:
             result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True)
             return result.returncode, result.stdout, result.stderr
 
-        old = call(release)
-        new = call(sys.executable, "-m", "loxodrome.rules.command")
-        if new != old:
-            differences.append((label, args, old, new))
+        assert call(release) == call(sys.executable, "-m", "loxodrome.rules.command"), (label, args)
 
     file = garden / "rules/c.py"
     for args in (
@@ -511,7 +488,6 @@ def test_check_against_release(garden: Path) -> None:
         settings.write_text("[" if label == "settings" else original)
         for selectors in ((), ("swing.b",), ("swing.c",), ("rules/c.py",)):
             compare(label, ".", *selectors)
-    assert not differences, differences[0]
 
 
 def test_check_reloads_the_edited_declaration(garden: Path) -> None:
@@ -568,7 +544,16 @@ def test_check_json_keeps_compiler_locations(garden: Path) -> None:
     assert page["warning"] == report["warning"]
 
 
-def test_one_name_cannot_mean_a_file_and_a_package(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+PRIVATE = [
+    ("explain", "swing.a/by-the-gate", ".", "--map", "map.json"),
+    ("find", ".", "Swing.seats"),
+    ("fuzz", "rules/a.py", "--cases", "1"),
+]
+
+
+def test_one_name_cannot_mean_a_file_and_a_package(
+    garden: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
     from loxodrome.rules import SchemaError, core
     from loxodrome.rules.load import Use
 
@@ -576,14 +561,17 @@ def test_one_name_cannot_mean_a_file_and_a_package(garden: Path, monkeypatch: py
     package = Path("words/__init__.py")
     package.parent.mkdir()
     package.write_text(Path("words.py").read_text().replace("/ swing.seats", "/ 1"))
-    for error, load in (
-        (SchemaError, lambda: Use(Path("."))),
-        (ValueError, lambda: core.compiler_sources("rules/a.py")),
-    ):
-        with pytest.raises(error, match=r"words.py.*words/__init__.py"):
-            load()
+    with pytest.raises(SchemaError, match=r"words.py.*words/__init__.py"):
+        Use(Path("."))
+    Path("said.json").write_text("{}")
+    assert core.command("compile", ["rules/a.py", "said.json", "out.wasm"]) == 2
+    message = capfd.readouterr().err
+    assert "words.py" in message and str(package) in message
     checked = run(garden, "check", ".", code=1)
     assert "ok " not in checked and "words.py" in checked and str(package) in checked
+    for args in PRIVATE:
+        result = invoke(garden, *args)
+        assert result.returncode and "words/__init__.py" in result.stdout + result.stderr
     judged = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))
     assert not judged["builds"] and len(judged["stopped"]) == 3
     assert all("words.py" in stop["why"] and str(package) in stop["why"] for stop in judged["stopped"])
@@ -658,6 +646,8 @@ def test_imported_words_under_a_namespace(garden: Path, package: bool) -> None:
         rule.write_text(rule.read_text().replace("from words", "from shared.words"))
     assert run(garden, "check", ".").count("ok   ") == 3
     assert "3 reused" in run(garden, "compile", ".")
+    for args in PRIVATE:
+        run(garden, *args)
     target.write_text(target.read_text().replace("/ swing.seats", "/ 1"))
     assert run(garden, "check", ".", code=1).count("FAILS") == 3
     assert "3 built" in run(garden, "compile", ".")
@@ -686,3 +676,65 @@ def test_check_follows_helpers_outside_the_folder(garden: Path) -> None:
     assert "FAILS swing.b: 7 examples" in checked and "480 mm" in checked
     [stop] = json.loads(run(garden, "judge", "yard", "--map", "map.json", "--json", code=1))["stopped"]
     assert stop["rule"] == "swing.b" and "480 mm" in stop["why"]
+
+
+def test_one_spelling_for_validation(garden: Path) -> None:
+    rule = garden / "rules/a.py"
+    checked = run(garden, "check", str(garden), str(rule))
+    assert "ok    swing.a" in checked and checked.count("ok   ") == 1
+    rule.write_text(rule.read_text() + '\nBAD: int = "text"\n')
+    for selector in ("./rules/a.py", "rules/a.py", str(rule)):
+        assert "assignment" in run(garden, "check", ".", selector, code=1)
+
+
+def test_warm_check(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import build, core
+
+    run(garden, "check", ".")
+    monkeypatch.chdir(garden)
+    monkeypatch.delattr(subprocess, "run")
+    monkeypatch.delattr(core, "compile_sources")
+    use, batch = build.checking(Path("."), [], {})
+    assert not build.check(batch, use.rules) and batch.reused == 3
+
+
+def test_source_names_and_links(garden: Path) -> None:
+    rule = garden / "rules/a.py"
+    dotted = rule.rename(rule.with_name("a.b.py"))
+    (garden / "rules/a").mkdir()
+    (garden / "rules/a/b.py").write_bytes(dotted.read_bytes())
+    assert "Python name" in run(garden, "check", ".", code=1)
+    original = dotted.rename(garden / "one.txt")
+    rule.symlink_to("../one.txt")
+    helper = garden / "one.py"
+    helper.write_text("A=1\n")
+    assert "link to a .py" in run(garden, "check", ".", code=1)
+    assert helper.read_text() == "A=1\n"
+    original.rename(helper)
+    before = "import os\n\n" + helper.read_text()
+    helper.write_text(before)
+    rule.unlink()
+    rule.symlink_to("../one.py")
+    assert "F401" in run(garden, "check", ".", code=1)
+    assert helper.read_text() == before
+
+
+@pytest.mark.parametrize("call", ["__import__", "importlib.import_module"])
+def test_no_dynamic_imports(garden: Path, call: str) -> None:
+    rule = garden / "rules/a.py"
+    rule.write_text("import importlib\n" + rule.read_text() + f'\nMODULE = {call}("words")\n')
+    assert "dynamic imports" in run(garden, "check", ".", code=1)
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert "dynamic imports" in stop["why"]
+
+
+def test_only_imported_files(garden: Path) -> None:
+    (garden / "math").mkdir()
+    (garden / "shared").mkdir()
+    (garden / "words.py").rename(garden / "shared/__init__.py")
+    (garden / "shared/room.py").write_text("broken(\n")
+    for file in (garden / "rules").glob("*.py"):
+        file.write_text(
+            "from math import floor\n" + file.read_text().replace("from words", "from shared") + "\nN = floor(1.5)\n"
+        )
+    assert run(garden, "check", ".").count("ok   ") == 3

@@ -60,7 +60,6 @@ def coverage(
     measures: list[bytes],
     times: dict[str, int],
     file: Path,
-    cases: int,
     variants: Variants,
 ) -> Record:
     """Check both directions separately. A surviving change is advice, never a verdict."""
@@ -77,7 +76,8 @@ def coverage(
     report: Record = {"total": len(numbers), "numbers": numbers, "tested": 0, "untouched": 0}
     # Skipping a map leaves a hole in its literal's five probes. Later
     # indices still belong to their original numbers.
-    end = cases + len(search.refused)
+    # The exception sweep itself never probes a source number.
+    end = search.probe_end
     probes = {}
     for number in numbers:
         first = number["first"]

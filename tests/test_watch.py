@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 from argparse import Namespace
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,7 +39,7 @@ def limit(mm: int) -> str:
 
 
 @contextmanager
-def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Iterator[Callable[[], Record]]:
+def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Callable[[], Record]]:
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))
@@ -430,7 +430,7 @@ def languages() -> None:
                 "rust-toolchain.toml",
                 "tsconfig.json",
                 "package.json",
-                "package-lock.json",
+                "pnpm-lock.yaml",
             ):
                 copy.mkdir(exist_ok=True)
                 shutil.copy2(filename, copy / filename)
@@ -457,7 +457,7 @@ def languages() -> None:
                     ignore=shutil.ignore_patterns("__pycache__", "*.wasm", "kinds.py", "kinds.ts"),
                 )
             shutil.copytree("node_modules", copy / "node_modules", symlinks=True)
-            (copy / "node_modules/.package-lock.json").touch()
+            (copy / "node_modules/.modules.yaml").touch()
             shutil.rmtree(copy / PARK / "rules")
             lib = copy / PARK / "lib.rs"
             lib.write_text(

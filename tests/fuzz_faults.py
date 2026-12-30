@@ -11,7 +11,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from loxodrome.rules import build
 from loxodrome.rules.fuzz.builds import _module
 
 PARK = Path("tests/park")
@@ -169,7 +168,7 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
         shutil.copy(source, root / "rules" / source.name)
         rust(root, name, good)
     else:
-        assert not build._compile(root, bad.with_suffix(".py"), root / name, bad, True)
+        bad.write_bytes(_module(bad.with_suffix(".py")))
         good.write_bytes(_module(source.with_suffix(".py")))
     return bad, good
 

@@ -1,12 +1,13 @@
 line-length = 120
-target-version = "py310"
+target-version = "py312"
 # `kinds.py` is printed.
 extend-exclude = ["target", "kinds.py"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "ANN", "D1"]
 # B008: a quantity never changes, so it can be a default. B905: lengths are checked before.
-ignore = ["ANN401", "B008", "B905", "D105", "D107"]
+# UP0xx: a rule that passed for Python 3.10 keeps passing. These ask for spellings from 3.11 and 3.12.
+ignore = ["ANN401", "B008", "B905", "D105", "D107", "UP017", "UP040", "UP042", "UP044", "UP046", "UP047"]
 
 [lint.isort]
 # It is installed. The folder of that name is where it comes from.

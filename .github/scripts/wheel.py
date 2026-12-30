@@ -24,7 +24,7 @@ def main() -> None:
     """Read the same four files that the README asks a new user to write."""
     assert ".".join(map(str, sys.version_info[:2])) == sys.argv[1]
     os.environ["PATH"] = str(Path(sys.executable).parent)
-    # Exercise the buffer API that sets our abi3 floor without installing NumPy.
+    # Exercise the buffer API through the stable ABI without installing NumPy.
     from loxodrome import _loxodrome_rs
 
     zero = array("d", [0.0])

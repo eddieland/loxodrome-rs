@@ -82,6 +82,6 @@ one key twice. Remember each post and emit once, as in `94f80f0`.
 its source. We always rebuilt generated kinds, measurement libraries and
 Wasm. No claim about loading an old module.
 
-To repeat on Linux with the checkout tools, run `npm ci`, then
+To repeat on Linux with the checkout tools, run `pnpm install`, then
 `bash bench/history/run.sh` in a fresh checkout with history. The script
 runs trusted historical code. Reports go under `target/history`.

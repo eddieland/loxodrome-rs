@@ -68,7 +68,7 @@ The small search starts at a **place**. It includes P itself, so the code asks w
 
 ## 4 · Build a module
 
-You need Make and rustup for the engine and park measurements. [rust-toolchain.toml](https://github.com/eddieland/loxodrome-rs/blob/main/rust-toolchain.toml) selects Rust and the Wasm target. For the Python route add uv. For TypeScript add Node (22.15 or later) and npm. The Python route can format and fix lint in the rule file.
+You need Make and rustup for the engine and park measurements. [rust-toolchain.toml](https://github.com/eddieland/loxodrome-rs/blob/main/rust-toolchain.toml) selects Rust and the Wasm target. For the Python route add uv. For TypeScript add Node (22.15 or later) and pnpm. The Python route can format and fix lint in the rule file.
 
 Run **one** line. Each builds the same named output, checks the examples and runs the map.
 
@@ -82,7 +82,7 @@ Look in `target/try/tests/park/`. The `.wasm` file contains code and a `rule` se
 
 ## 5 · Watch the host
 
-A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The rule summary is the same on all three routes. On a first TypeScript run, npm setup can print lines before it.
+A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The rule summary is the same on all three routes. On a first TypeScript run, pnpm setup can print lines before it.
 
 ```text
 post.clear 5: 10 examples

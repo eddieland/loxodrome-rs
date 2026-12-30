@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
+from importlib.util import find_spec
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome import output
 from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Loaded, Use, declared_id, python_folder, schema_at
-from loxodrome.rules.load import files as python_files
+from loxodrome.rules.load import Loaded, Use, declared_id, python_folder, rule_files, schema_at
 from loxodrome.rules.schema import Schema
-from loxodrome.rules.sources import Sources, name_of
+from loxodrome.rules.sources import Sources, name_of, relative
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -114,19 +116,20 @@ def run(args: argparse.Namespace) -> int:
     multi = args.command == "judge" or export
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
-    use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
+    use = relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
     if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
+        files = rule_files(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else rule_files(use)
     else:
-        rule = _relative(args.rule)
+        rule = relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
             raise SchemaError(f"{rule}: give a file in rules/ beside schema.toml")
         files = [rule]
+    python = [file for file in files if file.suffix == ".py"]
+    if python:
+        python_folder(use)
     for file in files:
-        if file.suffix == ".py":
-            python_folder(use)
         if export and (file.suffix == ".wasm" or (args.report and file.suffix in (".ts", ".rs"))):
             continue
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
@@ -153,19 +156,15 @@ def run(args: argparse.Namespace) -> int:
         _make("own-measures", f"use={use}")
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
-    python = [file for file in files if file.suffix == ".py"]
-    schema, errors = _prepare(use, [] if lines else python, warn=True)
-    batch = None
-    loaded = None
-    if directory or args.command == "judge":
-        with redirect_stdout(sys.stderr):
-            loaded = Use(use, errors=errors, schema=schema)
-        batch = folder.Folder(loaded, errors)
-    elif errors:
+    schema, errors, ready = _prepare(use, [] if lines else python, warn=True)
+    many = directory or args.command == "judge"
+    if errors and not many:
         print(next(iter(errors.values())), file=sys.stderr)
         return 1
-    elif python:
-        loaded = Use(use, None if export else python[0], schema=schema)
+    with redirect_stdout(sys.stderr if many else sys.stdout):
+        loaded = Use(use, errors=errors if many else None, schema=schema, files=python, sources=ready)
+    builder = folder.Folder(loaded, errors)
+    batch = builder if many else None
     modules = []
     sources = {}
     for file in files:
@@ -182,12 +181,7 @@ def run(args: argparse.Namespace) -> int:
             continue
         try:
             if file.suffix == ".py":
-                if batch:
-                    batch.compile(file, base, module, args.command == "try")
-                else:
-                    status = _compile(use, file, base, module, lines, coverage=args.command == "try", loaded=loaded)
-                    if status:
-                        return status
+                builder.compile(file, base, module, lines or args.command == "try")
             elif export:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
@@ -202,8 +196,8 @@ def run(args: argparse.Namespace) -> int:
             continue
         modules.append(module)
         if multi:
-            if file.suffix == ".py" and loaded:
-                digest = (batch.rules[file] if batch else loaded.rule(str(file))).source
+            if file.suffix == ".py":
+                digest = builder.rules[file].source
                 assert digest is not None
                 sources[str(module)] = digest
             else:
@@ -284,22 +278,19 @@ def run(args: argparse.Namespace) -> int:
 def checking(use: Path, selectors: list[str], errors: dict[Path, str]) -> tuple[Use, folder.Folder]:
     """Select sources before editing, then load the declarations and examples once."""
     python_folder(use)
-    files = python_files(use / "rules")
+    files = all_files = rule_files(use, suffixes=(".py",), allow_empty=True)
     before = Sources(name_of(use / "kinds.py"))
     if selectors:
-        ids = {file: declared_id(file, before) for file in files}
-        files = [file for file, name in ids.items() if str(file) in selectors or name in selectors or name is None]
-    schema, refused = _prepare(use, files, warn=False, sources=before)
-    loaded = Use(use, errors=errors, schema=schema)
+        wanted = {*selectors, None}
+        files = [file for file in files if str(file) in wanted or declared_id(file, before) in wanted]
+    schema, refused, ready = _prepare(use, files, warn=False, sources=before)
+    loaded = Use(use, errors=errors, schema=schema, files=all_files, sources=ready)
     if selectors:
         # A broken folder still fails selector setup. A selected rule that broke
         # during a fix is a failed check, even if its examples no longer load.
         for file, why in errors.items():
-            if (
-                file not in files
-                or file not in loaded.ids
-                or before.source(file).data == loaded.sources.source(file).data
-            ):
+            changed = file in files and before.source(file).data != loaded.sources.source(file).data
+            if not changed or file not in loaded.ids:
                 raise SchemaError(why)
     return loaded, folder.Folder(loaded, refused)
 
@@ -308,7 +299,7 @@ def check(batch: folder.Folder, rules: list[Loaded]) -> dict[Path, str]:
     """Run judge's admission checks, including trials and cached builds, without a map."""
     if not rules:
         return {}
-    root = _relative(batch.schema.folder)
+    root = batch.schema.folder
     work = Path("target", "try", root)
     work.mkdir(parents=True, exist_ok=True)
     layout = work / "schema.json"
@@ -335,28 +326,6 @@ def check(batch: folder.Folder, rules: list[Loaded]) -> dict[Path, str]:
     return batch.errors
 
 
-def _relative(path: Path) -> Path:
-    try:
-        return path.resolve().relative_to(Path.cwd().resolve())
-    except ValueError:
-        raise SchemaError(
-            f"{path} is outside this folder. Run from the folder where the rule's imports begin"
-        ) from None
-
-
-def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False) -> list[Path]:
-    """Choose one file per stem in the caller's order of preference."""
-    folder = use / "rules"
-    by_name: dict[str, Path] = {}
-    for suffix in suffixes:
-        for file in folder.glob(f"*{suffix}"):
-            if file.name != "__init__.py" and file.is_file():
-                by_name.setdefault(file.stem, file)
-    if not by_name and not allow_empty:
-        raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
-    return [by_name[name] for name in sorted(by_name)]
-
-
 def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     if rows is None:
         maps = sorted((use / "data").glob("*.json"))
@@ -375,48 +344,77 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
 
 def _prepare(
     use: Path, rules: list[Path], *, warn: bool, sources: Sources | None = None
-) -> tuple[Schema, dict[Path, str]]:
+) -> tuple[Schema, dict[Path, str], Sources | None]:
     """Finish every Ruff edit before type checking or importing any trusted source."""
     if not rules or not (use / "schema.toml").is_file():
-        return schema_at(use), {}
+        return schema_at(use), {}, None
     sources = sources or Sources(name_of(use / "kinds.py"))
     errors: dict[Path, str] = {}
     inputs: dict[Path, list[Path]] = {}
     for file in rules:
         try:
-            inputs[file] = [item.path for item in sources.files(_relative(file), before_fixes=True)]
+            inputs[file] = [item.path for item in sources.files(file, before_fixes=True)]
         except SyntaxError as error:
-            path = _relative(Path(error.filename or file))
+            path = relative(Path(error.filename or file))
             errors[file] = f"{path}:{error.lineno}:{error.offset}: {error.msg}"
         except (OSError, SchemaError, ValueError, ImportError) as error:
             errors[file] = str(error)
-    paths = list(dict.fromkeys(path for group in inputs.values() for path in group))
-    if warn and paths:
+    paths = sorted({path for group in inputs.values() for path in group})
+    if not paths:
+        return schema_at(use), errors, None
+    if warn:
         what = rules[0] if len(rules) == 1 else f"{len(rules)} files"
         print(
             f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
             file=sys.stderr,
             flush=True,
         )
+    config = Path(__file__).with_name("rule.toml")
+    stamp = Path("target/try", use, ".checked")
+    tools = [Path(spec.origin) for name in ("ruff", "mypy") if (spec := find_spec(name)) and spec.origin]
+    kinds = use / "kinds.py"
+    watched = [*paths, *tools, config, Path(__file__), use / "schema.toml", kinds]
+
+    def key() -> str:
+        inputs = [folder.identity(path) for path in watched]
+        return core.digest(repr((sys.executable, sys.version, inputs)).encode())
+
+    if stamp.is_file() and kinds.is_file() and stamp.read_bytes() == key().encode():
+        return schema_at(use), errors, sources
     diagnostics: dict[Path, str] = {}
-    ruff = ["ruff", "--config", str(Path(__file__).with_name("rule.toml"))]
-    _validate(paths, diagnostics, *ruff, "format")
-    _validate(paths, diagnostics, *ruff, "check", "-q", "--fix", "--output-format", "concise")
+    ruff = ["ruff", "--config", str(config)]
+    writable = [path for path in paths if path.absolute() == path.resolve()]
+    _validate(writable, diagnostics, *ruff, "format")
+    _validate(writable, diagnostics, *ruff, "check", "-q", "--fix", "--output-format", "concise")
+    links = sorted(set(paths) - set(writable))
+    _validate(links, diagnostics, *ruff, "check", "-q", "--output-format", "concise")
     # The layout includes a digest of words.py, which Ruff may have edited.
     schema = schema_at(use)
-    _validate(
-        paths, diagnostics, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"
-    )
+    # mypy otherwise reads pkg/name.py even when pkg already defines name.
+    checked = key()
+    with TemporaryDirectory() as tree:
+        for path in [*paths, kinds]:
+            dest = Path(tree) / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+        flags = "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"
+        _validate(paths, diagnostics, "mypy", *flags, cwd=tree)
+    if not diagnostics:
+        with suppress(PermissionError):
+            stamp.parent.mkdir(parents=True, exist_ok=True)
+            folder.write_text(stamp, checked)
     for rule, group in inputs.items():
-        for path in group:
-            if path in diagnostics:
-                errors[rule] = diagnostics[path]
-                break
-    return schema, errors
+        if why := next((diagnostics[path] for path in group if path in diagnostics), None):
+            errors[rule] = why
+    return schema, errors, None
 
 
-def _validate(paths: list[Path], errors: dict[Path, str], *command: str) -> None:
+def _validate(paths: list[Path], errors: dict[Path, str], *command: str, cwd: str | None = None) -> None:
     """Attribute diagnostics to sources, including helpers shared across batches."""
+    env = os.environ.copy()
+    if cwd:
+        env["PYTHONPATH"] = os.pathsep.join(sys.path)
+        env["MYPY_CACHE_DIR"] = os.path.abspath(env.get("MYPY_CACHE_DIR", ".mypy_cache"))
     known = {str(path): path for path in paths}
     # Bound mypy's working set. Source syntax was already checked during discovery.
     batch = 320
@@ -424,7 +422,9 @@ def _validate(paths: list[Path], errors: dict[Path, str], *command: str) -> None
         files = [p for p in paths[start : start + batch] if p not in errors]
         if not files:
             continue
-        result = subprocess.run([sys.executable, "-m", *command, *files], capture_output=True, text=True)
+        result = subprocess.run(
+            [sys.executable, "-m", *command, *files], cwd=cwd, env=env, capture_output=True, text=True
+        )
         if not result.returncode:
             if command[0] == "mypy":
                 print(result.stdout + result.stderr, end="", file=sys.stderr)
@@ -442,29 +442,6 @@ def _validate(paths: list[Path], errors: dict[Path, str], *command: str) -> None
                 print(NEAREST, file=sys.stderr)
         if not found:
             raise SchemaError(output.strip() or f"{command[0]} failed with exit {result.returncode}")
-
-
-def _compile(
-    use: Path,
-    file: Path,
-    base: Path,
-    module: Path,
-    lines: bool,
-    *,
-    explain: bool = False,
-    coverage: bool = False,
-    loaded: Use | None = None,
-) -> int:
-    loaded = loaded or Use(use, file)
-    one = loaded.rule(str(file))
-    flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    flags.extend(["--kinds", loaded.schema.module.__name__])
-    declared = one.said(loaded.schema)
-    try:
-        folder.compile_rule(one, base, module, declared, flags)
-    except SchemaError:
-        return 2
-    return 0
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:

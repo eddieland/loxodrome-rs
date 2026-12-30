@@ -116,22 +116,23 @@ class Use:
         *,
         errors: dict[Path, str] | None = None,
         schema: Schema | None = None,
+        files: list[Path] | None = None,
+        sources: Sources | None = None,
     ) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema = schema or schema_at(folder)
-        self.sources = Sources(self.schema.module.__name__, self.schema.module)
-        self._load(only, errors)
-
-    def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
-        folder = self.folder
+        self.sources = sources or Sources(self.schema.module.__name__)
+        self.sources.generated = self.schema.module
+        if only is not None:
+            files = [only] if only.parent == folder / "rules" and only.is_file() else []
+        if files is None:
+            files = rule_files(folder, suffixes=(".py",), allow_empty=True)
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
-        for file in files(folder / "rules"):
-            if only is not None and only != file:
-                continue
+        for file in files:
             if errors is None or file not in errors:
                 try:
                     one = Loaded(None, file, sources=self.sources)
@@ -194,9 +195,19 @@ def python_folder(folder: Path) -> None:
                 )
 
 
-def files(folder: Path) -> list[Path]:
-    """The Python files of a folder, by name."""
-    return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
+def rule_files(
+    use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False
+) -> list[Path]:
+    """Choose one file per stem in the caller's order of preference."""
+    folder = use / "rules"
+    by_name: dict[str, Path] = {}
+    for suffix in suffixes:
+        for file in folder.glob(f"*{suffix}"):
+            if file.name != "__init__.py" and file.is_file():
+                by_name.setdefault(file.stem, file)
+    if not by_name and not allow_empty:
+        raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
+    return [by_name[name] for name in sorted(by_name)]
 
 
 def schema_at(folder: Path) -> Schema:
@@ -398,25 +409,12 @@ def _name(file: Path) -> str:
 def declared_id(file: Path, sources: Sources) -> str | None:
     """Recover a single literal @rule id when validation or import failed."""
     try:
-        body = sources.source(file).tree.body
-    except (OSError, SyntaxError, ValueError):
+        tree = sources.source(file).tree
+    except (OSError, SyntaxError, ValueError, SchemaError):
         return None
-    names = {"rule", "loxodrome.rules.rule"}
-    for node in body:
-        if isinstance(node, ast.ImportFrom) and node.module == "loxodrome.rules":
-            names.update(item.asname for item in node.names if item.name == "rule" and item.asname)
-        elif isinstance(node, ast.ImportFrom) and node.module == "loxodrome":
-            names.update(f"{item.asname or 'rules'}.rule" for item in node.names if item.name == "rules")
-        elif isinstance(node, ast.Import):
-            names.update(f"{item.asname}.rule" for item in node.names if item.name == "loxodrome.rules" and item.asname)
-    ids: list[str] = []
-    for node in body:
-        if not isinstance(node, ast.FunctionDef):
-            continue
-        for call in node.decorator_list:
-            if not isinstance(call, ast.Call) or ast.unparse(call.func) not in names:
-                continue
-            arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "id"), None)
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                ids.append(arg.value)
-    return ids[0] if len(ids) == 1 else None
+    calls = settings.decorators(tree, settings.rule_imports(tree))
+    if len(calls) != 1:
+        return None
+    call = calls[0][1]
+    arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "id"), None)
+    return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
