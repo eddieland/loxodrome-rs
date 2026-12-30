@@ -519,16 +519,71 @@ def test_check_names_both_sources_of_a_duplicate(garden: Path, suffix: str) -> N
     assert "ok    swing.c" in run(garden, "check", ".", "swing.c")
 
 
-def test_check_uses_the_exported_id_in_a_checkout(garden: Path) -> None:
+def unreadable_id(garden: Path, other: Path, *selectors: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", ".", *selectors],
+        cwd=garden,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2 and "ok    " not in result.stdout, (result.stdout, result.stderr)
+    assert str(other.relative_to(garden)) in result.stderr and "cannot read the rule id" in result.stderr
+
+
+def test_check_refuses_even_a_computable_id_in_a_checkout(garden: Path) -> None:
     (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
     source = Path("example/playground")
     (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
     other = garden / "rules/earlier.ts"
     other.write_text((source / "rules/swing_room.ts").read_text().replace('"swing.room"', '"swing." + "a"'))
     other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
-    out = run(garden, "check", ".", "swing.a", code=1)
-    assert "two rules are called swing.a" in out and "rules/a.py" in out and "rules/earlier.ts" in out
+    unreadable_id(garden, other, "swing.a")
     assert not (garden / "kinds.ts").exists()
+
+
+@pytest.mark.parametrize(
+    ("suffix", "source"),
+    [
+        ("ts", 'export default rule({ /* id: "other", */ horizon, id: "swing.a" });'),
+        (
+            "rs",
+            '/* outer /* inner */ pub const RULE: Rule<i64> = Rule::new("other", 1); */\n'
+            'pub const RULE: Rule<i64> = Rule::new("swing.a", 1);',
+        ),
+        ("ts", 'const s = `export default rule({id: "other"});`;\nexport default rule({id: "swing.a"});'),
+        ("rs", 'const S: &str = r#"Rule::new("other", 1)"#;\npub const RULE: Rule<i64> = Rule::new("swing.a", 1);'),
+    ],
+)
+def test_check_reads_only_the_live_declaration(garden: Path, suffix: str, source: str) -> None:
+    other = garden / f"rules/other.{suffix}"
+    other.write_text(source)
+    out = run(garden, "check", ".", "swing.a", code=1)
+    assert "two rules are called swing.a" in out and "rules/a.py" in out and f"rules/other.{suffix}" in out
+
+
+@pytest.mark.parametrize(
+    ("suffix", "source"),
+    [
+        ("ts", 'export default rule({id: "other", id: "swing.a"});'),
+        ("ts", 'export default rule({id: "other", ...more});'),
+        ("ts", 'export default rule({id: "other", id});'),
+        ("ts", 'export default rule({id: "other", version: 1}); const extra = rule({id: "swing.a"});'),
+        (
+            "rs",
+            'pub const RULE: Rule<i64> = Rule::new("other", 1);\n'
+            'pub const SECOND: Rule<i64> = Rule::new("swing.a", 1);',
+        ),
+        ("rs", 'pub const RULE: Rule<i64> = Rule::new(concat!("swing.", "a"), 1);'),
+        ("ts", 'const s = `export default rule({id: "swing.a"});`;'),
+        ("rs", 'const S: &str = r#"pub const RULE: Rule<i64> = Rule::new("swing.a", 1);"#;'),
+        ("ts", '// export default rule({id: "other"});'),
+        ("rs", '/* pub const RULE: Rule<i64> = Rule::new("other", 1); */'),
+    ],
+)
+def test_check_needs_one_literal_id(garden: Path, suffix: str, source: str) -> None:
+    other = garden / f"rules/other.{suffix}"
+    other.write_text(source)
+    unreadable_id(garden, other)
 
 
 @pytest.mark.parametrize("suffix", ["ts", "rs"])
@@ -537,13 +592,11 @@ def test_check_cannot_exclude_a_duplicate_from_an_imported_id(garden: Path, suff
     helpers = garden / "helpers"
     helpers.mkdir()
     if suffix == "ts":
-        # The declaration runs in a staged folder without helpers/.
         (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
         (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
         (helpers / "ids.ts").write_text('export const ID = "swing.a";\n')
         declaration, imported = "export default rule", 'import { ID } from "../helpers/ids.ts";'
     else:
-        # Outside a Cargo project only a literal id is available.
         (helpers / "ids.rs").write_text('pub const ID: &str = "swing.a";\n')
         declaration, imported = "pub const RULE", '#[path = "../helpers/ids.rs"] mod ids;\nuse ids::ID;'
     other = garden / f"rules/other.{suffix}"
@@ -551,14 +604,7 @@ def test_check_cannot_exclude_a_duplicate_from_an_imported_id(garden: Path, suff
     other.write_text(text.replace(declaration, f"{imported}\n{declaration}"))
     other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
     for selectors in ((), ("swing.a",)):
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", "check", ".", *selectors],
-            cwd=garden,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 2 and "ok    " not in result.stdout, (result.stdout, result.stderr)
-        assert f"rules/other.{suffix}" in result.stderr and "cannot read the rule id" in result.stderr
+        unreadable_id(garden, other, *selectors)
 
 
 def test_check_counts_shadowed_sources_without_reading_them(garden: Path) -> None:

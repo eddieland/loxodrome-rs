@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import argparse
-import json
-import re
 import shutil
 import subprocess
 import sys
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Loaded, Use, printed, python_folder, schema_at
+from loxodrome.rules.load import Loaded, Use, python_folder, schema_at
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -303,50 +300,13 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
 
 
 def _other_id(file: Path) -> str:
-    """Ask the same declarations as make judge, without building WebAssembly."""
-    root = file.parent.parent
-    try:
-        if file.suffix == ".rs" and (root / "Cargo.toml").is_file():
-            binary = root.resolve().name + "-says"
-            result = subprocess.run(
-                ["cargo", "run", "-q", "--locked", "--offline", "--bin", binary, "--", file.stem],
-                capture_output=True,
-            )
-        elif file.suffix == ".ts" and Path("typescript/said.mjs").is_file():
-            from loxodrome.rules.fuzz.builds import Builds
+    """Load the syntax parsers only when a Python check encounters another language."""
+    from loxodrome.rules.rule_ids import literal
 
-            with TemporaryDirectory() as tmp:
-                builds = Builds(Path(tmp))
-                builds.stage(root, measures=False)
-                folder = builds.root / root
-                (folder / "kinds.ts").write_text(printed("typescript", root / "schema.toml"), encoding="utf-8")
-                result = subprocess.run(
-                    ["node", "typescript/said.mjs", folder, builds.root / file],
-                    input=b"[]",
-                    capture_output=True,
-                    timeout=10,
-                )
-        else:
-            result = None
-        if result is None or result.returncode:
-            # A broken example can still leave a direct literal after the imports.
-            # Never search through conditional declarations, examples or helpers.
-            header = r"(?:\s|//[^\n]*|/\*.*?\*/|(?:import|use)\s+[^;]+;)*"
-            declaration = (
-                r"pub\s+const\s+RULE\s*:\s*Rule<[^;=]+>\s*=\s*Rule::new\(\s*"
-                if file.suffix == ".rs"
-                else r"export\s+default\s+rule\(\s*\{\s*id\s*:\s*"
-            )
-            match = re.match(
-                header + declaration + r"""(["'])([\w.-]+)\1\s*,""", file.read_text(encoding="utf-8"), re.S
-            )
-            return match[2] if match else ""
-        name = json.loads(result.stdout)["rule"]["id"]
-        if isinstance(name, str) and name.strip():
-            return name
-    except (OSError, ValueError, KeyError, TypeError, SchemaError, subprocess.TimeoutExpired):
-        pass
-    return ""
+    try:
+        return literal(file.read_bytes(), rust=file.suffix == ".rs")
+    except (OSError, UnicodeError):
+        return ""
 
 
 def _relative(path: Path) -> Path:

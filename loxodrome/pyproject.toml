@@ -27,6 +27,9 @@ classifiers = [
 
 dependencies = [
     "typing-extensions>=4.12.2",
+    "tree-sitter>=0.26,<0.27",
+    "tree-sitter-rust>=0.24,<0.25",
+    "tree-sitter-typescript>=0.23,<0.24",
     "mypy>=2.4,<3",
     "ruff>=0.17,<0.18",
 ]
