@@ -23,7 +23,7 @@ consumer uses the Linux x86-64 stable ABI wheel while ARM builds. We ruled
 out a second dispatch, rebuilding at publish time and dropping platforms.
 The owner's dry run at `1e49270` took 7.5 minutes.
 
-A bare environment starts unasked. Each publisher checks that the owner
+A bare environment starts unasked. The gate, a rehearsal and each publisher check that eddie-on-gh
 is its sole required reviewer. GitHub enforces approval on every attempt.
 Keep bypass disabled. Only publishers receive OIDC.
 

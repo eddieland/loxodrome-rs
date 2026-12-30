@@ -182,7 +182,7 @@ def _output(key: str, value: bool) -> None:
 
 
 def _wait_for_pypi(version: str, expected: dict[Path, str]) -> None:
-    for _ in range(12):
+    for _ in range(48):  # Registries can take a few minutes to show an upload.
         if not missing_wheels(version, expected):
             return
         time.sleep(5)
@@ -211,7 +211,7 @@ if __name__ == "__main__":
             _wait_for_pypi(version, wheels(version))
             _output("npm", missing_npm(version))
         case ["verify-npm"]:
-            for _ in range(12):
+            for _ in range(48):  # Registries can take a few minutes to show an upload.
                 if not missing_npm(version):
                     break
                 time.sleep(5)
