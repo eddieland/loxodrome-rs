@@ -194,8 +194,7 @@ commands, and belongs in `host/`.
 | `lox-judge --release`, stripped, for comparison | 15.6 MB | |
 
 Before `explain`, `report`, `find` and `schema-change` the three were 23.1,
-17.2 and 13.6 MB. The tracing of a judgement in `loxodrome-profile` is most
-of the difference. clap, completion and the frame are 1.6 MB, and the host
+17.2 and 13.6 MB. They bring `loxodrome-profile` along. clap, completion and the frame are 1.6 MB, and the host
 with Wasmtime is the rest. The native part of the wheel is 30.1 MB here. clap
 has only the features `std`, `help`, `usage`, `error-context` and
 `suggestions`.
