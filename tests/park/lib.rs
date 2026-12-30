@@ -65,6 +65,7 @@ pub mod rules {
     frame_posts,
     frame_sheet,
     net_tested,
+    permit_signed,
     pit_sides,
     pit_size,
     post_apron,

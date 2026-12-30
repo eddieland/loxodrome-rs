@@ -342,6 +342,15 @@ impl Map {
     })
   }
 
+  /// Only a live row whose concrete kind declares no drawing, even by
+  /// inheritance.
+  pub(crate) fn without_geometry(&self, thing: Thing) -> bool {
+    self
+      .layout
+      .get(usize::from(self.kind(thing)))
+      .is_some_and(|k| k.shape == Shape::None)
+  }
+
   /// True for area kinds only. A closed line remains a line.
   pub fn is_area(&self, thing: Thing) -> bool {
     let kind = self.layout.get(usize::from(self.kind(thing)));

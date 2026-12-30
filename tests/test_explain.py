@@ -46,6 +46,12 @@ def one(key: str, rows: Path, status: str, profile: Path | None = None) -> dict[
     return answer
 
 
+def test_an_unsigned_permit_has_no_default_map_pin() -> None:
+    answer = one("permit.signed/P", PARK / "permits.json", "finding")
+    assert answer["at"] is None and answer["no_place"] is True and not answer["explicit"]
+    assert answer["readings"][0]["measured"] == 1
+
+
 def test_stopped_call_is_replayed_on_its_own_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rules = tmp_path / "faults/rules"
     rules.mkdir(parents=True)
