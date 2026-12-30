@@ -41,8 +41,10 @@ settings is refused, so an edit can never silently lose to another source.
 Write the value itself in the decorator, including inside ranges and
 [exceptions](numbers.md#write-the-code). For a limit in millimetres,
 `value=1500` and `value=mm(1500)` mean the same thing. Lox reads the
-literal from the source. It refuses names, calculations and other calls
-because a helper could change their answers. The measuring function
+literal from the source. Write whole numbers in decimal. Import each
+name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule`.
+Avoid aliases, star imports and other module definitions of those names.
+Otherwise Python could read `mm(2)` as two metres. The measuring function
 can still use constants.
 
 The engine checks both forms and applies the same profiles. Moving

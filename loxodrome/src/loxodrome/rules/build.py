@@ -275,6 +275,18 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
+def _settings_error(files: list[Path]) -> bool:
+    # Give the same repair even when mypy or Ruff also rejects the spelling.
+    try:
+        for file in files:
+            if not file.with_suffix(".toml").is_file():
+                settings.read(file)
+    except SchemaError as error:
+        print(error, file=sys.stderr)
+        return True
+    return False
+
+
 def _validate(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
@@ -287,15 +299,8 @@ def _validate(files: list[Path]) -> int:
     # A missing module can instead give exit 1 and only a launcher error.
     if checked.returncode and not checked.stdout.strip():
         raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
-    if checked.returncode:
-        # A missing name in a setting has the same repair as a bound name.
-        try:
-            for file in files:
-                if not file.with_suffix(".toml").is_file():
-                    settings.read(file)
-        except SchemaError as error:
-            print(error, file=sys.stderr)
-            return 1
+    if checked.returncode and _settings_error(files):
+        return 1
     if checked.stdout or checked.stderr:
         print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:
@@ -326,6 +331,8 @@ def _validate(files: list[Path]) -> int:
                 raise SchemaError(
                     (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
                 )
+            if _settings_error(files):
+                return 1
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0

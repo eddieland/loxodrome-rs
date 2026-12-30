@@ -138,6 +138,13 @@ def test_fractional_limit_is_a_literal_of_the_wrong_type(tmp_path: Path) -> None
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("value=2000", "value=0x1"),
+        ("value=2000", "value=-(0X1)"),
+        ("value=2000", "value=mm(0b10)"),
+        ("1500, 2500", "0o10, 2500"),
+        ("Length, value=2000", "Length, *[], value=2000"),
+        ('"chute.run",', '"chute.run", *[],'),
+        ("When(any_of=", "When(*[], any_of="),
         ("value=2000", "value=MAXIMUM"),
         ("value=2000", "value=mm(MAXIMUM)"),
         ("value=2000", "value=mm(2000, 1)"),
@@ -171,9 +178,63 @@ def test_settings_are_literals_at_every_depth(tmp_path: Path, old: str, new: str
     )
 
 
+@pytest.mark.parametrize(
+    ("binding", "name"),
+    [
+        ("from loxodrome.rules import meters as mm", "mm"),
+        ("from other import mm", "mm"),
+        ("def mm(n): return n", "mm"),
+        ("class When: pass", "When"),
+        ("for AtMost in []: pass", "AtMost"),
+        ("if True: Length = int", "Length"),
+        ("from loxodrome.rules import AtLeast as Input", "Input"),
+        ("import helper as rule", "rule"),
+        ("When = object", "When"),
+    ],
+)
+def test_inline_names_have_one_binding(tmp_path: Path, binding: str, name: str) -> None:
+    file = inline(park(tmp_path, "chute_run"))
+    code = file.read_text().replace("value=2000", "value=mm(2000)").replace("@rule(", binding + "\n@rule(")
+    with pytest.raises(SchemaError, match=rf"chute_run.py:\d+: .*from loxodrome.rules import {name}\b"):
+        settings.read(file, code.encode())
+
+
+@pytest.mark.parametrize(
+    ("imports", "spelling"),
+    [
+        ("from loxodrome.rules import meters as mm", "mm(1500)"),
+        ("import loxodrome.rules as r", "r.mm(1500)"),
+        ("from loxodrome.rules import mm as distance", "distance(1500)"),
+        ("", "mm(1500)"),
+    ],
+)
+def test_inline_unit_needs_a_direct_import(tmp_path: Path, imports: str, spelling: str) -> None:
+    file = inline(park(tmp_path, "post_tether"))
+    code = file.read_text().replace(", mm, ", ", ").replace("value=1500", f"value={spelling}")
+    file.write_text(imports + "\n" + code)
+    assert "from loxodrome.rules import mm" in command(tmp_path, "check", PARK, status=1)
+
+
+def test_rule_import_is_also_direct(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    code = file.read_text().replace(", rule\n", ", rule as check\n").replace("@rule(", "@check(")
+    with pytest.raises(SchemaError, match="from loxodrome.rules import rule"):
+        settings.read(file, code.encode())
+
+
+def test_no_star_import_and_no_search_inside_local_scopes(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    code = file.read_text()
+    with pytest.raises(SchemaError, match="from loxodrome.rules import AtMost"):
+        settings.read(file, code.replace("AtMost, Example, Measured, draw, fails, no_verdict, rule", "*").encode())
+    local = "def helper(AtMost):\n    rule = AtMost\nclass C:\n    AtMost = 1\n"
+    assert settings.read(file, (local + code).encode()).text == settings.read(file).text
+
+
 def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
-    source = file.read_text().replace("max_posts", "max_posts_mm").replace("value=2", "value=mm(2)")
+    source = "from loxodrome.rules import mm\n" + file.read_text()
+    source = source.replace("max_posts", "max_posts_mm").replace("value=2", "value=mm(2)")
     with pytest.raises(SchemaError, match="literal value here"):
         settings.read(file, source.encode())
 
@@ -241,7 +302,7 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         builds = [step["judge"]["builds"]["post.clear"] for step in (first, changed)]
         assert builds[0]["module"] == builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
         file.write_text(initial.replace("1100", "0x1"))
-        assert "error" in answer()["build"]
+        assert "literal value here" in answer()["build"]["error"]
         file.write_text(initial.replace('"error"', '"bad"'))
         assert "severity" in answer()["build"]["error"]
         file.write_text(initial)
@@ -284,17 +345,25 @@ def test_an_older_override_beside_wasm_still_applies(tmp_path: Path) -> None:
     assert not after["stopped"] and not after["findings"] and len(after["passed"]) == 3
 
 
-def test_computed_defaults_are_refused_before_import(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("old", "new", "repair"),
+    [
+        ("value=2", "value=DEFAULT+1", "literal value here"),
+        ("value=2", "value=2, *[]", "literal value here"),
+        ("AtMost, Example, Measured, draw, fails, no_verdict, rule", "*", "from loxodrome.rules import AtMost"),
+    ],
+)
+def test_same_repair_before_import_and_on_compile(tmp_path: Path, old: str, new: str, repair: str) -> None:
     file = inline(park(tmp_path, "frame_posts"))
-    file.write_text("from missing import DEFAULT\n" + file.read_text().replace("value=2", "value=DEFAULT+1"))
-    assert "literal value here" in command(tmp_path, "check", PARK, status=1)
+    file.write_text(file.read_text().replace(old, new))
+    assert repair in command(tmp_path, "check", PARK, status=1)
     result = subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", "compile", file.relative_to(tmp_path)],
         cwd=tmp_path,
         capture_output=True,
         text=True,
     )
-    assert result.returncode and "literal value here" in result.stderr and "shared number" in result.stderr
+    assert result.returncode and repair in result.stderr
 
 
 def command(folder: Path, *args: str | Path, status: int = 0) -> str:

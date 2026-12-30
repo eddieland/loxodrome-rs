@@ -77,35 +77,84 @@ def _toml(value: object) -> str:
     raise ValueError("use strings, booleans and integers")
 
 
-def _decorator(tree: ast.Module) -> ast.Call | None:
+def _decorator(tree: ast.Module, aliases: dict[str, str]) -> ast.Call | None:
     """The direct @rule call. Legacy declarations need no rewriting."""
     calls = [
         c
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
         for c in node.decorator_list
-        if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "rule"
+        if isinstance(c, ast.Call)
+        and (
+            (isinstance(c.func, ast.Name) and (c.func.id == "rule" or aliases.get(c.func.id) == "rule"))
+            or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule")
+        )
     ]
     return calls[0] if len(calls) == 1 else None
 
 
-def _limits(tree: ast.Module, call: ast.Call) -> list[ast.Call]:
+def _check_imports(file: Path, tree: ast.Module, call: ast.Call, aliases: dict[str, str]) -> None:
+    """Recognise only direct imports that have no competing module binding."""
+    direct: set[str] = set()
+    other: set[str] = set()
+    pending: list[ast.AST] = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level:
+            for item in stmt.names:
+                if item.asname or item.name in direct or item.name == "*" or stmt.lineno >= call.lineno:
+                    other.add(item.asname or item.name)
+                else:
+                    direct.add(item.name)
+        else:
+            pending.append(stmt)
+
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            other.add(node.name)
+            # Defaults and decorators run outside the local body.
+            pending.extend(n for n in ast.iter_child_nodes(node) if not isinstance(n, ast.stmt))
+            continue
+        if isinstance(node, ast.Lambda):
+            pending.append(node.args)
+            continue
+        if isinstance(node, ast.comprehension):
+            pending.extend([node.iter, *node.ifs])
+            continue
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            other.add(node.id)
+        elif isinstance(node, ast.alias):
+            other.add(node.asname or node.name.split(".")[0])
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            other.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            other.add(node.rest)
+        pending.extend(ast.iter_child_nodes(node))
+
+    syntax = CONSTRUCTORS | {"Length", "mm", "When", "rule"}
+    parts = [k.value for k in call.keywords if k.arg in ("limit", "numbers", "exceptions")]
+    for part in [*parts, call.func]:
+        for use in ast.walk(part):
+            if not isinstance(use, (ast.Name, ast.Attribute)):
+                continue
+            written = use.id if isinstance(use, ast.Name) else use.attr
+            name = written if written in syntax else aliases.get(written)
+            if name in syntax and (
+                not isinstance(use, ast.Name) or written != name or name not in direct or name in other or "*" in other
+            ):
+                raise SchemaError(
+                    f"{file}:{use.lineno}: write `from loxodrome.rules import {name}` above @rule. "
+                    f"Remove aliases, star imports and other bindings for {name}."
+                )
+
+
+def _limits(call: ast.Call) -> list[ast.Call]:
     """Direct constructors in declaration order, starting with the primary limit."""
-    # A user-defined limit can take its own unrelated value= keyword.
-    imported = {
-        alias.name
-        for stmt in tree.body
-        if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
-        for alias in stmt.names
-        if not alias.asname and alias.name in CONSTRUCTORS
-    }
     args = {k.arg: k.value for k in call.keywords}
     first, extra = args.get("limit"), args.get("numbers", ast.List(elts=[]))
     if isinstance(first, ast.Call) and isinstance(extra, (ast.List, ast.Tuple)):
         numbers = [first, *(n for n in extra.elts if isinstance(n, ast.Call))]
-        if len(numbers) == 1 + len(extra.elts) and all(
-            isinstance(n.func, ast.Name) and n.func.id in imported for n in numbers
-        ):
+        if len(numbers) == 1 + len(extra.elts):
             return numbers
     return []
 
@@ -122,13 +171,21 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             tree = ast.parse(source)
         except SyntaxError as error:
             raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
-        if call := _decorator(tree):
-            numbers = _limits(tree, call)
+        aliases = {
+            item.asname: item.name
+            for stmt in tree.body
+            if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
+            for item in stmt.names
+            if item.asname
+        }
+        if call := _decorator(tree, aliases):
+            numbers = _limits(call)
             args = [k for k in call.keywords if k.arg in (*OPTIONS, "exceptions")]
             args += [k for n in numbers for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
             if args:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
+                _check_imports(file, tree, call, aliases)
                 return _inline(file, source, call, numbers)
     return Settings(beside)
 
@@ -143,7 +200,15 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             f"{file}:{line}: write the literal value here or use a shared number in {file.with_suffix('.toml')}"
         )
 
-    if not numbers or any(k.arg is None for c in [call, *numbers] for k in c.keywords):
+    code = source.splitlines(True)
+    for node in ast.walk(call):
+        if isinstance(node, ast.Starred) or (isinstance(node, ast.keyword) and node.arg is None):
+            raise refused(node.lineno)
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            # The AST stores 0x1 and 1 alike. The guest compiler takes decimal integers.
+            if code[node.lineno - 1][node.col_offset : node.col_offset + 2].lower() in (b"0x", b"0o", b"0b"):
+                raise refused(node.lineno)
+    if not numbers or any(not isinstance(n.func, ast.Name) or n.func.id not in CONSTRUCTORS for n in numbers):
         raise refused(call.lineno)
 
     def literal(arg: ast.expr, name: str = "") -> Any:
@@ -251,8 +316,7 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                     raise SchemaError(f"{file}:{item.lineno}: {error}") from None
             emit(key.lineno, "]")
 
-    # Python also accepts e.g. 0x1. Only plain decimal edits can skip the guest compiler.
-    code = source.splitlines(True)
+    # Only plain decimal edits can skip the guest compiler.
     for row, start, end in sorted(edits, reverse=True):
         if code[row][start:end].isdigit():
             code[row] = code[row][:start] + b"?" + code[row][end:]
