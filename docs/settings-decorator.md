@@ -45,6 +45,16 @@ that constant changes. Imports, aliases, calls, reassignment and mutation
 can hide the value from a reader that does not run Python, so write the
 literal directly in those cases. See [exceptions and extra numbers](numbers.md#write-the-code).
 
+For Python sources, `lox check`, `compile` and `judge` import the rule,
+including on a cache hit or with an installed wheel. Lox compares the
+literals with a snapshot of what `@rule` received. If an imported helper
+changed a value, the error gives the line and both values. [Watch](watch.md)
+repeats this check on edits. Run these commands only on trusted code.
+Restart a long-lived Python session after editing imported files.
+
+A standalone Wasm module or a kept run uses its own declaration. It
+reads no Python defaults and cannot attest to the source that produced it.
+
 The engine checks both forms and applies the same profiles. Moving the
 settings preserves the rule section, examples and verdicts. The source
 digest changes. New line numbers can change fault locations in Wasm code
