@@ -69,9 +69,14 @@ pub fn print(layout: &Layout) -> String {
         (_, None) => "link",
         (_, Some(_)) => "reverse",
       });
+      // Keep the author's property text intact for schema introspection.
+      let note = match one.link_comment() {
+        "" => String::new(),
+        text => format!("    # {text}\n"),
+      };
       let _ = write!(
         body,
-        "\n    {name}: {holds} = {made}\n    \"{}\"\n",
+        "\n{note}    {name}: {holds} = {made}\n    \"{}\"\n",
         escaped(&one.about)
       );
     }

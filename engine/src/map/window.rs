@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use self::outline::Outline;
-use super::{Holds, Map, Thing};
+use super::{Column, Holds, Map, Thing};
 use crate::frame::{Ecef, LocalFrame};
 use crate::grid::MAX_EXTENT_M;
 use crate::nearby;
@@ -121,9 +121,10 @@ impl Window {
   }
 
   pub(super) fn incoming(&self, map: &Map, target: Thing, property: usize) -> Option<u8> {
-    let reverse = map.schema.properties.get(property)?;
-    reverse.reverse_of.as_ref()?;
-    let sources = reverse.to.iter().copied();
+    let (Column::Reverse { source_kinds, .. }, _) = map.column(target, property)? else {
+      return None;
+    };
+    let sources = source_kinds.iter().copied();
     let first = sources.clone().find(|&k| self.tables[k as usize].is_some())?;
     let Some(&radius) = self.radius_um.get(&property) else {
       return Some(first);
@@ -294,12 +295,16 @@ mod tests {
     let inner = start("inner");
     let edge = session::link_at(inner, 2, 0);
     assert_eq!(session::link_count(inner, 3), 0);
+    assert_eq!(session::list_count(session::incoming(inner, 3)), 0);
     assert!(session::near_thing(inner, kinds(), 2e6) >= 0);
     assert_eq!(session::near_thing(edge, kinds(), 2e6), -1);
     blocked("left");
     start("inner");
     assert_eq!(session::near_place(session::place_on(edge, 0), kinds(), 2e6), -1);
     blocked("left");
+    start("inner");
+    assert_eq!(session::incoming(edge, 3), -1);
+    blocked("thing");
     start("inner");
     assert_eq!(session::link_count(edge, 3), -1);
     blocked("thing");
@@ -312,6 +317,74 @@ mod tests {
     start("inner");
     assert_eq!(session::links_to(inner, 2, edge), 1);
     session::drop_map(handle);
+  }
+
+  // left and right inherit both.likes. Naming left on the reverse
+  // resolves that shared column, even though thing also has a likes field.
+  fn narrow_reverse(rows: Value) -> i32 {
+    let mut layout = schema();
+    layout["kinds"][2]["is"] = json!(["has_point"]);
+    layout["kinds"][2]["properties"][3]["type"] = json!("left");
+    let mut likes = layout["kinds"][2]["properties"][2].clone();
+    likes["number"] = json!(6);
+    layout["kinds"][3]["properties"][0] = likes;
+    let mut map = Map::new(Schema::read(&signed(layout).to_string()).unwrap()).unwrap();
+    edit(&mut map, &rows.to_string()).unwrap();
+    with(|s| s.hold_map(map))
+  }
+
+  #[test]
+  fn a_narrow_reverse_needs_coverage_of_sibling_tables() {
+    let mut rows = json!({
+      "crs":"OGC:CRS84", "thing":[{"id":"P","plan":[99000,0]}],
+      "left":[{"id":"N","plan":[98000,0],"likes":["P"]}],
+      "right":[{"id":"S","plan":[105000,0],"likes":["P","P"]}]
+    });
+    let whole = narrow_reverse(rows.clone());
+    let post = start("P");
+    assert_eq!(session::link_count(post, 3), 2);
+    session::drop_map(whole);
+
+    rows["right"] = json!([]);
+    rows["covers"] = json!({"shell":square(),"kinds":{"left":"world"},"incoming_m":{"both.likes":2}});
+    let window = narrow_reverse(rows);
+    let post = start("P");
+    assert_eq!(session::link_count(post, 3), -1);
+    blocked("right");
+    start("P");
+    assert_eq!(session::link_at(post, 3, 0), -1);
+    blocked("right");
+    session::drop_map(window);
+  }
+
+  #[test]
+  fn incoming_uses_the_same_inherited_sources_even_for_an_empty_window() {
+    let mut rows = json!({
+      "crs":"OGC:CRS84", "thing":[{"id":"P","plan":[0,0]}],
+      "left":[{"id":"N","plan":[0,0],"likes":["P"]}],
+      "right":[{"id":"S","plan":[0,0],"likes":["P","P"]}],
+      "covers":{"shell":square(),"kinds":{"left":"world"},"incoming_m":{"both.likes":2}}
+    });
+    let inside = narrow_reverse(rows.clone());
+    let post = start("P");
+    assert_eq!(session::link_count(post, 3), 2);
+    let list = session::incoming(post, 3);
+    assert_eq!(session::list_count(list), 3);
+    let ids = [0, 1, 2].map(|i| {
+      let t = session::list_at(list, i) as Thing;
+      with(|s| s.map().unwrap().id(t).to_owned())
+    });
+    assert_eq!(ids, ["N", "S", "S"]);
+    session::drop_map(inside);
+
+    rows["left"] = json!([]);
+    rows["right"] = json!([]);
+    rows["covers"] = json!({"shell":square(),"kinds":{"left":"world"}});
+    let unbounded = narrow_reverse(rows);
+    let post = start("P");
+    assert_eq!(session::incoming(post, 3), -1);
+    blocked("right");
+    session::drop_map(unbounded);
   }
 
   #[test]

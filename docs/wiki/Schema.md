@@ -4,7 +4,32 @@ For the map header, named geometry, survey heights and profiles start with [a pa
 
 What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
+Forward lists preserve written order and repeats. If frame Z names P twice
+and frame A names it once, P carries two distinct frames. The reverse list
+gives A then Z in ascending map ID byte order, even if Z came first.
+Renaming a frame can change which one a rule sees first.
+
+Declare `links = "Frame"` when Net and Slide inherit `Frame.posts`.
+Naming Net alone still resolves the shared forward column in 0.1.x.
+The engine includes slides and needs coverage for both tables. A generated
+accessor expecting only nets can reject a slide as `missing_thing`.
+
+Use `incoming(post, Post.carries)` in Python or TypeScript and
+`incoming(post, Post::CARRIES)?` in Rust to get Z, Z, A if both frames
+are in that order in the same table. See [which row came first](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#which-row-came-first).
+
 ## How do I add a word?
+
+Check what a rule can already call with `lox find . --words crosses itself`.
+The measurements include generated functions such as `own_crossings`,
+custom declarations and Python methods even when no rule calls them.
+Only measurements with usable inputs appear. For example, a point alone
+cannot cross itself. For an example of `height_um`, the compiler records
+whether the rule called it on `Surveyed` or `MaybeSurveyed`. With
+`[quantity.Angle]`, try `lox find . --words angle between two directions`.
+The catalogue can show `angle_between` before any rule calls it. An example
+needs a recorded call to the helper. The same applies to `turns` on lines.
+See [Find a measurement](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement).
 
 First decide who needs to know it. Start in the folder with `schema.toml`.
 

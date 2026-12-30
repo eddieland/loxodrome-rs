@@ -16,12 +16,14 @@
 | [`frame_posts`](rules::frame_posts::judge) | [`AtMost(max_posts)`](rules::frame_posts::RULE) | Count written entries, including repeats. [Cases](rules::frame_posts::examples) |
 | [`frame_sheet`](rules::frame_sheet::judge) | [`AtLeast(min_posts)`](rules::frame_sheet::RULE) | An omitted post list gives a missing link. An empty list measures zero. [Cases](rules::frame_sheet::examples) |
 | [`net_tested`](rules::net_tested::judge) | [`AtLeast(min_weight_kg)`](rules::net_tested::RULE) | Compare the recorded test weight in kg. The corner and age group can change the limit. [Cases](rules::net_tested::examples) |
+| [`permit_signed`](rules::permit_signed::judge) | [`AtMost(max_unsigned)`](rules::permit_signed::RULE) | An unsigned permit fails without a map pin. [Cases](rules::permit_signed::examples) |
 | [`pit_sides`](rules::pit_sides::judge) | [`AtMost(max_side_mm)`](rules::pit_sides::RULE) | Compare plan lengths, starting with the closing side. Pin the start of the first longest side. [Cases](rules::pit_sides::examples) |
 | [`pit_size`](rules::pit_size::judge) | [`AtLeast(min_size_dm2)`](rules::pit_size::RULE) | Round plan area to whole square decimetres. [Cases](rules::pit_size::examples) |
 | [`post_apron`](rules::post_apron::judge) | [`AtMost(max_pits)`](rules::post_apron::RULE) | For each slide within 2 m count pits within 1 m of its nearest point. [Cases](rules::post_apron::examples) |
 | [`post_clear`](rules::post_clear::judge) | [`AtLeast(min_room_mm)`](rules::post_clear::RULE) | Another post within 300 mm gives zero. Otherwise use the first unlinked frame within 2 m, if any. [Cases](rules::post_clear::examples) |
 | [`post_depth`](rules::post_depth::judge) | [`AtMost(max_levels)`](rules::post_depth::RULE) | Walk each chain of corners. Report a lower bound after four levels or on a missing link. [Cases](rules::post_depth::examples) |
 | [`post_doubles`](rules::post_doubles::judge) | [`AtMost(max_posts)`](rules::post_doubles::RULE) | Deliberate overflow on repeated doubling. Use to test a stop. [Cases](rules::post_doubles::examples) |
+| [`post_entries`](rules::post_entries::judge) | [`AtMost(max_entries)`](rules::post_entries::RULE) | Count each incoming entry. Pin the first source row. [Cases](rules::post_entries::examples) |
 | [`post_keeps`](rules::post_keeps::judge) | [`AtMost(max_posts)`](rules::post_keeps::RULE) | Deliberate state leak. Repeated calls change the count from 2 to 0. [Cases](rules::post_keeps::examples) |
 | [`post_load`](rules::post_load::judge) | [`Below(crowded_at)`](rules::post_load::RULE) | Count carried frames for toddlers and those explicitly without an age group. Equality fails. [Cases](rules::post_load::examples) |
 | [`post_near`](rules::post_near::judge) | [`AtMost(max_gap_mm)`](rules::post_near::RULE) | For a linked pair show the closest place on the frame. Measure from the post before rounding the pin. [Cases](rules::post_near::examples) |

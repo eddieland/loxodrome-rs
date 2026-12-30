@@ -162,6 +162,21 @@ def test_angles_are_compiled_uses(compiled: Path) -> None:
     assert list(hits(compiled, "angle:turn_deg")) == ["chute.shade"]
     assert list(hits(compiled, "measure:angle_between")) == ["chute.shade"]
     assert list(hits(compiled, "angle", "--without", "measure:line_direction_deg")) == ["chute.bend"]
+    for name, question, example in (
+        ("turns", "signed turn at each corner", "chute.bend"),
+        ("angle_between", "angle between two bearings", "chute.shade"),
+    ):
+        first = json.loads(find(compiled, "--words", question, "--json"))["measurements"][0]
+        assert first["name"] == name and first["rule"] == example
+        assert first["source"] == "kinds.py" and set(first["unit"].split(", ")) == {"mdeg", "deg"}
+        assert json.loads(find(compiled, "measure:" + name, "--json"))["measurements"] == [first]
+    # A raw engine import alone can suggest a use, but cannot prove the helper was called.
+    for filename in ("chute_bend", "chute_shade"):
+        module = compiled / "rules" / f"{filename}.wasm"
+        module.write_bytes(module.read_bytes().replace(b"lox.calls", b"lox.older"))
+    catalogue = json.loads(find(compiled, "--measurements", "--json"))["measurements"]
+    examples = {word["name"]: word["rule"] for word in catalogue}
+    assert examples["turns"] is None and examples["angle_between"] is None
 
 
 def test_playground() -> None:
@@ -488,3 +503,525 @@ def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPat
         list(index.sections(index.schema_at(invented)))
     assert os.environ["npm_config_offline"] == "false"
     assert "CARGO_NET_OFFLINE" not in os.environ
+
+
+def test_find_before_any_rule(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    for query, expected in (
+        ("crosses itself", "own_crossings"),
+        ("SELF-intersection", "own_crossings"),
+        ("how far", "distance_to"),
+        ("width", "nearest_gap"),
+        ("closest", "near"),
+        ("overlap", "crossings"),
+        ("bend", "turn_deg"),
+        ("signed turn at each corner", "turns"),
+        ("angle between two directions", "angle_between"),
+        ("signed turn at one vertex", "vertex_turn_deg"),
+        ("slope", "heights"),
+        ("between", "between"),
+        ("sand", "sand"),
+    ):
+        answer = json.loads(find(tmp_path, "--words", *query.split(), "--json"))
+        assert answer["rules"] == []
+        matches = {m["name"]: m for m in answer["measurements"][:5]}
+        assert expected in matches, query
+        hit = matches[expected]
+        assert hit["rule"] is None and hit["about"] and hit["signature"] and hit["unit"]
+    text = find(tmp_path, "--words", "crosses itself")
+    assert "own_crossings(one: Thing) -> list[Place]" in text and "kinds.py" in text
+    overlap = subprocess.check_output([LOX, "find", "--words", "overlap", tmp_path], text=True)
+    assert "crossings(" in overlap and "each drawn position" in overlap
+    assert not (tmp_path / "kinds.py").exists()
+
+
+def test_closest_matches_show_one_line_per_word(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text(
+        (PARK / "schema.toml").read_text()
+        + """
+[measure.frame_width]
+about = '''The width of the frame
+between its ends.
+Use the plan view.'''
+takes = { frame = "Frame" }
+gives = "Length"
+"""
+    )
+    notice = "closest matches, read what each does"
+    words = json.loads(find(tmp_path, "--words", "width", "--json"))["measurements"]
+    assert {w["name"] for w in words} == {"frame_width", "nearest_gap", "paired_gap"}
+    text = find(tmp_path, "--words", "width")
+    assert text.count(notice) == 1
+    assert text.index(notice) < text.index(words[0]["signature"])
+    for word in words:
+        assert word["about"] and len(word["about"].splitlines()) == 1
+        assert word["about"] in text.split(word["signature"], 1)[1].splitlines()[1]
+    assert "The width of the frame between its ends." in text
+    assert notice not in find(tmp_path, "--measurements")
+    assert notice not in find(tmp_path, "--words", "temperature")
+
+
+def test_measurement_evidence(compiled: Path) -> None:
+    answer = json.loads(find(compiled, "--words", "sand", "--json"))
+    sand = next(m for m in answer["measurements"] if m["name"] == "sand")
+    assert sand["signature"] == "sand(chute: Chute) -> Length | None"
+    assert sand["kinds"] == ["Chute"] and "mm" in sand["unit"]
+    assert sand["rule"] == "chute.drops"
+    assert "chute.drops" in find(compiled, "measure:sand")
+    assert "No matches." not in find(compiled, "measure:own_crossings")
+    none = find(compiled, "--words", "turnstile")
+    assert "turnstile" in none and "rules" in none and "measurements" in none and "lox find" in none
+    assert "lox find" in find(compiled, "Post.mystery")
+
+
+def test_guide_and_generated_signatures(tmp_path: Path) -> None:
+    """Every row of the Python guide must find the promised public spellings."""
+    import ast
+    import re
+
+    from loxodrome.rules.find import index, measurements
+    from loxodrome.rules.load import printed
+
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    schema = index.schema_at(tmp_path)
+    table = Path("docs/python/write.md").read_text().split("| What do you want to know? | Which word? |")[1]
+    rows = table.split("\n\n")[0].splitlines()[2:]
+    assert rows
+    for row in rows:
+        _, question, answers, _ = row.split("|")
+        expected = re.findall(r"`(\w+)`", answers)
+        assert expected and set(expected) <= {w.name for w in measurements.search(schema, question, {})}
+    generated = ast.parse(printed("python", schema.file))
+    signatures = {
+        f"{node.name}({ast.unparse(node.args)}) -> {ast.unparse(node.returns)}"
+        for node in generated.body
+        if isinstance(node, ast.FunctionDef) and node.returns
+    }
+    found = measurements.search(schema, "", {})
+    assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
+    own = next(m for m in found if m.name == "own_crossings")
+    assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide"]
+    assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
+    assert all(m.kinds == ["Chute", "Kerb"] for m in measurements.search(schema, "slope", {}))
+    assert "Kerb" not in next(m for m in found if m.name == "knows").kinds
+    assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide"]
+
+
+def test_unused_custom_and_override(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text(
+        (PARK / "schema.toml").read_text()
+        + """
+[measure.turn_deg]
+about = "Ballast for a bend."
+takes = { posts = { list = "Post" } }
+gives = "Weight"
+"""
+    )
+    answer = json.loads(find(tmp_path, "--words", "ballast", "--json"))
+    [custom] = answer["measurements"]
+    assert custom["name"] == "turn_deg" and custom["kinds"] == ["Post"]
+    assert custom["signature"] == "turn_deg(posts: Iterable[Post]) -> Weight"
+    assert "kg" in custom["unit"] and "deg" not in custom["unit"]
+    names = [w["name"] for w in json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]]
+    assert names.count("turn_deg") == 1
+    assert "vertex_turn_deg" in names
+    assert not {"turns", "angle_between"}.intersection(names)
+
+
+def test_word_examples_come_from_calls(tmp_path: Path) -> None:
+    """A title can mention the wrong gap. Both gaps have the same compiled operation."""
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    rule = tmp_path / "rules/post_passage.py"
+    shutil.copy(PARK / "rules/post_passage.toml", rule.with_suffix(".toml"))
+    rule.write_text(
+        (PARK / "rules/post_passage.py")
+        .read_text()
+        .replace("from tests.park.kinds", "from kinds")
+        .replace("Where a post carries", "Instead of paired_gap, where a post carries")
+    )
+    result = json.loads(find(tmp_path, "--words", "paired_gap", "--json"))
+    assert [r["id"] for r in result["rules"]] == ["post.passage"]
+    examples = {m["name"]: m["rule"] for m in result["measurements"]}
+    assert examples["nearest_gap"] == "post.passage"
+    assert examples["paired_gap"] is None
+    assert not (tmp_path / "kinds.py").exists()
+
+
+def test_flat_measurement_catalogue(compiled: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    (compiled / "schema.json").write_text(printed("layout", compiled / "schema.toml"))
+    (compiled / "schema.toml").unlink()
+    for module in [*compiled.glob("rules/*.wasm"), *compiled.glob("measures/*.wasm")]:
+        module.rename(compiled / module.name)
+    answer = json.loads(find(compiled, "--measurements", "--json"))
+    assert not answer["rules"]
+    catalogue = {word["name"]: word for word in answer["measurements"]}
+    assert catalogue["sand"]["rule"] == "chute.drops"
+    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide"]
+    assert catalogue["angle_between"]["rule"] is None
+    assert catalogue["vertex_turn_deg"]["unit"] == "deg"
+    assert catalogue["near"]["rule"] == "post.room"
+    assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
+    assert catalogue["own_crossings"]["rule"] is None
+    assert catalogue["own_crossings"]["source"] == "kinds.py"
+    assert not {"list_new", "along_open", "geometry_of"} & catalogue.keys()
+
+    # A resolved method name alone cannot tell which field was tested.
+    assert catalogue["knows"]["rule"] == "post.room"
+    for module in compiled.glob("*.wasm"):
+        module.write_bytes(module.read_bytes().replace(b"lox.asks_known", b"lox.older_mark"))
+    [knows] = json.loads(find(compiled, "--words", "Thing.knows", "--json"))["measurements"]
+    assert knows["rule"] is None
+
+    # Older modules have no record of the resolved library spelling.
+    for module in compiled.glob("*.wasm"):
+        module.write_bytes(module.read_bytes().replace(b"lox.calls", b"lox.older"))
+    older = json.loads(find(compiled, "--measurements", "--json"))
+    examples = {word["name"]: word["rule"] for word in older["measurements"]}
+    assert examples["near"] is None and examples["distance_to"] is None
+    assert examples["sand"] == "chute.drops"
+
+
+def test_angle_catalogue_needs_the_generated_helpers(tmp_path: Path) -> None:
+    from loxodrome.rules.find import index, measurements
+
+    source = (PLAY / "schema.toml").read_text()
+    for table, provided in [
+        ("", False),
+        ("[quantity.Angle]\nunits = { deg = 1 }", False),
+        ("[quantity.Angle]", True),
+    ]:
+        (tmp_path / "schema.toml").write_text(source + "\n" + table)
+        schema = index.schema_at(tmp_path)
+        names = {w.name for w in measurements.search(schema, "", {})}
+        assert "vertex_turn_deg" in names
+        assert ("turns" in names) == ("angle_between" in names) == provided
+
+
+def test_line_through_needs_places_and_a_resolved_example(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+    [join] = [w for w in words if w["name"] == "line_through"]
+    assert join["signature"] == "line_through(places: Iterable[Place], /) -> Line"
+    assert join["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide"]
+    assert join["source"] == "loxodrome.rules" and join["unit"] == "none"
+    assert "Join two or more places" in join["about"] and join["rule"] is None
+
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/walk_middle.wasm").write_bytes(_module(PARK / "rules/walk_middle.py"))
+    for query in ("line_through", "line through places"):
+        result = json.loads(find(tmp_path, "--words", query, "--json"))
+        assert result["measurements"][0] == join | {"rule": "walk.middle"}
+
+
+def test_generated_example_and_shape_of_places(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    for name in ("chute_turns", "chute_steep", "pit_sides"):
+        source = PARK / f"rules/{name}.py"
+        target = tmp_path / f"rules/{name}.py"
+        target.write_text(source.read_text().replace("from tests.park.kinds", "from kinds"))
+        shutil.copy(source.with_suffix(".toml"), target.with_suffix(".toml"))
+    result = json.loads(find(tmp_path, "--measurements", "--json"))
+    examples = {m["signature"].split("(")[0]: m["rule"] for m in result["measurements"]}
+    assert examples["own_crossings"] == "chute.turns"
+    assert examples["crossings"] is None
+    assert examples["Line.places"] == "chute.steep"
+    assert examples["Area.places"] == "pit.sides"
+
+
+def test_words_keeps_positional_filters_and_evidence(compiled: Path) -> None:
+    for name in ("chute_ends", "chute_crossings"):
+        (compiled / f"rules/{name}.wasm").write_bytes(_module(PARK / f"rules/{name}.py"))
+
+    water = hits(compiled, "Pit.depth", "--words", "water")
+    assert list(water) == ["chute.ends"] and water["chute.ends"]["matches"][0]["name"] == "Pit.depth"
+    assert hits(compiled, "--words", "water", "Pit.depth") == water
+    assert hits(compiled, "--words", "water", "Pit.depth", "judge:Chute") == hits(
+        compiled, "Pit.depth", "judge:Chute", "--words", "water"
+    )
+
+
+def test_words_before_folder_with_filter_after_json(compiled: Path) -> None:
+    for name in ("post_pair", "post_passage"):
+        (compiled / f"rules/{name}.wasm").write_bytes(_module(PARK / f"rules/{name}.py"))
+    room = json.loads(find(compiled, "judge:Post", "--words", "room", "--json"))["rules"]
+    assert {r["id"] for r in room} == {"post.pair", "post.passage", "post.room"}
+    output = subprocess.check_output([LOX, "find", "--words", "room", compiled, "--json", "judge:Post"])
+    assert json.loads(output)["rules"] == room
+
+
+def test_unquoted_words_only_extend_measurement_search(compiled: Path) -> None:
+    (compiled / "rules/chute_enters.wasm").write_bytes(_module(PARK / "rules/chute_enters.py"))
+    assert "chute.enters" in hits(compiled, "--words", "crosses itself")
+    result = json.loads(find(compiled, "--words", "crosses", "itself", "--json"))
+    assert result["rules"] == []
+    assert result["measurements"][0]["name"] == "own_crossings"
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("area of a polygon", {"square_meters"}),
+        ("every drawn position", {"places"}),
+        ("first drawn position", {"start"}),
+        ("last drawn position", {"end"}),
+        ("vertices of a line", {"places"}),
+        ("nearest point on a line", {"nearest"}),
+        ("closest point on the border", {"border_nearest"}),
+        ("height at a point", {"height_at"}),
+        ("minimum", {"min"}),
+        ("maximum", {"max"}),
+        ("average", {"mean"}),
+        ("is a pin inside a fence", {"holds"}),
+        ("count the posts", {"how_many"}),
+        ("count the pins", set()),
+        ("width of a point", set()),
+        ("distance between two points", {"distance_to"}),
+        ("How far along the line is this point?", {"length_before"}),
+        ("How far along the line?", {"length_before"}),
+        ("How far is this point from the line?", {"distance_to"}),
+        ("is a point inside a polygon", {"holds"}),
+        ("is a post inside a pit", {"holds"}),
+        ("temperature of the sand", set()),
+        ("temperature of a line", set()),
+        ("how deep is the sand", {"sand"}),
+        ("depth of the sand", {"sand"}),
+    ],
+)
+def test_question_needs_more_than_a_shared_noun(tmp_path: Path, question: str, expected: set[str]) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    for terms in ([question], question.split()):
+        result = json.loads(find(tmp_path, "--words", *terms, "--json"))
+        assert {m["name"] for m in result["measurements"]} == expected
+    if not expected:
+        assert "No matching measurements" in find(tmp_path, "--words", question)
+
+
+def test_rule_text_is_not_measurement_evidence(compiled: Path) -> None:
+    text = find(compiled, "--words", "temperature of the sand")
+    assert "chute.drops" in text and "No matching measurements" in text and "--measurements" in text
+
+
+def test_point_measurements_require_all_argument_types(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text("""
+name = "pins"
+crs = "OGC:CRS84"
+version = 1
+[kind.Pin]
+about = "A survey mark."
+[kind.Pin.position]
+holds = "point"
+required = true
+about = "Its position."
+[measure.offset]
+about = "Distance from the pin to a path."
+takes = { pin = "Pin", path = "Line" }
+gives = "Length"
+""")
+    result = json.loads(find(tmp_path, "--measurements", "--json"))
+    names = {w["name"] for w in result["measurements"]}
+    assert {"distance_to", "near", "place", "line_through", "direction_deg", "turn_deg"} <= names
+    assert not names & {
+        "square_meters",
+        "holds",
+        "nearest_gap",
+        "heights",
+        "height_um",
+        "max_rate",
+        "between",
+        "crossings",
+        "own_crossings",
+        "border_distance",
+        "place_along",
+        "vertex_turn_deg",
+        "turns",
+        "offset",
+        "knows",
+        "written",
+        "links_to",
+    }
+    assert all(w["kinds"] == ["Pin"] for w in result["measurements"])
+    assert not json.loads(find(tmp_path, "--words", "width", "--json"))["measurements"]
+
+
+def test_knows_excludes_drawings_but_keeps_other_fields(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    schema = tmp_path / "schema.toml"
+    schema.write_text(
+        Path("tests/survey/schema.toml").read_text()
+        + """
+[kind.Slide]
+is = "Chute"
+about = "A slide with a name."
+[kind.Slide.name_tag]
+holds = "text"
+about = "Its name."
+[kind.Pit]
+about = "A pit with an optional outline."
+[kind.Pit.outline]
+holds = "polygon"
+about = "The rim."
+"""
+    )
+    for compiled in (False, True):
+        if compiled:
+            (tmp_path / "schema.json").write_text(printed("layout", schema))
+            schema.unlink()
+        words = json.loads(find(tmp_path, "--words", "knows", "--json"))["measurements"]
+        assert {w["name"]: w["kinds"] for w in words} == {"knows": ["Slide"], "knows_height": ["Chute", "Slide"]}
+
+
+def test_surveyed_height_needs_the_right_receiver(tmp_path: Path) -> None:
+    def vertices(folder: Path) -> dict[str, tuple[list[str], str | None]]:
+        words = json.loads(find(folder, "--measurements", "--json"))["measurements"]
+        return {w["signature"]: (w["kinds"], w["rule"]) for w in words if w["name"] == "height_um"}
+
+    survey = Path("tests/survey")
+    required = {"Surveyed.height_um() -> int": (["Chute"], "chute.drop")}
+    assert vertices(survey) == required
+    (tmp_path / "schema.toml").write_text(
+        (survey / "schema.toml").read_text()
+        + """
+[kind.Path]
+about = "A second survey."
+[kind.Path.route]
+holds = "line_maybe_z"
+unit = "mm"
+datum = "park-bench-1"
+about = "Some heights are missing."
+"""
+    )
+    (tmp_path / "rules").mkdir()
+    source = survey / "rules/chute_drop.py"
+    (tmp_path / "rules/chute_drop.py").write_text(source.read_text().replace("from tests.survey.kinds", "from kinds"))
+    shutil.copy(source.with_suffix(".toml"), tmp_path / "rules")
+    assert vertices(tmp_path) == required | {"MaybeSurveyed.height_um() -> int | None": (["Path"], None)}
+
+
+def test_named_drawing_is_not_an_owner_method(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text(
+        (PLAY / "schema.toml").read_text().replace("required = true", "required = false")
+    )
+    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+    lengths = {w["signature"] for w in words if w["name"] == "length"}
+    assert lengths == {"GeoLine.length() -> Length"}
+    assert all(w["name"] not in {"nearest_gap", "length_before", "height_um", "line_through"} for w in words)
+
+
+def test_a_plan_line_can_give_a_gap_but_not_a_slope() -> None:
+    words = json.loads(find(PLAY, "--measurements", "--json"))["measurements"]
+    names = {w["name"] for w in words}
+    assert {"max_rate", "nearest_gap", "own_crossings"} <= names
+    assert not {"holds", "height_um", "heights", "height_above", "square_meters"} & names
+    assert not json.loads(find(PLAY, "--words", "slope", "--json"))["measurements"]
+
+
+@pytest.mark.parametrize(
+    ("value", "called", "absent"),
+    [
+        ("1 if rope([frame], frame.start()).length() > mm(0) else 0", "Line.length", "Line.places"),
+        ("1 if frame.knows(Frame.posts) else 0", "Thing.knows", "Thing.written"),
+        ("1 if max(mm(0), nearest_gap(frame, frame).min().value) > mm(0) else 0", "Profile.min", "Profile.max"),
+    ],
+)
+def test_example_needs_the_resolved_call(tmp_path: Path, value: str, called: str, absent: str) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "measures").mkdir()
+    shutil.copy(PARK / "measures/park-measures.wasm", tmp_path / "measures")
+    (tmp_path / "rules").mkdir()
+    source = tmp_path / "rules/frame_check.py"
+    source.write_text(f'''from loxodrome.rules import AtMost, Measured, mm, nearest_gap, rule
+from kinds import Frame, rope
+
+@rule("frame.check", version=1, limit=AtMost("most"))
+def frame_check(frame: Frame) -> Measured:
+    """Check the frame."""
+    return Measured({value})
+''')
+    source.with_suffix(".toml").write_text('severity = "error"\nmost = 4\nwhy = "Check the frame."\n')
+    result = json.loads(find(tmp_path, "--measurements", "--json"))
+    examples = {m["signature"].split("(")[0]: m["rule"] for m in result["measurements"]}
+    assert examples[called] == "frame.check"
+    assert examples[absent] is None
+
+
+def test_reverse_only_kind_has_no_property_for_knows(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    schema = tmp_path / "schema.toml"
+    schema.write_text("""
+name = "lots"
+crs = "OGC:CRS84"
+version = 1
+[kind.Bin]
+about = "A bin."
+[kind.Lot]
+about = "Where bins stand."
+[kind.Lot.bins]
+links = "Bin"
+about = "The bins on this lot."
+[kind.Bin.lots]
+links = "Lot"
+reverse = "bins"
+about = "Lots that name this bin."
+[kind.Park]
+is = "Lot"
+about = "A public lot."
+[kind.Pin]
+about = "A marker."
+[kind.Pin.bin]
+link = "Bin"
+about = "The bin it marks."
+""")
+    for compiled in (False, True):
+        if compiled:
+            (tmp_path / "schema.json").write_text(printed("layout", schema))
+            schema.unlink()
+        result = json.loads(find(tmp_path, "--measurements", "--json"))
+        kinds = {word["name"]: word["kinds"] for word in result["measurements"]}
+        assert kinds["knows"] == ["Lot", "Park", "Pin"]
+        assert kinds["links_to"] == ["Bin", "Lot", "Park", "Pin"]
+        assert kinds["written"] == ["Lot", "Park"]
+
+
+@pytest.mark.parametrize(
+    ("properties", "example"),
+    [
+        ("Mark.position", None),
+        ("Mark.rank, Mark.position", None),
+        ("Mark.rank", "mark.presence"),
+    ],
+)
+def test_knows_example_uses_the_recommended_property(tmp_path: Path, properties: str, example: str | None) -> None:
+    (tmp_path / "schema.toml").write_text("""
+name = "marks"
+crs = "OGC:CRS84"
+version = 1
+[kind.Mark]
+about = "A survey mark."
+[kind.Mark.position]
+holds = "point"
+required = true
+about = "Its position."
+[kind.Mark.rank]
+holds = "whole number"
+about = "Its rank."
+""")
+    (tmp_path / "rules").mkdir()
+    source = tmp_path / "rules/mark_presence.py"
+    source.write_text(f'''from loxodrome.rules import AtMost, Measured, rule
+from kinds import Mark
+
+@rule("mark.presence", version=1, limit=AtMost("most"))
+def mark_presence(mark: Mark) -> Measured:
+    """Check a property of the mark."""
+    return Measured(mark.rank if mark.knows({properties}) else 0).at(mark.place())
+''')
+    source.with_suffix(".toml").write_text('severity = "error"\nmost = 4\nwhy = "Check the mark."\n')
+    [word] = json.loads(find(tmp_path, "--words", "knows", "--json"))["measurements"]
+    assert word["kinds"] == ["Mark"]
+    assert word["rule"] == example

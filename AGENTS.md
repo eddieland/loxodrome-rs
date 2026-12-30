@@ -3,7 +3,9 @@
 For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Run source commands only on trusted code. They import the rules and
-Ruff can edit them. Search for an existing rule first. Agree what the
+Ruff can edit them. Search for an existing rule first. Before adding a
+measurement, try `lox find . --words crosses itself` with your own question.
+See [Find a measurement](docs/python/write.md#find-a-measurement). Agree what the
 rule should say before writing it. Keep limits in settings. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
@@ -39,12 +41,19 @@ Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
+Use `fails("P", 1)` for a finding without a pin only when no kind in
+the key declares geometry. A missing drawing still needs attention.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
-For [bends](docs/geometry.md#turns-at-corners), search with `lox find FOLDER angle`.
+For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
+Use `lox find FOLDER angle` to find rules that measure angles.
 Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
+
+When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
+A reverse property lists each source once in map ID order. `incoming`
+keeps repeats and follows the supplied rows within each source table.
 
 Use `line_through` for a path through existing places in a Python rule.
 It checks the whole path. Check individual sides when each must have extent.
