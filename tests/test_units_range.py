@@ -16,6 +16,8 @@ STOP = "Keep the magnitude of a quantity below 2^53 base units."
 ROWS = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0], [10000, 0]], "is_wet": False}]})
 BAD = [
     "(um(1) * 9007199254740992 + um(1)) > um(0)",
+    "um(1) * 9007199254740993 > um(0)",
+    "1000000000000000000 * um(1) > um(0)",
     "um(-9007199254740991) - um(1) < um(0)",
     "sum([um(9007199254740991), um(1)], Length.zero()) > um(0)",
     "m(1e308) > m(0)",

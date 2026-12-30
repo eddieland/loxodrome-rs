@@ -785,8 +785,14 @@ impl Body<'_, '_> {
       self.whole(helper, at, out);
       return Ok(result);
     }
-    self.number_as_float(&one, left.at, out);
-    self.number_as_float(&two, right.at, &mut second);
+    let check_quantity = self.checked_units() && matches!(result, Type::Quantity(_));
+    if check_quantity {
+      self.quantity_number(&one, left.at, out);
+      self.quantity_number(&two, right.at, &mut second);
+    } else {
+      self.number_as_float(&one, left.at, out);
+      self.number_as_float(&two, right.at, &mut second);
+    }
     out.append(&mut second);
     if sign == "/" && !safe {
       self.nonzero(at, out);
@@ -797,7 +803,7 @@ impl Body<'_, '_> {
       "*" => W::F64Mul,
       _ => W::F64Div,
     }));
-    if self.checked_units() && matches!(result, Type::Quantity(_)) {
+    if check_quantity {
       self.exact(at, out);
     }
     Ok(result)

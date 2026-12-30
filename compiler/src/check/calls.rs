@@ -736,9 +736,9 @@ impl Body<'_, '_> {
     Ok(gives)
   }
 
-  /// Convert an integer before checking the scaled result. Out-of-range
-  /// integers round to at least 2^53, so the same guard catches them.
-  fn quantity_number(&mut self, kind: &Type, at: Span, out: &mut Vec<Op>) {
+  /// Like Python's arithmetic with a float, convert an integer scalar
+  /// first. Check the magnitude of the resulting quantity in base units.
+  pub(super) fn quantity_number(&mut self, kind: &Type, at: Span, out: &mut Vec<Op>) {
     if *kind == Type::Int {
       out.push(Op::W(W::F64ConvertI64S));
     } else {
