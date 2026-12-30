@@ -34,4 +34,4 @@ cannot make. To check a committed change locally, run
 ## Changes
 
 - Missing targets in complete drawings now give `schema` because validation can name the bad link. Update literal `missing_thing` in `no_verdict` or `noVerdict` with `lox upgrade FOLDER --write` after review. Add any newly required gap by hand.
-- Reading an omitted optional drawing now gives `missing_value` because only an explicit null means known absence. Update by rebuilding the generated kinds, rules, measurements and hosts for core revision 4. Pass the owner to plan measurements. If another survey can answer the question, choose it by hand with `is_drawn` or `isDrawn`. Review searches that used to skip unlocated neighbours.
+- Reading an omitted optional drawing now gives `missing_value` because only an explicit null means known absence. Update by rebuilding the generated kinds, rules, measurements and hosts for core revision 4. Pass the owner to plan measurements. If another survey can answer the question, choose it by hand with `is_drawn` or `isDrawn`. Unlocated neighbours now prevent a search pass. Choose `near_drawn` or `nearDrawn` by hand only for rules about the drawn subset.

@@ -18,7 +18,7 @@ Look at [chutes.json](https://github.com/eddieland/loxodrome-rs/blob/main/tests/
 ## Which part is missing?
 
 - With an optional drawing use the thing itself for distances and searches. An omitted drawing gives `missing_value` when read. An explicit null gives `None` on the named property. Neither can supply a position. Use `is_drawn(bench)` to check for a plan and `bench.knows(Bench.geometry)` to check whether the field was supplied.
-- An unknown drawing of a requested kind can be anywhere. Even a search with no visible matches gets a gap naming that neighbour. A null drawing is also unlocated. Breaches found on drawn neighbours stand. A plan with missing heights still counts. See [optional drawings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#optional-drawings).
+- An unknown drawing of a requested kind can be anywhere. Even a search with no visible matches gets a gap naming that neighbour. A null drawing is also unlocated. Breaches found on drawn neighbours stand. Use `near_drawn` only when the rule is about the drawn subset. A plan with missing heights still counts. See [optional drawings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#optional-drawings).
 
 - A missing required input ends that measurement. The rule reports a **gap** on what it judged. Read `reason` and `about` together. A missing link list differs from a known link to a missing thing.
 - An optional value with explicit `null` reaches the author as `None` in Python, `null` in TypeScript or `Option::None` in Rust. The rule decides what to do. In Rust `?` propagates an unknown separately.

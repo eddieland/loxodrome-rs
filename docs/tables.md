@@ -211,7 +211,9 @@ In tables a null drawing means the location is unknown. You can state it explici
 Omit the policy when you omit the column. A policy of `"none"` would
 claim a known absence that a packed table cannot express. A JSON row
 can express that distinction on the named property. See
-[optional drawings](geometry.md#optional-drawings).
+[optional drawings](geometry.md#optional-drawings). An unlocated neighbour
+can be inside any search. A finding still stands, but a pass becomes a
+gap naming one unlocated id. Use `near_drawn` for the drawn subset.
 
 | Input | Strict tables | With `recover=True` |
 | --- | --- | --- |
