@@ -37,6 +37,7 @@ mod lex;
 mod lines;
 mod module;
 mod parse;
+mod plain;
 mod tree;
 mod types;
 mod words;
@@ -136,7 +137,9 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
+  let plain = plain::lower(&mut trees[0].1)?;
   let mut world = World::read(&trees, false, generated)?;
+  world.plain = plain;
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
   let any = decorated.iter().any(|(_, above)| above.iter().any(is_rule));
@@ -213,13 +216,14 @@ fn made(
     .iter()
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
-  written(
-    &read(files, generated)?,
-    said,
-    Value::Object(words.collect()),
-    times,
-    build,
-  )
+  let world = read(files, generated)?;
+  if world.plain && said["plain_source"] != loxodrome_digest::digest(&files[0].1) {
+    return Err(Problem::new(
+      Span::TOP,
+      "the declaration does not match this source. Run `lox said` again",
+    ));
+  }
+  written(&world, said, Value::Object(words.collect()), times, build)
 }
 
 /// Pass the reader's JSON tree, including its ordered `files`. Use 1 for
@@ -279,6 +283,18 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   Ok(world)
 }
 
+fn checked(world: &World, rule: &declare::Rule) -> Result<check::Code, Problem> {
+  let code = check::check(world, rule.limit_type.clone(), &rule.numbers)?;
+  let each = rule.each.iter().zip(&code.judges);
+  if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
+    return Err(Problem::new(
+      rule.at,
+      "the function takes other things than `each=` says",
+    ));
+  }
+  Ok(code)
+}
+
 fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
   let rule = declare::rule(world)?;
   let differs = ["id", "version", "kind", "link", "limit", "numbers", "reach", "horizon"]
@@ -291,15 +307,12 @@ fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -
     );
     return Err(Problem::new(rule.at, text));
   }
-  let code = check::check(world, rule.limit_type.clone(), &rule.numbers)?;
-  let each = rule.each.iter().zip(&code.judges);
-  if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
-    return Err(Problem::new(
-      rule.at,
-      "the function takes other things than `each=` says",
-    ));
-  }
+  let code = checked(world, &rule)?;
   let mut section = said.clone();
+  if world.plain {
+    // Build input only. No change to a format 3 rule section.
+    section.as_object_mut().unwrap().shift_remove("plain_source");
+  }
   section["properties"] = json!(world.properties_of(&code.used));
   section["kinds"] = json!(world.tables_of(&code.used));
   section["texts"] = json!(code.texts);

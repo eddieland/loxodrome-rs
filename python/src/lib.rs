@@ -229,6 +229,12 @@ mod rules {
     rule_compiler::command::sources(file).map_err(PyValueError::new_err)
   }
 
+  /// Run the compiler's source checks before importing a plain rule.
+  #[pyfunction]
+  fn check_plain(file: &str, kinds: &str) -> PyResult<String> {
+    rule_compiler::command::check_plain(file, kinds).map_err(PyValueError::new_err)
+  }
+
   /// Which library methods can take a field in the compiled layout.
   #[pyfunction]
   fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {

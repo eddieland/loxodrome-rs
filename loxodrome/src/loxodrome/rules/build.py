@@ -303,8 +303,7 @@ def _settings_error(files: list[Path]) -> bool:
     # Give the same repair even when mypy or Ruff also rejects the spelling.
     try:
         for file in files:
-            if not file.with_suffix(".toml").is_file():
-                settings.read(file)
+            settings.read(file)
     except SchemaError as error:
         print(error, file=sys.stderr)
         return True
@@ -312,6 +311,15 @@ def _settings_error(files: list[Path]) -> bool:
 
 
 def _validate(files: list[Path]) -> int:
+    # Give the author's line before Ruff can move it or discard an unused import.
+    for file in files:
+        source = file.read_bytes()
+        if b"Result" in source or b"limit(" in source:
+            try:
+                settings.read(file, source)
+            except SchemaError as wrong:
+                print(wrong, file=sys.stderr)
+                return 1
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(

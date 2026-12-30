@@ -1,5 +1,6 @@
 """The rule holds on its examples, also elsewhere on Earth, and judges the small map as worked out by hand."""
 
+import importlib
 import json
 import random
 import re
@@ -391,7 +392,7 @@ def test_a_rule_that_does_not_end_is_stopped(monkeypatch: pytest.MonkeyPatch) ->
             except Exception:  # Not even so.
                 continue
 
-    monkeypatch.setattr("loxodrome.rules.check.SECONDS", 0.2)
+    monkeypatch.setattr(importlib.import_module("loxodrome.rules.check"), "SECONDS", 0.2)
     line = ends_never.__code__.co_firstlineno
     [said] = check(USE.schema, _with(USE.rules[0], judge=ends_never, file=Path(__file__)))
     found = re.search(r"swing\.room: it takes more than 0\.2 s, and was at .*, line (\d+)\. Look for a loop", said)
@@ -423,7 +424,7 @@ def test_a_rule_is_stopped_also_if_something_catches_the_first_alarm(monkeypatch
         while True:
             pass
 
-    monkeypatch.setattr("loxodrome.rules.check.SECONDS", 0.2)
+    monkeypatch.setattr(importlib.import_module("loxodrome.rules.check"), "SECONDS", 0.2)
     [said] = check(USE.schema, _with(USE.rules[0], judge=ends_never, file=Path(__file__)))
     assert "swing.room: it takes more than 0.2 s" in said
 
