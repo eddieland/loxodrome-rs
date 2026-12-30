@@ -303,6 +303,8 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return turns(it).toReversed().length;", "toReversed` on turns"),
+  no("Slide", "const bends = turns(it); return bends.toReversed().length;", "toReversed` on turns"),
   no("Slide", `let widest: Post | null = it.posts[0] ?? null;
     if (widest === null) return null;
     for (const one of it.posts) {
