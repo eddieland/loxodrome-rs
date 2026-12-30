@@ -592,7 +592,7 @@ impl Body<'_, '_> {
     let amount = self.keep(&total, out)[0];
     self.walk(values, &source, out, |own, kind, out| {
       if begins == Type::Float || *kind == Type::Float {
-        let text = "add floats in a loop. Python 3.11 and 3.12 give other last digits with `sum`";
+        let text = "add floats in a loop. Python's `sum` corrects for rounding, so its last digits can differ";
         return Err(Problem::new(values.at, text));
       }
       if !kind.fits(&total) {
