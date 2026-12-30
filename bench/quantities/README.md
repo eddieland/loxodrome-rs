@@ -73,3 +73,35 @@ Python or TS, browser integration or the engine's replay logic.
   including intermediates. Distinguish TS whole and fractional expressions
   in the compiler. Leave fractional readings as f64. No fast math,
   reassociation or implicit snaps. Use the shared comparator for steps.
+
+## Python surface and the first drafts
+
+Use the repository's `uv sync --locked` environment for the Python
+commands above and below. With Pyright on PATH, from the repository root
+
+```sh
+. .venv/bin/activate
+python bench/quantities/examples.py
+(cd bench/quantities && mypy --strict surface.py examples.py bits.py)
+pyright --pythonpath "$PWD/.venv/bin/python" bench/quantities/*.py
+mkdir -p target/quantities
+sed 's/  # type: ignore.*//' bench/quantities/examples.py > target/quantities/mistakes.py
+export PYTHONPATH="$PWD/bench/quantities"
+MYPYPATH="$PYTHONPATH" mypy --strict target/quantities/mistakes.py
+pyright --pythonpath "$PWD/.venv/bin/python" target/quantities/mistakes.py
+```
+
+The last two commands should fail six times each. Strict mypy 2.5.0 and
+Pyright 1.1.414 both reject Length + Weight, Length + optional Length,
+counting lengths in kg, supplying a length to a slope limit, adding one
+and multiplying by a weight. A diagnostic the compiler could add is
+“depth can be None. Check it before subtracting from height.” An absent
+column or unknown cell remains a gap even if a known null would skip.
+
+The experiment uses the library's `whole` and Length factors. It models
+selected operations and the reading/limit pair in ordinary Python.
+It cannot be imported into compiled rules. In particular, mypy rejected
+widening inherited operator overloads on Quantity. The probe puts them
+on the concrete kind. Generating leaf signatures would need a compatibility
+test for old Quantity subclasses. No general unit algebra, settings parser
+or geometry wrappers are implemented. See [both drafts](trial.txt).

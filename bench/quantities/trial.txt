@@ -1,0 +1,91 @@
+First drafts, independent agents A and B, no inherited conversation.
+Each was told to use only its card, no tools or feedback, and submit five
+numbered snippets with names in scope. Both got these five independent tasks.
+
+1. Assign clearance a length of 1 m plus 25 mm, then assign its count in mm to n.
+2. Assign total the sum of a list ds of Length, including empty, and longest
+   the maximum or None when empty.
+3. Given height: Length, depth: Length | None, skip if depth is None,
+   otherwise return the excess height over depth floored at zero against
+   declared maximum max_fall_mm.
+4. Given fall and run: Length, return average slope against the declared
+   maximum at nearest whole mm per m, halves away from zero including
+   negative, with an arithmetic gap on zero run.
+5. Assign short whether run: Length snapped to nearest mm is less than
+   min_run: Length, then assign load the sum of 2 kg and 50 g.
+
+A's card
+Length quantities mm(n), meters(n) support +, -, scalar *, /, comparison,
+abs, min, max, sorted, sum with a typed seed. q.count("mm") or q.count("m")
+gives a float. q.rounded("mm") returns Length, half away. a.part_of(b)
+gives a float, zero when b zero. Weight(n, "kg") and Weight(n, "g")
+construct Weight. Return Measured(x) to compare with the declared limit.
+Measured.nothing() skips. Raise NoVerdict("arithmetic", chute) for arithmetic
+gaps. Python round(x) returns nearest int ties even. A slope limit is a
+count in whole mm per m, rounded in the body.
+
+A's draft
+1
+clearance = meters(1) + mm(25)
+n = clearance.count("mm")
+
+2
+total = sum(ds, mm(0))
+longest = max(ds, default=None)
+
+3
+if depth is None:
+    return Measured.nothing()
+return Measured(max(mm(0), height - depth))
+
+4
+if run == mm(0):
+    raise NoVerdict("arithmetic", chute)
+slope = (meters(1) * fall.part_of(run)).rounded("mm")
+return Measured(int(slope.count("mm")))
+
+5
+short = run.rounded("mm") < min_run
+load = Weight(2, "kg") + Weight(50, "g")
+
+B's card
+Length quantities mm(n), m(n) support +, -, scalar *, /, comparison, abs,
+min, max, sorted, sum with a typed seed. Length.zero() is zero. q.count(mm)
+or q.count(m) gives a float. q.nearest(mm(1)) returns Length, half away.
+q.nonnegative() floors at zero. a / b for lengths gives a float.
+slope(fall, run) returns Slope and division by zero gives an arithmetic gap.
+kg(n) and g(n) construct Weight. Return reading(x).at_most(limit) to compare
+with a declared maximum. Skip("why") skips. The declared slope limit
+max_grade_mm_per_m compares at nearest 1 mm per m, halves away.
+
+B's draft
+1
+clearance = m(1) + mm(25)
+n = clearance.count(mm)
+
+2
+total = sum(ds, Length.zero())
+longest = max(ds, default=None)
+
+3
+if depth is None:
+    return Skip("Depth is missing")
+return reading((height - depth).nonnegative()).at_most(max_fall_mm)
+
+4
+return reading(slope(fall, run)).at_most(max_grade_mm_per_m)
+
+5
+short = run.nearest(mm(1)) < min_run
+load = kg(2) + g(50)
+
+Scoring
+One point per task for correct behavior under the card, by inspection
+with both slope calculations executed in examples.py. No partial points.
+A 4/5. The explicit zero guard works. Despite using the right tie rule,
+the temporary length at ±500.5 mm / 1 m gives ±500 instead of ±501.
+B 5/5 for the proposed semantics. Its skip reason blurs known absence
+with missing data. Write “no sand” in this park. The reader was given
+the checked helper and the limit did the rounding. These are different
+responsibilities, so the score cannot establish a syntax preference.
+No complete guest builds, human authors, repeats or timing comparison.

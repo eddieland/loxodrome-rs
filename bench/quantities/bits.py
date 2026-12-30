@@ -8,6 +8,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from surface import Length, mm_per_m, slope
+
 ROOT = Path("target/quantities")
 DOUBLE = ctypes.c_double
 
@@ -23,7 +25,7 @@ def main() -> None:
     native.grade.argtypes, native.grade.restype = [DOUBLE, DOUBLE], DOUBLE
     native.nearest.argtypes, native.nearest.restype = [DOUBLE], DOUBLE
     rng = random.Random(73)
-    cases = [(rng.randrange(-10**8, 10**8), rng.randrange(1, 20 * 10**9)) for _ in range(4096)]
+    cases = [(rng.randrange(-(10**8), 10**8), rng.randrange(1, 20 * 10**9)) for _ in range(4096)]
     pairs = [(float(a), float(b)) for a, b in cases]
     for x in (-501.5, -500.5, -0.5, -0.0, 0.0, 0.5, 500.5, 501.5):
         for y in (math.nextafter(x, -math.inf), x, math.nextafter(x, math.inf)):
@@ -37,6 +39,12 @@ def main() -> None:
         rest, integer = math.modf(value)
         rounded = integer + (rest >= 0.5) - (rest <= -0.5)
         expected = [bits(value), bits(rounded)]
+        try:
+            grade = slope(Length.of_base(a), Length.of_base(b))
+        except ZeroDivisionError:
+            assert not b
+        else:
+            assert [bits(grade.count(mm_per_m)), bits(grade.nearest(mm_per_m(1)).count(mm_per_m))] == expected
         observed = native.grade(a, b)
         assert [bits(observed), bits(native.nearest(observed) if b else observed)] == expected
         if b and bits((a / 1000) / (b / 1e6)) != expected[0]:
