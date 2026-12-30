@@ -58,10 +58,24 @@ On the same map, try sent 1,222 characters for the first ten failed
 comparisons and 21,069 for the full result. The follow-up is `--limit 10 --offset 10`. See
 [the command guide](command.md) for full results and harness evidence.
 
-## Compatibility with the wheel
+## Review on main at `1f73d2a`
+
+The transcripts above preserve the first readings. In the revision the agent
+receives 783 characters for `find . Bin.level`, down from 2,694. The matching
+read is still present. Use `--full` to include every other use of this rule.
+A folder try now gives a command for each rule with more failed comparisons.
+
+The strict byte comparison with the published wheel now reports three
+stdout differences in 45 calls. The measurement search merged to main in
+`f313b0d` updates the root and find help and adds `measurements` to local
+find JSON. All previous fields in that sample still match. All 45 exit
+codes and stderr streams match. To compare just the CLI changes, pass the
+executable from a separate installation of `1f73d2a` to the benchmark.
+
+## Compatibility with the wheel on the earlier base
 
 [The compatibility check](../bench/cli_compatibility.py) compared the 0.1.0
-wheel and this branch in separate folders, with matching inputs and the same
+wheel and the original stack on `c3efaf3` in separate folders, with matching inputs and the same
 Python interpreter version. All 45 sample calls matched on exit status and
 both streams, byte for byte. They cover all 18 old help pages, successful
 and broken checks, local JSON, a kept run and the first watch event. This

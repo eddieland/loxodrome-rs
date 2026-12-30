@@ -77,7 +77,7 @@ an explicit override to enable JSON.
 
 ## Scripts
 
-A script that reads lox output names its format. An agent may start the
+Always name the output format in a script that reads lox. An agent may start the
 script, and child commands inherit its environment. Use `lox --text types .`
 for source text, `lox --json check .` for CLI diagnostics and
 `lox judge . --map map.json --json` for the portable report. Check the
@@ -107,7 +107,6 @@ A new paging option opts into the envelope. For commands without a previous
 JSON mode, either position works. Ordinary said, layout and judge with
 `--record-passes` keep their original JSON. The enhanced guide is
 `lox help COMMAND`. A bare `--help` keeps the original usage page.
-
 
 Each JSON response is one object, one per line for watch. The results stay at
 the root where existing clients read them. Added `cli` contains `command`,

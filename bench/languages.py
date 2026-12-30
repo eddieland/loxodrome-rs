@@ -28,7 +28,7 @@ def builds(work: Path, lang: str, *, single: bool = False) -> None:
 
     def compile_folder(count: int) -> float:
         start = perf_counter()
-        out = subprocess.check_output(["lox", "compile", "--make", PARK], cwd=work, text=True)
+        out = subprocess.check_output(["lox", "--text", "compile", "--make", PARK], cwd=work, text=True)
         seconds = perf_counter() - start
         assert out.count(".wasm") == count, out
         print(lang, out.splitlines()[-1], round(seconds, 3), flush=True)

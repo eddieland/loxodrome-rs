@@ -264,6 +264,19 @@ def test_local_json_stays_portable() -> None:
     assert "cli" not in json.loads(invoke("layout .").stdout)
 
 
+def test_readers_choose_their_format() -> None:
+    invoke("init")
+    page = machine("find . Bin.level", OPENCODE="1")
+    assert page["cli"]["page"]["omitted"] == ["rules[].uses"]
+    assert "uses" not in page["rules"][0] and page["rules"][0]["matches"]
+    assert machine("find . Bin.level --full", OPENCODE="1")["rules"][0]["uses"]
+    assert machine("judge --make --map map.json", 4, OPENCODE="1")["cli"]["status"] == "findings"
+    for env in (dict(OPENCODE="1"), dict(LOX_OUTPUT="text")):
+        assert invoke("--text --help", **env).stdout.startswith("Output: text (--text)")
+        assert "nothing is wrong" in invoke("try rules/bin_fill.py --text", **env).stdout
+        assert machine("layout . --json", **env)["kinds"]
+
+
 def test_format(monkeypatch: pytest.MonkeyPatch) -> None:
     assert invoke("", CI="1", TERM="dumb", OPENCODE="true", AGENT="1").stdout.startswith("Output: text (default)")
     assert "CODEX_THREAD_ID" in machine("--help", CODEX_THREAD_ID="test-thread")["output"]
