@@ -10,8 +10,9 @@ use crate::map::Map;
 use crate::rows::edit;
 use crate::session::{
   begin, border_nearest, crossings, direction_deg, kind, left_of, length_before, line_add, line_direction_deg,
-  line_length, line_new, list_add, list_at, list_count, list_new, name, near_place, near_thing, own_crossings,
-  place_along, place_at, place_distance, place_height, place_on, place_thing, position_count, turn_deg, why, with,
+  line_extend, line_length, line_new, list_add, list_at, list_count, list_new, name, near_place, near_thing,
+  own_crossings, place_along, place_at, place_distance, place_height, place_on, place_thing, position_count, turn_deg,
+  why, with,
 };
 use crate::tests::{draw, open};
 
@@ -677,6 +678,35 @@ fn a_made_line_is_no_larger_than_a_thing_on_the_map() {
   let far = [place_on(0, 0), place_on(1, 0), place_on(1, 1)].map(|place| line_add(made, place));
   assert_eq!((far, reason()), ([1, 2, -1], Some((TOO_SHORT, 1))));
   assert_eq!(position_count(made), 2);
+}
+
+#[test]
+fn a_batch_checks_every_place_and_only_new_lines_request_evidence() {
+  drawn(&[
+    ("line", &[[-15_000.0, 0.0], [0.0, 0.0]]),
+    ("line", &[[0.0, 0.0], [15_000.0, 0.0]]),
+  ]);
+  begin(0, -1);
+  let first = place_on(0, 0);
+  let next = place_on(0, 1);
+  let far = place_on(1, 1);
+  let last = place_on(1, 0);
+  let (old, new) = (line_new(), line_new());
+  assert_eq!(line_add(old, first), 1);
+  assert_eq!(line_extend(new, first, next), 2);
+  with(|s| {
+    let lines = &s.map().unwrap().made;
+    assert!(!lines.get(old as u32).unwrap().keep_route);
+    assert!(lines.get(new as u32).unwrap().keep_route);
+  });
+  assert_eq!(line_extend(new, far, last), -1);
+  assert_eq!(reason(), Some((TOO_SHORT, 1)));
+  let scratch = line_new();
+  assert_eq!(line_extend(scratch, first, last), -1);
+  assert_eq!(line_extend(scratch, -1, -1), -1);
+  assert_eq!(reason(), None); // An expired handle must not inherit the gap.
+  assert_eq!(line_extend(scratch, next, first), -1);
+  assert_eq!(line_extend(scratch, first, first + 256), -1);
 }
 
 #[test]

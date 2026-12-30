@@ -45,6 +45,17 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
 
 
+def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Frozen at v0.1.0 (9811564) with tests/park/strip.json, post.strip and
+    # the park measurements. The measurement used line_add for its own ring.
+    file = Path(__file__).with_name("post-strip-0.1.0.lox").resolve()
+    [finding] = json.loads(open_run(file).output(False)[1])["findings"]
+    assert finding["key"] == "post.strip/P" and "constructed" not in finding
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+    invoke("report", file, "--out", "strip.html", cwd=tmp_path, code=4)
+    assert (tmp_path / "strip.html").is_file()
+
+
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
     file = tmp_path / "park.lox"
     invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)

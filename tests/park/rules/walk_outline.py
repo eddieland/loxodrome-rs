@@ -1,4 +1,17 @@
-from loxodrome.rules import AtMost, Drawn, Example, Measured, NoVerdict, draw, fails, line_through, mm, no_verdict, rule
+from loxodrome.rules import (
+    AtMost,
+    Drawn,
+    Example,
+    Measured,
+    NoVerdict,
+    Place,
+    draw,
+    fails,
+    line_through,
+    mm,
+    no_verdict,
+    rule,
+)
 
 from tests.park.kinds import Kerb, Walk, own_crossings
 
@@ -7,15 +20,19 @@ from tests.park.kinds import Kerb, Walk, own_crossings
 def walk_outline(walk: Walk) -> Measured:
     """The kerbs and their joins must enclose one simple area."""
     left, right = walk.left, walk.right
-    # One collapsed kerb can leave a simple triangle with no crossings.
-    for side in [left, right]:
-        if all(side.start().distance_to(p) == mm(0) for p in side.places()):
-            raise NoVerdict("too_short", side)
-    ring = line_through(left.places() + right.places()[::-1] + [left.start()])
+    ring = line_through(_side(left) + _side(right)[::-1] + [left.start()])
     hits = own_crossings(ring)
     if not hits:
         return Measured(0).at(ring.start())
     return Measured(len(hits)).at(hits[0])
+
+
+def _side(kerb: Kerb) -> list[Place]:
+    # One collapsed kerb can leave a simple triangle with no crossings.
+    points = kerb.places()
+    if all(points[0].distance_to(p) == mm(0) for p in points):
+        raise NoVerdict("too_short", kerb)
+    return points
 
 
 def _walk(*left: tuple[float, float]) -> list[Drawn]:

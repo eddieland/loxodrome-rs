@@ -47,7 +47,10 @@ impl Body<'_, '_> {
   /// Consume the source once. Never let a failed append leave a usable prefix.
   pub(super) fn line_through(&mut self, places: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     let source = self.stream(places, out)?;
-    let [line, first, distinct, count] = std::array::from_fn(|_| self.local(ValType::I32));
+    // Only batch an evaluated list. A generator must stop at the failing
+    // append, before evaluating its next expression.
+    let batch = matches!(source, Source::List(..)) && !matches!(places.kind, Kind::Each(_));
+    let [line, first, distinct, count, start, last] = std::array::from_fn(|_| self.local(ValType::I32));
     Self::word("line_new", out);
     out.extend([set(line), int(0), set(count), int(0), set(distinct)]);
     self.walk(places, &source, out, |own, kind, out| {
@@ -61,11 +64,42 @@ impl Body<'_, '_> {
         ));
       }
       let point = own.keep(kind, out)[0];
-      Self::word("why", out);
-      out.extend([Op::W(W::Drop), get(line), get(point)]);
-      Self::word("line_add", out);
-      out.push(set(count));
-      own.unless_known(count, &Type::Place, Fault::Measured, at, out);
+      if batch {
+        // Group only handles actually seen in order. Repeats, skips and
+        // reversals start a new run, as does reaching the core's bound.
+        out.extend([
+          get(count),
+          Op::W(W::I32Eqz),
+          Op::W(W::If(BlockType::Empty)),
+          get(point),
+          set(start),
+          Op::W(W::Else),
+          get(last),
+          int(1),
+          Op::W(W::I32Add),
+          get(point),
+          Op::W(W::I32Ne),
+          get(point),
+          get(start),
+          Op::W(W::I32Sub),
+          int(256),
+          Op::W(W::I32GeU),
+          Op::W(W::I32Or),
+          Op::W(W::If(BlockType::Empty)),
+        ]);
+        own.extend_line(line, start, last, at, out);
+        out.extend([
+          get(point),
+          set(start),
+          Op::W(W::End),
+          Op::W(W::End),
+          get(point),
+          set(last),
+        ]);
+      } else {
+        own.extend_line(line, point, point, at, out);
+      }
+      out.extend([get(count), int(1), Op::W(W::I32Add), set(count)]);
       // Chord length can be positive even when every edge vanishes
       // on the micrometre grid used by own_crossings.
       out.extend([
@@ -88,6 +122,9 @@ impl Body<'_, '_> {
     })?;
     out.extend([get(count), int(2), Op::W(W::I32LtS)]);
     self.fail_if(code(Fault::ShortLine, at), out);
+    if batch {
+      self.extend_line(line, start, last, at, out);
+    }
     out.extend([
       get(distinct),
       Op::W(W::I32Eqz),
@@ -100,6 +137,14 @@ impl Body<'_, '_> {
     self.miss("too_short", ABOUT_THING, get(owner), int(0), at, out);
     out.extend([Op::W(W::End), get(line)]);
     Ok(Type::Thing(self.shared.world.kinds[LINE].kinds.clone()))
+  }
+
+  fn extend_line(&mut self, line: u32, first: u32, last: u32, at: Span, out: &mut Vec<Op>) {
+    out.extend([get(line), get(first), get(last)]);
+    Self::word("line_extend", out);
+    let result = self.local(ValType::I32);
+    out.push(set(result));
+    self.unless_known(result, &Type::Place, Fault::Measured, at, out);
   }
 
   /// What it takes, and whether that is a list of these.

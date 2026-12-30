@@ -18,7 +18,8 @@ Check **Run details** for missing tables, counts and builds. A [gap](results.md)
 
 A pin on a line made by a rule has a dashed path labelled “Constructed line”.
 Its positions share the drawing allowance. Omit an entire path if it will
-not fit. The pin stays. Only map subjects have ids.
+not fit. The pin stays. Only map subjects have ids. Older modules that
+built lines with `line_add` keep just the pin, including on replay.
 
 ## Use a saved run
 

@@ -11,6 +11,8 @@ pub const FIRST: Thing = 1 << 30;
 /// Scratch path assembled in order from places. It can still be empty.
 #[derive(Debug, Default)]
 pub struct Line {
+  // Older modules made scratch lines too, but never requested route evidence.
+  pub(crate) keep_route: bool,
   /// Angular vertices in nanodegrees, parallel to [`Self::ecef`].
   pub positions: Vec<GridPosition>,
   /// Cartesian metres on the ellipsoid. Survey height stays separate.
@@ -45,6 +47,9 @@ impl Made {
   #[doc = "Borrow a live temporary line. Ordinary thing numbers and unallocated\nslots give `None`."]
   pub fn get(&self, number: Thing) -> Option<&Line> {
     self.lines.get(number.checked_sub(FIRST + self.before)? as usize)
+  }
+  pub(crate) fn get_mut(&mut self, number: Thing) -> Option<&mut Line> {
+    self.lines.get_mut(number.checked_sub(FIRST + self.before)? as usize)
   }
   fn add(&mut self) -> Thing {
     self.lines.push(Line::default());
@@ -109,8 +114,7 @@ impl Map {
     });
     let broken = self.broken_sample(place);
     let thing = self.owner(place).unwrap_or(place.thing);
-    let at = line.checked_sub(FIRST + self.made.before)?;
-    let line = self.made.lines.get_mut(at as usize)?;
+    let line = self.made.get_mut(line)?;
     if line
       .ecef
       .first()

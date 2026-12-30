@@ -1,6 +1,13 @@
 /** The kerbs and their joins must enclose one simple area. */
-import { atMost, draw, example, fails, lineThrough, mm, noVerdict, noVerdictOn, type Position, rule } from "loxodrome/rules";
+import { atMost, draw, example, fails, lineThrough, mm, noVerdict, noVerdictOn, type Place, type Position, rule } from "loxodrome/rules";
 import { Kerb, Walk, ownCrossings } from "../kinds.ts";
+
+function side(kerb: Kerb): Place[] {
+  const points = kerb.places();
+  const start = kerb.start();
+  if (points.every(p => start.distanceTo(p).equals(mm(0)))) throw noVerdictOn("too_short", kerb);
+  return points;
+}
 
 const walk = (...left: Position[]) => [
   draw(Walk, "W", [], { left: "WL", right: "WR" }),
@@ -16,10 +23,10 @@ export default rule({
 
   judge(walk) {
     const left = walk.left, right = walk.right;
-    for (const side of [left, right]) {
-      if (side.places().every(p => side.start().distanceTo(p).equals(mm(0)))) throw noVerdictOn("too_short", side);
-    }
-    const ring = lineThrough(left.places().concat(right.places().toReversed(), [left.start()]));
+    const points = [...side(left)];
+    for (const p of side(right).toReversed()) points.push(p);
+    points.push(left.start());
+    const ring = lineThrough(points);
     const hits = ownCrossings(ring);
     const at = hits[0];
     if (at === undefined) return { value: 0, at: ring.start() };

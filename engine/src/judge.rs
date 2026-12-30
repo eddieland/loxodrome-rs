@@ -850,7 +850,8 @@ struct Pin {
 fn pin_evidence(first: i32, place: i32) -> Pin {
   let constructed = with(|s| {
     let point = s.place(place)?;
-    Some(s.map()?.made.get(point.thing)?.positions.clone())
+    let line = s.map()?.made.get(point.thing)?;
+    line.keep_route.then(|| line.positions.clone())
   });
   Pin {
     at: pin(first, place),

@@ -17,6 +17,7 @@ pub(super) struct Reads {
   lists: HashMap<i32, usize>,
   visited: HashMap<usize, BTreeSet<usize>>,
   lengths: HashMap<i32, usize>,
+  vertices: HashMap<i32, i32>,
   locations: HashMap<i32, Value>,
   profiles: HashMap<i32, &'static str>,
   reading_fields: HashMap<i32, &'static str>,
@@ -170,7 +171,37 @@ impl Reads {
         json!({"id":id(x),"value":with(|s|s.map().filter(|_|got>=0).map(|m|m.schema.table(got as u8).to_owned()))})
       }
       "turn_deg" => json!({"before":a[0],"after":a[1],"value":number(v),"unit":"deg"}),
-      "line_add" => json!({"constructed":true,"at":place(y),"known":got>=0,"value":(got>=0).then_some(got)}),
+      "line_add" | "line_extend" => {
+        // A batch can stop part way through. Only the first rejected
+        // vertex failed, and later places were never read.
+        let count = self.vertices.entry(x).or_default();
+        let after = if got >= 0 {
+          got
+        } else {
+          with(|s| s.map()?.made.get(x as u32).map(|l| l.positions.len() as i32)).unwrap_or(*count)
+        };
+        let last = if op == "line_extend" && z >= y && z.abs_diff(y) < 256 {
+          z
+        } else {
+          y
+        };
+        for handle in y..=last {
+          let known = *count < after;
+          if known {
+            *count += 1;
+          }
+          let mut vertex =
+            json!({"op":op,"constructed":true,"at":place(handle),"known":known,"value":known.then_some(*count)});
+          if !source.is_null() {
+            vertex["code"] = source.clone();
+          }
+          self.events.push(vertex);
+          if !known {
+            break;
+          }
+        }
+        return;
+      }
       "position_count" => {
         let mut r = drawing(x);
         r["value"] = got.into();

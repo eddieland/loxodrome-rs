@@ -726,6 +726,7 @@ macro_rules! each_word {
       near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32;
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
+      line_extend(line: i32, first: i32, last: i32) -> i32;
       list_new() -> i32;
       list_add(list: i32, value: f64) -> i32;
       list_count(list: i32) -> i32;
@@ -1379,6 +1380,28 @@ pub fn line_add(line: i32, place: i32) -> i32 {
     let line = Thing::try_from(line).ok()?;
     let count = session.open_map()?.lengthen(line, &place)?;
     session.known(count).map(|count| count as i32)
+  }))
+}
+
+/// Append up to 256 consecutive live place handles, inclusive, and keep
+/// this line's route for pins. Use the same handle twice for one vertex.
+/// Returns the total count, or −1 on failure. Only an out-of-range
+/// vertex supplies a reason. Discard the line after a failed append.
+pub fn line_extend(line: i32, first: i32, last: i32) -> i32 {
+  handle(with(|session| {
+    session.why = None;
+    if last < first || last.abs_diff(first) >= 256 {
+      return None;
+    }
+    let line = Thing::try_from(line).ok()?;
+    let mut count = 0;
+    for handle in first..=last {
+      let place = session.place(handle)?;
+      let appended = session.open_map()?.lengthen(line, &place)?;
+      count = session.known(appended)?;
+    }
+    session.open_map()?.made.get_mut(line)?.keep_route = true;
+    Some(count as i32)
   }))
 }
 

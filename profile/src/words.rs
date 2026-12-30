@@ -137,6 +137,11 @@ const ALL: &[Word] = &[
     &[Thing, Other, Other],
   ),
   word("line_new", "starts a line that is not on the map", &[]),
+  word(
+    "line_extend",
+    "appends consecutive places and keeps the route for pins",
+    &[Other, Place, Place],
+  ),
   word("line_add", "puts a place at the end of such a line", &[Other, Place]),
   word("list_new", "starts a list for a measurement", &[]),
   word("list_add", "fills a list for a measurement", &[Other, Other]),

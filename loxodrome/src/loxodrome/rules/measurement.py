@@ -172,8 +172,7 @@ def line_through(places: Iterable[Place], /) -> Line:
         for point in places:
             if not isinstance(point, Place):
                 raise TypeError("line_through takes places from this judgement")
-            core.why()
-            count = core.line_add(line, point._n)
+            count = core.line_extend(line, point._n, point._n)
             if count < 0:
                 why = core.why()
                 if why < 0:

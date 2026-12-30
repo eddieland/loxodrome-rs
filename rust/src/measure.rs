@@ -329,7 +329,7 @@ pub fn made<T: Passed>(make: impl FnOnce() -> Known<T>) -> T::Raw {
 
 impl AnyLine {
   /// Make a temporary line in iteration order. Heights round to whole
-  /// micrometres. It expires at the next judgement. Building costs up to three
+  /// micrometres. It expires at the next judgement. Building costs up to two
   #[doc = "engine calls per place. It cannot centre a [`near`] search.\n"]
   /// # Errors
   /// `too_short` if all places coincide on the plan grid or any place
@@ -344,8 +344,7 @@ impl AnyLine {
     let mut distinct = false;
     let mut count = 0;
     for place in places {
-      core::why();
-      count = core::line_add(line, place.number());
+      count = core::line_extend(line, place.number(), place.number());
       if count < 0 {
         let why = core::why();
         assert!(why >= 0, "a place of another judgement");

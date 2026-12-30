@@ -862,8 +862,7 @@ export function lineThrough(places: readonly Place[]): WithSurvey {
   let count = 0;
   for (const point of places) {
     if (!(point instanceof Place)) return fault("lineThrough takes places from this judgement");
-    core.why();
-    count = core.line_add(line, point._number);
+    count = core.line_extend(line, point._number, point._number);
     if (count < 0) {
       const why = core.why();
       if (why < 0) return fault("lineThrough needs places from this judgement");

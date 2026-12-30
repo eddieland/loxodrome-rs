@@ -437,11 +437,20 @@ On a line made with `line_new` and `line_add`, repeating the start closes the wa
 **Lines through places**
 
 Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
-`AnyLine::through(places)?` use `line_new` and `line_add` in order.
-The compiled loop costs ordinary steps and calls. Format 3 and core
-revision 3 still apply. Use live places, including places on different
-things or other temporary lines. A named survey vertex is a different
-type. Fewer than two places stops the rule, as does an invalid handle.
+`AnyLine::through(places)?` use `line_new` and `line_extend` in order.
+The new import opts that line into route evidence. Format 3 and core
+revision 3 still apply. An older engine refuses the unknown import.
+
+`line_extend(line, first, last) -> i32` appends an inclusive run of
+one to 256 consecutive live place handles, in increasing handle order.
+For one place pass its handle twice. Combine only handles seen in that
+order. Repeat, skip or reverse by starting another run. A generator
+appends before asking for its next place. Each call costs one core word.
+The result is the new vertex count or −1. Only the distance failure
+sets a reason. Discard the entire line after any failure.
+
+Use live places, including places on different things or other
+temporary lines. A named survey vertex is a different type. Fewer than two places stops the rule, as does an invalid handle.
 An append beyond 20 km by chord from the first place gives `too_short`
 about the offending source. Never judge a prefix after failure.
 
@@ -465,10 +474,13 @@ first required sample in walking order. Construction
 does no datum conversion. Only compare heights in a common datum.
 The plan works without heights.
 
-A finding pinned to a temporary line adds `constructed`, the ordered
-list of positions in the same integer nanodegree objects as `at`.
-Keep the route for replay. The pin and route add no subjects or key
-parts. The judged ids, emission target and explicit names still apply.
+A finding pinned to a line built with `line_extend` adds `constructed`,
+the ordered list of positions in the same integer nanodegree objects
+as `at`. A line made with `line_add` alone keeps the original pin
+without a route, even inside a measurement. Replay compares the whole
+report, including the presence or absence of the route. The pin and
+route add no subjects or key parts. The judged ids, emission target
+and explicit names still apply.
 A temporary line has no map id. For diagnostics the source of a vertex
 is its original drawing and that of an interior place follows the
 preceding vertex. This does not put a join on that drawing.
@@ -607,7 +619,7 @@ Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `
 
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
 
-For a pin on a temporary line, `constructed` gives the ordered vertices.
+For a pin on a line built with `line_extend`, `constructed` gives the ordered vertices.
 Each has `lat_ndeg` and `lon_ndeg`, as does `at`. The vertices do not change
 the key or subjects.
 

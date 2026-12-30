@@ -13,6 +13,7 @@ from loxodrome.rules.explain import explain
 from loxodrome.rules.explain.page import page
 from loxodrome.rules.explain.text import lines
 from loxodrome.rules.fuzz.builds import Builds, _module
+from loxodrome.rules.keep import replay
 from loxodrome.rules.load import Use
 from loxodrome.rules.measurement import Asked
 from loxodrome.rules.report import read_snapshot
@@ -110,6 +111,34 @@ def test_the_pin_and_the_line_in_every_answer(name: str, who: str, other: str, s
     assert 'class="route"' in html and 'class="pin"' in html
 
 
+def test_explain_the_vertex_that_failed_inside_a_batch() -> None:
+    [answer] = explain("walk.middle/F", Path("tests/park"), WALKS)["occurrences"]
+    inputs = [r for r in answer["reads"] if r["op"] == "line_extend"]
+    assert [(r["at"]["id"], r["known"]) for r in inputs] == [("WL", True), ("far", False)]
+
+
+def test_keep_the_route_across_batches_and_reversed_places(tmp_path: Path) -> None:
+    left = [[0, i * 1000, None] for i in range(513)]
+    right = [[10000, y, None] for _, y, _ in left]
+    right[-1][0] = -10000
+    rows = {
+        "crs": "OGC:CRS84",
+        "walk": [{"id": "W", "left": "L", "right": "R"}],
+        "kerb": [{"id": "L", "geometry": left}, {"id": "R", "geometry": right}],
+    }
+    file = tmp_path / "outline.lox"
+    with (
+        closing(Map.of_rows(PARK.schema, rows)) as on,
+        closing(Judge(PARK.schema, PARK.rule("walk.outline"))) as judge,
+    ):
+        saved = on.keep(file, [judge])
+    [finding] = saved["findings"]
+    assert finding["key"] == "walk.outline/W" and finding["measured"] == 1
+    assert finding["at"] == {"lon_ndeg": 0, "lat_ndeg": 511500}
+    assert [[p["lon_ndeg"], p["lat_ndeg"], None] for p in finding["constructed"]] == left + right[::-1] + left[:1]
+    assert replay(file) == saved
+
+
 def test_replay_a_passing_pin_after_the_line_expires() -> None:
     with (
         closing(Map.of_rows(PARK.schema, WALKS.read_text())),
@@ -160,6 +189,15 @@ def test_repeats_alone_give_a_gap_in_a_compiled_rule(tmp_path: Path) -> None:
     assert not result["passed"] and not result["findings"]
     [gap] = result["gaps"]
     assert (gap["reason"], gap["about"]) == ("too_short", "WL")
+
+
+@pytest.mark.parametrize("points", ["[a, b, c]", "(p for p in [a, b, c])"])
+def test_a_distant_middle_vertex_cannot_leave_a_prefix(tmp_path: Path, points: str) -> None:
+    body = f"a, b, c = left.start(), walk.right.start(), left.end()\n    ring = line_through({points})"
+    result = _probe(tmp_path, body, "F")
+    assert not result["passed"] and not result["findings"] and "stopped" not in result
+    [gap] = result["gaps"]
+    assert (gap["reason"], gap["about"]) == ("too_short", "far")
 
 
 def test_name_a_source_explicitly(tmp_path: Path) -> None:
