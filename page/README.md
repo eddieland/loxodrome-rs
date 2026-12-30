@@ -58,6 +58,11 @@ Check `stopped` for refused rules, including incompatible engine words or format
 rows and `tried` for rules on trial. A refused map resolves to a report.
 
 A rejected row has a schema finding with a one-based source `row`. Follow a gap's `cause` to the finding's `key`.
-Use `rule` for scripts and `detail` for the reader. The first usable place is in `at`, or null if the drawing cannot be trusted.
+Use `rule` for scripts and `detail` for the reader. A schema finding gives the first usable place in `at`.
+A null `at` alone means the position is unavailable, for example on an untrusted drawing.
+
+A rule finding with `"at": null, "no_place": true` has no pin because no kind in its key declares geometry.
+Keep the finding in the list. Draw each named place in `shown` separately, such as a witness on a linked post.
+Never use one of those places as the finding’s pin.
 
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.

@@ -45,6 +45,28 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
 
 
+def test_a_finding_without_a_pin_survives_new_settings_and_a_kept_run(tmp_path: Path) -> None:
+    park = Use(PARK, only=PARK / "rules/permit_signed.py")
+    file = tmp_path / "permit.lox"
+    with (
+        closing(Map.of_rows(park.schema, (PARK / "permits.json").read_text())) as on,
+        closing(Judge(park.schema, park.rule("permit.signed"))) as judge,
+    ):
+        judge.lay(file='severity="error"\nmax_unsigned=1\nwhy="Allow one"')
+        judge.remember()
+        assert judge.all(record_passes=True).passed == ["permit.signed/P", "permit.signed/S"]
+        judge.lay()
+        answer = judge.all(record_passes=True)
+        [finding] = answer.findings
+        assert finding["key"] == "permit.signed/P" and finding["subjects"] == ["P"]
+        assert finding["measured"] == 1 and finding["at"] is None and finding["no_place"] is True
+        assert answer.passed == ["permit.signed/S"]
+        assert [g["key"] for g in answer.gaps] == ["permit.signed/U"]
+        report = on.keep(file, [judge], record_passes=True)
+    assert report["findings"] == [finding]
+    assert replay(file) == report
+
+
 def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
     # Frozen at v0.1.0 (9811564) with tests/park/strip.json, post.strip and
     # the park measurements. The measurement used line_add for its own ring.
