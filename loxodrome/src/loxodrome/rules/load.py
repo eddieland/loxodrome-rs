@@ -155,7 +155,8 @@ def python_folder(folder: Path) -> None:
     """Diagnose the import path before generating kinds or running the type checker."""
     path = folder.resolve()
     if path.is_relative_to(Path.cwd()):
-        for part in path.relative_to(Path.cwd()).parts or (path.name,):
+        # The working directory itself is never part of the dotted import.
+        for part in path.relative_to(Path.cwd()).parts:
             if "-" in part:
                 raise SchemaError(
                     f"Rename {part} to {part.replace('-', '_')} because Python cannot import a folder with a hyphen."

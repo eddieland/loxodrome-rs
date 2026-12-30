@@ -4,19 +4,137 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
-from loxodrome.rules import build, find, fuzz
+from loxodrome.completion import SHELLS, project, script
+from loxodrome.console import COMMANDS, help_for
+from loxodrome.console import main as main
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
 
-def main() -> int:
-    """Run one command."""
-    parser = argparse.ArgumentParser(prog="lox", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise SchemaError(message)
+
+
+def run(argv: list[str], mode: str, reason: str) -> int:
+    """Route help, usage errors, diagnostics and results through one boundary."""
+    guide = argv[0] == "help"
+    if guide:
+        argv = argv[1:]
+    name = argv[0]
+    original = Path.cwd()
+    try:
+        root, parsers = _parsers(name)
+        if name in ("--help", "-h"):
+            root.print_help()
+            return 0
+        if name not in parsers:
+            if name.startswith("-"):
+                raise SchemaError(_unknown("option", name, ["--help", "--version"]))
+            raise SchemaError(_unknown("command", name, list(COMMANDS)))
+        parser = parsers[name]
+        if name == "report" and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in argv):
+            raise SchemaError("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
+        if guide or name in ("init", "completion"):
+            _guide(name, parser)
+        if guide:
+            return help_for(name, mode, reason, parser.format_help().rstrip())
+        for arg in argv[1:]:
+            if arg == "--":
+                break
+            if arg in ("-h", "--help"):
+                if name in ("init", "completion"):
+                    return help_for(name, mode, reason, parser.format_help().rstrip())
+                parser.print_help()
+                return 0
+            option = arg.partition("=")[0]
+            if option.startswith("--") and option not in parser._option_string_actions:
+                if not parser.allow_abbrev or not any(k.startswith(option) for k in parser._option_string_actions):
+                    raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
+        given = parser.parse_args(argv[1:])
+        given.command = name
+        if name == "completion":
+            print(script(given.shell, parsers), end="")
+            return 0
+        _paths(given)
+        return _dispatch(given)
+    except BrokenPipeError:
+        raise
+    except subprocess.CalledProcessError as failed:
+        return failed.returncode
+    except (SchemaError, OSError, ValueError) as wrong:
+        print(f"lox: {wrong}", file=sys.stderr)
+        return 2
+    finally:
+        os.chdir(original)
+
+
+def _unknown(what: str, word: str, choices: list[str]) -> str:
+    from difflib import get_close_matches
+
+    near = get_close_matches(word, choices, n=1, cutoff=0.35)
+    return f"Unknown {what} {word}" + (f". Did you mean {near[0]}?" if near else "")
+
+
+def _paths(args: argparse.Namespace) -> None:
+    """Keep explicit operands relative to the caller while building from the import root."""
+    here = Path.cwd()
+    root = project(here)
+    if args.command in ("init", "completion", "replay") or not (root / "schema.toml").is_file():
+        return
+    if args.command in ("report", "explain") and (args.use.is_file() or (args.report and args.report.suffix == ".lox")):
+        return
+    base = root
+    # A dotted import like example.playground.kinds starts above the schema.
+    for file in (root / "rules").glob("*.py"):
+        if not file.is_file():
+            continue
+        with file.open("rb") as source:
+            found = re.search(rb"^from ([\w.]+)\.kinds import ", source.read(8192), re.M)
+        if found:
+            package = Path(*found[1].decode().split("."))
+            if root.parts[-len(package.parts) :] == package.parts:
+                base = root.parents[len(package.parts) - 1]
+                break
+    if base == here:
+        return
+
+    def path(value: Path, folder: bool = False) -> Path:
+        resolved = Path(os.path.abspath(value))
+        if folder and resolved == here:
+            resolved = root
+        elif not value.exists() and not value.is_absolute() and (root / value).exists():
+            resolved = (root / value).resolve()
+        return Path(os.path.relpath(resolved, base))
+
+    for key, value in vars(args).items():
+        if isinstance(value, Path):
+            if key in ("keep", "html", "out", "spill"):
+                setattr(args, key, Path(os.path.relpath(value, base)))
+            else:
+                setattr(args, key, path(value, key in ("folder", "use", "source", "rule", "old", "new")))
+    if args.command == "profile" and args.against and args.against != "clean":
+        args.against = str(path(Path(args.against)))
+    if args.command in ("check", "said"):
+
+        def one(name: str) -> str:
+            return str(path(Path(name))) if name.endswith(".py") else name
+
+        args.rule = one(args.rule) if isinstance(args.rule, str) else [one(x) for x in args.rule]
+    os.chdir(base)
+
+
+def _parsers(selected: str) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+    root = argparse.ArgumentParser(prog="lox", description=__doc__)
+    parser_type: type[argparse.ArgumentParser] = _Parser
+    commands = root.add_subparsers(dest="command", required=True, parser_class=parser_type)
 
     def command(name: str, text: str) -> argparse.ArgumentParser:
         made = commands.add_parser(name, help=text, description=text)
@@ -42,68 +160,120 @@ def main() -> int:
     replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
     replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
     replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
-    build.arguments(commands)
-    find.arguments(commands)
-    fuzz.arguments(commands)
-    if sys.argv[1:2] == ["completion"]:
-        from loxodrome.completion import SHELLS, script
+    # Leave the compiler, finder and fuzzing imports out of check.
+    if selected not in commands.choices or selected == "completion":
+        from loxodrome.rules import build, find, fuzz
 
-        completion = commands.add_parser("completion", description="Print a shell script without editing any files.")
+        build.arguments(commands)
+        find.arguments(commands)
+        fuzz.arguments(commands)
+    # Register additions after constructing the published 0.1.0 help.
+    if selected not in ("--help", "-h"):
+        init = commands.add_parser("init")
+        init.add_argument("folder", nargs="?", type=Path, default=Path("."), help="empty or new directory")
+        completion = commands.add_parser("completion")
         completion.add_argument("shell", choices=list(SHELLS))
         completion.add_argument("--text", action="store_true", help="print the script")
-        print(script(parser.parse_args().shell, dict(commands.choices)), end="")
+    return root, dict(commands.choices)
+
+
+def _guide(name: str, parser: argparse.ArgumentParser) -> None:
+    codes = {
+        "judge": "3 refused map, 1 stopped, 4 findings",
+        "report": "5 failed publish, 3 refused map, 1 stopped, 4 findings",
+        "watch": "3 refused map, 1 stopped",
+        "explain": "3 refused map, 1 stopped",
+        "replay": "1 changed answers",
+        "check": "1 failed check",
+        "try": "1 failed check",
+        "compile": "1 failed build",
+        "schema-change": "1 required changes",
+        "fuzz": "1 failed check",
+        "profile": "1 failed rule",
+    }
+    summary, first, second, after = COMMANDS[name]
+    parser.description = summary
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    examples = "Examples after lox init" if name not in ("completion", "init") else "Examples"
+    if name == "replay":
+        examples = "After lox judge . --map map.json --keep run.lox"
+    prefix = ""
+    if name == "completion":
+        prefix = (
+            "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"
+            "Use zsh in place of bash, or lox completion fish --text | source.\n"
+        )
+    if name == "find":
+        prefix = "Also try judge:Bin or direct:Bin.level.\n"
+    if name == "explain":
+        prefix = "Use a full finding key, including escapes. Builds in a private directory.\n"
+    if name in ("judge", "report"):
+        prefix = "Trials do not set the exit code. Check gaps and missing tables even on 0.\n"
+    extras = ", " + codes[name] if name in codes else ""
+    parser.epilog = (
+        f"{prefix}{examples}\n  lox {first}\n  lox {second}\n"
+        f"Exit 0 success, 2 usage/setup{extras}, 130 interrupted\nNext  lox {after}"
+    )
+
+
+def _dispatch(given: argparse.Namespace) -> int:
+    if given.command == "init":
+        from loxodrome.starter import create
+
+        files = create(given.folder)
+        given.next_step = "lox check ."
+        if given.folder != Path("."):
+            given.next_step = f"cd {shlex.quote(str(given.folder))} && lox check ."
+        print("Created " + ", ".join(files))
+        print(f"Next: {given.next_step}")
+        print("Then try lox find . Bin.level and lox judge . --map map.json")
+        print("Trace B with lox explain bin.fill/B --map map.json")
         return 0
-    # argparse would echo the value of an unrecognised option in its error.
-    if sys.argv[1:2] == ["report"] and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in sys.argv[2:]):
-        parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
-    given = parser.parse_args()
-    try:
-        if given.command == "upgrade":
-            from loxodrome.rules.upgrade import run as apply_edits
+    if given.command == "upgrade":
+        from loxodrome.rules.upgrade import run as apply_edits
 
-            return apply_edits(given.use, given.write)
-        if given.command == "replay":
-            from loxodrome.rules import keep
+        return apply_edits(given.use, given.write)
+    if given.command == "replay":
+        from loxodrome.rules import keep
 
-            if given.spill:
-                raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
-            if given.packed:
-                raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
-            return keep.command(given.file, given.jobs)
-        if given.command in ("report", "explain") and (
-            (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
-            or (given.report and given.report.suffix == ".lox")
-        ):
-            from loxodrome.rules.keep import inspect
+        if given.spill:
+            raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
+        if given.packed:
+            raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
+        return keep.command(given.file, given.jobs)
+    if given.command in ("report", "explain") and (
+        (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
+        or (given.report and given.report.suffix == ".lox")
+    ):
+        from loxodrome.rules.keep import inspect
 
-            return inspect(given)
-        if given.command == "watch":
-            from loxodrome.rules import watch
+        return inspect(given)
+    if given.command == "watch":
+        from loxodrome.rules import watch
 
-            return watch.run(given)
-        if given.command == "explain":
-            from loxodrome.rules import explain
+        return watch.run(given)
+    if given.command == "explain":
+        from loxodrome.rules import explain
 
-            return explain.run(given)
-        if given.command == "schema-change":
-            from loxodrome.rules.schema_change import run
+        return explain.run(given)
+    if given.command == "schema-change":
+        from loxodrome.rules.schema_change import run
 
-            return run(given.old, given.new, given.json)
-        if given.command == "find":
-            return find.run(given)
-        if given.command == "fuzz":
-            return fuzz.run(given)
-        if given.command in ("try", "judge", "report", "profile", "compile"):
-            return build.run(given)
-        return int(globals()[f"_{given.command}"](given))
-    except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return 1
-    except subprocess.CalledProcessError as failed:
-        return failed.returncode
-    except (SchemaError, OSError) as wrong:
-        print(f"lox: {wrong}", file=sys.stderr)
-        return 2
+        return run(given.old, given.new, given.json)
+    if given.command == "find":
+        from loxodrome.rules import find
+
+        return find.run(given)
+    if given.command == "fuzz":
+        from loxodrome.rules import fuzz
+
+        return fuzz.run(given)
+    if given.command in ("try", "judge", "report", "profile", "compile"):
+        from loxodrome.rules import build
+
+        return build.run(given)
+    direct = {"check": _check, "said": _said, "layout": _layout, "describe": _describe, "types": _types}
+    return direct[given.command](given)
 
 
 def _check(given: argparse.Namespace) -> int:
