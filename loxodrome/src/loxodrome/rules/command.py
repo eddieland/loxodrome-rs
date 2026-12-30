@@ -45,6 +45,14 @@ def main() -> int:
     build.arguments(commands)
     find.arguments(commands)
     fuzz.arguments(commands)
+    if sys.argv[1:2] == ["completion"]:
+        from loxodrome.completion import SHELLS, script
+
+        completion = commands.add_parser("completion", description="Print a shell script without editing any files.")
+        completion.add_argument("shell", choices=list(SHELLS))
+        completion.add_argument("--text", action="store_true", help="print the script")
+        print(script(parser.parse_args().shell, dict(commands.choices)), end="")
+        return 0
     # argparse would echo the value of an unrecognised option in its error.
     if sys.argv[1:2] == ["report"] and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in sys.argv[2:]):
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")

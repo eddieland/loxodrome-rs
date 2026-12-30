@@ -90,6 +90,8 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
+In this checkout, [enable shell completion](docs/command.md) for Bash, Zsh or Fish.
+
 ## How it works
 
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
