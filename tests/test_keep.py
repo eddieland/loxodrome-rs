@@ -142,6 +142,38 @@ def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
     assert replay(file) == report
 
 
+@pytest.mark.parametrize("recover", [False, True])
+def test_incoming_follows_supplied_parquet_rows_and_survives_replay(tmp_path: Path, recover: bool) -> None:
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    shape = pytest.importorskip("shapely")
+    from loxodrome.ext.tables import Table, open_map
+
+    park = Use(PARK, only=PARK / "rules/post_entries.py")
+    posts = Table({"id": ["P"], "geometry": [(0, 0)]}, crs=CRS)
+    nets = Table({"id": [], "geometry": []}, crs=CRS)
+    lines = [shape.LineString([(x, 0), (x, 0.001)]).wkb for x in (0.001, 0.002)]
+    column = {"encoding": "WKB", "geometry_types": ["LineString"]}
+    geo = {"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": column}}
+    slides = pa.table(
+        {"id": ["Z", "A"], "geometry": lines, "posts": [["P", "P"], ["P"]]}, metadata={"geo": json.dumps(geo)}
+    )
+    path = tmp_path / "slides.parquet"
+    pq.write_table(slides, path, row_group_size=1)
+    file = tmp_path / "run.lox"
+    for groups, pin in [([0, 1], 1000000), ([1, 0], 2000000)]:
+        rows = pq.ParquetFile(path).read_row_groups(groups)
+        with (
+            closing(open_map(park.schema, recover=recover, post=posts, slide=Table(rows, crs=CRS), net=nets)) as on,
+            closing(Judge(on.schema, park.rule("post.entries"))) as judge,
+        ):
+            [finding] = judge.all().findings
+            assert (finding["measured"], finding["at"]["lon_ndeg"]) == (3, pin)
+            saved = on.keep(file, [judge])
+            assert saved["findings"] == [finding]
+        assert replay(file) == saved
+
+
 def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Path) -> None:
     pa = pytest.importorskip("pyarrow")
     shape = pytest.importorskip("shapely")
