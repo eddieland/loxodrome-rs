@@ -310,6 +310,7 @@ def boundaries(h: Hosts) -> None:
         park.expect(answers, "frame.posts/A", None if n is None else n > 2, n)
         park.expect(answers, "frame.sheet/A", None if n is None else n < 1, n)
         park.expect(answers, "post.load/P", None if n is None else True, 5 + int(bool(n)))
+        park.expect(answers, "post.entries/P", None if n is None else True, 5 + (n or 0))
         if not n:
             park.expect(answers, "post.room/P@A", None)
         else:
@@ -323,6 +324,7 @@ def boundaries(h: Hosts) -> None:
     del rows["net"]
     absent = h.compare(rows)
     assert absent["gap", "post.load/P", "missing_table", "net"] == 1
+    assert absent["gap", "post.entries/P", "missing_table", "net"] == 1
     rows["net"] = []
     # Keep every drawing intersecting the survey. The omitted post Q
     # stands to its west. No new conclusive verdict can appear.
@@ -363,6 +365,14 @@ def transformations(h: Hosts) -> None:
 
 
 def unresolved(h: Hosts) -> None:
+    # Both kinds lack geometry. Only the valid permit gets a rule finding.
+    for walk in [dict(id="W", pace=101), dict(id="W", pace=101, kerb=[])]:
+        answers = h.compare(dict(crs=CRS, permit=[dict(id="U", signed=False)], walk=[walk]))
+        park.expect(answers, "permit.signed/U", True, 1)
+        park.expect(answers, "schema.required_link/W@kerb", True)
+        for rule in ("walk.middle", "walk.outline", "walk.pace"):
+            assert answers["gap", f"{rule}/W", "schema", "W"] == 1
+
     # One absent target must not erase either occurrence of P. With a
     # partial survey the same id can instead be outside the window.
     for source in ("global", "partial", "absent", "rejected", "wrong kind"):
@@ -392,6 +402,7 @@ def unresolved(h: Hosts) -> None:
         if source == "global":
             park.expect(answers, "schema.missing_target/A@posts", True)
             park.expect(answers, "post.load/P", True, 2)
+            park.expect(answers, "post.entries/P", True, 3)
 
 
 def bounds(h: Hosts) -> None:

@@ -3,7 +3,12 @@ from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, 
 from tests.park.kinds import Net, Post, Slide
 
 
-@rule("slide.gap", version=2, limit=AtMost("max_gap_mm", Length))
+@rule(
+    "slide.gap",
+    version=2,
+    limit=AtMost("max_gap_mm", Length, value=1000, why="The net runs alongside the slide."),
+    severity="warning",
+)
 def slide_gap(slide: Slide) -> Measured:
     """A frame on the same post stays close at each drawn position of the slide."""
     worst = mm(0)

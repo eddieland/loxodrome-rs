@@ -27,7 +27,7 @@ CROPS = ("basil", "chive", "dill", "sage", "mint", "thyme", "sorrel", "parsley")
 LIMITS = (("AtMost", 0, 1), ("Below", -1, 0), ("AtLeast", 0, -1), ("Above", 1, 0))
 
 
-def generate(folder: Path, count: int = 256) -> None:
+def generate(folder: Path, old: bool = False, *, count: int = 256) -> None:
     """Eight crops, four comparisons, four calculations and two sets of limits."""
     folder.mkdir()
     rules = folder / "rules"
@@ -51,14 +51,21 @@ def generate(folder: Path, count: int = 256) -> None:
             f"the larger of {crop} and {neighbour}",
         )[operation]
         offset = (0, 2, -2, 0)[operation]
+        severity = ("error", "warning", "info")[i % 3]
         stem = f"tray_{i:03}"
         source = rules / f"{stem}.py"
+        declaration = f'severity="{severity}", limit={kind}("seedlings", value={limit}, why="Plan space for {crop}.")'
+        if old:
+            declaration = f'limit={kind}("seedlings")'
+            source.with_suffix(".toml").write_text(
+                f'severity = "{severity}"\nseedlings = {limit}\nwhy = "Plan space for {crop}."\n'
+            )
         source.write_text(f'''from loxodrome.rules import {kind}, Example, Measured, draw, fails, no_verdict, rule
 
 from {folder.name}.kinds import Tray
 
 
-@rule("tray.r{i:03}", version=1, limit={kind}("seedlings"))
+@rule("tray.r{i:03}", version=1, {declaration})
 def inspect_tray(tray: Tray) -> Measured:
     """Count {what}."""
     return Measured({reading})
@@ -74,10 +81,6 @@ EXAMPLES = [
     Example("Uncounted", [draw(Tray, "A", [(0, 0)])], no_verdict("A", "missing_value")),
 ]
 ''')
-        severity = ("error", "warning", "info")[i % 3]
-        (rules / f"{stem}.toml").write_text(
-            f'severity = "{severity}"\nseedlings = {limit}\nwhy = "Plan space for {crop}."\n'
-        )
     trays = [{"id": f"T{i}", "geometry": [10000 * i, 0], **{c: i for c in CROPS}} for i in range(16)]
     trays.append({"id": "unknown", "geometry": [200000, 0]})
     (folder / "data").mkdir()
@@ -150,7 +153,7 @@ def check_times() -> None:
     for count in (1, 30, 300):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root) / "nursery"
-            generate(folder, count)
+            generate(folder, count=count)
             for state in ("cold", "unchanged"):
                 start = time.monotonic()
                 status, output, error, peak = run(folder, "check", folder.name)
@@ -173,7 +176,7 @@ def main() -> None:
         return
     if not args.folder or not args.folder.name.isidentifier():
         parser.error("choose a Python identifier for the folder")
-    generate(args.folder)
+    generate(args.folder, args.old)
     if args.time or args.old:
         measure(args.folder, args.old)
 

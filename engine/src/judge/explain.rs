@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::verdict::{Breach, Reading};
-use super::{Answer, Gap, Rule, Target, id, on, pin_evidence};
+use super::{Answer, Gap, Rule, Target, id, on};
 use crate::session::Bound;
 
 #[derive(Default)]
@@ -252,11 +252,9 @@ impl Rule {
       Ok(None) => "pass",
       Err(_) => "gap",
     };
-    let pin = pin_evidence(first, place);
-    let mut note = json!({"status":status,"subjects":subjects,"at":pin.at,"explicit":place>=0,"shown":self.shown});
-    if let Some(points) = pin.constructed {
-      note["constructed"] = json!(points);
-    }
+    let pin = self.pin_evidence(first, second, emitted, place);
+    let mut note = json!({"status":status,"subjects":subjects,"explicit":place>=0,"shown":self.shown});
+    pin.attach(&mut note);
     if let Some(b) = bound {
       note["bound"] = json!({"direction":if b.direction==1 {"lower"} else {"upper"},"reason":b.gap.0,"about":b.gap.1});
     }

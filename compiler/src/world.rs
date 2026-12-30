@@ -177,7 +177,7 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 61] = [
+const LOX: [&str; 62] = [
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -226,6 +226,7 @@ const LOX: [&str; 61] = [
   "mm",
   "near",
   "near_if_covered",
+  "incoming",
   "no_verdict",
   "position",
   "reverse",
@@ -313,7 +314,7 @@ fn name_of(value: &Expr) -> &str {
 /// A number that stands in a file as it is.
 fn number_of(value: &Expr) -> Option<f64> {
   match value.kind {
-    Kind::Int(number) if number.abs() < 1 << 53 => Some(number as f64),
+    Kind::Int(number) if number.unsigned_abs() < 1 << 53 => Some(number as f64),
     Kind::Float(number) => Some(number),
     _ => None,
   }

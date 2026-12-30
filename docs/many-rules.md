@@ -179,46 +179,11 @@ The native host limits steps, memory and time. If a rule needs more, give
 the multiplier and a reason in [`budgets.toml`](../tests/park/budgets.toml)
 beside the schema.
 
-### One measurement in three languages
-
-The engine chooses the subjects, checks examples, applies the limits and
-reports the result. The rule supplies the measurement. Here it divides
-the length of the beam by the number of seats.
-
-A rule is one file, in Python ([`swing_room.py`](../example/playground/rules/swing_room.py)), in Rust ([`swing_room.rs`](../example/playground/rules/swing_room.rs)) or in TypeScript ([`swing_room.ts`](../example/playground/rules/swing_room.ts)). Choose one language. The Rust and TypeScript builds below need a checkout.
-
-In Python the type of the parameter says what to judge. The function calls [`room`](../example/playground/words.py) to do the division.
-
-```python
-@rule(
-    "swing.room",
-    version=1,
-    limit=AtLeast("min_room_mm", Length),
-)
-def swing_room(swing: Swing) -> Measured:
-    """Seats of a swing hang far enough apart."""
-    if swing.seats == 0:
-        return Measured.nothing()
-    return Measured(room(swing))
-```
-
-All three versions share the limits and severity in [`swing_room.toml`](../example/playground/rules/swing_room.toml).
-
-```toml
-severity = "error"
-min_room_mm = 1200
-range = [500, 3000]
-why = "Two children who swing side by side do not touch"
-except = [
-  { where = { age_group = "toddlers" }, min_room_mm = 900 },
-]
-```
-
-A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule. See [the park settings and profiles](limits.md) for limits and exceptions.
-
-A rule in Rust belongs to a crate like [`example/playground`](../example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](../Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](../Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
-
-A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`RULES.md`](../RULES.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](../Makefile) has the steps.
+[Choose a language and see the same swing measurement in all three](languages.md).
+Put one rule in each file with its [settings](../example/playground/rules/swing_room.toml) beside it.
+A rule on a link takes both ends, and `each=Slide.ladders` says which link.
+Python's `EXAMPLES` lists small maps and the answers you expect.
+See [park settings and profiles](limits.md) for limits and exceptions.
 
 ## Work on one rule
 

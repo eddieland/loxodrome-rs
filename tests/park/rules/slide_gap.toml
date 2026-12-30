@@ -1,3 +1,0 @@
-severity = "warning"
-max_gap_mm = 1000
-why = "The net runs alongside the slide."

@@ -181,6 +181,19 @@ class Drawing:
         pair = core.fuzz_xy(value["lon_ndeg"], value["lat_ndeg"], self.origin, True)
         return _quote(pair) if self.language == ".ts" else str(pair)
 
+    def _without_geometry(self, finding: Record) -> bool:
+        # Extra names in subjects do not own the finding. A station needs a drawing.
+        on = _on(finding)
+        if "#" in on:
+            return False
+        owners = {unquote(part) for part in re.split(r"[/@]", on)}
+        for table, _, row in self.layout.rows(self.data):
+            if row["id"] in owners:
+                if any(not p["link"] and p["type"] in GEOMETRY for p in self.layout.fields[table].values()):
+                    return False
+                owners.remove(row["id"])
+        return not owners
+
     def _finding(self, finding: Record) -> str:
         unit, number = finding.get("unit"), finding["measured"]
         value = str(number)
@@ -189,7 +202,10 @@ class Drawing:
             if quantity:
                 value = self._quantity(number, unit, quantity)
         spot = finding.get("at")
-        if spot is None:
+        if finding.get("no_place"):
+            if not self._without_geometry(finding):
+                raise UnplacedFinding(f"{finding['key']}: cannot confirm a null pin from the kinds in this key")
+        elif spot is None:
             if "at" in finding:
                 raise UnplacedFinding(f"{finding['key']}: a finding with a null pin cannot be written as an example")
             # Split off partners, targets and stations before decoding the subject id.
@@ -201,17 +217,21 @@ class Drawing:
                 raise UnplacedFinding(f"{finding['key']}: no pin or subject vertex for the example")
             x, y, *_ = point
             spot = {"lon_ndeg": x, "lat_ndeg": y}
-        at = self._point(spot)
+        at = self._point(spot) if spot is not None else "None"
         shown = {key: self._point(p) for key, p in finding.get("shown", {}).items()}
         limit = finding.get("limit", {}).get("name")
-        start = f"fails({_quote(_on(finding))}, {value}, "
+        start = f"fails({_quote(_on(finding))}, {value}"
         if self.language == ".ts":
             places = "{" + ", ".join(f"{_quote(k)}: {v}" for k, v in shown.items()) + "}"
-            return start + f"{at}, {places}" + (f", {_quote(limit)}" if limit else "") + ")"
+            if spot is None:
+                at = "null"
+            return start + f", {at}, {places}" + (f", {_quote(limit)}" if limit else "") + ")"
         if self.language == ".rs":
-            text = start + at + ")" + "".join(f".showing({_quote(k)}, {v})" for k, v in shown.items())
+            text = start + f", {at})" + "".join(f".showing({_quote(k)}, {v})" for k, v in shown.items())
         else:
-            text = start + f"at={at}" + "".join(f", {k}={v}" for k, v in shown.items()) + ")"
+            args = [f"at={at}"] if spot is not None else []
+            args.extend(f"{k}={v}" for k, v in shown.items())
+            text = start + "".join(f", {arg}" for arg in args) + ")"
         return text + (f".breaking({_quote(limit)})" if limit else "")
 
 

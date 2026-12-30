@@ -1043,6 +1043,44 @@ impl Body<'_, '_> {
     self.shared.world.property_of(*owner, name).ok_or_else(wrong)
   }
 
+  pub(super) fn incoming(&mut self, thing: &Expr, link: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    let Type::Thing(kinds) = self.value(thing, out)? else {
+      return Err(Problem::new(thing.at, "give the thing the links point to"));
+    };
+    let n = self.named_property(link)?;
+    let p = &self.shared.world.properties[n];
+    let Holds::Links(to, true) = p.holds else {
+      return Err(Problem::new(link.at, "give a reverse list here"));
+    };
+    if p.reverse_of.is_none() || !kinds.is(p.owner) {
+      return Err(Problem::new(link.at, "give a reverse list of this kind"));
+    }
+    self.strange(kinds.number(), &p.name, link.at)?;
+    let of = Type::Thing(self.shared.world.kinds[to].kinds.clone());
+    let place = self.used(n);
+    let owner = self.local(ValType::I32);
+    let answer = self.local(ValType::I32);
+    out.extend([tee(owner), Op::Property(place)]);
+    Self::word("incoming", out);
+    out.extend([
+      tee(answer),
+      Op::W(W::I32Const(0)),
+      Op::W(W::I32LtS),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss(
+      "missing_link",
+      ABOUT_PROPERTY,
+      get(owner),
+      Op::W(W::I32Const(place as i32)),
+      link.at,
+      out,
+    );
+    out.push(Op::W(W::End));
+    self.back(&Type::List(Box::new(of.clone())), answer, link.at, out)?;
+    Ok(Type::Links(Box::new(of)))
+  }
+
   /// A count needs the source list alone.
   pub(super) fn written_links(&mut self, kind: usize, link: &Expr, out: &mut Vec<Op>) -> Done<Type> {
     let n = self.named_property(link)?;

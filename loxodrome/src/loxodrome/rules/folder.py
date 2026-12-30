@@ -119,6 +119,8 @@ class Folder:
             raise SchemaError("give a list of examples in EXAMPLES")
         declared = one.said(self.schema)
         inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, lines]
+        if one.rule._received:
+            inputs.append("compared decorator settings v1")
         key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
         stamp = Path(f"{base}.cache")
         if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():

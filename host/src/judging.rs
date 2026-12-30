@@ -229,6 +229,7 @@ pub(crate) fn lines(report: &Value) -> String {
       let at = &one["at"];
       let place = match (at["lon_ndeg"].as_f64(), at["lat_ndeg"].as_f64()) {
         (Some(lon), Some(lat)) => format!("longitude {:.9}°, latitude {:.9}°", lon / 1e9, lat / 1e9),
+        _ if one["no_place"] == true => "no place".to_owned(),
         _ => "place unknown".to_owned(),
       };
       let unit = format!(" {}", text(&one["unit"]));

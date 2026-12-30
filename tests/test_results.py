@@ -168,6 +168,26 @@ def test_both_ends_survive_the_same_uncertainty() -> None:
     assert all("subject" not in g for g in gaps)
 
 
+def test_a_permit_and_a_rejected_drawing_have_different_null_pins() -> None:
+    park = Use(PARK)
+    rows = {
+        "crs": "OGC:CRS84",
+        "permit": [{"id": "P", "signed": False}],
+        "slide": [{"id": "S", "posts": ["A", "A", "A"]}],
+        "net": [],
+        "post": [{"id": "A", "geometry": [0, 0]}],
+    }
+    with closing(Map.of_rows(park.schema, rows)) as on:
+        live = Live(on, [park.rule("permit.signed"), park.rule("frame.posts")])
+        unsigned, broken = live.outcome().findings
+        assert unsigned["at"] is broken["at"] is None
+        assert unsigned["no_place"] is True and "no_place" not in broken
+        [gap] = live.outcome().gaps
+        assert gap["key"] == "frame.posts/S" and gap["cause"] == broken["key"]
+        live.change({"crs": "OGC:CRS84", "permit": [{"id": "P", "signed": True}]})
+        assert live.outcome().findings == [broken]
+
+
 def test_one_call_can_give_two_findings_and_replace_them_on_edit() -> None:
     live = Live(Map.of_rows(USE.schema, ROWS), [USE.rule("post.room")])
     a, b, broken = live.outcome().findings

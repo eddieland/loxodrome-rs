@@ -10,7 +10,7 @@ function side(kerb: Kerb): Place[] {
 }
 
 const walk = (...left: Position[]) => [
-  draw(Walk, "W", [], { left: "WL", right: "WR" }),
+  draw(Walk, "W", [], { left: "WL", right: "WR", kerb: ["WL", "WR"] }),
   draw(Kerb, "WL", left),
   draw(Kerb, "WR", [[0, 0], [10, 0]]),
 ];

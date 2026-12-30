@@ -5,33 +5,31 @@ in place of hyphens. By the end you will have a map you can open in a browser. O
 
 ## Install the wheel
 
-With uv and [a supported Python](install.md), run `uv init --bare --python 3.12`
-and `uv add loxodrome` to install from PyPI. Skip the local build instructions.
+PyPI provides the `lox` command. Version 0.1.0 reads settings from a
+[separate file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md).
+This tutorial puts settings in the Python decorator. Use a wheel that
+supports that form or [build one from this checkout](install.md#build-from-source).
 
-If testing a local build instead, put just the matching `.whl` in the empty
-folder. Use the Python minor version your wheel supports.
+Put the matching `.whl` in the empty folder. Use the Python minor
+version your wheel supports.
 
 ```bash
 uv init --bare --python '==3.12.*'
 uv add ./*.whl
 ```
 
-For either installation, make the two directories beside `pyproject.toml`.
+Make the two directories beside `pyproject.toml`.
 
 ```bash
 mkdir rules data
 ```
 
-## Write four files
+## Write three files
 
-Save each block under the name above it. The schema describes a tree.
-The Python function counts apples. The TOML beside it allows three.
-The map has three rows. Positions are **longitude, latitude** in
-billionths of a degree. The examples in `draw` use local metres east and north.
+Save each block under the name above it. Positions are **longitude, latitude**
+in billionths of a degree. The examples in `draw` use local metres east and north.
 
-```{include} ../../loxodrome/README.md
-:start-after: "including removing unused imports."
-:end-before: "Run from this directory."
+```{include} ../tree-example.md
 ```
 
 ## Test the rule

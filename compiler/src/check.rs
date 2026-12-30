@@ -1299,7 +1299,7 @@ impl<'s, 'a> Body<'s, 'a> {
   fn as_float(&mut self, at: Span, out: &mut Vec<Op>) {
     const EXACT: i64 = 1 << 53;
     if let Some(Op::W(W::I64Const(value))) = crate::code::last(out).map(|at| &out[at])
-      && value.abs() <= EXACT
+      && (-EXACT..=EXACT).contains(value)
     {
       out.push(Op::W(W::F64ConvertI64S));
       return;

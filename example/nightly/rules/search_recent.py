@@ -6,8 +6,12 @@ from example.nightly.kinds import Pit, Search, Visit
 @rule(
     "search.recent",
     version=1,
-    limit=AtLeast("min_visits"),
-    numbers=[Input("max_reply_s"), Input("max_visit_s")],
+    limit=AtLeast("min_visits", value=1, why="Shallow sand needs a recent inspection."),
+    numbers=[
+        Input("max_reply_s", value=86400, why="Trust the register for one day."),
+        Input("max_visit_s", value=2592000, why="Count inspections in the last 30 days."),
+    ],
+    severity="error",
 )
 def search_recent(search: Search) -> Measured:
     """Count recent inspections only from a fresh, successful search."""
