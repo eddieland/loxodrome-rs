@@ -159,7 +159,7 @@ def _unknown(what: str, word: str, choices: list[str]) -> str:
 def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     root = argparse.ArgumentParser(prog="lox", description=__doc__)
     root.epilog = "Start in an empty folder with lox init, then lox check . For examples, run lox help COMMAND."
-    parser_type = _Ordered if legacy else _Parser
+    parser_type: type[argparse.ArgumentParser] = _Ordered if legacy else _Parser
     commands = root.add_subparsers(dest="command", required=True, parser_class=parser_type)
 
     def command(name: str, text: str) -> argparse.ArgumentParser:
