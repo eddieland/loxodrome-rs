@@ -7,7 +7,7 @@ version = 1
 
 [measure.place_along]
 about = """
-The place on a line so far from its start, along the line. None before the start and beyond the end."""
+The place at a given distance along the line from its start. None before the start and beyond the end."""
 takes = { line = "Line", after = "Length" }
 gives = "Place"
 may_be_none = true
