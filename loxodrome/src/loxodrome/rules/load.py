@@ -9,8 +9,9 @@ import json
 import os
 import sys
 import types
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from hashlib import sha256
+from importlib.abc import MetaPathFinder
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
@@ -31,13 +32,25 @@ class Loaded:
     or loading raises SchemaError. Examples come from uppercase `EXAMPLES`.
     """
 
-    def __init__(self, module: types.ModuleType, file: Path, author: settings.Settings | None = None) -> None:
+    def __init__(
+        self, module: types.ModuleType | None, file: Path, author: settings.Settings | None = None, *, kinds: str = ""
+    ) -> None:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
-        found = rules_in(module)
+        self._settings = author or settings.read(file, source)
+        if self._settings.signature:
+            try:
+                checked = core.check_plain(str(file), kinds)
+            except ValueError as wrong:
+                raise SchemaError(str(wrong)) from None
+            if checked != self.source or checked != self._settings.digest:
+                raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+        if module is None:
+            module = _import(file)
+        found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
@@ -51,7 +64,8 @@ class Loaded:
         #: Names of the measurements that it can ask for.
         self.measures = named_in(module, helpers=helpers)
         if source is not None:
-            _limit_searches(module, file, source)
+            tree, self._settings.tree = self._settings.tree, None
+            _limit_searches(module, file, source, tree)
         for helper in helpers:
             # As in the compiler, only a file at its local import path is a
             # rule source. A project can also contain a virtual environment.
@@ -60,11 +74,10 @@ class Loaded:
                 _limit_searches(helper, path)
         #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
-        self._settings = author or settings.read(file, source)
         #: Author settings, empty if absent.
         self.settings = self._settings.text
         if self._settings.lines:
-            self._settings.compare(self.rule._received)
+            self._settings.compare(self.rule._received, vars(module))
         elif self.rule._received:
             if self.beside.exists() or self.beside.is_symlink():
                 raise SchemaError(
@@ -79,6 +92,16 @@ class Loaded:
 
         A declaration that does not fit raises SchemaError.
         """
+        return self.for_compiler(self.section(schema))
+
+    def for_compiler(self, declaration: str) -> str:
+        """Attach the signature's source digest only to the compiler input."""
+        if self.rule.plain:
+            return json.dumps(dict(json.loads(declaration), plain_source=self.source))
+        return declaration
+
+    def section(self, schema: Schema) -> str:
+        """The format 3 declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
@@ -119,9 +142,7 @@ class Use:
                 continue
             if errors is None or file not in errors:
                 try:
-                    # Reject computed defaults before executing trusted rule code.
-                    author = settings.read(file)
-                    one = Loaded(self.module(f"rules/{file.name}"), file, author)
+                    one = Loaded(None, file, kinds=self.schema.module.__name__)
                 except (SchemaError, OSError, ValueError) as error:
                     if errors is None:
                         raise
@@ -434,12 +455,22 @@ class _Searches(ast.NodeTransformer):
         return node
 
 
-def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None = None) -> None:
+def _limit_searches(
+    module: types.ModuleType, file: Path, source: bytes | None = None, tree: ast.Module | None = None
+) -> None:
     """Give search receivers the byte limit, even when the rule was imported before Use."""
     namespace = vars(module)
     if "<text receiver>" in namespace:
         return
-    tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    if tree is None:
+        tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    elif not any(
+        isinstance(n, (ast.In, ast.NotIn)) or (isinstance(n, ast.Attribute) and n.attr in ("startswith", "endswith"))
+        for n in ast.walk(tree)
+    ):
+        # A checked signature already supplied the tree. No text operations
+        # means there is no bytecode to replace.
+        return
     # An editor or test running compile() can pass on its annotation mode.
     functions_here = (
         fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace
@@ -464,11 +495,29 @@ def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None =
             fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
+@dataclass(eq=False)
+class _ImportedRules(MetaPathFinder):
+    """A helper can import another rule before the folder loader reaches it."""
+
+    checked: str
+
+    def find_spec(self, fullname: str, path: object, target: object = None) -> None:
+        """Check local declarations, leaving module resolution to the normal finders."""
+        if fullname != self.checked:
+            file = Path(*fullname.split(".")).with_suffix(".py")
+            if file.is_file() and b"loxodrome.rules" in (source := file.read_bytes()):
+                settings.read(file, source)
+
+
 def _import(file: Path) -> types.ModuleType:
     name = _name(file)
+    guard = _ImportedRules(name)
+    sys.meta_path.insert(0, guard)
     try:
         return importlib.import_module(name)
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
+    finally:
+        sys.meta_path.remove(guard)

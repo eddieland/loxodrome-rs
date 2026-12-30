@@ -18,6 +18,10 @@ from loxodrome.rules.errors import SchemaError
 _Own = TypeVar("_Own", bound="Quantity")
 
 
+class _Threshold:
+    """Let Python ask the limit for the reflected comparison."""
+
+
 class Quantity:
     """A count and its unit, converted to whole base units on construction.
 
@@ -113,18 +117,26 @@ class Quantity:
         return self._base == other._base  # type: ignore[attr-defined, no-any-return]
 
     def __lt__(self: _Own, other: _Own) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
         self._need(other, "compare")
         return self._base < other._base
 
     def __le__(self: _Own, other: _Own) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
         self._need(other, "compare")
         return self._base <= other._base
 
     def __gt__(self: _Own, other: _Own) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
         self._need(other, "compare")
         return self._base > other._base
 
     def __ge__(self: _Own, other: _Own) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
         self._need(other, "compare")
         return self._base >= other._base
 
