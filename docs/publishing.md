@@ -3,7 +3,7 @@
 <details>
 <summary>Set up trusted publishing once, before the first run</summary>
 
-Restrict `pypi` and `npm` to `v*` tags. Require eddieland alone, allow self-review and disable bypass. Verify PyPI trusts `eddieland/loxodrome-rs`, `release.yml`, environment `pypi`. Never approve the old `v0.1.0` workflow.
+Restrict `pypi` and `npm` to `v*` tags. Require eddie-on-gh alone, allow self-review and disable bypass. Verify PyPI trusts `eddieland/loxodrome-rs`, `release.yml`, environment `pypi`. Never approve the old `v0.1.0` workflow.
 
 Use npm 11.21.3, two-factor authentication and `npm login`. **Only if `npm view @eddieland/loxodrome` returns E404** and the name is free, verify Python 0.1.0 on PyPI and download that release’s tested `npm-local` tarball. Repeat this command without `--dry-run` only if its full `sha512-` matches the build log.
 
