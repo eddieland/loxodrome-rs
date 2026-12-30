@@ -65,6 +65,13 @@ mm/m by the run in µm before dividing by 1000. Both hosts preserve
 the fractions and give an arithmetic gap for either signed zero divisor.
 All pairs agree.
 
+[Range checks](../tests/test_units_range.py) send the same out-of-range
+readings to Python and the compiled host. Build `page/engine.wasm` first
+to run them on the page engine in Node too. The limit applies to the
+base count before a bearing wraps. Whole nanodegrees make opposite
+directions exactly half a turn apart. Bearings are local to the new
+rules and change no stored measurement or old park module.
+
 ## What format 4 needs
 
 Format 3 carries exact comparison or one whole unit of the limit name.
@@ -76,6 +83,25 @@ range ends, shared values, exceptions and profile overrides for alignment.
 Keep the raw reading for replay. Compare and report with the same
 half-away rounding on every host. Preserve the meaning of old omissions
 and reject the new format on readers that cannot implement it.
+
+## Landing after verdicts
+
+A trial merge with `next/verdicts` at `ba8856a4` found six files to reconcile.
+
+| File | What to keep |
+| --- | --- |
+| `compiler/src/declare.rs` | Resolve declared quantities for limits, keeping the case for a plain rule without a limit. |
+| `compiler/src/plain.rs` | Check kind and unit before emitting the format 4 step in the limit's named unit. |
+| `compiler/src/world.rs` | Keep both sets of Python imports, including the free function `area`. |
+| `loxodrome/src/loxodrome/rules/build.py` | Keep the checks for emitting returns and the advice for wrong operators. |
+| `loxodrome/src/loxodrome/rules/plain.py` | Check kind and unit in Python too. Apply the declared step and check alignment of ranges and exceptions. |
+| `docs/plain-checks.md` | Use the format 4 examples and the unit suffix rules. |
+
+That revision of verdicts accepts positive **whole** steps. Fractional
+steps in the named unit still need support. Replace the format 3 checks
+in [the build tests](../tests/test_units_build.py) at integration.
+Test a 5 mm step and a fractional step against the same readings on
+each host, including halfway values and profile overrides.
 
 ## Five lines for the other languages
 
@@ -91,7 +117,7 @@ On this Linux x86-64 workspace with CPython 3.12 and the release extension,
 [the compiler benchmark](../bench/units.py) took **98.08 ms before and
 98.30 ms after** for all 40 unchanged Python park rules. For just the
 five conversions, the originals at `6cf9a4a` took **11.82 ms** and the new rules
-on this branch took **11.77 ms**. The ranges overlap in both comparisons.
+at `d0ec95a`, before the range and bearing fixes, took **11.77 ms**. The ranges overlap in both comparisons.
 
 Time the compiler call and output writes with the declarations already
 prepared. Leave out loading, type checking, judging and the first build.
