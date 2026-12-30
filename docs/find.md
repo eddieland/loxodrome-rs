@@ -43,7 +43,9 @@ can be found before its module is built. Import custom words from
 
 Each result gives the Python signature, meaning, result unit, kinds in
 this schema and an example rule when the call can be identified. The
-compiler records which library calls it resolved. With an older module
+compiler records which library calls it resolved. For `knows`, it also
+records the properties tested. A rule that tests a drawing cannot serve
+as an example of `knows` on a value or link. With an older module
 that lacks this information, a generated measurement can still have an
 example if the rule calls its import directly.
 

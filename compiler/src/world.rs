@@ -961,6 +961,8 @@ pub struct Used {
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,
+  /// Indices into the module's properties passed to Thing.knows.
+  pub known_properties: BTreeSet<usize>,
   /// Keep the type of each additional subject before lowering to an integer
   /// handle.
   pub reports: BTreeSet<(&'static str, usize)>,

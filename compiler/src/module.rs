@@ -254,7 +254,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   if code.used.asks_known {
     module.section(&CustomSection {
       name: Cow::Borrowed("lox.asks_known"),
-      data: Cow::Borrowed(&[]),
+      data: Cow::Owned(serde_json::json!(code.used.known_properties).to_string().into_bytes()),
     });
   }
   let mut names = NameMap::new();

@@ -1089,6 +1089,7 @@ impl Body<'_, '_> {
         None
       };
       let place = self.used(found);
+      self.shared.used.known_properties.insert(place);
       out.extend([get(thing), Op::Property(place)]);
       if list {
         // An empty list is supplied even if it falls short of the minimum.

@@ -62,10 +62,32 @@ class Measurement:
     rule: str | None = None
 
 
-def remember(examples: dict[str, str], section: Record) -> None:
+def _property_words(field: Record) -> list[str]:
+    # A drawing is a geometry view. Do not suggest testing it with knows.
+    if not field["link"] and field["type"] in GEOMETRY:
+        return []
+    return core.property_words(field["link"], field["reverse_of"] is not None)
+
+
+def _knows_example(schema: Schema, section: Record) -> bool:
+    """Every property tested must qualify. Ordinary reads prove nothing here."""
+    tested = section.get("known_properties", ())
+    properties = section["properties"]
+    for slot in tested:
+        if slot >= len(properties):
+            return False
+        owner, name = properties[slot]
+        if "knows" not in _property_words(schema.fields[owner][name]):
+            return False
+    return bool(tested)
+
+
+def remember(examples: dict[str, str], schema: Schema, section: Record) -> None:
     """Keep resolved library calls and direct imports of generated measurements."""
     rule = section["rule"]["id"]
     for spelling in section.get("calls", ()):
+        if spelling == "Thing.knows" and not _knows_example(schema, section):
+            continue
         examples.setdefault(spelling, rule)
     # Generated functions have their own imports, even in older modules.
     # An engine operation can never stand in for a Python library method.
@@ -176,10 +198,9 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
             groups.setdefault(group, set()).add(name)
         for field in fields.values():
             shape = field["type"]
-            # A drawing is a geometry view. Do not suggest testing it with knows.
+            for method in _property_words(field):
+                groups.setdefault("Thing." + method, set()).add(name)
             if field["link"] or shape not in GEOMETRY:
-                for method in core.property_words(field["link"], field["reverse_of"] is not None):
-                    groups.setdefault("Thing." + method, set()).add(name)
                 continue
             groups.setdefault(shape, set()).add(name)
             groups.setdefault("located", set()).add(name)

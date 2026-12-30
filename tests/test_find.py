@@ -629,6 +629,13 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert catalogue["own_crossings"]["source"] == "kinds.py"
     assert not {"list_new", "along_open", "geometry_of"} & catalogue.keys()
 
+    # A resolved method name alone cannot tell which field was tested.
+    assert catalogue["knows"]["rule"] == "post.room"
+    for module in compiled.glob("*.wasm"):
+        module.write_bytes(module.read_bytes().replace(b"lox.asks_known", b"lox.older_mark"))
+    [knows] = json.loads(find(compiled, "--words", "Thing.knows", "--json"))["measurements"]
+    assert knows["rule"] is None
+
     # Older modules have no record of the resolved library spelling.
     for module in compiled.glob("*.wasm"):
         module.write_bytes(module.read_bytes().replace(b"lox.calls", b"lox.older"))
@@ -906,3 +913,42 @@ about = "The bin it marks."
         assert kinds["knows"] == ["Lot", "Park", "Pin"]
         assert kinds["links_to"] == ["Bin", "Lot", "Park", "Pin"]
         assert kinds["written"] == ["Lot", "Park"]
+
+
+@pytest.mark.parametrize(
+    ("properties", "example"),
+    [
+        ("Mark.position", None),
+        ("Mark.rank, Mark.position", None),
+        ("Mark.rank", "mark.presence"),
+    ],
+)
+def test_knows_example_uses_the_recommended_property(tmp_path: Path, properties: str, example: str | None) -> None:
+    (tmp_path / "schema.toml").write_text("""
+name = "marks"
+crs = "OGC:CRS84"
+version = 1
+[kind.Mark]
+about = "A survey mark."
+[kind.Mark.position]
+holds = "point"
+required = true
+about = "Its position."
+[kind.Mark.rank]
+holds = "whole number"
+about = "Its rank."
+""")
+    (tmp_path / "rules").mkdir()
+    source = tmp_path / "rules/mark_presence.py"
+    source.write_text(f'''from loxodrome.rules import AtMost, Measured, rule
+from kinds import Mark
+
+@rule("mark.presence", version=1, limit=AtMost("most"))
+def mark_presence(mark: Mark) -> Measured:
+    """Check a property of the mark."""
+    return Measured(mark.rank if mark.knows({properties}) else 0).at(mark.place())
+''')
+    source.with_suffix(".toml").write_text('severity = "error"\nmost = 4\nwhy = "Check the mark."\n')
+    [word] = json.loads(find(tmp_path, "--words", "knows", "--json"))["measurements"]
+    assert word["kinds"] == ["Mark"]
+    assert word["rule"] == example
