@@ -27,8 +27,9 @@ import it and Ruff can edit it. The wheel builds Python.
    Repeat for exceptions. Omit a needed field.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Start with the [complete Python rule](references/bin.md). Put severity and
-   exceptions on `@rule`, value and reason on each limit. Keep a separate
-   TOML file for shared rules or independent review. Use only one form.
+   exceptions on `@rule`, value and reason on each limit. Write each value
+   literally, including inside `When`. Use a separate TOML file for shared
+   numbers, shared rules or independent review. Use only one form.
    See <https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md>.
    Put the question first in the docstring. Return the measurement even
    when it passes. Let the engine apply limits. For rounding, bands, counts,

@@ -1,8 +1,8 @@
 # Keep settings in a file
 
 For a new Python rule, start with the [decorator](tree-example.md).
-Keep a separate file when several languages share a rule, or when a
-reviewer needs to read or change a limit without editing Python.
+Keep a file when several languages share a rule, a [schema number](numbers.md#share-a-number)
+sets a limit or a reviewer changes limits without editing Python.
 Existing files work as they are, without a warning or an end date.
 
 For example, the park's [tether rule](../tests/park/rules/post_tether.py)
@@ -38,30 +38,18 @@ For Python alone, the same rule can say
 
 Keep all defaults in one place. Even an empty file alongside decorator
 settings is refused, so an edit can never silently lose to another source.
-Write literals in the decorator or assign a literal to a single name at
-the top of the same module, above the rule. Use a list or dictionary only
-once. An integer can also appear in the measurement. Watch rebuilds when
-that constant changes. Imports, aliases, calls, reassignment and mutation
-can hide the value from a reader that does not run Python, so write the
-literal directly in those cases. See [exceptions and extra numbers](numbers.md#write-the-code).
+Write the value itself in the decorator, including inside ranges and
+[exceptions](numbers.md#write-the-code). For a limit in millimetres,
+`value=1500` and `value=mm(1500)` mean the same thing. Lox reads the
+literal from the source. It refuses names, calculations and other calls
+because a helper could change their answers. The measuring function
+can still use constants.
 
-For Python sources, `lox check`, `compile` and `judge` import the rule,
-including on a cache hit or with an installed wheel. Lox compares the
-literals with a snapshot of what `@rule` received. If an imported helper
-changed a value, the error gives the line and both values. [Watch](watch.md)
-repeats this check on edits. Run these commands only on trusted code.
-Restart a long-lived Python session after editing imported files.
-
-A standalone Wasm module or a kept run uses its own declaration. It
-reads no Python defaults and cannot attest to the source that produced it.
-
-The engine checks both forms and applies the same profiles. Moving the
-settings preserves the rule section, examples and verdicts. The source
-digest changes. New line numbers can change fault locations in Wasm code
-and literal records, so the module digest can change too. That happened
-for 29 of 32 Python park rules in a separate migration test.
-All 44 unchanged Python rules from the v0.1.0 park and frozen sets kept
-identical module bytes and answers on all 30 map and profile runs.
+The engine checks both forms and applies the same profiles. Moving
+literal settings preserves the declaration, examples and verdicts.
+The source digest changes. New line numbers can change fault locations
+and the module digest. Keep shared numbers in TOML so that a change to
+the schema reaches every rule that uses them.
 
 `lox upgrade` leaves settings in place. If you move them by hand, review
 the rule and its examples with `lox check` before committing both edits.

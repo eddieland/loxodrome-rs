@@ -53,9 +53,11 @@ An omitted depth is unknown. Reading it gives a [gap](gaps.md).
 
 Give the number once on the limit with a reason in `why`. Its name tells the engine the unit
 and lets profiles override it. Set `severity` on `@rule`. Add `trial=True`
-to collect evidence while you review a new rule.
+to collect evidence while you review a new rule. Write literal settings,
+including inside ranges and exceptions. A limit ending in `_mm` can take
+`value=mm(300)` or `value=300`.
 Use a [separate settings file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md)
-when several languages or a reviewer outside Python need the same settings.
+for shared schema numbers, rules in several languages or independent review.
 
 Run the examples from the folder with `schema.toml`.
 

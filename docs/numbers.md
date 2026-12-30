@@ -93,10 +93,9 @@ each with the exception that set it.
 
 ## Share a number
 
-In Python import `Shared` from `loxodrome.rules` and use
-`AtLeast("min_gap_mm", Length, value=Shared("passage_mm"))`.
-The schema supplies the value, range and reason. A band takes
-`value` and `upper_value` on the same constructor.
+Use the settings file to reference a number by name. This keeps a single
+value, range and reason in the schema. In Python declare the limit as
+`AtLeast("min_room_mm", Length)` and leave all settings in the file.
 
 Review walking space once in the folder's `schema.toml`.
 
@@ -270,6 +269,8 @@ gives one finding.
 A rule returns the primary measurement. Declare additional inputs and limits
 in `numbers`. Read an input with `setting`. Give each additional limit its
 own measurement with `also`, once on every path that returns a measurement.
+Write each setting as a literal. A band takes `value` and `upper_value`.
+For a limit in millimetres you can spell `2000` as `mm(2000)`.
 The engine applies each comparison separately at the same place.
 For each subject or emitted target, the engine compares all limits together.
 Here is a Python-only version of the park rule. In a copy of the park,

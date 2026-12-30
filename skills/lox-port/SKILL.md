@@ -14,9 +14,11 @@ description: Move an existing check from another system to loxodrome. Match its 
    id. Search before adding it. Use the project's schema and Python rules
    as patterns. For a new project, see [preparing the map](references/compare.md).
    Source builds can reformat rules.
-3. Work out edge examples before coding. Return the reading. For Python, put severity and exceptions
-   on `@rule` and each value and reason on its limit. Keep separate TOML
-   when several languages share it or someone else sets policy. Match the old answers first where possible. Keep a failing case
+3. Work out edge examples before coding. Return the reading. For Python,
+   put severity and exceptions on `@rule` and each value and reason on its
+   limit. Write literals even if the old check named a constant. Use TOML
+   for shared numbers, shared rules or independent review.
+   Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
    for the whole map, generated cases and later engine changes.
 4. Show a person every difference. Record their decision and reason beside
