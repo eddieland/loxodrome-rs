@@ -127,7 +127,7 @@ For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs
 
 When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
-For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. With an undrawn start, the planner covers every possible search origin, so Rust’s broader link declarations can give `missing_rows` for an unused row where Python or TypeScript gives a verdict, but never a false pass. The native host checks aggregate fuel on each piece.
 
 For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
 
