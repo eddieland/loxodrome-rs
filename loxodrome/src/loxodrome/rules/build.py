@@ -254,6 +254,10 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     if not rules:
         return {}
     root = _relative(use.folder)
+    others = {file: _other_id(file) for file in _rules(root) if file.suffix != ".py"}
+    unreadable = [str(file) for file, name in others.items() if not name]
+    if unreadable:
+        raise SchemaError(f"cannot read the rule id in {', '.join(unreadable)} to check for duplicates")
     work = Path("target", "try", root)
     work.mkdir(parents=True, exist_ok=True)
     layout = work / "schema.json"
@@ -261,8 +265,8 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     sources = {root / "rules" / rule.file.name: rule for rule in rules}
     batch = folder.Folder(root, list(sources), partial(_validate, warn=False), loaded=use)
     by_id = {rule.rule.id: file for file, rule in sources.items()}
-    for other in _rules(root):
-        if other.suffix != ".py" and (name := _other_id(other)) in by_id:
+    for other, name in others.items():
+        if name in by_id:
             file = by_id[name]
             batch.errors[file] = f"two rules are called {name}: {file}, {other}"
     modules: dict[str, Path] = {}
@@ -323,7 +327,9 @@ def _other_id(file: Path) -> str:
                     timeout=10,
                 )
         else:
-            # Outside a checkout accept only a direct literal after the imports.
+            result = None
+        if result is None or result.returncode:
+            # A broken example can still leave a direct literal after the imports.
             # Never search through conditional declarations, examples or helpers.
             header = r"(?:\s|//[^\n]*|/\*.*?\*/|(?:import|use)\s+[^;]+;)*"
             declaration = (
@@ -335,9 +341,10 @@ def _other_id(file: Path) -> str:
                 header + declaration + r"""(["'])([\w.-]+)\1\s*,""", file.read_text(encoding="utf-8"), re.S
             )
             return match[2] if match else ""
-        if not result.returncode:
-            return str(json.loads(result.stdout)["rule"]["id"])
-    except (OSError, ValueError, SchemaError, subprocess.TimeoutExpired):
+        name = json.loads(result.stdout)["rule"]["id"]
+        if isinstance(name, str) and name.strip():
+            return name
+    except (OSError, ValueError, KeyError, TypeError, SchemaError, subprocess.TimeoutExpired):
         pass
     return ""
 

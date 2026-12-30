@@ -57,6 +57,8 @@ In a mixed folder it names both files if another rule claims a Python id.
 Like `judge`, it takes one file per stem, preferring Python, then Rust.
 In a trusted checkout it can run the Rust and TypeScript declaration tools
 to read computed ids. Outside a checkout it recognises direct literal ids.
+If it cannot read an id, it names the file and exits 2 before reporting
+any Python rule as `ok`. It cannot check for duplicates in that folder.
 Use `make judge` to run the whole folder.
 
 Only a run on the intended map with its profile can reveal missing tables,

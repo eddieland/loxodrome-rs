@@ -531,8 +531,38 @@ def test_check_uses_the_exported_id_in_a_checkout(garden: Path) -> None:
     assert not (garden / "kinds.ts").exists()
 
 
-def test_check_counts_other_sources_without_reading_them(garden: Path) -> None:
-    for name in ("a.ts", "other.ts", "other.rs"):
+@pytest.mark.parametrize("suffix", ["ts", "rs"])
+def test_check_cannot_exclude_a_duplicate_from_an_imported_id(garden: Path, suffix: str) -> None:
+    source = Path("example/playground")
+    helpers = garden / "helpers"
+    helpers.mkdir()
+    if suffix == "ts":
+        # The declaration runs in a staged folder without helpers/.
+        (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
+        (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
+        (helpers / "ids.ts").write_text('export const ID = "swing.a";\n')
+        declaration, imported = "export default rule", 'import { ID } from "../helpers/ids.ts";'
+    else:
+        # Outside a Cargo project only a literal id is available.
+        (helpers / "ids.rs").write_text('pub const ID: &str = "swing.a";\n')
+        declaration, imported = "pub const RULE", '#[path = "../helpers/ids.rs"] mod ids;\nuse ids::ID;'
+    other = garden / f"rules/other.{suffix}"
+    text = (source / f"rules/swing_room.{suffix}").read_text().replace('"swing.room"', "ID")
+    other.write_text(text.replace(declaration, f"{imported}\n{declaration}"))
+    other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
+    for selectors in ((), ("swing.a",)):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", "check", ".", *selectors],
+            cwd=garden,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2 and "ok    " not in result.stdout, (result.stdout, result.stderr)
+        assert f"rules/other.{suffix}" in result.stderr and "cannot read the rule id" in result.stderr
+
+
+def test_check_counts_shadowed_sources_without_reading_them(garden: Path) -> None:
+    for name in ("a.ts", "b.ts", "b.rs"):
         (garden / "rules" / name).write_bytes(b"\xff")
     result = subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
