@@ -6,13 +6,16 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from loxodrome.rules import Schema, SchemaError, core
+from loxodrome.rules import Schema, SchemaError, core, incoming
+from loxodrome.rules.describe import markdown, typescript
 from loxodrome.rules.load import printed, schema_at
 from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.run import Map
 from loxodrome.rules.schema import Thing, schema_of
 
 EVERYTHING = """
@@ -112,8 +115,58 @@ def _loaded(text: str, folder: Path) -> Schema:
     return schema_of(module)
 
 
+def test_walks_in_id_and_incoming_order(tmp_path: Path) -> None:
+    schema = _loaded(
+        """
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+[kind.Walk]
+about = "One walk."
+[kind.Walk.next]
+links = "Walk"
+about = "Possible continuations."
+[kind.Walk.after]
+links = "Walk"
+reverse = "next"
+about = "Walks leading here."
+""",
+        tmp_path,
+    )
+    schema.layout = core.print_schema("layout", str(tmp_path / "schema.toml"))
+    walk = schema.module.Walk
+    for name in ("Z", "0"):
+        rows = [
+            {"id": name, "next": ["X"]},
+            {"id": "A", "next": ["B", "B", "X"]},
+            {"id": "X", "next": []},
+            {"id": "B", "next": []},
+        ]
+        with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "walk": rows})):
+            first, a, x, b = map(walk, core.things(0))
+            assert a.next == (b, b, x)
+            assert b.after == (a,)
+            assert incoming(b, walk.after) == (a, a)
+            assert x.after == ((a, first) if name == "Z" else (first, a))
+            assert incoming(x, walk.after) == (first, a)
+            assert incoming(first, walk.after) == ()
+            with pytest.raises(TypeError, match="reverse"):
+                incoming(a, walk.next)
+
+
+@pytest.mark.parametrize("language", ["python", "typescript", "rust"])
+def test_link_comments(tmp_path: Path, language: str) -> None:
+    schema = tmp_path / "schema.toml"
+    schema.write_text(EVERYTHING)
+    text = core.print_schema(language, str(schema))
+    assert "Each source once, in ascending map ID byte order." in text
+    assert "Forward links in written order, including repeats." in text
+
+
 def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
     schema = _loaded(EVERYTHING, tmp_path)
+    assert "Each source of `frame.corner` once, in ascending map ID byte order." in markdown(schema)
+    assert "Forward links in written order, including repeats." in typescript(schema)
     layout = json.loads(core.print_schema("layout", (tmp_path / "schema.toml").as_posix()))
     kinds = {kind["name"]: kind for kind in layout["kinds"]}
     assert (schema.name, schema.version, list(schema.limits_by)) == ("playground", 3, ["age_group", "corner"])
@@ -148,6 +201,30 @@ def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
         assert said["is"] == [base.table for base in kind.__mro__[1:] if base in schema.all_kinds]
     units = {one.type.__name__: one.type.units for one in schema.properties if issubclass(one.type, Quantity)}
     assert units == layout["quantities"]
+
+
+def test_required_single_link_is_inherited_and_changes_the_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+
+    from loxodrome.rules.run import Map
+
+    monkeypatch.chdir(tmp_path.parent)
+    file = tmp_path / "schema.toml"
+    text = EVERYTHING.replace('link = "Corner"\nmay_be_none = true', 'link = "Corner"')
+    file.write_text(text)
+    before = json.loads(printed("layout", file))
+    file.write_text(text.replace('link = "Corner"', 'link = "Corner"\nrequired = true\nseverity = "info"'))
+    schema = schema_at(tmp_path)
+    layout = json.loads(schema.layout)
+    assert before["format"] == layout["format"] == 3 and before["digest"] != layout["digest"]
+    row = dict(id="N", geometry=[[0, 0], [10, 0]])
+    with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "rope_net": [row]})) as on:
+        [issue] = on.findings
+        assert issue["key"] == "schema.required_link/N@corner" and issue["severity"] == "info"
+        on.change({"crs": "OGC:CRS84", "rope_net": [dict(row, corner="C")]})
+        assert not on.findings
 
 
 def test_a_layout_says_which_words_lie_beside_it(tmp_path: Path) -> None:
@@ -433,6 +510,9 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         (lambda text: text.replace("version = 3", "version = 20261224120000"), r"^schema.toml:3: version is a whole"),
         (lambda text: text.replace('"corner"]', '"count"]'), r"^schema.toml:5: limits_by: count is no text"),
         (lambda text: text.replace('reverse = "corner"', 'reverse = "corner"\nat_least = 1'), r"things follows from"),
+        (lambda text: text.replace('reverse = "corner"', 'reverse = "corner"\nrequired = true'), r"forward link"),
+        (lambda text: text.replace('link = "Corner"', 'link = "Corner"\nrequired = true'), r"may_be_none"),
+        (lambda text: text.replace("at_least = 2", 'severity = "error"'), r"required forward link"),
         (lambda text: text.replace("at_least = 2", "may_be_none = true"), r"posts may be none anyway"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.type"), r"Post.type has a name that is taken"),
         (

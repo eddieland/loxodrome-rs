@@ -27,7 +27,7 @@ def markdown(schema: Schema) -> str:
             lines += ["| Property | Type | Unit | If it is empty | Meaning |", "|---|---|---|---|---|"]
             lines += [
                 f"| `{one.name}` | {_words(one)} | {one.unit or one.height_unit or ''} | "
-                f"{_empty(one)} | {_line(one.about)} |"
+                f"{_empty(one)} | {_meaning(one)} |"
                 for one in properties
             ]
             lines.append("")
@@ -36,6 +36,15 @@ def markdown(schema: Schema) -> str:
         if spoken:
             lines += ["Words for rules:", "", *spoken, ""]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _meaning(one: Property) -> str:
+    text = _line(one.about)
+    if one.reverse_of:
+        return text + f" Each source of `{one.reverse_of.column}` once, in ascending map ID byte order."
+    if one.links and one.several:
+        return text + " Forward links in written order, including repeats."
+    return text
 
 
 def _words(one: Property) -> str:
@@ -87,7 +96,7 @@ def typescript(schema: Schema) -> str:
             if one.datum:
                 unit += f" Heights in {one.height_unit} above {one.datum}."
             mark = "" if one.required else "?"
-            lines += [f"  /** {_line(one.about)}{unit} */", f"  {one.name}{mark}: {_type(one)};"]
+            lines += [f"  /** {_meaning(one)}{unit} */", f"  {one.name}{mark}: {_type(one)};"]
         lines += ["}", ""]
     units = {
         kind.table: {one.name: one.unit for one in schema.of(kind) if one.unit}
@@ -125,7 +134,7 @@ def _type(one: Property) -> str:
             "GeoPolygon": "{ shell: Position[] }",
         }[one.type.__name__]
     elif one.links:
-        plain = "string[]" if one.several else "string"
+        plain = ("[string, ...string[]]" if one.required else "string[]") if one.several else "string"
     elif one.choices:
         plain = " | ".join(json.dumps(choice) for choice in one.choices)
     elif one.type is str:

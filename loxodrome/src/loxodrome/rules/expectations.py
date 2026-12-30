@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import build, core
+from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
@@ -23,9 +23,9 @@ def rules(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []
     files = build._rules(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
-    found = [f for f in files if f.suffix == ".wasm" or f.with_suffix(".toml").is_file()]
+    found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
     if files and not found:
-        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings (.toml)")
+        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings in @rule or .toml")
     return found
 
 
@@ -53,7 +53,9 @@ def sections(
                     source = staged / "rules" / file.name
                     source.parent.mkdir(exist_ok=True)
                     for suffix in (".py", ".toml"):
-                        (staged / file.name).with_suffix(suffix).replace(source.with_suffix(suffix))
+                        draft = (staged / file.name).with_suffix(suffix)
+                        if draft.exists():
+                            draft.replace(source.with_suffix(suffix))
                 # Source declarations can print. Keep stdout for the complete report.
                 with redirect_stdout(sys.stderr):
                     module = builds.module(source, use=use)
@@ -156,7 +158,7 @@ def selectors(rule: Record) -> set[str]:
 def possible(p: Record, words: set[str]) -> bool:
     """Could a computed operand of one of these operations refer to this field?"""
     if p["link"]:
-        return bool(words & {"link_at", "link_count", "written", "links_to"})
+        return bool(words & {"incoming", "link_at", "link_count", "written", "links_to"})
     if p["type"] in GEOMETRY:
         return bool(words & {"geometry_of", "near", p["type"]})
     return ("text_of" if p["type"] == "str" else "number_of") in words

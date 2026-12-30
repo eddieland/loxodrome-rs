@@ -25,6 +25,10 @@ A stopped rule loses its results. A refused map has no verdicts.
 A `schema.` finding reports broken input. A dependent gap can name it in
 `cause`.
 
+On a required forward link an omitted or empty list rejects the row.
+The gap cites `schema.required_link`. Only omission leaves incoming links
+unknown. A written id can lead outside a survey and still needs checking.
+
 Look under `tried` separately for trial rules. Their findings and stops
 do not affect exit status. For unknown settings, missing rows and
 empty tables see [when silence matters](references/unknown.md).
