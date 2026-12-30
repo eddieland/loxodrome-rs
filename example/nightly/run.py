@@ -80,8 +80,7 @@ def _survey_time(run: Row) -> datetime | None:
     if not isinstance(stamp, str):
         return None
     try:
-        # Python 3.10 expects a numeric UTC offset.
-        instant = datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+        instant = datetime.fromisoformat(stamp)
     except ValueError:
         return None
     return instant if instant.tzinfo is not None else None
