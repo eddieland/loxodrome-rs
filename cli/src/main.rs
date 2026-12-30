@@ -4,6 +4,7 @@
 //! exit code are the same bytes as from the Python `lox`. The page
 //! `docs/rust-command.md` has every difference and its reason.
 
+mod arguments;
 mod brand;
 mod commands;
 mod envelope;
@@ -26,6 +27,7 @@ use clap::ArgMatches;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use serde_json::{Map, Value};
 
+use crate::arguments::{Wrong, is_for_help};
 use crate::envelope::{Answer, problem};
 use crate::format::{Format, Mode};
 
@@ -102,12 +104,22 @@ fn main() -> ExitCode {
 
 fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
   let plain = format.mode == Mode::Plain;
-  if !plain && matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
+  if !plain
+    && matches!(
+      args.first().map(String::as_str),
+      Some("-h" | "--h" | "--he" | "--hel" | "--help")
+    )
+  {
     args[0] = "help".into();
   }
   let guide = args.first().is_some_and(|word| word == "help");
   if guide {
     args.remove(0);
+  }
+  if let Some(first) = args.first_mut()
+    && matches!(first.as_str(), "--h" | "--he" | "--hel")
+  {
+    *first = "--help".into();
   }
   if args.is_empty() && (guide || !plain || io::stdout().is_terminal()) {
     return help("lox", format, &commands::root(true).render_help().to_string());
@@ -130,15 +142,33 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
     );
   }
   let mut root = commands::root(!plain);
+  root.build();
   if guide {
-    root.build();
+    if matches!(name.as_str(), "-h" | "--help") {
+      return help("lox", format, &root.render_help().to_string());
+    }
     return match root.find_subcommand_mut(&name) {
-      Some(command) => {
+      Some(command) if name != "help" => {
         let text = command.render_help().to_string();
         help(&name, format, &text)
       }
-      None => refuse(&name, format, &format!("Unknown command {name}"), None),
+      _ => refuse(&name, format, &format!("Unknown command {name}"), None),
     };
+  }
+  // Scripts get the usage of 0.1.0, a person or a machine one line.
+  let bare = plain && !io::stdout().is_terminal();
+  match is_for_help(&root, &args, !bare || name == "completion") {
+    Ok(false) => {}
+    Ok(true) => {
+      args.truncate(usize::from(!name.starts_with('-')));
+      args.push("--help".into());
+    }
+    Err(Wrong::Clap(error)) if bare => {
+      eprint!("{error}");
+      return Ok(2);
+    }
+    Err(Wrong::Clap(error)) => return refuse(&name, format, &in_one_line(&error), None),
+    Err(Wrong::Other(why)) => return refuse(&name, format, &why, None),
   }
   let given = match root.try_get_matches_from(std::iter::once("lox-rs".into()).chain(args)) {
     Ok(given) => given,
@@ -149,7 +179,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
       }
       return help(&name, format, &error.to_string());
     }
-    Err(error) if plain && !io::stdout().is_terminal() => {
+    Err(error) if bare => {
       eprint!("{error}");
       return Ok(2);
     }
@@ -195,6 +225,10 @@ fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Fai
     });
   }
   page(name, given, format)?;
+  if matches!(name, "judge" | "explain") && given.get_flag("make") {
+    let why = "lox-rs builds nothing. Run lox for --make.";
+    return Err(why.to_owned().into());
+  }
   match name {
     "judge" => judge::run(given, format),
     "replay" => replay::run(given, format),
