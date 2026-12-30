@@ -51,9 +51,13 @@ come first and the remaining rules still run. Only rules that pass their
 Python examples go on to Ruff and compilation. A compiled failure keeps
 the `FAILS ID: N examples` line and gives the reason below it.
 
-`check` reports the number of Rust and TypeScript files it skipped on stderr.
-It cannot detect duplicate ids across languages. Use `make judge` in a
-checkout to run a mixed folder.
+`check` tests Python rules. It reports how many Rust and TypeScript files
+it skipped on stderr. Without Python rules it checks just the schema.
+In a mixed folder it names both files if another rule claims a Python id.
+Like `judge`, it takes one file per stem, preferring Python, then Rust.
+In a trusted checkout it can run the Rust and TypeScript declaration tools
+to read computed ids. Outside a checkout it recognises direct literal ids.
+Use `make judge` to run the whole folder.
 
 Only a run on the intended map with its profile can reveal missing tables,
 data-dependent gaps, overrides, stops or exhausted budgets on those rows.
@@ -232,7 +236,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   with `.at(...)` on the measurement. Include a failing example one unit beyond the limit. A larger violation
   alone could still fail if someone changed the limit by one.
 - Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
-  rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
+  rule. In Python put settings in the decorator or in a TOML file with the same stem. Keep a rule's version separate from the schema version.
 - `uv run lox check .` checks types, compiles and tests examples in Python and WebAssembly.
   The compiler accepts a subset of Python. Keep the measuring function simple,
   without dictionaries, and put test data in `EXAMPLES`.

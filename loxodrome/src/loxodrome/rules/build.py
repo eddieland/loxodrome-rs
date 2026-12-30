@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import shutil
 import subprocess
 import sys
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Loaded, Use, python_folder, schema_at
+from loxodrome.rules.load import Loaded, Use, printed, python_folder, schema_at
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -257,6 +260,11 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     folder.write_text(layout, use.schema.layout)
     sources = {root / "rules" / rule.file.name: rule for rule in rules}
     batch = folder.Folder(root, list(sources), partial(_validate, warn=False), loaded=use)
+    by_id = {rule.rule.id: file for file, rule in sources.items()}
+    for other in _rules(root):
+        if other.suffix != ".py" and (name := _other_id(other)) in by_id:
+            file = by_id[name]
+            batch.errors[file] = f"two rules are called {name}: {file}, {other}"
     modules: dict[str, Path] = {}
     for file, rule in sources.items():
         if file in batch.errors:
@@ -288,6 +296,50 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
             raise SchemaError(why)
         batch.errors[modules[name]] = why
     return {sources[file].file: why for file, why in batch.errors.items() if file in sources}
+
+
+def _other_id(file: Path) -> str:
+    """Ask the same declarations as make judge, without building WebAssembly."""
+    root = file.parent.parent
+    try:
+        if file.suffix == ".rs" and (root / "Cargo.toml").is_file():
+            binary = root.resolve().name + "-says"
+            result = subprocess.run(
+                ["cargo", "run", "-q", "--locked", "--offline", "--bin", binary, "--", file.stem],
+                capture_output=True,
+            )
+        elif file.suffix == ".ts" and Path("typescript/said.mjs").is_file():
+            from loxodrome.rules.fuzz.builds import Builds
+
+            with TemporaryDirectory() as tmp:
+                builds = Builds(Path(tmp))
+                builds.stage(root, measures=False)
+                folder = builds.root / root
+                (folder / "kinds.ts").write_text(printed("typescript", root / "schema.toml"), encoding="utf-8")
+                result = subprocess.run(
+                    ["node", "typescript/said.mjs", folder, builds.root / file],
+                    input=b"[]",
+                    capture_output=True,
+                    timeout=10,
+                )
+        else:
+            # Outside a checkout accept only a direct literal after the imports.
+            # Never search through conditional declarations, examples or helpers.
+            header = r"(?:\s|//[^\n]*|/\*.*?\*/|(?:import|use)\s+[^;]+;)*"
+            declaration = (
+                r"pub\s+const\s+RULE\s*:\s*Rule<[^;=]+>\s*=\s*Rule::new\(\s*"
+                if file.suffix == ".rs"
+                else r"export\s+default\s+rule\(\s*\{\s*id\s*:\s*"
+            )
+            match = re.match(
+                header + declaration + r"""(["'])([\w.-]+)\1\s*,""", file.read_text(encoding="utf-8"), re.S
+            )
+            return match[2] if match else ""
+        if not result.returncode:
+            return str(json.loads(result.stdout)["rule"]["id"])
+    except (OSError, ValueError, SchemaError, subprocess.TimeoutExpired):
+        pass
+    return ""
 
 
 def _relative(path: Path) -> Path:

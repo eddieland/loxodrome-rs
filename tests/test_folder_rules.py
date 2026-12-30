@@ -2,6 +2,7 @@
 
 import json
 import os
+import py_compile
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -477,6 +478,57 @@ def test_check_computed_selector(garden: Path) -> None:
     source = path.read_text().replace('"swing.a"', "NAME").replace("@rule(", 'NAME = "swing.a"\n\n\n@rule(')
     path.write_text(source)
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+
+
+def test_filtered_check_after_said_reads_current_examples(garden: Path) -> None:
+    file = garden / "rules/a.py"
+    run(garden, "said", ".", "swing.a")
+    # Another interpreter can leave timestamp-based bytecode beside the rule.
+    py_compile.compile(str(file), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+    before = file.stat()
+    file.write_text(file.read_text().replace("mm(2_400), 2", "mm(2_400), 5"))
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    output = run(garden, "check", ".", "swing.a", code=1)
+    assert "FAILS swing.a:" in output and "480 mm" in output
+
+
+@pytest.mark.parametrize("suffix", [".ts", ".rs"])
+def test_check_without_python_rules(garden: Path, suffix: str) -> None:
+    for file in (garden / "rules").glob("*.py"):
+        file.unlink()
+    (garden / "rules/a").with_suffix(suffix).write_bytes(b"\xff")
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 0 and "ok " not in result.stdout
+    assert result.stderr == "lox check: skipped 1 Rust or TypeScript file. Only Python rules were checked.\n"
+
+
+@pytest.mark.parametrize("suffix", [".ts", ".rs"])
+def test_check_names_both_sources_of_a_duplicate(garden: Path, suffix: str) -> None:
+    other = garden / "rules/earlier"
+    source = Path("example/playground/rules/swing_room").with_suffix(suffix).read_text()
+    other.with_suffix(suffix).write_text(source.replace("swing.room", "swing.c"))
+    other.with_suffix(".toml").write_bytes((garden / "rules/c.toml").read_bytes())
+    for selectors in ((), ("swing.c",)):
+        out = run(garden, "check", ".", *selectors, code=1)
+        assert "FAILS swing.c:" in out and "rules/c.py" in out and f"rules/earlier{suffix}" in out
+        assert "ok    swing.c" not in out
+    # The judge takes one source per stem, preferring Python.
+    other.with_suffix(suffix).rename(garden / f"rules/c{suffix}")
+    assert "ok    swing.c" in run(garden, "check", ".", "swing.c")
+
+
+def test_check_uses_the_exported_id_in_a_checkout(garden: Path) -> None:
+    (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
+    source = Path("example/playground")
+    (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
+    other = garden / "rules/earlier.ts"
+    other.write_text((source / "rules/swing_room.ts").read_text().replace('"swing.room"', '"swing." + "a"'))
+    other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
+    out = run(garden, "check", ".", "swing.a", code=1)
+    assert "two rules are called swing.a" in out and "rules/a.py" in out and "rules/earlier.ts" in out
+    assert not (garden / "kinds.ts").exists()
 
 
 def test_check_counts_other_sources_without_reading_them(garden: Path) -> None:

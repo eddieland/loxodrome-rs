@@ -46,7 +46,9 @@ def test_subclass_with_its_own_value(tmp_path: Path, name: str) -> None:
     file.write_text(
         file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", f"limit={name}(value=")
     )
-    assert "ok    frame.posts" in command(tmp_path, "check", PARK)
+    said = json.loads(command(tmp_path, "said", PARK, "frame.posts"))
+    assert said["rule"]["limit"]["value"] == 2
+    check_refusal(tmp_path, "frame.posts")
 
 
 # Compare hand-written settings with the published park files.
@@ -299,9 +301,21 @@ def When(where, *, limits):
 """
     source = file.read_text().replace("@rule(", helper + "@rule(")
     file.write_text(source + f'\ncaptured["max_gap_mm"] = {later}\n')
-    result = command(tmp_path, "check", PARK, status=int(restore))
     if restore:
+        result = command(tmp_path, "check", PARK, status=1)
         assert "200 in the source" in result and "received 1900" in result
+    else:
+        said = json.loads(command(tmp_path, "said", PARK, "post.near"))
+        assert said["rule"]["exceptions"][0]["limit"]["count"] == 200
+        check_refusal(tmp_path, "post.near")
+
+
+def check_refusal(tmp_path: Path, name: str) -> None:
+    # These Python declarations work, but the fixtures fail strict typing or Ruff.
+    checked = command(tmp_path, "check", PARK, status=1)
+    judged = command(tmp_path, "judge", PARK, "--map", (PARK / "results.json").resolve(), "--json", status=1)
+    [stop] = json.loads(judged)["stopped"]
+    assert stop["rule"] == name and f"FAILS {name}:" in checked and stop["why"] in checked
 
 
 def test_compare_before_compile_and_cache_reuse(tmp_path: Path) -> None:
