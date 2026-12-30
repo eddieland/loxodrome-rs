@@ -11,14 +11,14 @@ from tests.test_plain_build import SCHEMA, compile_rule
 
 RULE = '''
 from loxodrome.rules import (AtMost, Result, check, limit, rule, setting, Example, draw, fails, no_verdict,
-    Length, Duration, AreaSize, Slope, Speed, Angle, mm, m, seconds, s, mm_per_m, m_per_s, dm2, deg, slope, um)
+    bearing, Length, Duration, AreaSize, Slope, Speed, Angle, mm, m, seconds, s, mm_per_m, m_per_s, dm2, deg, slope, um)
 from tests.park.kinds import Chute
 
 @rule("chute.measure", version=1, severity="error")
 def measure(
     chute: Chute,
-    max_UNIT: AtMost[KIND] = limit(5 * UNIT, PRECISION, range=(1 * UNIT, UNIT(10)), why="Top end"),
-    extra_UNIT: KIND = setting(UNIT(2), range=(0 * UNIT, 3 * UNIT), why="Allowance"),
+    max_UNIT: AtMost[KIND] = limit(UNIT(5), PRECISION, range=(UNIT(1), UNIT(10)), why="Top end"),
+    extra_UNIT: KIND = setting(UNIT(2), range=(UNIT(0), UNIT(3)), why="Allowance"),
 ) -> Result:
     """Check a park measurement with an allowance."""
     value = READING
@@ -27,7 +27,7 @@ def measure(
     return check(value + extra_UNIT <= max_UNIT)
 
 EXAMPLES = [
-    Example("high", [draw(Chute, "C", [(0,0), (1,0)], is_wet=False)], fails("C", 6 * UNIT, at=(0,0))),
+    Example("high", [draw(Chute, "C", [(0,0), (1,0)], is_wet=False)], fails("C", UNIT(6), at=(0,0))),
     Example("at the limit", [draw(Chute, "C", [(0,0), (1,0)], is_wet=True)]),
 ]
 '''
@@ -50,11 +50,11 @@ def both(tmp_path: Path, source: str) -> None:
         ("Duration", "s", "seconds(4)"),
         ("AreaSize", "dm2", "m(1) * mm(40)"),
         ("Speed", "m_per_s", "m(8) / seconds(2)"),
-        ("Slope", "mm_per_m", "slope(mm(4), 1 * m)"),
-        ("Angle", "deg", "deg(359).turn_to(deg(3))"),
+        ("Slope", "mm_per_m", "slope(mm(4), m(1))"),
+        ("Angle", "deg", "bearing(359).turn_to(bearing(3))"),
     ],
 )
-@pytest.mark.parametrize("precision", ["exact=True", "round_to=1 * UNIT"])
+@pytest.mark.parametrize("precision", ["exact=True", "round_to=UNIT(1)"])
 def test_types(tmp_path: Path, kind: str, symbol: str, expression: str, precision: str) -> None:
     source = RULE.replace("PRECISION", precision).replace("KIND", kind).replace("UNIT", symbol)
     both(tmp_path, source.replace("READING", expression))
@@ -117,7 +117,10 @@ def test_step(tmp_path: Path, step: str) -> None:
 def test_guide(tmp_path: Path) -> None:
     import re
 
-    examples, ride = re.findall(r"^```python\n(.*?)^```", Path("docs/units.md").read_text(), re.M | re.S)
+    guide = Path("docs/units.md").read_text()
+    assert guide.count("5 * m") == 1
+    examples, ride = re.findall(r"^```python\n(.*?)^```", guide, re.M | re.S)
+    assert "m(5)" in examples and "5 * m" not in examples
     exec(examples, {})
     both(tmp_path, ride)
 
@@ -187,7 +190,7 @@ about = "An invented ramp."
     ("reading", "reason"),
     [
         ("mm_per_m(mm(5).count(m_per_s))", "m_per_s measures Speed, not Length"),
-        ('mm_per_m(deg(359).turn_to(SurveyAngle(1, "deg")).count(deg))', "cannot mix"),
+        ('mm_per_m((deg(359) + SurveyAngle(1, "deg")).count(deg))', "cannot mix"),
     ],
 )
 def test_compiler_rejects_mixed_units(tmp_path: Path, reading: str, reason: str) -> None:
@@ -198,3 +201,59 @@ def test_compiler_rejects_mixed_units(tmp_path: Path, reading: str, reason: str)
 
 def test_part_of_still_returns_zero(tmp_path: Path) -> None:
     both(tmp_path, GRADE.replace("READING", "mm_per_m(mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
+
+
+@pytest.mark.parametrize(
+    "reading", ["mm(1)", "seconds(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)", 'Weight(1, "kg")']
+)
+def test_ratios(tmp_path: Path, reading: str) -> None:
+    imports = "from loxodrome.rules import dm2, deg\nfrom tests.park.kinds import Weight\n"
+    source = imports + GRADE
+    for factor, expect in [(1, 'fails("C", mm_per_m(501), at=(0, 0))'), (0, 'no_verdict("C", "arithmetic")')]:
+        ratio = f"mm_per_m(({reading} * 501) / ({reading} * {factor}))"
+        both(tmp_path, source.replace("READING", ratio).replace("EXPECT", expect))
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        "slope(mm(501), m(1)).over(m(1)).count(mm)",
+        "(bearing(deg(350)) + deg(20)).count(deg) + 491",
+        "bearing(180).turn_to(bearing(0)).count(deg) + 321",
+        "501 if bearing(-1e-16) == bearing(0) else 0",
+    ],
+)
+def test_grade_and_bearings(tmp_path: Path, reading: str) -> None:
+    source = "from loxodrome.rules import bearing, deg, m\n" + GRADE
+    both(
+        tmp_path,
+        source.replace("READING", f"mm_per_m({reading})").replace("EXPECT", 'fails("C", mm_per_m(501), at=(0,0))'),
+    )
+
+
+@pytest.mark.parametrize(
+    ("expression", "advice"),
+    [
+        ("width / 2 * m", "already a Length, leave out * m"),
+        ("m * m", "Give each unit a number"),
+        ("10 / width", "inverse unit"),
+        ("bearing(350) < bearing(10)", "turn_to"),
+        ("bearing(350) - bearing(10)", "turn_to"),
+        ("bearing(350) * 2", "turn_to"),
+    ],
+)
+def test_advice(tmp_path: Path, expression: str, advice: str) -> None:
+    declarations = "from loxodrome.rules import bearing, m\nwidth = m(5)\n"
+    with pytest.raises(TypeError) as python:
+        exec(declarations + expression, {})
+    assert advice in str(python.value)
+    source = declarations + GRADE.replace("READING", f"mm_per_m({expression})").replace("EXPECT", "")
+    with pytest.raises(SchemaError) as compiler:
+        compile_rule(tmp_path, source)
+    assert str(python.value) in str(compiler.value)
+
+
+def test_unit_product_precedence(tmp_path: Path) -> None:
+    source = "from loxodrome.rules import m\n" + GRADE
+    reading = "mm_per_m((6 / 2 * m).count(m) + (5 * m).count(m) + 493)"
+    both(tmp_path, source.replace("READING", reading).replace("EXPECT", 'fails("C", mm_per_m(501), at=(0, 0))'))

@@ -1,22 +1,21 @@
 # Measure a park in Python
 
-A five metre chute is `m(5)` or `5 * m`. Either spelling rounds once to
-whole micrometres. Arithmetic keeps fractions until you ask for rounding.
+Write `m(5)` for five metres. The spelling `5 * m` works too. A unit rounds
+once to whole base units. Arithmetic keeps fractions until you ask for rounding.
 
 ```python
-from loxodrome.rules import Length, cm, deg, km, m, meters, mm, mm_per_m, pct, slope
+from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope
 
 d = m(5)
-assert d == 5 * m == meters(5) == cm(500) == km(0.005)
-assert mm(300) == 300 * mm
+assert d == cm(500) == km(0.005)
 assert d.count(mm) == d.count("mm") == 5000
-assert 6 / 2 * m == m(3)
 assert mm(50) / m(1) == 0.05
 grade = slope(mm(50), m(1))
 assert grade.show(mm_per_m) == "50 mm per m"
 assert grade.show(pct) == "5 %"
-assert deg(359).turn_to(deg(1)) == deg(2)
-assert deg(-1).bearing() == deg(359)
+assert grade.over(m(2)) == mm(100)
+assert bearing(359).turn_to(bearing(1)) == deg(2)
+assert bearing(350) + deg(20) == bearing(10)
 ds = [m(1), mm(300)]
 assert sum(ds, Length.zero()) == mm(1300)
 assert sorted(ds) == [min(ds), max(ds)]
@@ -36,12 +35,14 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 | AreaSize | `dm2`, `m2` | Multiply two lengths or call `pit.geometry.size()` on a polygon |
 | Speed | `mm_per_s`, `m_per_s` | Divide a length by a duration |
 | Slope | `mm_per_m`, `pct` | Call `slope(fall, run)` with two lengths |
-| Angle | `mdeg`, `deg` | Use `bearing()` for [0°, 360°) and `turn_to(other)` for (−180°, 180°] |
+| Angle | `mdeg`, `deg` | A clockwise turn is positive. The shortest turn is in (−180°, 180°]. |
+| Bearing | `bearing` | A direction from north in [0°, 360°). Add an angle or use `a.turn_to(b)`. |
 
-Use a ratio for a plain number and a slope for a grade limit. A zero
+Divide any two quantities of the same kind for a plain number. A zero
 divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
-Format slopes with `show` in Python after judging. Clockwise turns are
-positive. An exact reversal gives +180°.
+Use `slope` for a grade limit and `show` for display after judging.
+Python prints metric lengths with all their digits and zero in the base
+unit. A finding uses the unit of its limit.
 
 ## Check a chute
 
@@ -57,7 +58,7 @@ from tests.park.kinds import Chute
 @rule("chute.ride", version=1, severity="error")
 def ride(
     chute: Chute,
-    grade_pct: AtMost[Slope] = limit(5 * pct, exact=True, why="Gentle descent"),
+    grade_pct: AtMost[Slope] = limit(pct(5), exact=True, why="Gentle descent"),
     room_m2: AtLeast[AreaSize] = limit(m2(1), exact=True, why="Landing space"),
     speed_m_per_s: AtMost[Speed] = limit(m_per_s(3), round_to=m_per_s(1), why="Ride speed"),
 ) -> Result:

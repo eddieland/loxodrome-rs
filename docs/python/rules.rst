@@ -117,8 +117,7 @@ Quantities and units
 See :doc:`rounding` for how arithmetic on lengths and decoding floats
 can lose a fraction before a survey height is checked.
 
-Call a unit or multiply a number by it. For example, ``3 * m`` and
-``m(3)`` both give a length. Use ``length.count(mm)`` for millimetres.
+Write ``d = m(5)`` for five metres and ``d.count(mm)`` for millimetres.
 
 .. autoclass:: Unit
    :members:
@@ -142,6 +141,11 @@ Call a unit or multiply a number by it. For example, ``3 * m`` and
 
 .. autoclass:: Angle
    :members:
+
+.. autoclass:: Bearing
+   :members:
+
+.. autofunction:: bearing
 
 .. autoclass:: Quantity
    :members:
