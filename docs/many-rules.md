@@ -49,8 +49,22 @@ such as `words` must have at most one of `words.py` and `words/__init__.py`.
 Rename one and update its imports if both exist. A namespace directory
 such as `shared/` in `from shared.words import room` needs no initializer.
 
-After Ruff finishes, mypy checks the edited files. One process loads the
-folder once. Each `Use` gets fresh local modules. The builder remembers successful compiles
+A file such as `shared.py` also prevents imports below `shared`. Move it
+into the package or give it another name.
+
+These cases could pass `lox check` when it ran only the Python examples.
+
+- A rule or local helper still fails Ruff or strict mypy after fixes.
+  This includes helpers reached through re-exports and namespace packages.
+- A rule uses Python outside the [compiled subset](python/subset.md), such as
+  recursion, list mutation, floating-point powers or summing floats with `sum`.
+- The judge rejects the build, its settings, a budget or a measurement.
+- An example fails or stops in WebAssembly, including a trial or an integer
+  overflow. A previous run could also hide a failure by loading an old helper.
+
+After Ruff finishes, mypy checks the edited files. Each `Use` loads its
+own local modules once. The plain source checks, Python and the compiler
+share the same files. The builder remembers successful compiles
 under `target/try`. It checks the compiler, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is

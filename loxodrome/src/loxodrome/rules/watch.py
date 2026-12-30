@@ -382,11 +382,6 @@ def _text(result: Record, changes: list[Record]) -> str:
 
 
 if __name__ == "__main__":
-    from loxodrome.rules.sources import Sources
-
-    # Watch starts a fresh interpreter for each build. Helpers outside the
-    # staged copy can refer to the rule being imported through sys.modules.
-    Sources.process_modules = sys.modules
     builds = Builds(Path(sys.argv[1]))
     source = Path(sys.argv[2])
     imports: set[str] = set()

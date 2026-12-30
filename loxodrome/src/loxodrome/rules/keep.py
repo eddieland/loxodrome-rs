@@ -45,10 +45,9 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
                 ):
                     raise SchemaError(f"Reload {rule.file} after changing the rule or its budget.")
                 said, module = Path(tmp, "rule.json"), Path(tmp, "rule.wasm")
-                said.write_text(judge._section, encoding="utf-8")
+                said.write_text(rule.for_compiler(judge._section), encoding="utf-8")
                 inputs = ["--kinds", on.schema.module.__name__, str(rule.file)]
-                files = rule.inputs if rule.inputs is not None else core.compiler_sources(str(rule.file))
-                core.compile_sources([*inputs, str(said), str(module), str(rule.times)], files)
+                core.compile_sources([*inputs, str(said), str(module), str(rule.times)], rule.inputs)
                 modules.append((rule.file.with_suffix(".wasm").name, module.read_bytes(), rule.source, judge._override))
         for measure in measures:
             modules.append((measure.name, measure.read_bytes(), None, ""))

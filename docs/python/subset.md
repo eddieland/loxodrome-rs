@@ -1,14 +1,18 @@
 # Which Python compiles
 
-A rule file is ordinary Python. `lox check` runs examples in Python and
-in the same WebAssembly module that `lox judge` builds. The compiler knows
-only a part of the language. It compiles the function under `@rule`, the helpers that this
-function calls and the constants that they name. `EXAMPLES` and unused helpers
-can use all of Python.
+A rule file is ordinary Python. `lox check` runs the examples in Python and
+in the WebAssembly module used by `lox judge`. For {ref}`plain checks <plain-checks>`,
+it checks the signature and the source before the module runs. A plain rule
+can therefore fail to load even if no example takes the offending path.
 
-To find out quickly, run `lox try` on the file. mypy and Ruff read it first and
-report ordinary mistakes in their own words. Then the compiler names the line,
-the column and usually what to write.
+`lox try` and `lox judge` compile the rule to WebAssembly. The compiler
+knows only part of Python. It compiles the function under `@rule`, the
+helpers that this function calls and the constants that they name.
+`EXAMPLES` and unused helpers can use all of Python.
+
+To find out quickly, run `lox try` on the file. Errors in a plain check
+can appear before mypy and Ruff report ordinary mistakes. The compiler
+names the line, the column and usually what to write.
 
 ```text
 lox-compile: rules/bench_room.py:21:12: a compiled rule has no powers: write `x * x`. Here is `**`
@@ -52,11 +56,22 @@ total = 0
 | Text | `sign == "DRY"`, `sign in ("WET PAINT", "DRY")`, `"PAINT" in sign`, `sign.startswith("WET")`, `sign.endswith("PAINT")` |
 | Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
 
+The conditions above compare ordinary values. In a plain rule, write
+the defaults for limits and settings as literals so the reader can check
+them before importing the file. Put each comparison with a limit directly
+in `check`, separating comparisons with commas. The reader refuses chained
+signs and joins with `and` or `or` because they can drop a reading. If a
+reading can be `None`, test it first and return a `Gap` when missing
+evidence prevents a verdict.
+
 `break`, `continue` and `pass` work too. A `lambda` works only where a function
 asks for one, as `key=` does here.
 
 A helper stands at the top of the rule file or in another file of the project.
-Give each parameter and the result a type.
+Give each parameter and the result a type. A helper that takes a limit
+must be in the same file as the rule. Give the limit the same type in
+both signatures and pass all arguments in order, without defaults or
+keyword arguments. Use `Checked` for a helper that always returns a check.
 
 | For | Write |
 | --- | --- |

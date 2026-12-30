@@ -604,10 +604,14 @@ def test_check_loads_the_edited_words_once(garden: Path) -> None:
 
 
 def test_use_reads_helpers_once_per_load(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import ModuleType
+
     from loxodrome.rules.check import check
     from loxodrome.rules.load import Use
 
     monkeypatch.chdir(garden)
+    unrelated = ModuleType("words")
+    monkeypatch.setitem(sys.modules, "words", unrelated)
     helper = Path("words.py")
     helper.write_text(helper.read_text() + '\nwith open("calls", "a") as log: log.write("x")\n')
     first = Use(Path("."))
@@ -616,6 +620,7 @@ def test_use_reads_helpers_once_per_load(garden: Path, monkeypatch: pytest.Monke
     assert before.st_size == helper.stat().st_size
     os.utime(helper, ns=(before.st_atime_ns, before.st_mtime_ns))
     second = Use(Path("."))
+    assert sys.modules["words"] is unrelated
     assert Path("calls").read_text() == "xx"
     assert check(first.schema, first.rule("swing.a")) == []
     assert check(second.schema, second.rule("swing.a"))

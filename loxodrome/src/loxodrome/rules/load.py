@@ -32,19 +32,26 @@ class Loaded:
 
     def __init__(
         self,
-        module: types.ModuleType,
+        module: types.ModuleType | None,
         file: Path,
         author: settings.Settings | None = None,
         *,
         sources: Sources | None = None,
+        kinds: str = "",
     ) -> None:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
-        self.inputs = sources.inputs(file) if sources else None
-        source = sources.read(file) if sources else file.read_bytes() if file.is_file() else None
-        self.source = core.digest(source) if source is not None else None
-        found = rules_in(module)
+        local = sources or Sources(kinds)
+        source = local.source(file) if module is None or file.is_file() else None
+        if module is None:
+            module = local.load(file)
+        self.inputs = source.inputs if source else []
+        self._settings = author or (source.author if source else settings.read(file))
+        self.source = (source.author.digest or core.digest(source.data)) if source else None
+        if author and author.digest and author.digest != self.source:
+            raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+        found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
@@ -58,11 +65,10 @@ class Loaded:
         self.measures = named_in(module, modules=sources.modules if sources else None)
         #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
-        self._settings = author or settings.read(file, source)
         #: Author settings, empty if absent.
         self.settings = self._settings.text
         if self._settings.lines:
-            self._settings.compare(self.rule._received)
+            self._settings.compare(self.rule._received, vars(module))
         elif self.rule._received:
             if self.beside.exists() or self.beside.is_symlink():
                 raise SchemaError(
@@ -77,6 +83,16 @@ class Loaded:
 
         A declaration that does not fit raises SchemaError.
         """
+        return self.for_compiler(self.section(schema))
+
+    def for_compiler(self, declaration: str) -> str:
+        """Attach the signature's source digest only to the compiler input."""
+        if self.rule.plain:
+            return json.dumps(dict(json.loads(declaration), plain_source=self.source))
+        return declaration
+
+    def section(self, schema: Schema) -> str:
+        """The format 3 declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
@@ -118,9 +134,7 @@ class Use:
                 continue
             if errors is None or file not in errors:
                 try:
-                    # Reject computed defaults before executing trusted rule code.
-                    author = settings.read(file, self.sources.read(file))
-                    one = Loaded(self.module(f"rules/{file.name}"), file, author, sources=self.sources)
+                    one = Loaded(None, file, sources=self.sources)
                 except (SchemaError, OSError, ValueError) as error:
                     if errors is None:
                         raise
@@ -131,7 +145,7 @@ class Use:
                     loaded.append(one)
                     continue
             # Do not execute a rejected file just to find out which id it claims.
-            if (declared := declared_id(file)) is not None:
+            if (declared := declared_id(file, self.sources)) is not None:
                 self.ids[file] = declared
         by_id: dict[str, list[Path]] = {}
         for file, name in self.ids.items():
@@ -155,13 +169,7 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        path = self.folder / file
-        try:
-            return self.sources.module(name_of(path))
-        except SchemaError:
-            raise
-        except (Exception, SystemExit) as wrong:
-            raise SchemaError(f"{path} does not load. {told(wrong)}") from wrong
+        return self.sources.load(self.folder / file)
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -387,10 +395,10 @@ def _name(file: Path) -> str:
     return name_of(file)
 
 
-def declared_id(file: Path) -> str | None:
+def declared_id(file: Path, sources: Sources) -> str | None:
     """Recover a single literal @rule id when validation or import failed."""
     try:
-        body = ast.parse(file.read_bytes(), filename=str(file)).body
+        body = sources.source(file).tree.body
     except (OSError, SyntaxError, ValueError):
         return None
     names = {"rule", "loxodrome.rules.rule"}

@@ -4,123 +4,164 @@ from __future__ import annotations
 
 import ast
 import builtins
+import sys
 from collections.abc import Sequence
+from functools import cache, cached_property
 from importlib.machinery import SourceFileLoader
 from importlib.util import find_spec, resolve_name
 from pathlib import Path
 from types import ModuleType
-from typing import Any, ClassVar
+from typing import Any
 
-from loxodrome.rules import core
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules import core, settings
+from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.schema import _MapText
 
 
 def name_of(file: Path) -> str:
     """The import name relative to the working directory."""
     if file.is_absolute():
-        file = file.relative_to(Path.cwd())
+        # A standalone Loaded module may come from outside the import root.
+        file = file.relative_to(Path.cwd()) if file.is_relative_to(Path.cwd()) else Path(file.name)
     return ".".join(file.with_suffix("").parts)
+
+
+class Source:
+    """One file from discovery through execution and compilation."""
+
+    def __init__(self, file: Path, owner: Sources) -> None:
+        self.path, self.owner = file, owner
+        self.data = file.read_bytes()
+
+    @cached_property
+    def tree(self) -> ast.Module:
+        """Parse the bytes that will be sent to the compiler."""
+        return ast.parse(self.data, filename=str(self.path.absolute()))
+
+    @cached_property
+    def author(self) -> settings.Settings:
+        """Read settings from that same tree, before running the decorator."""
+        return settings.read(self.path, self.data, self.tree)
+
+    @cached_property
+    def inputs(self) -> list[tuple[str, str]]:
+        """Check the very inputs we will compile, even for an imported rule."""
+        files = [(name_of(f.path), f.data.decode()) for f in self.owner.files(self.path)]
+        if self.author.signature:
+            try:
+                core.check_plain(files, self.owner.kinds)
+            except ValueError as error:
+                raise SchemaError(str(error)) from None
+        return files
+
+    def execute(self, module: ModuleType) -> None:
+        """Check even an indirectly imported rule before it can evaluate a default."""
+        filename = str(self.path.absolute())
+        try:
+            author = self.author
+        except SyntaxError as wrong:
+            if not self.path.with_suffix(".toml").is_file():
+                raise SchemaError(f"{self.path}:{wrong.lineno}: {wrong.msg}") from None
+            # Keep the normal import diagnostic and its traceback location.
+            SourceFileLoader(module.__name__, filename).source_to_code(self.data, filename)
+            raise
+        module.__file__ = filename
+        scope = vars(module)
+        scope["__builtins__"] = dict(vars(builtins), __import__=self.owner._import)
+        scope["<text receiver>"] = _receiver
+        if author.signature:
+            self.inputs
+            scope["<plain source>"] = author.digest
+        for node in self.tree.body:
+            if isinstance(node, ast.FunctionDef):
+                _Searches().visit(node)
+        exec(compile(ast.fix_missing_locations(self.tree), filename, "exec", dont_inherit=True), scope)
 
 
 class Sources:
     """Keep local modules private to a folder load, including their package parents."""
-
-    # In a one-shot interpreter external imports can also see the active modules.
-    process_modules: ClassVar[dict[str, ModuleType] | None] = None
 
     def __init__(self, kinds: str, generated: ModuleType | None = None) -> None:
         self.kinds = kinds
         self.generated = generated
         self.modules: dict[str, ModuleType] = {}
         self.failures: dict[str, Exception | SystemExit] = {}
-        self.paths: dict[str, Path | None] = {}
-        self.packages: set[str] = set()
-        self.text: dict[Path, bytes] = {}
-        self.trees: dict[Path, ast.Module] = {}
-        self.imports: dict[Path, list[str]] = {}
-        if generated and generated.__file__:
-            self.read(Path(generated.__file__))
+        self.sources: dict[Path, Source] = {}
+        # Bind each name once for this load, even if a file moves during import.
+        self.path = cache(self._path)
 
-    def path(self, name: str) -> Path | None:
-        """Ask the compiler which file, if any, defines this local name."""
-        if name not in self.paths:
-            try:
-                path = core.source_path(name)
-            except ValueError as error:
-                raise SchemaError(str(error)) from None
-            self.paths[name] = Path(path) if path else None
-            package = path.endswith("/__init__.py") if path else Path(*name.split(".")).is_dir()
-            if package:
-                self.packages.add(name)
-        return self.paths[name]
-
-    def read(self, file: Path) -> bytes:
-        """Read a source once, even when several rules use it."""
-        if file.is_absolute():
+    def source(self, file: Path) -> Source:
+        """Share a file across all rules, including re-exports."""
+        if file.is_absolute() and file.is_relative_to(Path.cwd()):
             file = file.relative_to(Path.cwd())
-        if file not in self.text:
-            self.text[file] = file.read_bytes()
-        return self.text[file]
+        if file not in self.sources:
+            self.sources[file] = Source(file, self)
+        return self.sources[file]
 
-    def tree(self, file: Path) -> ast.Module:
-        """Use the original path in tracebacks and watch notifications."""
-        if file not in self.trees:
-            self.trees[file] = ast.parse(self.read(file), filename=str(file.absolute()))
-        return self.trees[file]
+    @staticmethod
+    def _path(name: str) -> Path | None:
+        """A source file, a namespace directory or an external import."""
+        try:
+            path = core.source_path(name)
+        except ValueError as error:
+            raise SchemaError(str(error)) from None
+        if path:
+            return Path(path)
+        directory = Path(*name.split("."))
+        return directory if directory.is_dir() else None
 
-    def files(self, rule: Path, *, before_fixes: bool = False) -> list[Path]:
-        """Follow local imports in compiler order, without executing a module."""
-        pending = [name_of(rule)]
-        seen: set[str] = set()
+    def files(self, rule: Path, *, before_fixes: bool = False) -> list[Source]:
+        """Follow local imports once per name, without executing any code."""
+        root = name_of(rule)
+        pending, seen = [root], set[str]()
         files = []
         for name in pending:
             if name in seen:
                 continue
             seen.add(name)
             parent = name.rpartition(".")[0]
-            if parent:
+            # Python executes parent initializers. Only an explicit import
+            # from a package makes its initializer a compiler input.
+            if parent and before_fixes:
                 pending.append(parent)
-            file = self.path(name)
+            file = rule if name == root and rule.is_absolute() else self.path(name)
             if not file:
-                # An unused, missing import is a load error. Do not let F401 erase it.
-                if (
-                    before_fixes
-                    and not parent
-                    and name != self.kinds
-                    and name not in self.packages
-                    and find_spec(name) is None
-                ):
+                # Do not let an unused, missing import disappear through F401.
+                if before_fixes and not parent and name != self.kinds and find_spec(name) is None:
                     raise ImportError(f"No module named {name!r}")
                 continue
-            files.append(file)
+            if file.is_dir() or (before_fixes and name == self.kinds):
+                continue
+            source = self.source(file)
+            files.append(source)
+            if before_fixes:
+                source.author  # Diagnose malformed settings at their original lines.
             if name == self.kinds:
                 continue
-            if file not in self.imports:
-                self.imports[file] = self._imports(file, name if name in self.packages else parent)
-            pending.extend(self.imports[file])
+            package = name if file.name == "__init__.py" else parent
+            for node in ast.walk(source.tree):
+                if isinstance(node, ast.Import):
+                    pending.extend(item.name for item in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    origin = resolve_name("." * node.level + (node.module or ""), package)
+                    pending.append(origin)
+                    path = self.path(origin)
+                    if path and (path.is_dir() or path.name == "__init__.py"):
+                        pending.extend(f"{origin}.{item.name}" for item in node.names)
         return files
 
-    def _imports(self, file: Path, package: str) -> list[str]:
-        names: list[str] = []
-        for node in ast.walk(self.tree(file)):
-            if isinstance(node, ast.Import):
-                names.extend(item.name for item in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                origin = resolve_name("." * node.level + (node.module or ""), package)
-                names.append(origin)
-                self.path(origin)
-                if origin in self.packages:
-                    names.extend(f"{origin}.{item.name}" for item in node.names)
-        return names
-
-    def inputs(self, rule: Path) -> list[tuple[str, str]]:
-        """Keep source paths and text together through cache lookup and compilation."""
-        return [(name_of(file), self.read(file).decode("utf-8")) for file in self.files(rule)]
+    def load(self, file: Path) -> ModuleType:
+        """Import a local file, retaining the original Python diagnostic."""
+        try:
+            return self.module(name_of(file))
+        except SchemaError:
+            raise
+        except (Exception, SystemExit) as wrong:
+            raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
 
     def example_count(self, rule: Path) -> int:
         """Count a literal list even when evaluating an example raised an exception."""
-        for node in self.tree(rule).body:
+        for node in self.source(rule).tree.body:
             if isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Tuple)):
                 if any(isinstance(target, ast.Name) and target.id == "EXAMPLES" for target in node.targets):
                     return len(node.value.elts)
@@ -137,37 +178,30 @@ class Sources:
         if name in self.modules:
             return self.modules[name]
         path = self.path(name)
-        if name == self.kinds and self.generated:
-            module = self.generated
-        else:
-            module = ModuleType(name)
+        if path is None:
+            raise ModuleNotFoundError(name)
+        module = self.generated if name == self.kinds and self.generated else ModuleType(name)
         self.modules[name] = module
-        if self.process_modules is not None:
-            self.process_modules[name] = module
-        package = name in self.packages
+        package = path.is_dir() or path.name == "__init__.py"
         module.__package__ = name if package else parent
         if package:
             module.__path__ = [str(Path(*name.split(".")).absolute())]
-        if path and module is not self.generated:
-            module.__file__ = str(path.absolute())
-            scope = vars(module)
-            scope["__builtins__"] = dict(vars(builtins), __import__=self._import)
-            scope["<text receiver>"] = _receiver
+        if not path.is_dir() and module is not self.generated:
+            # Decorators such as dataclass look up the defining module while
+            # its body runs. Local imports always use this load's own table.
+            previous = sys.modules.get(name, module)
+            sys.modules[name] = module
             try:
-                try:
-                    tree = self.tree(path)
-                except SyntaxError:
-                    # Use the normal import diagnostic, including its traceback location.
-                    SourceFileLoader(name, module.__file__).source_to_code(self.read(path), module.__file__)
-                    raise
-                for node in tree.body:
-                    if isinstance(node, ast.FunctionDef):
-                        _Searches().visit(node)
-                exec(compile(ast.fix_missing_locations(tree), module.__file__, "exec", dont_inherit=True), scope)
+                self.source(path).execute(module)
             except (Exception, SystemExit) as error:
                 self.failures[name] = error
                 del self.modules[name]
                 raise
+            finally:
+                if previous is module:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = previous
         if above:
             setattr(above, child, module)
         return module
@@ -177,7 +211,7 @@ class Sources:
     ) -> ModuleType:
         if level:
             name = resolve_name("." * level + name, globals["__package__"])
-        if not self.path(name) and name not in self.packages:
+        if not self.path(name):
             return builtins.__import__(name, globals, locals, fromlist)
         module = self.module(name)
         if not fromlist:
@@ -185,7 +219,7 @@ class Sources:
         if hasattr(module, "__path__"):
             for member in fromlist:
                 full = f"{name}.{member}"
-                if not hasattr(module, member) and (self.path(full) or full in self.packages):
+                if not hasattr(module, member) and self.path(full):
                     self.module(full)
         return module
 

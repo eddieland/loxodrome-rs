@@ -6,11 +6,10 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager
 from dataclasses import dataclass
-from io import StringIO
 from pathlib import Path
 from stat import S_IMODE
 from typing import Any
@@ -18,11 +17,8 @@ from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
-from loxodrome.rules.errors import NEAREST, SchemaError
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
-
-# Bound the type checker's working set and the size of a retry after a bad file.
-_BATCH = 320
 
 
 @dataclass
@@ -79,7 +75,6 @@ def compile_rule(
     said = Path(f"{base}.said.json")
     with pending(said) as declaration, pending(module) as built:
         declaration.path.write_text(declared + "\n", encoding="utf-8")
-        assert one.inputs is not None
         args = [*flags, str(one.file), str(declaration.path), str(built.path), str(one.times)]
         try:
             core.compile_sources(args, one.inputs)
@@ -114,8 +109,6 @@ class Folder:
         flags = ["--lines"] if lines else []
         flags.extend(["--kinds", self.schema.module.__name__])
         inputs = [self.compiler, one.inputs, declared, one.times, flags]
-        if one.rule._received:
-            inputs.append("compared decorator settings v1")
         key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
         stamp = Path(f"{base}.cache")
         if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
@@ -136,46 +129,6 @@ def _digest(module: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def validate(files: list[Path], tool: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:
-    """Run one validation step on all sources before starting the next step."""
-    for start in range(0, len(files), _BATCH):
-        _check(files[start : start + _BATCH], tool, errors)
-
-
-def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:
-    """Recheck the surviving group. A syntax error can stop mypy before it reaches other files."""
-    while files:
-        with redirect_stderr(StringIO()) as log:
-            status = validate(files)
-        output = log.getvalue()
-        if not status:
-            print(output, end="", file=sys.stderr)
-            return
-        if NEAREST in output:
-            print(NEAREST, file=sys.stderr)
-        known = {str(file): file for file in files}
-        for line in output.splitlines():
-            name, _, message = line.partition(":")
-            if name in known and "note:" not in message:
-                errors.setdefault(known[name], line)
-        remaining = [f for f in files if f not in errors]
-        if len(remaining) == len(files):
-            # Split only to trace a diagnostic in an imported helper to its callers.
-            # Retrying a failed tool once per rule would blame every file.
-            if not any(
-                line.partition(":")[0].endswith((".py", ".pyi")) and " error:" in line for line in output.splitlines()
-            ):
-                raise SchemaError(output.strip() or f"rule validation failed with exit {status}")
-            if len(files) == 1:
-                errors[files[0]] = output.strip()
-            else:
-                middle = len(files) // 2
-                _check(files[:middle], validate, errors)
-                _check(files[middle:], validate, errors)
-            return
-        files = remaining
 
 
 def tried(

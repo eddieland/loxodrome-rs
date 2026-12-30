@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from loxodrome import output
-from loxodrome.rules import core, folder, settings
+from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Loaded, Use, declared_id, python_folder, schema_at
 from loxodrome.rules.load import files as python_files
@@ -203,7 +203,9 @@ def run(args: argparse.Namespace) -> int:
         modules.append(module)
         if multi:
             if file.suffix == ".py" and loaded:
-                sources[str(module)] = core.digest(loaded.sources.read(file))
+                digest = (batch.rules[file] if batch else loaded.rule(str(file))).source
+                assert digest is not None
+                sources[str(module)] = digest
             else:
                 sources[str(module)] = core.digest(file.read_bytes())
     if modules or args.command != "compile":
@@ -283,17 +285,21 @@ def checking(use: Path, selectors: list[str], errors: dict[Path, str]) -> tuple[
     """Select sources before editing, then load the declarations and examples once."""
     python_folder(use)
     files = python_files(use / "rules")
+    before = Sources(name_of(use / "kinds.py"))
     if selectors:
-        ids = {file: declared_id(file) for file in files}
+        ids = {file: declared_id(file, before) for file in files}
         files = [file for file, name in ids.items() if str(file) in selectors or name in selectors or name is None]
-    before = {file: file.read_bytes() for file in files} if selectors else {}
-    schema, refused = _prepare(use, files, warn=False)
+    schema, refused = _prepare(use, files, warn=False, sources=before)
     loaded = Use(use, errors=errors, schema=schema)
     if selectors:
         # A broken folder still fails selector setup. A selected rule that broke
         # during a fix is a failed check, even if its examples no longer load.
         for file, why in errors.items():
-            if file not in before or before[file] == loaded.sources.read(file) or file not in loaded.ids:
+            if (
+                file not in files
+                or file not in loaded.ids
+                or before.source(file).data == loaded.sources.source(file).data
+            ):
                 raise SchemaError(why)
     return loaded, folder.Folder(loaded, refused)
 
@@ -367,29 +373,18 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _settings_error(files: list[Path]) -> bool:
-    # Give the same repair even when mypy or Ruff also rejects the spelling.
-    try:
-        for file in files:
-            if not file.with_suffix(".toml").is_file():
-                settings.read(file)
-    except SchemaError as error:
-        print(error, file=sys.stderr)
-        return True
-    return False
-
-
-def _prepare(use: Path, rules: list[Path], *, warn: bool) -> tuple[Schema, dict[Path, str]]:
+def _prepare(
+    use: Path, rules: list[Path], *, warn: bool, sources: Sources | None = None
+) -> tuple[Schema, dict[Path, str]]:
     """Finish every Ruff edit before type checking or importing any trusted source."""
     if not rules or not (use / "schema.toml").is_file():
         return schema_at(use), {}
-    kinds = _relative(use / "kinds.py")
-    sources = Sources(name_of(kinds))
+    sources = sources or Sources(name_of(use / "kinds.py"))
     errors: dict[Path, str] = {}
     inputs: dict[Path, list[Path]] = {}
     for file in rules:
         try:
-            inputs[file] = [path for path in sources.files(file, before_fixes=True) if path != kinds]
+            inputs[file] = [item.path for item in sources.files(_relative(file), before_fixes=True)]
         except SyntaxError as error:
             path = _relative(Path(error.filename or file))
             errors[file] = f"{path}:{error.lineno}:{error.offset}: {error.msg}"
@@ -404,10 +399,14 @@ def _prepare(use: Path, rules: list[Path], *, warn: bool) -> tuple[Schema, dict[
             flush=True,
         )
     diagnostics: dict[Path, str] = {}
-    folder.validate(paths, _ruff, diagnostics)
+    ruff = ["ruff", "--config", str(Path(__file__).with_name("rule.toml"))]
+    _validate(paths, diagnostics, *ruff, "format")
+    _validate(paths, diagnostics, *ruff, "check", "-q", "--fix", "--output-format", "concise")
     # The layout includes a digest of words.py, which Ruff may have edited.
     schema = schema_at(use)
-    folder.validate([p for p in paths if p not in diagnostics], _types, diagnostics)
+    _validate(
+        paths, diagnostics, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"
+    )
     for rule, group in inputs.items():
         for path in group:
             if path in diagnostics:
@@ -416,52 +415,33 @@ def _prepare(use: Path, rules: list[Path], *, warn: bool) -> tuple[Schema, dict[
     return schema, errors
 
 
-def _types(files: list[Path]) -> int:
-    # Use this interpreter's tools even when the virtual environment is not activated.
-    run = [sys.executable, "-m"]
-    checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
-        capture_output=True,
-        text=True,
-    )
-    # mypy puts source diagnostics on stdout, even for syntax errors (exit 2).
-    # A missing module can instead give exit 1 and only a launcher error.
-    if checked.returncode and not checked.stdout.strip():
-        raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
-    if checked.returncode and _settings_error(files):
-        return 1
-    if checked.stdout or checked.stderr:
-        print(checked.stdout + checked.stderr, file=sys.stderr, end="")
-    if checked.returncode:
-        if any(
-            ('has no attribute "nearest"' in line and "GeoLine" in line)
-            or ('"Ground"' in line and 'expected "Place"' in line)
-            for line in checked.stdout.splitlines()
-        ):
-            print(NEAREST, file=sys.stderr)
-    return checked.returncode
-
-
-def _ruff(files: list[Path]) -> int:
-    config = Path(__file__).with_name("rule.toml")
-    ruff = [sys.executable, "-m", "ruff", "--config", str(config)]
-    for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
-        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
-        if result.returncode:
-            # The formatter reports parse errors on stderr. Keep the file and
-            # location so a bad rule can be set aside like a lint violation.
-            if step[0] == "format" and result.stderr.startswith("error: Failed to parse "):
-                print(result.stderr.removeprefix("error: Failed to parse "), file=sys.stderr, end="")
-                return result.returncode
-            if result.returncode != 1 or not result.stdout.strip():
-                raise SchemaError(
-                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
-                )
-            if _settings_error(files):
-                return 1
-            print(result.stdout + result.stderr, file=sys.stderr, end="")
-            return result.returncode
-    return 0
+def _validate(paths: list[Path], errors: dict[Path, str], *command: str) -> None:
+    """Attribute diagnostics to sources, including helpers shared across batches."""
+    known = {str(path): path for path in paths}
+    # Bound mypy's working set. Source syntax was already checked during discovery.
+    batch = 320
+    for start in range(0, len(paths), batch):
+        files = [p for p in paths[start : start + batch] if p not in errors]
+        if not files:
+            continue
+        result = subprocess.run([sys.executable, "-m", *command, *files], capture_output=True, text=True)
+        if not result.returncode:
+            if command[0] == "mypy":
+                print(result.stdout + result.stderr, end="", file=sys.stderr)
+            continue
+        output = (result.stdout + result.stderr).removeprefix("error: Failed to parse ")
+        found = False
+        for line in output.splitlines():
+            name, _, message = line.partition(":")
+            if name in known and "note:" not in message:
+                errors.setdefault(known[name], line)
+                found = True
+            if ('has no attribute "nearest"' in line and "GeoLine" in line) or (
+                '"Ground"' in line and 'expected "Place"' in line
+            ):
+                print(NEAREST, file=sys.stderr)
+        if not found:
+            raise SchemaError(output.strip() or f"{command[0]} failed with exit {result.returncode}")
 
 
 def _compile(

@@ -84,34 +84,48 @@ pub fn run(args: &[String], sources_read: Option<&[(String, String)]>) -> Result
 /// # Errors
 /// Refuses competing definitions, including those of a parent package.
 pub fn source_path(name: &str) -> Result<Option<String>, String> {
-  let mut stem = String::new();
-  let mut parts = name.split('.').peekable();
-  while let Some(part) = parts.next() {
-    if !stem.is_empty() {
-      stem.push('/');
-    }
-    stem.push_str(part);
-    let file = format!("{stem}.py");
-    let package = format!("{stem}/__init__.py");
-    let module = Path::new(&file).is_file();
-    let init = Path::new(&package).is_file();
-    if module && init {
-      return Err(format!("Both {file} and {package} define the same import. Keep one."));
-    }
-    if parts.peek().is_none() {
-      return Ok(if module {
-        Some(file)
-      } else if init {
-        Some(package)
-      } else {
-        None
-      });
-    }
-    if module {
-      return Err(format!("{file} is a module and cannot contain `{name}`"));
+  let stem = name.replace('.', "/");
+  let mut source = None;
+  for part in Path::new(&stem).ancestors().take_while(|p| !p.as_os_str().is_empty()) {
+    let file = part.with_extension("py");
+    let package = part.join("__init__.py");
+    if file.is_file() {
+      if package.is_file() {
+        return Err(format!(
+          "Both {} and {} define the same import. Keep one.",
+          file.display(),
+          package.display()
+        ));
+      }
+      if part != Path::new(&stem) {
+        return Err(format!("{} is a module and cannot contain `{name}`", file.display()));
+      }
+      source = Some(file);
+    } else if part == Path::new(&stem) && package.is_file() {
+      source = Some(package);
     }
   }
-  Ok(None)
+  Ok(source.map(|file| file.display().to_string()))
+}
+
+/// Check an interpreted rule with the compiler's reader, without emitting a
+/// guest.
+///
+/// # Errors
+/// The same file, line and diagnostic as for a failed compilation.
+pub fn check_plain(files: &[(String, String)], kinds: &str) -> Result<(), String> {
+  let generated = files.iter().position(|(name, _)| name == kinds);
+  let check = || {
+    let world = crate::read(files, generated)?;
+    crate::checked(&world, &crate::declare::rule(&world)?)?;
+    Ok(())
+  };
+  check().map_err(|Problem { at, text }| {
+    let file = files
+      .get(at.file as usize)
+      .map_or_else(String::new, |(name, _)| path(name));
+    format!("{file}:{}:{}: {text}", at.line, at.column)
+  })
 }
 
 /// The complete Python inputs in compiler order, including generated kinds and
