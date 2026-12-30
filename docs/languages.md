@@ -1,17 +1,27 @@
 # Which language should I write this rule in?
 
-Start with **Python** for a rule that reads fields, follows links or measures a drawing. Choose **TypeScript** if your team already uses it and the rule fits the operations below. Choose **Rust** if the judgement needs a growing dictionary, recursion or a crate that runs in WebAssembly.
+Start with **Python** for field checks, links and geometry, especially if you edit many rules together. Choose **TypeScript** if your team knows it and the rule fits the operations below. Use **Rust** if you need a growing dictionary, recursion or a crate that runs in WebAssembly.
 
-| In the rule | Python | TypeScript | Rust |
+| Writing and running a rule | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Build a rule | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and npm | Checkout, Cargo and Wasm target |
+| Judge ten compiled rules natively | 77.5 ms | 69.9 ms | 63.6 ms |
+| Judge the same modules in Chromium | 155.8 ms | 146.1 ms | 143.5 ms |
+| Native fuel, million steps | 612.7 | 623.1 | 642.0 |
+| Native peak RSS | 55.9 MiB | 55.8 MiB | 58.4 MiB |
+| Page memory for ten rules | 640 KiB | 640 KiB | 11,520 KiB |
+| Ten modules, uncompressed bytes | 46,596 | 45,634 | 335,783 |
+| Run the functions as Python | 221.1 ms, 133.2 MiB peak RSS | — | — |
+| First build of one rule | 0.54 s | 1.19 s | 2.69 s |
+| Rebuild after a text edit | 0.56 s | 1.36 s | 2.47 s |
+| Rebuild 100 unchanged rules | 0.90 s, all reused | 147.5 s, all rebuilt | 169.7 s, all rebuilt |
+| Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and npm | Checkout, Cargo and Wasm target |
 | `for` and `while` | Both | Both, including `for…of` | Both |
 | Transform a list | List comprehension | `map(x => …)` | Iterator, `map`, `collect` |
-| Function in this file or in `words` | Both | Both at top level | Both |
+| Helper here or in `words` | Both | Both at top level | Both |
 | Own class | Clear refusal | Clear refusal | Struct and `impl` |
 | Local function value | Vague refusal for a called lambda | Clear refusal for a local arrow | Closure |
 | Catch an exception | Clear refusal | Clear refusal | `catch_unwind` built, panic stopped the rule |
-| Build new text | Clear refusal for `+` | Clear refusal for `+` | `format!` |
+| Text | Compare choices, clear refusal for `+` | Compare choices, clear refusal for `+` | `format!` |
 | Dictionary | Clear refusal | Fixed table, clear refusal for `Map.get` | `BTreeMap` |
 | Set membership | Clear refusal | `new Set([…]).has(x)` | `BTreeSet` |
 | Recursive call | Clear refusal | Clear refusal | Works for a short countdown |
@@ -26,15 +36,31 @@ Start with **Python** for a rule that reads fields, follows links or measures a 
 | [Find](find.md) by `Swing.seats` | Locates the read | Locates the read | Locates the read |
 | Browser editor | Compiled module | Compiled module | Compiled module |
 
+## What the timings cover
+
+Medians of five on a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573C, a four-CPU quota and 16 GiB. The [6,144 things](../bench/maps.mjs) gave 5,045 findings, 1,180 gaps and 5,858 passes in every run.
+
+**The judging times overlap.** Compiled Python alone ranged from 65 to 232 ms natively. The clearer differences here are module size and reuse. Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. Searches, drawings and the number of findings can change the timings.
+
+<details>
+<summary>Rules, clocks and build conditions</summary>
+
+- Loxodrome `954d37f`, Rust nightly 2026-12-26, CPython 3.12.14, Node 24.22.3, Chromium 156. Judging and single-rule builds used CPUs 0–1.
+- Seed 42, 1,024 groups. The [park rules](../tests/park/rules) were `net_tested`, `pit_size`, `pit_sides`, `post_clear`, `post_load`, `post_near`, `chute_ends`, `chute_enters`, `chute_grade` and `chute_steep`.
+- Each fresh host or tab started with an open map and timed through report assembly with pass recording. Loading, examples, writing JSON and drawing were outside the clock. The native release host used one worker and LTO off. Fuel counts work in that host. Peak RSS covers the process including setup. Page memory sums only the ten WebAssembly buffers.
+- With tools and dependencies warm, clear the rule output, build `swing.room`, then edit its description and build again. Separately time a previously built folder of 100 distinct IDs doing the same work. Rust declarations share judge and example functions. Folder builds shared the machine with other builds (TypeScript 128–349 s, Rust 156–254 s).
+
+</details>
+
 ## What compiles
 
-These are tests of the code that measures, including helpers it calls. A clear refusal points to the source and names the restriction or a rewrite. Python’s “this cannot be called” gives no hint about lambdas. “The compiler was not given the file” can sound like a missing install even when Python imports the package.
+The table tests code reached from the judgement. Examples can use more of the language. A clear refusal identifies the source and the restriction or a rewrite. Python’s “this cannot be called” gives no hint about lambdas. “The compiler was not given the file” can sound like a missing install even when Python imports the package.
 
-All the Python variations passed their seven examples as Python. Run `lox try` early to check compilation too. Use a different name for each unpacked value, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. For an unknown value, [give no verdict](../tests/park/rules/chute_grade.py) and let the engine keep the reason.
+All 15 Python variations passed their examples as Python. Run `lox try` early to check compilation too. Give each unpacked value a distinct name, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. To decline a comparison, [give a reason](../tests/park/rules/chute_grade.py).
 
-Compiled Python refuses `sorted(key=…)`. In TypeScript keep helpers at the top level. Use pairs like `[post, width]` for records. To sort by width, sort the measurements with `toSorted` and a numeric comparator, then `find` the matching post. Check a possibly empty lookup for `undefined` before using it.
+Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. To sort by width, sort the measurements with `toSorted` and a numeric comparator, then `find` the matching post. Check a possibly empty lookup for `undefined` before using it.
 
-For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `npm ci`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurements](../tests/park/measures/lib.rs) in Rust once for all three.
+For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `npm ci`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurement modules](../tests/park/measures/lib.rs) in Rust once for all three.
 
 ## One measurement in three languages
 
@@ -50,32 +76,32 @@ TypeScript needs methods like `.plus()` and `.dividedBy()` in place of quantity 
 
 ### When porting
 
-At a minimum of 3, rounding 2.5 in the rule can change a finding into a pass. Python gives 2, TypeScript and Rust give 3. Prefer returning a quantity for the engine to compare. [Check the translations](../tests/random_rules/README.md) with `make test-random-rules`.
+For a minimum of 3, rounding 2.5 in the rule gives a finding in Python (2) and a pass in TypeScript and Rust (3). Prefer returning a quantity for the engine to compare. [Check the translations](../tests/random_rules/README.md) with `make test-random-rules`.
 
 <details>
 <summary>Rounding, division, overflow and missing entries</summary>
 
 | | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Whole numbers | Plain Python integers have no fixed bound. Compiled rules stop on signed 64-bit overflow. | JavaScript represents every integer through ±2⁵³. Beyond that it skips some. Compiled integer operations stop on signed 64-bit overflow. | The rule build checks `i64` overflow and stops the rule. |
+| Integer overflow | Unbounded in Python, stops at signed 64-bit overflow when compiled | JS skips integers beyond ±2⁵³, compiled integer operations stop on signed 64-bit overflow | Checked `i64`, stops the rule |
 | Round 2.5 and −2.5 | Ties to even, 2 and −2 | Ties up, 3 and −2 | Ties away from zero, 3 and −3 |
-| Remainder of −7 by 3 | `-7 % 3` is 2 | Refused. Write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
-| 5 divided by 2 | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
-| A negative count divided | `-3 // 2` is -2, rounded down | `Math.trunc(-3 / 2)` is -1, towards zero. `Math.floor(-3 / 2)` is -2 | `-3 / 2` is -1 for integers. `(-3_i64).div_euclid(2)` is -2 |
-| Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
-| Out of bounds | Stops the rule | `list[0]` is `undefined`. An empty lookup with `!` stops the rule. Use `!` only after an index, `at` or `find` | Indexing stops the rule. `.first()` gives an `Option` |
-| "It has none" | `None` | `null`. Only what looks in a list gives `undefined`, including `list[0]`, `find`, `at` | `None` |
-| The same length, the same thing | `==` | `a.equals(b)`. `===` is refused | `==` |
+| `-7 % 3` | 2 | Refused. Use `a - b * Math.floor(a / b)` for 2 | −1, `rem_euclid` gives 2 |
+| Divide counts 5 and 2 | `/` gives 2.5, `//` gives 2 | `/` gives 2.5. Round explicitly for a count | `/` gives 2 |
+| Divide −3 by 2 | `//` gives −2 | `Math.trunc` gives −1, `Math.floor` gives −2 | Integer `/` gives −1, `div_euclid` gives −2 |
+| Divide by zero | No verdict | No verdict when compiled | Use `divide(a, b, post)?` for no verdict. Integer division panics, floats can give infinity or NaN |
+| Empty list | Indexing stops the rule | Index, `at` or `find` can give `undefined`. Asserting presence with `!` stops the rule | Indexing stops the rule, `.first()` gives an `Option` |
+| Known absence | `None` | `null` | `None` |
+| Equal lengths | `==` | `a.equals(b)`. Identity with `===` is refused | `==` |
 
 </details>
 
 ## Trying an edit
 
-`lox check` can exit successfully with **zero rules** in a Rust or TypeScript folder. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples and tries the map. All three report branch coverage. Only Python and TypeScript gave `fuzz` a number from the source to vary. After a drag, `lox watch FILE --once` reported the same new finding in each language, 1048 mm at `by-the-oak`.
+`lox check` can exit successfully with **zero rules** in a Rust or TypeScript folder. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples, reports branch coverage and tries the map. Only Python and TypeScript gave `fuzz` a number from the source to vary.
 
 With matching filenames `lox find` takes Wasm first, then Python, Rust and TypeScript. For `explain`, select a file explicitly. All three traced `swing.room/by-the-gate` to the seat count and the length in the helper. Rust can inline a call.
 
-In the [playground editor](../page/index.html) the language menu switches compiled modules. Drag a beam end to judge again. Run `make test-page` with Chromium and Playwright to repeat it.
+In the [playground editor](../page/index.html) the language menu switches compiled modules. After a drag, `lox watch FILE --once` reported the same new finding in each language, 1048 mm at `by-the-oak`.
 
 ## What stays the same
 
@@ -85,4 +111,12 @@ Keep the exact modules with their layout. Rebuild together after changing the sc
 
 ## Repeat the comparison
 
-From a prepared checkout run `uv run --locked python -m bench.language_cases` to [repeat the probes](../bench/language_cases.py). The script edits a private copy of the swing rule and prints the refusals. Use trusted sources. The tools import code and Ruff can edit it.
+In a clean, trusted Linux checkout with [the build tools](../CONTRIBUTING.md#build-and-test), Playwright available to Node and Chromium on PATH, run the [driver](../bench/languages.py). Source commands import code and Ruff can edit it.
+
+```sh
+uv sync --locked
+npm ci
+CHROMIUM=$(command -v chromium) uv run --locked python -m bench.languages
+```
+
+The full run can take an hour. Append `prepare` then rerun with `judge` for just the [timings](../bench/languages.mjs), or use `single` for one-rule builds. Run [compiler and command probes](../bench/language_cases.py) alone with `uv run --locked python -m bench.language_cases`.
