@@ -140,13 +140,12 @@ impl Kind {
     "square_meters",
   ];
 
-  /// Only expose owner-level plan methods when the kind guarantees a drawing
-  /// and those names are free. Property access is always available.
+  /// An optional drawing still gives the owner its spatial methods.
   pub(crate) fn spatial_base(&self) -> &str {
     if self
       .properties
-      .iter()
-      .any(|(name, p)| (p.geometry().is_some() && !p.required) || Self::PLAN_METHODS.contains(&name.as_str()))
+      .keys()
+      .any(|name| Self::PLAN_METHODS.contains(&name.as_str()))
     {
       "none"
     } else {

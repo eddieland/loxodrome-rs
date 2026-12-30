@@ -1,0 +1,7 @@
+severity = "warning"
+max_bend_deg = 90
+range = [0, 180]
+why = "Leave a rider room to turn"
+
+[comparison]
+max_bend_deg = "exact"

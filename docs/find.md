@@ -29,8 +29,17 @@ Read the line under each match. For “How far along the line is this point?”
 use `length_before`. For the shortest distance from the point to the line
 use `distance_to`.
 
+With `[quantity.Angle]`, try `lox find FOLDER --words signed turn at each corner`
+for `turns(line)` or `lox find FOLDER --words angle between two directions`
+for `angle_between(before, after)`. Both give [angles](geometry.md#turns-at-corners)
+in degrees or millidegrees. For a single vertex of a line,
+`vertex_turn_deg(line, spot)` gives a number in degrees even without the table.
+
 Use `lox find FOLDER --measurements` to browse what this schema can use.
 A folder with points alone has no line width.
+For [optional drawings](geometry.md#optional-drawings), “has a drawing”
+finds `is_drawn`. “Only surveyed neighbours” finds `near_drawn`. Keep
+`near` if an undrawn neighbour could change the answer.
 “Count the posts” finds `how_many`. “Temperature of the sand” finds no
 measurement, even though the park has one for sand depth.
 
@@ -61,6 +70,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A link in either direction, outwards or back | `Frame.posts`, `forward:Frame.posts`, `reverse:Frame.posts` (also `Post.carries`) |
 | A use of any required forward link or a particular one, including a reverse traversal | `required:link`, `required:Walk.kerb` |
 | A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
+| An angle setting or bearing calculation | `angle`, `angle:max_bend_deg`, `angle:turn_deg` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
@@ -79,6 +89,14 @@ drawing pins too. Either name covers a reverse traversal.
 for missing data. **Possible** includes computed operands and inferred routes.
 Several routes can fit one field. The table gives a sample path for cycles.
 Profiles like `heights` and `height_above` share a call and can match together.
+The `angle` query uses declared Angle settings and compiled calls to
+`direction_deg`, `line_direction_deg`, `vertex_turn_deg` or `turn_deg`.
+For example, `lox find tests/park measure:turns` looks for
+`vertex_turn_deg` or the earlier walk with directions and turns.
+This and `measure:angle_between` are possible
+matches because hand-written code can call the same engine words.
+For a catalogue example of either helper, the compiler must have recorded
+the call to the generated function in `kinds`.
 Older and Rust modules can leave the type of an extra subject uncertain.
 The analysis uses built settings. It cannot prove a route feasible, apply
 external profiles or predict a verdict.

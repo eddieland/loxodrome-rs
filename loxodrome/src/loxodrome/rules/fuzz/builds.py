@@ -130,7 +130,7 @@ class Builds:
         if file.suffix == ".rs":
             self._make("foreign-plain", self.root / file)
         else:
-            inputs = [str(file)]
+            inputs = ["--kinds", ".".join((*file.parent.parent.parts, "kinds")), str(file)]
             if file.suffix == ".ts":
                 inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
             with self.inside():

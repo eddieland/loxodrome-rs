@@ -46,6 +46,9 @@ def test_shell(shell: str) -> None:
     Path("profiles/winter.toml").touch()
     Path("rules/trap.py").write_text('open("touched","w").close()\n@rule("unsafe.name")\ninvalid source')
     Path("run.json").write_text('{"findings":[{"key":"other.key/2"}]}')
+    for folder in ("survey", "park"):
+        Path(folder).mkdir()
+        shutil.copy(Path(__file__).parent / folder / "schema.toml", folder)
     script = invoke("completion " + shell).stdout
     Path("complete.rc").write_text(script)
     Path("sitecustomize.py").write_text('open("started","w").close()')
@@ -59,6 +62,14 @@ def test_shell(shell: str) -> None:
         ("profile rules/bin_fill.py --against cl", "clean"),
         ("profile rules/bin_fill.py --js", "--json"),
         ("find . Bin.l", "Bin.level"),
+        ("find survey is_d", "is_drawn"),
+        ("find survey --words near_d", "near_drawn"),
+        ("find survey search:near_d", "search:near_drawn"),
+        ("find park ang", "angle"),
+        ("find park measure:tu", "measure:turns"),
+        ("find park angle_b", "angle_between"),
+        ("find park required:W", "required:Walk.kerb"),
+        ("find park required:l", "required:link"),
         ("find . Bi", "Bin"),
         ("judge . --profile prof", "profiles/winter.toml"),
         ("explain --report run.lox bin.", "bin.fill/B"),
@@ -102,6 +113,7 @@ def test_file_tab(shell: str) -> None:
     if not shutil.which(shell):
         pytest.skip(f"{shell} unavailable")
     Path("complete.rc").write_text(invoke("completion " + shell).stdout)
+    shutil.copy(Path(__file__).parent / "park/schema.toml", "schema.toml")
     Path("profile").mkdir()
     Path("map-unique.json").touch()
     Path("winter map.json").touch()
@@ -115,7 +127,7 @@ def test_file_tab(shell: str) -> None:
         stdin=child,
         stdout=child,
         stderr=child,
-        env=dict(os.environ, TERM="dumb", HOME=str(Path.cwd())),
+        env=dict(os.environ, TERM="dumb", HOME=str(Path.cwd()), PYTHON_COLORS="0"),
     ) as proc:
         os.close(child)
         try:
@@ -133,6 +145,8 @@ def test_file_tab(shell: str) -> None:
             until(b"READY-7")
             os.write(parent, b"lox prof\t\n")
             until(b"ARGS-1 <profile> <>")
+            os.write(parent, b"lox find . required:W\t\n")
+            until(b"ARGS-3 <find> <required:Walk.kerb>")
             for flag, prefix, name in (
                 ("--map", "map-uni", "map-unique.json"),
                 ("--map", "win", "winter map.json"),

@@ -48,20 +48,34 @@ def test_separated_coordinates_across_slices() -> None:
         open_map(schema, post=_native("point", points, edges="spherical"))
 
 
-def test_interleaved_and_big_endian_heights() -> None:
+@pytest.mark.parametrize("height", [0.001, 0.0005])
+def test_interleaved_and_big_endian_heights(height: float) -> None:
     xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
-    coords = [(1.0, 1.0, -0.0005), (1.000001, 1.0, 0.0005)]
+    coords = [(1.0, 1.0, -height), (1.000001, 1.0, height)]
     lines = pa.array([coords], type=pa.list_(pa.field("vertices", xyz, nullable=False)))
     wkb = struct.pack(">BII6d", 0, 1002, 2, *coords[0], *coords[1])
     for data in [
         _native("linestring", lines),
         pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
     ]:
-        with closing(open_map(schema, chute=Table(data, crs="OGC:CRS84", z="m"))):
+        table = Table(data, crs="OGC:CRS84", z="m")
+        if height == 0.0005:
+            with pytest.raises(SchemaError, match="whole millimetres"):
+                open_map(schema, chute=table)
+            with closing(open_map(schema, chute=table, recover=True)) as on:
+                assert [f["rule"] for f in on.findings] == ["schema.height"]
+            continue
+        with closing(open_map(schema, chute=table)):
             assert [
                 core.geometry_height(core.geometry_of(0, schema.module.Chute.geometry.number, 2), core.place_on(0, i))
                 for i in (0, 1)
             ] == [-1000, 1000]
+
+
+def test_null_height_in_a_later_arrow_chunk() -> None:
+    xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
+    coords = [(1.0, 1.0, -0.001), (1.000001, 1.0, 0.001)]
+    lines = pa.array([coords], type=pa.list_(pa.field("vertices", xyz, nullable=False)))
     bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
     with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
         open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))
@@ -335,7 +349,8 @@ def test_geoparquet_requires_an_explicit_crs() -> None:
 
 @pytest.mark.parametrize("bad", [None, b"", point[:-1], point + b"!", struct.pack("<BIddd", 1, 2001, 1, 2, 3)])
 def test_invalid_wkb(bad: bytes | None) -> None:
-    with pytest.raises(SchemaError, match="post.geometry row 1.*WKB"):
+    reason = "schema.geometry/2@geometry" if bad is None else "WKB"
+    with pytest.raises(SchemaError, match=f"post.geometry row 1.*{reason}"):
         open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs="OGC:CRS84"))
 
 

@@ -139,6 +139,19 @@ struct Except {
 #[doc = "\n# Errors\nInvalid layout, declaration, units, limits or exception settings.\n"]
 /// The declaration and its `rule` member must both be JSON objects.
 pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
+  fill_rule(schema, said, file, false)
+}
+
+/// Check heights in newly drawn examples before compiling or testing a rule.
+/// Use [`fill`] to reapply settings to an existing module.
+///
+/// # Errors
+/// As for [`fill`], or a height is not whole in its survey unit.
+pub fn from_source(schema: &str, said: &str, file: &str) -> Result<String, String> {
+  fill_rule(schema, said, file, true)
+}
+
+fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<String, String> {
   let schema = Schema::read(schema)?;
   let mut said: Value =
     loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
@@ -302,6 +315,9 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   // of rules which chose rounding throughout.
   if comparison.values().all(|mode| matches!(mode, Comparison::Rounded)) {
     rule.as_object_mut().unwrap().remove("comparison");
+  }
+  if source {
+    crate::example::check_heights(&schema, &said["examples"])?;
   }
   Ok(said.to_string())
 }
@@ -974,9 +990,30 @@ fn many(profile: &str) -> Result<toml::Spanned<Table<'_>>, String> {
   Ok(read)
 }
 
-fn whole(value: &DeValue<'_>) -> Option<i64> {
+/// A decimal TOML count in the exact range shared by all hosts.
+pub fn whole(value: &DeValue<'_>) -> Option<i64> {
   match value {
-    DeValue::Integer(whole) if whole.radix() == 10 => whole.as_str().parse().ok(),
+    DeValue::Integer(n) if n.radix() == 10 => {
+      let n = n.as_str().parse::<i64>().ok()?;
+      (n.unsigned_abs() < 1 << 53).then_some(n)
+    }
+    DeValue::Float(n) => {
+      let text = n.as_str().replace('_', "");
+      let count = crate::rows::exact(text.parse().ok()?)?;
+      // A fine fraction or a tiny exponent can round to an integer
+      // during parsing. Check the decimal places in the token too.
+      let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((&text, "0"));
+      if count == 0 {
+        return mantissa
+          .bytes()
+          .all(|b| matches!(b, b'+' | b'-' | b'0' | b'.'))
+          .then_some(0);
+      }
+      let digits = mantissa.replace('.', "");
+      let places = mantissa.split_once('.').map_or(0, |(_, part)| part.len());
+      let zeros = digits.len() - digits.trim_end_matches('0').len();
+      (exponent.parse::<i64>().ok()? >= places as i64 - zeros as i64).then_some(count)
+    }
     _ => None,
   }
 }
@@ -1026,9 +1063,15 @@ impl Lines {
           );
         }
         "range" => {
+          // Integer range endpoints have always used the full i64 range.
+          // Decimal endpoints must pass the same exactness check as limits.
+          let endpoint = |one: &DeValue<'_>| match one {
+            DeValue::Integer(n) if n.radix() == 10 => n.as_str().parse::<i64>().ok(),
+            _ => whole(one),
+          };
           let ends = value
             .as_array()
-            .map(|all| all.iter().map(|one| whole(one.get_ref())).collect::<Vec<_>>());
+            .map(|all| all.iter().map(|one| endpoint(one.get_ref())).collect::<Vec<_>>());
           all.range = match ends.as_deref() {
             Some(&[Some(least), Some(most)]) if least < most => Some([least, most]),
             _ => {

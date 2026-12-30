@@ -18,6 +18,23 @@ version = 1
 why = "test"
 except = [{ where = {corner = "A"}, min_weight_kg = 190 }]`;
 const measure = "tests/park/measures/park-measures.wasm";
+// Unlocated seats stay in incoming order. Their search gaps are local
+// even if the centre was read before opening the emission.
+const seats = execFileSync(".venv/bin/python", ["tests/test_table_search.py", "target/seats", "seats"]);
+for (const {layout, rows, modules, expected} of JSON.parse(seats)) {
+  for (const file of modules) {
+    const bytes = [readFileSync(file)];
+    const options = {recordPasses:true};
+    const whole = await judge(layout, rows, bytes, options);
+    const worker = new Pieces(core, layout, bytes, options);
+    const cut = worker.cut(rows, [[0], []]);
+    const replies = cut.plan.pieces.map((p,i)=>worker.work(p,cut.rows[i]));
+    assert.deepEqual(worker.join(cut.plan,replies).report, whole);
+    assert.deepEqual(whole.stopped, []);
+    for (const [key, value] of Object.entries(expected)) assert.deepEqual(whole[key], value);
+  }
+}
+
 const cases = [];
 const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total","chute_grade","post_room","chute_run"];
 let seed = 454;

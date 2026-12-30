@@ -8,7 +8,7 @@ from typing import Any, Literal
 import pytest
 from loxodrome.ext.tables import Table, open_map
 from loxodrome.rules import SchemaError, core
-from loxodrome.rules.load import Use
+from loxodrome.rules.load import Use, schema_at
 from loxodrome.rules.run import Judge, Map, Outcome
 
 s = pytest.importorskip("shapely")
@@ -76,6 +76,43 @@ def test_short_lines_are_not_drawings(coords: list[tuple[float, ...]]) -> None:
         open_map(schema, chute=data)
     with closing(open_map(schema, chute=data, recover=True)) as on:
         assert [f["rule"] for f in on.findings] == ["schema.geometry"]
+
+
+@pytest.mark.parametrize("z", [True, False, 2000.5, 2000.0000001, math.nextafter(2000.0, 0.0)])
+def test_bad_height_keeps_the_plan_in_recovery(z: float) -> None:
+    data = table([(0.0, 0.0, 0), (0.00002, 0, z)], z="mm")
+    with pytest.raises(SchemaError, match="row 0.*whole millimetres.*round"):
+        open_map(schema, chute=data)
+    with closing(open_map(schema, chute=data, recover=True)) as on:
+        [problem] = on.findings
+        assert problem["rule"] == "schema.height" and problem["found"] == 1
+        assert problem["at"] == {"lon_ndeg": 20000, "lat_ndeg": 0}
+        assert problem["detail"] == "vertex 1 has an invalid height in mm"
+
+
+@pytest.mark.parametrize("unit,valid,um", [("m", 2000.0, 2000000), ("um", 1.001, 1001)])
+def test_heights_follow_the_survey_unit(
+    unit: str, valid: float, um: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = Path("tests/survey/schema.toml").read_text().replace('unit = "mm"', f'unit = "{unit}"')
+    monkeypatch.chdir(tmp_path)
+    folder = Path(f"survey_{unit}")
+    folder.mkdir()
+    (folder / "schema.toml").write_text(text)
+    survey = schema_at(folder)
+    for recover in (False, True):
+        data = table([(0, 0, valid), (0.00002, 0, -valid)], z="mm")
+        with closing(open_map(survey, chute=data, recover=recover)) as on:
+            assert not on.findings
+            view = core.geometry_of(0, survey.module.Chute.descent.number, 1)
+            assert [core.geometry_height(view, core.place_on(0, i)) for i in (0, 1)] == [um, -um]
+    if unit == "m":
+        bad = table([(0, 0, 1500), (0.00002, 0, 0)], z="mm")
+        with pytest.raises(SchemaError, match="whole metres"):
+            open_map(survey, chute=bad)
+        with closing(open_map(survey, chute=bad, recover=True)) as on:
+            [problem] = on.findings
+            assert problem["rule"] == "schema.height"
 
 
 @pytest.mark.parametrize("axis", [0, 1, 2])
@@ -372,3 +409,36 @@ def test_a_prefixed_target_may_lie_beyond_its_table_window(recover: bool) -> Non
         on.change({"crs": "OGC:CRS84", "covers": None})
         [issue] = on.findings
         assert issue["key"] == near.all().gaps[0]["cause"] == "schema.missing_target/S%401@posts"
+
+
+@pytest.mark.parametrize("storage", ["python", "arrow", "numpy"])
+@pytest.mark.parametrize("recover", [False, True])
+def test_whole_float_columns(storage: str, recover: bool) -> None:
+    playground = Use(Path("example/playground")).schema
+    seats = playground.module.Swing.seats.number
+    line2 = s.LineString([(0, 0), (0.00001, 0)])
+
+    def swings(count: float, key: Any = 1) -> Table:
+        data: dict[str, Any] = {"id": [key], "geometry": [line2], "seats": [count]}
+        if storage == "arrow":
+            data["geometry"] = [line2.wkb]
+            return Table(pytest.importorskip("pyarrow").table(data), crs="OGC:CRS84")
+        if storage == "numpy":
+            data["seats"] = pytest.importorskip("numpy").array([count])
+        return Table(data, crs="OGC:CRS84")
+
+    for n in (-2.0, -0.0, float(2**53 - 1)):
+        with closing(open_map(playground, swing=swings(n), recover=recover)) as on:
+            on.use()
+            assert not on.findings
+            assert core.number_of(0, seats) == n
+    for bad in (2.5, math.nextafter(2.0, 3.0), float(2**53), -float(2**53), math.inf, math.nan):
+        if recover:
+            with closing(open_map(playground, swing=swings(bad), recover=True)) as on:
+                assert [p["rule"] for p in on.findings] == ["schema.invalid_number"]
+        else:
+            with pytest.raises(SchemaError, match="seats"):
+                open_map(playground, swing=swings(bad))
+    if not recover:
+        with pytest.raises(SchemaError, match="id"):
+            open_map(playground, swing=swings(2.0, 1.0))

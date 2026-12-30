@@ -37,6 +37,9 @@ pub fn print(layout: &Layout) -> String {
   for one in layout.callable() {
     measure(&mut out, layout, &one);
   }
+  if layout.angles() {
+    out.push_str(crate::angles::TYPESCRIPT);
+  }
   out
 }
 
@@ -145,7 +148,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   if kind
     .properties
     .values()
-    .any(|p| p.required && p.geometry().is_some() && p.holds.ends_with("_z"))
+    .any(|p| p.geometry().is_some() && p.holds.ends_with("_z"))
   {
     out.push_str("  declare readonly _survey: true;\n");
   }

@@ -90,9 +90,16 @@ def complete(args: list[str]) -> None:
         else:
             options = {k.rstrip("="): k.endswith("=") for k in spec.get(before[0], "").split()}
             values = list(options) if prefix.startswith("-") else _values(before, words, options)
+        # Bash splits a find filter at ':' and replaces only the suffix.
+        fixed = ""
+        if before[:1] == ["find"]:
+            if before[-1] == ":" and len(before) >= 2:
+                fixed = before[-2] + ":"
+            elif prefix == ":":
+                fixed, prefix = before[-1] + ":", ""
         for value in sorted(set(values)):
-            if value.startswith(prefix) and value.isprintable():
-                print(value)
+            if value.startswith(fixed + prefix) and value.isprintable():
+                print(value[len(fixed) :])
     except (zlib.error, ValueError, OSError, IndexError, KeyError, TypeError, RecursionError, AttributeError):
         return
 
@@ -111,7 +118,7 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
             skip = options.get(word, False)
         else:
             positional.append(word)
-    if skip and last not in ("--any", "--only", "--without", "--profile"):
+    if skip and last not in ("--any", "--only", "--without", "--profile", "--words"):
         if last == "--against" and command == "profile":
             return ["clean"]
         return {"--jobs": ["auto"], "--to": ["louvre"]}.get(last, [])
@@ -139,12 +146,39 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
         from loxodrome import _loxodrome_rs
 
         schema = json.loads(_loxodrome_rs.rules.print_schema("layout", str(root / "schema.toml")))
-        terms = []
+        terms = ["angle", "angle:turn_deg", "angle:direction_deg"]
+        measurements = []
+        line = False
         for kind in schema["kinds"]:
             name = kind["class"]
             terms.append(name)
-            terms.extend(f"{name}.{p['name']}" for p in kind["properties"])
-        return terms
+            for field in kind["properties"]:
+                key = f"{name}.{field['name']}"
+                terms.append(key)
+                if field["link"]:
+                    if field.get("required"):
+                        terms.extend(["required:link", "required:" + key])
+                elif field["type"] in ("point", "polygon", "line", "line_z", "line_maybe_z"):
+                    line |= field["type"].startswith("line")
+                    if not field["required"]:
+                        measurements.extend(["is_drawn", "near_drawn"])
+                        terms.append("search:near_drawn")
+        if line:
+            measurements.append("vertex_turn_deg")
+            terms.extend(["angle:vertex_turn_deg", "angle:line_direction_deg"])
+        units = schema["quantities"].get("Angle", {})
+        overrides = {key.title().replace("_", "") for key in schema["measures"]}
+        if (
+            units.get("deg") == 1000
+            and units.get("mdeg") == 1
+            and overrides.isdisjoint({"Turns", "AngleBetween", "VertexTurnDeg", "TurnDeg"})
+        ):
+            measurements.append("angle_between")
+            if line:
+                measurements.append("turns")
+        if last == "--words":
+            return measurements
+        return terms + measurements + ["measure:" + m for m in measurements if m != "near_drawn"]
     if command == "explain" and not positional:
         if "--report" in words:
             paths = [Path(words[words.index("--report") + 1])]

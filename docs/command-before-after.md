@@ -28,8 +28,9 @@ took 3,188 characters on stdout, compared with 128,195 for all 500.
 ## How to read the captures
 
 These are actual runs of the released 0.1.0 wheel and the review build
-based on `d27de4b`. Both report package version 0.1.0. Each run started
-in a fresh folder. The released wheel used the [original bin example](https://github.com/eddieland/loxodrome-rs/blob/1f73d2a/skills/lox-write/references/bin.md)
+based on `d27de4b`. Both ran on Python 3.12.14 and reported package
+version 0.1.0. Each run started in a fresh folder. The released wheel
+used the [original bin example](https://github.com/eddieland/loxodrome-rs/blob/1f73d2a/skills/lox-write/references/bin.md)
 with a separate TOML file. The new build used `lox init`, which writes
 [the same rule with decorator settings](../skills/lox-write/references/bin.md).
 The maps, limits, examples and deliberate mistake in step 2 are the same.

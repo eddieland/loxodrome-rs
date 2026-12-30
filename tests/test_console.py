@@ -49,9 +49,10 @@ def test_first_steps() -> None:
     assert "secret" not in refused.stdout + refused.stderr
 
 
-def test_terminal_welcome_and_suggestions() -> None:
+def test_terminal_welcome_and_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
     import pty
 
+    monkeypatch.setenv("PYTHON_COLORS", "0")
     master, slave = pty.openpty()
     try:
         subprocess.run([LOX], stdout=slave, check=True)
@@ -146,6 +147,19 @@ def test_results() -> None:
     os.chdir("rules")
     assert machine("--json check .", 2)["cli"]["problems"]
     assert machine("--json upgrade .", 2)["cli"]["problems"]
+
+
+def test_find_schema_terms() -> None:
+    guide = machine("--json help find")["help"]
+    for term in ("is_drawn", "near_drawn", "angle", "measure:turns", "required:link"):
+        assert term in guide
+    schema = Path("schema.toml")
+    for folder, names in (("survey", {"is_drawn", "near_drawn"}), ("park", {"turns", "angle_between"})):
+        schema.write_bytes((Path(__file__).parent / folder / schema).read_bytes())
+        catalogue = machine("--json find . --measurements")
+        assert names <= {word["name"] for word in catalogue["measurements"]}
+    walk = next(k for k in machine("--json layout .")["kinds"] if k["class"] == "Walk")
+    assert next(p for p in walk["properties"] if p["name"] == "kerb")["required"]
 
 
 def test_help_and_errors() -> None:

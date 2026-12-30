@@ -11,6 +11,8 @@ Agree what the rule should say before writing it. For Python, put literal
 settings on the decorator. Use TOML for shared numbers, shared rules or
 independent review. Work out examples by hand. An unknown value stays
 unknown. A gap never proves a pass.
+Pass the thing to plan measurements even with an optional drawing.
+Use `is_drawn(thing)` only when the rule has another source of evidence.
 
 Read [the command guide](docs/command.md) for output selection and exits.
 Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
@@ -46,16 +48,26 @@ Choose the page for the task. Open its references only as needed.
 | Measure and speed up a correct rule | [lox-profile](skills/lox-profile/SKILL.md) |
 
 Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
-longitude first. Supply units for quantities. Give `[]` for a known
+longitude first. A whole number can have a decimal point. In a survey
+with unit `mm`, `2000.0` is valid. For fractions, choose a finer unit
+or round before import. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
+Omit an unsurveyed optional drawing or give `null`. An empty shape is
+invalid. If a rule needs the missing drawing, give a gap.
 Rebuild the schema and modules together.
 Use `required = true` on forward links when a missing or empty list
 invalidates the row. See [the first kerb](RULES.md#links-and-searches).
 Use `fails("P", 1)` for a finding without a pin only when no kind in
-the key declares geometry. A missing drawing still needs attention.
+the key declares geometry. A missing optional drawing gives a gap when
+the default pin needs it. Use `.at(spot)` to pin the finding elsewhere.
+A witness from `.show(...)` stays on either answer.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
+
+For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
+Use `lox find FOLDER angle` to find rules that measure angles.
+Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
 
 When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
 A reverse property lists each source once in map ID order. `incoming`

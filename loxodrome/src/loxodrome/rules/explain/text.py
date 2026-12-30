@@ -418,7 +418,14 @@ def _read(r: Record, full: bool) -> str:
         return f"{prop} = {value}"
     at = point(r["at"]) if r.get("at") else ""
     to = point(r["to"]) if r.get("to") else ""
-    if op in ("near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"):
+    if op in (
+        "near_place",
+        "near_thing",
+        "near_place_drawn",
+        "near_place_if_covered",
+        "near_thing_drawn",
+        "near_thing_if_covered",
+    ):
         selected = "selected " if r.get("selected") else ""
         center = " of " + at if at else ""
         return f"{', '.join(r['tables'])} within {r['within_mm']} mm{center} · {selected}{value}"

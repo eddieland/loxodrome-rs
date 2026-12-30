@@ -192,6 +192,24 @@ impl<T> Property<T> {
   }
 }
 
+/// A drawing or forward list that can be checked without consuming it.
+pub trait Probe {
+  #[doc(hidden)]
+  fn known(owner: i32, property: i32) -> bool;
+}
+
+impl Probe for Json {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::drawing_state(owner, property) >= 0
+  }
+}
+
+impl<K: Thing> Probe for Several<K> {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::written(owner, property) >= 0
+  }
+}
+
 /// Target kinds for a generated link. A single id, a list and an
 /// optional link to the same kind accept the same row types.
 pub trait Leads {
@@ -317,7 +335,7 @@ impl Drawn {
     assert_eq!(path.len(), all.len());
     for (point, h) in path.iter_mut().zip(all) {
       point.as_array_mut().unwrap().truncate(2);
-      point.as_array_mut().unwrap().push(plain(*h));
+      point.as_array_mut().unwrap().push(h.drawn());
     }
     self
   }
