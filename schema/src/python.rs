@@ -3,10 +3,23 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
+use sha2::{Digest, Sha256};
+
 use crate::layout::{Callable, Held, Layout, Property, SHAPES, built_in};
 
 /// The file `kinds.py`.
 pub fn print(layout: &Layout) -> String {
+  let text = source(layout, false);
+  format!("# loxodrome kinds.py sha256 {:x}\n{text}", Sha256::digest(&text))
+}
+
+/// Only for comparing a file from a checkout without the original cache
+/// receipt.
+pub fn released(layout: &Layout) -> String {
+  source(layout, true)
+}
+
+fn source(layout: &Layout, legacy: bool) -> String {
   let mut names = BTreeSet::from(["Schema"]);
   let mut body = String::new();
   for (name, units) in &layout.quantities {
@@ -33,6 +46,7 @@ pub fn print(layout: &Layout) -> String {
     let base = kind.is.first().map_or_else(
       || {
         let base = match kind.spatial_base() {
+          _ if legacy && kind.properties.values().any(|p| p.geometry().is_some() && !p.required) => "Thing",
           "none" => "Thing",
           "point" => "Point",
           "line" => "Line",
@@ -70,7 +84,7 @@ pub fn print(layout: &Layout) -> String {
         (_, Some(_)) => "reverse",
       });
       // Keep the author's property text intact for schema introspection.
-      let note = match one.link_comment() {
+      let note = match if legacy { "" } else { one.link_comment() } {
         "" => String::new(),
         text => format!("    # {text}\n"),
       };
@@ -81,10 +95,15 @@ pub fn print(layout: &Layout) -> String {
       );
     }
   }
-  for one in layout.callable() {
+  let words = if legacy {
+    layout.callable_from(include_str!("engine-0.1.0.toml"))
+  } else {
+    layout.callable()
+  };
+  for one in words {
     measure(&mut body, &mut names, &one);
   }
-  if layout.angles() {
+  if !legacy && layout.angles() {
     names.extend(["Line", "Place"]);
     body.push_str(crate::angles::PYTHON);
   }

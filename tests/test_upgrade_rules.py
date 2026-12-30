@@ -1,6 +1,9 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 def test_upgrade(tmp_path: Path) -> None:
@@ -61,3 +64,93 @@ def test_missing_target_examples(tmp_path: Path) -> None:
             originals[file] = text
     subprocess.run([sys.executable, "-m", "loxodrome.rules.command", "upgrade", str(tmp_path), "--write"], check=True)
     assert {f.name: f.read_bytes() for f in rules.iterdir()} == originals
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    # The released loxodrome 0.1.0 wheel wrote the fixture with lox judge . --map map.json.
+    (tmp_path / "schema.toml").write_text(
+        """\
+name = "garden"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Post]
+about = "A support."
+[kind.Post.seats]
+links = "Seat"
+reverse = "posts"
+about = "Seats on this support."
+
+[kind.Seat]
+about = "A seat."
+[kind.Seat.posts]
+links = "Post"
+about = "Its supports."
+[kind.Seat.geometry]
+holds = "point"
+required = false
+about = "The position when surveyed."
+"""
+    )
+    kinds = tmp_path / "kinds.py"
+    kinds.write_bytes(Path("tests/kinds-0.1.0.py.txt").read_bytes())
+    return kinds
+
+
+def test_judge_fresh_checkout(checkout: Path) -> None:
+    folder = checkout.parent
+    rules = folder / "rules"
+    rules.mkdir()
+    (rules / "seat_load.py").write_text(
+        '''\
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+
+from kinds import Post, Seat
+
+
+@rule("seat.load", version=1, limit=AtMost("max_posts"))
+def seat_load(seat: Seat) -> Measured:
+    """Count supports."""
+    return Measured(len(seat.posts))
+
+
+S = draw(Seat, "S", [(0, 0)], posts=["P"])
+EXAMPLES = [Example("One", [S, draw(Post, "P")], fails("S", 1, at=(0, 0)))]
+'''
+    )
+    (rules / "seat_load.toml").write_text('severity = "error"\nmax_posts = 0\nwhy = "No support here."\n')
+    (folder / "map.json").write_text(
+        '{"crs":"OGC:CRS84","seat":[{"id":"S","geometry":[0,0],"posts":["P"]}],"post":[{"id":"P"}]}\n'
+    )
+    others = [folder / "kinds.ts", folder / "kinds.rs"]
+    for other in others:
+        other.write_text("// local")
+    assert not (folder / "__pycache__").exists()
+    result = subprocess.run(
+        [Path(".venv/bin/lox").resolve(), "judge", ".", "--map", "map.json", "--json"],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 4, result.stderr
+    assert len(result.stderr.splitlines()) <= 1
+    assert [item["key"] for item in json.loads(result.stdout)["findings"]] == ["seat.load/S"]
+    assert "class Seat(Point)" in checkout.read_text()
+    assert all(other.read_text() == "// local" for other in others)
+
+
+@pytest.mark.parametrize("changed", ["body", "schema"])
+def test_leave_unverified_old_kinds_alone(checkout: Path, changed: str) -> None:
+    path = checkout if changed == "body" else checkout.with_name("schema.toml")
+    path.write_text(path.read_text().replace("A support.", "A local support."))
+    original = checkout.read_bytes()
+    result = subprocess.run(
+        [Path(".venv/bin/lox").resolve(), "check", ".", "--text"],
+        cwd=checkout.parent,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "kinds.py" in result.stderr and "lox check ." in result.stderr
+    assert checkout.read_bytes() == original

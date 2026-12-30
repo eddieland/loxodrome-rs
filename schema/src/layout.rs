@@ -806,7 +806,11 @@ impl Layout {
   /// Every measurement that a rule can call: those of the schema, and those of
   /// the engine that have no other of their name there.
   pub(crate) fn callable(&self) -> Vec<Callable> {
-    let engine = crate::tables::read("engine.toml", include_str!("engine.toml"));
+    self.callable_from(include_str!("engine.toml"))
+  }
+
+  pub(crate) fn callable_from(&self, declarations: &str) -> Vec<Callable> {
+    let engine = crate::tables::read("engine.toml", declarations);
     let mut engine = engine.map_or_else(|_| Self::default(), |read| read.0);
     engine.settle();
     let own = self.measures.iter().map(|(name, one)| Callable {
