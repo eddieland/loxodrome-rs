@@ -355,6 +355,48 @@ def test_check_empty_types_and_link_lists() -> None:
         )
 
 
+def test_required_link_through_geoparquet(tmp_path: Path) -> None:
+    pq = pytest.importorskip("pyarrow.parquet")
+    crs = pytest.importorskip("pyproj").CRS("OGC:CRS84").to_json_dict()
+    geo = {
+        "version": "1.1.0",
+        "primary_column": "geometry",
+        "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["LineString"], "crs": crs}},
+    }
+    line = struct.pack("<BII4d", 1, 2, 2, 120, 4, 120.00001, 4)
+    kerbs = pa.table({"id": ["K"], "geometry": [line]}).replace_schema_metadata({"geo": json.dumps(geo)})
+    walks = pa.table({"id": [1, 2, 3], "pace": [100, 100, 101], "kerb": [None, [], ["K"]]})
+    pq.write_table(kerbs, tmp_path / "kerbs.parquet")
+    pq.write_table(walks, tmp_path / "walks.parquet", row_group_size=1)
+    with (
+        closing(
+            open_map(
+                schema,
+                recover=True,
+                walk=Table(pq.read_table(tmp_path / "walks.parquet"), nulls={"kerb": "unknown"}),
+                kerb=pq.read_table(tmp_path / "kerbs.parquet"),
+            )
+        ) as on,
+        closing(Judge(schema, park.rule("walk.pace"))) as judge,
+    ):
+        out = judge.all(record_passes=True)
+        assert out.passed == []
+        assert [f["found"] for f in on.findings] == [None, []]
+        out.findings.extend(on.findings)
+
+    path = tmp_path / "report.parquet"
+    pq.write_table(to_arrow(out, geometry=True), path)
+    saved = pq.read_table(path)
+    assert json.loads(saved.schema.metadata[b"geo"])["columns"]["geometry"]["crs"] == crs
+    fast, missing, empty, first, second = saved.to_pylist()
+    assert fast["key"] == "walk.pace/3" and fast["geometry"] == struct.pack("<BIdd", 1, 1, 120, 4)
+    for row, issue, gap in [(1, missing, first), (2, empty, second)]:
+        assert issue["row"] == row and issue["key"] == gap["cause"] == f"schema.required_link/{row}@kerb"
+        assert gap["key"] == f"walk.pace/{row}" and gap["reason"] == "schema"
+        assert gap["sources"] == issue["sources"] == [{"kind": "walk", "id": str(row), "integer": True}]
+        assert issue["geometry"] is None and gap["geometry"] is None
+
+
 def test_geopandas_round_trip(tmp_path: Path) -> None:
     gp = pytest.importorskip("geopandas")
     pq = pytest.importorskip("pyarrow.parquet")
