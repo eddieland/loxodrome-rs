@@ -304,7 +304,7 @@ plain.drop_map(map);
 
 sayMore(plain, core, schema, cases);
 
-async function recording(names, snapshot, passed, tried = [], language = "py") {
+async function recording(names, snapshot, passed, tried = [], language = "py", owners = {}) {
   const modules = names.map(name => `target/${name}.${language}.wasm`);
   const bytes = modules.map(file => readFileSync(file));
   const data = JSON.stringify(snapshot);
@@ -314,7 +314,7 @@ async function recording(names, snapshot, passed, tried = [], language = "py") {
   assert.deepEqual(report.tried.passed, tried);
   const cuts = [[50000], []];
   const worker = new Pieces(core, schema, bytes, options);
-  const { plan, rows } = worker.cut(data, cuts);
+  const { plan, rows } = worker.cut(data, cuts, 4096, owners);
   const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
   assert.deepEqual(worker.join(plan, replies).report, report);
   const missing = worker.join(plan, []).report;
@@ -323,10 +323,22 @@ async function recording(names, snapshot, passed, tried = [], language = "py") {
   const ordinary = new Pieces(core, schema, bytes);
   assert.throws(() => ordinary.work(plan.pieces[0], rows[0]), /rules/);
   assert.throws(() => ordinary.join(plan, replies));
-  cases.push({ data, cuts, plan, rows, replies, profile: "", modules, report });
+  cases.push({ data, cuts, owners, plan, rows, replies, profile: "", modules, report });
   ordinary.close();
   worker.close();
   return report;
+}
+
+// A survey window does not give a permit a position or prevent reading its flag.
+for (const language of ["py", "ts", "rs"]) {
+  const rows = JSON.parse(readFileSync("tests/park/permits.json", "utf8"));
+  rows.covers = { shell: [[100,100],[20000,100],[100,20000]] };
+  const owners = { P: [1, 0], S: [0, 0] };
+  const result = await recording(["permit_signed"], rows, ["permit.signed/S"], [], language, owners);
+  assert.equal(cases.at(-1).plan.pieces.length, 2);
+  assert.deepEqual(result.findings.map(f => [f.key, f.measured, f.at, f.no_place]),
+    [["permit.signed/P", 1, null, true]]);
+  assert.deepEqual(result.gaps.map(g => [g.key, g.reason]), [["permit.signed/U", "missing_value"]]);
 }
 
 // The first missing support stops post.clear. The independent pair with

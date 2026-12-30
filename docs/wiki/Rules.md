@@ -17,10 +17,12 @@ The rule can point anywhere it has a valid place. In `post.clear` it chooses the
 
 | Field | Source |
 | --- | --- |
-| `at` | The place returned with the measurement. Use `.at(place)` in Python or Rust, or `at: place` in TypeScript. With no explicit place, the engine uses the **first drawn position of the first thing judged**, also for a link. If that thing has no position, supply a place or the finding fails. |
+| `at` | The place returned with the measurement. Use `.at(place)` in Python or Rust, or `at: place` in TypeScript. With no explicit place, the engine uses the **first drawn position of the first thing judged**, also for a link. If any kind in the key declares a drawing and the first subject has no position, supply a place or the finding fails. |
 | `shown` | Extra labelled places from `show`. [post.near](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_near.py) points at a post and shows the near point on its frame. |
 | `subjects` | Judged ids and any other things the rule names. Adding a name leaves the pin alone. |
 | `limit.where` | The exception that supplied the limit. An empty object means the general limit. |
+
+For [an unsigned permit](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/permit_signed.py), the default gives `at: null` and `no_place: true`. Every concrete kind in the key must lack geometry, including the other end and any emitted target. Optional or inherited geometry counts. A null pin on a damaged drawing lacks this marker.
 
 [Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) turns a place into `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
 
@@ -56,7 +58,7 @@ Once the rule has finished, `judge_said` sorts the findings and gaps and hands t
 
 ## The limit
 
-The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
+The rule declares the name, type and direction of each limit. Python supplies the numbers in the decorator by default. A separate settings file works for all three languages. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
@@ -96,7 +98,7 @@ A drawing need not hit equality for an exact limit. The expected verdict must ho
 
 A rule can read inputs such as a search distance. A host can keep readings on an unchanged map with `remember`, then `lay` new settings on the rule. Changing an input discards the readings. Changing a limit repeats the comparisons. See [the park example and when to run again](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-to-run-again).
 
-[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) is the only code that reads the TOML beside a rule, and a profile. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
+[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) interprets settings and profiles. Python translates decorator settings into the same TOML. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
 
 - **`fill`** puts the file into what a rule says about itself, when a module is built. So a module is a whole rule and needs no other file.
 - **`open_rule`** takes a newer file and a profile on top, when a map is judged.

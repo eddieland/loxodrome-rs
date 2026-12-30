@@ -161,11 +161,7 @@ impl Profile {
       "map": { "maps": self.maps.len(), "things": self.things, "open_ms": round(ms(self.open)) },
       "rules": [],
     });
-    let ways: Vec<_> = self
-      .rules
-      .iter()
-      .map(|(rule, _)| report::ways(&rule.stacks, &rule.lines))
-      .collect();
+    let ways: Vec<_> = self.rules.iter().map(|(rule, _)| report::ways(&rule.stacks)).collect();
     let mut flames = Vec::new();
     let mut told = Vec::new();
     for ((rule, stopped), ways) in self.rules.iter().zip(&ways) {

@@ -1,10 +1,10 @@
 {
   "crs": "OGC:CRS84",
   "walk": [
-    {"id": "W", "left": "WL", "right": "WR"},
-    {"id": "S", "left": "SL", "right": "SR"},
-    {"id": "F", "left": "WL", "right": "far"},
-    {"id": "P", "left": "polar", "right": "north"}
+    {"id": "W", "left": "WL", "right": "WR", "kerb": ["WL", "WR"]},
+    {"id": "S", "left": "SL", "right": "SR", "kerb": ["SL", "SR"]},
+    {"id": "F", "left": "WL", "right": "far", "kerb": ["WL", "far"]},
+    {"id": "P", "left": "polar", "right": "north", "kerb": ["polar", "north"]}
   ],
   "kerb": [
     {"id": "WL", "geometry": [[89832, 27132, null], [0, 27132, null]]},

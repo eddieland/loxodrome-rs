@@ -32,6 +32,9 @@ def test_first_steps() -> None:
     assert bare.stdout == "" and bare.stderr.startswith("usage: lox [-h]")
     assert bare.stderr.endswith("lox: error: the following arguments are required: command\n")
     assert "lox init" in invoke("help").stdout
+    assert "@rule" in invoke("help said").stdout
+    profile = invoke("help profile").stdout
+    assert "again" in profile and "across" in profile
     assert "lox init" in invoke("--help").stdout
     assert invoke("judge --help").stdout.startswith("usage: lox judge")
     for name in COMMANDS:
@@ -53,6 +56,8 @@ def test_terminal_welcome_and_suggestions() -> None:
     try:
         subprocess.run([LOX], stdout=slave, check=True)
         assert b"lox init" in os.read(master, 4096)
+        subprocess.run([LOX, "--he"], stdout=slave, check=True)
+        assert b"usage: lox" in os.read(master, 4096)
         for args, target in [(["jduge"], "judge"), (["judge", "--mapp", "file"], "--map")]:
             result = subprocess.run([LOX, *args], stdout=slave, stderr=subprocess.PIPE, text=True)
             assert result.returncode == 2 and f"Did you mean {target}?" in result.stderr
@@ -62,6 +67,8 @@ def test_terminal_welcome_and_suggestions() -> None:
 
 
 def test_explicit_folders() -> None:
+    assert "grain_bins" in invoke("init grain-bins", 2).stderr
+    assert not Path("grain-bins").exists()
     assert "cd 'grain bins' && lox check ." in invoke("init 'grain bins'").stdout
     os.chdir("grain bins")
     invoke("check .")
@@ -120,6 +127,13 @@ def test_results() -> None:
         data = machine(f"--json {name} {options}", 4 if name in ("judge", "report") else 0)
         assert data["cli"]["command"] == name
         assert len(data) > 1
+        if name == "profile":
+            assert {"again", "across", "repeat_limit", "repeats_lower_bound", "repeat_sites_limited"} <= data["rules"][
+                0
+            ].keys()
+        if name == "said":
+            assert not Path("rules/bin_fill.toml").exists()
+            assert data["rule"]["severity"] == "warning"
     page = machine("--json find . Bin.level --limit 10")
     assert "uses" not in page["rules"][0] and page["rules"][0]["matches"][0]["name"] == "Bin.level"
     assert machine("--json find . Bin.level --full")["rules"][0]["uses"]
@@ -133,6 +147,7 @@ def test_results() -> None:
 
 
 def test_help_and_errors() -> None:
+    assert "lox init" in machine("--json help --help")["help"]
     for args in ("--json --help check", "--json check --he", "--json check --help"):
         answer = machine(args)
         assert answer["cli"]["command"] == "check" and "lox check ." in answer["help"]
@@ -167,6 +182,7 @@ def test_flag_paths_and_spill() -> None:
     args = "judge . --map=--coverage"
     raw = json.loads(invoke(args + " --json", 4).stdout)
     assert raw["findings"][0]["key"] == "bin.fill/B"
+    assert json.loads(invoke(args + " --json --make").stdout) == raw
     assert machine("--json " + args + " --make", 4)["cli"]["status"] == "findings"
     rows = json.loads(Path("--coverage").read_text())
     rows["bin"] = [dict(rows["bin"][1], id=str(i)) for i in range(3200)]
@@ -302,6 +318,26 @@ def test_readers_choose_their_format() -> None:
         assert invoke("--text --help", **env).stdout.startswith("Output: text (--text)")
         assert "nothing is wrong" in invoke("try rules/bin_fill.py --text", **env).stdout
         assert machine("layout . --json", **env)["kinds"]
+
+
+def test_markers_preserve_redirected_files() -> None:
+    invoke("init")
+    for args in (
+        "types .",
+        "layout .",
+        "describe .",
+        "said . bin.fill",
+        "schema-change . schema.toml",
+        "completion bash",
+        "upgrade .",
+        "judge . --record-passes --map map.json",
+    ):
+        status = 4 if args.startswith("judge") else 0
+        original = invoke(args, status)
+        marked = invoke(args, status, OPENCODE="1")
+        assert (marked.stdout, marked.stderr) == (original.stdout, original.stderr)
+        assert machine("--json " + args, status, OPENCODE="1")["cli"]["command"] == args.split()[0]
+    assert machine("types .", LOX_OUTPUT="json", OPENCODE="1")["typescript"]
 
 
 def test_format(monkeypatch: pytest.MonkeyPatch) -> None:

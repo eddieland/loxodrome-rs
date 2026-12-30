@@ -7,7 +7,6 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::growth;
-use crate::lines::Lines;
 use crate::measure::{Rules, Thing};
 use crate::stack::{Leaf, Named, Raw, Stack, Stacks};
 use crate::words::word_at;
@@ -30,7 +29,8 @@ pub struct Way {
 }
 
 /// Every stack in the names of the author.
-pub fn ways(stacks: &Stacks, lines: &Lines) -> Vec<Way> {
+pub fn ways(stacks: &Stacks) -> Vec<Way> {
+  let lines = &stacks.lines;
   let mut known: HashMap<usize, Vec<Named>> = HashMap::new();
   let mut way = |stack: &Stack| {
     let mut found = Way {
@@ -181,9 +181,10 @@ pub fn report(rule: &Rules, ways: &[Way], source: &Path, maps: &[String]) -> Val
   let mut again: Vec<_> = rule.again.iter().collect();
   again.sort_by_key(|one| std::cmp::Reverse(one.0.times));
   let again = again.iter().take(LISTED).map(|(one, ids, of)| {
-    let from = ways.get(one.stack).and_then(|way| way.own.last());
-    let from =
-      from.map(|from| json!({ "file": from.file, "line": from.line, "text": texts.line(&from.file, from.line) }));
+    let from = one.site.map(|site| {
+      let (file, line) = stacks.lines.source(site);
+      json!({ "file": file, "line": line, "text": texts.line(file, line) })
+    });
     json!({ "ids": ids, "word": word_at(one.word).name, "of": of, "times": one.times, "from": from })
   });
   let again: Vec<_> = again.collect();
@@ -191,7 +192,7 @@ pub fn report(rule: &Rules, ways: &[Way], source: &Path, maps: &[String]) -> Val
   let facts = &rule.facts;
   json!({
     "id": facts["rule"]["id"], "version": facts["rule"]["version"], "kind": facts["rule"]["kind"],
-    "files": facts["files"], "has_lines": rule.lines.are_there() || stacks.named.iter().any(|one| one.line > 0),
+    "files": facts["files"], "has_lines": stacks.lines.are_there() || stacks.named.iter().any(|one| one.line > 0),
     "ms": round(time), "noise": round(noise), "runs_ms": rule.runs.iter().map(|one| round(ms(*one))).collect::<Vec<_>>(),
     "ready_ms": round(ms(rule.ready)), "steps": rule.steps, "cost": rule.counted.each(),
     "things": rule.things, "judged": rule.judged, "nothing": rule.nothing, "no_verdict": rule.no_verdict,
@@ -199,7 +200,9 @@ pub fn report(rule: &Rules, ways: &[Way], source: &Path, maps: &[String]) -> Val
     "split_ms": split.iter().map(|(name, ms)| ((*name).to_owned(), json!(round(*ms)))).collect::<serde_json::Map<_, _>>(),
     "in_no_line": share(nowhere, ticks), "lines": lines, "functions": functions.collect::<Vec<_>>(),
     "language": inside.iter().take(5).map(|(name, part)| json!({ "name": name, "share": share(*part, ticks) })).collect::<Vec<_>>(),
-    "words": asked, "measurements": costs.collect::<Vec<_>>(), "again": again,
+    "words": asked, "measurements": costs.collect::<Vec<_>>(), "again": again, "across": across(stacks, ticks, to_ms),
+    "repeat_sites_limited": stacks.sites_limited,
+    "repeats_lower_bound": stacks.repeats_lower_bound, "repeat_limit": crate::look::QUESTION_LIMIT,
     "each": each(&rule.each, maps),
   })
 }
@@ -319,4 +322,61 @@ pub fn round(value: f64) -> f64 {
 
 fn share(part: f64, of: f64) -> f64 {
   if of > 0.0 { (part / of * 1e4).round() / 1e4 } else { 0.0 }
+}
+
+// Split each word's sampled cost by the relative time inside actual
+// calls. A hit can be far cheaper than a miss. Stack capture, interning
+// and the clock of the count pass never enter the baseline.
+fn across(stacks: &Stacks, ticks: f64, to_ms: f64) -> Vec<Value> {
+  use crate::look::across::Count;
+  let mut all = Vec::new();
+  for word in 0..crate::words::COUNT {
+    let mut lines = BTreeMap::new();
+    for (&(which, site), count) in &stacks.across {
+      if which == word {
+        let line = site.map(|at| stacks.lines.source(at));
+        let one = lines.entry(line).or_insert_with(Count::default);
+        one.calls += count.calls;
+        one.untracked += count.untracked;
+        one.repeats += count.repeats;
+        one.repeated += count.repeated;
+      }
+    }
+    let repeats = lines.values().map(|one| one.repeats).sum::<u64>();
+    let untracked = lines.values().map(|one| one.untracked).sum::<u64>();
+    if repeats == 0 && untracked == 0 {
+      continue;
+    }
+    let calls = lines.values().map(|one| one.calls).sum::<u64>();
+    let elapsed = stacks.word_time[&word];
+    let sampled = stacks
+      .all
+      .iter()
+      .filter(|stack| stack.leaf == Leaf::Word(word))
+      .map(|s| s.ticks)
+      .sum::<f64>();
+    let scale = sampled / elapsed.as_secs_f64().max(1e-9);
+    let cost = lines.values().map(|one| one.repeated).sum::<Duration>().as_secs_f64() * scale;
+    let lines = lines
+      .into_iter()
+      .map(|(site, one)| {
+        let (file, line) = site.unzip();
+        json!({
+          "file": file, "line": line, "calls": one.calls, "repeats": one.repeats, "untracked": one.untracked,
+          "ms": round(one.repeated.as_secs_f64() * scale * to_ms),
+        })
+      })
+      .collect::<Vec<_>>();
+    all.push(json!({
+      "word": word_at(word).name, "calls": calls, "repeats": repeats, "untracked": untracked,
+      "ms": round(cost * to_ms), "share": share(cost, ticks), "lines": lines,
+    }));
+  }
+  all.sort_by(|a, b| {
+    b["share"]
+      .as_f64()
+      .partial_cmp(&a["share"].as_f64())
+      .unwrap_or(std::cmp::Ordering::Equal)
+  });
+  all
 }
