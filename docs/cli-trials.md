@@ -1,16 +1,17 @@
 # Two first uses of lox
 
-The task starts in an empty folder. Write a rule for grain depth in a bin
+These readings predate the compatibility review. For a captured welcome,
+use `lox help` now. The task starts in an empty folder. Write a rule for grain depth in a bin
 with a lid, at most 800 mm. Change the expected measurement in Over from
 801 to 802. Check the failure, repair it, find the rule using Bin.level,
 judge the sample map and explain the first finding.
 
 | Reader | Steps | Mistakes | Characters sent to the reader |
 | --- | ---: | ---: | ---: |
-| [Terminal, released wheel](cli-trials/before-person.txt) | 9 | 2 | 3,416 |
-| [Terminal, this branch](cli-trials/after-person.txt) | 8 | 0 | 2,207 |
-| [Agent, released wheel](cli-trials/before-agent.txt) | 11 | 3 | 11,326 |
-| [Agent, this branch](cli-trials/after-agent.txt) | 10 | 1 | 8,599 |
+| Terminal, released wheel | 9 | 2 | 3,416 |
+| [Terminal, first revision](cli-trials/after-person.txt) | 8 | 0 | 2,207 |
+| Agent, released wheel | 11 | 3 | 11,326 |
+| [Agent, first revision](cli-trials/after-agent.txt) | 10 | 1 | 8,599 |
 
 These are walkthroughs by coding agents, including the terminal role.
 They are small usability probes. They cannot measure how long people take
@@ -23,8 +24,8 @@ text. The other ran with OPENCODE=1 and captured output. Both could edit
 the project files. Neither was given a command sequence.
 
 The first pair of independent readers both got stuck on hyphens in the
-working directory. Only the components of an import need the naming check.
-Both readers recovered by moving their files. The [terminal reader](cli-trials/first-person.txt)
+working directory. Use a name without hyphens to run `lox check .`.
+Both readers recovered by moving their files. The terminal reader
 needed 12 invocations and 5,442 characters, and the [agent](cli-trials/first-agent.txt)
 needed 11 and 9,363. Each saw one unexpected failure. Their questions also
 led to a visible finding key, an explicit status for exit 4 and examples
@@ -60,35 +61,24 @@ comparisons and 21,069 for the full result. The follow-up is `--limit 10 --offse
 
 ## Review on main at `1f73d2a`
 
-The transcripts above preserve the first readings. In the revision the agent
+The table above preserves the first readings. In the revision the agent
 receives 783 characters for `find . Bin.level`, down from 2,694. The matching
 read is still present. Use `--full` to include every other use of this rule.
 A folder try now gives a command for each rule with more failed comparisons.
 
-The strict byte comparison with the published wheel now reports three
-stdout differences in 45 calls. The measurement search merged to main in
-`f313b0d` updates the root and find help and adds `measurements` to local
-find JSON. All previous fields in that sample still match. All 45 exit
-codes and stderr streams match. To compare just the CLI changes, pass the
-executable from a separate installation of `1f73d2a` to the benchmark.
+[The compatibility check](../bench/cli_compatibility.py) compares exact
+bytes for stdout and stderr and checks each exit code. It includes usage
+errors, redirected bare `lox`, a hyphenated project, and `check .` and
+`upgrade .` inside `rules/`. These calls retain the wheel's behaviour.
+The root help now names `lox init`. Main's measurement search in
+`f313b0d` also changes the root and find help and adds `measurements`
+to local find JSON.
 
-## Compatibility with the wheel on the earlier base
-
-[The compatibility check](../bench/cli_compatibility.py) compared the 0.1.0
-wheel and the original stack on `c3efaf3` in separate folders, with matching inputs and the same
-Python interpreter version. All 45 sample calls matched on exit status and
-both streams, byte for byte. They cover all 18 old help pages, successful
-and broken checks, local JSON, a kept run and the first watch event. This
-is a sample. It excludes variable results such as profiling times.
-
-The new starting screen uses a previously invalid invocation, bare `lox`.
-Mistyped commands and options get new suggestions. Paths that used to fail
-from a subfolder can now resolve against the enclosing schema.
-For the revised guides use `lox help COMMAND`. For the first finding key
-and rules without measurements use `lox judge --text`. Existing judge calls
-without a format override keep the old display, including the absence of
-a notice on a completely unmeasured rule. Scripts requesting the new CLI
-metadata put `--json` before the command.
+Use `lox help COMMAND` for examples. At a terminal bare `lox` shows
+the welcome, and the nearest command or option is suggested for typos.
+Use `lox judge --text` for finding keys and rules without measurements.
+Existing judge calls without a format override keep the old display.
+Scripts requesting CLI metadata put `--json` before the command.
 
 ## Time to first line
 
@@ -101,7 +91,8 @@ source the generated script, complete a common prefix across 300 source
 files and count the returned ids. This measures the completion function
 including shell startup, without interactive terminal rendering.
 
-Both installations used CPython 3.12.14. Times are in milliseconds.
+These timings are from the first revision. The current benchmark uses
+`lox help` to request the welcome through a pipe. Both installations used CPython 3.12.14. Times are in milliseconds.
 
 | Invocation | 0.1.0 median | Branch median | 0.1.0 max | Branch max |
 | --- | ---: | ---: | ---: | ---: |
