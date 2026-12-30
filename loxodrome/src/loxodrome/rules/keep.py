@@ -30,7 +30,7 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
     folder = on.schema.folder
     budget = folder / "budgets.toml"
     measures = sorted(folder.glob("measures/*.wasm"))
-    _separate(Path(path), folder, [judge.rule.file for judge in rules], [budget, *measures])
+    separate(Path(path), folder, [judge.rule.file for judge in rules], [budget, *measures])
     modules: list[_Build] = []
     try:
         times = core.budgets(str(budget))
@@ -138,7 +138,7 @@ def from_files(
     rules: list[Path],
 ) -> int:
     """Judge and save the very same bytes, including any settings beside compiled rules."""
-    _separate(args.keep, budgets.parent, rules + modules, [layout, rows, budgets, args.profile])
+    separate(args.keep, budgets.parent, rules + modules, [layout, rows, budgets, args.profile])
     try:
         builds = [
             (str(path), path.read_bytes(), sources.get(str(path)), _text(path.with_suffix(".toml"))) for path in modules
@@ -172,11 +172,12 @@ def from_files(
         raise SchemaError(str(wrong)) from None
 
 
-def _separate(path: Path, folder: Path, rules: list[Path], inputs: list[Path | None]) -> None:
+def separate(path: Path, folder: Path, rules: list[Path], inputs: list[Path | None], what: str = "kept run") -> None:
+    """Refuse to write over anything that the command reads."""
     target = path.resolve()
     files = [folder / "schema.toml", *rules, *(p.with_suffix(".toml") for p in rules), *inputs]
     if any(target == p.resolve() for p in files if p):
-        raise SchemaError("Choose a separate output file for the kept run.")
+        raise SchemaError(f"Choose a separate output file for the {what}.")
 
 
 def _write(path: Path, run: core.Kept) -> None:

@@ -255,7 +255,8 @@ measurements of the park are 41 entries with 1.3 MB.
 | Another folder | `LOX_MODULE_CACHE=/full/path`. A relative path counts as off, since a project could supply such a folder |
 | Off | `LOX_MODULE_CACHE=off` |
 | Clear | Delete the folder at any time |
-| Size | 64 MB at most. Then the entries that were not used for longest go |
+| Size | 64 MiB at most. Then the entries that were not used for longest go |
+| Files of yours in it | Neither removed nor counted. An entry is a private file named by 16 hex digits and `.lox` that begins with `LOXCODE1`. Left over from a process that was stopped is a private `<16 hex digits>.<process>-<number>.part` older than an hour |
 | Windows | No cache yet. The check of the owner is written for Unix |
 
 **No stale module.** An entry holds the whole WebAssembly module, and that
@@ -271,6 +272,8 @@ and then renamed. It ends in a checksum over all of it, and it is read whole
 into memory before the first check. If anything is wrong the module is
 compiled as before, and the entry written again. Two processes at once can
 only do the same work twice. An error of the cache never reaches a report.
+Where a file of that size would end the process, as under `ulimit -f`, no
+entry is written.
 
 **What a bad entry could do.** Everything the user can. It is native code
 outside of the sandbox that WebAssembly gives a rule, so it could read files
@@ -323,7 +326,13 @@ nothing of it is built here.
   by name without the ending, as in `lox`. A link to nothing counts as a file
   and stops the command, because the rest alone could look like a pass.
 - **Two rules with one id are both set aside**, even if one is on trial, and
-  the run cannot be kept. The host alone would judge the first.
+  the run cannot be kept. The host alone would judge the first. `report` does
+  the same, and `explain` refuses such an id and names the files. Until 0.1.1
+  both took the first one in `lox` as well, which could say Pass for a rule
+  that judge does not run.
+- **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
+  or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
+  schema.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` refuses with exit 2, even with a module of the same name
   beside it. It cannot tell whether that module is an older build. `find`

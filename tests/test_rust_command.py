@@ -325,6 +325,60 @@ def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:
     assert not list(folder.iterdir())
 
 
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_the_cache_leaves_the_files_of_others(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here, folder = mill.python if program is LOX else mill.rust, tmp_path / "mine"
+    folder.mkdir(mode=0o700)
+    line = [str(program), "judge", "--map", "map.json", "--json"]
+    env = {**os.environ, "LOX_MODULE_CACHE": str(folder)}
+    subprocess.run([*line, "--keep", str(folder / "saved.lox")], cwd=here, env=env, capture_output=True)
+    names = ["saved.lox", "old.part", "large.lox", "0123456789abcdef.lox"]
+    for name in names[1:]:
+        (folder / name).write_bytes(b"mine")
+        (folder / name).chmod(0o600)
+    # More than the cache may hold. The file has a hole in place of the bytes.
+    os.truncate(folder / "large.lox", 65 << 20)
+    before = {name: (folder / name).stat().st_size for name in names}
+    for name in names:
+        os.utime(folder / name, (0, 0))
+    left = folder / "0123456789abcdef.1-2.part"
+    left.touch(mode=0o600)
+    os.utime(left, (0, 0))
+    for entry in folder.glob("*.lox"):
+        if entry.name not in names:
+            entry.unlink()
+    assert subprocess.run(line, cwd=here, env=env, capture_output=True).returncode == 4
+    assert {name: (folder / name).stat().st_size for name in names} == before
+    assert not left.exists() and len(list(folder.iterdir())) > len(names)
+
+
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_a_cache_that_cannot_be_written(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here = mill.python if program is LOX else mill.rust
+
+    def judge(before: str, folder: str) -> tuple[int, bytes, bytes]:
+        line = f'{before}; exec "$@"'
+        words = ["bash", "-c", line, "bash", str(program), "judge", "--map", "map.json", "--json"]
+        done = subprocess.run(words, cwd=here, env={**os.environ, "LOX_MODULE_CACHE": folder}, capture_output=True)
+        # The type checker of lox has a cache of its own, which complains.
+        return done.returncode, done.stdout, b"" if program is LOX else done.stderr
+
+    without = judge("true", "off")
+    assert without[0] == 4
+    # Neither may a larger file end the process, nor may a full disk stop it.
+    assert judge("ulimit -f 8", str(tmp_path / "small")) == without
+    assert not list((tmp_path / "small").iterdir())
+    pipes = tmp_path / "pipes"
+    assert judge("true", str(pipes)) == without
+    for entry in list(pipes.iterdir()):
+        entry.unlink()
+        os.mkfifo(entry, 0o600)
+    assert judge("true", str(pipes)) == without
+    (tmp_path / "file").touch()
+    for folder in (tmp_path / "file", tmp_path / "file/inside", Path("/proc/none")):
+        assert judge("true", str(folder)) == without
+
+
 @pytest.mark.xdist_group("mill")
 def test_the_choice_of_a_format(mill: Pair) -> None:
     judge = "judge . --map map.json"
@@ -412,6 +466,78 @@ def test_two_rules_with_one_id(tmp_path: Path) -> None:
         for form in ("judge --map low.json --keep run.lox", "--json judge --map low.json --keep run.lox"):
             pair.same(form, 2)
         assert not (pair.rust / "run.lox").exists()
+        # One of them can pass, so its answer alone could hide a finding.
+        for form in ("explain bin.fill/B . --map low.json", "--json explain bin.fill/B --map low.json"):
+            pair.same(form, 2)
+        said = rust("explain", "bin.fill/B", "--map", "low.json", cwd=pair.rust, code=2)
+        names = ["rules/bin_fill.wasm", "rules/twin_0.wasm", "rules/twin_1.wasm"][: n + 2]
+        assert "The id bin.fill is not clear" in said.stderr and all(name in said.stderr for name in names)
+        assert (
+            "Pass"
+            in rust("explain", "bin.fill/B", "--map", "low.json", "--rule", names[-1], cwd=pair.rust, code=0).stdout
+        )
+        _same_report(pair, "report --map low.json --time now --out page.html", 1)
+        assert json.loads(pair.same("--json report --map low.json --time now --out page.html", 1))["stopped"]
+    # Another rule is judged and explained as usual.
+    pair.write("rules/bin_deep.py", DEEP.replace("TRIAL", "").replace("LIMIT", "mm(800)").replace("LOW", "5").encode())
+    (pair.rust / "rules/bin_deep.py").unlink()
+    subprocess.run([LOX, "compile", ".", "--out", "built"], cwd=pair.python, capture_output=True)
+    shutil.copy(pair.python / "built/bin_deep.wasm", pair.rust / "rules")
+    report = json.loads(pair.same("judge --map map.json --json", 1))
+    assert [one["key"] for one in report["findings"]] == ["bin.deep/B"] and len(report["stopped"]) == 3
+    _same_report(pair, "report --map map.json --time now --out page.html", 1)
+    assert "Finding" in rust("explain", "bin.deep/B", "--map", "map.json", cwd=pair.rust, code=0).stdout
+    assert "Finding" in subprocess.check_output(
+        [LOX, "explain", "bin.deep/B", "--map", "map.json", "--text"], cwd=pair.python, text=True
+    )
+    # The saved report of judge fits the page, rules set aside included.
+    for side, program in ((pair.python, LOX), (pair.rust, RUST)):
+        saved = subprocess.run([program, "judge", "--map", "map.json", "--json"], cwd=side, capture_output=True)
+        (side / "saved.json").write_bytes(saved.stdout)
+    pair.same("report --report saved.json --map map.json --time now --out page.html", 1)
+
+
+def _same_report(pair: Pair, line: str, code: int) -> None:
+    pair.same(line, code)
+    python, other = ((side / "page.html").read_bytes() for side in (pair.python, pair.rust))
+    python = re.sub(rb"\b((?:bin|twin)_\w+)\.py\b", rb"\1.wasm", python)
+    assert re.sub(rb',"source":"[0-9a-f]{16}"', b"", python) == other and b"set aside" not in other
+
+
+def test_a_kept_run_with_two_rules_of_one_id(mill: Pair, tmp_path: Path) -> None:
+    """judge refuses to keep one, but the Python library can."""
+    module = (mill.rust / "rules/bin_fill.wasm").read_bytes()
+    builds: list[tuple[str, bytes, str | None, str]] = [
+        (f"rules/{name}.wasm", module, None, "") for name in ("one", "two")
+    ]
+    layout = subprocess.check_output([LOX, "layout", "."], cwd=mill.python, text=True)
+    from loxodrome.rules import core
+
+    run = core.Kept.capture(layout, "", "", False, builds, (mill.rust / "map.json").read_text())
+    line, body = run.pack()
+    mill.write("twins.lox", line.encode() + b"\n" + zlib.compress(body))
+    mill.same("explain bin.fill/B twins.lox", 2)
+    said = rust("explain", "bin.fill/B", "twins.lox", cwd=mill.rust, code=2).stderr
+    assert "The id bin.fill is not clear because rules/one.wasm and rules/two.wasm share it." in said
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_report_replaces_no_input(mill: Pair) -> None:
+    for name in ("schema.toml", "rules/../schema.toml", "budgets.toml", "map.json", "low.toml", "rules/bin_fill.toml"):
+        before = [(side / name).read_bytes() if (side / name).exists() else None for side in (mill.python, mill.rust)]
+        for form in (
+            "report --map map.json --profile low.toml --out",
+            "--json report --map map.json --profile low.toml --out",
+        ):
+            assert "separate" in mill.same(f"{form} {name}", 2) or form.startswith("report")
+        after = [(side / name).read_bytes() if (side / name).exists() else None for side in (mill.python, mill.rust)]
+        assert before == after, name
+    # Each has another file for the rule itself.
+    for program, side, name in ((LOX, mill.python, "bin_fill.py"), (RUST, mill.rust, "bin_fill.wasm")):
+        rule = side / "rules" / name
+        module = rule.read_bytes()
+        line = [str(program), "report", "--map", "map.json", "--out", f"rules/{name}"]
+        assert subprocess.run(line, cwd=side, capture_output=True).returncode == 2 and rule.read_bytes() == module
 
 
 @pytest.mark.xdist_group("mill")
@@ -793,6 +919,26 @@ def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
     assert _built(python.stdout).decode() == built.stdout
     outside = rust("judge", str(pair.python / "built"), "--map", "map.json", "--json", cwd=pair.rust, code=4)
     assert outside.stdout == built.stdout
+    # The answer is that of the folder with schema.toml, which is compared with Python elsewhere.
+    for key in ("bin.fill/A", "bin.fill/B", "bin.fill/F", "bin.none/A", "schema.duplicate_id/B/bin/1@id"):
+        for form in (("explain",), ("--json", "explain")):
+            line = (*form, key, "--map", str(pair.rust / "map.json"))
+            flat = rust(*line, str(pair.python / "built"), cwd=pair.rust, code=0).stdout
+            assert flat == rust(*line, cwd=pair.rust, code=0).stdout
+    assert "Finding" in rust("explain", "bin.fill/B", "built", "--map", "map.json", cwd=pair.python, code=0).stdout
+
+
+@pytest.mark.xdist_group("built")
+def test_explain_reads_the_folder_that_compile_writes(built: Pair, tmp_path: Path) -> None:
+    """With links and measurements."""
+    flat = tmp_path / "flat"
+    shutil.copytree(built.rust / "tests/park/rules", flat)
+    shutil.copytree(built.rust / "tests/park/measures", flat / "measures")
+    (flat / "schema.json").write_bytes(subprocess.check_output([RUST, "layout", "tests/park"], cwd=built.rust))
+    for key in _keys(json.loads((built.rust / "run.json").read_text())):
+        line = ("explain", key, "--map", "tests/park/three.json", "--json")
+        said = rust(*line, str(flat), cwd=built.rust, code=0).stdout
+        assert said == rust(*line, "tests/park", cwd=built.rust, code=0).stdout, key
 
 
 @pytest.mark.xdist_group("kept")
