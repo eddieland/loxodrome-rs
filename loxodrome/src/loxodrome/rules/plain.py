@@ -508,6 +508,8 @@ class Checker:
 def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Number]) -> bool:
     options = {item.arg: item.value for item in decorator.keywords}
     each = options.get("each")
+    if isinstance(each, ast.Name) and each.id == "pairs":
+        no(each, "call pairs with a kind and a distance, such as pairs(Post, within=m(1))")
     if not isinstance(each, ast.Call) or name(each.func) != "pairs":
         return False
     if len(each.keywords) != 1 or each.keywords[0].arg != "within":

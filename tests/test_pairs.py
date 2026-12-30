@@ -91,6 +91,11 @@ def test_horizon(tmp_path: Path) -> None:
     for reading in ("mm(1500)", "mm(1000), range=(mm(500), mm(1500))"):
         with pytest.raises(SchemaError, match="beyond the horizon"):
             compile_rule(tmp_path, one.replace("mm(1000)", reading))
+    for option in ("reach", "horizon"):
+        with pytest.raises(SchemaError, match="within sets the search bounds"):
+            compile_rule(tmp_path, one.replace("each=pairs", f"{option}=m(1), each=pairs"))
+    with pytest.raises(SchemaError, match="whole number of mm"):
+        compile_rule(tmp_path, one.replace("within=m(1)", "within=m(1.0002)"))
     rule, wasm = compile_rule(tmp_path, one)
     section = json.loads(core.rule_section(wasm))
     assert section["format"] == 3 and section["rule"]["link"] is None
@@ -314,6 +319,7 @@ def post_pair(post: Post) -> Measured:
         rule, wasm = compile_rule(tmp_path, source.replace("from kinds", "from tests.park.kinds"), settings)
         assert not check(SCHEMA, rule)
         run = core.Kept.capture(SCHEMA.layout, "", "", True, [("post_pair.py.wasm", wasm, rule.source, "")], rows)
+        assert rule.source
         report = run.output(False)[1].replace(core.digest(wasm), "module").replace(rule.source, "source")
         return report, run.explain("post.pair", "post.pair/A@B", None)
 
