@@ -55,6 +55,8 @@ The original run used a Linux x86-64 cloud machine with an Intel Xeon Platinum 8
 
 ## What compiles
 
+For Python see [every construct we test](python/subset.md).
+
 The table tests code reached from the judgement. Examples can use more of the language. A clear refusal identifies the source and the restriction or a rewrite. Python’s “this cannot be called” gives no hint about lambdas. “The compiler was not given the file” can sound like a missing install even when Python imports the package.
 
 All 15 Python variations passed their examples as Python. Run `lox try` early to check compilation too. Give each unpacked value a distinct name, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. To decline a comparison, [give a reason](../tests/park/rules/chute_grade.py).

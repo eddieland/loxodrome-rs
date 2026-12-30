@@ -5,13 +5,16 @@ in place of hyphens. By the end you will have a map you can open in a browser. O
 
 ## Install the wheel
 
-PyPI provides the `lox` command. Version 0.1.0 reads settings from a
+Loxodrome 0.1.1 includes the `lox` command and lets you put settings
+on `@rule`, as this tutorial does. You can also keep settings in a
 [separate file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md).
-This tutorial puts settings in the Python decorator. Use a wheel that
-supports that form or [build one from this checkout](install.md#build-from-source).
 
-Put the matching `.whl` in the empty folder. Use the Python minor
-version your wheel supports.
+In the empty folder, run `uv init --bare --python '==3.12.*'` and then
+`uv add 'loxodrome>=0.1.1'` to install from PyPI.
+
+If you [built a wheel](install.md#build-from-source), put the matching
+`.whl` in the empty folder and use these commands instead. Choose the
+Python minor version your wheel supports.
 
 ```bash
 uv init --bare --python '==3.12.*'
