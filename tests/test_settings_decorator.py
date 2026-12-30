@@ -241,6 +241,62 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
         settings.read(file, source.encode())
 
 
+@pytest.mark.parametrize(
+    ("change", "field", "before", "after"),
+    [
+        ("def change():\n    global mm\n    mm = meters\nchange()", "value=mm(", "2000000 um", "2000000000 um"),
+        ("class C:\n    global AtMost\n    AtMost = Input", "limit=AtMost", "'AtMost'", "'Input'"),
+        ("for AtMost in [Below]: pass", "limit=AtMost", "'AtMost'", "'Below'"),
+        ("class AtMost(Below): pass", "limit=AtMost", "'AtMost'", "chute_run.AtMost"),
+        ("def mm(n): return n", "value=mm(", "2000000 um", "2000"),
+        ("globals()['mm'] = lambda n: meters(n) if n == 2500 else original(n)", "2500", "2500000 um", "2500000000 um"),
+        ("globals().update(When=lambda **kw: condition(**kw, off=True))", "exceptions=", "<absent>", "True"),
+        ("def When(**kw):\n    kw['any_of'][0]['staffed'] = 1\n    return condition(**kw)", "staffed", "True", "1"),
+        ("def When(**kw):\n    kw['limits']['max_end_mm'] = 451\n    return condition(**kw)", "450", "450", "451"),
+        (
+            "def rule(*a, **k):\n    k['severity'] = 'info'\n    return declare(*a, **k)",
+            "severity=",
+            "'error'",
+            "'info'",
+        ),
+        (
+            "def Input(*a, **k):\n    k['why'] = 'new'\n    return extra(*a, **k)",
+            "Exclude",
+            "'Exclude short steps'",
+            "'new'",
+        ),
+    ],
+)
+def test_received_settings_at_the_literal(tmp_path: Path, change: str, field: str, before: str, after: str) -> None:
+    file = inline(park(tmp_path, "chute_run"))
+    source = file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500)")
+    setup = "from loxodrome.rules import Below, meters\noriginal, condition, declare, extra = mm, When, rule, Input\n"
+    source = source.replace("@rule(", f"{setup}{change}\n@rule(")
+    file.write_text(source)
+    line = source[: source.index(field, source.index("@rule("))].count("\n") + 1
+    error = command(tmp_path, "check", PARK, status=1)
+    assert f"{file.name}:{line}:" in error and before in error and after in error and "received" in error, error
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_freeze_conditions_at_decoration(tmp_path: Path, restore: bool) -> None:
+    file = inline(park(tmp_path, "post_near"))
+    saved, later = (1900, 200) if restore else (200, 1900)
+    helper = f"""original = When
+def When(where, *, limits):
+    global captured
+    captured = limits
+    captured["max_gap_mm"] = {saved}
+    return original(where, limits=limits)
+
+"""
+    source = file.read_text().replace("@rule(", helper + "@rule(")
+    file.write_text(source + f'\ncaptured["max_gap_mm"] = {later}\n')
+    result = command(tmp_path, "check", PARK, status=int(restore))
+    if restore:
+        assert "200 in the source" in result and "received 1900" in result
+
+
 def test_compare_before_compile_and_cache_reuse(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "post_tether"))
     shutil.copy(PARK / "tethers.json", tmp_path / MAP[1])
@@ -369,6 +425,17 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         assert builds[0]["module"] != builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
         file.write_text(initial.replace("    mm,", "    meters as mm,").replace("value=1100", "value=mm(2)"))
         assert "from loxodrome.rules import mm" in answer()["build"]["error"]
+        # A decimal edit alone can change which value the helper hands to @rule.
+        (tmp_path / "units.py").write_text(
+            "from sys import modules\nfrom loxodrome.rules import mm, meters\n"
+            "modules['tests.park.rules.post_clear'].mm = lambda n: meters(n) if n == 2 else mm(n)\nREADY = True\n"
+        )
+        conditional = initial.replace("@rule(", "from units import READY\n@rule(")
+        conditional = conditional.replace("value=1100", "value=mm(1100)")
+        file.write_text(conditional)
+        assert "judge" in answer()
+        file.write_text(conditional.replace("mm(1100)", "mm(2)"))
+        assert "received 2000000 um" in answer()["build"]["error"]
         file.write_text(initial.replace("1100", "0x1"))
         assert "literal value here" in answer()["build"]["error"]
         file.write_text(initial.replace('"error"', '"bad"'))
