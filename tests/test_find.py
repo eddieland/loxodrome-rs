@@ -751,7 +751,7 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert not answer["rules"]
     catalogue = {word["name"]: word for word in answer["measurements"]}
     assert catalogue["sand"]["rule"] == "chute.drops"
-    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide"]
+    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide", "Walk"]
     assert catalogue["angle_between"]["rule"] is None
     assert catalogue["vertex_turn_deg"]["unit"] == "deg"
     assert catalogue["near"]["rule"] == "post.room"
