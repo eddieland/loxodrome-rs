@@ -1,5 +1,7 @@
 """Unit objects and the arithmetic of invented park readings."""
 
+import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -8,6 +10,7 @@ import pytest
 from loxodrome.rules import (
     Length,
     Quantity,
+    bearing,
     cm,
     deg,
     dm2,
@@ -50,11 +53,31 @@ def test_edges() -> None:
     assert grade.show(pct) == "5 %"
     assert str(grade) == grade.show(mm_per_m) == "50 mm per m"
     assert slope(um(506506), um(1012000)).count(mm_per_m) == 500.5
-    assert deg(359).turn_to(deg(1)) == deg(2)
-    assert deg(1).turn_to(deg(359)) == deg(-2)
-    assert deg(180).turn_to(deg(0)) == deg(180)
-    assert deg(-721).bearing() == deg(359)
-    assert deg(720).bearing() == deg(0)
+    assert grade.over(m(2)) == mm(100)
+    assert grade.over(um(1)).count(um) == 0.05
+
+
+def test_directions() -> None:
+    assert bearing(359).turn_to(bearing(1)) == deg(2)
+    assert bearing(1).turn_to(bearing(359)) == deg(-2)
+    assert bearing(180).turn_to(bearing(0)) == deg(180)
+    assert bearing(-721).count(deg) == 359
+    assert bearing(720) == bearing(-1e-16) == bearing(0)
+    assert bearing(deg(350)) + deg(20) == bearing(10)
+    assert not hasattr(deg(350), "turn_to")
+    assert not hasattr(deg(350), "bearing")
+
+
+def test_metric_printing() -> None:
+    assert str(m(1234.5678)) == "1234.5678 m"
+    assert str(Length(1, "in")) == "2.54 cm"
+    assert str(mm(0)) == "0 um"
+    assert str(seconds(0)) == "0 ms"
+    assert str(m(0) * m(1)) == "0 dm2"
+    assert str(m_per_s(0)) == "0 mm/s"
+    assert str(deg(0)) == "0 mdeg"
+    assert str(pct(0)) == "0 mm per m"
+    assert str(mm_per_m(1) / 7) == "0.14285714285714285 mm per m"
 
 
 class Load(Quantity):
@@ -81,7 +104,7 @@ def test_wrong_units() -> None:
 
 def test_strict_units(tmp_path: Path) -> None:
     source = tmp_path / "units.py"
-    source.write_text("""from loxodrome.rules import AreaSize, Speed, m, m2, mm, pct, seconds, slope
+    source.write_text("""from loxodrome.rules import AreaSize, Speed, deg, m, m2, mm, pct, seconds, slope
 distance = m(1)
 area: AreaSize = distance * distance
 speed: Speed = distance / seconds(1)
@@ -91,9 +114,28 @@ distance.count(pct)
 area.count(mm)
 speed.count(m2)
 slope(distance, seconds(2))
+wrong = distance == deg(1)
+same = distance == mm(1)
+area_ratio: float = area / area
 """)
     result = subprocess.run([sys.executable, "-m", "mypy", "--strict", str(source)], capture_output=True, text=True)
     assert result.returncode == 1
-    assert [int(line.split(":")[1]) for line in result.stdout.splitlines() if ": error:" in line] == [7, 8, 9, 10], (
-        result.stdout
-    )
+    assert [int(line.split(":")[1]) for line in result.stdout.splitlines() if ": error:" in line] == [
+        7,
+        8,
+        9,
+        10,
+        11,
+    ], result.stdout
+    if pyright := shutil.which("pyright"):
+        result = subprocess.run(
+            [pyright, "--pythonpath", sys.executable, "--outputjson", str(source)], capture_output=True, text=True
+        )
+        diagnostics = json.loads(result.stdout)["generalDiagnostics"]
+        assert [item["range"]["start"]["line"] + 1 for item in diagnostics if item["severity"] == "error"] == [
+            7,
+            8,
+            9,
+            10,
+            11,
+        ], diagnostics

@@ -54,10 +54,11 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
     }
     Type::Quantity(one) => {
       add("Quantity", &["count", "rounded", "part_of"]);
-      if one.number == ANGLE {
-        add("Angle", &["bearing", "turn_to"]);
+      if one.number == SLOPE {
+        add("Slope", &["over"]);
       }
     }
+    Type::Bearing => add("Bearing", &["count", "turn_to"]),
     Type::Profile => add(
       "Profile",
       &[
@@ -230,7 +231,28 @@ impl Body<'_, '_> {
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, format!("`{name}` takes one number")));
         };
-        return self.in_unit(q, symbol, value, at, out);
+        return self.in_unit(q, symbol, value, at, None, out);
+      }
+      Some(Item::Known("bearing" | "Bearing")) => {
+        let ([value], []) = (values, named) else {
+          return Err(Problem::new(at, "write bearing(350) or bearing(deg(350))"));
+        };
+        let kind = self.value(value, out)?;
+        if kind.is_number() {
+          self.number_as_float(&kind, value.at, out);
+          out.extend([float(1000.), Op::W(W::F64Mul)]);
+        } else {
+          self.convert(
+            &kind,
+            &self.shared.world.quantity_type(ANGLE),
+            "bearing takes",
+            value.at,
+            out,
+          )?;
+        }
+        self.bearing(out);
+        self.shared.used.calls.insert("bearing".to_owned());
+        return Ok(Type::Bearing);
       }
       Some(Item::Known("slope")) => {
         let ([fall, run], []) = (values, named) else {
@@ -607,7 +629,7 @@ impl Body<'_, '_> {
     if !matches!(unit.kind, Kind::Text(_)) {
       return Err(Problem::new(unit.at, "write the unit in quotes"));
     }
-    self.amount(number, count, unit, out)
+    self.amount(number, count, unit, None, out)
   }
 
   pub(super) fn in_unit(
@@ -616,6 +638,7 @@ impl Body<'_, '_> {
     symbol: &str,
     count: &Expr,
     at: Span,
+    product: Option<&str>,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     self.amount(
@@ -625,13 +648,31 @@ impl Body<'_, '_> {
         at,
         kind: Kind::Text(symbol.into()),
       },
+      product,
       out,
     )
   }
 
   /// A number of a unit, in whole base units.
-  fn amount(&mut self, number: usize, count: &Expr, unit: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+  fn amount(
+    &mut self,
+    number: usize,
+    count: &Expr,
+    unit: &Expr,
+    product: Option<&str>,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
     let kind = self.value(count, out)?;
+    if let Some(word) = product
+      && let Type::Quantity(q) = &kind
+    {
+      let name = &q.name;
+      let word = word.replace('/', "_per_");
+      return Err(Problem::new(
+        count.at,
+        format!("This is already a {name}, leave out * {word}."),
+      ));
+    }
     if !kind.is_number() {
       let text = format!("a quantity needs a number, and this is {}", kind.shown());
       return Err(Problem::new(count.at, text));
@@ -953,6 +994,7 @@ impl Body<'_, '_> {
 
   fn sort(&mut self, list: u32, of: &Type, at: Span, out: &mut Vec<Op>) -> Done {
     let helper = match of {
+      Type::Bearing => return Err(Problem::new(at, crate::units::BEARING_ADVICE)),
       Type::Int => Helper::SortInt,
       Type::Float | Type::Quantity(_) => Helper::SortFloat,
       Type::Unknown => return Ok(()),
@@ -978,9 +1020,9 @@ impl Body<'_, '_> {
     Ok(())
   }
 
-  /// Match Angle.bearing, including a tiny negative angle that wraps to a full
-  /// turn.
-  fn bearing(&mut self, out: &mut Vec<Op>) {
+  /// Match the Python bearing constructor, including a tiny negative angle that
+  /// wraps to a full turn.
+  pub(super) fn bearing(&mut self, out: &mut Vec<Op>) {
     let angle = self.local(ValType::F64);
     out.extend([
       tee(angle),
@@ -1183,7 +1225,9 @@ impl Body<'_, '_> {
       (Type::Thing(_), "nearest" | "holds") => &[Type::Place],
       (Type::Measured, "at") | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
-      (Type::Quantity(_), "part_of" | "turn_to") => std::slice::from_ref(&kind),
+      (Type::Bearing, "count") => &[Type::Text],
+      (Type::Quantity(_), "over") => &[Type::length()],
+      (Type::Quantity(_), "part_of") | (Type::Bearing, "turn_to") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
       _ => &[],
     };
@@ -1200,35 +1244,41 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     match (&kind, name) {
-      (Type::Quantity(_), "bearing" | "turn_to") => {
-        self.bearing(out);
-        if name == "turn_to" {
-          let before = self.keep(&kind, out)[0];
-          self.fitting(&values[0], &kind, "turn_to takes", out)?;
-          self.bearing(out);
-          let change = self.local(ValType::F64);
-          out.extend([
-            get(before),
-            Op::W(W::F64Sub),
-            tee(change),
-            float(360000.),
-            Op::W(W::F64Sub),
-            get(change),
-            get(change),
-            float(180000.),
-            Op::W(W::F64Gt),
-            Op::W(W::Select),
-            tee(change),
-            float(360000.),
-            Op::W(W::F64Add),
-            get(change),
-            get(change),
-            float(-180000.),
-            Op::W(W::F64Le),
-            Op::W(W::Select),
-          ]);
-        }
-        return Ok(kind);
+      (Type::Quantity(_), "over") => {
+        self.fitting(&values[0], &Type::length(), "over takes", out)?;
+        out.extend([Op::W(W::F64Mul), float(1000.), Op::W(W::F64Div)]);
+        return Ok(Type::length());
+      }
+      (Type::Bearing, "count") => {
+        let factor = self.factor(ANGLE, &values[0])?;
+        out.extend([float(factor), Op::W(W::F64Div)]);
+        return Ok(Type::Float);
+      }
+      (Type::Bearing, "turn_to") => {
+        let before = self.keep(&kind, out)[0];
+        self.fitting(&values[0], &kind, "turn_to takes", out)?;
+        let change = self.local(ValType::F64);
+        out.extend([
+          get(before),
+          Op::W(W::F64Sub),
+          tee(change),
+          float(360000.),
+          Op::W(W::F64Sub),
+          get(change),
+          get(change),
+          float(180000.),
+          Op::W(W::F64Gt),
+          Op::W(W::Select),
+          tee(change),
+          float(360000.),
+          Op::W(W::F64Add),
+          get(change),
+          get(change),
+          float(-180000.),
+          Op::W(W::F64Le),
+          Op::W(W::Select),
+        ]);
+        return Ok(self.shared.world.quantity_type(ANGLE));
       }
       (Type::Quantity(one), "count") => {
         let factor = self.factor(one.number, &values[0])?;

@@ -401,12 +401,20 @@ includes its units in the printed layout. A rule using the type alone
 needs no new layout entry. The module still records the named units it
 uses. Format 3 supports exact comparison or rounding to one named unit.
 
-Length divided by length gives a plain f64. For a slope in mm/m, multiply
+Two quantities of the same kind divide to give a plain f64, including
+quantities from a schema. For a slope in mm/m, multiply
 the signed fall in µm by 1000 before dividing by the horizontal run in µm.
+For the fall in µm multiply the slope in mm/m by the run in µm, then divide by 1000.
 For area in dm² multiply the lengths in µm then divide by 10¹⁰, or multiply
 the polygon measurement in m² by 100. For speed in mm/s divide µm by ms.
 Keep fractions in each operation. Division by either signed zero leaves
 an arithmetic gap. The existing `part_of` keeps its zero fallback.
+
+A bearing is a direction in [0°, 360°), stored locally in millidegrees.
+Wrap a direction or the sum of a direction and a turn by subtracting
+`floor(x / 360000) * 360000`. Map a rounded result of 360000 to zero.
+For `a.turn_to(b)`, subtract a from b, subtract 360000 above 180000
+or add 360000 at or below −180000. A reversal is always +180°.
 
 ## Map coverage
 

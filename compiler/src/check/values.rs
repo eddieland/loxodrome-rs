@@ -7,7 +7,7 @@ use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_PROPERTY, COUNT, Helper, Op, Own, VALUES, at as offset};
 use crate::types::{THING, Type};
-use crate::units::{AREA_SIZE, DURATION, SPEED};
+use crate::units::{ANGLE, AREA_SIZE, BEARING_ADVICE, DURATION, SPEED, UNIT_PRODUCT};
 use crate::world::{Holds, Item};
 
 impl Body<'_, '_> {
@@ -216,6 +216,7 @@ impl Body<'_, '_> {
           let text = format!("{} has no negative. Take it from 0 of its unit", one.name);
           return Err(Problem::new(at, text));
         }
+        Type::Bearing => return Err(Problem::new(at, BEARING_ADVICE)),
         other => return Err(Problem::new(at, format!("{} has no negative", other.shown()))),
       },
       Kind::Choice(condition, one, other) => self.either(condition, one, other, at, out)?,
@@ -519,6 +520,8 @@ impl Body<'_, '_> {
         return Ok(());
       }
       [one, two] if one.is_number() && two.is_number() => one.join(two),
+      [Type::Bearing, Type::Bearing] if equality => Some(Type::Bearing),
+      [Type::Bearing, _] | [_, Type::Bearing] => return Err(Problem::new(at, BEARING_ADVICE)),
       [Type::Quantity(one), Type::Quantity(two)] if one == two => Some(kinds[0].clone()),
       [Type::Choice(one), Type::Choice(two)] if equality => {
         if !one.iter().any(|text| two.contains(text)) {
@@ -635,9 +638,16 @@ impl Body<'_, '_> {
   fn math(&mut self, sign: &str, left: &Expr, right: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
+      && !self.hides(name)
       && let Some(Item::Unit(q, symbol)) = self.item(name)
     {
-      return self.in_unit(*q, symbol, left, at, out);
+      if let Kind::Name(other) = &left.kind
+        && !self.hides(other)
+        && matches!(self.item(other), Some(Item::Unit(..)))
+      {
+        return Err(Problem::new(at, UNIT_PRODUCT));
+      }
+      return self.in_unit(*q, symbol, left, at, Some(symbol), out);
     }
     let one = self.value(left, out)?;
     let mut second = Vec::new();
@@ -702,6 +712,13 @@ impl Body<'_, '_> {
     let result = match (&one, sign, &two) {
       (a, "+" | "-" | "*", b) if whole(a) && whole(b) => Type::Int,
       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
+      (Type::Bearing, "+", Type::Quantity(q)) if q.number == ANGLE => {
+        out.append(&mut second);
+        out.push(Op::W(W::F64Add));
+        self.bearing(out);
+        return Ok(Type::Bearing);
+      }
+      (Type::Bearing, _, _) | (_, _, Type::Bearing) => return Err(Problem::new(at, BEARING_ADVICE)),
       (Type::Quantity(a), "+" | "-", Type::Quantity(b)) if a == b => one.clone(),
       (Type::Quantity(a), _, Type::Quantity(b)) if a != b && a.name == b.name => {
         return Err(Problem::new(at, incomparable([&one, &two])));
@@ -713,12 +730,21 @@ impl Body<'_, '_> {
         out.extend([Op::W(W::F64Mul), float(1e10), Op::W(W::F64Div)]);
         return Ok(self.shared.world.quantity_type(AREA_SIZE));
       }
-      (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => Type::Float,
+      (Type::Quantity(a), "/", Type::Quantity(b)) if a == b => Type::Float,
+      (a, "/", Type::Quantity(b)) if a.is_number() => {
+        let name = &b.name;
+        return Err(Problem::new(
+          at,
+          format!(
+            "A number divided by {name} gives an inverse unit. Divide two quantities of the same kind for a ratio."
+          ),
+        ));
+      }
       (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && b.number == DURATION => {
         self.shared.world.quantity_type(SPEED)
       }
       (Type::Quantity(_), "/", Type::Quantity(_)) => {
-        return wrong(". Write `one.part_of(other)` for a part such as 0.5");
+        return wrong(". Divide two quantities of the same kind for a ratio");
       }
       (Type::Quantity(_), "+" | "-", b) if b.is_number() => return wrong(unit),
       (a, "+" | "-", Type::Quantity(_)) if a.is_number() => return wrong(unit),

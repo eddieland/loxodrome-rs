@@ -18,12 +18,14 @@ from loxodrome.rules.order import in_order, reachable
 from loxodrome.rules.quantities import (
     Angle,
     AreaSize,
+    Bearing,
     Duration,
     Length,
     Quantity,
     Slope,
     Speed,
     Unit,
+    bearing,
     cm,
     deg,
     dm2,
@@ -84,6 +86,8 @@ from loxodrome.rules.settings import When
 __all__ = [
     "Angle",
     "AreaSize",
+    "Bearing",
+    "bearing",
     "Duration",
     "Speed",
     "Slope",

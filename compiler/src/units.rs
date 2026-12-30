@@ -9,6 +9,8 @@ pub const AREA_SIZE: usize = 2;
 pub const SPEED: usize = 3;
 pub const SLOPE: usize = 4;
 pub const ANGLE: usize = 5;
+pub const BEARING_ADVICE: &str = "Use a.turn_to(b) for the signed turn between bearings.";
+pub const UNIT_PRODUCT: &str = "Give each unit a number before multiplying, as in m(5) * m(2).";
 
 pub fn quantity(name: &str) -> Option<usize> {
   QUANTITIES.iter().position(|q| q.0 == name)

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from math import floor
 from typing import ClassVar, Generic, TypeVar, overload
 
-from typing_extensions import Self
+from typing_extensions import Never, Self
 
 from loxodrome.rules.errors import SchemaError
 
@@ -24,7 +24,7 @@ _Own = TypeVar("_Own", bound="Quantity")
 
 @dataclass(frozen=True)
 class Unit(Generic[_Own]):
-    """A unit of one kind of quantity. Call it or multiply a number by it."""
+    """A unit of one kind of quantity. Call it with a count."""
 
     kind: type[_Own]
     symbol: str
@@ -34,14 +34,46 @@ class Unit(Generic[_Own]):
         return self.kind(count, self.symbol)
 
     def __rmul__(self, count: float) -> _Own:
+        if isinstance(count, Quantity):
+            word = self.symbol.replace("/", "_per_")
+            raise TypeError(f"This is already a {type(count).__name__}, leave out * {word}.")
         return self(count)
+
+    def __mul__(self, other: Never) -> Never:
+        raise TypeError("Give each unit a number before multiplying, as in m(5) * m(2).")
 
 
 class _Threshold:
     """Let Python ask the limit for the reflected comparison."""
 
 
-class Quantity:
+def _digits(value: float) -> str:
+    """Use the shortest round-tripping digits, including for a fractional base count."""
+    return "0" if value == 0 else repr(value).removesuffix(".0")
+
+
+class _Reading:
+    __slots__ = ("_base",)
+    _base: float
+
+    def __eq__(self, other: Self) -> bool:  # type: ignore[override]
+        self._need(other, "compare")
+        return self._base == other._base
+
+    def __hash__(self) -> int:
+        return hash(self._base)
+
+    def _need(self, other: object, doing: str) -> None:
+        if type(other) is not type(self):
+            if isinstance(other, Quantity) and type(self).__name__ == type(other).__name__:
+                name = type(self).__name__
+                raise TypeError(f"the schema's {name} and the built-in {name} cannot mix")
+            plain = isinstance(self, Quantity) and isinstance(other, (int, float)) and other == 0
+            hint = f"use {type(self).__name__}.zero() for zero" if plain else "both need the same kind of unit"
+            raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")
+
+
+class Quantity(_Reading):
     """A count and its unit, converted to whole base units on construction.
 
     Define `units` on a subclass. Each factor gives the number of base
@@ -49,8 +81,8 @@ class Quantity:
     multiplication. An unknown unit raises SchemaError. Arithmetic can
     retain fractions. Adding or comparing different kinds raises TypeError.
 
-    >>> from loxodrome.rules import meters, mm
-    >>> (meters(1) + mm(25)).count("mm")
+    >>> from loxodrome.rules import m, mm
+    >>> (m(1) + mm(25)).count("mm")
     1025.0
     """
 
@@ -59,8 +91,7 @@ class Quantity:
     #: 30 ft on both sides. Take a small one.
     units: ClassVar[dict[str, float]] = {}
 
-    __slots__ = ("_base",)
-    _base: float
+    __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
         self._base = float(whole(count * self.factor(unit)))
@@ -108,15 +139,6 @@ class Quantity:
         factor = self.factor(self._symbol(unit))
         return self.of_base(whole(self._base / factor) * factor)
 
-    def _need(self, other: object, doing: str) -> None:
-        if type(other) is not type(self):
-            if isinstance(other, Quantity) and type(self).__name__ == type(other).__name__:
-                name = type(self).__name__
-                raise TypeError(f"the schema's {name} and the built-in {name} cannot mix")
-            plain = isinstance(other, (int, float)) and other == 0
-            hint = f"use {type(self).__name__}.zero() for zero" if plain else "both need the same kind of unit"
-            raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")
-
     def __add__(self: _Own, other: _Own) -> _Own:
         self._need(other, "add")
         return self.of_base(self._base + other._base)
@@ -139,8 +161,27 @@ class Quantity:
             return NotImplemented
         return self.of_base(self._base * times)
 
-    def __truediv__(self: _Own, parts: float) -> _Own:
+    @overload
+    def __truediv__(self, parts: float) -> Self: ...
+    @overload
+    def __truediv__(self, parts: Self) -> float: ...
+
+    def __truediv__(self, parts: float | Self) -> Self | float:
+        if isinstance(parts, Quantity):
+            if isinstance(self, Length) and isinstance(parts, Duration):
+                return NotImplemented
+            self._need(parts, "divide")
+            return self._base / parts._base
         return self.of_base(self._base / parts)
+
+    def __rtruediv__(self, number: Never) -> object:
+        raise self._inverse()
+
+    def _inverse(self) -> TypeError:
+        name = type(self).__name__
+        return TypeError(
+            f"A number divided by {name} gives an inverse unit. Divide two quantities of the same kind for a ratio."
+        )
 
     def part_of(self: _Own, whole: _Own) -> float:
         """Divide by a quantity of the same kind. The result has no unit.
@@ -153,10 +194,6 @@ class Quantity:
 
     def __abs__(self: _Own) -> _Own:
         return self.of_base(abs(self._base))
-
-    def __eq__(self, other: object) -> bool:
-        self._need(other, "compare")
-        return self._base == other._base  # type: ignore[attr-defined, no-any-return]
 
     def __lt__(self: _Own, other: _Own) -> bool:
         if isinstance(other, _Threshold):
@@ -182,17 +219,22 @@ class Quantity:
         self._need(other, "compare")
         return self._base >= other._base
 
-    def __hash__(self) -> int:
-        return hash(self._base)
-
     def __bool__(self) -> bool:
         raise TypeError(f"{self!r} is neither true nor false: compare it with {type(self).__name__}.zero()")
 
     def __repr__(self) -> str:
-        # The unit in which it is shortest to read, and of equally short ones the largest.
-        said = {unit: f"{self.count(unit):g}" for unit in self.units}
-        unit = min(said, key=lambda unit: (len(said[unit]), -self.units[unit]))
-        return f"{said[unit]} {unit}"
+        if self._base == 0:
+            return "0 " + next(unit for unit, factor in self.units.items() if factor == 1)
+        # Never hide a digit of the original measurement to save space.
+        choices = []
+        for unit, factor in self.units.items():
+            if isinstance(self, Length) and unit in {"in", "ft"}:
+                continue
+            count = self.count(unit)
+            if factor == 1 or count * factor == self._base:
+                text = f"{_digits(count)} {unit}"
+                choices.append((len(text), -factor, text))
+        return min(choices)[2]
 
 
 class Length(Quantity):
@@ -225,25 +267,16 @@ class Length(Quantity):
             return AreaSize.of_base((self._base * times._base) / 1e10)
         return super().__mul__(times)
 
-    @overload  # type: ignore[override]
-    def __truediv__(self, parts: float) -> Self: ...
-    @overload
-    def __truediv__(self, parts: Length) -> float: ...
-    @overload
-    def __truediv__(self, parts: Duration) -> Speed: ...
-
-    def __truediv__(self, parts: float | Length | Duration) -> Self | float | Speed:
-        if isinstance(parts, Length):
-            return self._base / parts._base
-        if isinstance(parts, Duration):
-            return Speed.of_base(self._base / parts._base)
-        return super().__truediv__(parts)
-
 
 class Duration(Quantity):
     """Elapsed time in milliseconds."""
 
     units = {"ms": 1, "s": 1000}
+
+    def __rtruediv__(self, number: Length) -> Speed:
+        if not isinstance(number, Length):
+            raise self._inverse()
+        return Speed.of_base(number._base / self._base)
 
 
 class AreaSize(Quantity):
@@ -263,11 +296,17 @@ class Slope(Quantity):
 
     units = {"mm/m": 1, "pct": 10}
 
-    def show(self, unit: Unit[Slope]) -> str:
+    def over(self, run: Length) -> Length:
+        """Return the signed fall over a horizontal length, without snapping it."""
+        if type(run) is not Length:
+            raise TypeError("over takes a Length")
+        return Length.of_base((self._base * run._base) / 1000.0)
+
+    def show(self: Slope, unit: Unit[Slope]) -> str:
         """Format a reading for display after judging."""
         count = self.count(unit)
         label = "%" if unit.symbol == "pct" else "mm per m"
-        return f"{count:g} {label}"
+        return f"{_digits(count)} {label}"
 
     def __repr__(self) -> str:
         return self.show(mm_per_m)
@@ -278,20 +317,48 @@ class Angle(Quantity):
 
     units = {"mdeg": 1, "deg": 1000}
 
-    def bearing(self) -> Angle:
-        """Wrap a clockwise direction to [0, 360) degrees."""
-        value = self._base - floor(self._base / 360000.0) * 360000.0
-        return Angle.of_base(0.0 if value == 360000.0 else value)
 
-    def turn_to(self, after: Angle) -> Angle:
+class Bearing(_Reading):
+    """A clockwise direction from north. Add a turn or measure one with turn_to."""
+
+    __slots__ = ()
+
+    def __init__(self, direction: float | Angle) -> None:
+        value = direction._base if isinstance(direction, Angle) else direction * 1000.0
+        wrapped = value - floor(value / 360000.0) * 360000.0
+        self._base = 0.0 if wrapped == 360000.0 else wrapped
+
+    def count(self, unit: str | Unit[Angle]) -> float:
+        """Return the direction in degrees or millidegrees."""
+        return Angle.of_base(self._base).count(unit)
+
+    def __add__(self, turn: Angle) -> Bearing:
+        if type(turn) is not Angle:
+            raise TypeError("Add an Angle to a Bearing. Use a.turn_to(b) to measure a turn.")
+        return Bearing(Angle.of_base(self._base + turn._base))
+
+    def _refuse(self, *others: Never) -> Never:
+        raise TypeError("Use a.turn_to(b) for the signed turn between bearings.")
+
+    __neg__ = __lt__ = __le__ = __gt__ = __ge__ = __sub__ = __mul__ = __rmul__ = _refuse
+
+    def __repr__(self) -> str:
+        return f"bearing({_digits(self.count(deg))})"
+
+    def turn_to(self, after: Bearing) -> Angle:
         """Return the shortest turn to another direction in (−180, 180] degrees."""
         self._need(after, "turn between")
-        change = after.bearing()._base - self.bearing()._base
+        change = after._base - self._base
         if change > 180000.0:
             change -= 360000.0
         if change <= -180000.0:
             change += 360000.0
         return Angle.of_base(change)
+
+
+def bearing(direction: float | Angle) -> Bearing:
+    """Wrap a clockwise direction in degrees or an Angle into [0°, 360°)."""
+    return Bearing(direction)
 
 
 def slope(fall: Length, run: Length) -> Slope:

@@ -254,7 +254,7 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
     let unit = |name: &Expr| match &name.kind {
       Kind::Name(name) => match world.item(file, name) {
         Some(Item::Quantity(_) | Item::Unit(..)) => true,
-        Some(Item::Known(name)) => ["sqrt", "ceil", "floor"].contains(name),
+        Some(Item::Known(name)) => ["sqrt", "ceil", "floor", "bearing", "Bearing"].contains(name),
         None => ["abs", "bool", "float", "int", "max", "min", "round"].contains(&name.as_str()),
         _ => false,
       },
