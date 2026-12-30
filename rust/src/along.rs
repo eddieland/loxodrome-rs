@@ -11,6 +11,9 @@ use crate::{Known, Length, Line, NoVerdict, Place, Value, core};
 /// missing. A plan-only line cannot enter [`heights`].
 pub trait WithSurvey: Line {}
 
+// Temporary lines carry the optional samples at their input places.
+impl WithSurvey for crate::AnyLine {}
+
 /// One line, array, slice or vector in walking order. Ends must meet
 /// exactly. The engine may reverse individual lines to make the joins.
 pub trait Side<T: Line> {
