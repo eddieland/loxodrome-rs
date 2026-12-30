@@ -7,9 +7,10 @@ times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 rule_settings = $(1)/rules/$(2).toml
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
 # A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
+# Ask for the cdylib alone. With the rlib beside it, LTO stays off and LLVM optimises every rule of the crate.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo rustc -q --locked --lib --crate-type cdylib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(call rule_settings,$(1),$(2)) $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
