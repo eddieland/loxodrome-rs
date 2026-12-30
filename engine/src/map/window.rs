@@ -294,12 +294,16 @@ mod tests {
     let inner = start("inner");
     let edge = session::link_at(inner, 2, 0);
     assert_eq!(session::link_count(inner, 3), 0);
+    assert_eq!(session::list_count(session::incoming(inner, 3)), 0);
     assert!(session::near_thing(inner, kinds(), 2e6) >= 0);
     assert_eq!(session::near_thing(edge, kinds(), 2e6), -1);
     blocked("left");
     start("inner");
     assert_eq!(session::near_place(session::place_on(edge, 0), kinds(), 2e6), -1);
     blocked("left");
+    start("inner");
+    assert_eq!(session::incoming(edge, 3), -1);
+    blocked("thing");
     start("inner");
     assert_eq!(session::link_count(edge, 3), -1);
     blocked("thing");

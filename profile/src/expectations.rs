@@ -159,7 +159,7 @@ impl Reads {
           "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
             self.uncertain.insert("near".into());
           }
-          "number_of" | "text_of" | "written" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
+          "number_of" | "text_of" | "written" | "incoming" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
             self.uncertain.insert(word.into());
           }
           _ => {}
@@ -228,7 +228,7 @@ impl Reads {
             if !symbolic && from == "core" {
               // Only an immediate at the exact argument position proves a slot.
               let slot = match word {
-                "number_of" | "text_of" | "written" | "link_count" => Some(&last),
+                "number_of" | "text_of" | "written" | "incoming" | "link_count" => Some(&last),
                 "links_to" | "geometry_of" | "link_at"
                   if matches!(last, Operator::I32Const { .. } | Operator::LocalGet { .. }) =>
                 {

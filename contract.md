@@ -305,7 +305,7 @@ This is an optional host protocol. The module format, words and ordinary whole-m
 
 * [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. An optional empty section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Hosts can ignore or strip both diagnostic sections.
 * `lox try` and `lox fuzz` measure branch coverage on a diagnostic copy of the module. Coverage leaves verdicts and the step budget of the original unchanged. The JSON field `branches` contains the total number of sides, every missing side and an incomplete count.
-* Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all three link words at run time, including a count of zero. A breach during work stops the rule on that piece.
+* Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all link traversal words at run time, including a count of zero. A breach during work stops the rule on that piece.
 * To collect [passing keys](#reports), set `record_passes: true` in each rule's inputs before cutting. Omit it by default. The plan, workers and merger must agree. A comparison blocked by `outside_coverage` gives a gap and contributes no passing key on the worker or in the joined report. Keep a job's `said.passed` even for a job with only passes. A job with no measurements can have status `passed` and no keys. Use the joined report for the final list.
 * `inputs` describes each effective rule by id, version, schema, edition, trial status and numbers of first kinds. `each` is a single link property, if any. Follow `links` in any order until there is no new id. They come from module imports and property globals. Embedded numbers without globals and opaque measurements can require all link properties. Include the parents used by `limits_by` on both ends. Keep full rows, including complete shapes for walks along two sides.
 * `cut` takes two increasing lists of boundaries, longitude then latitude in integer nanodegrees. It enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. Optional `owners` maps first ids to zero-based [longitude cell, latitude cell] pairs. Each index ranges from zero through the number of cuts on that axis. Refuse any other index or an id with no job. The choice applies to every rule on that first id. For other ids use the first drawn position, north or east on ties, and (0, 0) for a thing without positions. Ownership changes scheduling alone. Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. Workers check incoming evidence on the actual read. Expansion can require inputs for branches the rule skips.
@@ -513,6 +513,18 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 Forward lists preserve written order and repetitions. A reverse property
 gives each distinct source once in ascending byte order of its map id,
 including any prefix. This applies to both `link_count` and `link_at`.
+
+`incoming(thing, property) -> i32` takes two i32 arguments and returns a
+judgement-local list handle for `list_count` and `list_at`. Require a reverse
+property of this kind. Give the source thing once per matching forward entry,
+in increasing concrete kind number, live table row order and forward list
+order. Apply the same evidence and resolution checks as `link_count`, including
+on an empty result. Check `read_status` on failure (−1) before resuming.
+Plan and observe the property like `link_at`, including in measurements.
+Checked pieces bind the table position into each opaque row's revision
+and restore order before connecting links. Recut when updating workers.
+This additional import keeps format 3 and core revision 3. An older host
+cannot instantiate a rule that uses it.
 
 The core import `links_to(thing, property, other) -> i32` takes three i32 values.
 It tests membership by id, returning 1 for yes, 0 for no and −1 for unknown.

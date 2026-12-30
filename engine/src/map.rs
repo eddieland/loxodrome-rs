@@ -100,6 +100,34 @@ struct Links {
 }
 
 impl Links {
+  // Group without sorting. The input visits source tables in layout order,
+  // live rows in insertion order and entries in forward list order.
+  fn by_target(pairs: &[(Thing, Thing)], rows: &[u32], size: usize, known: bool) -> Self {
+    let mut links = Self {
+      first: vec![0; size],
+      count: vec![if known { 0 } else { LINKS_UNKNOWN }; size],
+      targets: vec![0; pairs.len()],
+    };
+    if known {
+      let row = |t: Thing| rows[t as usize] as usize;
+      for &(target, _) in pairs {
+        links.first[row(target)] += 1;
+      }
+      let mut next = 0;
+      for start in &mut links.first {
+        let length = *start;
+        *start = next;
+        next += length;
+      }
+      for &(target, source) in pairs {
+        let r = row(target);
+        links.targets[(links.first[r] + links.count[r]) as usize] = source;
+        links.count[r] += 1;
+      }
+    }
+    links
+  }
+
   /// `None` if the data does not say.
   fn of(&self, row: usize) -> Option<&[Thing]> {
     let (first, count) = (*self.first.get(row)? as usize, self.count[row]);
@@ -112,6 +140,7 @@ enum Column {
   Numbers(Vec<f64>),
   Texts(Vec<u32>),
   Links(Links),
+  Reverse { sources: Links, entries: Links },
 }
 
 /// Columns of one kind, by number of the property.
@@ -551,7 +580,15 @@ impl Map {
   // Internal storage, also used after checking the evidence for a read.
   pub(crate) fn recorded_links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     match self.column(thing, property) {
-      Some((Column::Links(links), row)) => links.of(row),
+      Some((Column::Links(links) | Column::Reverse { sources: links, .. }, row)) => links.of(row),
+      _ => None,
+    }
+  }
+
+  // The session checks coverage and rejected sources through read_links first.
+  pub(crate) fn incoming_entries(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
+    match self.column(thing, property) {
+      Some((Column::Reverse { entries, .. }, row)) => entries.of(row),
       _ => None,
     }
   }
@@ -1165,35 +1202,30 @@ impl Map {
     let known = !self.incomplete.contains_key(&property);
     // A known pair cannot make the rest of the list known. Keep the
     // evidence in incomplete, including for workers that see no such row.
-    if known {
-      pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
-      pairs.dedup();
-    } else {
+    if !known {
       pairs.clear();
     }
-    let rows = self.tables[usize::from(kind)].things.len();
-    let mut links = Links {
-      first: vec![0; rows],
-      count: vec![if known { 0 } else { LINKS_UNKNOWN }; rows],
-      targets: pairs.iter().map(|pair| pair.1).collect(),
-    };
-    for (index, &(target, _)) in pairs.iter().enumerate() {
-      let row = self.rows[target as usize] as usize;
-      if links.count[row] == 0 {
-        links.first[row] = index as u32;
-      }
-      links.count[row] += 1;
-    }
+    let size = self.tables[usize::from(kind)].things.len();
+    let entries = Links::by_target(&pairs, &self.rows, size, known);
+    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+    pairs.dedup();
+    let sources = Links::by_target(&pairs, &self.rows, size, known);
     let columns = &mut self.tables[usize::from(kind)].columns;
     if columns.len() <= property {
       columns.resize_with(property + 1, || None);
     }
-    let Some(Column::Links(old)) = columns[property].replace(Column::Links(links)) else {
+    let Some(Column::Reverse {
+      sources: old,
+      entries: previous,
+    }) = columns[property].replace(Column::Reverse { sources, entries })
+    else {
       return Vec::new();
     };
     let differs = |&thing: &Thing| {
       let row = self.rows[thing as usize] as usize;
-      row >= old.first.len() || old.of(row) != self.recorded_links(thing, property)
+      row >= old.first.len()
+        || old.of(row) != self.recorded_links(thing, property)
+        || previous.of(row) != self.incoming_entries(thing, property)
     };
     self.things(kind).filter(differs).collect()
   }
@@ -1217,6 +1249,8 @@ impl Column {
       Self::Numbers(all) => all[row] = UNKNOWN,
       Self::Texts(all) => all[row] = TEXT_UNKNOWN,
       Self::Links(links) => links.count[row] = LINKS_UNKNOWN,
+      // Rebuilt in connect. Keep the old lists to detect changes.
+      Self::Reverse { .. } => {}
     }
   }
 }
