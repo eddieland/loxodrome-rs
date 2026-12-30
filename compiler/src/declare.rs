@@ -121,6 +121,15 @@ impl Reader<'_> {
   }
 }
 
+// Match Python's decimal literal after both parsers have converted it to
+// the same float. Python checks the original digits for loss of precision.
+fn step_ratio(value: f64) -> Option<(u64, u64)> {
+  let decimal = value.to_string();
+  let places = decimal.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+  let count = decimal.replace('.', "").parse().ok()?;
+  loxodrome_digest::module::step_ratio(count, 10u128.checked_pow(places as u32)?)
+}
+
 fn argument<'e>(call: &'e Expr, name: &str, place: usize) -> Option<&'e Expr> {
   let Kind::Call(_, values, named) = &call.kind else {
     return None;
@@ -204,11 +213,16 @@ pub fn rule(world: &World) -> Done<Rule> {
       limit["exact"] = json!(exact);
     }
     if let (Some(step), Some(unit)) = (argument(call, " step", usize::MAX), argument(call, " unit", usize::MAX)) {
-      let count = read.number(step)?;
-      if count <= 0. || count.fract() != 0. {
-        return Err(Problem::new(step.at, "round_to takes a positive whole number of units"));
+      let Some((count, denominator)) = step_ratio(read.number(step)?) else {
+        return Err(Problem::new(
+          step.at,
+          "round_to takes a positive step in the named unit",
+        ));
+      };
+      limit["round_to"] = json!({"count":count, "unit":read.text(unit)?, "ties":"away_from_zero"});
+      if denominator != 1 {
+        limit["round_to"]["denominator"] = json!(denominator);
       }
-      limit["round_to"] = json!({"count":count as u64, "unit":read.text(unit)?, "ties":"away_from_zero"});
     }
     Ok(())
   };

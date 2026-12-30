@@ -3,6 +3,21 @@
 
 use serde_json::Value;
 
+/// Canonical positive ratio for a rounding step in format 4. Both components
+/// must be exact whole numbers in every host. A decimal may need wider
+/// intermediate values before cancelling common factors.
+pub fn step_ratio(count: u128, denominator: u128) -> Option<(u64, u64)> {
+  if count == 0 || denominator == 0 {
+    return None;
+  }
+  let (mut a, mut b) = (count, denominator);
+  while b != 0 {
+    (a, b) = (b, a % b);
+  }
+  let (n, d) = (count / a, denominator / a);
+  (n < 1 << 53 && d < 1 << 53).then_some((n as u64, d as u64))
+}
+
 /// A one-line reason must have ink. Ignore whitespace, formatting marks
 /// and Unicode default-ignorable characters when checking for an empty label.
 /// A joiner or variation selector inside visible text is fine.

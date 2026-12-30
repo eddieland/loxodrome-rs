@@ -8,8 +8,9 @@ and keep the same unit in settings and reports.
 
 In a plain check, `round_to=mm(5)` rounds directly to the nearest 5 mm.
 A reading of 12.5 mm becomes 15 mm and −12.5 mm becomes −15 mm.
-Choose a positive whole number of the named unit. Use multiples of the
-step for the limit and its range endpoints, exceptions and profile values.
+Choose a positive step in the named unit. For example, `round_to=mm(0.5)`
+rounds 12.25 mm to 12.5 mm. Keep the limit, its range endpoints, exceptions
+and profile values in whole units that are multiples of the step.
 
 ```{include} ../wiki/Exact-positions.md
 :start-after: "## Two grids and a limit"

@@ -52,6 +52,10 @@ class Amount:
     count: int | float
     unit: str
 
+    def ratio(self) -> tuple[int, int]:
+        """Reduce the written decimal step, avoiding the binary expansion of a float."""
+        return Decimal(str(self.count)).as_integer_ratio()
+
     def __str__(self) -> str:
         if self.word in UNITS:
             return f"{self.word}({self.count})"
@@ -102,6 +106,7 @@ class Literals:
     locations: dict[str, int] = field(default_factory=dict)
     millimetres: set[str] | None = None
     decimals: list[ast.Constant] = field(default_factory=list)
+    steps: set[ast.expr] = field(default_factory=set)
 
     def refused(self, line: int) -> SchemaError:
         """The repair for a computed value on a legacy decorator."""
@@ -117,10 +122,14 @@ class Literals:
             value = node.value
             assert isinstance(value, float)
             try:
+                if node in self.steps and Decimal(digits) == Decimal(str(value)):
+                    continue
                 if abs(value) < 2**53 and value.is_integer() and Decimal(digits) == int(value):
                     continue
             except InvalidOperation:
                 pass
+            if node in self.steps:
+                raise SchemaError(f"{self.file}:{node.lineno}: give an exact decimal step, {digits} loses precision")
             raise SchemaError(
                 f"{self.file}:{node.lineno}: got {digits}. Give a whole number or a quantity "
                 "in whole units with magnitude below 2^53"
@@ -197,6 +206,8 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         if option.arg not in ("exact", "round_to", "range", "why") or option.arg in given:
             no(option.value, f"{key}: write each of exact, round_to, range and why at most once")
         given[option.arg] = literal(option.value, key)
+        if option.arg == "round_to" and isinstance(option.value, ast.Call) and option.value.args:
+            literal.steps.add(option.value.args[0])
     value = literal(default.args[0], key) if default.args else None
     number = Number(kind, of, value, arg, default, **given)
     if not default.args:
@@ -217,8 +228,11 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         step = number.round_to
         if not matches(key, number, step):
             no(arg, f"{key}: round_to must use the quantity and unit of the limit")
+        if step.count >= 2**53 or max(step.ratio()) >= 2**53:
+            no(arg, f"{key}: give a rounding step with numerator and denominator below 2^53")
+        # Settings are whole, so a reduced step divides them exactly when its numerator does.
         for one in [value, *(number.range or ())]:
-            if one is not None and base(one) % number.round_to.count:
+            if one is not None and base(one) % step.ratio()[0]:
                 no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
     return number
 
@@ -293,7 +307,7 @@ def check_changes(changes: Any, numbers: dict[str, Number], where: str) -> None:
         why = f"{where}: the exception for {key}"
         if not matches(key, number, value):
             raise SchemaError(f"{why} needs a number of the same kind")
-        if number.round_to and base(value) % number.round_to.count:
+        if number.round_to and base(value) % number.round_to.ratio()[0]:
             raise SchemaError(f"{why}: {value} is no multiple of its step {number.round_to}")
         if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
             raise SchemaError(f"{why}: {value} lies outside its range")

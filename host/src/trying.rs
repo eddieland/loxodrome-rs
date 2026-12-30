@@ -213,6 +213,7 @@ impl Told {
 
   fn look_at_limits(&mut self, tried: &Tried<'_>) {
     let (limit, unit) = (tried.limit(), &tried.unit);
+    // Mutate a whole setting by the numerator of the reduced step.
     let size = unit.factor
       * tried.section["rule"]["limit"]["round_to"]["count"]
         .as_f64()
@@ -415,7 +416,8 @@ impl Told {
         (n["of"].is_string() || n["value"]["of"].is_string())
           && (n["exact"] == true
             || declared["comparison"][text(&n["name"])] == "exact"
-            || n["round_to"]["count"].as_u64().is_some_and(|v| v > 1))
+            || n["round_to"]["count"].as_u64().is_some_and(|v| v > 1)
+            || n["round_to"]["denominator"].as_u64().is_some_and(|v| v > 1))
       });
     let missing = loxodrome_engine::session::missing_tables(vec![(rule.id().to_owned(), rule.first_kinds())]);
     for table in missing.keys() {

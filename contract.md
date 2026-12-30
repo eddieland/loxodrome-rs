@@ -253,11 +253,15 @@ holds that count instead. Set comparisons on other limits in code.
 Refuse conflicting declarations, unknown names, inputs and separate
 choices on upper ends. An unmarked quantity rounds to the named unit.
 Format 4 can give a rounded quantity limit an explicit `round_to`,
-for example `{"count":5,"unit":"mm","ties":"away_from_zero"}`. The count
-is a positive whole number of the limit's named unit. Divide the reading
-by the step in base units, round once to the nearest integer with halves
-away from zero, then multiply by the count. Omission keeps the one-unit
-step. Format 3 has no such field. Reject other tie policies and steps on
+for example `{"count":5,"unit":"mm","ties":"away_from_zero"}` for 5 mm or
+`{"count":1,"denominator":2,"unit":"mm","ties":"away_from_zero"}` for 0.5 mm.
+The step is `count / denominator` in the limit's named unit. The denominator
+defaults to 1. Both parts must be positive integers below 2^53, in lowest
+terms. Refuse settings that need 2^53 or more steps from zero. Multiply
+the raw reading by the denominator and divide by the unit factor times
+the numerator. Round once to the nearest integer with halves away from
+zero, then multiply by the numerator and divide by the denominator.
+Omitting `round_to` keeps the one-unit step. Format 3 has no such field. Reject other tie policies and steps on
 counts, inputs, exact comparisons or upper ends. Defaults, range endpoints,
 exceptions and profile values must be multiples of the step, including
 both ends of a band. In edge examples for a rounded reading, one unit

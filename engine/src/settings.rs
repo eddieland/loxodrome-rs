@@ -554,12 +554,15 @@ impl Settings {
   }
 
   /// A rounded reading must be able to equal every permitted setting.
-  fn check_multiples(&self, primary: &str, name: &str, upper: &Option<String>, step: f64) -> Result<(), String> {
+  fn check_multiples(&self, primary: &str, name: &str, upper: &Option<String>, step: &Step) -> Result<(), String> {
     let check = |key: &str, value: f64| {
-      if value % step == 0. {
+      if step.fits(value) {
         Ok(())
       } else {
-        Err(format!("{key} = {value} is no multiple of its rounding step {step}"))
+        Err(format!(
+          "{key} = {value} is no multiple of its rounding step {}",
+          Step::size(Some(step))
+        ))
       }
     };
     if name == primary {
@@ -621,7 +624,7 @@ impl Settings {
             "Give {name} a positive rounding step in its own unit without exact comparison"
           ));
         }
-        self.check_multiples(primary, name, upper, size)?;
+        self.check_multiples(primary, name, upper, step)?;
       }
       let Some(end) = self.end(upper) else { continue };
       let high = end.value.unwrap_or_default() as f64;

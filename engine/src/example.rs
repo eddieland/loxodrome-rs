@@ -457,6 +457,8 @@ impl Example {
             let exact = found["limit"]["comparison"] == "exact";
             let expected = if exact {
               unit.expected_base(&rule.schema, value)?
+            } else if found["limit"]["round_to"].as_f64().is_some_and(|s| s.fract() != 0.) {
+              unit.expected_base(&rule.schema, value)? / unit.factor
             } else {
               unit.count(&rule.schema, value)?
             };

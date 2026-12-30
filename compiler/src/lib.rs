@@ -361,9 +361,15 @@ fn within(one: &Value, other: &Value) -> bool {
     (Value::Array(one), Value::Array(other)) => {
       one.len() == other.len() && one.iter().zip(other).all(|(one, other)| within(one, other))
     }
-    (Value::Object(one), Value::Object(other)) => one
-      .iter()
-      .all(|(name, one)| other.get(name).is_some_and(|other| within(one, other))),
+    (Value::Object(one), Value::Object(other)) => one.iter().all(|(name, one)| {
+      other.get(name).is_some_and(|other| {
+        if name == "round_to" {
+          one == other
+        } else {
+          within(one, other)
+        }
+      })
+    }),
     _ => one == other,
   }
 }

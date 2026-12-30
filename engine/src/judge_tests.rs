@@ -109,6 +109,14 @@ fn round_a_reading_once_to_a_positive_step_in_the_limits_unit() {
     ("count", json!(0)),
     ("count", json!(-5)),
     ("count", json!(0.5)),
+    ("count", json!(9007199254740992u64)),
+    ("denominator", json!(0)),
+    ("denominator", json!(-2)),
+    ("denominator", json!(0.5)),
+    ("denominator", json!(null)),
+    ("denominator", json!("2")),
+    ("denominator", json!(10)), // 5/10 is not reduced.
+    ("denominator", json!(9007199254740992u64)),
     ("unit", json!("m")),
     ("ties", json!("to_even")),
     ("other", json!(false)),
@@ -123,6 +131,31 @@ fn round_a_reading_once_to_a_positive_step_in_the_limits_unit() {
   s["rule"]["limit"]["exact"] = json!(true);
   assert!(open(&s).unwrap_err().contains("step"));
   s["rule"]["limit"]["exact"] = json!(false);
+  s["rule"]["exceptions"][0]["limit"]["count"] = json!(51);
+  assert!(open(&s).unwrap_err().contains("multiple"));
+}
+
+#[test]
+fn fractional_steps_preserve_ties_and_whole_settings() {
+  let mut s = section();
+  s["format"] = json!(4);
+  s["rule"]["limit"]["round_to"] = json!({"count":1,"denominator":2,"unit":"mm","ties":"away_from_zero"});
+  let rule = open(&s).unwrap();
+  map(
+    &json!({"thing":[{"id":"a","sort":null,"likes":[]},{"id":"b","sort":null,"likes":[]},
+                       {"id":"c","sort":null,"likes":[]}]}),
+  );
+  for (id, raw, status) in [(0, 99750., 0), (1, 99749., 1), (2, -99750., 1)] {
+    assert_eq!(judge_begin(rule, id), 1);
+    judge_at(rule, id, 0);
+    assert_eq!(judge_measured(rule, raw, -1), status);
+  }
+  let answer = judge_said(rule).unwrap();
+  assert_eq!(answer["findings"][0]["measured"], 99.5);
+  assert_eq!(answer["findings"][0]["limit"]["round_to"], 0.5);
+  assert_eq!(answer["findings"][1]["measured"], -100);
+  s["rule"]["limit"]["round_to"]["count"] = json!(5);
+  open(&s).unwrap();
   s["rule"]["exceptions"][0]["limit"]["count"] = json!(51);
   assert!(open(&s).unwrap_err().contains("multiple"));
 }

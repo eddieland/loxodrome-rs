@@ -142,11 +142,13 @@ pub(crate) enum Comparison {
   Rounded,
 }
 
-/// Format 4 records the size in whole units of the named limit.
+/// Format 4 records a reduced fraction in the named unit of the limit.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Step {
-  count: std::num::NonZeroU64,
+  count: u64,
+  #[serde(default = "Step::one", skip_serializing_if = "Step::whole")]
+  denominator: u64,
   pub unit: String,
   ties: Ties,
 }
@@ -160,11 +162,39 @@ enum Ties {
 impl Step {
   // Absence selects the default. An explicit null is not a step.
   fn read<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
-    Self::deserialize(input).map(Some)
+    let step = Self::deserialize(input)?;
+    let ratio = loxodrome_digest::module::step_ratio(step.count.into(), step.denominator.into());
+    if ratio != Some((step.count, step.denominator)) {
+      return Err(serde::de::Error::custom(
+        "give the rounding step as a reduced positive fraction with both parts below 2^53",
+      ));
+    }
+    Ok(Some(step))
+  }
+
+  fn one() -> u64 {
+    1
+  }
+
+  fn whole(denominator: &u64) -> bool {
+    *denominator == 1
   }
 
   pub fn size(step: Option<&Self>) -> f64 {
-    step.map_or(1., |s| s.count.get() as f64)
+    step.map_or(1., |s| s.count as f64 / s.denominator as f64)
+  }
+
+  pub fn fits(&self, value: f64) -> bool {
+    // Settings are whole and the fraction is reduced. Taking a remainder
+    // against the decimal step itself would reject e.g. 3 as a multiple of 0.1.
+    value % self.count as f64 == 0.
+      && (value / self.count as f64 * self.denominator as f64).abs() < crate::rows::TOO_LARGE
+  }
+
+  pub fn rounded(step: Option<&Self>, raw: f64, factor: f64) -> f64 {
+    let Some(step) = step else { return whole(raw / factor) };
+    let (n, d) = (step.count as f64, step.denominator as f64);
+    whole(raw * d / (factor * n)) * n / d
   }
 }
 

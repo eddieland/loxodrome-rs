@@ -223,7 +223,8 @@ def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
     `max_posts: AtMost[int] = limit(3, why="Room for three posts")`.
     For a quantity, give the value its unit and choose `exact=True` to
     compare the full reading or `round_to=mm(5)` to round to the nearest
-    five millimetres. Half steps round away from zero.
+    five millimetres. A step can be fractional, as in `round_to=mm(0.5)`.
+    Half steps round away from zero.
 
     Write literal values. Use `range` to bound the values a profile can
     choose. If the numbers live in TOML, leave out the value, range and
@@ -531,7 +532,10 @@ class _Signature:
             exact = number.exact if number.kind and of else None
             declared = kind(key, of, exact=exact)
             if step := number.round_to:
-                declared._round_to = {"count": int(step.count), "unit": step.unit, "ties": "away_from_zero"}
+                count, denominator = step.ratio()
+                declared._round_to = {"count": count, "unit": step.unit, "ties": "away_from_zero"}
+                if denominator != 1:
+                    declared._round_to["denominator"] = denominator
             declarations.append(declared)
         first = declarations.pop(0) if declarations and not isinstance(declarations[0], Input) else None
         assert first is None or isinstance(first, (AtMost, AtLeast))

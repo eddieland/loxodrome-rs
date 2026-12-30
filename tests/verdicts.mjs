@@ -1,7 +1,7 @@
 // Run the park survey through the public JavaScript host, including trial results.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { judge } from "../page/index.mjs";
 
@@ -9,7 +9,15 @@ import { judge } from "../page/index.mjs";
 mkdirSync("target/verdicts", { recursive: true });
 const cwd = mkdtempSync("target/verdicts/survey_");
 try {
-  copyFileSync("tests/park/schema.toml", `${cwd}/schema.toml`);
+  writeFileSync(`${cwd}/schema.toml`, readFileSync("tests/park/schema.toml", "utf8") + `
+[quantity.Slope]
+units = { basis_point = 1, pct = 100 }
+
+[kind.Chute.grade]
+holds = "Slope"
+unit = "basis_point"
+about = "The grade of the ride."
+`);
   mkdirSync(`${cwd}/rules`);
   writeFileSync(`${cwd}/rules/chute_survey.py`, `
 from loxodrome.rules import Example, Fail, Pass, Result, Skip, draw, fails, knows_height, mm, rule
@@ -57,8 +65,58 @@ EXAMPLES = [
     ),
 ]
 `);
+  writeFileSync(`${cwd}/rules/chute_grade.py`, `
+from loxodrome.rules import AtMost, Example, Result, check, draw, fails, limit, rule
+from kinds import Chute, Slope
+
+
+@rule("chute.grade", version=1, severity="error")
+def grade(
+    chute: Chute,
+    top_pct: AtMost[Slope] = limit(Slope(3, "pct"), round_to=Slope(0.1, "pct"), why="Gentle slope"),
+) -> Result:
+    """Check the grade of the ride."""
+    return check(chute.grade <= top_pct)
+
+
+EXAMPLES = [
+    Example("Low", [draw(Chute, "A", [(0, 0), (2, 0)], grade=Slope(304, "basis_point"))]),
+    Example(
+        "High",
+        [draw(Chute, "B", [(0, 0), (2, 0)], grade=Slope(305, "basis_point"))],
+        fails("B", Slope(310, "basis_point"), at=(0, 0)),
+    ),
+]
+`);
   execFileSync(resolve(".venv/bin/lox"), ["--text", "compile", ".", "--out", "compiled"], {cwd});
   const layout = readFileSync(`${cwd}/compiled/schema.json`, "utf8");
+  const grade = readFileSync(`${cwd}/compiled/chute_grade.wasm`);
+  const slopes = JSON.stringify({crs:"OGC:CRS84", units:{chute:{grade:"basis_point"}}, chute:[
+    {id:"A", geometry:[[0,0,0],[20000,0,0]], grade:304},
+    {id:"B", geometry:[[0,0,0],[20000,0,0]], grade:305},
+  ]});
+  const graded = await judge(layout, slopes, [grade], {recordPasses:true});
+  assert.deepEqual(graded.problems, []);
+  assert.deepEqual(graded.stopped, []);
+  assert.deepEqual(graded.passed, ["chute.grade/A"]);
+  assert.equal(graded.findings[0].limit.round_to, 0.1);
+  assert.equal(graded.findings[0].measured, 3.1);
+  // Keep the custom section length unchanged when damaging the fraction.
+  for (const [original, changed, why] of [
+    ['"denominator":10', '"denominator": 0', /fraction/],
+    ['"denominator":10', '"denominator":-1', /u64/],
+    ['"denominator":10', '"denominator":""', /u64/],
+    ['"count":1,"unit"', '"count":2,"unit"', /fraction/],
+    ['"format":4', '"format":3', /format 4/],
+  ]) {
+    const bad = Buffer.from(grade);
+    const start = bad.indexOf(original);
+    assert.ok(start >= 0, original);
+    bad.write(changed, start);
+    const refused = await judge(layout, slopes, [bad]);
+    assert.deepEqual(refused.findings, []);
+    assert.match(refused.stopped[0].why, why);
+  }
   const height = readFileSync(`${cwd}/compiled/chute_height.wasm`);
   const rounded = await judge(layout, JSON.stringify({crs:"OGC:CRS84", chute:[
     {id:"A", geometry:[[0,0,2002],[20000,0,0]]},
