@@ -195,9 +195,10 @@ def test_table_replay_preserves_a_missing_required_link(tmp_path: Path, monkeypa
 
     from tests import undrawn_walk
 
-    undrawn_walk.pace(tmp_path / "pace")
+    folder = Path("saved_walks")
+    undrawn_walk.pace(tmp_path / folder)
     monkeypatch.chdir(tmp_path)
-    park = Use(Path("pace"))
+    park = Use(folder)
     walks = Table({"id": [7], "pace": [100]}, prefix="W/")
     with pytest.raises(SchemaError, match="at least one written id"):
         open_map(park.schema, walk=walks)
