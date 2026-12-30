@@ -452,7 +452,7 @@ test-frozen: node_modules/.modules.yaml ## Build the frozen rules unchanged and 
 	.venv/bin/python -m tests.frozen_rules
 
 .PHONY: hunt-grid
-hunt-grid: ## Compare the engine with a small rational reference using only Python 3.10+ and Rust
+hunt-grid: ## Compare the engine with a small rational reference using only Python 3.12+ and Rust
 	@mkdir -p target/hunt
 	python3 -m tests.hunt.vectors $(if $(long),--long) > target/hunt/grid.jsonl
 	cargo test -q --locked -p loxodrome-engine --lib check_reference_drawings -- --ignored

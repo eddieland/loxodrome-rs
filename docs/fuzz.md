@@ -282,7 +282,7 @@ The [operation table](../bench/wrong-passes.md) describes the reference,
 the precision of a comparison and the inputs still open.
 
 `make hunt-grid` runs just the rational drawing checks with Rust and
-Python 3.10 or newer. No Python package is needed. The larger commands
+Python 3.12 or newer. No Python package is needed. The larger commands
 also use the usual Python, Node and WebAssembly builds. A failed grid
 check prints its survey. For a disagreement between hosts see
 `target/hunt/last.json` and the modules beside it. Run one sweep per
