@@ -11,7 +11,7 @@
   for 900.5 mm. Keep signed differences unless the question asks for
   the magnitude. Then use `abs(difference)`.
 - Comparing the full reading returned by the rule is **experimental**.
-  Opt in per limit. Use `limit=AtMost("max_level_mm", Length, value=800, exact=True)`.
+  Opt in per limit. Use `limit=AtMost("max_level_mm", Length, value=800, why="Keep water at or below the sill.", exact=True)`.
   Or omit `exact` in Python and put `max_level_mm = "exact"` under
   `[comparison]` at the end of the rule's TOML file.
   At a maximum of 800 mm, 800.3 mm passes by default and fails with
@@ -127,5 +127,7 @@ has `place()`. Inside an area the distance is zero.
 Use `border_distance` for the outline.
 
 Import helpers from `loxodrome.rules` and generated geometry functions
-from `kinds`. Compiled Python has no dictionaries or sort key functions.
+from `kinds`. Compiled Python has no dictionaries. For a numeric sort key
+use `in_order(walks, key=lambda w: w.pace)` from `loxodrome.rules`.
+Ties follow id order.
 For a list of links in a helper use `Links[Book]`.

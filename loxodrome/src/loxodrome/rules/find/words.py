@@ -31,6 +31,14 @@ class Line:
     line: int | None
 
 
+def calls(section: Record) -> set[str]:
+    """Resolved helpers, including incoming in modules without a lox.calls entry for it."""
+    names = set(section.get("calls", ()))
+    if any(site.get("word") == "incoming" and site["via"] == "judge" for site in section.get("sites", ())):
+        names.add("incoming")
+    return names
+
+
 def lines(file: Path, section: Record, schema: Path) -> list[Line]:
     """The same text as said, plus comments when the settings file is present."""
     rule = section["rule"]
@@ -52,14 +60,16 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
 
     # A lowered helper can be invisible in the author's wording. Keep the
     # evidence separate from the actual title and from map dependencies.
-    calls = section.get("calls", ())
-    if "reachable" in calls or section.get("reachable") or re.search(r"\breachable\b", rule["text"], re.IGNORECASE):
+    helpers = calls(section)
+    if "incoming" in helpers:
+        add("operation", "incoming follows reverse links in row order, including repeats", file)
+    if "reachable" in helpers or section.get("reachable") or re.search(r"\breachable\b", rule["text"], re.IGNORECASE):
         add(
             "operation",
             "reachable follows links downstream to connected things in breadth first order and excludes the start",
             file,
         )
-    if "in_order" in calls or section.get("in_order"):
+    if "in_order" in helpers or section.get("in_order"):
         add("operation", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)
     for i, part in enumerate(rule["text"].splitlines()):
