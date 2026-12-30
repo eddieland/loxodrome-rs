@@ -1039,10 +1039,7 @@ impl Body<'_, '_> {
   pub(super) fn written_links(&mut self, kind: usize, link: &Expr, out: &mut Vec<Op>) -> Done<Type> {
     let n = self.named_property(link)?;
     let p = &self.shared.world.properties[n];
-    if !matches!(p.holds, Holds::Links(_, true))
-      || p.reverse_of.is_some()
-      || !self.shared.world.kinds[kind].kinds.is(p.owner)
-    {
+    if !p.words().contains(&"written") || !self.shared.world.kinds[kind].kinds.is(p.owner) {
       return Err(Problem::new(link.at, "give a forward link list of this kind"));
     }
     self.strange(kind, &p.name, link.at)?;
@@ -1119,7 +1116,7 @@ impl Body<'_, '_> {
       let fits = self.shared.world.kinds[kind].kinds.is(own.owner) || kind == THING;
       let holds = &own.holds;
       let list = matches!(holds, Holds::Links(_, true));
-      if !fits || (list && own.reverse_of.is_some()) {
+      if !fits || !own.words().contains(&"knows") {
         let text = "knows needs a value, single link or forward list of this kind";
         return Err(Problem::new(value.at, text));
       }
@@ -1130,6 +1127,7 @@ impl Body<'_, '_> {
         None
       };
       let place = self.used(found);
+      self.shared.used.known_properties.insert(place);
       out.extend([get(thing), Op::Property(place)]);
       if list {
         // An empty list is supplied even if it falls short of the minimum.

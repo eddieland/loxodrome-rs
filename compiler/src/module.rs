@@ -245,10 +245,16 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
       data: Cow::Owned(serde_json::json!(targets.collect::<Vec<_>>()).to_string().into_bytes()),
     });
   }
+  if !code.used.calls.is_empty() {
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.calls"),
+      data: Cow::Owned(serde_json::json!(code.used.calls).to_string().into_bytes()),
+    });
+  }
   if code.used.asks_known {
     module.section(&CustomSection {
       name: Cow::Borrowed("lox.asks_known"),
-      data: Cow::Borrowed(&[]),
+      data: Cow::Owned(serde_json::json!(code.used.known_properties).to_string().into_bytes()),
     });
   }
   let mut names = NameMap::new();
