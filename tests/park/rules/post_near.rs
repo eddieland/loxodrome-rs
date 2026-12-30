@@ -1,15 +1,15 @@
 //! A post stands near what it carries.
 
-use loxodrome_rules::{AtMost, Example, Judged, Length, Line, Point, Rule, example, measured, meters, mm};
+use loxodrome_rules::{AtMost, Example, Judged, Length, Point, Rule, example, measured, meters, mm};
 
-use crate::kinds::{Frame, Post, PostAgeGroup, Slide};
+use crate::kinds::{Frame, Post, PostAgeGroup, Slide, nearest_pin};
 
 pub const RULE: Rule<Length> = Rule::new("post.near", 4, AtMost("max_gap_mm"))
   .each(Frame::POSTS)
   .shows(&["near"]);
 
 pub fn judge(frame: Frame, post: Post) -> Judged<Length> {
-  let near = frame.nearest(post.place())?;
+  let near = nearest_pin(frame, post.place())?;
   Ok(
     measured(post.place().distance_to(frame)?)
       .at(post.place())
@@ -22,6 +22,17 @@ pub fn examples() -> Vec<Example> {
   let slide = || bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, "P");
   let post = |gap: f64| Post::draw("P", &[(2.0, gap)]).with(Post::AGE_GROUP, None);
   vec![
+    example(
+      "Equal kerb ends",
+      [
+        Slide::draw("S", &[(0., 0.), (5., -5.), (10., 0.)])
+          .with(Frame::AGE_GROUP, None)
+          .with(Frame::POSTS, "P"),
+        Post::draw("P", &[(5., 5.)]).with(Post::AGE_GROUP, None),
+      ],
+    )
+    .fails("S/P", mm(7071.), (5., 5.))
+    .showing("near", (0., 0.)),
     example("Half a meter", [slide(), post(0.5)]),
     example("A little more", [slide(), post(0.6)])
       .fails("S/P", mm(600.0), (2.0, 0.6))

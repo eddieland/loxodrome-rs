@@ -7,7 +7,7 @@ use loxodrome_digest::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Hole, Inputs, Inventory, Job, Manifest, Owner, Plan, stamp};
+use super::{Delivery, Hole, Inputs, Inventory, Job, Manifest, Owner, Plan, stamp};
 use crate::judge::{self, MetThere, on};
 use crate::map::Map;
 use crate::schema::Schema;
@@ -100,7 +100,11 @@ impl Job {
     if let Some(Hole { reason, missing }) = &self.blocked {
       return Some(self.gap(reason, missing.clone()));
     }
-    let missing: Vec<_> = self.need.iter().filter(|id| !have.contains_key(*id)).cloned().collect();
+    let missing: Vec<_> = self.need[..self.required]
+      .iter()
+      .filter(|id| !have.contains_key(*id))
+      .cloned()
+      .collect();
     (!missing.is_empty()).then(|| self.gap("missing_rows", missing))
   }
 }
@@ -165,6 +169,7 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
   for text in &piece.texts {
     map.texts.number(text);
   }
+  map.delivery = Delivery::for_piece(&map, piece, &have);
   let mut todo = Vec::new();
   let mut answers = Vec::new();
   for (at, job) in piece.jobs.iter().enumerate() {
@@ -221,7 +226,21 @@ fn check_links(rule: &Inputs) -> Result<(), String> {
 }
 #[doc = include_str!("docs/replies-finish.md")]
 pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
-  finish_job(number, rule, job, error).seal(tag)
+  let mut answer = finish_job(number, rule, job, error);
+  session::with(|s| {
+    let Some(delivery) = s.map().and_then(|map| map.delivery.as_ref()) else {
+      return answer.seal(tag);
+    };
+    let missing = delivery.read.take();
+    if !missing.is_empty() && answer.stopped.is_none() {
+      answer = job.gap("missing_rows", missing.into_iter().collect());
+    }
+    answer.seal(if job.required < job.need.len() {
+      &delivery.tag
+    } else {
+      tag
+    })
+  })
 }
 
 fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> Answer {
@@ -391,6 +410,7 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     if receipt.have.iter().any(|(id, v)| piece.expected.get(id) != Some(v)) {
       return Err("unexpected or stale row".into());
     }
+    let delivery = piece.delivery_tag(&receipt.have);
     let mut answers = BTreeMap::new();
     for answer in receipt.answers {
       if answers.insert(answer.ordinal, answer).is_some() {
@@ -405,18 +425,21 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       {
         return Err("wrong job".into());
       }
+      let short = job.short(&receipt.have);
+      // An executed job with conditional inputs must have checked exactly
+      // this delivery. A complete answer cannot cover a later row loss.
+      let tag = if short.is_none() && job.required < job.need.len() {
+        delivery.as_ref().unwrap_or(&piece.tag)
+      } else {
+        &piece.tag
+      };
       if answer
         .as_ref()
-        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(&piece.tag)))
+        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(tag)))
       {
         return Err("changed answer".into());
       }
-      jobs.push(
-        job
-          .short(&receipt.have)
-          .or(answer)
-          .unwrap_or_else(|| job.gap("missing_reply", vec![])),
-      );
+      jobs.push(short.or(answer).unwrap_or_else(|| job.gap("missing_reply", vec![])));
     }
     if !answers.is_empty() {
       return Err("wrong owner".into());

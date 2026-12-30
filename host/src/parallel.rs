@@ -49,9 +49,10 @@ pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool, dir: Option<&P
   let exhausted = rule.step_limit.is_some() && rule.running.out_of_fuel;
   if exhausted {
     said = Err(format!(
-      "{} exhausted its step budget after {} calls",
+      "{} exhausted its step budget after {} calls. {}",
       rule.id(),
-      rule.asked().judged
+      rule.asked().judged,
+      crate::running::STEP_HINT
     ));
   }
   let notes = if said.is_ok() { rule.notes() } else { Vec::new() };

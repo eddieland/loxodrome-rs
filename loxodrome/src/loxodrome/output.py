@@ -68,8 +68,15 @@ def emit(
     args: argparse.Namespace | None = None,
 ) -> None:
     """One object per command, or per save for watch."""
-    cli = _metadata(command, status, data, issues or [], args)
-    print(json.dumps({"cli": cli, **data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False), flush=True)
+    print(json_line(command, status, data, issues or [], args), flush=True)
+
+
+def json_line(
+    command: str, status: int, data: Record, issues: list[Record], args: argparse.Namespace | None = None
+) -> str:
+    """Format the complete result before watch checks whether the inputs changed."""
+    cli = _metadata(command, status, data, issues, args)
+    return json.dumps({"cli": cli, **data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def _path_option(option: str, file: os.PathLike[str]) -> list[str]:

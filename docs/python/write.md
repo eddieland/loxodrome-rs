@@ -19,6 +19,7 @@ Import generated functions from `kinds.py`, for example
 | Where two lines or borders touch or overlap | `crossings` |
 | A line through places in order | `line_through` |
 | How far apart two drawings are | `distance_to` |
+| Where to pin a finding at equal distances | `nearest_pin` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
@@ -31,6 +32,14 @@ Import generated functions from `kinds.py`, for example
 Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 `near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
 `heights(line).between(start, end).max_rate()` for the greatest absolute slope.
+
+For a pin on a line or border, import `nearest_pin` from `kinds`.
+It chooses the first edge drawn within about a third of a millimetre of the
+minimum. At the 0.32 mm cutoff, rounding can tip the choice either way.
+All languages agree on the native host and the page.
+Keep the measurement separate, as in
+`Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
+Measuring again to the pin can change the verdict.
 
 For angles, add `[quantity.Angle]` to the schema and import `Angle`,
 `turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
@@ -291,5 +300,20 @@ follows the left kerb, the right kerb backwards and the first place again
 to close the ring. Calling `own_crossings` on the ring catches crossings
 between the joins. Check each kerb separately for extent. One collapsed
 kerb can still leave a simple triangle.
+
+## Order and follow links
+
+Import `in_order` and `reachable` from `loxodrome.rules`. If `beside` lists
+walks, `side = in_order(walk.beside)` copies them in ascending id order.
+Check for an empty list before reading `side[0].pace`. Repeats stay.
+Use `in_order(side, key=lambda w: -w.pace)` for highest pace first with
+ties by ascending id. A missing pace then leaves a gap.
+
+For all other walks connected by those links, use
+`others = reachable(walk, lambda w: w.beside)` and measure `len(others)`.
+Each appears once, by fewest steps and then id, even on cycles.
+A dead end must supply an empty list. A missing link leaves a gap.
+With `steps=3`, a new destination from the third layer also gives a gap.
+A step limit never turns an incomplete count into an exact answer.
 
 [Test a rule](test.md) · [Rule reference](rules.rst)

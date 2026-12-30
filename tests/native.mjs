@@ -11,6 +11,7 @@ const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
 const LANGUAGES = ["py", "rs", "ts"];
 const PARK = [
+  "walk_first", "walk_sideways",
   "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_turns",
   "chute_bend", "chute_shade", "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
 ];

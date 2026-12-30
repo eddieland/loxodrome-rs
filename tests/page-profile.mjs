@@ -22,8 +22,8 @@ const slideKind = JSON.parse(schema).kinds.find(({ name }) => name === "slide").
 const long = ask(core, "things", "", slideKind).find((id) => ask(core, "id_of", "", id) === "SLONG");
 let elapsedNs = 0;
 let projected;
-const nearest = core.line_nearest;
-core.line_nearest = (line, place) => {
+const nearest = core.nearest_pin;
+core.nearest_pin = (line, place) => {
   // Rebuilding the cached projection spans many clock ticks. Two warm
   // searches together take less than one tick of the coarse clock.
   elapsedNs += line === long ? (line === projected ? 40_000 : 3_000_000) : 1_250;
@@ -53,7 +53,7 @@ for (const end of ["py", "rs", "ts"]) {
   const rule = new Rule(core, schema, bytes);
   const before = JSON.stringify(report(core, [rule]));
   const said = measure(bytes, 100);
-  asked.add(JSON.stringify([said.judged, said.words.find(({ word }) => word === "line_nearest")?.calls]));
+  asked.add(JSON.stringify([said.judged, said.words.find(({ word }) => word === "nearest_pin")?.calls]));
   expect("it takes some time", said.ms > 0 && said.ready_ms > 0);
   expect(`the long slide is the slowest: ${JSON.stringify(said.each.worst[0])}`, said.each.worst[0].ids[0] === "SLONG");
   const much = measure(bytes, 100, { frame_ms: 60_000 });

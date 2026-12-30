@@ -305,14 +305,13 @@ EXAMPLES = [
   }
   await cdp.detach();
 
-  // Walk has no drawing. The joined path survives whether its midpoint
-  // supplies a pin or is shown by name alone.
-  copyFileSync("tests/park/rules/walk_middle.toml", join(park, "rules/walk_middle.toml"));
-  const middle = readFileSync("tests/park/rules/walk_middle.py", "utf8").replace("tests.park.kinds", "park.kinds");
+  // Use the same undrawn walk as the saved report. The joined path
+  // survives whether its midpoint supplies a pin or is shown by name alone.
   for (const pinned of [true, false]) {
-    writeFileSync(join(park, "rules/walk_middle.py"), pinned ? middle :
-      middle.replace(".at(_half(across))", ".show(middle=_half(across))").replaceAll("at=(", "middle=("));
-    const walk = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", resolve("tests/park/walks.json"),
+    const name = pinned ? "pinned_walk" : "shown_walk";
+    const setup = spawnSync(resolve(".venv/bin/python"), ["tests/undrawn_walk.py", join(folder, name), pinned ? "pin" : "show"]);
+    assert.equal(setup.status, 0, setup.stderr.toString());
+    const walk = spawnSync(resolve(".venv/bin/lox"), ["report", name, "--map", join(folder, name, "walks.json"),
       "--out", out], { cwd: folder });
     assert.equal(walk.status, 4, walk.stderr.toString());
     await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');

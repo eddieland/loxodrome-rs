@@ -114,6 +114,8 @@ impl Body<'_, '_> {
       Some(Item::Quantity(number)) => return self.quantity(number, values, named, at, out),
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
+      Some(Item::Known("in_order")) => return self.in_order(values, named, at, out),
+      Some(Item::Known("reachable")) => return self.reachable(values, named, at, out),
       Some(Item::Known(word @ "is_drawn")) => {
         let ([thing], []) = (values, named) else {
           return Err(Problem::new(at, "write is_drawn(thing)"));

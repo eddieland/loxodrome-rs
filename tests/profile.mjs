@@ -23,9 +23,10 @@ for (const end of ["py", "rs", "ts"]) {
   const expect = (what, yes) => yes || wrong.push(`${end}: ${what}`);
   const name = `tests/park/rules/post_near.${end}`;
   const rule = run(name).rules[0];
-  const line = readFileSync(name, "utf8").split("\n").findIndex((text) => text.includes("nearest(")) + 1;
+  const pin = end === "ts" ? "nearestPin(" : "nearest_pin(";
+  const line = readFileSync(name, "utf8").split("\n").findIndex((text) => text.includes(pin)) + 1;
   const hot = rule.lines.find((one) => one.file.endsWith(`post_near.${end}`) && one.line === line);
-  expect(`line ${line} asks for the nearest place, and has ${hot?.share} of the time`, hot?.share > 0.05 && hot.asks.line_nearest > 0.05 && hot.text.includes("nearest("));
+  expect(`line ${line} asks for the nearest place, and has ${hot?.share} of the time`, hot?.share > 0.05 && hot.asks.nearest_pin > 0.05 && hot.text.includes(pin));
   expect(`the function that is judged has a name: ${JSON.stringify(rule.functions[0])}`, /^(post_near|judge)$/.test(rule.functions[0]?.name));
   expect("the long slide is the slowest", rule.each.worst.slice(0, 3).every((one) => one.ids[0] === "LONG" && one.at.length === 2));
   const words = Object.fromEntries(rule.words.map((one) => [one.word, one.calls]));
@@ -37,7 +38,7 @@ for (const end of ["py", "rs", "ts"]) {
   expect("only the first place on the repeated link counts across judgements",
     repeated?.calls === places?.calls && repeated?.repeats === 1 &&
     repeated.lines.some((one) => one.line === line && one.file?.endsWith(`post_near.${end}`) && one.repeats === 1));
-  same.add(JSON.stringify([rule.things, rule.judged, rule.findings, words.line_nearest]));
+  same.add(JSON.stringify([rule.things, rule.judged, rule.findings, words.nearest_pin]));
   const built = readFileSync(`target/profile/tests/park/post_near.${end}.wasm`, "latin1");
   for (const folder of buildFolders) expect(`${folder} is in the module`, !built.includes(folder));
   const flame = JSON.parse(readFileSync(`target/profile/tests/park/post_near.${end}.flame.json`, "utf8"));

@@ -96,7 +96,7 @@ def drawings(long: bool) -> None:
             }
             posts = [dict(id=key, geometry=point) for key, point in points.items()]
             slide = dict(id="S", geometry=[start, earth.draw(start, 0, 0, 2000000)], posts=list(points))
-            answers = h.compare(dict(crs=CRS, slide=[slide], post=posts, net=[]))
+            answers = h.compare(dict(crs=CRS, slide=[slide], post=posts, net=[], walk=[]))
             assert len(answers) == len(posts)
             for name, point in points.items():
                 x, y = earth.project(start, point)

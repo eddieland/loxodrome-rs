@@ -98,7 +98,7 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   in label order supplies the route. The plan draws it dashed and shows
   the named place as a dot without adding a pin. A batched `line_extend`
   shows each input separately. Older `line_add` calls keep the pin alone.
-  For `own_crossings`, `crossings`, `line_length`, `line_nearest` and `place_along`,
+  For `own_crossings`, `crossings`, `line_length`, `line_nearest`, `nearest_pin` and `place_along`,
   `points` records a constructed first line. A constructed second line in
   `crossings` gives `other_points`.
   In the strip example the dashed far join crosses the right side at the pin.
