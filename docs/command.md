@@ -1,7 +1,9 @@
 # Use lox at a terminal or in a tool
 
 In an empty folder with the development wheel, run the following. In a checkout use
-`uv run --locked lox` and give `init` a new folder. Enter that folder for the remaining commands. See `lox help COMMAND` for examples, exit codes and what to do next. The original `--help` pages remain available.
+`uv run --locked lox` and give `init` a new folder. Enter that folder for the
+remaining commands. See `lox help COMMAND` for examples, exit codes and
+what to do next. The original `--help` pages remain available.
 The published 0.1.0 wheel predates this interface.
 
 ```sh
@@ -36,7 +38,8 @@ lox completion fish --text | source
 
 The command prints a script and edits no files. It points to this installation's
 Python and completion helper. Tab ignores PYTHONPATH, site startup hooks
-and user packages. Source it again after moving or upgrading the installation. To keep it, put the line in your own shell startup file.
+and user packages. Source it again after moving or upgrading
+the installation. To keep it, put the line in your own shell startup file.
 Try Tab after `lox check . bin`, `lox find . Bin.`, or `lox judge . --profile `.
 For finding keys, put the evidence first, e.g. `lox explain --report run.lox `
 or `lox explain --report run.json `. With no explicit file it looks for
@@ -76,7 +79,9 @@ an explicit override to enable JSON.
 
 Put `--json` **before the command** for a single result with CLI metadata.
 Use `--text` for human output, including the first finding key and notice
-of unmeasured rules on judge. These flags work with help too.
+of unmeasured rules on judge. With `--keep`, the suggested explanation
+uses the saved inputs even if you later edit the map. These flags work with
+help too.
 
 ```sh
 lox --json check .
@@ -94,14 +99,14 @@ JSON mode, either position works. Ordinary said, layout and judge with
 `--record-passes` keep their original JSON. The enhanced guide is
 `lox help COMMAND`. A bare `--help` keeps the original usage page.
 
-Each JSON response is one object, one per save for watch. The results stay at
+Each new response is one JSON object, one per save for watch. The results stay at
 the root where existing clients read them. Added `cli` contains `command`,
 package `version`, `exit`, `ok` (exit zero), `next`, and `problems` with
 `message`, `action`, `file`, `line` and `rule` (null when unknown).
 A rule's `version` and map `problems` keep their meanings. On exit 4, `cli.status` is `findings`.
-A finding is a verdict, separate from CLI diagnostics. Even a usage error gives a JSON
-response. Logs and compiler messages go to stderr. Use `--once` for a single
-watch result. Use `--text` for Markdown, TypeScript and completion scripts.
+A finding is a verdict, separate from CLI diagnostics. With the global
+option even a usage error gives a JSON response. Logs and compiler
+messages go to stderr. Use `--once` for a single watch result. Use `--text` for Markdown, TypeScript and completion scripts.
 
 Use `--limit N` to bound each collection in check, try, judge, explain,
 find, schema-change or fuzz. `cli.page.totals` gives counts before slicing,
@@ -139,3 +144,4 @@ We inspected `uv --help`, `ruff --help`, `gh --help` and `cargo --help`.
 The short opening and one-line descriptions follow uv and Ruff, grouping
 by task follows gh, and shared options and explicit next commands follow
 Cargo. Like `gh completion`, printing a script leaves installation to its caller.
+See [the first-use transcripts and comparison](cli-trials.md).
