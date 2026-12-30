@@ -59,6 +59,8 @@ and lets profiles override it. Set `severity` on `@rule`. Add `trial=True`
 to collect evidence while you review a new rule. Write literal settings,
 including inside ranges and exceptions. A `Length` limit ending in `_mm` can take
 `value=mm(300)` or `value=300`.
+Loxodrome does not support code in another file that rebinds `mm` or
+other names the rule imports from `loxodrome.rules`.
 Use a [separate settings file](https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md)
 for shared schema numbers, rules in several languages or independent review.
 

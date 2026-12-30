@@ -46,9 +46,10 @@ name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule
 Avoid aliases and star imports. The measuring function can still use constants.
 
 Before building or reusing a module, Lox compares the written settings
-with what Python passed to `@rule`. If a helper makes `mm(2)` mean two metres,
-Lox reports both lengths in micrometres at that line. `lox watch` rebuilds
-when you edit the decorator. A map or profile edit reuses the checked module.
+with what Python passed to `@rule` and reports any difference at that line.
+Rebinding Loxodrome names such as `mm` from another file is unsupported.
+`lox watch` rebuilds when you edit the decorator. A map or profile edit
+reuses the checked module.
 
 The engine checks both forms and applies the same profiles. Moving
 literal settings preserves the declaration, examples and verdicts.
