@@ -307,9 +307,9 @@ The process is replaced, so Ctrl-C, exit codes and a terminal work as before
 byte.
 
 **Which `lox` it starts.** The one that `LOX_PYTHON` names by its full path, or
-else the first `lox` on `PATH`. It never looks into the folder of a project, since a `lox` that
-comes with a download would run then. An activated environment and `uv run`
-put theirs on `PATH`. Without one the call exits 2 and says what is missing.
+else the first `lox` on `PATH`. It never looks into the folder of a project,
+since a `lox` that comes with a download would run then. An activated
+environment and `uv run` put theirs on `PATH`. Without one the call exits 2 and says what is missing.
 **Its version is not compared**, since to ask costs another start of Python.
 An older `lox` can answer otherwise than this page says, so install both from
 the same release. `lox --version` and `lox-rs --version` tell.
