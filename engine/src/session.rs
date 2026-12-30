@@ -734,6 +734,8 @@ macro_rules! each_word {
       near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32;
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
+      line_extend(line: i32, first: i32, last: i32) -> i32;
+      line_has_extent(line: i32) -> i32;
       list_new() -> i32;
       list_add(list: i32, value: f64) -> i32;
       list_count(list: i32) -> i32;
@@ -1387,6 +1389,47 @@ pub fn line_add(line: i32, place: i32) -> i32 {
     let line = Thing::try_from(line).ok()?;
     let count = session.open_map()?.lengthen(line, &place)?;
     session.known(count).map(|count| count as i32)
+  }))
+}
+
+/// Append up to 256 consecutive live place handles, inclusive, and keep
+/// this line's route for pins. Use the same handle twice for one vertex.
+/// Returns the total count, or −1 on failure. Only an out-of-range
+/// vertex supplies a reason. Discard the line after a failed append.
+pub fn line_extend(line: i32, first: i32, last: i32) -> i32 {
+  handle(with(|session| {
+    session.why = None;
+    if last < first || last.abs_diff(first) >= 256 {
+      return None;
+    }
+    let line = Thing::try_from(line).ok()?;
+    let mut count = 0;
+    for handle in first..=last {
+      let place = session.place(handle)?;
+      let appended = session.open_map()?.lengthen(line, &place)?;
+      count = session.known(appended)?;
+    }
+    session.open_map()?.made.get_mut(line)?.extended = true;
+    Some(count as i32)
+  }))
+}
+
+/// One if the temporary line has two distinct points in its plan, zero
+/// if it has collapsed. A stale handle or fewer than two places gives −1.
+pub fn line_has_extent(line: i32) -> i32 {
+  handle(with(|session| {
+    let line = Thing::try_from(line).ok()?;
+    let map = session.map()?;
+    if map.made.get(line)?.ecef.len() < 2 {
+      return None;
+    }
+    // Chord length can be positive even when every place projects to
+    // the same micrometre. Use the same grid as place_distance.
+    let first = Place::vertex(map, line, 0);
+    let frame = session.home(&first).plane_from(&first);
+    let start = frame.project(first.ecef);
+    let rest = &session.map()?.made.get(line)?.ecef[1..];
+    Some(i32::from(rest.iter().any(|&p| frame.project(p) != start)))
   }))
 }
 

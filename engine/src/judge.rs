@@ -846,6 +846,25 @@ pub(crate) fn position(place: i32) -> Option<Value> {
   (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
 }
 
+// A pin on a temporary path has no map row to draw. Snapshot its vertices
+// before the next judgement, including when we keep a passing reading.
+#[derive(Clone)]
+struct Pin {
+  at: Option<Value>,
+  constructed: Option<Vec<crate::grid::GridPosition>>,
+}
+
+fn pin_evidence(first: i32, place: i32) -> Pin {
+  let constructed = with(|s| {
+    let point = s.place(place)?;
+    Some(s.map()?.made.extended(point.thing)?.positions.clone())
+  });
+  Pin {
+    at: pin(first, place),
+    constructed,
+  }
+}
+
 fn pin(first: i32, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
@@ -1368,7 +1387,7 @@ impl Rule {
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = pin(self.now.ok_or("nothing is judged")?.0, place);
+      let at = pin_evidence(self.now.ok_or("nothing is judged")?.0, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
@@ -1456,7 +1475,7 @@ impl Rule {
     &mut self,
     value: f64,
     place: i32,
-    saved: Option<Option<Value>>,
+    saved: Option<Pin>,
     emitted: Option<Target<'_>>,
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
@@ -1562,9 +1581,8 @@ impl Rule {
         .chain(held.upper.and_then(|(_, by)| by))
         .map(|at| (at, None)),
     );
-    let at = saved
-      .unwrap_or_else(|| pin(first, place))
-      .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let Pin { at, constructed } = saved.unwrap_or_else(|| pin_evidence(first, place));
+    let at = at.ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
     let mut finding = json!({
@@ -1579,6 +1597,9 @@ impl Rule {
       "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
+    if let Some(points) = constructed {
+      finding["constructed"] = json!(points);
+    }
     if breach.slot == 0
       && let Some(bound) = bound
     {

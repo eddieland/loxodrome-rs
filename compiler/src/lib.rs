@@ -524,7 +524,7 @@ def every(answers: Iterable[bool]) -> bool:
     raise NotImplementedError
 ";
     let rule = format!(
-      "from loxodrome.rules import AtMost, Length, Line, Measured, heights, measurement, mm, near, nearest_gap, paired_gap, rule\nfrom kinds import Post, Rope, every, sag, spread, total\n\n{NOTE}\
+      "from loxodrome.rules import AtMost, Length, Line, Measured, heights, line_through, measurement, mm, near, nearest_gap, paired_gap, rule\nfrom kinds import Post, Rope, every, sag, spread, total\n\n{NOTE}\
 def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
 @measurement\ndef own(post: Post) -> int:\n    raise NotImplementedError\n"
     );
@@ -815,6 +815,9 @@ def some(post: Post) -> Measured:
       ("total([True])", "`shares` takes several float, and here are bool"),
       ("own(post)", "only a schema adds a measurement"),
       ("near(post, post, mm(1))", "takes a kind of the schema first"),
+      ("line_through([post])", "line_through takes places"),
+      ("line_through([None])", "line_through takes places"),
+      ("line_through(post.place(), post.place())", "write line_through(places)"),
       ("near(Line, post, mm(1))", "takes a kind of the schema first"),
       ("near(Post, None, mm(1))", "takes a place or a thing, and this is None"),
       ("near(Post, post, 1.0)", "Give the number a unit"),

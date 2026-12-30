@@ -92,6 +92,8 @@ pub mod rules {
     post_room,
     slide_offset,
     slide_total,
-    post_stops
+    post_stops,
+    walk_outline,
+    walk_middle
   );
 }

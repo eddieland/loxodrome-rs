@@ -26,7 +26,7 @@ pub(super) enum Saved {
     bound: Option<session::Bound>,
     target: Option<Destination>,
     value: f64,
-    at: Option<Value>,
+    at: super::Pin,
     named: Vec<Thing>,
     numbers: Vec<(session::Slot, Option<f64>)>,
     shown: Object<String, Value>,

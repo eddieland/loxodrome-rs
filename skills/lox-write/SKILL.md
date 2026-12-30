@@ -43,6 +43,20 @@ import it and Ruff can edit it. The wheel builds Python.
    lox fuzz rules/bin_fill.py --seed 17
    ```
 
+For a join import `line_through` from `loxodrome.rules` and
+`place_along` from your kinds. With two places from this call use
+
+    join = line_through([a, b])
+    pin = place_along(join, join.length() * 0.5)
+    if pin is None:
+        raise NoVerdict("too_short", join)
+    return Measured(value).at(pin)
+
+Repeat the start to close a ring. Call `own_crossings` on the ring to
+include both joins. A collapsed line or a vertex over 20 km from the
+start gives a gap. Check each required side separately. A collapsed
+side can leave a simple triangle. Never search from this line or its pins.
+
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.
 A build error or refused map leaves the last comparison in place.
