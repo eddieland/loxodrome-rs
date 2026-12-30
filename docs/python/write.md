@@ -75,8 +75,18 @@ a `too_short` gap.
 ```python
 from kinds import Chute, Pit, place_along
 from loxodrome.rules import (
-    AtMost, Drawn, Example, Length, Measured, NoVerdict,
-    draw, fails, line_through, mm, no_verdict, rule,
+    AtMost,
+    Drawn,
+    Example,
+    Length,
+    Measured,
+    NoVerdict,
+    draw,
+    fails,
+    line_through,
+    mm,
+    no_verdict,
+    rule,
 )
 
 
@@ -134,7 +144,8 @@ Give `line_through` at least two places from this judgement, in order.
 Use `chute.end()` for a place. `chute.geometry.end()` gives a drawing
 vertex. Repeats are kept. A line that shrinks to one point on the plan
 grid or has a place over 20 km from the first gives `too_short`.
-Never start a nearby search from this line or a place on it.
+Nearby searches from a constructed line or any place on it are
+unsupported. Start the search from an original drawing instead.
 
 The park’s [walk middle rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_middle.py)
 joins the halfway places of two kerbs and marks the middle of that join.

@@ -55,7 +55,11 @@ copies a map position and its optional height. The plan grid must
 distinguish at least two places. Check each kerb too, since even a
 collapsed side can leave a simple triangle. An unknown height keeps its
 source through another join, so a gap can identify the kerb that needs
-a survey. Only the report keeps the route after the handles expire.
+a survey. The handles expire at the next judgement. The report and
+kept run retain the route of a finding. A saved reading also keeps
+its route in case a new limit turns a pass into a finding. A module
+from 0.1.0 built its lines with `line_add`. Its pins still have no
+route, so replay can compare the whole report unchanged.
 
 For a single segment a measurement could call `crossings(AnyLine::through([a, b])?, line)`. That leaves each author to check both joins against both sides and each other, discard ordinary corners and sort out repeats. The [park measurement](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) makes one closed line and asks `own_crossings` once.
 
