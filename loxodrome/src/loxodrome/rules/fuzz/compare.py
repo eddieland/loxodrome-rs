@@ -205,6 +205,17 @@ def omissions(before: Record, after: Record) -> tuple[list[str], list[str], list
     return passed, unseen, raised
 
 
+def unexplained(before: Record, after: Record, owner: str, unseen: list[str]) -> list[str]:
+    """Which lost findings have no surviving breach on the same search?"""
+    judged = {f["key"].partition("@")[0] for f in after["findings"]}
+    explained = {
+        f["key"]
+        for f in before["findings"]
+        if f["key"].partition("@")[0] in judged and f["key"].partition("@")[2].partition("#")[0] == _part(owner)
+    }
+    return [key for key in unseen if key not in explained]
+
+
 def allowed(value: Any) -> list[Record]:
     """Accept only concrete differences. A bare key cannot excuse a new measurement."""
     if not isinstance(value, list):

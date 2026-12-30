@@ -306,7 +306,15 @@ impl Told {
           other["examples"] = json!([less, example]);
           tried.holds(&other)
         });
-        if is_gone {
+        if is_gone && tried.selects_drawings(&column) {
+          // Examples do not distinguish an empty return from a pass.
+          // Removing a drawing can take a row out of the rule's scope.
+          self.look(format!(
+            "example {}: without {column} a finding goes away. Check that the rule only needs drawn things",
+            text(&example["name"])
+          ));
+          seen.push(column);
+        } else if is_gone {
           self.wrong(format!(
             "example {}: if nobody knows {column}, it passes, and it has to give no verdict. Read the value and let the rule end there: do not catch that, and put no other value in its place",
             example["name"].as_str().unwrap_or_default()
@@ -979,6 +987,24 @@ impl Tried<'_> {
     } else {
       *limit = json!(count as i64);
     }
+  }
+
+  /// A probe can deliberately choose independent evidence. A drawn-only
+  /// search can deliberately change its population. Neither choice
+  /// excuses a missing height, scalar or link.
+  fn selects_drawings(&self, column: &str) -> bool {
+    let chosen = self.rule.part.module.imports().any(|op| {
+      op.module() == "core" && matches!(op.name(), "drawing_state" | "near_thing_drawn" | "near_place_drawn")
+    });
+    if !chosen {
+      return false;
+    }
+    let (Some((table, field)), Ok(layout)) = (column.split_once('.'), crate::Schema::read(self.schema)) else {
+      return false;
+    };
+    layout
+      .kind(table)
+      .is_ok_and(|kind| layout.of(kind).any(|p| p.name == field && p.geometry() && !p.required))
   }
 
   /// Whether the schema lets a property say that there is none. In any other,

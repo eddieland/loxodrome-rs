@@ -218,3 +218,11 @@ def test_all_searches_need_the_centre(mode: str) -> None:
         assert result.passed == [] and not result.findings
         [gap] = result.gaps
         assert (gap["reason"], gap["about"]) == ("missing_value", "geometry")
+
+
+@pytest.mark.parametrize("rule", ["bench_drawn", "edging_close"])
+def test_omission_checks_follow_the_search_scope(rule: str) -> None:
+    source = Path("tests/survey/rules", rule + ".py")
+    for args in (["try", str(source)], ["fuzz", str(source), "--seed", "17", "--cases", "12"]):
+        result = subprocess.run([Path(".venv/bin/lox").resolve(), *args], capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
