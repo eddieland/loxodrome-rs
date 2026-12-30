@@ -94,7 +94,9 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `right`, `how`, `offset_mm` and `after` (distance along). A `constructed: true` read refers to
   a line made by the rule. Turns give `before` and `after` in degrees.
 - For a pin on a line built with `line_extend`, `constructed` on the answer
-  gives the route. The plan draws it dashed. A batched `line_extend`
+  gives the route. With `no_place`, the first named place on such a line
+  in label order supplies the route. The plan draws it dashed and shows
+  the named place as a dot without adding a pin. A batched `line_extend`
   shows each input separately. Older `line_add` calls keep the pin alone.
   For `own_crossings`, `crossings`, `line_length`, `line_nearest` and `place_along`,
   `points` records a constructed first line. A constructed second line in

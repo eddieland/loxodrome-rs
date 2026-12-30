@@ -95,7 +95,10 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
 
+- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
+- [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
+- An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.
 - [Compile once to WebAssembly](page/README.md). The same map, settings and module give the same verdicts across [hosts](docs/wiki/Three-hosts.md).

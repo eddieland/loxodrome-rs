@@ -7,6 +7,11 @@ At four use `fails("B", 4, at=(0, 0))`.
 Leave out the count to test `no_verdict("C", "missing_value")`.
 Keep all three in uppercase `EXAMPLES`.
 
+For a permit with no geometry, return `Measured(int(not permit.signed))`.
+With a maximum of zero, use `fails("P", 1)` for an unsigned permit.
+Omitting `at` requires no pin. This works only when every kind in the key
+lacks geometry. A link to a post needs a pin. Optional drawings still count.
+
 For an [exact limit](rounding.md#exact-comparison), test a pass and a
 finding within one named unit of the edge. For example, a maximum of
 1500 mm can have an expected finding of `fails("B", mm(1500.3), at=(0, 0))`.

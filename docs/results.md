@@ -9,7 +9,7 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
-The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
+The text from `lox judge --text` gives each finding’s `at` in degrees, longitude first. An [unsigned permit](../tests/park/rules/permit_signed.py) says `no place`. Its JSON has `"at": null, "no_place": true`. Keep the key and reading in lists, comparisons and print. Draw no pin. A null `at` alone means the position is unknown, for example on a rejected drawing.
 Use [`lox report`](report-file.md) for an offline list, map and printed inspection sheet.
 
 For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A read that needs an absent table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
@@ -232,7 +232,7 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | Drawing | `geometry`, `height`, `required` |
 | Property name | `unknown_property`, `reverse_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit`, `invalid_unit` |
-| Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
+| Link | `required_link`, `invalid_link`, `wrong_link_kind`, `missing_target` |
 | Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `invalid_coverage`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this

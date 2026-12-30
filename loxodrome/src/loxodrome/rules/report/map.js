@@ -5,11 +5,11 @@ function mapRows(rows,reset) {
   if (reset) view = home;
   if (scope || !home) return rows;
   const overview = group(project(home,width,height),rows);
-  return overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan));
+  return overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan?.pin));
 }
 function renderMapList() {
   const located = shown.filter(f=>f.plan).length;
-  put($("#key"),located ? html`${section==="Findings" ? html`${levels.filter(s=>count(s)).map(s=>html`<span class="${s}">${s==="warning"?"▲":"■"} ${cap(s)}</span>`)}` : section}
+  put($("#key"),shown.some(f=>f.plan?.pin) ? html`${section==="Findings" ? html`${levels.filter(s=>count(s)).map(s=>html`<span class="${s}">${s==="warning"?"▲":"■"} ${cap(s)}</span>`)}` : section}
     <span>Cluster counts</span>` : "No pins");
   $("#total").textContent = `${located} on plan` + (shown.length>located ? ` · ${shown.length-located} unplaced` : "");
   put($("#list"),shown.slice(start,start+batch).map((f,i)=>html`<button tabindex="-1" data-pos="${start+i}">
@@ -23,7 +23,7 @@ function mapDetail(f,focus) {
   if (focus && f?.plan) focusOn([f]);
   else if (focus) view=home;
   $("#focus").disabled = !f?.plan;
-  const hint = f?.plan ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
+  const hint = f?.no_place ? "No map pin" : f?.plan ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
   $("#detail").scrollTop=0;
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
@@ -32,6 +32,7 @@ function mapDetail(f,focus) {
         <code>${f.key||f.rule}</code></div>
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
       <div class="sub">${hint}</div>
+      ${shownWithoutPin(f)}
     </div>
     <div>${f.limit?html`<b class="num">${summary(f)}</b>${showName(f)?html` <code>${f.limit.name}</code>`:""}` : f.type==="Pass" && !f.readings?"":html`<b>${summary(f)}</b>`}
       ${next(f)?html`<p>${next(f)}</p>`:""}</div>`);
@@ -55,7 +56,7 @@ function group(to,rows=shown) {
   const groups = [], cells = new Map();
   const step = narrow.matches ? 36 : 39, columns=Math.ceil(width/step)+3;
   for (const f of rows) {
-    if (!f.plan) continue;
+    if (!f.plan?.pin) continue;
     const [x,y] = to(f.plan.pin);
     if (x<0 || x>width || y<0 || y>height) continue;
     const cell = Math.floor(x/step)+columns*Math.floor(y/step);
@@ -92,6 +93,10 @@ function marker({x,y,items},i) {
 function draw() {
   if (!view || !onMap) return;
   const svg = $("#drawing"), to = project(view,width,height);
+  if (!bounds.length) {
+    put(svg,text([width/2,height/2],"No map positions"));
+    return;
+  }
   const things = selected?.plan?.things || [];
   const close = view.focused || view.k > home.k*2.7;
   svg.classList.toggle("overview",!close);
@@ -102,7 +107,7 @@ function draw() {
   const obstacles = [];
   const symbols = clusters.map((c,i)=>{
     if (close && ((c.x>width-46 && c.y<56) || (c.x<155 && c.y>height-36))) return "";
-    if (chosen && close && (c.items.includes(selected) || chosen.ends.some(p=>{
+    if (chosen?.pin && close && (c.items.includes(selected) || chosen.ends.some(p=>{
       const [x,y] = to(p);
       return Math.hypot(c.x-x,c.y-y)<27;
     }))) return "";
@@ -112,8 +117,8 @@ function draw() {
   put(svg,html`${grid(view,width,height)}
     ${surroundings(backdrop(view,width,height,things,-10),to,"survey")}
     ${things.map(t=>shape(t,to,"subject"))}
+    ${chosen && (close || !chosen.pin) ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
     ${symbols}
-    ${chosen && close ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
     ${scaleBar(view.k,width,height)}`);
 }
 function zoom(factor,x=width/2,y=height/2) {
@@ -131,8 +136,7 @@ function pan(dx,dy) {
   view = {...view,x:view.x-dx/view.k,y:view.y+dy/view.k};
   scheduleDraw();
 }
-function inspect(i) {
-  const {items} = clusters[i];
+function inspect(items) {
   if (items.length>1) {
     scope = new Set(items);
     if (!scope.has(selected)) selected = items[0];
@@ -156,6 +160,10 @@ mount(html`<section id="plot" aria-label="Plan">
 </section><aside aria-label="Selected result" aria-live="polite"></aside>`);
 if (fatal) return;
 const svg = $("#drawing");
+if (!bounds.length) {
+  for (const button of document.querySelectorAll("#bar button")) button.disabled=true;
+  svg.setAttribute("aria-label","No map positions");
+}
 function resize(paint=true) {
   if (!onMap) return;
   width=svg.clientWidth;
@@ -190,10 +198,36 @@ const pair = () => {
   const [a,b] = touches.values();
   return {mid:midpoint(a,b),dist:Math.hypot(a[0]-b[0],a[1]-b[1])};
 };
+function resultsAt(e) {
+  // Touch can target a nearby marker even when the finger is on a witness.
+  // Compare the centres of the drawn circles that the contact reaches.
+  const diameter = Math.max(e.width,e.height);
+  const reach = diameter>1 ? diameter/2 : 0;
+  const markers = [];
+  let nearest;
+  for (const dot of svg.querySelectorAll(".end,.marker > circle:first-of-type")) {
+    const i = dot.parentNode.dataset.groupIndex;
+    const pin = i!==undefined;
+    const box = dot.getBoundingClientRect();
+    const x = box.x+box.width/2, y = box.y+box.height/2;
+    const distance = Math.hypot(e.clientX-x,e.clientY-y);
+    const stroke = pin ? 0 : parseFloat(getComputedStyle(dot).strokeWidth);
+    if (distance>reach+(box.width+stroke)/2) continue;
+    const hit = {x,y,distance,items:pin ? clusters[i].items : null};
+    if (pin) markers.push(hit);
+    if (!nearest || distance<nearest.distance || (pin && distance===nearest.distance)) nearest = hit;
+  }
+  if (!nearest) return null;
+  if (nearest.items) return nearest.items;
+  // Chromium can round coincident centres differently. Check for a marker
+  // at the nearest witness, even if another marker is closer to the tap.
+  const same = markers.find(m=>Math.hypot(m.x-nearest.x,m.y-nearest.y)<1);
+  return same ? same.items : [selected];
+}
 svg.onpointerdown=e=>{
   if (e.button!==0) return;
-  const i = e.target.closest("[data-group-index]")?.dataset.groupIndex;
-  tap = !touches.size && i!==undefined ? {i,x:e.clientX,y:e.clientY} : null;
+  const items = !touches.size && resultsAt(e);
+  tap = items ? {items,x:e.clientX,y:e.clientY} : null;
   svg.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,[e.clientX,e.clientY]);
 };
@@ -213,7 +247,7 @@ svg.onpointermove=e=>{
 };
 svg.onpointerup=e=>{
   touches.delete(e.pointerId);
-  if (tap && clusters[tap.i]) inspect(tap.i);
+  if (tap) inspect(tap.items);
   tap=null;
 };
 svg.onlostpointercapture=e=>{touches.delete(e.pointerId);tap=null;};

@@ -13,6 +13,10 @@ if __name__ != "__main__":
 SHELLS = {
     "bash": r"""# Load in this shell with: source <(lox completion bash --text)
 _lox() {
+    # Only profile suggestions are file names. Bash adds / to directory matches.
+    if [[ ${COMP_WORDS[COMP_CWORD-1]} == --profile ]]; then
+        compopt -o filenames 2>/dev/null || :
+    fi
     if type mapfile >/dev/null 2>&1; then
         mapfile -t COMPREPLY < <(RUNNER "$COMP_CWORD" "${COMP_WORDS[@]:1}")
         return
@@ -20,10 +24,11 @@ _lox() {
     local candidate
     COMPREPLY=()
     while IFS= read -r candidate; do
+        printf -v candidate '%q' "$candidate"
         COMPREPLY+=("$candidate")
     done < <(RUNNER "$COMP_CWORD" "${COMP_WORDS[@]:1}")
 }
-complete -o default -o filenames -F _lox lox
+complete -o default -F _lox lox
 """,
     "zsh": r"""# After compinit: source <(lox completion zsh --text)
 _lox() {
@@ -107,7 +112,7 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
         else:
             positional.append(word)
     if skip and last not in ("--any", "--only", "--without", "--profile"):
-        return {"--jobs": ["auto"], "--to": ["louvre"]}.get(last, [])
+        return {"--jobs": ["auto"], "--to": ["louvre"], "--against": ["clean"]}.get(last, [])
     folder = positional[0] if positional and os.path.isdir(positional[0]) else "."
     directory = os.path.abspath(folder)
     if command in ("check", "said") and positional:
@@ -162,15 +167,16 @@ def _ids(root: str) -> list[str]:
 
 def _id(source: bytes) -> str | None:
     # The usual spelling avoids loading the regex engine for a single Tab.
-    name = source.partition(b'@rule("')[2].partition(b'"')[0]
+    declaration = source.partition(b"@rule(")[2].lstrip()
+    name = declaration[1:].partition(b'"')[0] if declaration.startswith(b'"') else b""
     if name and name.replace(b".", b"").replace(b"-", b"").replace(b"_", b"").isalnum():
         return name.decode("ascii")
     import re
 
-    declaration = re.compile(
+    pattern = re.compile(
         rb"""(?:@(?:\w+\.)?rule\s*\(\s*(?:id\s*=\s*)?|Rule::new\s*\(\s*|\bid\s*:\s*)["']([\w.-]+)["']"""
     )
-    hit = declaration.search(source)
+    hit = pattern.search(source)
     return hit[1].decode() if hit else None
 
 

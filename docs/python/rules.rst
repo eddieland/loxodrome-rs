@@ -11,6 +11,8 @@ Declare a rule
 
 .. autofunction:: rule
 
+.. autoclass:: When
+
 .. autoclass:: AtMost
    :members:
 
@@ -83,6 +85,8 @@ Find neighbours
 .. autofunction:: near
 
 .. autofunction:: near_if_covered
+
+.. autofunction:: incoming
 
 Measure along lines
 -------------------

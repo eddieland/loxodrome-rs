@@ -30,6 +30,9 @@ def test_first_steps() -> None:
     assert bare.stdout == "" and bare.stderr.startswith("usage: lox [-h]")
     assert bare.stderr.endswith("lox: error: the following arguments are required: command\n")
     assert "lox init" in invoke("help").stdout
+    assert "@rule" in invoke("help said").stdout
+    profile = invoke("help profile").stdout
+    assert "again" in profile and "across" in profile
     assert "lox init" in invoke("--help").stdout
     assert invoke("judge --help").stdout.startswith("usage: lox judge")
     for name in COMMANDS:
@@ -51,6 +54,8 @@ def test_terminal_welcome_and_suggestions() -> None:
     try:
         subprocess.run([LOX], stdout=slave, check=True)
         assert b"lox init" in os.read(master, 4096)
+        subprocess.run([LOX, "--he"], stdout=slave, check=True)
+        assert b"usage: lox" in os.read(master, 4096)
         for args, target in [(["jduge"], "judge"), (["judge", "--mapp", "file"], "--map")]:
             result = subprocess.run([LOX, *args], stdout=slave, stderr=subprocess.PIPE, text=True)
             assert result.returncode == 2 and f"Did you mean {target}?" in result.stderr
@@ -60,6 +65,8 @@ def test_terminal_welcome_and_suggestions() -> None:
 
 
 def test_explicit_folders() -> None:
+    assert "grain_bins" in invoke("init grain-bins", 2).stderr
+    assert not Path("grain-bins").exists()
     assert "cd 'grain bins' && lox check ." in invoke("init 'grain bins'").stdout
     os.chdir("grain bins")
     invoke("check .")

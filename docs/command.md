@@ -13,7 +13,10 @@ lox judge . --map map.json
 lox explain bin.fill/B --map map.json
 ```
 
-The starter writes four files only in an empty or new folder. B has 801 mm
+The starter writes three files in an empty or new folder. Its Python rule
+puts settings directly on `@rule`. Use `lox said . bin.fill` to read them.
+Shared rules can keep [settings in TOML](settings-decorator.md) instead.
+B has 801 mm
 of grain and a limit of 800 mm. Judge exits 4. F lacks a lid flag, so it has
 no verdict. Try changing the expected 801 to 802 in the Over example and run
 `lox check .` again. Restore the expectation before judging.
@@ -28,6 +31,11 @@ to the working directory. Commands never search parent folders for a project.
 Bare `lox` welcomes a terminal user. With stdout redirected it retains the
 0.1.0 usage error on stderr and exits 2. Use `lox help` for the welcome in
 a pipe or `lox --help` for the command list and starting point.
+
+For [repeated questions](wiki/Profiling.md#repeated-across-judgements), run
+`lox profile rules/bin_fill.py --map map.json --against clean --json`.
+Read `again` within one judgement and `across` between judgements.
+Check `repeats_lower_bound` and `repeat_sites_limited` for incomplete counts or locations.
 
 ## Completion for the current shell
 

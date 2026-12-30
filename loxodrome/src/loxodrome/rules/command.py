@@ -27,6 +27,8 @@ def run(argv: list[str], mode: str, reason: str) -> int:
     if guide:
         argv = argv[1:]
     name = argv[0] if argv else "lox"
+    if name in ("--h", "--he", "--hel"):
+        name = "--help"
     try:
         # Preserve argparse's exact usage, error streams and status for existing scripts.
         legacy = mode == "legacy" and not guide and name not in ("init", "completion") and not sys.stdout.isatty()
@@ -47,7 +49,8 @@ def run(argv: list[str], mode: str, reason: str) -> int:
                     raise SchemaError(_unknown("option", name, ["--help", "--version"]))
                 raise SchemaError(_unknown("command", name, list(COMMANDS)))
             parser = parsers[name]
-            if guide or name in ("init", "completion"):
+            extended = guide or name in ("init", "completion", "said", "check", "profile")
+            if extended:
                 _guide(name, parser)
             if guide:
                 return help_for(name, mode, reason, parser.format_help().rstrip())
@@ -55,7 +58,7 @@ def run(argv: list[str], mode: str, reason: str) -> int:
                 if arg == "--":
                     break
                 if arg in ("-h", "--help"):
-                    if name in ("init", "completion"):
+                    if extended:
                         return help_for(name, mode, reason, parser.format_help().rstrip())
                     parser.print_help()
                     return 0
@@ -152,6 +155,13 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
     if name == "replay":
         examples = "After lox judge . --map map.json --keep run.lox"
     prefix = ""
+    if name in ("check", "said", "init"):
+        prefix = "Put literal Python settings on @rule or in a sibling TOML file. Choose one.\n"
+    if name == "profile":
+        prefix = (
+            "JSON lists repeated questions in again (one judgement) and across (later judgements).\n"
+            "Check repeats_lower_bound and repeat_sites_limited before relying on counts and lines.\n"
+        )
     if name == "completion":
         prefix = (
             "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"

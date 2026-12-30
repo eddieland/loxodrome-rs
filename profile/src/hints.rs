@@ -20,11 +20,18 @@ struct Hint {
 
 /// For a rule as [`report`](crate::report::report) tells of it, the best first.
 pub fn hints(rule: &Value) -> Vec<Value> {
-  let mut all: Vec<_> = [again(rule), start(rule), growth(rule), worst(rule), nothing(rule)]
-    .into_iter()
-    .flatten()
-    .filter(|hint| hint.share >= WORTH)
-    .collect();
+  let mut all: Vec<_> = [
+    again(rule),
+    across(rule),
+    start(rule),
+    growth(rule),
+    worst(rule),
+    nothing(rule),
+  ]
+  .into_iter()
+  .flatten()
+  .filter(|hint| hint.share >= WORTH)
+  .collect();
   all.sort_by(|one, other| other.share.total_cmp(&one.share));
   let told = all
     .into_iter()
@@ -99,6 +106,27 @@ fn again(rule: &Value) -> Option<Hint> {
         format!(", of {of},")
       },
       text(&word["word"]),
+    ),
+  })
+}
+
+fn across(rule: &Value) -> Option<Hint> {
+  let first = list(rule, "across").find(|one| number(&one["repeats"]) > 0.0)?;
+  let least = if rule["repeats_lower_bound"] == true {
+    "at least "
+  } else {
+    ""
+  };
+  let share = list(rule, "across").map(|one| number(&one["share"])).sum();
+  Some(Hint {
+    what: "across judgements",
+    share,
+    text: format!(
+      "{} of the time goes to repeated questions seen across judgements ({least}{} of {} calls to `{}` repeat). Check the reported lines for calls you can skip. Keep modules stateless",
+      percent(share),
+      first["repeats"],
+      first["calls"],
+      text(&first["word"])
     ),
   })
 }
@@ -227,5 +255,21 @@ mod tests {
   #[test]
   fn what_is_asked_again_comes_before_the_growth_that_it_explains() {
     assert_eq!(first(0.2, 0.8), "asked again");
+  }
+
+  #[test]
+  fn cross_judgement_cost_is_over_distinct_engine_calls() {
+    let report = serde_json::json!({"across":[
+      {"word":"along_open","calls":1994,"repeats":1594,"share":0.12},
+      {"word":"along_stat","calls":1994,"repeats":1594,"share":0.08}
+    ]});
+    let advice = hints(&report);
+    assert_eq!(advice[0]["what"], "across judgements");
+    let advice = advice[0]["text"].as_str().unwrap();
+    assert!(advice.contains("1594 of 1994"));
+    assert!(!advice.contains("neighbour"));
+    let mut limited = report;
+    limited["repeats_lower_bound"] = true.into();
+    assert!(text(&hints(&limited)[0]["text"]).contains("at least 1594"));
   }
 }
