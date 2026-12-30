@@ -125,7 +125,9 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
         else:
             positional.append(word)
     if skip and last not in ("--any", "--only", "--without", "--profile"):
-        return {"--jobs": ["auto"], "--to": ["louvre"], "--against": ["clean"]}.get(last, [])
+        if last == "--against" and command == "profile":
+            return ["clean"]
+        return {"--jobs": ["auto"], "--to": ["louvre"]}.get(last, [])
     folder = positional[0] if positional and os.path.isdir(positional[0]) else "."
     directory = _root(os.path.abspath(folder))
     if command in ("check", "said") and positional:
