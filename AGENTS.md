@@ -47,6 +47,10 @@ the key declares geometry. A missing drawing still needs attention.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
+A reverse property lists each source once in map ID order. `incoming`
+keeps repeats and follows the supplied rows within each source table.
+
 Use `line_through` for a path through existing places in a Python rule.
 It checks the whole path. Check individual sides when each must have extent.
 See [the two joins and a middle pin](docs/python/write.md#join-places).

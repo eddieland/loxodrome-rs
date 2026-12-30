@@ -402,6 +402,8 @@ def _read(r: Record, full: bool) -> str:
         return prop + " = " + (known if r["known"] else "unknown") + " (selector)"
     if op == "parent":
         return f"{prop} = {value} (direct link)"
+    if op == "incoming":
+        return f"{prop} in source row order = {value}"
     if op == "links_to":
         return f"{prop} names {r['other']} = {value}"
     if op == "precedes":

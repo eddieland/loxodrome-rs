@@ -217,7 +217,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = write!(
       out,
       "\n  /// {}\n  pub const {upper}: printed::Property<{drawn}> = printed::Property::new({name:?}, {number});\n",
-      one.about
+      one.comment()
     );
     if !free {
       if one.geometry().is_some() {
@@ -230,7 +230,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
         let _ = writeln!(
           out,
           "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
-          one.about
+          one.comment()
         );
         continue;
       }
@@ -240,14 +240,14 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
         let _ = write!(
           out,
           "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    printed::required(self.0, {number})\n  }}\n",
-          one.about
+          one.comment()
         );
         continue;
       }
       let _ = write!(
         out,
         "\n  /// {}\n  ///\n  /// # Errors\n  /// An omitted value, incomplete link or missing target leaves a gap. Propagate it with `?`.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
-        one.about
+        one.comment()
       );
     }
   }
