@@ -145,6 +145,19 @@ mod rules {
       self.0.pack().map_err(PyValueError::new_err)
     }
 
+    #[getter]
+    fn unmeasured(&self) -> Vec<String> {
+      self.0.unmeasured.clone()
+    }
+
+    #[getter]
+    fn first_finding(&self) -> Option<&str> {
+      let report = &self.0.report;
+      report["findings"][0]["key"]
+        .as_str()
+        .or_else(|| report["tried"]["findings"][0]["key"].as_str())
+    }
+
     fn output(&self, text: bool) -> (u8, String) {
       self.0.output(text)
     }
@@ -179,6 +192,13 @@ mod rules {
     fn modules(&self) -> Vec<&[u8]> {
       self.0.modules().collect()
     }
+  }
+
+  #[pyfunction]
+  fn spill_summary(file: &str) -> PyResult<String> {
+    loxodrome_host::judging::spill_summary(file)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
   }
 
   /// Keep the judgement in memory for the standalone HTML writer.

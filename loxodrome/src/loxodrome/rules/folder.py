@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from stat import S_IMODE
+from typing import Any
 from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
@@ -173,10 +174,19 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
         files = remaining
 
 
-def tried(args: list[str], modules: list[Path], measures: list[Path], folder: Folder, machine: bool) -> int:
-    """Run the same checks and branch coverage as try FILE. Only retain one report at a time."""
+def tried(
+    args: list[str],
+    modules: list[Path],
+    measures: list[Path],
+    folder: Folder,
+    machine: bool,
+    result: dict[str, Any] | None = None,
+) -> int:
+    """Run the same checks and branch coverage as try FILE. Stream the original output formats."""
     failed = bool(folder.errors)
-    if machine:
+    if result is not None:
+        result.update(rules=[], stopped=folder.stopped())
+    elif machine:
         print('{"rules": [')
     for index, module in enumerate(modules):
         invocation = [*args, str(module), *map(str, measures)]
@@ -185,10 +195,14 @@ def tried(args: list[str], modules: list[Path], measures: list[Path], folder: Fo
         with ThreadPoolExecutor(max_workers=1) as worker:
             if machine:
                 report = worker.submit(core.try_files, invocation).result()
-                print("," if index else "", report)
-                failed |= bool(json.loads(report).get("wrong"))
+                entry = json.loads(report)
+                if result is None:
+                    print("," if index else "", report)
+                else:
+                    result["rules"].append(entry)
+                failed |= bool(entry.get("wrong"))
             else:
                 failed |= bool(worker.submit(core.command, "try", invocation).result())
-    if machine:
+    if machine and result is None:
         print('], "stopped":', json.dumps(folder.stopped()), "}")
     return int(failed)

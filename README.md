@@ -90,6 +90,9 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
+In this checkout, try `uv run --locked lox init mill` and `uv run --locked lox help judge`.
+See [the command guide](docs/command.md) for shell completion and exit codes.
+
 ## How it works
 
 - [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.

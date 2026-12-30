@@ -863,6 +863,8 @@ Optional top-level `missing_tables` maps each absent concrete starting table to 
 
 `builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
 
+The [lox command](docs/command.md) adds a `cli` object beside the result fields for `lox --json judge` and automatic agent responses. The `cli.version` field identifies the package. The local option in `lox judge --json` keeps the portable 0.1.0 format. The optional `unmeasured` list records no calls or only empty returns. Neither `cli` nor `unmeasured` is part of portable data or kept answers. Only full reports can be compared. A response with `cli.page` is a slice.
+
 Source runs of `lox judge` add `map_digest`, the same digest over the exact bytes of the map file, even on refusal if the file was readable as UTF-8. This identifies an input for replay. It does not authenticate a report.
 
 The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/louvre.md) can show different samples of the results. Both count the whole run.

@@ -28,20 +28,29 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         allow_abbrev=False,
         epilog=(
             "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, required:Walk.kerb, "
-            "judge:Post, report:Slide, measure:sand, text:contains, search:near, search:Frame, geometry:point, "
+            "judge:Post, report:Slide, measure:sand, search:near, search:Frame, geometry:point, "
             "height, angle, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
     )
+    parser.set_defaults(structured=False)
     parser.add_argument(
         "folder", nargs="?", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build"
     )
-    parser.add_argument("terms", nargs="*", metavar="TERM", help="require each use, e.g. Swing Swing.seats judge:Swing")
+    parser.add_argument(
+        "terms",
+        nargs="*",
+        metavar="TERM",
+        help="require each use, e.g. Swing, Swing.seats, judge:Swing, required:link, angle, measure:turns "
+        "or search:near_drawn. For text fields and choices, use text:contains, text:starts_with or text:ends_with",
+    )
     parser.add_argument("--any", nargs="+", default=[], metavar="TERM", help="also require at least one of these uses")
     parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--only", nargs="+", metavar="TERM", help="allow only these map fields, links or kinds")
     group.add_argument(
-        "--words", metavar="TEXT", help='rank rule text and look up measurement names or phrases like "crosses itself"'
+        "--words",
+        metavar="TEXT",
+        help='rank rule text and look up measurements like is_drawn, near_drawn, angle_between or "crosses itself"',
     )
     group.add_argument("--measurements", action="store_true", help="list all Python measurements for this schema")
     group.add_argument("--like", type=Path, metavar="RULE", help="five nearest rules by compiled use and words")
@@ -162,19 +171,17 @@ def run(args: argparse.Namespace) -> int:
         if exact:
             found = [word for word in found if word.name == exact]
     if args.json:
-        print(
-            json.dumps(
-                dict(
-                    format=1,
-                    rules=hits,
-                    measurements=[asdict(word) for word in found],
-                    unused=unused,
-                    limitations=_LIMITS,
-                ),
-                ensure_ascii=False,
-                allow_nan=False,
-            )
+        response = dict(
+            format=1,
+            rules=hits,
+            measurements=[asdict(word) for word in found],
+            unused=unused,
+            limitations=_LIMITS,
         )
+        if args.structured:
+            args.result = response
+        else:
+            print(json.dumps(response, ensure_ascii=False, allow_nan=False))
         return 0
     if unused:
         _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
