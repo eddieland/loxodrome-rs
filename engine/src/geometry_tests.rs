@@ -10,9 +10,9 @@ use crate::map::Map;
 use crate::rows::edit;
 use crate::session::{
   begin, border_nearest, crossings, direction_deg, kind, left_of, length_before, line_add, line_direction_deg,
-  line_extend, line_length, line_new, list_add, list_at, list_count, list_new, name, near_place, near_thing,
-  own_crossings, place_along, place_at, place_distance, place_height, place_on, place_thing, position_count, turn_deg,
-  why, with,
+  line_extend, line_has_extent, line_length, line_new, list_add, list_at, list_count, list_new, name, near_place,
+  near_thing, own_crossings, place_along, place_at, place_distance, place_height, place_on, place_thing,
+  position_count, turn_deg, why, with,
 };
 use crate::tests::{draw, open};
 
@@ -678,6 +678,26 @@ fn a_made_line_is_no_larger_than_a_thing_on_the_map() {
   let far = [place_on(0, 0), place_on(1, 0), place_on(1, 1)].map(|place| line_add(made, place));
   assert_eq!((far, reason()), ([1, 2, -1], Some((TOO_SHORT, 1))));
   assert_eq!(position_count(made), 2);
+}
+
+#[test]
+fn a_long_repeated_prefix_is_not_the_whole_line() {
+  drawn(&[("line", &[[0., 0.], [1., 0.]])]);
+  begin(0, -1);
+  let line = line_new();
+  let start = place_on(0, 0);
+  assert_eq!(line_has_extent(line), -1);
+  assert_eq!(line_extend(line, start, start), 1);
+  assert_eq!(line_has_extent(line), -1);
+  for count in 2..=9999 {
+    assert_eq!(line_extend(line, start, start), count);
+  }
+  assert_eq!(line_has_extent(line), 0);
+  let end = place_on(0, 1);
+  assert_eq!(line_extend(line, end, end), 10000);
+  assert_eq!(line_has_extent(line), 1);
+  begin(0, -1);
+  assert_eq!(line_has_extent(line), -1);
 }
 
 #[test]

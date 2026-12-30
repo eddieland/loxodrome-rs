@@ -727,6 +727,7 @@ macro_rules! each_word {
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
       line_extend(line: i32, first: i32, last: i32) -> i32;
+      line_has_extent(line: i32) -> i32;
       list_new() -> i32;
       list_add(list: i32, value: f64) -> i32;
       list_count(list: i32) -> i32;
@@ -1402,6 +1403,25 @@ pub fn line_extend(line: i32, first: i32, last: i32) -> i32 {
     }
     session.open_map()?.made.get_mut(line)?.extended = true;
     Some(count as i32)
+  }))
+}
+
+/// One if the temporary line has two distinct points in its plan, zero
+/// if it has collapsed. A stale handle or fewer than two places gives −1.
+pub fn line_has_extent(line: i32) -> i32 {
+  handle(with(|session| {
+    let line = Thing::try_from(line).ok()?;
+    let map = session.map()?;
+    if map.made.get(line)?.ecef.len() < 2 {
+      return None;
+    }
+    // Chord length can be positive even when every place projects to
+    // the same micrometre. Use the same grid as place_distance.
+    let first = Place::vertex(map, line, 0);
+    let frame = session.home(&first).plane_from(&first);
+    let start = frame.project(first.ecef);
+    let rest = &session.map()?.made.get(line)?.ecef[1..];
+    Some(i32::from(rest.iter().any(|&p| frame.project(p) != start)))
   }))
 }
 

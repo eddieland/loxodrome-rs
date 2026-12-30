@@ -79,6 +79,7 @@ imports! {
     line_new() -> i32;
     line_add(line: i32, place: i32) -> i32;
     line_extend(line: i32, first: i32, last: i32) -> i32;
+    line_has_extent(line: i32) -> i32;
     list_new() -> i32;
     list_add(list: i32, value: f64) -> i32;
     list_count(list: i32) -> i32;

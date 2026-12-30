@@ -858,7 +858,6 @@ function distance(length: Length): number {
 export function lineThrough(places: readonly Place[]): WithSurvey {
   const line = core.line_new();
   let first: Place | undefined;
-  let distinct = false;
   let count = 0;
   for (const point of places) {
     if (!(point instanceof Place)) return fault("lineThrough takes places from this judgement");
@@ -869,10 +868,9 @@ export function lineThrough(places: readonly Place[]): WithSurvey {
       throw new _Unknown("as_said", why);
     }
     if (!first) first = point;
-    else if (!distinct) distinct = core.place_distance(first._number, point._number) > 0;
   }
   if (!first || count < 2) return fault("lineThrough needs at least two places");
-  if (!distinct) throw new _Unknown("too_short", core.place_thing(first._number));
+  if (core.line_has_extent(line) !== 1) throw new _Unknown("too_short", core.place_thing(first._number));
   return new Line(line) as WithSurvey;
 }
 

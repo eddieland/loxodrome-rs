@@ -437,7 +437,7 @@ On a line made with `line_new` and `line_add`, repeating the start closes the wa
 **Lines through places**
 
 Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
-`line_through(places)?` use `line_new` and `line_extend` in order.
+`line_through(places)?` use `line_new`, `line_extend` and `line_has_extent`.
 A successful extension opts that line into route evidence and
 source-specific missing heights. Other lines in the same judgement
 keep their own behaviour. Format 3 and core
@@ -456,7 +456,10 @@ temporary lines. A named survey vertex is a different type. Fewer than two place
 An append beyond 20 km by chord from the first place gives `too_short`
 about the offending source. Never judge a prefix after failure.
 
-Keep repeats, including a closing copy. If every place measures zero
+Keep repeats, including a closing copy. Check the whole path once with
+`line_has_extent(line) -> i32`. It gives 1 for two or more distinct
+plan positions, 0 for a collapsed path and −1 for an invalid temporary
+line or fewer than two vertices. If every place measures zero
 in plan from the first, give `too_short` about the first source. Even
 distinct longitudes can coincide on the micrometre grid near a pole.
 Test the extent of individual sides separately when they must be lines

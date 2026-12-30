@@ -77,6 +77,9 @@ host fuel limit. Both hosts enforce the compiled rule's own limits.
 Compiled Python and TypeScript can append up to 256 consecutive place
 handles from a list in one `line_extend` call. A generator appends each
 place before asking for the next, so it stops at the first failure.
+The checked constructors ask `line_has_extent` once after the last
+append. The engine compares projected positions until one differs
+from the first. A long run of repeats costs no extra host calls.
 
 For a crossing on the last edge, draw 180,000 points per kerb. Starting
 at `i = 0`, use `[0, 800*i]` on the left and `[10000, 800*i]` on the right
@@ -95,6 +98,11 @@ With `places()` outside the loop both hosts counted 600,000 visits.
 Reading `places()` afresh each time exhausted native fuel. The page
 finished. Rebuilding the line with `line_through` and measuring its
 length 60 times finished on both hosts with either placement of `places()`.
+
+For the Rust check, save 9,999 places at `[0, 0]` and one at `[800, 0]`
+in nanodegrees. Rebuild the line from that list 60 times, counting
+positive lengths. Both `AnyLine::through` and `line_through` returned
+60 on the native host and the page with the default budgets.
 
 ## Area inside a border
 

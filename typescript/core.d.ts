@@ -38,6 +38,7 @@ declare module "core" {
   export function line_new(): number;
   export function line_add(line: number, place: number): number;
   export function line_extend(line: number, first: number, last: number): number;
+  export function line_has_extent(line: number): number;
   export function line_length(line: number): number;
   export function line_nearest(line: number, place: number): number;
   export function along_open(field: number, left: number, right: number): number;

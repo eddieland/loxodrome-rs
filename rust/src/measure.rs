@@ -357,8 +357,9 @@ impl AnyLine {
 }
 
 /// Make a temporary line in iteration order. Heights round to whole
-/// micrometres. It expires at the next judgement. Building costs up to two
-#[doc = "engine calls per place. A [`near`] search cannot start on it or its places.\n"]
+/// micrometres. It expires at the next judgement. Building costs one
+/// engine call per place and one check of the whole line.
+/// A [`near`] search cannot start on it or its places.
 /// A pin retains the route. A missing height names the source drawing.
 ///
 /// # Errors
@@ -371,7 +372,6 @@ impl AnyLine {
 pub fn line_through(places: impl IntoIterator<Item = Place>) -> Known<AnyLine> {
   let line = core::line_new();
   let mut first = None;
-  let mut distinct = false;
   let mut count = 0;
   for place in places {
     count = core::line_extend(line, place.number(), place.number());
@@ -380,11 +380,10 @@ pub fn line_through(places: impl IntoIterator<Item = Place>) -> Known<AnyLine> {
       assert!(why >= 0, "a place of another judgement");
       return Err(NoVerdict::as_said(why));
     }
-    let start = *first.get_or_insert(place.number());
-    distinct = distinct || (count > 1 && core::place_distance(start, place.number()) > 0.);
+    first.get_or_insert(place.number());
   }
   assert!(count > 1, "a line needs at least two places");
-  if !distinct {
+  if core::line_has_extent(line) != 1 {
     return Err(NoVerdict::about(Reason::TooShort, core::place_thing(first.unwrap())));
   }
   Ok(AnyLine(line))

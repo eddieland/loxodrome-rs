@@ -167,7 +167,6 @@ def line_through(places: Iterable[Place], /) -> Line:
     try:
         line = core.line_new()
         first = None
-        distinct = False
         count = 0
         for point in places:
             if not isinstance(point, Place):
@@ -180,11 +179,9 @@ def line_through(places: Iterable[Place], /) -> Line:
                 raise Unknown("line_through", why)
             if first is None:
                 first = point
-            elif not distinct:
-                distinct = core.place_distance(first._n, point._n) > 0
         if first is None or count < 2:
             raise ValueError("line_through needs at least two places")
-        if not distinct:
+        if core.line_has_extent(line) != 1:
             raise NoVerdict("too_short", core.id_of(core.place_thing(first._n)))
         return Line(line)
     except NoVerdict:

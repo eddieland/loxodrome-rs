@@ -50,9 +50,9 @@ impl Body<'_, '_> {
     // Only batch an evaluated list. A generator must stop at the failing
     // append, before evaluating its next expression.
     let batch = matches!(source, Source::List(..)) && !matches!(places.kind, Kind::Each(_));
-    let [line, first, distinct, count, start, last] = std::array::from_fn(|_| self.local(ValType::I32));
+    let [line, first, count, start, last] = std::array::from_fn(|_| self.local(ValType::I32));
     Self::word("line_new", out);
-    out.extend([set(line), int(0), set(count), int(0), set(distinct)]);
+    out.extend([set(line), int(0), set(count)]);
     self.walk(places, &source, out, |own, kind, out| {
       if *kind == Type::Unknown {
         return Ok(());
@@ -100,8 +100,6 @@ impl Body<'_, '_> {
         own.extend_line(line, point, point, at, out);
       }
       out.extend([get(count), int(1), Op::W(W::I32Add), set(count)]);
-      // Chord length can be positive even when every edge vanishes
-      // on the micrometre grid used by own_crossings.
       out.extend([
         get(count),
         int(1),
@@ -109,15 +107,8 @@ impl Body<'_, '_> {
         Op::W(W::If(BlockType::Empty)),
         get(point),
         set(first),
-        Op::W(W::Else),
-        get(distinct),
-        Op::W(W::I32Eqz),
-        Op::W(W::If(BlockType::Empty)),
-        get(first),
-        get(point),
+        Op::W(W::End),
       ]);
-      Self::word("place_distance", out);
-      out.extend([float(0.), Op::W(W::F64Gt), set(distinct), Op::W(W::End), Op::W(W::End)]);
       Ok(())
     })?;
     out.extend([get(count), int(2), Op::W(W::I32LtS)]);
@@ -125,12 +116,9 @@ impl Body<'_, '_> {
     if batch {
       self.extend_line(line, start, last, at, out);
     }
-    out.extend([
-      get(distinct),
-      Op::W(W::I32Eqz),
-      Op::W(W::If(BlockType::Empty)),
-      get(first),
-    ]);
+    out.push(get(line));
+    Self::word("line_has_extent", out);
+    out.extend([int(1), Op::W(W::I32Ne), Op::W(W::If(BlockType::Empty)), get(first)]);
     Self::word("place_thing", out);
     let owner = self.local(ValType::I32);
     out.push(set(owner));
