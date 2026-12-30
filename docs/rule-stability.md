@@ -86,6 +86,12 @@ tells hosts which behaviour to use. Both use core revision 3.
 ## Expect change
 
 - Module bytes, imports and budgets can change on a new build.
+  For Python `any()` and `all()` and TypeScript `.some()` and `.every()`,
+  the compiler now reads the list before it initializes the result.
+  This changes the order of local variables and can change Wasm bytes
+  even in rules without [text tests](../RULES.md#text-on-notices).
+  With a missing link list, `any()` and `.some()` can take 72 guest steps
+  where they used to take 74.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
   - **Whole decimal heights.** In 0.1.0 a raw height of `2000.0` in a
@@ -129,6 +135,8 @@ These work today. Keep examples if you depend on them.
   compares the full reading and keeps the named unit in reports.
   The optional `.within(...)` tolerance applies only to an example's
   expected measurement. It never changes the verdict.
+- **[Text tests](../RULES.md#text-on-notices).** Free text fields, substring,
+  prefix and suffix tests and their 4096-byte limit.
 - **[Lines through places](python/write.md#join-places).** Rust
   `line_through`, Python `line_through` and TypeScript `lineThrough` give
   `too_short` for a path that collapses to one plan point. Rust's
@@ -145,7 +153,7 @@ These work today. Keep examples if you depend on them.
   | Python and Rust | `Band`, `NoVerdict`, `height_above`, `is_drawn`, `near_drawn`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
   | Python | `Input`, `Links`, `line_through`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
   | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `lineThrough`, `isDrawn`, `nearDrawn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
-  | Rust | `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
+  | Rust | `Text`, `TextPattern`, `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `Angle`, `turns`, `angle_between`, `angleBetween` with the angle table, `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `vertex_turn_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `vertexTurnDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `nearestPin`, `ownCrossings` and custom measures |
 
 - **Experimental Python settings.** The spelling of `When`, extra numbers,

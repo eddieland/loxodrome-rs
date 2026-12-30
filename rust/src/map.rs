@@ -310,6 +310,96 @@ pub fn maybe<T: Held>(thing: i32, property: i32) -> Known<Option<T>> {
 pub fn known<T: Held>(thing: i32, property: i32) -> Known<T> {
   maybe(thing, property)?.ok_or_else(|| missing(Reason::MissingValue, thing, property))
 }
+/// A free text on the current map. Compare its exact UTF-8 spelling.
+/// Handles must not be saved across maps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Text(i32);
+
+/// The part sought in a [`Text`]. Pass a string slice or another map value.
+pub enum TextPattern<'a> {
+  /// A text read from this map.
+  Field(Text),
+  /// UTF-8 supplied by the rule.
+  Literal(&'a str),
+}
+
+impl From<Text> for TextPattern<'_> {
+  fn from(value: Text) -> Self {
+    Self::Field(value)
+  }
+}
+
+impl<'a> From<&'a str> for TextPattern<'a> {
+  fn from(value: &'a str) -> Self {
+    Self::Literal(value)
+  }
+}
+
+impl Text {
+  /// Test for a substring. Either operand over 4096 bytes leaves a gap.
+  pub fn contains<'a>(self, part: impl Into<TextPattern<'a>>) -> bool {
+    self.test(part.into(), core::text_contains)
+  }
+
+  /// Test for an exact prefix, with the same limit as [`Self::contains`].
+  pub fn starts_with<'a>(self, part: impl Into<TextPattern<'a>>) -> bool {
+    self.test(part.into(), core::text_starts_with)
+  }
+
+  /// Test for an exact suffix, with the same limit as [`Self::contains`].
+  pub fn ends_with<'a>(self, part: impl Into<TextPattern<'a>>) -> bool {
+    self.test(part.into(), core::text_ends_with)
+  }
+
+  fn test(self, part: TextPattern<'_>, test: impl FnOnce(i32, i32, i32) -> i32) -> bool {
+    let (part, bytes) = match part {
+      TextPattern::Field(text) => (text.0, -1),
+      TextPattern::Literal(s) => {
+        let list = core::list_new();
+        for byte in s.bytes().take(4097) {
+          core::list_add(list, f64::from(byte));
+        }
+        (0, list)
+      }
+    };
+    test(self.0, part, bytes) == 1
+  }
+}
+
+/// Look up a choice in the current rule's text table.
+///
+/// # Panics
+/// Requires a WebAssembly host.
+pub fn choice_text(first: i32, variant: i32) -> Text {
+  Text(core::number(first + variant))
+}
+
+/// Read an optional free text. Explicit null gives `None`.
+///
+/// # Errors
+/// An omitted value gives `MissingValue`.
+///
+/// # Panics
+/// Requires a WebAssembly host.
+pub fn maybe_text(thing: i32, property: i32) -> Known<Option<Text>> {
+  match core::text_of(thing, property) {
+    -1 => Err(missing(Reason::MissingValue, thing, property)),
+    -2 => Ok(None),
+    number => Ok(Some(Text(number))),
+  }
+}
+
+/// Read a non-null free text.
+///
+/// # Errors
+/// An omitted or null value gives `MissingValue`.
+///
+/// # Panics
+/// Requires a WebAssembly host.
+pub fn text(thing: i32, property: i32) -> Known<Text> {
+  maybe_text(thing, property)?.ok_or_else(|| missing(Reason::MissingValue, thing, property))
+}
+
 #[doc = include_str!("docs/map-maybe_one_of.md")]
 pub fn maybe_one_of<T: Copy>(thing: i32, property: i32, first: i32, all: &[T]) -> Known<Option<T>> {
   match core::text_of(thing, property) {

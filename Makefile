@@ -4,12 +4,13 @@ WASM := target/wasm32-unknown-unknown/small
 module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
+rule_settings = $(1)/rules/$(2).toml
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
 # A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
 	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
+	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(call rule_settings,$(1),$(2)) $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -21,7 +22,7 @@ measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-
 schema = cargo run -q --locked -p loxodrome-schema --
 typescript = $(schema) layout $(1)/schema.toml > $(4).schema.json && $(schema) python $(1)/schema.toml > $(4).kinds.py \
 	&& node typescript/build.mjs $(4).schema.json $(1) $(1)/rules/$(2).ts $(4) \
-	&& $(schema) fill $(1)/schema.toml $(4).said.json $(1)/rules/$(2).toml > $(4).ts.json \
+	&& $(schema) fill $(1)/schema.toml $(4).said.json $(call rule_settings,$(1),$(2)) > $(4).ts.json \
 	&& times=$$($(call times,$(1),$(4).ts.json)) \
 	&& cargo run -q --locked -p loxodrome-compiler -- $(5) $(4).tree.json $(4).kinds.py $(4).ts.json $(3) $$times
 script = $(call typescript,$(1),$(2),$(3),target/$(2))
@@ -127,7 +128,7 @@ lines_target = target/lines
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
 	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
+	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(call rule_settings,$(use),$(one)) \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 
@@ -188,6 +189,7 @@ lint-python: types measures
 	uv run lox check --text tests/park
 	uv run lox check --text tests/frozen
 	uv run lox check --text tests/survey
+	uv run lox check --text tests/notices
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
@@ -296,7 +298,7 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
 
 .PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin
-test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-text test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
 	$(MAKE) explain-checks host-checks piece-checks replay-checks
 explain-checks:
 	.venv/bin/python -m tests.test_explain
@@ -323,7 +325,7 @@ piece-checks: host-bin
 .PHONY: ci-rust ci-python ci-surveys ci-packages
 ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
-ci-surveys: test-typescript test-geometry test-random-rules
+ci-surveys: test-typescript test-text test-geometry test-random-rules
 ci-packages: test-frozen
 
 # Only these groups have independent outputs. In particular, both engine
@@ -414,6 +416,23 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 	$(foreach name,$(survey_rules),$(call script,tests/survey,$(name),target/$(name).ts.wasm) && ) true
 	node tests/geometry.mjs
 	node tests/table-search.mjs
+
+# Give the Rust and TypeScript fixtures the Python defaults without putting
+# a second set of settings beside a decorated rule.
+notice_builds := test-text $(if $(filter tests/notices,$(use)),foreign foreign-try foreign-lines foreign-plain)
+$(notice_builds): private rule_settings = target/$(2).toml
+$(notice_builds): target/notice_slow.toml target/notice_match.toml
+target/notice_%.toml: tests/notices/rules/notice_%.py
+	@mkdir -p target
+	uv run -q --locked python -c 'from pathlib import Path; from loxodrome.rules.load import Use; Path("$@").write_text(Use(Path("tests/notices"), Path("$<")).rules[0].settings)'
+
+.PHONY: test-text
+test-text: page/engine.wasm types host-bin
+	$(schema) layout tests/notices/schema.toml > target/notices.json
+	$(foreach name,notice_slow notice_match,$(call module,tests/notices/rules/$(name).py,target/$(name).py.wasm) && ) true
+	$(foreach name,notice_slow notice_match,$(call rust,tests/notices,$(name),target/$(name).rs.wasm) && ) true
+	$(foreach name,notice_slow notice_match,$(call script,tests/notices,$(name),target/$(name).ts.wasm) && ) true
+	node tests/text.mjs
 
 # One implementation per language. Keep the compiled files apart too.
 fixed = tests/frozen

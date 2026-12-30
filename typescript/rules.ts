@@ -95,9 +95,10 @@ export type Reason = Exclude<(typeof REASONS)[number], "as_said">;
 export class _Unknown extends Error {
   readonly numbers: readonly [reason: number, about: number, subject: number, property: number];
 
-  constructor(reason: Reason | "as_said", subject: number, property?: number) {
+  constructor(reason: Reason | "as_said", subject: number, property?: number | "text") {
     super(reason);
-    this.numbers = [REASONS.indexOf(reason), property === undefined ? 1 : 2, subject, property ?? 0];
+    const about = property === "text" ? 0 : property === undefined ? 1 : 2;
+    this.numbers = [REASONS.indexOf(reason), about, subject, typeof property === "number" ? property : 0];
   }
 }
 
@@ -346,6 +347,13 @@ export function _number<T>(thing: Thing, property: number, make: (count: number)
   const count = core.number_of(thing._number, property);
   if (Number.isNaN(count)) throw new _Unknown("missing_value", thing._number, property);
   return count === Infinity ? null : make(count);
+}
+
+/** Only the Node reference interpreter needs a copy of the text. */
+export function _freeText(thing: Thing, property: number): string | null {
+  const found = core.text_of(thing._number, property);
+  if (found === -1) throw new _Unknown("missing_value", thing._number, property);
+  return found === -2 ? null : core.text(found);
 }
 
 /** `first`: where these texts begin in the list of all texts of the schema. */

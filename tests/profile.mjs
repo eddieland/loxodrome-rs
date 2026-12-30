@@ -28,7 +28,16 @@ for (const end of ["py", "rs", "ts"]) {
   const hot = rule.lines.find((one) => one.file.endsWith(`post_near.${end}`) && one.line === line);
   expect(`line ${line} asks for the nearest place, and has ${hot?.share} of the time`, hot?.share > 0.05 && hot.asks.nearest_pin > 0.05 && hot.text.includes(pin));
   expect(`the function that is judged has a name: ${JSON.stringify(rule.functions[0])}`, /^(post_near|judge)$/.test(rule.functions[0]?.name));
-  expect("the long slide is the slowest", rule.each.worst.slice(0, 3).every((one) => one.ids[0] === "LONG" && one.at.length === 2));
+  // A busy machine can delay any judgement. Check the links the profiler reports in any order.
+  expect("the long slide is among the reported links", rule.each.worst.some((one) => one.ids[0] === "LONG"));
+  for (const one of rule.each.worst) {
+    const [slideId, postId] = one.ids;
+    const slide = slides.find((row) => row.id === slideId);
+    expect(`the link and its position counts match the map: ${JSON.stringify(one)}`,
+      one.ids.length === 2 && slide?.posts.includes(postId) &&
+      one.at?.length === 2 && one.at.every((value, i) => value === slide.geometry[0][i] / 1e9) &&
+      one.positions === slide.geometry.length && one.things_read === 2 && one.positions_read === one.positions + 1);
+  }
   const words = Object.fromEntries(rule.words.map((one) => [one.word, one.calls]));
   const links = post.length + 1;
   const places = rule.words.find((one) => one.word === "place_on");

@@ -50,9 +50,22 @@ def test_find_completes_layout_terms_without_guessing_measurements(capsys: pytes
         "Swing.seats",
         "angle",
         "search:near_drawn",
+        "text:contains",
+        "text:starts_with",
+        "text:ends_with",
     }
     complete(["find --words=", "4", "find", ".", "--words", ""])
     assert capsys.readouterr().out == ""
+
+
+def test_find_text_filters_from_layout(capsys: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.completion import complete
+
+    for folder in ("notices", "survey"):
+        shutil.copy(Path(__file__).parent / folder / "schema.toml", "schema.toml")
+        complete(["find", "3", "find", ".", "text:"])
+        expected = ["text:contains", "text:ends_with", "text:starts_with"] if folder == "notices" else []
+        assert capsys.readouterr().out.splitlines() == expected
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
@@ -86,6 +99,7 @@ def test_shell(shell: str) -> None:
         ("find . Bin.l", "Bin.level"),
         ("find survey search:near_d", "search:near_drawn"),
         ("find park ang", "angle"),
+        ("find park text:st", "text:starts_with"),
         ("find park required:W", "required:Walk.kerb"),
         ("find park required:l", "required:link"),
         ("find . Bi", "Bin"),

@@ -35,6 +35,14 @@ Things on a map
 
 .. autofunction:: position
 
+Text and choices
+----------------
+
+Use ``part in text`` for a substring, ``text.startswith(part)`` for a prefix
+and ``text.endswith(part)`` for a suffix. Either operand can come from
+a text field or a choice. Handle an explicit ``None`` first.
+See :ref:`the notice board example <notice-board>` for the byte limit.
+
 Named drawings
 --------------
 

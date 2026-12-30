@@ -4,6 +4,7 @@ Start with the field the rule would need. To ask about a speed limit on a lane,
 use `lox find FOLDER Lane.speed_limit`. In the invented park, try
 
 ```sh
+lox find tests/notices Notice.words text:contains
 lox find tests/park Pit.depth
 lox find tests/park judge:Post --any search:Frame Post.carries --without measure:rope
 lox find tests/park --words "water crossings"
@@ -30,6 +31,12 @@ use `length_before`. For the shortest distance from the point to the line
 use `distance_to`. For a pin when two places are equally near, try
 `lox find tests/park --words pin at equal distances`. The park's
 [`post.near`](../tests/park/rules/post_near.py) uses `nearest_pin` for display.
+
+For a text field or a choice, try `lox find tests/notices --words substring`,
+`--words prefix` or `--words suffix`. The catalogue shows `part in text`,
+`text.startswith(part)` and `text.endswith(part)` even before you write
+a rule. A single `text:starts_with` shows the prefix test and any rules
+that use it.
 
 With `[quantity.Angle]`, try `lox find FOLDER --words signed turn at each corner`
 for `turns(line)` or `lox find FOLDER --words angle between two directions`
@@ -74,6 +81,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
 | An angle setting or bearing calculation | `angle`, `angle:max_bend_deg`, `angle:turn_deg` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
+| A compiled substring, prefix or suffix test | `text:contains`, `text:starts_with`, `text:ends_with` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
 

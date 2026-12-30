@@ -47,8 +47,8 @@ def _features(facts: list[Use]) -> dict[str, float]:
             result[u.name] = 0.5 if u.via == "drawing or pin" else 3
         elif u.type == "search":
             result[f"{u.name}({u.target})"] = 3
-        elif u.type in {"judge", "height", "measure", "limit", "report"}:
-            result[u.type + " " + u.name] = 2 if u.type in {"measure", "judge", "height"} else 1
+        elif u.type in {"judge", "height", "measure", "text", "limit", "report"}:
+            result[u.type + " " + u.name] = 2 if u.type in {"measure", "text", "judge", "height"} else 1
     return result
 
 

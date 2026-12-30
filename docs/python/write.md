@@ -28,6 +28,9 @@ Import generated functions from `kinds.py`, for example
 | Angle between two directions | `angle_between` |
 | Steepest slope along a surveyed line | `heights`, `max_rate` |
 | A stretch between two offsets | `between` |
+| Does text contain a substring? | `part in text` (`text_contains`) |
+| Does text start with a prefix? | `text.startswith(part)` (`text_starts_with`) |
+| Does text end with a suffix? | `text.endswith(part)` (`text_ends_with`) |
 
 Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 `near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
@@ -57,6 +60,20 @@ Write a custom measurement in Rust when the available words fall short and
 you need one implementation shared across rule languages.
 Building it needs a checkout, as shown in
 [Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
+
+(notice-board)=
+## Read a notice board
+
+The park’s [notice.slow](https://github.com/eddieland/loxodrome-rs/blob/main/tests/notices/rules/notice_slow.py)
+tests `"SLOW" in notice.words` on each notice board. Use
+`notice.words.startswith("SLOW")` or `notice.words.endswith("SLOW")`
+when the position matters. Try `lox find . --words prefix`.
+These tests compare exact UTF-8, so case and the spelling of accents matter.
+An empty pattern matches even empty text. Missing text leaves a gap.
+
+Either text over 4096 UTF-8 bytes gives `cannot_measure`.
+The limit applies to all compiled code and, in interpreted Python, only
+to code in the rule’s own folder, so `lox judge` decides.
 
 ## Require a link
 

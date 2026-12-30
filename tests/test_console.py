@@ -151,7 +151,8 @@ def test_results() -> None:
 
 def test_find_schema_terms() -> None:
     guide = machine("--json help find")["help"]
-    for term in ("is_drawn", "near_drawn", "angle", "measure:turns", "required:link"):
+    text = ("text:contains", "text:starts_with", "text:ends_with")
+    for term in ("is_drawn", "near_drawn", "angle", "measure:turns", "required:link", *text):
         assert term in guide
     schema = Path("schema.toml")
     for folder, names in (("survey", {"is_drawn", "near_drawn"}), ("park", {"turns", "angle_between"})):
