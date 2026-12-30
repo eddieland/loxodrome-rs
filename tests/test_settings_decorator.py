@@ -301,6 +301,8 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         assert comparable(changed["judge"]) == comparable(full(tmp_path))
         builds = [step["judge"]["builds"]["post.clear"] for step in (first, changed)]
         assert builds[0]["module"] == builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
+        file.write_text(initial.replace("    mm,", "    meters as mm,").replace("value=1100", "value=mm(2)"))
+        assert "from loxodrome.rules import mm" in answer()["build"]["error"]
         file.write_text(initial.replace("1100", "0x1"))
         assert "literal value here" in answer()["build"]["error"]
         file.write_text(initial.replace('"error"', '"bad"'))

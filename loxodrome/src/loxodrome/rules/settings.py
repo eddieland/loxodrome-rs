@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -77,8 +78,9 @@ def _toml(value: object) -> str:
     raise ValueError("use strings, booleans and integers")
 
 
-def _decorator(tree: ast.Module, aliases: dict[str, str]) -> ast.Call | None:
+def _decorator(tree: ast.Module, imports: dict[str, ast.alias]) -> ast.Call | None:
     """The direct @rule call. Legacy declarations need no rewriting."""
+    decorators = {"rule"} | {name for name, item in imports.items() if item.name == "rule"}
     calls = [
         c
         for node in tree.body
@@ -86,32 +88,21 @@ def _decorator(tree: ast.Module, aliases: dict[str, str]) -> ast.Call | None:
         for c in node.decorator_list
         if isinstance(c, ast.Call)
         and (
-            (isinstance(c.func, ast.Name) and (c.func.id == "rule" or aliases.get(c.func.id) == "rule"))
+            (isinstance(c.func, ast.Name) and c.func.id in decorators)
             or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule")
         )
     ]
     return calls[0] if len(calls) == 1 else None
 
 
-def _check_imports(file: Path, tree: ast.Module, call: ast.Call, aliases: dict[str, str]) -> None:
+def _check_imports(file: Path, tree: ast.Module, call: ast.Call, imports: dict[str, ast.alias]) -> None:
     """Recognise only direct imports that have no competing module binding."""
-    direct: set[str] = set()
-    other: set[str] = set()
-    pending: list[ast.AST] = []
-    for stmt in tree.body:
-        if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level:
-            for item in stmt.names:
-                if item.asname or item.name in direct or item.name == "*" or stmt.lineno >= call.lineno:
-                    other.add(item.asname or item.name)
-                else:
-                    direct.add(item.name)
-        else:
-            pending.append(stmt)
-
+    bound: Counter[str] = Counter()
+    pending: list[ast.AST] = [tree]
     while pending:
         node = pending.pop()
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            other.add(node.name)
+            bound[node.name] += 1
             # Defaults and decorators run outside the local body.
             pending.extend(n for n in ast.iter_child_nodes(node) if not isinstance(n, ast.stmt))
             continue
@@ -122,15 +113,18 @@ def _check_imports(file: Path, tree: ast.Module, call: ast.Call, aliases: dict[s
             pending.extend([node.iter, *node.ifs])
             continue
         if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            other.add(node.id)
+            bound[node.id] += 1
         elif isinstance(node, ast.alias):
-            other.add(node.asname or node.name.split(".")[0])
+            bound[node.asname or node.name.split(".")[0]] += 1
         elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-            other.add(node.name)
+            bound[node.name] += 1
         elif isinstance(node, ast.MatchMapping) and node.rest:
-            other.add(node.rest)
+            bound[node.rest] += 1
         pending.extend(ast.iter_child_nodes(node))
 
+    direct = {
+        name for name, item in imports.items() if not item.asname and item.lineno < call.lineno and bound[name] == 1
+    }
     syntax = CONSTRUCTORS | {"Length", "mm", "When", "rule"}
     parts = [k.value for k in call.keywords if k.arg in ("limit", "numbers", "exceptions")]
     for part in [*parts, call.func]:
@@ -138,10 +132,8 @@ def _check_imports(file: Path, tree: ast.Module, call: ast.Call, aliases: dict[s
             if not isinstance(use, (ast.Name, ast.Attribute)):
                 continue
             written = use.id if isinstance(use, ast.Name) else use.attr
-            name = written if written in syntax else aliases.get(written)
-            if name in syntax and (
-                not isinstance(use, ast.Name) or written != name or name not in direct or name in other or "*" in other
-            ):
+            name = written if written in syntax or written not in imports else imports[written].name
+            if name in syntax and (not isinstance(use, ast.Name) or written not in direct or "*" in bound):
                 raise SchemaError(
                     f"{file}:{use.lineno}: write `from loxodrome.rules import {name}` above @rule. "
                     f"Remove aliases, star imports and other bindings for {name}."
@@ -171,21 +163,20 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             tree = ast.parse(source)
         except SyntaxError as error:
             raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
-        aliases = {
-            item.asname: item.name
+        imports = {
+            item.asname or item.name: item
             for stmt in tree.body
             if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
             for item in stmt.names
-            if item.asname
         }
-        if call := _decorator(tree, aliases):
+        if call := _decorator(tree, imports):
             numbers = _limits(call)
             args = [k for k in call.keywords if k.arg in (*OPTIONS, "exceptions")]
             args += [k for n in numbers for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
             if args:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
-                _check_imports(file, tree, call, aliases)
+                _check_imports(file, tree, call, imports)
                 return _inline(file, source, call, numbers)
     return Settings(beside)
 
