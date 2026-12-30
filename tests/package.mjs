@@ -97,6 +97,7 @@ const report: Report = await judge("{}", JSON.stringify({ covers }), [new Uint8A
 const missing: string[] | undefined = report.missing_tables?.swing;
 const build: { version: number, module: string, source?: string } = report.builds["swing.room"];
 const value: number | undefined = report.findings[0]?.limit.value;
+const vertex: number | undefined = report.findings[0]?.constructed?.[0]?.lon_ndeg;
 for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
   const subjects: string[] = answer.subjects;

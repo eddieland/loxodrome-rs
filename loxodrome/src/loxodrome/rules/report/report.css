@@ -34,6 +34,7 @@ svg {display:block;width:100%;fill:none}
 .grid {stroke:var(--line);stroke-width:.65}
 .context {stroke:var(--edge);stroke-width:1.6}
 .edge {stroke-linejoin:round}
+.constructed .edge {stroke-dasharray:6 3}
 .subject {stroke:var(--ink);stroke-width:2.5}
 .polygon .edge {fill-rule:evenodd;fill:var(--edge);fill-opacity:.24}
 .vertex {fill:var(--paper)}

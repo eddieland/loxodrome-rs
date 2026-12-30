@@ -24,13 +24,16 @@ reading and keep the setting in millimetres.
 
 Here a landing needs at least 300 mm of sand. A rubber mat needs no sand.
 Follow the [installation steps](tutorial.md#install-the-wheel) in a new
-folder named `landing`. Save these three files.
+folder named `landing`. Save each block under the name above it.
+The two rules share a schema. A `Pit` marks the centre of the landing.
+A `Chute` runs from the top of the slide to its exit and links to the
+landing through `into`.
 
 `schema.toml`
 
 ```{literalinclude} ../../example/nightly/schema.toml
 :language: toml
-:end-before: [kind.Chute]
+:end-before: [kind.Search]
 ```
 
 ## Measure the sand
@@ -59,13 +62,101 @@ For a new rule on a real run, add `trial = true` until you trust it.
 :end-before: "Run this beside your schema."
 ```
 
-Run the examples from the folder with `schema.toml`.
+## Join places
+
+The chute should end within 500 mm of the centre of the landing.
+Join those two places with `line_through` and put the pin halfway
+along the line with `place_along`. If the exit is already at the centre,
+return a zero offset there. Joining two identical places would give
+a `too_short` gap.
+
+`rules/chute_offset.py`
+
+```python
+from kinds import Chute, Pit, place_along
+from loxodrome.rules import (
+    AtMost,
+    Drawn,
+    Example,
+    Length,
+    Measured,
+    NoVerdict,
+    draw,
+    fails,
+    line_through,
+    mm,
+    no_verdict,
+    rule,
+)
+
+
+@rule("chute.offset", version=1, limit=AtMost("max_offset_mm", Length))
+def chute_offset(chute: Chute) -> Measured:
+    """How far from the centre of the landing is the exit?"""
+    end = chute.end()
+    centre = chute.into.place()
+    if end.distance_to(centre) == mm(0):
+        return Measured(mm(0)).at(end)
+    join = line_through([end, centre])
+    offset = join.length()
+    pin = place_along(join, offset * 0.5)
+    if pin is None:
+        raise NoVerdict("too_short", join)
+    return Measured(offset).at(pin)
+
+
+def _ride(x: float) -> list[Drawn]:
+    return [
+        draw(Chute, "C", [(-2, 0), (0, 0)], into="P"),
+        draw(Pit, "P", [(x, 0)]),
+    ]
+
+
+EXAMPLES = [
+    Example("Centred", _ride(0)),
+    Example("At the limit", _ride(0.5)),
+    Example("One millimetre over", _ride(0.501), fails("C", mm(501), at=(0.2505, 0))),
+    Example("No landing given", [draw(Chute, "C", [(-2, 0), (0, 0)])], no_verdict("C", "missing_link")),
+]
+```
+
+`rules/chute_offset.toml`
+
+```toml
+severity = "warning"
+max_offset_mm = 500
+why = "Keep the exit near the centre of the landing."
+```
+
+Check both rules from the folder with `schema.toml`.
 
 ```bash
 uv run lox check .
 ```
 
-Expect two examples for `pit.depth`. The first passes at 300 mm.
-The second fails at 299 mm.
+Expect two examples for `pit.depth` and four for `chute.offset`.
+The sand passes at 300 mm and fails at 299 mm. The chute passes at
+500 mm. At 501 mm the pin falls halfway from `(0, 0)` to `(0.501, 0)`,
+at `(0.2505, 0)` in metres. The finding still names chute `C`.
+The last example checks for a `missing_link` gap.
+
+Give `line_through` at least two places from this judgement, in order.
+Use `chute.end()` for a place. `chute.geometry.end()` gives a drawing
+vertex. Repeats are kept. A line that shrinks to one point on the plan
+grid or has a place over 20 km from the first gives `too_short`.
+Nearby searches from a constructed line or any place on it are
+unsupported. Start the search from an original drawing instead.
+
+The park’s [walk middle rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_middle.py)
+joins the halfway places of two kerbs and marks the middle of that join.
+It works in plan even when both kerbs lack heights. A height between
+vertices needs both samples. A `missing_height` gap names the source
+kerb in `about`. The walk remains the subject.
+
+The [walk outline rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py)
+follows the left kerb, the right kerb backwards and the first place again
+to close the ring. Calling `own_crossings` on the ring catches crossings
+between the joins. Check each kerb separately for extent. One collapsed
+kerb can still leave a simple triangle.
 
 [Test a rule](test.md) · [Rule reference](rules.rst)
