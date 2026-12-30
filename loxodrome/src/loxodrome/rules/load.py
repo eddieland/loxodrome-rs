@@ -9,17 +9,20 @@ import os
 import sys
 import types
 from hashlib import sha256
+from importlib.abc import MetaPathFinder
+from importlib.machinery import ModuleSpec, PathFinder, SourceFileLoader
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
+from typing import Sequence
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
-from loxodrome.rules.schema import Schema, schema_of
+from loxodrome.rules.schema import Schema, _MapText, schema_of
 
 
 class Loaded:
@@ -137,7 +140,7 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        return _import(self.folder / file)
+        return _import(self.folder / file, self.folder)
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -374,11 +377,67 @@ def _declared_id(file: Path) -> str | None:
     return ids[0] if len(ids) == 1 else None
 
 
-def _import(file: Path) -> types.ModuleType:
+def _receiver(value: object) -> object:
+    # Python dispatches 'part in text' on text alone. A map value already
+    # knows the byte limit, but a literal or a constant on the right does not.
+    return _MapText(value) if type(value) is str else value
+
+
+class _Searches(ast.NodeTransformer):
+    @staticmethod
+    def receiver(value: ast.expr) -> ast.Call:
+        name = ast.Name(id="<text receiver>", ctx=ast.Load())
+        return ast.copy_location(ast.Call(func=name, args=[value], keywords=[]), value)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.Compare:
+        self.generic_visit(node)
+        for at, op in enumerate(node.ops):
+            if isinstance(op, (ast.In, ast.NotIn)):
+                node.comparators[at] = self.receiver(node.comparators[at])
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
+            node.func.value = self.receiver(node.func.value)
+        return node
+
+
+class _RuleSource(SourceFileLoader):
+    def exec_module(self, module: types.ModuleType) -> None:
+        # Keep the source locations and never cache rewritten code as ordinary Python.
+        tree = ast.parse(self.get_data(self.path), filename=self.path)
+        _Searches().visit(tree)
+        module.__dict__["<text receiver>"] = _receiver
+        exec(compile(ast.fix_missing_locations(tree), self.path, "exec", dont_inherit=True), module.__dict__)
+
+
+class _RuleFiles(MetaPathFinder):
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder.resolve()
+
+    def find_spec(
+        self, fullname: str, path: Sequence[str] | None, target: types.ModuleType | None = None
+    ) -> ModuleSpec | None:
+        spec = PathFinder.find_spec(fullname, path, target)
+        if spec and isinstance(spec.loader, SourceFileLoader) and spec.origin:
+            file = Path(spec.origin)
+            if file.parent in (self.folder, self.folder / "rules", self.folder / "words"):
+                spec.loader = _RuleSource(fullname, spec.origin)
+                return spec
+        return None
+
+
+def _import(file: Path, folder: Path) -> types.ModuleType:
     name = _name(file)
+    # Include helpers imported by the rule, and leave other imports alone.
+    finder = _RuleFiles(folder)
+    sys.meta_path.insert(0, finder)
     try:
         return importlib.import_module(name)
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
+    finally:
+        sys.meta_path.remove(finder)
