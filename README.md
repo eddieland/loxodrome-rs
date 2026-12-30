@@ -11,13 +11,18 @@ When you rewrite a map check in different languages for a browser editor, a nigh
 
 Describe the map in a schema and write each rule once. The same compiled rule runs in all three places. If it can’t decide, Loxodrome reports a gap.
 
-**Are the posts at least a metre apart?** In this Python loop, `precedes` compares IDs so each pair is checked once.
+**Are the posts at least a metre apart?** This [Python rule](docs/plain-checks.md#judge-a-pair)
+checks each pair once, smaller id first. The search includes posts exactly one metre apart.
 
 ```python
-for other in near(Post, post, meters(1)):
-    if post.precedes(other):
-        distance = post.distance_to(other)
-        emit(other, Measured(distance).show(other=other.place()))
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(
+    post: Post,
+    other: Post,
+    min_apart_mm: AtLeast[Length] = limit(round_to=mm(1)),
+) -> Result:
+    """Posts stand far enough apart."""
+    return check(distance(post, other) >= min_apart_mm, at=post, other=other)
 ```
 
 <picture>
@@ -31,14 +36,17 @@ For worldwide **[distances, bearings, areas and Hausdorff distance](docs/distanc
 
 ## Run it
 
-In an empty folder with [uv](https://docs.astral.sh/uv/) on [Linux or Apple silicon Macs](docs/packages.md#wheels), expand and run the setup first. Only build trusted rules. Python imports them and Ruff can edit them.
+The pair example uses the 0.2.0 sources. Start at the root of this checkout
+with [uv](https://docs.astral.sh/uv/) and [rustup](https://rustup.rs/).
+For the published package, try the [tree example](loxodrome/README.md#rules-on-a-map-of-your-own).
+Only build trusted rules. Python imports them and Ruff can edit them.
 
 <details>
-<summary>Install from PyPI and create the four survey files (shell)</summary>
+<summary>Build the package and create the four survey files (shell)</summary>
 
 ```sh
-uv init --bare --name park --python 3.12
-uv add loxodrome==0.1.1
+uv sync --locked
+mkdir park && cd park
 mkdir rules data
 cat > schema.toml <<'EOF'
 name = "park"
@@ -52,17 +60,17 @@ required = true
 about = "The centre of the post."
 EOF
 cat > rules/post_pair.py <<'EOF'
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
+from loxodrome.rules import AtLeast, Example, Length, Result, check, distance, draw, fails, limit, m, mm, pairs, rule
 from kinds import Post
 
-@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=meters(1), horizon=meters(1))
-def post_pair(post: Post) -> Measured:
-    """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, meters(1)):
-        if post.precedes(other):
-            distance = post.distance_to(other)
-            emit(other, Measured(distance).show(other=other.place()))
-    return Measured.nothing()
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(
+    post: Post,
+    other: Post,
+    min_apart_mm: AtLeast[Length] = limit(round_to=mm(1)),
+) -> Result:
+    """Posts stand far enough apart."""
+    return check(distance(post, other) >= min_apart_mm, at=post, other=other)
 
 A = draw(Post, "A", [(0, 0)])
 EXAMPLES = [
@@ -90,7 +98,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
-In the same uv project, try `uv run lox init mill` and `uv run lox help judge`.
+From the same folder, try `uv run lox init mill` and `uv run lox help judge`.
 See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
@@ -114,7 +122,7 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 Loxodrome checks the data you supply. It cannot verify conditions on the ground. A map can span a country. In the rule engine, each [feature](docs/geometry.md#a-map) must stay within 20 km of its first point, and searches reach at most 20 km.
 
-**Status** · [PyPI](https://pypi.org/project/loxodrome/) and npm (`@eddieland/loxodrome@0.1.1`) carry the same release.
+**Status** · [PyPI](https://pypi.org/project/loxodrome/) (`loxodrome==0.1.1`) and npm (`@eddieland/loxodrome@0.1.1`) carry the same release.
 We know of no users outside the project. Keep rule sources, settings, examples and schemas. [Generated files, host interfaces and some answers at rounding limits can change](docs/rule-stability.md).
 
 ## Where next?
