@@ -87,7 +87,7 @@ A column containing nulls needs a policy, even if every value is null.
 
 ```{include} ../tables.md
 :start-after: "## What the owner says"
-:end-before: "A present column of nulls"
+:end-before: "Except for geometry, a present column of nulls"
 ```
 
 One policy covers a whole column. For both meanings in one table, use

@@ -1,4 +1,4 @@
-//! Typed views of required columns. Only a surveyed vertex has height_um.
+//! Typed views of drawing columns. Only a surveyed vertex has height_um.
 
 use crate::map::{Destination, Held, Place};
 use crate::quantity::Length;
@@ -6,7 +6,7 @@ use crate::{Known, NoVerdict, Reason, core};
 
 macro_rules! views {
   ($($name:ident=$survey:literal),+) => {$(
-    /// View of one required drawing column for this judgement.
+    /// View of one drawing column for this judgement.
     /// Use the generated accessor. Plan operations ignore heights.
     /// Reading the view outside a WebAssembly rule panics.
     #[derive(Clone,Copy)]

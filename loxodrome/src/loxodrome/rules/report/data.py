@@ -159,12 +159,12 @@ def _routes(main: Record, trial: Record, left: int) -> tuple[int, int, set[tuple
     """Keep complete paths within the drawing allowance, without changing the original report."""
     nearby: set[tuple[int, int, int]] = set()
     omitted = 0
-    for part in (main, trial):
-        for i, finding in enumerate(part["findings"]):
-            if not (route := finding.get("constructed")):
+    for rows in (main["findings"], trial["findings"], main["gaps"], trial["gaps"]):
+        for i, row in enumerate(rows):
+            if not (route := row.get("constructed")):
                 continue
             if len(route) > left:
-                part["findings"][i] = {k: v for k, v in finding.items() if k != "constructed"}
+                rows[i] = {k: v for k, v in row.items() if k != "constructed"}
                 omitted += 1
             else:
                 nearby.update(_cell([p["lon_ndeg"], p["lat_ndeg"]]) for p in route)

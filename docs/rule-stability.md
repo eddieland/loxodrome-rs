@@ -1,6 +1,7 @@
 # What can I rely on in a rule?
 
-Keep source, settings, schema and examples together. Rebuild everything else.
+Keep source, settings, schema and examples together. A 0.1.x engine loads
+0.1.0 layouts, rules, measurements and kept runs without a rebuild.
 The [park comparison](rule-history.md) shows why. A stable promise can change.
 It takes a [frozen test](../tests/frozen), a [change note and a repair](rule-changes.md).
 Run `lox upgrade FOLDER` to preview mechanical edits.
@@ -59,10 +60,32 @@ Keep `lox check FOLDER`, `lox compile FILE --out FILE.wasm` (writes
 `schema.json` beside the module) and `lox try FILE` for Python.
 Zero means success. Read diagnostics on failure.
 
+## Repaired wrong pass in 0.1.1
+
+A search could pass after skipping a neighbour with no drawing. Even in
+a 0.1.0 module, `near` and `near_if_covered` now keep breaches among
+drawn neighbours and give a single `missing_value` gap naming an undrawn
+neighbour in place of a pass or empty answer. A coverage window cannot
+locate that neighbour. A replay can therefore disagree with a kept pass.
+Choose `near_drawn` explicitly for a rule about the surveyed subset.
+
+A search centred on an undrawn place could also stop the entire rule.
+In both old and new modules it now gives a gap on the emission that
+needs that place. Other targets keep their results. A place from an
+earlier judgement still stops the rule.
+
+The engine checks a 0.1.0 module's built-in examples as originally
+compiled so it can still load. Judging the very same rows as a map
+applies the repair. Old modules still read omission and null alike. If the
+first subject lacks its optional drawing and the rule gives no explicit
+pin, a finding still stops an old module. New builds on schemas with optional drawings
+distinguish omission from null and give a gap for a missing automatic
+pin. The [module declaration](../contract.md#package-and-engine-versions)
+tells hosts which behaviour to use. Both use core revision 3.
+
 ## Expect change
 
-- Rebuild generated kinds, layout JSON, measurements and Wasm together.
-  Module bytes, imports, budgets and the host protocol can change on any build.
+- Module bytes, imports and budgets can change on a new build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
   - **Repairs on an edited map.** In 0.1.0, replacing an invalid choice
@@ -111,9 +134,9 @@ These work today. Keep examples if you depend on them.
   | Library | Experimental names |
   | --- | --- |
   | All three | `Area`, `Line`, `Point`, `Thing`, `Place`, `Ground`, `GeoPoint`, `GeoLine`, `GeoLineZ`, `GeoLineMaybeZ`, `GeoPolygon`, `Surveyed`, `MaybeSurveyed`, `Profile`, `Reading`, `near`, `heights`, `logarithm` |
-  | Python and Rust | `Band`, `NoVerdict`, `height_above`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
+  | Python and Rust | `Band`, `NoVerdict`, `height_above`, `is_drawn`, `near_drawn`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
   | Python | `Input`, `Links`, `line_through`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
-  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `lineThrough`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
+  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `lineThrough`, `isDrawn`, `nearDrawn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
   | Rust | `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 

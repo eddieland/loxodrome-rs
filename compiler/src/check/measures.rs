@@ -251,30 +251,29 @@ impl Body<'_, '_> {
   /// Call `near(Kind, to, within)`.
   pub(super) fn near(
     &mut self,
-    if_covered: bool,
+    mode: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let (answer, of) = self.search(if_covered, values, named, at, out)?;
+    let (answer, of) = self.search(mode, values, named, at, out)?;
     let list = Type::List(Box::new(of));
-    let gives = if if_covered { list.maybe() } else { list };
+    let gives = if mode == "near_if_covered" { list.maybe() } else { list };
     self.back(&gives, answer, at, out)?;
     Ok(gives)
   }
 
   pub(super) fn search(
     &mut self,
-    if_covered: bool,
+    mode: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<(u32, Type)> {
     // A for loop can compile a search directly, without making a list.
-    let name = if if_covered { "near_if_covered" } else { "near" };
-    self.shared.used.calls.insert(name.to_owned());
+    self.shared.used.calls.insert(mode.to_owned());
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,
@@ -291,8 +290,10 @@ impl Body<'_, '_> {
     let number = number.ok_or_else(|| Problem::new(kind.at, "`near` takes a kind of the schema first"))?;
     let of = Type::Thing(self.shared.world.kinds[number].kinds.clone());
     let word = match self.value(to, out)? {
-      Type::Place if if_covered => "near_place_if_covered",
-      Type::Thing(_) if if_covered => "near_thing_if_covered",
+      Type::Place if mode == "near_if_covered" => "near_place_if_covered",
+      Type::Thing(_) if mode == "near_if_covered" => "near_thing_if_covered",
+      Type::Place if mode == "near_drawn" => "near_place_drawn",
+      Type::Thing(_) if mode == "near_drawn" => "near_thing_drawn",
       Type::Place => "near_place",
       Type::Thing(_) => "near_thing",
       other => {

@@ -14,7 +14,7 @@ use crate::session::Bound;
 
 #[derive(Default)]
 pub(super) struct Trace {
-  key: String,
+  pub(super) key: String,
   sources: origin::Sources,
   active: bool,
   ends: RefCell<Vec<Value>>,
@@ -253,7 +253,8 @@ impl Rule {
       Err(_) => "gap",
     };
     let pin = self.pin_evidence(first, second, emitted, place);
-    let mut note = json!({"status":status,"subjects":subjects,"explicit":place>=0,"shown":self.shown});
+    // Reserve the 0.1.0 slot for "at" before Pin::attach fills it.
+    let mut note = json!({"status":status,"subjects":subjects,"at":null,"explicit":place>=0,"shown":self.shown});
     pin.attach(&mut note);
     if let Some(b) = bound {
       note["bound"] = json!({"direction":if b.direction==1 {"lower"} else {"upper"},"reason":b.gap.0,"about":b.gap.1});

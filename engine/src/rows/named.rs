@@ -105,7 +105,11 @@ fn valid_height(z: i64) -> Option<i64> {
 pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>, bad: &mut Defects, base: bool) {
   if let Some(p) = schema.of(batch.kind).find(|p| p.geometry()) {
     let raw = row.values.get(&p.name).unwrap_or(&Value::Null);
-    if !raw.is_null() || p.required {
+    if raw.is_null() && !p.required {
+      if row.values.contains_key(&p.name) {
+        batch.survey.null_plans.insert(i);
+      }
+    } else {
       let first = batch.lat_ndeg.len();
       if let Err(why) = read_line(raw, p, batch, i, base) {
         batch.lon_ndeg.truncate(first);

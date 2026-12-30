@@ -15,6 +15,7 @@ declare module "core" {
   export function kind(thing: number): number;
   export function rule_input(slot: number): number;
   export function rule_also(slot: number, value: number): number;
+  export function drawing_state(thing: number, property: number): number;
   export function geometry_of(thing: number, property: number, survey: number): number;
   export function geometry_length(line: number): number;
   export function geometry_vertex(line: number, index: number): number;
@@ -52,8 +53,10 @@ declare module "core" {
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;
   export function near_place(place: number, kinds: number, within: number): number;
+  export function near_place_drawn(place: number, kinds: number, within: number): number;
   export function near_place_if_covered(place: number, kinds: number, within: number): number;
   export function near_thing(thing: number, kinds: number, within: number): number;
+  export function near_thing_drawn(thing: number, kinds: number, within: number): number;
   export function near_thing_if_covered(thing: number, kinds: number, within: number): number;
   export function list_new(): number;
   export function list_add(list: number, value: number): number;

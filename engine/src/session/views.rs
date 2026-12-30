@@ -38,6 +38,35 @@ impl Session {
     }
   }
 
+  // All operations on a shape need a drawing, even counting its vertices.
+  // Made lines and things without a drawing property keep their own rules.
+  pub(super) fn drawn(&mut self, thing: i32) -> Option<Thing> {
+    let owner = self.touch(thing)?;
+    let map = self.map()?;
+    if self.call.optional_drawings
+      && map.ecef(owner).is_empty()
+      && let Some(column) = map.drawing_property(owner)
+    {
+      self.missing_drawing(owner, column);
+      return None;
+    }
+    Some(owner)
+  }
+
+  pub(super) fn missing_about(&self, owner: Thing, column: usize) -> String {
+    let map = self.map().expect("selected map");
+    if self.call.named.first() == Some(&owner) {
+      map.schema.properties[column].name.clone()
+    } else {
+      map.id(owner).to_owned()
+    }
+  }
+
+  pub(super) fn missing_drawing(&mut self, owner: Thing, column: usize) {
+    self.block_read("missing_value", self.missing_about(owner, column));
+    self.not_known(0, owner);
+  }
+
   fn issue(&mut self, thing: i32, property: i32, survey: i32) -> Option<i32> {
     let owner = self.touch(thing)?;
     let column = usize::try_from(property).ok()?;
@@ -52,7 +81,13 @@ impl Session {
       return None;
     }
     if map.geometry(owner, column).is_none() {
-      return (!p.required).then_some(NOTHING);
+      if p.required {
+        return None;
+      }
+      if self.call.optional_drawings && !map.null_plan(owner) {
+        self.missing_drawing(owner, column);
+      }
+      return Some(NOTHING);
     }
     let shape = match p.holds.as_str() {
       "point" => Shape::Point,
@@ -114,10 +149,31 @@ pub fn read_status() -> i32 {
   with(|s| s.read_status())
 }
 
+/// Probe a drawing without requiring it. Use its property number, or −1
+/// for the owner's drawing. Returns 1 for drawn, 0 for explicit null and
+/// −1 for unknown. A foreign property invalidates the call.
+pub fn drawing_state(thing: i32, property: i32) -> i32 {
+  checked(NOTHING, |s| {
+    let owner = s.touch(thing)?;
+    let map = s.map()?;
+    if property != NOTHING && map.drawing_property(owner)? != usize::try_from(property).ok()? {
+      return None;
+    }
+    Some(if !map.ecef(owner).is_empty() {
+      1
+    } else if map.null_plan(owner) {
+      0
+    } else {
+      NOTHING
+    })
+  })
+}
+
 /// Request a view by global property number. Use tag 0 for a line,
 /// 1 for surveyed, 2 for optional heights, 3 for a point and 4 for an
 /// area. A live ticket is ≤ −2. Absent optional geometry or a bad request
-/// gives −1. Check [`read_status`]. Tickets expire after this call to the rule.
+/// gives −1. An omission blocks the read, explicit null does not. Check
+/// [`read_status`]. Tickets expire after this call to the rule.
 pub fn geometry_of(thing: i32, property: i32, survey: i32) -> i32 {
   checked(NOTHING, |s| s.issue(thing, property, survey))
 }
@@ -193,7 +249,10 @@ pub fn knows_height(ticket: i32, place: i32) -> i32 {
 fn survey_height(ticket: i32, place: i32, require: bool) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;
-    let point = s.place(place)?;
+    if s.missing_place(place) {
+      return Some(f64::NAN);
+    }
+    let point = s.peek_place(place)?;
     if point.thing != v.owner || !matches!(v.survey, 1 | 2) {
       return None;
     }
@@ -225,6 +284,10 @@ pub fn geometry_holds(ticket: i32, place: i32) -> i32 {
   checked(NOTHING, |s| {
     let v = s.view(ticket)?;
     (v.shape == Shape::Area).then_some(())?;
-    Some(i32::from(holds(s.map()?, v.owner, &s.place(place)?)))
+    if s.missing_place(place) {
+      return Some(NOTHING);
+    }
+    let place = s.peek_place(place)?;
+    Some(i32::from(holds(s.map()?, v.owner, &place)))
   })
 }

@@ -20,7 +20,7 @@ pub(super) fn segment(
   let from = if whole {
     Place::drawn(map, first as Thing, 0).ok()?
   } else {
-    s.place(first)?
+    s.peek_place(first)?
   };
   let frame = home.plane_from(&from);
   if value == 0. {

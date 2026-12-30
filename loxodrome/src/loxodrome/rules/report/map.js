@@ -23,7 +23,7 @@ function mapDetail(f,focus) {
   if (focus && f?.plan) focusOn([f]);
   else if (focus) view=home;
   $("#focus").disabled = !f?.plan;
-  const hint = f?.no_place ? "No map pin" : f?.plan ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
+  const hint = f?.no_place ? "No map pin" : f?.plan?.pin ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
   $("#detail").scrollTop=0;
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
