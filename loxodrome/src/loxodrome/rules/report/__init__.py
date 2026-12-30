@@ -67,6 +67,9 @@ def _finish(args: argparse.Namespace, data: Record, run: Record) -> int:
     from . import louvre
 
     args.out.write_bytes(page(data))
+    args.result = dict(
+        file=str(args.out), findings=len(run["findings"]), stopped=run["stopped"], problems=run["problems"]
+    )
     status = 3 if run["problems"] else 1 if run["stopped"] else 4 if run["findings"] else 0
     return louvre.send(args, data, status) if args.to == "louvre" else status
 
@@ -127,6 +130,10 @@ def _read(file: Path) -> Record:
     try:
         saved = json.loads(file.read_bytes())
         if isinstance(saved, dict) and isinstance(saved.get("builds"), dict):
+            if saved.get("cli", {}).get("page"):
+                raise SchemaError("This report is a page. Save lox judge with --json --full first.")
+            saved.pop("cli", None)
+            saved.pop("unmeasured", None)
             return saved
     except ValueError:
         pass

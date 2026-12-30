@@ -91,7 +91,12 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     out.write_text(json.dumps(last), encoding="utf-8")
                     out.replace(state)
         if machine:
-            print(json.dumps(dict(result, diff=changes), ensure_ascii=False), flush=True)
+            from loxodrome.output import emit, problem
+
+            status = int(bool(report["stopped"])) if good else 3 if report else 2
+            failure = result.get("build", {}).get("error")
+            issues = [problem(failure, "Fix the build and save again.")] if failure else []
+            emit("watch", status, dict(result, diff=changes), issues=issues)
         else:
             print(_text(result, changes), flush=True)
         if state:

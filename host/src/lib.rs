@@ -1204,7 +1204,7 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
-  timed_report(rules, profile, record_passes, false, None, None)
+  timed_report(rules, profile, record_passes, false, None, None, None)
 }
 
 fn timed_report(
@@ -1214,6 +1214,7 @@ fn timed_report(
   timings: bool,
   pool: Option<&parallel::Pool<'_>>,
   mut spill: Option<&mut spill::Spill>,
+  mut unmeasured: Option<&mut Vec<String>>,
 ) -> Result<Value, String> {
   let before = timings.then(|| timing::Clock::start(false));
   let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
@@ -1246,6 +1247,11 @@ fn timed_report(
     }
     match output.said {
       Ok(mut said) => {
+        if output.unmeasured
+          && let Some(ids) = &mut unmeasured
+        {
+          ids.push(rule.id().to_owned());
+        }
         if let (Some(out), Some(batch)) = (&mut spill, output.batch) {
           said = out.commit(rule.is_on_trial(), batch, said)?;
         }

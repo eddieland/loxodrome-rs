@@ -66,6 +66,8 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
   let cost = given.len() < before;
   let before = given.len();
   given.retain(|one| one != "--text");
+  let human = given.iter().any(|one| one == "--human");
+  given.retain(|one| one != "--human");
   let as_text = given.len() < before;
   let before = given.len();
   given.retain(|one| one != "--record-passes");
@@ -85,7 +87,11 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
   match prepare() {
     Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
-        println!("{said:#}");
+        // The original --text protocol also returns a portable refusal.
+        // In a terminal the diagnostic above is enough.
+        if !human {
+          println!("{said:#}");
+        }
         return 3;
       }
       if let Some(stopped) = said["stopped"].as_array_mut() {
@@ -206,6 +212,12 @@ pub(crate) fn lines(report: &Value) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
   let (mut out, mut sums) = (String::new(), String::new());
+  for id in list(&report["unmeasured"]) {
+    out += &format!(
+      "{}: No measurements on this map. Check subjects, switches and empty returns.\n",
+      text(&id)
+    );
+  }
   for one in list(&report["notes"]) {
     out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
   }
@@ -287,6 +299,12 @@ pub(crate) fn lines(report: &Value) -> String {
     sums += &absent_table(&table);
     sums.push('\n');
   }
+  if let Some(key) = report["findings"][0]["key"]
+    .as_str()
+    .or_else(|| report["tried"]["findings"][0]["key"].as_str())
+  {
+    sums += &format!("First finding key: {key} (lox explain --help)\n");
+  }
   out + &sums
 }
 
@@ -319,6 +337,9 @@ fn judge_files(
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
   let jobs = workers(crate::value_given(&mut given, "--jobs")?.as_deref().unwrap_or("1"))?;
+  let coverage = given.iter().any(|one| one == "--coverage");
+  given.retain(|one| one != "--coverage");
+  let mut unmeasured = Vec::new();
   let mut limits = BTreeMap::new();
   while let Some(value) = crate::value_given(&mut given, "--rule-steps")? {
     let (id, n) = match value.rsplit_once('=') {
@@ -352,6 +373,7 @@ fn judge_files(
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
   let options = Options {
+    unmeasured: coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
     cost,
     setup,
@@ -402,6 +424,9 @@ fn judge_files(
     }
     Ok(Some(map))
   })?;
+  if !unmeasured.is_empty() {
+    report["unmeasured"] = unmeasured.into();
+  }
   if as_text && report["problems"][0]["fatal"] == true {
     eprintln!("{}", crate::diagnostics::refusal(rows, &report["problems"][0], packed));
   }
@@ -438,6 +463,7 @@ pub fn workers(value: &str) -> Result<usize, String> {
 pub(crate) struct Options<'a> {
   pub source: Option<&'a str>,
   pub spill: Option<&'a mut Spill>,
+  pub unmeasured: Option<&'a mut Vec<String>>,
   pub cost: bool,
   pub setup: Option<Clock>,
   pub jobs: usize,
@@ -497,6 +523,7 @@ pub(crate) fn judge(
     jobs,
     mut limits,
     spill,
+    unmeasured,
     record_passes,
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
@@ -598,7 +625,15 @@ pub(crate) fn judge(
     clock.end("setup", None);
   }
   let evaluate = || {
-    let report = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill)?;
+    let report = timed_report(
+      &mut all,
+      profile,
+      record_passes,
+      timings,
+      pool.as_ref(),
+      spill,
+      unmeasured,
+    )?;
     if let Some(file) = source {
       let findings = report["findings"].as_array().map_or(&[][..], Vec::as_slice);
       crate::diagnostics::advise(file, findings, &report);

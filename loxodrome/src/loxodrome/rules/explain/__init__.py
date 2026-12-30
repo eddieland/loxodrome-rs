@@ -73,7 +73,10 @@ def _output(args: argparse.Namespace, result: Record) -> int:
         from .page import page
 
         args.html.write_text(page(result), encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) if args.json else "\n".join(lines(result)))
+    if args.json:
+        args.result = result
+    else:
+        print("\n".join(lines(result)))
     return {"refused": 3, "stopped": 1}.get(result["status"], 0)
 
 

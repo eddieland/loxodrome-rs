@@ -146,7 +146,7 @@ def test_spill_with_a_broken_source(garden: Path) -> None:
 
     command.extend(["--spill", "spill"])
     # A bad directory must still fail setup, even when the build was incomplete.
-    assert run(garden, *command, code=2) == ""
+    assert json.loads(run(garden, *command, code=2))["cli"]["exit"] == 2
     spill = garden / "spill"
     spill.mkdir()
     assert json.loads(run(garden, *command, code=1)) == report
@@ -191,7 +191,7 @@ def test_validation_setup_failure(garden: Path, failure: str) -> None:
             text=True,
         )
         assert result.returncode == 2, result.stderr
-        assert not result.stdout and diagnostic in result.stderr
+        assert json.loads(result.stdout)["cli"]["exit"] == 2 and diagnostic in result.stderr
         assert "set aside" not in result.stderr
         assert calls.read_text().splitlines() == ["call"]
 
@@ -287,7 +287,7 @@ def test_output_error_is_a_setup_failure(garden: Path, suffix: str) -> None:
             text=True,
         )
         assert result.returncode == 2
-        assert not result.stdout and str(blocked) in result.stderr
+        assert json.loads(result.stdout)["cli"]["exit"] == 2 and str(blocked) in result.stderr
         assert not list((garden / blocked.parent).glob("*.tmp"))
 
 

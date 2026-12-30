@@ -42,7 +42,11 @@ def command(old: Path, new: Path, *flags: str, status: int = 0) -> str:
     result = subprocess.run([LOX, "schema-change", old, new, *flags], capture_output=True, text=True)
     assert result.returncode == status, result.stdout + result.stderr
     if status == 2:
-        assert not result.stdout and "Traceback" not in result.stderr
+        assert "Traceback" not in result.stderr
+        if "--json" in flags:
+            assert json.loads(result.stdout)["cli"]["exit"] == 2
+        else:
+            assert not result.stdout
         return result.stderr
     return result.stdout
 

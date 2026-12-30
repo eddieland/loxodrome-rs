@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from loxodrome import output
 from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
@@ -187,6 +189,14 @@ def run(args: argparse.Namespace) -> int:
         if batch.errors and getattr(args, "keep", None):
             raise SchemaError("Cannot keep an incomplete build. Correct the sources above first.")
     if args.command == "compile":
+        if args.json:
+            args.result = dict(
+                modules=list(map(str, modules)),
+                schema=str(layout),
+                reused=batch.reused if batch else 0,
+                stopped=batch.stopped() if batch else [],
+            )
+            return int(bool(batch and batch.errors))
         if batch:
             for module in modules:
                 print(module)
@@ -204,8 +214,11 @@ def run(args: argparse.Namespace) -> int:
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
         if batch:
-            return folder.tried(inputs, modules, measures, batch, args.json)
-        return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
+            return folder.tried(inputs, modules, measures, batch, args.result if args.json else None)
+        if args.json:
+            args.result = json.loads(core.try_files([*inputs, *loaded]))
+            return int(bool(args.result.get("wrong")))
+        return core.command("try", [*inputs, *loaded])
     assert rows is not None
     if multi:
         if args.profile:
@@ -219,17 +232,20 @@ def run(args: argparse.Namespace) -> int:
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
         flags.extend(["--jobs", args.jobs])
+        if args.json or not args.record_passes or args.force_text:
+            flags.append("--coverage")
         if args.packed:
             flags.append("--packed")
         if args.spill:
             flags.extend(["--spill", str(args.spill)])
         if args.record_passes:
             flags.append("--record-passes")
-        elif not args.json:
-            flags.append("--text")
+        if not args.json and (not args.record_passes or args.force_text):
+            flags.append("--human" if args.force_text else "--text")
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []
-        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
+        with output.native(args):
+            status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
     if args.json:
@@ -342,7 +358,8 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
                 flags.extend(["--against", str(last)])
     elif args.against != "clean":
         flags.extend(["--against", args.against])
-    status = core.command("profile", flags)
+    with output.native(args):
+        status = core.command("profile", flags)
     if not status:
         for suffix in ("wasm", "json"):
             last = Path(f"{base}.last.{suffix}")

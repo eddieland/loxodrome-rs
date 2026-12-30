@@ -11,10 +11,11 @@ import it and Ruff can edit it. The wheel builds Python.
 1. Read the schema. Search **before writing**. Substitute your field and question.
 
    ```sh
-   lox find . Bin.level
+   lox find . Bin.level --json --limit 10
    lox find . --words "too full"
    ```
 
+   Check `cli.page` for omitted matches. Use `--json` alone for all results.
    Read the closest rule and its settings. A field hit means it can read the
    field. A word hit may just be a comment. Extend a suitable rule.
 2. Say who gets one answer and what passes. **Ask the owner before coding**

@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lox = "loxodrome.rules.command:main"
+lox = "loxodrome.console:main"
 
 [project.urls]
 Repository = "https://github.com/eddieland/loxodrome-rs"

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from stat import S_IMODE
+from typing import Any
 from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
@@ -170,22 +171,23 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
         files = remaining
 
 
-def tried(args: list[str], modules: list[Path], measures: list[Path], folder: Folder, machine: bool) -> int:
-    """Run the same checks and branch coverage as try FILE. Only retain one report at a time."""
+def tried(
+    args: list[str], modules: list[Path], measures: list[Path], folder: Folder, result: dict[str, Any] | None
+) -> int:
+    """Run the same checks and branch coverage as try FILE. Collect reports only for JSON."""
     failed = bool(folder.errors)
-    if machine:
-        print('{"rules": [')
-    for index, module in enumerate(modules):
+    if result is not None:
+        result.update(rules=[], stopped=folder.stopped())
+    for module in modules:
         invocation = [*args, str(module), *map(str, measures)]
         # The native session keeps slots even after dropping each example map.
         # End its thread before starting the next rule. Keep output in file order.
         with ThreadPoolExecutor(max_workers=1) as worker:
-            if machine:
+            if result is not None:
                 report = worker.submit(core.try_files, invocation).result()
-                print("," if index else "", report)
-                failed |= bool(json.loads(report).get("wrong"))
+                data = json.loads(report)
+                result["rules"].append(data)
+                failed |= bool(data.get("wrong"))
             else:
                 failed |= bool(worker.submit(core.command, "try", invocation).result())
-    if machine:
-        print('], "stopped":', json.dumps(folder.stopped()), "}")
     return int(failed)

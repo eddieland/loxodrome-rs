@@ -145,6 +145,11 @@ mod rules {
       self.0.pack().map_err(PyValueError::new_err)
     }
 
+    #[getter]
+    fn unmeasured(&self) -> Vec<String> {
+      self.0.unmeasured.clone()
+    }
+
     fn output(&self, text: bool) -> (u8, String) {
       self.0.output(text)
     }

@@ -115,7 +115,8 @@ fn a_report_for_people() {
   let (stopped, rest) = text.split_at(text.find("warning").expect("it finds something"));
   assert!(stopped.starts_with("stopped: post.bad: "), "{text}");
   let sums = "findings: 2, without a verdict: 0, rules that stopped: 1\n";
-  assert_eq!(rest, format!("{}{}{sums}", one("P0"), one("P1")));
+  let next = "First finding key: post.sound/P0 (lox explain --help)\n";
+  assert_eq!(rest, format!("{}{}{sums}{next}", one("P0"), one("P1")));
   assert!(!said.status.success(), "somebody has to see it");
 }
 
