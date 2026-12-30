@@ -8,7 +8,7 @@ pub(crate) mod across;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -83,7 +83,7 @@ pub struct Asked {
 }
 
 /// A question that a rule asked for one thing more than once, and from where.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct Again {
   pub judged: Judged,
   pub word: usize,
@@ -119,7 +119,7 @@ fn bounded<'a, K: Hash + Eq, V>(
 #[derive(Hash, PartialEq, Eq)]
 enum Key {
   Profile(usize),
-  Local(u64),
+  Local(usize, Vec<u64>),
 }
 
 #[derive(Default)]
@@ -137,7 +137,7 @@ struct Look {
   across: across::Across,
   /// Each question of this judgement: how often, its word, the thing, and from
   /// where it was asked the second time.
-  questions: Quick<Key, (u32, usize, i32, Option<Site>)>,
+  questions: Quick<Key, (u64, Again)>,
   /// What stands for a place, by its number.
   places: Quick<i32, u64>,
   /// Things for which it is noted from where each question comes.
@@ -292,16 +292,14 @@ fn end(judged: Judged, code: Option<i32>, _: &[u8]) {
           look.now.positions = session.map().map_or(0, positions);
         });
         if look.is_close {
-          let mut again: Vec<_> = look.questions.values().filter(|one| one.0 > 1).copied().collect();
-          again.sort_unstable_by_key(|one| (std::cmp::Reverse(one.0), one.1, one.2));
-          let again = again.into_iter().take(20).map(|(times, word, of, site)| Again {
-            judged,
-            word,
-            of,
-            times,
-            site,
-          });
-          look.again.extend(again);
+          let mut again: Vec<_> = look
+            .questions
+            .values()
+            .map(|&(_, one)| one)
+            .filter(|one| one.times > 1)
+            .collect();
+          again.sort_unstable_by_key(|one| (std::cmp::Reverse(one.times), one.word, one.of));
+          look.again.extend(again.into_iter().take(20));
         }
         let now = std::mem::take(&mut look.now);
         look.asked.push(now);
@@ -436,7 +434,8 @@ impl Look {
     // A cost-only counter uses just the totals above.
     let Some(time) = elapsed else { return };
     *self.stacks.word_time.entry(word).or_default() += time;
-    if let Some(question) = self.across.observe(self.asked.len(), word, given, answer) {
+    let question = self.across.observe(self.asked.len(), word, given, answer);
+    if let Some(question) = &question {
       let site = self.stacks.here(caller.as_context_mut());
       let count = self.stacks.tally(word, site);
       count.calls += 1;
@@ -447,54 +446,58 @@ impl Look {
       if question.id.is_none() {
         count.untracked += 1;
       }
-      // Compare profiles by the same recipe here and across judgements.
-      // A profile or list number is never the id of a thing on the map.
-      if about.name.starts_with("along_")
-        && let Some(id) = question.id
-      {
-        self.local(caller, Key::Profile(id), word, -1);
-        return;
-      }
     }
 
-    let mut key = DefaultHasher::new();
-    word.hash(&mut key);
-    for (at, value) in given.iter().enumerate() {
-      match value {
-        Number::Whole(place) if about.takes.get(at) == Some(&Takes::Place) => {
-          self.places.get(place).copied().unwrap_or(*place as u64).hash(&mut key);
-        }
-        Number::Whole(value) => value.hash(&mut key),
-        Number::Float(value) => value.to_bits().hash(&mut key),
+    // Never use a bare handle for a mutable line, or for an input whose
+    // origin we could not follow. This also applies to its last vertex,
+    // to distances from it and to profiles built from lists of lines.
+    let key = if about.name.starts_with("along_") {
+      let Some(id) = question.and_then(|q| q.id) else { return };
+      Key::Profile(id)
+    } else {
+      if !about.is_question || about.name == "reading_place" {
+        return;
       }
-    }
-    let key = key.finish();
-    if let (true, Number::Whole(place)) = (about.gives_place, answer) {
-      bounded(&mut self.places, place, key, &mut self.across.limited);
-    }
-    if !about.is_question {
-      return;
-    }
+      let mut args = Vec::with_capacity(given.len());
+      for (arg, kind) in given.iter().zip(about.takes) {
+        args.push(match (arg, kind) {
+          (Number::Whole(id), Takes::Thing) if !across::valid(*id) => return,
+          (Number::Whole(place), Takes::Place) => {
+            let Some(&id) = self.places.get(place) else { return };
+            id
+          }
+          _ => across::bits(arg),
+        });
+      }
+      Key::Local(word, args)
+    };
     let of = if about.takes.first() == Some(&Takes::Thing) {
       first
     } else {
       -1
     };
-    self.local(caller, Key::Local(key), word, of);
-  }
-
-  fn local(&mut self, caller: &mut Caller<'_, State>, key: Key, word: usize, of: i32) {
-    let Some(entry) = bounded(&mut self.questions, key, (0, word, of, None), &mut self.across.limited) else {
+    let initial = Again {
+      judged: self.now.judged,
+      word,
+      of,
+      times: 0,
+      site: None,
+    };
+    let next = self.questions.len() as u64;
+    let Some((id, entry)) = bounded(&mut self.questions, key, (next, initial), &mut self.across.limited) else {
       return;
     };
-    entry.0 += 1;
-    if entry.0 == 1 {
-      return;
+    if let (true, Number::Whole(place)) = (about.gives_place, answer)
+      && place >= 0
+    {
+      bounded(&mut self.places, place, *id, &mut self.across.limited);
     }
-    self.now.again[word] += 1;
-    if self.is_close && entry.0 == 2 {
-      // The first time that it asks again is in the loop, if there is one.
-      entry.3 = self.stacks.here(caller.as_context_mut());
+    entry.times += 1;
+    if entry.times > 1 {
+      self.now.again[word] += 1;
+    }
+    if self.is_close && entry.times == 2 {
+      entry.site = self.stacks.here(caller.as_context_mut());
     }
   }
 }

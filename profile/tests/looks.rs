@@ -32,6 +32,9 @@ fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> V
   let section = section.to_string().replace('\\', "\\\\").replace('"', "\\\"");
   let all = format!(
     r#"(module
+      (import "core" "line_new" (func $line (result i32)))
+      (import "core" "line_extend" (func $extend (param i32 i32 i32) (result i32)))
+      (import "core" "line_add" (func $append (param i32 i32) (result i32)))
       (import "core" "line_length" (func $line_length (param i32) (result f64)))
       (import "core" "position_count" (func $position_count (param i32) (result i32)))
       (import "core" "place_on" (func $place_on (param i32 i32) (result i32)))
@@ -43,7 +46,7 @@ fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> V
       (import "core" "along_stat" (func $stat (param i32 i32 f64) (result f64)))
       (memory (export "memory") 1)
       (global $calls (mut i32) (i32.const 0))
-      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32) (local $p i32)
+      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32) (local $p i32) (local $before f64)
         (f64.store (i32.const 16) (f64.const 1000)) (i32.store (i32.const 24) (i32.const -1)) {body} (i32.const 0))
       {parts}
       (@custom "rule" "{section}"))"#
@@ -448,4 +451,30 @@ fn keep_counting_calls_and_known_repeats_after_the_limit() {
   assert_eq!(stats["lines"][0]["untracked"], stats["untracked"]);
   assert_eq!(rule["repeats_lower_bound"], true);
   assert!(table(&report).contains("lower bound"));
+}
+
+#[test]
+fn a_joined_line_can_grow_between_two_calls() {
+  let body = r#"
+    (local.set $p (call $line))
+    (local.set $n (call $place_on (local.get $one) (i32.const 0)))
+    (drop (call $extend (local.get $p) (local.get $n) (call $place_on (local.get $one) (i32.const 1))))
+    (local.set $before (call $line_length (local.get $p)))
+    (drop (call $place_distance (local.get $n) (call $place_on (local.get $p) (i32.const -1))))
+    (drop (call $append (local.get $p) (local.get $n)))
+    (if (f64.le (call $line_length (local.get $p)) (local.get $before)) (then unreachable))
+    (drop (call $place_distance (local.get $n) (call $place_on (local.get $p) (i32.const -1))))
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.convert_i32_u (local.get $p))))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))"#;
+  let rule = look(&module(1, body), None);
+  assert_eq!(rule["stopped"], Value::Null);
+  assert_eq!(word(&rule, "line_length")["calls"], 6);
+  assert_eq!(word(&rule, "along_stat")["calls"], 6);
+  for name in ["line_length", "place_on", "place_distance", "along_stat"] {
+    assert_eq!(word(&rule, name)["again"], 0, "{name}");
+  }
+  assert_eq!(rule["across"], json!([]));
 }

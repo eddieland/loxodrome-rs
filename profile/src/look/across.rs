@@ -143,7 +143,7 @@ impl Across {
   }
 }
 
-fn bits(n: &Number) -> u64 {
+pub(super) fn bits(n: &Number) -> u64 {
   match n {
     Number::Float(n) => n.to_bits(),
     Number::Whole(n) => *n as u64,
@@ -151,6 +151,6 @@ fn bits(n: &Number) -> u64 {
 }
 
 // Temporary lines can grow even within a judgement.
-fn valid(thing: i32) -> bool {
-  (0..1 << 30).contains(&thing)
+pub(super) fn valid(thing: i32) -> bool {
+  (0..loxodrome_engine::made::FIRST as i32).contains(&thing)
 }
