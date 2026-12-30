@@ -1,5 +1,23 @@
 # Measure once
 
+## Review of `0003faf` · engine deferred to 0.2.0
+
+**Make a first measurement cheaper when nobody asks again.** Look at
+the cost of looking up, copying and retaining a new pair of banks.
+Compare unique cheap widths with reuse off, and keep the saving on
+repeated widths. The review found no wrong answers and confirmed the
+engine's memory bound. This decision supersedes the 0.1.x proposal below.
+Only the profiler goes forward for 0.1.1.
+
+| Review case | Before | With the change | Difference |
+| --- | ---: | ---: | --- |
+| Unique cheap widths | 112 ms | 139 ms | 27 ms slower (24%) |
+| Repeated widths | — | — | Up to about half the time saved |
+| Profiler, 2 million distinct questions | 35 MiB | 413 MiB | 378 MiB more |
+
+The last row concerns the profiler's question history, separate from the
+engine's bounded store. The measurements below are the original experiment.
+
 **Keep the rule. Reuse the profile in the engine.** On 400 walks,
 400 widths serve 1,994 requests. Another worker or a reader after
 eviction calculates again. Existing modules need no rebuild.
