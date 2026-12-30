@@ -120,6 +120,9 @@ def _limits(tree: ast.Module, call: ast.Call) -> list[ast.Call]:
 def read(file: Path, source: bytes | None = None) -> Settings:
     """Use a file or an inline declaration, never both, even for an empty file."""
     beside = file.with_suffix(".toml")
+    # Only the actual decorator knows whether a custom limit's value= belongs to us.
+    if beside.is_file():
+        return Settings(beside, beside.read_text(encoding="utf-8"))
     if file.suffix == ".py" and file.is_file():
         source = file.read_bytes() if source is None else source
         try:
@@ -134,7 +137,7 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 return _inline(file, source, tree, call, numbers)
-    return Settings(beside, beside.read_text(encoding="utf-8") if beside.is_file() else "")
+    return Settings(beside)
 
 
 def _constants(tree: ast.Module, before: int) -> dict[str, ast.expr]:

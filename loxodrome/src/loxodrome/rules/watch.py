@@ -105,7 +105,12 @@ def _stamp(path: Path | str) -> Stamp | None:
         s = os.stat(path)
         return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
     except FileNotFoundError:
-        return None
+        # A dangling settings link still competes with a decorator.
+        try:
+            s = os.lstat(path)
+        except FileNotFoundError:
+            return None
+        return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
 
 
 class _Watch:
@@ -206,6 +211,8 @@ class _Watch:
         sources = current["sources"]
         source = self.file.read_bytes()
         author = settings.read(self.file, source)
+        if self.sources and self.code is not None and self.settings.is_file() and self.sources == sources:
+            raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
         if not self.sources or sources != self.sources:
             if (
                 self.sources

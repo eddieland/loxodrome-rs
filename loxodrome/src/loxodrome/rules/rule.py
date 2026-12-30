@@ -40,6 +40,7 @@ class Limit:
     stricter = 1
     upper: str | None = None
     break_at = False
+    __defaults: dict[str, object] | None = None
 
     def __init__(
         self,
@@ -51,7 +52,7 @@ class Limit:
         range: tuple[int, int] | None = None,
         why: str | None = None,
     ) -> None:
-        self.inline = value is not None or range is not None or why is not None
+        Limit._record(self, value=value, range=range, why=why)
         if exact is not None and (type(exact) is not bool or not self.stricter):
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
@@ -62,6 +63,16 @@ class Limit:
         self.name = name
         #: Nothing for a whole number.
         self.of = of
+
+    def _record(self, **fields: object) -> None:
+        for key, value in fields.items():
+            if value is not None:
+                if self.__defaults is None:
+                    self.__defaults = {}
+                self.__defaults[key] = value
+
+    def _defaults(self) -> dict[str, object]:
+        return self.__defaults or {}
 
 
 class AtMost(Limit):
@@ -125,7 +136,7 @@ class Band(Limit):
         upper_why: str | None = None,
     ) -> None:
         super().__init__(name, of, exact=exact, value=value, range=range, why=why)
-        self.inline |= upper_value is not None or upper_range is not None or upper_why is not None
+        Limit._record(self, upper_value=upper_value, upper_range=upper_range, upper_why=upper_why)
         self.upper = upper
 
 
@@ -230,7 +241,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
-        self.inline = any(getattr(number, "inline", False) for number in (limit, *self.numbers))
+        self._inline = any(isinstance(n, Limit) and Limit._defaults(n) for n in (limit, *self.numbers))
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -300,7 +311,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
-        made.inline |= any(field is not None for field in (severity, trial, when, exceptions))
+        made._inline |= any(field is not None for field in (severity, trial, when, exceptions))
         setattr(judge, _NOTE, made)
         return judge
 

@@ -53,7 +53,11 @@ class Loaded:
         self._settings = author or settings.read(file, source)
         #: Author settings, empty if absent.
         self.settings = self._settings.text
-        if self.rule.inline and self._settings.code is None:
+        if self.rule._inline and self._settings.code is None:
+            if self.beside.exists() or self.beside.is_symlink():
+                raise SchemaError(
+                    f"{file}:{self.judge.__code__.co_firstlineno} and {self.beside} both supply settings. Keep one."
+                )
             raise SchemaError(
                 f"{file}:{self.judge.__code__.co_firstlineno}: write settings directly in @rule or use {self.beside}"
             )

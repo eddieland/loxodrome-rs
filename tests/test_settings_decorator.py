@@ -33,15 +33,19 @@ def test_file_is_supported_and_a_missing_value_still_fails(tmp_path: Path) -> No
     assert "max_tether_mm" in wrong and "value=" in wrong and "post_tether.toml" in wrong
 
 
-def test_subclass_with_its_own_value(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["Posts", "AtMost"])
+def test_subclass_with_its_own_value(tmp_path: Path, name: str) -> None:
     file = park(tmp_path, "frame_posts")
-    custom = """class Posts(AtMost):
+    custom = f"""class {name}(AtMost):
     def __init__(self, *, value: str) -> None:
         super().__init__(value)
+        self.inline = True
 
 
 """
-    file.write_text(file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", "limit=Posts(value="))
+    file.write_text(
+        file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", f"limit={name}(value=")
+    )
     assert "ok    frame.posts" in command(tmp_path, "check", PARK)
 
 
@@ -215,6 +219,11 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         assert "severity" in answer()["build"]["error"]
         file.write_text(initial)
         assert answer()["judge"]["findings"] == first["judge"]["findings"]
+        (tmp_path / SETTINGS).symlink_to("missing.toml")
+        error = answer()["build"]["error"]
+        assert str(RULE) in error and str(SETTINGS) in error
+        (tmp_path / SETTINGS).unlink()
+        assert not answer()["diff"]
         (tmp_path / SETTINGS).touch()
         error = answer()["build"]["error"]
         assert str(RULE) in error and str(SETTINGS) in error
