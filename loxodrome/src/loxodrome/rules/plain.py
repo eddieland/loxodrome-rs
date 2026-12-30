@@ -142,12 +142,13 @@ class Literals:
                     if not isinstance(name, str) or name in pairs:
                         raise SchemaError(f"{self.file}:{token.lineno}: use distinct literal string keys")
                     self.locations.setdefault(name, token.lineno)
-                    pairs[name] = self(value_node, name, f"{path}[{name!r}]")
+                    limit = name if path.endswith(".limits") or self.millimetres is not None else ""
+                    pairs[name] = self(value_node, limit, f"{path}[{name!r}]")
                 return pairs
-            case ast.Call(ast.Name(word), [arg], []) if word in UNITS:
+            case ast.Call(ast.Name(word), [arg], []) if key and word in UNITS:
                 if self.millimetres is None or (word == "mm" and key in self.millimetres):
                     return self._amount(node, word, arg, UNITS[word], key)
-            case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []) if self.millimetres is None:
+            case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []) if key and self.millimetres is None:
                 return self._amount(node, word, arg, unit, key)
         if self.millimetres is not None or path:
             raise self.refused(node.lineno)
@@ -168,15 +169,6 @@ def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
     return None, name(hint)
 
 
-def check_value(value: Any, number: Number) -> str | None:
-    """What is wrong with an exception value, or None."""
-    if number.round_to and base(value) % number.round_to.count:
-        return f"{value} is no multiple of its step {number.round_to}"
-    if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
-        return f"{value} lies outside its range"
-    return None
-
-
 def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, literal: Literals) -> Number | None:
     """Read one parameter of the rule. None for a thing of the map."""
     key = arg.arg
@@ -186,7 +178,7 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         if kind or of in ("Length", "int"):
             no(arg, f"{key} has no number. Give it a default: {want}(…)")
         return None
-    if not is_call(default, "limit", "setting") or not isinstance(default, ast.Call):
+    if not isinstance(default, ast.Call) or name(default.func) not in ("limit", "setting"):
         no(arg, f"{key}: write its default as {want}(…), with a reason")
     if name(default.func) != want:
         no(arg, f"{key} is {'a limit' if kind else 'no limit'}, so write {want}(…)")
@@ -284,25 +276,21 @@ def read_numbers(judge: ast.FunctionDef, beside: bool | None, literal: Literals)
     return {key: number for key, number in found.items() if number}
 
 
-def check_exceptions(call: ast.Call, numbers: dict[str, Number], literal: Literals) -> None:
-    """Look at the limits that `When(…, limits=…)` replaces."""
-    for option in call.keywords:
-        if option.arg != "exceptions" or not isinstance(option.value, ast.List):
-            continue
-        for when in option.value.elts:
-            for one in when.keywords if isinstance(when, ast.Call) else []:
-                if one.arg != "limits":
-                    continue
-                changes = literal(one.value, "exceptions")
-                if not isinstance(changes, dict):
-                    no(one.value, "write the exception limits as a dictionary")
-                for key, value in changes.items():
-                    if key not in numbers or not numbers[key].kind:
-                        no(one.value, f"an exception names {key}, and the rule declares no such limit")
-                    if not matches(key, numbers[key], value):
-                        no(one.value, f"the exception for {key} needs a number of the same kind")
-                    if wrong := check_value(value, numbers[key]):
-                        no(one.value, f"the exception for {key}: {wrong}")
+def check_changes(changes: Any, numbers: dict[str, Number], where: str) -> None:
+    """Check the literal replacements on a When against the signature."""
+    if not isinstance(changes, dict):
+        raise SchemaError(f"{where}: write the exception limits as a dictionary")
+    for key, value in changes.items():
+        number = numbers.get(key)
+        if not number or not number.kind:
+            raise SchemaError(f"{where}: an exception names {key}, and the rule declares no such limit")
+        why = f"{where}: the exception for {key}"
+        if not matches(key, number, value):
+            raise SchemaError(f"{why} needs a number of the same kind")
+        if number.round_to and base(value) % number.round_to.count:
+            raise SchemaError(f"{why}: {value} is no multiple of its step {number.round_to}")
+        if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
+            raise SchemaError(f"{why}: {value} lies outside its range")
 
 
 def ends_with_answer(body: list[ast.stmt]) -> bool:
@@ -365,12 +353,12 @@ class Checker:
     def name(self, node: ast.Name, limits: dict[str, str]) -> None:
         """Check one use of a name that may be a limit."""
         key = node.id
-        if key in limits or (limits is self.limits and key in self.numbers):
-            if not isinstance(node.ctx, ast.Load):
-                no(node, f"{key} is declared in the signature. Use another name here")
-            if key not in limits:
-                self.used.add(key)
+        if key not in limits and (limits is not self.limits or key not in self.numbers):
+            return
+        if not isinstance(node.ctx, ast.Load):
+            no(node, f"{key} is declared in the signature. Use another name here")
         if key not in limits:
+            self.used.add(key)
             return
         kind = str(self.numbers[limits[key]].kind)
         up = self.up[node]
@@ -526,7 +514,6 @@ def read(
     if any(item.arg in ("limit", "numbers") for item in decorator.keywords):
         no(decorator, "keep the numbers in one place. Remove limit= and numbers= from @rule")
     numbers = read_numbers(judge, beside, literal)
-    check_exceptions(decorator, numbers, literal)
     checker = Checker(tree, judge, numbers)
     checker.run()
     if checker.unnumbered:

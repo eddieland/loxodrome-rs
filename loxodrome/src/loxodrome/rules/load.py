@@ -9,7 +9,7 @@ import json
 import os
 import sys
 import types
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from importlib.abc import MetaPathFinder
 from importlib.util import cache_from_source
@@ -495,11 +495,11 @@ def _limit_searches(
             fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
+@dataclass(eq=False)
 class _ImportedRules(MetaPathFinder):
     """A helper can import another rule before the folder loader reaches it."""
 
-    def __init__(self, checked: str) -> None:
-        self.checked = checked
+    checked: str
 
     def find_spec(self, fullname: str, path: object, target: object = None) -> None:
         """Check local declarations, leaving module resolution to the normal finders."""

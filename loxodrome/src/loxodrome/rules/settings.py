@@ -151,10 +151,7 @@ def _decorators(tree: ast.Module, imports: dict[str, ast.alias]) -> list[tuple[a
         if isinstance(node, ast.FunctionDef)
         for c in node.decorator_list
         if isinstance(c, ast.Call)
-        and (
-            (isinstance(c.func, ast.Name) and c.func.id in decorators)
-            or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule")
-        )
+        and (plain.name(c.func) in decorators or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule"))
     ]
 
 
@@ -377,6 +374,8 @@ def _inline(
                     if "any_of" in override:
                         override["any"] = override.pop("any_of")
                     for option in item.keywords:
+                        if signature and option.arg == "limits":
+                            plain.check_changes(change.limits, signature, f"{file}:{option.value.lineno}")
                         if option.arg == "severity":
                             result.locations.setdefault(_toml(change.severity), option.lineno)
                     if change.limits is not None:

@@ -1,36 +1,32 @@
 """The owner's wrong rules with their expected line, message and strict mypy result."""
 
-import ast
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import AtMost, Length, above, at_least, at_most, below, check, limit, mm, plain
+from loxodrome.rules import AtMost, Length, above, at_least, at_most, below, check, limit, mm
 from loxodrome.rules.rule import Above, AtLeast, Below
+
+from tests.test_settings_decorator import PARK, command
 
 WRONG = sorted(Path("tests/plain/wrong").glob("*.txt"))
 
 
 @pytest.mark.parametrize("file", WRONG, ids=lambda path: path.stem)
-def test_refused(file: Path) -> None:
+def test_refused(tmp_path: Path, file: Path) -> None:
+    rules = tmp_path / PARK / "rules"
+    rules.mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", rules.parent)
     source = file.read_text()
-    tree = ast.parse(source)
-    judge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.decorator_list)
-    [decorator] = judge.decorator_list
-    assert isinstance(decorator, ast.Call)
-    expected = re.search(r"^# (line \d+: .*)$", source, re.M)
-    beside = re.search(r"^# beside it, a .toml file with: (.*)$", source, re.M)
-    with pytest.raises(plain.Refused) as caught:
-        plain.read(
-            tree,
-            judge,
-            decorator,
-            None if not beside else beside[1] != "nothing",
-            plain.Literals(file, file.read_bytes().splitlines(True)),
-        )
-    assert expected and str(caught.value) == expected[1]
+    (rules / "bad.py").write_text(source)
+    if beside := re.search(r"^# beside it, a .toml file with: (.*)$", source, re.M):
+        (rules / "bad.toml").write_text("" if beside[1] == "nothing" else beside[1])
+    expected = re.search(r"^# line (\d+): (.*)$", source, re.M)
+    result = command(tmp_path, "check", PARK, "--text", status=1)
+    assert expected and f"bad.py:{expected[1]}: {expected[2]}" in result
 
 
 def test_mypy(tmp_path: Path) -> None:
