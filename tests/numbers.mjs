@@ -140,3 +140,24 @@ ${choice}` });
   }
   rule.close();
 }
+
+// Compare unrounded angles, including passes, against interpreted Python.
+{
+  const rows = "tests/park/bends.json";
+  const python = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_angles"]));
+  assert.deepEqual(python.stopped, []);
+  assert.equal(python.findings.length, 3);
+  // The native step budget must cover the same long walk in all three languages.
+  const long = "target/long-bend.json";
+  const geometry = Array.from({ length: 110002 }, (_, i) => [i * 100, 0, null]);
+  writeFileSync(long, JSON.stringify({ crs: "OGC:CRS84", chute: [{ id: "long", geometry }] }));
+  for (const language of ["py", "rs", "ts"]) {
+    const file = `target/chute_bend.${language}.wasm`;
+    const report = JSON.parse(nativeReport(["--record-passes", layout, long, file]));
+    assert.deepEqual(report.passed, ["chute.bend/long"]);
+    assert.deepEqual(await judge(schema, readFileSync(long, "utf8"), [readFileSync(file)], { recordPasses: true }), report);
+    const expected = compiled(python, file);
+    assert.deepEqual(JSON.parse(nativeReport(["--record-passes", layout, rows, file])), expected);
+    assert.deepEqual(await judge(schema, readFileSync(rows, "utf8"), [readFileSync(file)], { recordPasses: true }), expected);
+  }
+}

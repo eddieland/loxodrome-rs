@@ -88,6 +88,14 @@ tells hosts which behaviour to use. Both use core revision 3.
 - Module bytes, imports and budgets can change on a new build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
+  - **Whole decimal heights.** In 0.1.0 a raw height of `2000.0` in a
+    millimetre survey could give an example a `schema` gap. It now means
+    the same as `2000`. If a saved module expects that gap, the rule
+    stops when its examples run. [`lox replay`](keep.md#check-the-replay)
+    exits 1 with `Different answer`, lists `stopped` and names the example
+    and height, for instance `Whole decimal heights are now valid (2000.0 mm)`.
+    Replay worked. Change the example to expect the result for `2000`,
+    rebuild the rule and keep a new run. Leave the original archive intact.
   - **Repairs on an edited map.** In 0.1.0, replacing an invalid choice
     or an out-of-range coordinate with a valid row using Rust’s `Map::add`
     could leave the old finding and list the repaired subject twice.
@@ -138,7 +146,7 @@ These work today. Keep examples if you depend on them.
   | Python | `Input`, `Links`, `line_through`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
   | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `lineThrough`, `isDrawn`, `nearDrawn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
   | Rust | `line_through`, `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
-  | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `nearestPin`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
+  | Generated measurements | `Angle`, `turns`, `angle_between`, `angleBetween` with the angle table, `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `vertex_turn_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `vertexTurnDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `nearestPin`, `ownCrossings` and custom measures |
 
 - **Experimental Python settings.** The spelling of `When`, extra numbers,
   band ends, `mm(…)` in settings and `when` may change.

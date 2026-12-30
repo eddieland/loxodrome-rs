@@ -200,6 +200,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
 - `link = "Swing"` or `links = "Swing"`: one or several things of a kind. Use `required = true` to reject rows without a written id. A list's `at_least = 1` alone gives a gap only on a read. See [the first kerb](../RULES.md#links-and-searches). `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
 - Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
+- `[quantity.Angle]` supplies degrees and millidegrees for [turns at corners](#turns-at-corners).
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
@@ -315,7 +316,8 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
   Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
   Include `"crs":"OGC:CRS84"` on every map and edit.
-- If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
+- Whole numbers can have a decimal point in rows, examples, table columns, settings and profiles. A surveyed height of `2000.0` means `2000`. For `2000.5` mm, use `2000500` with a survey declared in `um` or round before import. Keep whole counts strictly between −2^53 and 2^53. [Input limits and ids](../contract.md#whole-numbers-on-input)
+- If a decimal half step matters for a quantity, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
@@ -337,7 +339,7 @@ stays unknown and a gap identifies the source drawing. See the
 [walk outline and middle](python/write.md#join-places).
 TypeScript has `lineThrough` and Rust has `loxodrome_rules::line_through`.
 
-The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg`, `vertex_turn_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
@@ -364,6 +366,126 @@ def post_clear(post: Post) -> Measured:
 ```
 
 An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
+
+## Turns at corners
+
+Add a table heading `[quantity.Angle]` on its own in `schema.toml`. This
+supplies `units = { mdeg = 1, deg = 1000 }`. Keep that line if you already
+have it. Rebuild after adding a quantity. The generated `kinds` now
+includes `Angle`, `turns` and `angle_between`. An existing nonstandard
+scale or a custom measurement shadowing either helper, `vertex_turn_deg`
+or `turn_deg`, keeps its own meaning and disables the pair of helpers.
+
+For a maximum in either direction, take the **absolute value before
+choosing the largest**. Here is a Python version of the park rule for
+a line called Chute. With the settings on `@rule`, leave out the
+`.toml` file beside the rule.
+
+```python
+from loxodrome.rules import AtMost, Measured, rule
+from tests.park.kinds import Angle, Chute, turns
+
+
+@rule(
+    "chute.bend",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_bend_deg", Angle, exact=True, value=90, range=(0, 180), why="Leave a rider room to turn"),
+)
+def chute_bend(chute: Chute) -> Measured:
+    """How sharply does the chute turn at its sharpest corner?"""
+    worst = Angle(0, "deg")
+    at = chute.start()
+    for corner, turn in turns(chute):
+        if abs(turn) > worst:
+            worst, at = abs(turn), corner
+    return Measured(worst).at(at)
+```
+
+The rule uses [exact comparison](numbers.md#full-readings) at 90°.
+A straight line measures zero. The first largest bend gets the pin.
+The park shares [one settings file](../tests/park/rules/chute_bend.toml)
+across [Python](../tests/park/rules/chute_bend.py),
+[TypeScript](../tests/park/rules/chute_bend.ts) and
+[Rust](../tests/park/rules/chute_bend.rs).
+
+**Leave room at 90° if the rule allows it.** A drawn right angle can
+measure 90.004308°. Even a right angle on the grid can give
+90.00000000000006°. Both fail an exact limit of 90°. For
+[grid error alone](#how-short-is-too-short), allow 0.019° when both
+legs are at least 1 m, or 0.002° when both are at least 10 m.
+If the limit must stay at 90°, give a gap when the uncertainty could
+change the verdict. Example tolerances apply only to examples.
+
+For legs of at least 1 m, put this expression after `limit=` on `@rule`
+to allow 19 millidegrees. For legs of at least 10 m, use `value=90002`.
+
+```python
+AtMost("max_bend_mdeg", Angle, exact=True, value=90019, range=(0, 180000), why="Leave a rider room to turn")
+```
+
+**Bearings** run clockwise from local north in [0°, 360°). For A–B–C,
+`turns` looks from B towards both neighbours in B's plane, then reverses
+the first ray to follow the walk. The signed change lies in (−180°, 180°].
+Right is positive, left negative, straight zero. Either exact half turn
+gives +180°. The same convention holds for `turn_deg(before, after)`,
+which returns a number. From 359° to 1° gives +2°, the reverse −2°.
+To detect a swing keep the signs in order. Choose a minimum meaningful
+change before counting sign changes near zero or a reversal.
+
+Each pair is a place and an Angle. Visit interior vertices in drawing
+order, including straight continuations. Consecutive positions with
+the same longitude and latitude in nanodegrees count once, at the first
+copy. Heights play no part. A–B–B–C still has the bend at B. A–B–A has
+one reversal. Endpoints never form an extra corner. A single resolved
+leg gives an empty list.
+
+If two distinct positions project to the same micrometre, skipping that
+leg could hide a reversal. In that case `turns` gives a `too_short` gap
+for the line, even if other corners have bearings. The same applies
+if the whole line has no direction or a leg exceeds the 20 km chord
+limit. An invalid drawing can give a schema gap earlier.
+
+**Two kerbs meeting at B.** Take `a = direction_deg(B, A)` and
+`b = direction_deg(B, C)` pointing out from the junction. If either
+is `None`, raise `NoVerdict("too_short", kerb)`. Otherwise
+`angle_between(a, b)` gives the smaller unsigned opening in [0°, 180°].
+A straight continuation has a 180° opening and zero turn. At a bend
+`line_direction_deg` gives the outgoing bearing, so it cannot supply
+both rays. These are local plan directions. The distance library's
+initial and final geodesic bearings answer a different question.
+
+| Python | TypeScript | Rust |
+| --- | --- | --- |
+| `turns(line)` | `turns(line)` | `turns(line)?` |
+| `angle_between(a, b)` | `angleBetween(a, b)` | `angle_between(a, b)?` |
+| `Angle(5, "mdeg")` | `new Angle(5, "mdeg")` | `Angle::new(5., "mdeg")` |
+
+### How short is too short?
+
+Estimate the grid effect in a fixed plane. On a square grid of pitch
+*g*, rounding both endpoints can move the difference vector by up to
+*g* on each axis. For a leg of length *L* the heading error is at most
+asin(√2 *g* / *L*) when the ratio is below one. Add the two bounds at a
+corner, even though the legs share an endpoint. Measure error around
+the circle, since a tiny movement can exchange +179.99° and −179.99°.
+
+| Leg length | One heading, 0.1 mm pitch | Turn, two equal legs | Turn allowing 0.113 mm pitch |
+| --- | ---: | ---: | ---: |
+| 10 cm | 0.0811° | 0.1621° | 0.1832° |
+| 1 m | 0.00811° | 0.01621° | 0.01832° |
+| 10 m | 0.000811° | 0.001621° | 0.001832° |
+
+Values round up. The last column allows 0.112 mm per nanodegree
+plus 0.001 mm for projection rounding. This estimates coordinate
+quantisation alone. It excludes survey error, changes of plane and
+geodesic distortion. A grid-sized leg can lose its heading altogether.
+
+For a 0.02° turn error budget from the grid alone, require both legs
+to be at least 1 m. Put that choice in settings. If a shorter nonzero
+leg could change the verdict, give a gap. Dropping it could erase the
+sharpest corner. Use longer chords only if the rule calls for a turn
+over that distance. An example tolerance never relaxes the limit.
 
 ## A value all along a line
 

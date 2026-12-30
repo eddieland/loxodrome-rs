@@ -32,6 +32,14 @@ Clockwise from north, from 0 up to 360. At a bend it is that of the part which b
 takes = { line = "Line", spot = "Place" }
 gives = "number"
 
+[measure.vertex_turn_deg]
+about = """
+Signed turn at a vertex of this line. Right is positive. None at endpoints and later copies of a repeated vertex. \
+A distinct leg lost on the grid gives too_short."""
+takes = { line = "Line", spot = "Place" }
+gives = "number"
+may_be_none = true
+
 [measure.turn_deg]
 about = """
 The turn from one direction to another: above 0 to the right, up to 180, and below 0 to the left. For how far apart they \

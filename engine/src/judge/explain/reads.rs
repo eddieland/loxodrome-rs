@@ -256,7 +256,7 @@ impl Reads {
         r["to"] = place(y);
         r
       }
-      "place_along" | "length_before" | "line_direction_deg" => {
+      "place_along" | "length_before" | "line_direction_deg" | "vertex_turn_deg" => {
         let mut r = drawing(x);
         r["at"] = place(if op == "place_along" { got } else { y });
         let (value, unit) = match op {

@@ -38,6 +38,28 @@ position once.
 
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
+## Turns
+
+The [generated helpers](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/angles.rs)
+use `turn_deg` for two bearings and one `vertex_turn_deg` call per
+drawn vertex for a line. At a corner the engine takes both bearings
+in one local frame and shifts their signed difference by a half turn.
+It uses pinned `libm::atan2` on whole micrometre components. Only the
+first copy of a repeated vertex looks ahead. If distinct coordinates
+lose their direction on the grid, the line gives a gap. The walk takes
+linear time and stores the results in the rule.
+
+With the default native step budget, the sharpest-bend rule passed
+110,000 straight corners on a drawn line and 100,000 on a line built
+with `line_through`. The page agreed for all three languages. These
+counts describe the tested walks. Other rule work uses the same budget.
+
+On 6,144 sampled corners, the absolute turns agreed bit for bit across
+the six runs. Each was within 10⁻¹³° of a 60-digit reference using the
+same micrometre grid. That comparison excludes the effect of rounding
+the original coordinates to the grid.
+See [the sign convention and grid estimates](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
+
 ## Does a strip enclose one area?
 
 The park's `strip_crossings(left, right)` walks the left side, joins the ends, walks the right side back and joins the starts. Draw both from the same end. Opposite directions can make the joins cross. The measurement never swaps ends or pairs distances, however unequal the sides.
@@ -135,7 +157,7 @@ Ids and texts each use a contiguous string with end offsets and a lookup
 table. A shared map has one spatial tree and separate temporary lines and
 projection caches for each worker.
 
-The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
+A row can give `2000`, `2000.0` or `2e3` for a height, coordinate or count. Both the streaming line reader and the general reader check for a whole value with magnitude below 2^53 before converting it. The schema gives the survey unit. In `mm`, a height of `2000.5` breaks the survey. Use `um` and rescale the heights or round before import. When streaming fails, the general reader checks for repeated keys and identifies the problem in the original row.
 
 **A damaged survey still has a plan.** A bad height or a missing required whole number gives one schema finding and blocks reads of that promise. A bad choice, unknown property, invalid shape or quantity with no unit rejects the row and contributes a schema finding. A required forward link without a written id rejects the row with `schema.required_link`. A destination of the wrong kind rejects its source. An absent destination leaves the source and its written entries in place. A rule can still count entries or judge the other links. Following the missing link needs the destination tables and their coverage. Only global evidence of absence gives `schema.missing_target`. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.
 

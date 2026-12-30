@@ -474,6 +474,11 @@ mod tests {
       "line":[{"id":"L","plan":[[1,2,55],[401,402,0]]}]});
     edit(&mut map, &rows.to_string()).unwrap();
     let data: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    let mut decimal = data.clone();
+    decimal["rows"]["thing"][0]["width"] = json!(38100.0);
+    decimal["rows"]["line"][0]["plan"][0] = json!([1.0, 2.0, 55000.0]);
+    let again = Map::from_snapshot((*map.schema).clone(), &decimal.to_string()).unwrap();
+    assert_eq!(again.snapshot().unwrap(), map.snapshot().unwrap());
     for (path, value) in [
       ("/rows/thing/0/width", json!(0.5)),
       ("/rows/line/0/plan/0/2", json!(0.5)),

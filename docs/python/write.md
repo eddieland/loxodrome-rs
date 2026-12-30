@@ -23,6 +23,9 @@ Import generated functions from `kinds.py`, for example
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
+| Signed turn at each corner of a line | `turns` |
+| Signed turn at one vertex | `vertex_turn_deg` |
+| Angle between two directions | `angle_between` |
 | Steepest slope along a surveyed line | `heights`, `max_rate` |
 | A stretch between two offsets | `between` |
 
@@ -37,6 +40,18 @@ All languages agree on the native host and the page.
 Keep the measurement separate, as in
 `Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
 Measuring again to the pin can change the verdict.
+
+For angles, add `[quantity.Angle]` to the schema and import `Angle`,
+`turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
+right is positive, left negative and a reversal +180°. Compare `abs(turn)`
+for a limit on either side. For two bearings in degrees,
+`angle_between(359, 1)` gives `Angle(2, "deg")`.
+
+For a single vertex from `line.places()`, `vertex_turn_deg(line, corner)`
+gives signed degrees as a number. It needs no Angle table. Endpoints
+and later copies of a repeated position give `None`. A distinct leg
+that loses its bearing on the grid gives a gap. See
+[how much room a right angle needs](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
 
 Write a custom measurement in Rust when the available words fall short and
 you need one implementation shared across rule languages.

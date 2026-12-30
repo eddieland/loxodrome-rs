@@ -109,6 +109,7 @@ const ALL: &[Word] = &[
     "the direction of a line at a place",
     &[Thing, Place],
   )),
+  asks("vertex_turn_deg", "the signed turn at a drawn vertex", &[Thing, Place]),
   word("turn_deg", "how far one direction is from another", &[Other, Other]),
   asks("left_of", "how far a place is to the left", &[Place, Place, Place]),
   all(place(

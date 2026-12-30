@@ -426,6 +426,12 @@ mod rules {
     judge::open_rule(schema, rule, file, profile).map_err(PyValueError::new_err)
   }
 
+  /// Check a fresh source declaration and apply its adjacent settings.
+  #[pyfunction]
+  fn source_rule(schema: &str, rule: &str, file: &str) -> PyResult<String> {
+    loxodrome_engine::settings::from_source(schema, rule, file).map_err(PyValueError::new_err)
+  }
+
   /// What a rule says about itself, with what the file beside it says.
   #[pyfunction]
   fn fill_settings(schema: &str, rule: &str, file: &str) -> PyResult<String> {

@@ -23,7 +23,7 @@ def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
             with closing(Judge(USE.schema, USE.rule(name))) as judge:
                 judge.remember()
                 assert judge.all().findings[0]["limit"]["value"] == 1500
-                judge.lay(profile=SHARED + "passage_mm=1900")
+                judge.lay(profile=SHARED.replace("version=2", "version=2.0") + "passage_mm=1900.0")
                 assert judge.all().findings[0]["limit"]["value"] == 1900
                 assert not judge.notes()
                 judge.lay(

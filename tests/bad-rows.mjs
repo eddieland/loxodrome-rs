@@ -58,6 +58,8 @@ const cases = [
   [p => Object.assign(p.pit[0], { zzz: 0, aaa: { z: 1, a: 2 } }), ["pit.B.aaa"]],
   [p => p.units.pit.depth = "steps", ["pit.B.depth"]],
   [p => p.covers = {shell: [[0,0],[1,1],[0,1],[1,0]]}, null],
+  [p => p.chute[0].geometry[1][2] = "whole-decimal", []],
+  [p => p.chute[0].geometry[1][2] = 2000.5, ["chute.C.geometry"]],
   [null, null],
 ];
 const codes = [
@@ -65,13 +67,13 @@ const codes = [
   ["invalid_boolean"], ["invalid_number"], ["unknown_property"], ["unknown_kind"],
   ["missing_unit"], ["duplicate_id", "duplicate_id"], ["height"],
   ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_unit"],
-  ["invalid_coverage"], ["invalid_json"]
+  ["invalid_coverage"], [], ["height"], ["invalid_json"]
 ];
 const samples = cases.map(([change]) => {
   const data = structuredClone(park);
   if (!change) return "{";
   change(data);
-  return JSON.stringify(data).replace('"large-integer"', "9007199254740993");
+  return JSON.stringify(data).replace('"whole-decimal"', "2000.0").replace('"large-integer"', "9007199254740993");
 });
 const python = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows"], { input: JSON.stringify(samples) }));
 for (const [i, text] of samples.entries()) {

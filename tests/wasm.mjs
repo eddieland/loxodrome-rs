@@ -185,6 +185,7 @@ checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
 checked(park, "target/chute_enters", 8);
 checked(park, "target/chute_turns", 2);
+checked(park, "target/chute_bend", 4);
 checked(park, "target/chute_shade", 6);
 const clearances = checked(park, "target/post_clear", 10);
 const sloping = openMap(core, park, JSON.stringify({
