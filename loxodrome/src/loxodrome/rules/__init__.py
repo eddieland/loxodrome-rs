@@ -4,7 +4,7 @@ from loxodrome.rules.along import Profile, Reading, height_above, heights, neare
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, position
-from loxodrome.rules.measurement import engine_word, measurement, near, near_if_covered
+from loxodrome.rules.measurement import engine_word, line_through, measurement, near, near_if_covered
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
     Above,
@@ -71,6 +71,7 @@ __all__ = [
     "heights",
     "link",
     "logarithm",
+    "line_through",
     "measurement",
     "meters",
     "mm",

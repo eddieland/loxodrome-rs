@@ -139,6 +139,27 @@ about = "No rule reads it."
 links = "Property"
 about = "No rule reads it."
 
+[kind.Kerb]
+about = "One edge of a walk, drawn in the direction of travel."
+
+[kind.Kerb.geometry]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "park-bench-1"
+about = "The kerb in plan with any surveyed heights."
+
+[kind.Walk]
+about = "A path between two kerbs."
+
+[kind.Walk.left]
+link = "Kerb"
+about = "The kerb on the left."
+
+[kind.Walk.right]
+link = "Kerb"
+about = "The kerb on the right."
+
 [measure.drops]
 about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."
 takes = { line = "Chute" }
