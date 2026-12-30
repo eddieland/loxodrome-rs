@@ -241,16 +241,31 @@ def printed(what: str, file: Path) -> str:
         raise SchemaError(str(wrong)) from None
 
 
+def _generated(kinds: Path, previous: bytes) -> bool:
+    receipt = kinds.parent / "__pycache__" / "kinds.py.sha256"
+    if receipt.is_file() and receipt.read_bytes() == sha256(previous).digest():
+        return True
+
+    # A fresh checkout can have CRLF throughout. Never strip individual edits.
+    source = previous.replace(b"\r\n", b"\n")
+    if source != previous and source.replace(b"\n", b"\r\n") != previous:
+        return False
+    header, _, body = source.partition(b"\n")
+    if body.startswith(b'"""The schema '):
+        return header == b"# loxodrome kinds.py sha256 " + sha256(body).hexdigest().encode()
+
+    # The old layout digest alone survives edits. Compare every byte, including
+    # the descriptions and engine words, without importing the file on disk.
+    if source.startswith(b'"""The schema '):
+        return source == printed("python-0.1.0", kinds.with_name("schema.toml")).encode()
+    return False
+
+
 def _check_previous(kinds: Path, previous: bytes | None) -> None:
-    # A generated heading alone cannot tell us whether someone edited the body.
-    cache = kinds.parent / "__pycache__"
-    receipt = cache / "kinds.py.sha256"
-    if kinds.is_symlink() or (
-        previous is not None and (not receipt.is_file() or receipt.read_bytes() != sha256(previous).digest())
-    ):
+    if kinds.is_symlink() or (previous is not None and not _generated(kinds, previous)):
         raise SchemaError(
-            f"{kinds} differs from the schema. Move it aside and run lox check {quote(str(kinds.parent))} "
-            "to regenerate it."
+            f"{kinds} differs from the schema and may have local edits. "
+            f"Move it aside and run lox check {quote(str(kinds.parent))} to regenerate it."
         )
 
 

@@ -895,6 +895,7 @@ dependencies = [
  "loxodrome-digest",
  "loxodrome-engine",
  "serde_json",
+ "sha2",
  "toml",
 ]
 
