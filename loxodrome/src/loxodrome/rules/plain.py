@@ -325,6 +325,17 @@ class Checker:
 
     def run(self) -> None:
         """Start at the rule. Helpers follow from the calls that hand them a limit."""
+        # A call can discard an answer even inside a helper that returns an
+        # ordinary value. Check placement before following the returned calls.
+        answering = {
+            word
+            for word, helper in self.helpers.items()
+            if name(helper.returns) in ("Result", "Checked", *ANSWERS)
+            or any(isinstance(part, ast.Return) and is_call(part.value, *ANSWERS) for part in ast.walk(helper))
+        }
+        for node in self.up:
+            if isinstance(node, ast.Call) and name(node.func) in answering:
+                self.placement(node)
         self.visit(self.judge, self.limits)
         for key, number in self.numbers.items():
             if key not in self.used:
@@ -445,8 +456,13 @@ class Checker:
         parent = self.destination(node)
         if isinstance(parent, ast.Return):
             return
+        word = name(node.func)
+        if word in self.helpers:
+            if not parent or not isinstance(parent.args[1], ast.Lambda):
+                no(node, f"return {word}(…) or send its answer with emit(other, lambda: {word}(…))")
+            return
         if parent:
-            if name(node.func) == "Gap" and not isinstance(parent.args[1], ast.Lambda):
+            if word == "Gap" and not isinstance(parent.args[1], ast.Lambda):
                 no(node, "keep this gap on the other thing with emit(other, lambda: Gap(…))")
             if name(node.func) == "check" and len(node.args) > 1:
                 no(node, "return a check with several readings from a helper before emitting it")

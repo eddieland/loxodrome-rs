@@ -111,8 +111,9 @@ use settings, severity exceptions, trial, off, gaps and skips. For separate
 answers use `emit(other, lambda: Fail("survey missing", at=place), along=place)`
 at each station. Finish with `return Done()` or a bare `return`. Returning
 a separate answer such as `Skip("late")` could discard earlier emissions.
-A helper that decides without limits can declare `-> Result` and return
-the decision directly. Rebuild all rules for format 4.
+Declare `-> Result` on a helper that decides without limits. Return its answer
+with `return decide(chute)` or write `emit(other, lambda: decide(chute))`.
+The lambda keeps any gap on that emission. Rebuild all rules for format 4.
 Old format 3 modules remain readable and have no recorded skip reasons.
 
 ## Choose the numbers

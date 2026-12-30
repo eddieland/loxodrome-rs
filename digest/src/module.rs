@@ -8,7 +8,9 @@ use serde_json::Value;
 /// A joiner or variation selector inside visible text is fine.
 pub fn valid_reason(text: &str) -> bool {
   text.len() <= 512
-    && !text.chars().any(char::is_control)
+    && !text
+      .chars()
+      .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
     && text.chars().any(|ch| {
       !ch.is_whitespace()
         && !matches!(ch as u32,

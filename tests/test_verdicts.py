@@ -346,3 +346,59 @@ def test_changed_skip_in_fuzz_text(capsys: pytest.CaptureFixture[str]) -> None:
     )
     text = capsys.readouterr().out
     assert "closed" in text and "short ride" in text
+
+
+def with_helper(body: str, answer: str) -> str:
+    return f'''
+from loxodrome.rules import Done, Example, Fail, Gap, Pass, Result, draw, emit, fails, no_verdict, rule
+from tests.park.kinds import Chute
+
+def decide(c: Chute) -> Result:
+    return {answer}
+
+@rule("chute.survey", version=1, severity="error")
+def survey(c: Chute) -> Result:
+    """Check the survey at the start of a ride."""
+    {body}
+'''
+
+
+@pytest.mark.parametrize("answer", ['Fail("wet")', 'Gap("cannot_measure", c)'])
+@pytest.mark.parametrize("use", ["decide(c)", "lost = decide(c)", "emit(c, decide(c))"])
+def test_lox_check_requires_an_answer_from_a_helper(tmp_path: Path, use: str, answer: str) -> None:
+    from tests.test_plain_review import project
+    from tests.test_settings_decorator import PARK, command
+
+    file = project(tmp_path) / "chute_survey.py"
+    body = f"if c.is_wet:\n        {use}\n    return Pass()"
+    if use.startswith("emit"):
+        body = f"{use}\n    emit(c, Pass())\n    return Done()"
+    file.write_text(with_helper(body, answer))
+    assert "emit(other, lambda: decide(…))" in command(tmp_path, "--text", "check", PARK, status=1)
+
+
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
+@pytest.mark.parametrize("message", ["survey missing", "short ride"])
+def test_one_line_reason(tmp_path: Path, separator: str, message: str) -> None:
+    reason = f"dry{separator}second line"
+    file = tmp_path / "bad.py"
+    file.write_text(SURVEY.replace(message, reason))
+    with pytest.raises(SchemaError, match="visible literal reason"):
+        settings.read(file)
+    assert not core.valid_reason(reason)
+
+
+def test_lambda_keeps_the_helper_gap_on_the_emission(tmp_path: Path) -> None:
+    source = with_helper(
+        "emit(c, lambda: decide(c))\n    return Done()", 'Gap("cannot_measure", c) if c.is_wet else Fail("dry")'
+    )
+    source += """
+EXAMPLES = [
+    Example("Wet", [draw(Chute, "C", [(0, 0), (1, 0)], is_wet=True)], no_verdict("C@C", "cannot_measure")),
+    Example("Dry", [draw(Chute, "C", [(0, 0), (1, 0)], is_wet=False)], fails("C@C", "dry", at=(0, 0))),
+]
+"""
+    rule, wasm = compile_rule(tmp_path, source)
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
