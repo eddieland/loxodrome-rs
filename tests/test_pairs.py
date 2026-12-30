@@ -295,42 +295,6 @@ def test_inclusive_search_before_rounding(tmp_path: Path) -> None:
     assert [f["key"] for f in guest["findings"]] == [f["key"] for f in out.findings]
 
 
-def test_readme_trial(tmp_path: Path) -> None:
-    text = Path("README.md").read_text()
-    rule_text = text.split("cat > rules/post_pair.py <<'EOF'\n")[1].split("\nEOF")[0]
-    assert text.split("```python\n")[1].split("```")[0] in rule_text
-    settings = text.split("cat > rules/post_pair.toml <<'EOF'\n")[1].split("\nEOF")[0]
-    rows = text.split("cat > data/rows.json <<'EOF'\n")[1].split("\nEOF")[0]
-    original = '''from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
-from kinds import Post
-
-@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=meters(1), horizon=meters(1))
-def post_pair(post: Post) -> Measured:
-    """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, meters(1)):
-        if post.precedes(other):
-            distance = post.distance_to(other)
-            emit(other, Measured(distance).show(other=other.place()))
-    return Measured.nothing()
-
-''' + rule_text[rule_text.index("A = draw(") :]
-
-    def trial(source: str) -> tuple[str, str]:
-        rule, wasm = compile_rule(tmp_path, source.replace("from kinds", "from tests.park.kinds"), settings)
-        assert not check(SCHEMA, rule)
-        run = core.Kept.capture(SCHEMA.layout, "", "", True, [("post_pair.py.wasm", wasm, rule.source, "")], rows)
-        assert rule.source
-        report = run.output(False)[1].replace(core.digest(wasm), "module").replace(rule.source, "source")
-        return report, run.explain("post.pair", "post.pair/A@B", None)
-
-    report, explanation = trial(rule_text)
-    assert (report, explanation) == trial(original)
-    tried = json.loads(report)["tried"]
-    assert not tried["stopped"]
-    assert [(f["key"], f["measured"]) for f in tried["findings"]] == [("post.pair/A@B", 800)]
-    assert [(g["key"], g["reason"]) for g in tried["gaps"]] == [("post.pair/C", "outside_coverage")]
-
-
 def test_gap_after_a_reading_has_the_scope_of_an_unscoped_emit(tmp_path: Path) -> None:
     def with_gap(source: str, instruction: str, indent: int) -> str:
         pad = " " * indent

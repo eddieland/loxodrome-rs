@@ -160,11 +160,3 @@ return Done()
 
 Use this option directly in a `for` loop over the same kind. It yields only
 larger ids, nearest first. Existing `post.precedes(other)` guards still work.
-
-### Other languages
-
-Only Python has the new form. These are sketches for the other two libraries.
-TypeScript could use `each: pairs(Post, { within: meters(2) })`.
-Its `judge(post, other)` would return one reading with the other place.
-Rust could use `.pairs::<Post>(meters(2.))` on the rule.
-Its `fn judge(post: Post, other: Post) -> Judged<Length>` would return one measurement.
