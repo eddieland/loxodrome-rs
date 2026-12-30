@@ -86,7 +86,11 @@ _T = TypeVar("_T", bound=Value, default=Any)
 
 @dataclass(frozen=True)
 class Comparison:
-    """A reading and the declared limit for the engine to compare."""
+    """One reading paired with its limit, as in `count <= max_posts`.
+
+    Give the comparison directly to `check`. Using it as a condition in
+    `if`, `and` or `or` raises TypeError.
+    """
 
     reading: Value
     limit: Limit
@@ -211,27 +215,37 @@ def limit(*, round_to: _Q) -> _Fits[_Q]: ...
 @typing.overload
 def limit() -> _Fits[int]: ...
 def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
-    """Declare a threshold in a rule signature. Omit the value for a separate settings file."""
+    """Give a limit its default value in the rule signature.
+
+    The parameter type chooses the comparison. For a count, write
+    `max_posts: AtMost[int] = limit(3, why="Room for three posts")`.
+    For a quantity, give the value its unit and choose `exact=True` to
+    compare the full reading or `round_to=mm(1)` to round to millimetres.
+
+    Write literal values. Use `range` to bound the values a profile can
+    choose. If the numbers live in TOML, leave out the value, range and
+    reason here, keeping the comparison choice for a quantity.
+    """
     return _Fits(f"limit({value!r})")
 
 
 def at_most(reading: _T, limit: AtMost[_T]) -> Comparison:
-    """Allow equality at a maximum."""
+    """Use `at_most(reading, limit)` in `check` for `reading <= limit`. Equality passes."""
     return limit >= reading
 
 
 def at_least(reading: _T, limit: AtLeast[_T]) -> Comparison:
-    """Allow equality at a minimum."""
+    """Use `at_least(reading, limit)` in `check` for `reading >= limit`. Equality passes."""
     return limit <= reading
 
 
 def below(reading: _T, limit: Below[_T]) -> Comparison:
-    """Require strictly less than the limit."""
+    """Use `below(reading, limit)` in `check` for `reading < limit`. Equality fails."""
     return limit > reading
 
 
 def above(reading: _T, limit: Above[_T]) -> Comparison:
-    """Require strictly more than the limit."""
+    """Use `above(reading, limit)` in `check` for `reading > limit`. Equality fails."""
     return limit < reading
 
 
@@ -682,11 +696,15 @@ class Measured:
 
 
 class Checked(Measured):
-    """The measurements in one check."""
+    """The answer from `check`. Use `-> Checked` on a helper that always returns a check."""
 
 
 class Skip(Measured):
-    """Leave this subject out. Format 3 keeps the reason in the source."""
+    """Return `Skip("short ride")` when the rule does not apply to this subject.
+
+    Give a nonempty reason in the source. Format 3 leaves it out of reports.
+    A skip gives no pass, finding or gap.
+    """
 
     def __init__(self, why: str) -> None:
         if not why.strip():
@@ -696,7 +714,10 @@ class Skip(Measured):
 
 
 class Done(Measured):
-    """Finish a rule that sends its answers with emit."""
+    """Return `Done()` after the loop that sends individual answers with `emit`.
+
+    This finishes the rule even when the loop found no partners.
+    """
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -704,12 +725,18 @@ class Done(Measured):
 
 @dataclass(frozen=True)
 class Gap:
-    """The map lacks evidence about this thing."""
+    """Report missing evidence that prevents a verdict.
+
+    Give the gap reason and the affected thing, as in
+    `return Gap("missing_link", frame)`. A gap counts as neither a pass
+    nor a finding.
+    """
 
     reason: str
     about: Thing
 
 
+#: The return type of a plain rule. Return a check, a skip, a gap or `Done()` after sending answers with `emit`.
 Result = Checked | Skip | Done | Gap
 
 
@@ -725,7 +752,18 @@ def check(
     could_grow: Gap | None = None,
     **places: Ground | Point,
 ) -> Checked:
-    """Give all readings together. The first declared limit leads the finding."""
+    """Compare each reading with its limit in one answer.
+
+    Give every limit exactly once, separated by commas, as in
+    `return check(start <= max_start_mm, end <= max_end_mm)`.
+    All comparisons must hold to pass. The first limit in the signature
+    leads the finding even if you write the comparisons in another order.
+
+    Use `at=post` to pin the finding and a named place such as `beside=other`
+    to show a second location. For a single reading that can only increase,
+    supply `could_grow=Gap(reason, about)` to report that gap if the reading
+    so far cannot settle the comparison.
+    """
     additional = [number.name for number in _numbers.get() if not isinstance(number, Input)]
     values: dict[str, Value] = {}
     for pair in (first, *others):
@@ -750,7 +788,12 @@ def check(
 
 
 def distance(a: Ground | Point | Line | Area, b: Ground | Thing) -> Length:
-    """Measure the minimum plan distance between places or drawings."""
+    """Return the shortest distance between two places or drawings, ignoring height.
+
+    For example, `distance(frame.start(), post)` measures from the start
+    of the frame to the post. A point supplies its place. An area includes
+    its interior.
+    """
     return a.distance_to(b)
 
 
@@ -760,12 +803,21 @@ class _SurveyedLine(Protocol):
 
 
 def height_at(line: _SurveyedLine, place: Ground) -> Length:
-    """Interpolate height at a place on the line, raising NoVerdict for a missing sample."""
+    """Read the surveyed height at a place on a line, interpolating between vertices.
+
+    For the starting height use `height_at(chute, chute.start())`.
+    A missing sample needed for the reading raises NoVerdict with reason
+    `missing_height`.
+    """
     return line.geometry.height_at(place)
 
 
 def knows_height(line: _SurveyedLine, place: Ground) -> bool:
-    """Whether the survey has a height at this place."""
+    """Return whether the survey can give a height here, even between vertices.
+
+    Test this before calling `height_at` if the rule can use other evidence
+    when the height is missing.
+    """
     return line.geometry.knows_height(place)
 
 
