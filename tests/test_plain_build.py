@@ -15,7 +15,7 @@ from tests.test_plain_checks import WRONG
 SCHEMA = Use(Path("tests/park")).schema
 SOURCE = '''
 from loxodrome.rules import (
-    AtMost, Above, Example, Length, Result, check, draw, fails, height_at, limit, mm, rule,
+    AtMost, Above, Example, Height, Length, Result, check, draw, fails, height_at, limit, mm, rule,
     above, at_most, setting, Skip, no_verdict,
 )
 from tests.park.kinds import Chute
@@ -23,8 +23,8 @@ from tests.park.kinds import Chute
 @rule("chute.dual", version=1, severity="error")
 def dual(
     chute: Chute,
-    top_mm: AtMost[Length] = limit(mm(2000), round_to=mm(1), range=(mm(1500), mm(2500)), why="platform"),
-    bottom_mm: Above[Length] = limit(mm(0), exact=True, range=(mm(-1), mm(150)), why="off the ground"),
+    top_mm: AtMost[Height] = limit(mm(2000), round_to=mm(1), range=(mm(1500), mm(2500)), why="platform"),
+    bottom_mm: Above[Height] = limit(mm(0), exact=True, range=(mm(-1), mm(150)), why="off the ground"),
     run_mm: Length = setting(mm(500), range=(mm(300), mm(700)), why="skip steps"),
 ) -> Result:
     """Check the start and end heights."""

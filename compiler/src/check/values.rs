@@ -7,7 +7,7 @@ use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_PROPERTY, COUNT, Helper, Op, Own, VALUES, at as offset};
 use crate::types::{THING, Type};
-use crate::units::{ANGLE, AREA_SIZE, BEARING_ADVICE, DURATION, SPEED, UNIT_PRODUCT};
+use crate::units::{ANGLE, AREA_SIZE, BEARING_ADVICE, DURATION, HEIGHT_ADVICE, SPEED, UNIT_PRODUCT};
 use crate::world::{Holds, Item};
 
 impl Body<'_, '_> {
@@ -520,6 +520,7 @@ impl Body<'_, '_> {
         return Ok(());
       }
       [one, two] if one.is_number() && two.is_number() => one.join(two),
+      [Type::Height, Type::Height] => Some(Type::Height),
       [Type::Bearing, Type::Bearing] if equality => Some(Type::Bearing),
       [Type::Bearing, _] | [_, Type::Bearing] => return Err(Problem::new(at, BEARING_ADVICE)),
       [Type::Quantity(one), Type::Quantity(two)] if one == two => Some(kinds[0].clone()),
@@ -720,6 +721,9 @@ impl Body<'_, '_> {
     let result = match (&one, sign, &two) {
       (a, "+" | "-" | "*", b) if whole(a) && whole(b) => Type::Int,
       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
+      (Type::Height, "-", Type::Height) => Type::length(),
+      (Type::Height, "+" | "-", b) | (b, "+", Type::Height) if *b == Type::length() => Type::Height,
+      (Type::Height, _, _) | (_, _, Type::Height) => return Err(Problem::new(at, HEIGHT_ADVICE)),
       (Type::Bearing, "+", Type::Quantity(q)) if q.number == ANGLE => {
         out.append(&mut second);
         out.extend([float(1e6), Op::W(W::F64Mul)]);
@@ -785,7 +789,7 @@ impl Body<'_, '_> {
       self.whole(helper, at, out);
       return Ok(result);
     }
-    let check_quantity = self.checked_units() && matches!(result, Type::Quantity(_));
+    let check_quantity = self.checked_units() && matches!(result, Type::Height | Type::Quantity(_));
     if check_quantity {
       self.quantity_number(&one, left.at, out);
       self.quantity_number(&two, right.at, &mut second);

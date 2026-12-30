@@ -52,8 +52,9 @@ fn annotation(arg: &Parameter) -> (&str, &str) {
   }
 }
 
-fn declaration(arg: &Parameter) -> Done<Expr> {
+fn declaration(arg: &Parameter, height: bool) -> Done<Expr> {
   let (direction, of) = annotation(arg);
+  let of = if height { "Length" } else { of };
   let at = arg.at;
   let wrong = || Problem::new(at, format!("write the type and default of {}", arg.name));
   let Some(Expr {
@@ -75,7 +76,7 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
   let exact = options.iter().find(|(k, _)| k == "exact");
   let step = options.iter().find(|(k, _)| k == "round_to");
   if of != "int" {
-    args.push(id(of, at));
+    args.push(id(if height { " Length" } else { of }, at));
   }
   if input || of == "int" {
     if exact.is_some() || step.is_some() {
@@ -151,6 +152,7 @@ struct Limit {
   key: String,
   direction: String,
   of: String,
+  height: bool,
 }
 
 type Limits = BTreeMap<String, Limit>;
@@ -203,9 +205,15 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
   let mut first = None;
   let mut body = vec![];
   let count = main.parameters.iter().take_while(|arg| arg.default.is_none()).count();
+  // Only the built-in Height is erased to a Length at the limit boundary.
+  let heights = file
+    .imports
+    .iter()
+    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Height" && here == word);
   for arg in main.parameters.drain(count..) {
-    let declared = declaration(&arg)?;
     let (direction, of) = annotation(&arg);
+    let height = heights && of == "Height" && direction != "Input";
+    let declared = declaration(&arg, height)?;
     if direction == "Input" {
       let Kind::Call(_, args, _) = &declared.kind else {
         unreachable!()
@@ -219,6 +227,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
           key: arg.name.clone(),
           direction: direction.into(),
           of: of.into(),
+          height,
         },
       );
       if first.is_none() {
@@ -261,7 +270,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
     function.returns = Some(id(" Measured", function.at));
     checks.body(&mut function.body, &limits, &mut next)?;
   }
-  for word in ["Input", "setting", "Measured", "also", "NoVerdict"] {
+  for word in ["Input", "setting", "Measured", "also", "NoVerdict", "Length"] {
     file
       .imports
       .push(("loxodrome.rules".into(), word.into(), at, format!(" {word}")));
@@ -401,6 +410,12 @@ impl Checks {
         let local = format!(" reading {}", limit.key);
         statements.push(assign(&local, reading.clone()));
         id(&local, reading.at)
+      };
+      let reading = if limit.height {
+        let at = reading.at;
+        method(reading, "above_datum", vec![], vec![], at)
+      } else {
+        reading
       };
       if readings.insert(&limit.key, reading).is_some() {
         return Err(Problem::new(

@@ -58,6 +58,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         add("Slope", &["over"]);
       }
     }
+    Type::Height => add("Height", &["above_datum"]),
     Type::Bearing => add("Bearing", &["count", "turn_to"]),
     Type::Profile => add(
       "Profile",
@@ -157,7 +158,15 @@ impl Body<'_, '_> {
           at: first.at,
           kind: Kind::Attribute(Box::new(first.clone()), "geometry".into()),
         };
-        return self.method(&owner, word, rest, named, at, out);
+        let kind = self.method(&owner, word, rest, named, at, out)?;
+        return Ok(if word == "height_at" { Type::Height } else { kind });
+      }
+      Some(Item::Known("Height")) => {
+        let ([level], []) = (values, named) else {
+          return Err(Problem::new(at, "Write Height(m(250)) for a level above the datum."));
+        };
+        self.fitting(level, &Type::length(), "Height takes", out)?;
+        return Ok(Type::Height);
       }
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
@@ -1045,7 +1054,7 @@ impl Body<'_, '_> {
     let helper = match of {
       Type::Bearing => return Err(Problem::new(at, crate::units::BEARING_ADVICE)),
       Type::Int => Helper::SortInt,
-      Type::Float | Type::Quantity(_) => Helper::SortFloat,
+      Type::Float | Type::Height | Type::Quantity(_) => Helper::SortFloat,
       Type::Unknown => return Ok(()),
       other => {
         let text = format!("a compiled rule sorts numbers and quantities, not {}", other.shown());
@@ -1160,6 +1169,12 @@ impl Body<'_, '_> {
       return self.own(number, true, (values, named), at, out);
     }
     let Some((base, _)) = words_of(&kind).into_iter().find(|&(_, word)| word == name) else {
+      if name == "above_datum" {
+        return Err(Problem::new(
+          at,
+          "Use height_at(line, place) for a height, or declare a length limit with AtMost[Length].",
+        ));
+      }
       return Err(self.unknown_word(&kind, name, at));
     };
     self.shared.used.calls.insert(format!("{base}.{name}"));
@@ -1301,6 +1316,7 @@ impl Body<'_, '_> {
         self.exact(at, out);
         return Ok(Type::length());
       }
+      (Type::Height, "above_datum") => return Ok(Type::length()),
       (Type::Bearing, "count") => {
         let factor = 1e6 * self.factor(ANGLE, &values[0])?;
         out.extend([float(factor), Op::W(W::F64Div)]);

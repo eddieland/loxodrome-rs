@@ -38,7 +38,7 @@ def chute_ends(
     depth = pit.depth
     if depth is None:
         return Skip("no sand")
-    height = height_at(chute, end)
+    height = height_at(chute, end).above_datum()
     if chute.is_wet:
         height = height * 2
     return check(max(height - depth, Length.zero()) <= max_fall_mm, at=end)

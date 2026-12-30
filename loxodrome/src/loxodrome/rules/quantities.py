@@ -72,6 +72,9 @@ def _digits(value: float) -> str:
     return "0" if value == 0 else repr(value).removesuffix(".0")
 
 
+_HEIGHT_ADVICE = "Subtract two heights for a fall, or write height.above_datum() for the length above the datum."
+
+
 class _Reading:
     __slots__ = ("_base",)
     _base: float
@@ -85,6 +88,8 @@ class _Reading:
 
     def _need(self, other: object, doing: str) -> None:
         if type(other) is not type(self):
+            if isinstance(self, Height) or isinstance(other, Height):
+                raise TypeError(_HEIGHT_ADVICE)
             if isinstance(other, Quantity) and type(self).__name__ == type(other).__name__:
                 name = type(self).__name__
                 raise TypeError(f"the schema's {name} and the built-in {name} cannot mix")
@@ -101,7 +106,35 @@ class _Reading:
             raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")
 
 
-class Quantity(_Reading):
+class _Ordered(_Reading):
+    __slots__ = ()
+
+    def __lt__(self, other: Self) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
+        self._need(other, "compare")
+        return self._base < other._base
+
+    def __le__(self, other: Self) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
+        self._need(other, "compare")
+        return self._base <= other._base
+
+    def __gt__(self, other: Self) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
+        self._need(other, "compare")
+        return self._base > other._base
+
+    def __ge__(self, other: Self) -> bool:
+        if isinstance(other, _Threshold):
+            return NotImplemented
+        self._need(other, "compare")
+        return self._base >= other._base
+
+
+class Quantity(_Ordered):
     """A count and its unit, converted to whole base units on construction.
 
     Define `units` on a subclass. Each factor gives the number of base
@@ -170,6 +203,8 @@ class Quantity(_Reading):
         return self.of_base(whole(self._base / factor) * factor)
 
     def __add__(self: _Own, other: _Own) -> _Own:
+        if isinstance(self, Length) and isinstance(other, Height):
+            return NotImplemented  # pyrefly: ignore[bad-return]
         self._need(other, "add")
         return self.of_base(self._base + other._base)
 
@@ -223,30 +258,6 @@ class Quantity(_Reading):
 
     def __abs__(self: _Own) -> _Own:
         return self.of_base(abs(self._base))
-
-    def __lt__(self: _Own, other: _Own) -> bool:
-        if isinstance(other, _Threshold):
-            return NotImplemented
-        self._need(other, "compare")
-        return self._base < other._base
-
-    def __le__(self: _Own, other: _Own) -> bool:
-        if isinstance(other, _Threshold):
-            return NotImplemented
-        self._need(other, "compare")
-        return self._base <= other._base
-
-    def __gt__(self: _Own, other: _Own) -> bool:
-        if isinstance(other, _Threshold):
-            return NotImplemented
-        self._need(other, "compare")
-        return self._base > other._base
-
-    def __ge__(self: _Own, other: _Own) -> bool:
-        if isinstance(other, _Threshold):
-            return NotImplemented
-        self._need(other, "compare")
-        return self._base >= other._base
 
     def __bool__(self) -> bool:
         raise TypeError(f"{self!r} is neither true nor false: compare it with {type(self).__name__}.zero()")
@@ -312,6 +323,49 @@ class Length(Quantity):
         return super().__mul__(times)
 
     __mul__ = _multiply
+
+
+class Height(_Ordered):
+    """A surveyed level. Subtract another height to get a signed length."""
+
+    __slots__ = ()
+
+    def __init__(self, level: Length) -> None:
+        if type(level) is not Length:
+            raise TypeError(_HEIGHT_ADVICE)
+        self._base = level._base
+
+    def above_datum(self) -> Length:
+        """Return the signed length measured from the map's datum."""
+        return Length.of_base(self._base)
+
+    def __add__(self, offset: Length) -> Height:
+        if type(offset) is not Length:
+            raise TypeError(_HEIGHT_ADVICE)
+        return Height(self.above_datum() + offset)
+
+    __radd__ = __add__
+
+    @overload
+    def __sub__(self, other: Height) -> Length: ...
+    @overload
+    def __sub__(self, other: Length) -> Height: ...
+
+    def __sub__(self, other: Height | Length) -> Length | Height:
+        if isinstance(other, Height):
+            return self.above_datum() - other.above_datum()
+        return Height(self.above_datum() - other)
+
+    def _refuse(self, *others: Never) -> Never:
+        raise TypeError(_HEIGHT_ADVICE)
+
+    __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _refuse
+
+    def __bool__(self) -> bool:
+        raise TypeError(_HEIGHT_ADVICE)
+
+    def __repr__(self) -> str:
+        return f"Height({self.above_datum()!r})"
 
 
 class Duration(Quantity):
