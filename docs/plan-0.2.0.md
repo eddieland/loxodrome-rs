@@ -1,52 +1,57 @@
 # 0.2.0 proposal · One rebuild
 
-**Rebuild once so a bad seat count only blocks rules that read it, then see the verdict on save and
-the first decision that changed it.**
+**After one rebuild, see how each finding was decided, keep unrelated checks running on bad data
+and trace the first changed decision on save.**
 
-Ship directly after 0.1.1. Finish filed fixes and work in progress first. Keep old bundles working
-through 0.1.x. The owner decides these three questions.
+Ship directly after 0.1.1 and the filed fixes. **0.1.1 includes findings without a pin**
+([`rules/no-place`](https://github.com/eddieland/loxodrome-rs/blob/fd14c84ace3ed56b371ecf9dc112aad1fea64c89/docs/results.md)).
+When no kind in the key declares geometry, list the unsigned permit with `at: null` and
+`no_place: true`. Still show any named places. An omitted optional drawing can never earn that
+flag.
 
-## 1. Must each new quantity limit say what counts?
+## Rounding is decided
 
-[study/rounding · 7e3c7c2](https://github.com/eddieland/loxodrome-rs/blob/7e3c7c2d3b9260009d59a1914b85b93c15ae6f9e/docs/study-rounding.md)
-recommends **yes**. The choice is open. At a 1500 mm maximum, try **1500.03, 1500.3 and 1500.5 mm**
-in order. Costs use the hundred rules below.
+Every new limit on length, weight or another quantity must say **compare the full reading** or
+**round to a stated step**. The guide should suggest nearest 1 mm for lengths. There is no default.
+Never infer a choice from the name’s suffix. Counts and yes/no rules need no rounding choice.
 
-| Choice | Answers | Effect on existing work |
-| --- | --- | --- |
-| Yes, require full or a written step | Three failures at full. Pass, pass, fail at 1 mm | Reject omissions in a new source edition. Pin 63 implicit steps in 60 files on conversion. |
-| No, keep the named unit | Pass, pass, fail | Zero edits. Keep full opt-in. Changing mm to cm can change a verdict. |
-| Full by default instead | Three failures | Review 63 limits or pin them. Two of four nominal 2 m drawings exceeded 2 m. |
-| Allow 0.5 mm slack | Three passes | Review 57 implicit lengths. This changes the requirement. |
-| Withhold if ±0.16 mm straddles the edge | Gap, fail, fail | Justify bounds for 63 limits. The grid supplies no universal bound. |
+1. **Validate before judging.** Require a choice for each primary and additional quantity limit.
+   Check that each step is positive and has the right dimension. Convert to base units. Refuse the
+   step unless the limit, both ends of any band and every value allowed by ranges, shared settings,
+   profiles and exceptions are multiples of it. A 10 mm step fits 1500 mm but fails if 1501 is
+   allowed. Reject bands with no possible failure.
+2. **Compare once.** Keep the raw return in the [judge](../engine/src/judge.rs). Show the
+   comparison on every finding and in `explain`. For a strict “below 2000 mm”,
+   `1999.957 -> 2000 mm, nearest 1 mm` fails. The full reading passes. Test both sides, equality,
+   halves away from zero, unit renames, bounds and replay across hosts. Audit internal rounding in
+   `chute.run`. Example tolerances never change verdicts.
+3. **Upgrade before enforcing.** Extend `lox upgrade` to preview and write the step each 0.1.x
+   limit used, including implicit choices, in Python, TypeScript, Rust and TOML. Preserve full
+   readings. Stop [settings](../engine/src/settings.rs) from discarding explicit `rounded`. Require
+   an empty second preview and unchanged verdicts across profiles.
+   [The study on `study/rounding`](https://github.com/eddieland/loxodrome-rs/blob/7e3c7c2d3b9260009d59a1914b85b93c15ae6f9e/docs/study-rounding.md)
+   preserved 9,389 saved comparisons by pinning. Repeat the comparison after rewriting source.
 
-All options fit format 3 if writers encode choices and old readers reject unknown fields. Changing
-the meaning of omission needs 4. Preserve existing choices and whole counts either way. Defer slack
-and uncertainty. Example tolerances never change verdicts.
+## Two questions for the owner
 
-In the study, changing units flipped 508 of 4,638 quantity comparisons. Pinning preserved all 9,389
-saved comparisons. Build a preview and automatic repair for primary and additional limits in all
-languages and TOML. Preserve explicit choices through profiles, reuse and replay.
-[Settings](../engine/src/settings.rs) can discard explicit `rounded`. Reject misaligned steps and
-bands with no possible failure. Show return, step and effective edge in `explain`. Test ties,
-strict limits, exceptions and bounds across hosts. Audit internal rounding in `chute.run`. Without
-agreement and a tested repair, keep today’s default throughout 0.2.x.
+**How should a return show the comparison and its limit?** `Measured(...)` hides both the
+comparison and the limit. The signature check needs `Measured(1)` or `Measured(0)` and a made-up
+limit. Compare two or three spellings on `study/verdicts`. I recommend naming the comparison and
+limit at return, putting the rounding choice on the limit and returning yes/no directly. Keep old
+forms working. Settle the return and limit syntax together. If readers still have to hunt for the
+limit, revise the spelling before shipping either change.
 
-## 2. Spend one rebuild on property ranges?
+Test a computed case too. A measured turn selects the straight or bend clearance.
+[`limits_by`](numbers.md) uses stored properties and `also` expects every reading. Let the rule
+return a case and a reading. Compare only against the selected named limit. Record both for replay.
+Test both branches, a profile override and an unknown turn that leaves a gap.
 
-**Recommend yes.** Format 3 silently passed six seats against a simulated 0–5 range with matching
-digests in nine probes (three languages × rows, tables and packed maps). Use one format 4 for all
-schemas, rules and measurements. Refuse unknown property fields. A scratch Rust reader accepted 13
-layouts and refused all 13 with an unfamiliar bound. If declined or readers disagree, stay on 3 and
-defer ranges until another breaking release.
-
-## 3. Can a finding lack coordinates?
-
-**Recommend yes now.** Move `rules/no-place` from 0.1.1. An unsigned permit becomes a finding (exit
-1 can become 4). Update each plotter once for `at: null` with `no_place: true`, a
-[report break](rule-stability.md). Require every kind in the key to lack geometry by definition.
-Test mixed links, emissions and replay. Keep stops through 0.2.x if declined or if a missing
-drawing can earn the flag.
+**Include layout format 4 for ranges in the rebuild?** I recommend yes. Format 3 silently passed
+six seats against simulated bounds of 0–5 with matching digests in nine probes (three languages ×
+rows, tables and packed maps). Switch all layouts, rules and measurements together. Require strict
+readers across hosts. A scratch reader accepted 13 layouts and rejected all 13 with an unknown
+bound. If declined, defer ranges. Explicit comparisons can use new rule fields that older readers
+reject on 3. Never reinterpret an omission.
 
 **Keep** WebAssembly, host calls, TOML, repeated keys, trials and exit order. Drop only stale
 builds. Avoid mass edits. Later alias `Band` as `FailBetween`, `near_if_covered` as `try_near` and
@@ -55,13 +60,13 @@ and public `Drawn`.
 
 ## Merge as each part passes
 
-Run schema, settings and compiler work in parallel. Land independent fixes first. Agree on
-comparison fields, update readers and writers together, then merge ranges and permits.
+Work on comparisons, schema and watch in parallel. Land independent fixes when ready. Merge returns
+and rounding together with the upgrade, readers, writers and reports. Then enable ranges and verify
+settings, lint and replay.
 
-**Schema.** `schema/messages` pointed to three bad declarations at once. All 52 outputs matched (13
-schemas × four printers). `schema/typescript` passed four Node tests. Keep one writer and replace
-`kinds.ts` only on success. Review edits if the generation record is lost. Skip `schema/editor`’s
-second grammar (15 of 40 mistakes).
+**Schema.** `schema/messages` located three errors together. All 52 outputs matched (13 schemas ×
+four printers). `schema/typescript` passed four Node tests. Use one writer and replace `kinds.ts`
+only on success. Skip `schema/editor`’s second grammar (15 of 40 mistakes).
 
 [`schema/review`](https://github.com/eddieland/loxodrome-rs/blob/a666ad4ae59268045cabbb92e414f7359d5ced7a/docs/schema-review.md#property-ranges-after-010)
 proposes inclusive bounds. `schema/ranges` has tests only. Include both ends in the digest and
@@ -69,8 +74,7 @@ check base units once on load. At `seats = -1` flag the row once. Keep links and
 Only seat readers get a `schema` gap with that cause. Promote four expected failures to CI. Require
 nine gaps for six seats. Test equality, omission, null, repair, pieces and replay.
 
-**Inline settings.** Follow Python’s 0.1.1 default on `rules/settings-decorator`. `lox upgrade`
-leaves files in place. Extend the
+**Inline settings.** Match Python’s `rules/settings-decorator` in 0.1.1. Extend the
 [TypeScript options and Rust builder](https://github.com/eddieland/loxodrome-rs/blob/b50930a9efe4946fa80b7007d12d5feac1b41931/docs/settings-decorator.md).
 Reject duplicates. Match TOML on examples, shared limits, exceptions, trials and profiles.
 
@@ -99,45 +103,49 @@ to its decorator. Cover inline settings in each language.
 - **0.1.x today.** [`turn_deg`](../schema/src/engine.toml) gives +20° from 350° to 10°, −20° back,
   +180° opposite. Its magnitude gives the smaller angle. Coincident points give no direction.
 - **0.1.x links.** Use `link` or `links` with `at_least = 1` for checks on read. Extend
-  `required = true` to validate forward links at load. A format 3 reader refused both probes.
+`required = true` to validate forward links at load. A format 3 reader rejected both new
+declarations.
   Update generators. Test omitted, null, empty and broken links.
-- **0.1.x reuse.** Like line lengths, cache pure readings inside the engine by map revision, thing,
-  operation version and arguments. Count calls across two rules and an edit. Preserve dependencies,
-  gaps and charges. Precompute before splitting to share across workers.
+- **0.1.x reuse.** `rules/measure-once` caches paired and height profiles on one snapshot. Eviction
+  or another worker can repeat work. To measure once per run, precompute before splitting. Test
+  edits, gaps and equal charges.
 - **0.2.0 new words, text first.** Rules see [text IDs](../engine/src/session.rs). Add “contains
   word” and “starts with word” plus Rust accessors. Resolve literals absent from the map
   dictionary. Define case and boundaries. Test “bench”, “benched” and missing text.
-- **Then outlines.** `rules/line-through` joins lines. Add words to unite outlines and list holes
-  for one judgement. Four rectangles enclosing a courtyard leave one hole. Open a side and none
-  remain. Test contact, overlap, reordering and missing shapes. Keep one stored shell. Storing
-  holes would need 4.
+- **Then outlines.** Add words to unite outlines and list holes for one judgement. Four rectangles
+  enclosing a courtyard leave one hole. Open a side and none remain. Test contact, overlap, order
+  and missing shapes. Storing holes would need format 4.
 
-Budget two families of words. Require a blocked park rule, checked imports and `reads`, and
-identical verdicts and gaps across hosts and languages within default budgets. Neither needs 4.
-Keep [core 3](../contract.md#package-and-engine-versions) unless existing words change meaning.
+Require a blocked park rule, checked `reads` and matching verdicts and gaps across hosts and
+languages within budget. Both families can keep the layout and
+[`words_of_core`](../contract.md#package-and-engine-versions) unchanged.
 
 ## Integration and upgrade
 
 **Scratch merges on `954d37f`.** I kept the current side of conflicts to expose later ones. The
-combination is untested. `docs/readme` already matches main. Walks, `docs/find-measurements`,
-study, review, lint and range tests merged cleanly. Reconcile README edits for
-`mend/optional-drawing` and schema tools, guides for decorators, benchmarks and guidance for
-`mend/check-compiles`, the stability guide for `rules/exact-edge`. Permits hit six files including
-judge and explain. Restore both walks and permits in Make. Watch, difference and live hit two, four
-and nine files including Rust probes. Skip `rules/settings-inside`’s trailing TOML and
-`rules/exact-preview`’s blanket switch (17 and 14 conflicting files).
+combination is untested. `rules/line-through`, `docs/find-measurements`, study, review, range tests
+and reuse merged cleanly. Reconcile drawing input, schema tools and lint in the README. Optional
+drawings conflicted in five files, `mend/whole-heights` in judge tests and permits in ten files.
+Resolve pin selection in judge and explain. Test mixed keys, emissions and replay. Reconcile
+decorator imports, `mend/check-compiles` benchmarks and `rules/exact-edge` equality tests. Watch,
+difference and live hit three, five and ten files including Rust probes. Skip
+`rules/settings-inside`’s trailing TOML and `rules/exact-preview`’s blanket switch.
 
-Keep stricter `check` opt-in if it rejects working rules. Test `at_limit` for equality only.
-Require old hosts to refuse new imports. Fourteen focused Python settings tests passed on
-`82c98b8`.
+**Protect 0.1.1.**
+[`rules/optional-drawing`](https://github.com/eddieland/loxodrome-rs/blob/6df4ff3b8967ec8638627032623dfdfd70ec54c3/engine/src/rule.rs#L31)
+requires core revision 4 and refuses old modules even on layout 3. Its partial-search and split-map
+tests passed. Backport the search fix with tests on old modules. Save changed word meanings and
+core 4 for the 0.2.0 rebuild.
 
-**Rehearse on trusted 0.1.1 and candidate checkouts.** Pin `tests/park` to `6b05c12`. Run
+**Rehearse in trusted 0.1.1 and candidate checkouts.** Pin `tests/park` to `6b05c12`. Run
 `uv sync --locked` and `make measures types`. Copy schema, budgets, fresh measures and 32 Python
 rules with matching TOML into `park/`. Preserve paths and import `park.kinds`.
 
 ```sh
 L=.venv/bin/lox
 $L upgrade park
+$L upgrade park --write  # Candidate copy only, after review
+$L upgrade park          # Expect no further edits
 $L check park
 time $L compile park --out fresh
 $L judge park --map tests/park/results.json --record-passes --json \
@@ -145,35 +153,33 @@ $L judge park --map tests/park/results.json --record-passes --json \
 make test-frozen
 ```
 
-Repeat in a clean copy, cycling rules alphabetically to 100 unique filenames and IDs. On 0.1.0
-fresh compilation took **2.08 s** (one Linux run, four CPUs, warm tools). Pinning `rounded` under
-`[comparison]` preserved verdicts. Forcing `exact` stopped 36 rules and three trials on examples. A
-separate format-only rebuild took 4.22 s and matched reports except builds (exit 4, no stops).
-Frozen tests passed on 3 and 4 (12 rules × three languages × three maps).
+Cycle rules alphabetically to 100 distinct filenames and IDs. On 0.1.0 a fresh compile took **2.08
+s** (one Linux run, four CPUs, warm tools). Marking 63 implicit limits `rounded` in 60 TOMLs
+preserved verdicts. Forcing `exact` stopped 36 rules and three trials on examples. A format-only
+rebuild took 4.22 s and matched reports except builds. Frozen tests passed on both layouts (12
+rules × three languages × three maps).
 
-Run `lox schema-change park new.toml` before tightening bounds. On 4 regenerate kinds, layout,
-measures and rules together. Repack maps and recut jobs. Keep original hosts for replay and
-rollback. Review profiles and bump changed rules. Align Python, npm and distance crate at 0.2.0.
-Pin `loxodrome-rules` separately, 0.0.1 to 0.1.0 for incompatible output.
+Run `lox schema-change park new.toml` before tightening bounds. Rebuild kinds, layouts, measures
+and rules together. Repack maps and recut jobs. Keep original hosts for replay and rollback. Align
+Python, npm and distance crate at 0.2.0. Pin `loxodrome-rules` separately, 0.0.1 to 0.1.0 for
+incompatible output.
 
 ## Before release
 
-**Block every known silent pass.** On 0.1.0 an undrawn bench escaped four searches forbidding
-benches within a metre (`near` and `near_if_covered` from post and place). Verify
-`rules/optional-drawing` in 0.1.1. That head and `mend/whole-heights` were unavailable. Require
-four gaps, four findings with the bench at the post and four passes with an empty table. Forty
-controls exposed no other false pass. A skip, absent table or successful piece can mean zero
-comparisons. Demand recorded passes and regressions for every fix.
+**Block known silent passes.** An unlocated bench escaped four searches on 0.1.0 (`near` and
+`near_if_covered` from post and place). Require four gaps for omitted or null drawings. Keep
+findings for known breaches. Require four recorded passes for an empty table. A skip, missing table
+or successful piece can mean zero comparisons.
 
 **One whole map.** Agree on a nonempty set of ports and pin the older check. Time both from load
-through report with identical settings and coverage. Require comparisons for every port. Compare
-repeated keys, passes, readings, gaps, trials and pins. Block unexplained differences, lost
-coverage and unexpected stops. Reject mixed formats both ways.
+through report with identical settings and coverage. Require evidence for each port. Compare
+repeated keys, readings, passes, gaps, trials and pins. Block unexplained differences, lost
+coverage and stops. Reject mixed layouts and core revisions both ways.
 [Freeze and document repairs](rule-changes.md). Require
 `make lint test test-native test-page test-package test-frozen` and
 [`ci-passed` on main](publishing.md).
 
-**Wait for the agreed breaks, schema fixes, fast Python watch, first difference in the terminal and
-map comparison.** Ship without waiting for every port, the page, speed parity, caching or
-unfinished settings and engine words. Lint readiness, warnings, coverage and `--fail` never delay a
+**Wait for rounding and returns, migration, schema fixes, fast Python watch, first difference in
+the terminal and the map comparison.** Other ports, the page, speed parity, caching, unfinished
+settings and new words can follow. Lint readiness, coverage, warnings and `--fail` never delay
 release.
