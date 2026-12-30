@@ -2,7 +2,7 @@
 [project]
 name = "loxodrome-examples"
 version = "0.0.0"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = ["loxodrome"]
 
@@ -36,14 +36,15 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py312"
 # `kinds.py` is printed.
 extend-exclude = ["target", "kinds.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "ANN", "D1"]
 # B008: a quantity never changes, so it can be a default. B905: lengths are checked before.
-ignore = ["ANN401", "B008", "B905", "D105", "D107"]
+# UP0xx: spellings from Python 3.11 and 3.12, off while large branches that use the older ones are open.
+ignore = ["ANN401", "B008", "B905", "D105", "D107", "UP017", "UP040", "UP042", "UP044", "UP046", "UP047"]
 
 [tool.ruff.lint.isort]
 # It is installed. The folder of that name is where it comes from.

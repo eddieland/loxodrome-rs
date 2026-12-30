@@ -74,6 +74,7 @@ impl Fuzzer {
       .iter()
       .map(|s| {
         let mut section = s.section.clone();
+        section["exception_cases"] = json!(self.generator.exception_cases());
         if let Some(sites) = section.get_mut("literals").and_then(Value::as_array_mut) {
           for site in sites {
             if let Some(first) = self.generator.first_case(site) {

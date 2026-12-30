@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
+from itertools import chain
 from pathlib import Path
 from time import monotonic
 
@@ -33,6 +34,8 @@ class Search:
         sections = json.loads(self.engine.sections())
         self.layout = Layout(json.loads(layout), sections)
         self.literals = sections[0].get("literals")
+        self.exception_cases: list[int] = sections[0]["exception_cases"]
+        self.probe_end = 0
         self.advice: dict[str, Record] = {}
         self.rule = sections[0]["rule"]
         self.id = self.rule["id"]
@@ -53,6 +56,7 @@ class Search:
         )
         self.deadline = math.inf
         self.index = 0
+        self.completed = 0
         self.checks = (["against"] if self.command or len(modules) > 1 else []) + [
             c for c in CHECKS if c not in options["skip"] and f"{self.id}={c}" not in options["skip"]
         ]
@@ -69,14 +73,20 @@ class Search:
 
     def run(self) -> Record:
         """Stop at the first witness for this rule, then shrink only that failure."""
-        result: Record = {"rule": self.id, "checks": self.counts, "cases": 0, "seed": self.options["seed"]}
+        result: Record = {"rule": self.id, "checks": self.counts, "seed": self.options["seed"]}
         last = 0.0
-        for i in range(self.options["cases"]):
+        # Keep early witnesses within the same time budget. Only append
+        # exception boundaries beyond the ordinary stream.
+        cases = self.options["cases"]
+        sweep = self.exception_cases if self.options.get("automatic") else ()
+        for i in chain(range(cases), (j for j in sweep if j >= cases)):
             start = monotonic()
             if start + last >= self.deadline:
                 result["incomplete"] = "time budget exhausted"
                 break
             self.index = i
+            if i < cases:
+                self.probe_end = i + 1
             raw = self.engine.map(self.options["seed"], i, self.options["faulty"])
             data = json.loads(raw)
             before = self._judge(data)
@@ -88,16 +98,17 @@ class Search:
                 continue
             if self.options["faulty"] and not before["invalid"]:
                 raise SchemaError(f"expected a schema finding for faulty case {i}")
-            result["cases"] += 1
             self.counts["calls"] += before["calls"]
             self.met.update(before["exceptions"])
             if not before.get("stopped"):
                 self.branches.observe(raw)
             failure = self._check(data, before)
+            self.completed += 1
             if failure:
                 self.witness = (i, data, failure)
                 break
             last = monotonic() - start
+        result["cases"] = self.completed
         result["refused"] = len(self.refused)
         result["refused_checks"] = self.refused_checks
         exceptions = self.rule.get("exceptions", [])
@@ -110,12 +121,17 @@ class Search:
             result["failure"] = self._shrink(data, failure) | {"index": self.index}
             if error := result["failure"].get("error"):
                 result["incomplete"] = error
+        elif not self.options["faulty"] and result["exceptions"]["missing"] and "incomplete" not in result:
+            missed = ", ".join(json.dumps(where, ensure_ascii=False) for where in result["exceptions"]["missing"])
+            result["incomplete"] = f"unreached exceptions: {missed}"
+            retry = min(2**32, max(2 * cases, max(self.exception_cases, default=0) + 1))
+            result["action"] = f"Try again with --cases {retry}."
+            if self.refused:
+                result["action"] += " Check the missed selectors against the schema as well."
         elif len(self.refused) > result["cases"]:
             result.setdefault("incomplete", "the schema refused more than half the generated maps")
         elif any(n > self.counts[check] for check, n in self.refused_checks.items()):
             result.setdefault("incomplete", "the schema refused more than half the maps for a check")
-        elif not self.options["faulty"] and result["exceptions"]["missing"]:
-            result.setdefault("incomplete", "at least one exception was never reached")
         result["branches"] = json.loads(self.branches.report())
         result["intended"] = len(self.used)
         result["skipped"] = self.skipped
@@ -129,7 +145,8 @@ class Search:
         # The parent can kill this process in native code. Publish the exact
         # input before entering it, including transformed and reduced maps.
         pending = self.progress.with_suffix(".tmp")
-        pending.write_bytes(json.dumps({"index": self.index, "map": data, "mode": mode, "edit": edit}).encode())
+        last = {"index": self.index, "map": data, "mode": mode, "edit": edit}
+        pending.write_bytes(json.dumps({"last": last, "cases": self.completed, "refused": len(self.refused)}).encode())
         pending.replace(self.progress)
         raw = self.engine.run(json.dumps(data, sort_keys=True), mode, json.dumps(edit), cuts)
         return dict(json.loads(raw))

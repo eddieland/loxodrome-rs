@@ -60,6 +60,17 @@ Keep `lox check FOLDER`, `lox compile FILE --out FILE.wasm` (writes
 `schema.json` beside the module) and `lox try FILE` for Python.
 Zero means success. Read diagnostics on failure.
 
+## Python 3.10 and 3.11
+
+Version 0.2.0 needs Python 3.12 or newer. On 3.10 or 3.11 do one of these.
+
+- **Stay on 0.1.x.** Keep `loxodrome>=0.1.1,<0.2` in your project. Those
+  versions remain on PyPI.
+- **Raise Python.** In a uv project set `requires-python = ">=3.12"` in
+  `pyproject.toml`, then run `uv python pin 3.12` and `uv sync`. This step
+  alone needs no edit to your rules. You can take it on 0.1.1 first, because
+  that version already runs on 3.12 to 3.14.
+
 ## Repaired wrong pass in 0.1.1
 
 A search could pass after skipping a neighbour with no drawing. Even in

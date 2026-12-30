@@ -168,7 +168,7 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `sign.startswith(("WET", "DRY"))` | test each text separately. Write `text.startswith("A") or text.startswith("B")` | `sign.startswith("WET") or sign.startswith("DRY")` |
 | `str(count)` | a compiled rule has no `str`. Run the file as plain Python to look at values | return the number |
 | `print(count)` | a compiled rule has no `print`. Run the file as plain Python to look at values | look at readings with [explain](commands.rst) |
-| `sum([slope, slope])` | add floats in a loop. Python 3.11 and 3.12 give other last digits with `sum` | `for part in [slope, slope]: slope += part` |
+| `sum([slope, slope])` | add floats in a loop. Python's `sum` corrects for rounding, so its last digits can differ | `for part in [slope, slope]: slope += part` |
 | `sorted(seats, reverse=True)` | `sorted` has no `reverse=` in a compiled rule. Write a loop | `sorted(seats)[::-1]` |
 | `sorted(posts, key=lambda post: post.place().distance_to(bench.start()))` | `sorted` has no `key=` in a compiled rule. Write a loop | `in_order(posts, key=lambda post: post.place().distance_to(bench.start()))` |
 | `round(slope, 1)` | `round` takes one value in a compiled rule | `round(slope * 10) / 10` |

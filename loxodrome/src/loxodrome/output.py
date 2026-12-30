@@ -140,7 +140,7 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
                 issues.append(
                     problem(
                         str(reason or "Counterexample found."),
-                        "Replay this seed and check the example.",
+                        entry.get("action", "Replay this seed and check the example."),
                         entry.get("file"),
                         entry.get("rule"),
                     )

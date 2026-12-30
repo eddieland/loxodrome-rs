@@ -12,9 +12,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite, log, sqrt
 from pathlib import Path
-from typing import Any, Generic, Literal, NoReturn, Protocol
+from typing import Any, Generic, Literal, Never, NoReturn, Protocol
 
-from typing_extensions import Never, TypeVar
+from typing_extensions import TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry

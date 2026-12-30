@@ -314,6 +314,18 @@ impl Generator {
     }
   }
 
+  /// Original case numbers that draw each exception at its primary limit.
+  /// Each settings triple is followed by five probes while literals remain.
+  pub fn exception_cases(&self) -> Vec<usize> {
+    self
+      .edges
+      .iter()
+      .enumerate()
+      .filter(|(_, edge)| edge.role == Role::Primary && edge.place.is_object())
+      .map(|(i, _)| i * 3 + i.min(self.literals.len()) * OFFSETS.len())
+      .collect()
+  }
+
   /// Zero-based case index for a probe near a literal in the source.
   /// Scans the recorded literals in order. A malformed site or one
   /// outside the selected rules gives `None`.
