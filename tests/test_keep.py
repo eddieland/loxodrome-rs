@@ -82,6 +82,13 @@ def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
     assert len(walk["points"]) == 6
 
 
+def test_explain_the_strip_matches_0_1_0_bytes() -> None:
+    # The released CLI wrote the fixture with this relative path in "map".
+    file = Path("tests/post-strip-0.1.0.lox")
+    actual = subprocess.check_output([LOX, "explain", "post.strip/P", file, "--json"])
+    assert actual == file.with_suffix(".explain.json").read_bytes()
+
+
 def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     # At 9811564 a Rust WithSurvey wrapper read the mean height of
     # AnyLine::through([a.end(), b.start()]). B lacks its first sample.
