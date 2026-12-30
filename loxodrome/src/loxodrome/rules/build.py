@@ -234,7 +234,7 @@ def run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *loaded], sources)
+            return write(args, use, layout, rows, files, modules, flags, measures, sources)
         if args.keep:
             from loxodrome.rules.keep import from_files
 

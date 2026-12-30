@@ -10,6 +10,7 @@ use loxodrome_host::Measures;
 use serde_json::{Value, json};
 
 use crate::Failure;
+use crate::schemas::beside;
 
 /// Extensions of rules that someone has to compile first.
 const SOURCES: [&str; 3] = ["py", "rs", "ts"];
@@ -132,6 +133,36 @@ impl Folder {
     twins.sort_unstable();
     let entry = |(file, id, why)| json!({"file": file, "rule": id, "why": why});
     Ok(twins.into_iter().map(entry).collect())
+  }
+
+  /// As [`Self::twins`], and say so as `lox` does.
+  pub fn set_aside(&self) -> Result<Vec<Value>, String> {
+    let twins = self.twins()?;
+    for entry in &twins {
+      let word = |name: &str| entry[name].as_str().unwrap_or_default();
+      eprintln!("{}: set aside: {}", word("file"), word("why"));
+    }
+    Ok(twins)
+  }
+
+  /// The modules without those that were set aside.
+  pub fn left(&self, aside: &[Value]) -> impl Iterator<Item = &String> {
+    let is_aside = |file: &String| aside.iter().any(|entry| entry["file"] == **file);
+    self.modules.iter().filter(move |file| !is_aside(file))
+  }
+
+  /// Refuse to write over anything that the command reads.
+  pub fn separate(&self, file: &str, given: &[Option<&String>], what: &str) -> Result<(), String> {
+    let target = whole(file);
+    // These count even before they exist: the file would become an input.
+    let settings = ["schema.toml", "budgets.toml"].map(|name| join(&self.path, name));
+    let beside = self.modules.iter().map(|name| beside(name, "toml"));
+    let inputs = self.modules.iter().cloned().chain(beside).chain(settings);
+    let given = given.iter().copied().flatten().chain([&self.schema]).cloned();
+    if inputs.chain(given).any(|name| whole(&name) == target) {
+      return Err(format!("Choose a separate output file for the {what}."));
+    }
+    Ok(())
   }
 
   /// The map that was asked for, or the first one of the folder.

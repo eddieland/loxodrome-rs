@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::list;
-use crate::folder::{Folder, join, whole};
+use crate::folder::{Folder, join};
 use crate::spelling::{Dump, path, tags};
 use crate::{Done, Failure, brand, replay, spelling};
 
@@ -64,12 +64,8 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   }
   call.check()?;
   let budgets = Some(join(&folder.path, "budgets.toml")).filter(|file| Path::new(file).is_file());
-  let inputs = [&map, &folder.schema].into_iter().chain(&saved).chain(&profile);
-  let inputs = inputs.chain(&budgets).chain(&folder.modules);
-  let target = whole(&call.out);
-  if inputs.into_iter().any(|file| whole(file) == target) {
-    return Err("Choose a separate output file for the report.".to_owned().into());
-  }
+  folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
+  let aside = folder.set_aside()?;
   let saved = saved.map(|file| read(&file)).transpose()?;
   let passes = saved.as_ref().map_or(passes, |saved| saved.contains_key("passed"));
 
@@ -79,9 +75,10 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   }
   flags.extend(passes.then(|| "--record-passes".to_owned()));
   flags.extend(["--".to_owned(), folder.schema.clone(), map.clone()]);
-  flags.extend(folder.modules.iter().cloned());
+  flags.extend(folder.left(&aside).cloned());
   let known = Known {
     layout: Some(folder.layout.clone()),
+    failed: aside.clone(),
     map_digest: true,
     ..Known::default()
   };
@@ -97,7 +94,8 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   let (mut rows, mut rules) = (json!({}), json!({}));
   if list(&run, "problems").is_empty() {
     rows = serde_json::from_slice(&raw).map_err(|error| format!("{map}: {error}"))?;
-    let modules = folder.rules().iter();
+    // Those of the measurements declare no rule.
+    let modules = folder.left(&aside);
     let modules: Result<Vec<_>, Failure> = modules
       .map(|file| fs::read(file).map_err(|error| Failure::file(&error, file)))
       .collect();

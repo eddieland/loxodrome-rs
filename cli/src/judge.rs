@@ -11,8 +11,9 @@ use loxodrome_host::keep::{Build, Input, Run, new_file, save_file};
 use serde_json::{Map, Value};
 
 use crate::envelope::Answer;
-use crate::folder::{Folder, join, whole};
+use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
+use crate::schemas::beside;
 use crate::spelling::{path, shell};
 use crate::{Done, Failure};
 
@@ -54,11 +55,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if let Some(file) = &budgets {
     loxodrome_schema::budgets(file)?;
   }
-  let aside = folder.twins()?;
-  for entry in &aside {
-    let word = |name: &str| entry[name].as_str().unwrap_or_default();
-    eprintln!("{}: set aside: {}", word("file"), word("why"));
-  }
+  let aside = folder.set_aside()?;
   if keep.is_some() && !aside.is_empty() {
     let why = "Cannot keep an incomplete build. Correct the sources above first.";
     return Err(why.to_owned().into());
@@ -131,9 +128,7 @@ impl Call {
       flags.extend(on.then_some(option));
     }
     flags.extend(["--", &self.folder.schema, &self.map]);
-    let is_aside = |file: &str| self.aside.iter().any(|entry| entry["file"] == file);
-    let modules = self.folder.modules.iter().map(String::as_str);
-    flags.extend(modules.filter(|file| !is_aside(file)));
+    flags.extend(self.folder.left(&self.aside).map(String::as_str));
     let is_judged = self.folder.rules().len() > self.aside.len();
     let known = Known {
       layout: Some(self.folder.layout.clone()),
@@ -181,13 +176,14 @@ impl Call {
 
   /// Judge and save the very same bytes.
   fn keep(&self, file: &str) -> Result<Done, Failure> {
-    self.separate(file)?;
+    let given = [Some(&self.map), self.profile.as_ref()];
+    self.folder.separate(file, &given, "kept run")?;
     let read = |name: &str| fs::read_to_string(name).map_err(|error| Failure::file(&error, name));
     let maybe = |name: Option<&String>| name.map_or(Ok(String::new()), |name| read(name));
     let mut modules: Vec<Build> = Vec::new();
     for name in &self.folder.modules {
       let bytes = fs::read(name).map_err(|error| Failure::file(&error, name))?;
-      let beside = Some(beside(name)).filter(|file| Path::new(file).is_file());
+      let beside = Some(beside(name, "toml")).filter(|file| Path::new(file).is_file());
       modules.push((name.clone(), bytes, None, maybe(beside.as_ref())?));
     }
     let (profile, budgets) = (maybe(self.profile.as_ref())?, maybe(self.budgets.as_ref())?);
@@ -235,27 +231,6 @@ impl Call {
     }
     Ok(Done::Printed(status))
   }
-
-  /// Never replace an input with the run.
-  fn separate(&self, file: &str) -> Result<(), String> {
-    let target = whole(file);
-    let inputs = self.folder.modules.iter().cloned();
-    let inputs = inputs.chain(self.folder.modules.iter().map(|name| beside(name)));
-    // These count even before they exist: the run would become an input.
-    let settings = ["schema.toml", "budgets.toml"].map(|name| join(&self.folder.path, name));
-    let given = [&self.folder.schema, &self.map]
-      .into_iter()
-      .chain(&self.profile)
-      .cloned();
-    if inputs.chain(settings).chain(given).any(|name| whole(&name) == target) {
-      return Err("Choose a separate output file for the kept run.".into());
-    }
-    Ok(())
-  }
-}
-
-fn beside(module: &str) -> String {
-  Path::new(module).with_extension("toml").display().to_string()
 }
 
 fn fields(report: Value) -> Map<String, Value> {
