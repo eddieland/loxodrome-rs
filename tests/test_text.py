@@ -20,9 +20,16 @@ def test_literal_searches_check_both_texts(tmp_path: Path, monkeypatch: pytest.M
     copy("tests/signs/schema.toml", project)
     copy("tests/signs/rules/sign_slow.toml", rules)
     (project / "words.py").write_text('def within(part: str) -> bool:\n    return part in "SLOW"\n')
+    (project / "helpers.py").write_text(
+        "from roadsigns.nested import prefix\n"
+        'def contains(part: str) -> bool:\n    return part in "SLOW"\n'
+        "def starts(part: str) -> bool:\n    return prefix(part)\n"
+    )
+    (project / "nested.py").write_text('def prefix(part: str) -> bool:\n    return "SLOW".startswith(part)\n')
     (rules / "sign_slow.py").write_text(
         '''from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from roadsigns.kinds import Sign
+from roadsigns.helpers import contains as includes, starts
 from roadsigns.words import within
 
 LABEL = "SLOW"
@@ -41,6 +48,10 @@ def sign_slow(sign: Sign) -> Measured:
         match = "SLOW".endswith(words)
     elif sign.part == "helper":
         match = within(words)
+    elif sign.part == "imported":
+        match = includes(words)
+    elif sign.part == "nested":
+        match = starts(words)
     else:
         match = words == sign.words and words in [sign.words]
     return Measured(1 if match else 0).at(sign.place())
@@ -61,7 +72,7 @@ EXAMPLES = [
     exec(compile(path.read_bytes(), str(path), "exec", __future__.annotations.compiler_flag), vars(module))
     use = Use(Path("roadsigns"))
     limit = "🦆" * 1024
-    tests = ["helper", "inside", "outside", "prefix", "suffix"]
+    tests = ["helper", "imported", "inside", "nested", "outside", "prefix", "suffix"]
     rows = [{"id": part, "part": part, "words": limit + "!", "geometry": [0, 0]} for part in [*tests, "equal"]]
     rows.append({"id": "boundary", "part": "outside", "words": limit, "geometry": [0, 0]})
     result = judge(use, {"crs": "OGC:CRS84", "sign": rows}, record_passes=True)

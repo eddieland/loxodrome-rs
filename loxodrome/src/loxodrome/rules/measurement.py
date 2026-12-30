@@ -428,15 +428,14 @@ def editions(schema: Schema, names: Iterable[str]) -> dict[str, str]:
     return {name: declared[name]["edition"] for name in names}
 
 
-def named_in(module: types.ModuleType) -> list[str]:
-    """The measurements that the file of a rule imports, and those in files beside it that it takes words from."""
+def named_in(module: types.ModuleType, *, helpers: list[types.ModuleType] | None = None) -> list[str]:
+    """Find imported measurements and optionally collect the local helper modules visited along the way."""
     folder = Path(module.__file__ or "").resolve().parent.parent
     found: set[str] = set()
-    seen: set[str] = set()
+    seen = {module.__name__}
     left = [module]
     while left:
         one = left.pop()
-        seen.add(one.__name__)
         for value in list(vars(one).values()):
             if isinstance(value, EngineWord):
                 continue
@@ -462,7 +461,10 @@ def named_in(module: types.ModuleType) -> list[str]:
                     ]
                     found.update(here.name for here in some if here.name in used)
             elif Path(getattr(other, "__file__", None) or "/").resolve().is_relative_to(folder):
+                seen.add(other.__name__)
                 left.append(other)
+                if helpers is not None:
+                    helpers.append(other)
     return sorted(found)
 
 

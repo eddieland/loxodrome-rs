@@ -40,23 +40,23 @@ class Loaded:
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
-        if source is not None:
-            _limit_searches(module, file, source)
-        # A rule can use shared functions from words.py, including ones
-        # already imported by the caller before loading the rules.
-        project, _, _ = module.__name__.rpartition("rules.")
-        words = sys.modules.get(project + "words")
-        if words and (shared := getattr(words, "__file__", None)):
-            if Path(shared).resolve() == (file.parent.parent / "words.py").resolve():
-                _limit_searches(words, Path(shared))
         #: Decorated measuring function.
         self.judge: Judge = self.rule.judge
         #: Examples declared by the module, in source order.
         self.examples: list[Example] = getattr(module, "EXAMPLES", [])
         #: Budget multiplier from `budgets.toml` beside the schema.
         self.times = 1
+        helpers: list[types.ModuleType] = []
         #: Names of the measurements that it can ask for.
-        self.measures = named_in(module)
+        self.measures = named_in(module, helpers=helpers)
+        if source is not None:
+            _limit_searches(module, file, source)
+        for helper in helpers:
+            # As in the compiler, only a file at its local import path is a
+            # rule source. A project can also contain a virtual environment.
+            path = Path(*helper.__name__.split(".")).with_suffix(".py")
+            if (origin := getattr(helper, "__file__", None)) and Path(origin).resolve() == path.resolve():
+                _limit_searches(helper, path)
         #: Path to the TOML file with the limit, severity and reason.
         self.beside = file.with_suffix(".toml")
         #: Text of that file, empty if the file is absent.
