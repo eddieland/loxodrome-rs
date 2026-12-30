@@ -155,10 +155,23 @@ class Use:
         return cls(folder, errors=errors)
 
     def forget_rules(self) -> None:
-        """Drop earlier imports together so rules can import one another afresh."""
-        for rule in self.rules:
-            sys.modules.pop(_name(rule.file), None)
-        sys.modules.pop(_name(self.folder / "rules"), None)
+        """After a rewrite, drop all local imports, including helpers and packages."""
+        root = self.folder.resolve()
+        env = Path(sys.prefix).resolve()
+        local = set()
+        for name, module in sys.modules.copy().items():
+            file = getattr(module, "__file__", None)
+            # Namespace packages have search paths instead of a source file.
+            paths = (file,) if file else getattr(module, "__path__", ())
+            for path in paths:
+                source = Path(path).resolve()
+                # The wheel itself can live in a virtual environment under root.
+                if root in env.parents and source.is_relative_to(env):
+                    continue
+                if source.is_relative_to(root):
+                    local.add(name)
+        for name in local:
+            del sys.modules[name]
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""

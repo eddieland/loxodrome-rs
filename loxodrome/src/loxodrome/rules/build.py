@@ -289,7 +289,7 @@ def check(use: Use, rules: list[Loaded], *, structured: bool) -> dict[Path, str]
             if fresh is not rule:
                 if fresh.rule.id != rule.rule.id:
                     raise SchemaError(f"{file}: the rule id changed during validation")
-                if wrong := examples(use.schema, fresh):
+                if wrong := examples(batch.schema, fresh):
                     raise SchemaError("\n      ".join(wrong))
             with _compiler_diagnostic() if structured else nullcontext():
                 batch.compile(file, base, module, False)

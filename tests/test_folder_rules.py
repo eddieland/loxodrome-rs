@@ -580,7 +580,8 @@ def test_check_reloads_the_edited_declaration(garden: Path) -> None:
     run(garden, "compile", "rules/a.py", code=2)
 
 
-def test_check_reloads_imports_after_ruff(garden: Path) -> None:
+@pytest.mark.parametrize("via", ["rules.a", "seat_values", "seats"])
+def test_check_reloads_imports_after_ruff(garden: Path, via: str) -> None:
     a, b = garden / "rules/a.py", garden / "rules/b.py"
     # Make the first import visible in another rule's examples.
     a.write_text(
@@ -588,13 +589,20 @@ def test_check_reloads_imports_after_ruff(garden: Path) -> None:
         + a.read_text()
         + '\nSEATS = 2 if Path(__file__).read_text().startswith("import os") else 5\n'
     )
-    source = b.read_text().replace("from words", "from rules.a import SEATS\nfrom words")
+    if via != "rules.a":
+        (garden / "seat_values.py").write_text("from rules.a import SEATS as SEATS\n")
+    if via == "seats":
+        (garden / "seats").mkdir()
+        (garden / "seats/__init__.py").write_text("from seat_values import SEATS as SEATS\n")
+    source = b.read_text().replace("from words", f"from {via} import SEATS\nfrom words")
     b.write_text(source.replace("mm(2_400), 2", "mm(2_400), SEATS"))
     before = b.read_bytes()
     checked = run(garden, "check", ".", code=1)
     assert not a.read_text().startswith("import os") and b.read_bytes() == before
     assert "FAILS swing.b: 7 examples" in checked and "480 mm" in checked
     assert "ok    swing.a" in checked and "ok    swing.c" in checked
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.b" and "480 mm" in stop["why"]
 
 
 def test_check_json_keeps_compiler_locations(garden: Path) -> None:
