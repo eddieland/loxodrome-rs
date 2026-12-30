@@ -519,6 +519,8 @@ def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Numbe
         no(each, "call pairs with a kind and a distance, such as pairs(Post, within=m(1))")
     if not isinstance(each, ast.Call) or name(each.func) != "pairs":
         return False
+    if len(each.args) == 1 and isinstance(each.args[0], ast.Attribute):
+        no(each, f"for a link, write each={ast.unparse(each.args[0])}")
     if len(each.keywords) != 1 or each.keywords[0].arg != "within":
         no(each, "give pairs a distance, such as within=meters(1)")
     if "reach" in options or "horizon" in options:

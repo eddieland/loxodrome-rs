@@ -346,7 +346,9 @@ def pairs(first: type[_First], /, *, within: Length) -> _Pairs[_First, _First]: 
 def pairs(first: type[_First], second: type[_Second], /, *, within: Length) -> _Pairs[_First, _Second]: ...
 
 
-def pairs(first: type[Thing], second: type[Thing] | None = None, /, *, within: Length) -> _Pairs[Any, Any]:
+def pairs(
+    first: type[Thing], second: type[Thing] | None = None, /, *, within: Length | None = None
+) -> _Pairs[Any, Any]:
     """Judge nearby things together in a plain rule.
 
     With `each=pairs(Post, within=meters(1))`, take two posts in increasing
@@ -357,11 +359,18 @@ def pairs(first: type[Thing], second: type[Thing] | None = None, /, *, within: L
     Give a positive length. It supplies the reach and, for a primary length
     limit, the horizon. Return a check, a skip or a gap for the pair.
     """
+    if isinstance(first, Property) and first.links:
+        raise SchemaError(f"for a link, write each={first!r}")
     if first is second:
         raise SchemaError("give the same kind just once in pairs")
     for kind in (first, second if second is not None else first):
         if not isinstance(kind, type) or not issubclass(kind, Thing) or not kind.table:
             raise SchemaError("give pairs a kind of the schema, such as Post")
+        if kind.shape == "none":
+            raise SchemaError(f"{kind.__name__} has no drawing in the schema. Give pairs a kind with a drawing")
+    if second is not None and (issubclass(first, second) or issubclass(second, first)):
+        parent = second if issubclass(first, second) else first
+        raise SchemaError(f"{first.__name__} and {second.__name__} overlap. Use pairs({parent.__name__}, within=…)")
     if type(within) is not Length or within._base <= 0:
         raise SchemaError("give pairs a positive length, such as within=meters(1)")
     return _Pairs(first, second if second is not None else first, within)

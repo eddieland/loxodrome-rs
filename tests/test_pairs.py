@@ -86,6 +86,33 @@ def test_once_needs_same_kind(tmp_path: Path) -> None:
         compile_rule(tmp_path, ONCE.replace("near(Post, post,", "near(Post, post.place(),"))
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "why"),
+    [
+        ("Frame", "Slide", "overlap. Use pairs(Frame,"),
+        ("Slide", "Frame", "overlap. Use pairs(Frame,"),
+        ("Post", "Permit", "Permit has no drawing"),
+        ("Permit", "Post", "Permit has no drawing"),
+    ],
+)
+def test_ineligible_pair_kinds(tmp_path: Path, first: str, second: str, why: str) -> None:
+    source = (
+        PAIR.replace("import Post", f"import {first}, {second}")
+        .replace("pairs(Post,", f"pairs({first}, {second},")
+        .replace("post: Post", f"post: {first}")
+        .replace("other: Post", f"other: {second}")
+        .split("EXAMPLES =")[0]
+    )
+    file = tmp_path / "bad_pair.py"
+    file.write_text(source)
+    with pytest.raises(ValueError) as refused:
+        core.check_plain(str(file), "tests.park.kinds")
+    assert why in str(refused.value)
+    with pytest.raises(SchemaError) as loaded:
+        compile_rule(tmp_path, source)
+    assert why in str(loaded.value)
+
+
 def test_horizon(tmp_path: Path) -> None:
     one = PAIR.replace("within=m(2)", "within=m(1)")
     for reading in ("mm(1500)", "mm(1000), range=(mm(500), mm(1500))"):

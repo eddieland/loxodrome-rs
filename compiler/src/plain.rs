@@ -303,6 +303,14 @@ fn lower_pairs(main: &mut Function) -> Done<Option<Function>> {
     return Ok(None);
   }
   let at = each.at;
+  if let [link] = kinds.as_slice()
+    && let Kind::Attribute(owner, field) = &link.kind
+  {
+    return Err(Problem::new(
+      at,
+      format!("for a link, write each={}.{field}", name(owner)),
+    ));
+  }
   let [(key, within)] = named.as_slice() else {
     return Err(Problem::new(at, "give pairs a distance, such as within=meters(1)"));
   };
@@ -351,7 +359,10 @@ fn lower_pairs(main: &mut Function) -> Done<Option<Function>> {
     ));
   }
   let within = within.clone();
+  let partner = partner.clone();
   options.retain(|(key, _)| key != "each");
+  // Keep the second kind until declaration, where the schema is available.
+  options.push((" pair".into(), partner));
   options.push(("reach".into(), within.clone()));
   if options.iter().any(|(key, limit)| {
     key == "limit"
