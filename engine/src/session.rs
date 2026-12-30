@@ -1400,7 +1400,7 @@ pub fn line_extend(line: i32, first: i32, last: i32) -> i32 {
       let appended = session.open_map()?.lengthen(line, &place)?;
       count = session.known(appended)?;
     }
-    session.open_map()?.made.get_mut(line)?.keep_route = true;
+    session.open_map()?.made.get_mut(line)?.extended = true;
     Some(count as i32)
   }))
 }

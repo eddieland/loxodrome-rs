@@ -437,8 +437,10 @@ On a line made with `line_new` and `line_add`, repeating the start closes the wa
 **Lines through places**
 
 Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
-`AnyLine::through(places)?` use `line_new` and `line_extend` in order.
-The new import opts that line into route evidence. Format 3 and core
+`line_through(places)?` use `line_new` and `line_extend` in order.
+A successful extension opts that line into route evidence and
+source-specific missing heights. Other lines in the same judgement
+keep their own behaviour. Format 3 and core
 revision 3 still apply. An older engine refuses the unknown import.
 
 `line_extend(line, first, last) -> i32` appends an inclusive run of
@@ -473,6 +475,12 @@ even through a second construction. If both ends are missing, use the
 first required sample in walking order. Construction
 does no datum conversion. Only compare heights in a common datum.
 The plan works without heights.
+
+Rust's `AnyLine::through(places)?` retains the 0.1.0 contract. It uses
+one `line_add` per place and accepts coincident positions. On a line
+built with `line_add` alone a profile reports `missing_height` about
+the first judged thing. These appends produce no individual reads in
+`explain`. As before, `own_crossings` records the walk it examined.
 
 A finding pinned to a line built with `line_extend` adds `constructed`,
 the ordered list of positions in the same integer nanodegree objects

@@ -696,8 +696,8 @@ fn a_batch_checks_every_place_and_only_new_lines_request_evidence() {
   assert_eq!(line_extend(new, first, next), 2);
   with(|s| {
     let lines = &s.map().unwrap().made;
-    assert!(!lines.get(old as u32).unwrap().keep_route);
-    assert!(lines.get(new as u32).unwrap().keep_route);
+    assert!(lines.extended(old as u32).is_none());
+    assert!(lines.extended(new as u32).is_some());
   });
   assert_eq!(line_extend(new, far, last), -1);
   assert_eq!(reason(), Some((TOO_SHORT, 1)));

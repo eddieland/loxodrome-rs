@@ -32,7 +32,7 @@ fn place(handle: i32) -> Value {
     return Value::Null;
   };
   // A join need not lie on either original drawing.
-  if with(|s| s.place(handle).is_some_and(|p| p.thing >= crate::made::FIRST)) {
+  if with(|s| Some(s.map()?.made.extended(s.place(handle)?.thing).is_some())).unwrap_or(false) {
     point["constructed"] = true.into();
     return point;
   }
@@ -171,7 +171,15 @@ impl Reads {
         json!({"id":id(x),"value":with(|s|s.map().filter(|_|got>=0).map(|m|m.schema.table(got as u8).to_owned()))})
       }
       "turn_deg" => json!({"before":a[0],"after":a[1],"value":number(v),"unit":"deg"}),
-      "line_add" | "line_extend" => {
+      "line_add" => {
+        // Keep numbering correct for a later extension. A legacy append
+        // did not produce a read of its own.
+        if got >= 0 {
+          self.vertices.insert(x, got);
+        }
+        return;
+      }
+      "line_extend" => {
         // A batch can stop part way through. Only the first rejected
         // vertex failed, and later places were never read.
         let count = self.vertices.entry(x).or_default();
@@ -180,11 +188,7 @@ impl Reads {
         } else {
           with(|s| s.map()?.made.get(x as u32).map(|l| l.positions.len() as i32)).unwrap_or(*count)
         };
-        let last = if op == "line_extend" && z >= y && z.abs_diff(y) < 256 {
-          z
-        } else {
-          y
-        };
+        let last = if z >= y && z.abs_diff(y) < 256 { z } else { y };
         for handle in y..=last {
           let known = *count < after;
           if known {
@@ -320,11 +324,15 @@ impl Reads {
           .into_iter()
           .map(|p| place(p as i32))
           .collect::<Vec<_>>();
-        let mut r = drawing(x);
+        let mut r = if with(|s| s.map().and_then(|m| m.made.extended(x as u32)).is_some()) {
+          drawing(x)
+        } else {
+          json!({"id":id(x)})
+        };
         r["known"] = (got >= 0).into();
         r["value"] = points.into();
         if op == "crossings" {
-          if let Some(route) = with(|s| Some(json!(s.map()?.made.get(y as u32)?.positions))) {
+          if let Some(route) = with(|s| Some(json!(s.map()?.made.extended(y as u32)?.positions))) {
             r["other_points"] = route;
           } else {
             r["other"] = id(y).into();
@@ -403,7 +411,7 @@ impl Reads {
       self.lists.insert(got, self.events.len());
     }
     if matches!(op, "place_along" | "crossings" | "line_length" | "line_nearest")
-      && let Some(route) = with(|s| Some(json!(s.map()?.made.get(x as u32)?.positions)))
+      && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
     {
       row["points"] = route;
     }

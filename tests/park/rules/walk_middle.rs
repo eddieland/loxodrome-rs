@@ -1,7 +1,7 @@
 //! Mark a short walk halfway between the middles of its kerbs.
 
 use loxodrome_rules::{
-  AnyLine, AtLeast, Example, Judged, Known, Length, Line, NoVerdict, Place, Reason, Rule, example, measured, mm,
+  AtLeast, Example, Judged, Known, Length, Line, NoVerdict, Place, Reason, Rule, example, line_through, measured, mm,
 };
 
 use crate::kinds::{Kerb, Walk, place_along};
@@ -15,7 +15,7 @@ pub fn judge(walk: Walk) -> Judged<Length> {
       return Err(NoVerdict::on(Reason::TooShort, side));
     }
   }
-  let across = AnyLine::through([half(left)?, half(right)?])?;
+  let across = line_through([half(left)?, half(right)?])?;
   Ok(measured((left.length() + right.length()) * 0.5).at(half(across)?))
 }
 

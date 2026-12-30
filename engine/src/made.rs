@@ -11,8 +11,8 @@ pub const FIRST: Thing = 1 << 30;
 /// Scratch path assembled in order from places. It can still be empty.
 #[derive(Debug, Default)]
 pub struct Line {
-  // Older modules made scratch lines too, but never requested route evidence.
-  pub(crate) keep_route: bool,
+  // Only line_extend opts a line into route and missing-sample evidence.
+  pub(crate) extended: bool,
   /// Angular vertices in nanodegrees, parallel to [`Self::ecef`].
   pub positions: Vec<GridPosition>,
   /// Cartesian metres on the ellipsoid. Survey height stays separate.
@@ -47,6 +47,9 @@ impl Made {
   #[doc = "Borrow a live temporary line. Ordinary thing numbers and unallocated\nslots give `None`."]
   pub fn get(&self, number: Thing) -> Option<&Line> {
     self.lines.get(number.checked_sub(FIRST + self.before)? as usize)
+  }
+  pub(crate) fn extended(&self, number: Thing) -> Option<&Line> {
+    self.get(number).filter(|line| line.extended)
   }
   pub(crate) fn get_mut(&mut self, number: Thing) -> Option<&mut Line> {
     self.lines.get_mut(number.checked_sub(FIRST + self.before)? as usize)

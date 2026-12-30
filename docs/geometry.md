@@ -218,7 +218,7 @@ A Python rule can join places from different drawings with
 judgement, including for a pin between the drawings. A missing height
 stays unknown and a gap identifies the source drawing. See the
 [walk outline and middle](python/write.md#join-places).
-TypeScript has `lineThrough` and Rust has `AnyLine::through`.
+TypeScript has `lineThrough` and Rust has `loxodrome_rules::line_through`.
 
 The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
 
@@ -291,7 +291,7 @@ pub fn sand(chute: Chute) -> Known<Option<Length>> {
 }
 ```
 
-A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
+A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. This 0.1.0 constructor accepts coincident places, keeps pins without routes and attributes missing heights to the judged thing. Use `line_through(places)?` for a checked path with a route and the source of missing samples. With either constructor, a nearby search from the line or any place on it stops the rule.
 
 In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](../tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
 

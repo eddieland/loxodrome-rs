@@ -1,6 +1,6 @@
 //! The kerbs and their joins must enclose one simple area.
 
-use loxodrome_rules::{AnyLine, AtMost, Example, Judged, Line, NoVerdict, Reason, Rule, example, measured, mm};
+use loxodrome_rules::{AtMost, Example, Judged, Line, NoVerdict, Reason, Rule, example, line_through, measured, mm};
 
 use crate::kinds::{Kerb, Walk, own_crossings};
 
@@ -14,7 +14,7 @@ pub fn judge(walk: Walk) -> Judged<i64> {
     }
   }
   let back: Vec<_> = right.places().collect();
-  let ring = AnyLine::through(left.places().chain(back.into_iter().rev()).chain([left.start()]))?;
+  let ring = line_through(left.places().chain(back.into_iter().rev()).chain([left.start()]))?;
   let hits = own_crossings(ring)?;
   match hits.first() {
     Some(&at) => Ok(measured(hits.len() as i64).at(at)),

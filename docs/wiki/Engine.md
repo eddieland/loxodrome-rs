@@ -48,7 +48,7 @@ A join of zero length disappears. Neighbours can share a corner, including at th
 
 Rule authors can build that same outline directly with Python
 `line_through(places)`, TypeScript `lineThrough(places)` or Rust
-`AnyLine::through(places)?`. The [walk example](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py)
+`line_through(places)?`. The [walk example](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py)
 keeps all bends. [The middle](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_middle.py)
 puts a finding on a join between two interpolated places. Each append
 copies a map position and its optional height. The plan grid must
@@ -57,9 +57,13 @@ collapsed side can leave a simple triangle. An unknown height keeps its
 source through another join, so a gap can identify the kerb that needs
 a survey. The handles expire at the next judgement. The report and
 kept run retain the route of a finding. A saved reading also keeps
-its route in case a new limit turns a pass into a finding. A module
-from 0.1.0 built its lines with `line_add`. Its pins still have no
-route, so replay can compare the whole report unchanged.
+its route in case a new limit turns a pass into a finding.
+
+Rust's `AnyLine::through` still uses `line_add`, one call per place.
+It accepts a path that collapses to one point. Its pins have no route
+and a missing height names the first judged thing. That keeps both
+the evidence and the cost of 0.1.0, even when a new rule calls an old
+measurement. Use `line_through` for the checked path above.
 
 For a single segment a measurement could call `crossings(AnyLine::through([a, b])?, line)`. That leaves each author to check both joins against both sides and each other, discard ordinary corners and sort out repeats. The [park measurement](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) makes one closed line and asks `own_crossings` once.
 
@@ -161,7 +165,7 @@ A search from a linked area must fit around its whole inside. A hole in what is 
 
 ## Lines that are not on the map
 
-A measurement can put places together to a line ([`made.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/made.rs)). Its number begins at 2^30, where no thing has one, so each word can tell the two apart. Such a line is gone at the next judgement, and `near` does not look around it. A place on it belongs to the thing that it was taken from, so a finding still names something with an id.
+A measurement can put places together to a line ([`made.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/made.rs)). Its number begins at 2^30, where no thing has one, so each word can tell the two apart. The line expires at the next judgement. A nearby search from the line or any place on it stops the rule, including an optional search. Use the original drawings for searches. A pin on a join adds no subjects to a finding.
 
 ## Values along a line
 

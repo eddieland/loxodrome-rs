@@ -364,8 +364,7 @@ def _reads(a: Record) -> Iterator[str]:
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
     if any(
-        r.get("constructed") and r["op"] not in ("position_count", "line_add", "line_extend") and not r.get("points")
-        for r in reads
+        r.get("constructed") and r["op"] not in ("position_count", "line_extend") and not r.get("points") for r in reads
     ):
         yield "The route of a constructed line is unknown from these reads."
     if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
@@ -422,7 +421,7 @@ def _read(r: Record, full: bool) -> str:
             label = "constructed line · " + label
         other = "constructed line" if r.get("other_points") else str(r.get("other", "itself"))
         return label + " with " + other + " · " + (", ".join(map(point, r["value"])) or "none")
-    if op in ("line_add", "line_extend"):
+    if op == "line_extend":
         return f"constructed line · vertex {value} at {at}" if r["known"] else f"cannot add {at} to constructed line"
     if op == "emit_begin":
         return "check at " + at
