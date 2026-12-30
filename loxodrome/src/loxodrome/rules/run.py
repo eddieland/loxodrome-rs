@@ -543,6 +543,9 @@ class Judge:
                         else:
                             arguments[number.name] = number
                     measured = self.rule.judge(*things, **arguments)
+                    if measured is None:
+                        # The plain reader allows a bare return only after emit.
+                        measured = Measured.nothing()
                     if isinstance(measured, Gap):
                         raise NoVerdict(measured.reason, measured.about)
                 else:

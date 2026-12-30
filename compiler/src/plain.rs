@@ -293,6 +293,10 @@ impl Checks {
           }
         }
         Do::While(_, inner) | Do::For(_, _, inner) => self.body(inner, limits, next)?,
+        Do::Return(None) => {
+          let at = statement.at;
+          statement.kind = Do::Return(Some(method(id(" Measured", at), "nothing", vec![], vec![], at)));
+        }
         Do::Return(Some(value)) => {
           if matches!(&value.kind, Kind::Call(word,args,named) if name(word)=="Done" && args.is_empty() && named.is_empty())
           {
@@ -398,7 +402,7 @@ impl Checks {
       if (word == "Pass" && !args.is_empty())
         || (word != "Fail" && !named.is_empty())
         || (word != "Pass"
-          && !matches!(&args[..], [Expr{kind:Kind::Text(s),..}] if !s.trim().is_empty() && s.len()<=512 && !s.chars().any(char::is_control)))
+          && !matches!(&args[..], [Expr{kind:Kind::Text(s),..}] if loxodrome_digest::module::valid_reason(s)))
       {
         return Err(Problem::new(at, format!("give {word} its literal arguments")));
       }

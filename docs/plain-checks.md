@@ -109,7 +109,10 @@ A rule with limits must use `check` on every path that decides. Even a
 single `Pass()` there could silently bypass a comparison. Both kinds may
 use settings, severity exceptions, trial, off, gaps and skips. For separate
 answers use `emit(other, lambda: Fail("survey missing", at=place), along=place)`
-at each station and finish with `Done()`. Rebuild all rules for format 4.
+at each station. Finish with `return Done()` or a bare `return`. Returning
+a separate answer such as `Skip("late")` could discard earlier emissions.
+A helper that decides without limits can declare `-> Result` and return
+the decision directly. Rebuild all rules for format 4.
 Old format 3 modules remain readable and have no recorded skip reasons.
 
 ## Choose the numbers

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
@@ -313,23 +315,42 @@ def _settings_error(files: list[Path]) -> bool:
     return False
 
 
+def _emitting_returns(tree: ast.Module, source: bytes) -> bytes | None:
+    """Show mypy the Done() implicit in a checked bare return, preserving line numbers."""
+    judge = next(fn for fn in tree.body if isinstance(fn, ast.FunctionDef) and fn.decorator_list)
+    bare = [node for node in ast.walk(judge) if isinstance(node, ast.Return) and node.value is None]
+    if not bare:
+        return None
+    lines = source.splitlines(keepends=True)
+    for node in reversed(bare):
+        line = lines[node.lineno - 1]
+        done = b"from loxodrome.rules import Done as _lox_done; return _lox_done()"
+        lines[node.lineno - 1] = line[: node.col_offset] + done + line[node.col_offset + 6 :]
+    return b"".join(lines)
+
+
 def _validate(files: list[Path]) -> int:
     # Give the author's line before Ruff can move it or discard an unused import.
+    shadows: dict[Path, bytes] = {}
     for file in files:
         source = file.read_bytes()
         if b"Result" in source or b"limit(" in source:
             try:
-                settings.read(file, source)
+                tree = settings.read(file, source).tree
+                if tree and (shadow := _emitting_returns(tree, source)):
+                    shadows[file] = shadow
             except SchemaError as wrong:
                 print(wrong, file=sys.stderr)
                 return 1
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
-    checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
-        capture_output=True,
-        text=True,
-    )
+    with TemporaryDirectory() as temp:
+        args = [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"]
+        for i, (file, data) in enumerate(shadows.items()):
+            path = Path(temp, f"rule{i}.py")
+            path.write_bytes(data)
+            args.extend(["--shadow-file", str(file), str(path)])
+        checked = subprocess.run([*args, *files], capture_output=True, text=True)
     # mypy puts source diagnostics on stdout, even for syntax errors (exit 2).
     # A missing module can instead give exit 1 and only a launcher error.
     if checked.returncode and not checked.stdout.strip():

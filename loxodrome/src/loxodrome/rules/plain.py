@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NoReturn
 
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 
 
@@ -334,10 +335,13 @@ class Checker:
         self.scopes[function.name] = limits
         nodes = [node for one in function.body for node in ast.walk(one)]
         emits = any(is_call(node, "emit") for node in nodes)
+        if emits and function is not self.judge:
+            no(function, "emit in the rule itself and return one answer from the helper")
         for node in nodes:
             if isinstance(node, ast.Return):
                 self.answer(node, emits)
-                self.returns.append(node)
+                if node.value is not None:
+                    self.returns.append(node)
         for node in nodes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 no(node, "write the helper beside the rule")
@@ -417,18 +421,27 @@ class Checker:
         self.placement(call)
         self.visit(helper, inside)
 
-    def placement(self, node: ast.Call) -> None:
-        """Require a result to go directly to return or to the answer position of emit."""
+    def destination(self, node: ast.Call) -> ast.Return | ast.Call | None:
+        """Find the return or emission that consumes this answer."""
         parent = self.up[node]
         answer: ast.AST = node
         while isinstance(parent, ast.IfExp) and parent.test is not answer:
             answer, parent = parent, self.up[parent]
         if isinstance(parent, ast.Return):
-            return
+            return parent
         if isinstance(parent, ast.Lambda):
             answer, parent = parent, self.up[parent]
         if isinstance(parent, ast.Call) and name(parent.func) == "emit" and parent.args[1:2] == [answer]:
-            if name(node.func) == "Gap" and not isinstance(answer, ast.Lambda):
+            return parent
+        return None
+
+    def placement(self, node: ast.Call) -> None:
+        """Require a result to go directly to return or to the answer position of emit."""
+        parent = self.destination(node)
+        if isinstance(parent, ast.Return):
+            return
+        if parent:
+            if name(node.func) == "Gap" and not isinstance(parent.args[1], ast.Lambda):
                 no(node, "keep this gap on the other thing with emit(other, lambda: Gap(…))")
             if name(node.func) == "check" and len(node.args) > 1:
                 no(node, "return a check with several readings from a helper before emitting it")
@@ -440,16 +453,24 @@ class Checker:
         """Require a nonempty literal reason."""
         match node.args:
             case [ast.Constant(str() as why)] if why.strip():
-                if len(why.encode("utf-8", "surrogatepass")) > 512 or any(
-                    ord(c) < 32 or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF for c in why
-                ):
-                    no(node, "give a literal reason of at most 512 UTF-8 bytes without control characters")
+                if any(0xD800 <= ord(c) <= 0xDFFF for c in why) or not core.valid_reason(why):
+                    no(node, "give a visible literal reason of at most 512 UTF-8 bytes without control characters")
                 return
         no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
 
     def call(self, node: ast.Call, limits: dict[str, str]) -> None:
         """Check one answer."""
         word = name(node.func)
+        if word in self.helpers and self.destination(node):
+            if any(name(arg) in limits for arg in node.args):
+                self.hand_over(node, limits)
+            else:
+                helper = self.helpers[word]
+                if name(helper.returns) != "Result":
+                    no(helper, f"write -> Result on {word} to return a decision, skip or gap")
+                if len(node.args) != len(helper.args.args) or node.keywords or helper.args.defaults:
+                    no(node, "pass each helper argument once in order")
+                self.visit(helper, {})
         if word == "check":
             self.check(node, limits)
         if word in ("Skip", "Fail"):
@@ -515,8 +536,10 @@ class Checker:
     def answer(self, node: ast.Return, emits: bool) -> None:
         """Check one return."""
         if node.value is None:
+            if emits:
+                return
             no(node, "this path returns no answer")
-        if emits and not is_call(node.value, "Done", "Gap", "Skip"):
+        if emits and not is_call(node.value, "Done", "Gap"):
             no(node, "this rule sends its answers with emit(…), so end it with Done()")
         if is_call(node.value, "Done") and not emits:
             no(node, "Done() says that answers were sent with emit(…), and none were")

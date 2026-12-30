@@ -218,3 +218,46 @@ def test_skip_and_gap_need_literal_text(tmp_path: Path, answer: str) -> None:
     file.write_text(SURVEY.replace('Skip("short ride")', answer))
     with pytest.raises(SchemaError, match="reason"):
         settings.read(file)
+
+
+@pytest.mark.parametrize("end", ['Skip("late")', 'Fail("late")', "Pass()"])
+def test_cannot_return_another_answer_after_emit(tmp_path: Path, end: str) -> None:
+    source = CROSSINGS.replace("return Done()", f"return {end}")
+    file = tmp_path / "visits.py"
+    file.write_text(source)
+    with pytest.raises(SchemaError, match=r"emit.*end it with Done\(\)"):
+        settings.read(file)
+
+
+def test_bare_return_finishes_emissions(tmp_path: Path) -> None:
+    rule, wasm = compile_rule(tmp_path, CROSSINGS.replace("return Done()", "return"))
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
+
+
+def test_return_a_decision_helper(tmp_path: Path) -> None:
+    source = SURVEY.replace(
+        "    known =", "    return decide(chute)\n\ndef decide(chute: Chute) -> Result:\n    known ="
+    )
+    source = source.replace('Fail("survey missing", at=chute)', 'Fail("survey missing", at=chute, reason=chute.end())')
+    source = source.replace(
+        'fails("C", "survey missing", at=(0, 0))', 'fails("C", "survey missing", at=(0, 0), reason=(2, 0))'
+    )
+    rule, wasm = compile_rule(tmp_path, source)
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
+    file = tmp_path / "bad.py"
+    file.write_text(source.replace("def decide(chute: Chute) -> Result", "def decide(chute: Chute) -> bool"))
+    with pytest.raises(SchemaError, match="write -> Result on decide"):
+        settings.read(file)
+
+
+@pytest.mark.parametrize("why", ["\u200b", " \u200d\ufeff ", "\u2060\u200e\u200f", "\ufe0f"])
+@pytest.mark.parametrize("message", ["survey missing", "short ride"])
+def test_reasons_must_be_visible(tmp_path: Path, why: str, message: str) -> None:
+    file = tmp_path / "bad.py"
+    file.write_text(SURVEY.replace(message, why))
+    with pytest.raises(SchemaError, match="visible literal reason"):
+        settings.read(file)

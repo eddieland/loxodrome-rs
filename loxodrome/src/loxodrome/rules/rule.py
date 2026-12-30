@@ -733,8 +733,12 @@ class Fail(Measured):
     another pin or a named argument such as `end=chute.end()` to show a witness.
     """
 
-    def __init__(self, reason: str, *, at: Ground | Point | Line | None = None, **shown: Ground | Point | Line) -> None:
+    def __init__(
+        self, reason: str, /, *, at: Ground | Point | Line | None = None, **shown: Ground | Point | Line
+    ) -> None:
         super().__init__(None)
+        if not core.valid_reason(reason):
+            raise SchemaError("Fail needs a visible reason of at most 512 UTF-8 bytes without control characters")
         self.why = reason
         if at is not None:
             self.at(_point(at))
@@ -750,8 +754,8 @@ class Skip(Measured):
     """
 
     def __init__(self, why: str) -> None:
-        if not why.strip():
-            raise SchemaError('Skip needs its reason as a text: Skip("…")')
+        if not core.valid_reason(why):
+            raise SchemaError("Skip needs a visible reason of at most 512 UTF-8 bytes without control characters")
         super().__init__(None)
         self.why = why
 

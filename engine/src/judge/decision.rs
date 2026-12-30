@@ -38,7 +38,7 @@ impl Rule {
     }
     let index = reason as usize;
     let text = self.section.texts.get(index).ok_or("unknown reason in rule texts")?;
-    if text.trim().is_empty() || text.len() > 512 || text.chars().any(char::is_control) {
+    if !loxodrome_digest::module::valid_reason(text) {
       return Err("give a nonempty reason of at most 512 UTF-8 bytes without control characters".into());
     }
     Ok(if status == 5 {

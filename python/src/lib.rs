@@ -74,6 +74,12 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Use the module reader's exact rules for literal reasons.
+  #[pyfunction]
+  fn valid_reason(text: &str) -> bool {
+    loxodrome_digest::module::valid_reason(text)
+  }
+
   /// Same digest as the native and page hosts.
   #[pyfunction]
   fn digest(bytes: &[u8]) -> String {
