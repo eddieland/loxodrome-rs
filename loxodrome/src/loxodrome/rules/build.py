@@ -230,6 +230,10 @@ def run(args: argparse.Namespace) -> int:
     assert rows is not None
     if multi:
         if args.profile:
+            if batch and batch.rules:
+                profile = args.profile.read_text(encoding="utf-8")
+                for one in batch.rules.values():
+                    one.check_profile(profile)
             flags.extend(["--profile", str(args.profile)])
         if export:
             from loxodrome.rules.report import write

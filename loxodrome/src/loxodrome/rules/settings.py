@@ -5,15 +5,19 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sys
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
 from decimal import Decimal, InvalidOperation
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
 from loxodrome.rules import core, plain
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.quantities import Length
+from loxodrome.rules.quantities import Length, Quantity
+
+tomllib = import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 
 Severity = Literal["info", "warning", "error"]
 Timing = Literal["instant", "debounced", "on demand", "batch"]
@@ -31,7 +35,7 @@ class When:
     where: Place | None = None
     _: KW_ONLY
     any_of: list[Place] | None = None
-    limits: dict[str, float | Length] | None = None
+    limits: dict[str, float | Quantity] | None = None
     off: bool | None = None
     severity: Severity | None = None
     why: str | None = None
@@ -42,7 +46,7 @@ class _Millimetres:
     count: int
 
 
-def snapshot(values: dict[str, Any]) -> dict[str, str]:
+def snapshot(values: dict[str, Any], units: dict[str, Any] | None = None) -> dict[str, str]:
     """Freeze each setting at decoration, including the units and the distinction between True and 1."""
     result: dict[str, str] = {}
 
@@ -60,9 +64,16 @@ def snapshot(values: dict[str, Any]) -> dict[str, str]:
                 visit(f"{path}[{key!r}]", item)
         elif type(value) is _Millimetres:
             result[path] = f"{value.count * 1000} um"
+        elif isinstance(value, plain.Amount) and units is not None:
+            # Only a verified, literal exception can reach here. Compare it
+            # in base units with what the decorator actually received.
+            kind = Length if value.word in plain.UNITS else units[value.word]
+            visit(path, kind(value.count, value.unit))
         elif type(value) is Length:
             base = value._base
             result[path] = f"{int(base) if float(base).is_integer() else base} um"
+        elif isinstance(value, Quantity):
+            result[path] = f"{type(value).__name__}({value._base!r})"
         elif type(value) in (int, bool, str, float, type(None)):
             result[path] = repr(value)
         else:
@@ -85,9 +96,9 @@ class Settings:
     signature: dict[str, plain.Number] = field(default_factory=dict)
     digest: str | None = None
 
-    def compare(self, received: dict[str, str]) -> None:
+    def compare(self, received: dict[str, str], units: dict[str, Any] | None = None) -> None:
         """Require the same settings before publishing or reusing a module."""
-        written = snapshot(self.expected)
+        written = snapshot(self.expected, units)
         for key in dict.fromkeys((*written, *received)):
             before, after = written.get(key, "<absent>"), received.get(key, "<absent>")
             if before != after:
@@ -95,6 +106,29 @@ class Settings:
                 line = self.locations.get(key, self.locations.get(parent, self.lines[0]))
                 raise SchemaError(f"{self.path}:{line}: {key} is {before} in the source but @rule received {after}.")
         self.expected.clear()
+
+    def check_profile(self, profile: str, rule: str, version: int) -> None:
+        """Use the author's units for the two source-specific profile diagnostics."""
+        if not profile or not self.signature:
+            return
+        try:
+            section = tomllib.loads(profile).get(rule)
+        except tomllib.TOMLDecodeError:
+            return  # The engine diagnoses the file, including malformed profiles.
+        if not isinstance(section, dict) or section.get("version") != version:
+            return
+        for key, count in section.items():
+            if key in ("version", "severity", "why", "trial", "except"):
+                continue
+            if key not in self.signature:
+                raise SchemaError(f"the profile names {key}, and the rule declares no such number")
+            number = self.signature[key]
+            if not isinstance(count, (int, float)) or isinstance(count, bool):
+                continue
+            unit = number.value or number.round_to
+            value = plain.Amount(unit.word, count, unit.unit) if isinstance(unit, plain.Amount) else count
+            if error := plain.check_value(value, number):
+                raise SchemaError(f"the profile for {key}: {error}")
 
     def fill(self, layout: str, said: str, *, from_source: bool = False) -> str:
         """Fill a declaration and point back to the author's source on failure."""
@@ -123,6 +157,8 @@ class Settings:
 
 
 def _toml(value: object) -> str:
+    if isinstance(value, plain.Amount):
+        return _toml(value.count)
     if type(value) is _Millimetres:
         return str(value.count)
     if isinstance(value, (tuple, list)):
@@ -215,12 +251,22 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 except plain.Refused as error:
                     raise SchemaError(f"{file}:{str(error).removeprefix('line ')}") from None
                 if side:
+                    try:
+                        fields = tomllib.loads(side.text)
+                    except tomllib.TOMLDecodeError as wrong:
+                        raise SchemaError(f"{beside}: {wrong}") from None
+                    for i, (key, number) in enumerate(signature.items()):
+                        table = fields.get("numbers", {}) if i else fields
+                        if isinstance(table, dict) and key not in table:
+                            raise SchemaError(
+                                f"{file}:{number.arg.lineno}: {key} has no number, here or in a .toml file"
+                            )
                     if any(item.arg in (*OPTIONS, "exceptions") for item in call.keywords):
                         raise SchemaError(f"{file}:{call.lineno} and {beside} both supply settings. Keep one.")
                     result = side
                 else:
                     _check_imports(file, tree, call, imports)
-                    result = _inline(file, source, call, plain.declarations(signature))
+                    result = _inline(file, source, call, plain.declarations(signature), signature)
                     # Numeric arguments come only from this source pass. Compare
                     # separately what Python received on the decorator.
                     result.expected = {k: v for k, v in result.expected.items() if k in (*OPTIONS, "exceptions")}
@@ -240,7 +286,9 @@ def read(file: Path, source: bytes | None = None) -> Settings:
     return side or Settings(beside)
 
 
-def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) -> Settings:
+def _inline(
+    file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call], signature: dict[str, plain.Number] | None = None
+) -> Settings:
     """Translate literal settings to the engine's settings text."""
     result = Settings(file)
     millimetres = set[str]()
@@ -296,6 +344,10 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 result.locations.setdefault(key, token.lineno)
                 items[key] = literal(value, key, f"{path}[{key!r}]")
             return items
+        if signature and name in signature and isinstance(arg, ast.Call) and ".limits[" in path:
+            # The signature reader has checked the unit, range and step.
+            literal(arg.args[0])
+            return plain.literal(arg, name)
         if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
             if name in millimetres and len(arg.args) == 1 and not arg.keywords:
                 count = literal(arg.args[0])

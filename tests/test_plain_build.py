@@ -91,3 +91,66 @@ def test_failure_before_import(tmp_path: Path, wrong: Path) -> None:
     with pytest.raises(SchemaError) as caught:
         settings.read(file)
     assert expected and str(caught.value) == f"{file}:{expected[1]}: {expected[2]}"
+
+
+DUAL = SOURCE.replace("PAIRS", f"{TOP} <= top_mm, {BOTTOM} > bottom_mm")
+PROFILE = '["chute.dual"]\nversion=1\nwhy="refit"\n'
+
+
+def test_settings_reach_the_profile_and_the_host(tmp_path: Path) -> None:
+    from loxodrome.rules.run import Judge
+
+    source = DUAL.replace(" AtMost,", " When, AtMost,").replace(
+        'severity="error"',
+        'severity="error", trial=True, exceptions=[When({"staffed": True}, limits={"top_mm": mm(2400)})]',
+    )
+    rule, wasm = compile_rule(tmp_path, source)
+    section = json.loads(core.rule_section(wasm))["rule"]
+    assert section["exceptions"] and section["trial"]
+    profile = PROFILE + "top_mm=2100\nrun_mm=600\nbottom_mm=12"
+    judge = Judge(SCHEMA, rule, profile)
+    try:
+        assert judge.trial
+        host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+        assert host.lay(SCHEMA.layout, "", profile)
+        for setting, error in [
+            ("top_mm=2501", "the profile for top_mm: mm(2501) lies outside its range"),
+            ("top_mm=2000.5", "the profile for top_mm: mm(2000.5) is no multiple of its step mm(1)"),
+            ("exit_mm=10", "the profile names exit_mm, and the rule declares no such number"),
+            ("run_mm=701", "the profile for run_mm: mm(701) lies outside its range"),
+        ]:
+            with pytest.raises(SchemaError, match=re.escape(error)):
+                judge.lay(profile=PROFILE + setting)
+        judge.lay()
+    finally:
+        judge.close()
+
+
+def test_numbers_beside_the_rule(tmp_path: Path) -> None:
+    from loxodrome.rules.run import Judge
+
+    source = DUAL.replace(', severity="error"', "")
+    for name, value in [
+        ("top_mm", "limit(round_to=mm(1))"),
+        ("bottom_mm", "limit(exact=True)"),
+        ("run_mm", "setting()"),
+    ]:
+        source = re.sub(rf"({name}: .*? = ).*", rf"\g<1>{value},", source)
+    side = """severity = "error"
+top_mm = "passage_mm"
+[numbers]
+bottom_mm = {value=0, range=[-1,150], why="off the ground"}
+run_mm = {value=500, range=[300,700], why="skip steps"}
+"""
+    rule, wasm = compile_rule(tmp_path, source, side)
+    section = json.loads(core.rule_section(wasm))["rule"]
+    assert section["limit"]["shared"] == "passage_mm"
+    assert section["limit"]["value"]["count"] == 1500
+    profile = '[shared]\nversion=2\nwhy="Refit"\npassage_mm=1800'
+    judge = Judge(SCHEMA, rule, profile)
+    judge.close()
+    core.WatchRule(SCHEMA.layout, wasm, [], 1).lay(SCHEMA.layout, "", profile)
+    with pytest.raises(SchemaError, match="top_mm has no number"):
+        compile_rule(tmp_path, source, "# comment only")
+    with pytest.raises(SchemaError, match="Keep the numbers in one place"):
+        compile_rule(tmp_path, DUAL, side)
