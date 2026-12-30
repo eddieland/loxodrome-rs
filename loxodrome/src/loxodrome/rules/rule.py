@@ -13,7 +13,7 @@ from math import isfinite, log, sqrt
 from pathlib import Path
 from typing import Any, Generic, Literal, NoReturn, Protocol
 
-from typing_extensions import TypeVar
+from typing_extensions import Never, TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
@@ -97,7 +97,13 @@ class Comparison:
         )
 
 
-class AtMost(Limit, Generic[_T]):
+# A strict limit is still a legacy AtMost or AtLeast. Its inherited
+# inclusive comparison accepts no reading unless this is a limit() default.
+_Reading = TypeVar("_Reading", bound=Value, contravariant=True, default=Any)
+_Inclusive = TypeVar("_Inclusive", bound=Value, contravariant=True, default=Never)
+
+
+class AtMost(Limit, Generic[_Reading]):
     """Allow the named maximum and everything below it.
 
     For a count use `AtMost("max_apples", value=3, why="Protect young branches.")`.
@@ -105,11 +111,11 @@ class AtMost(Limit, Generic[_T]):
     instead of a quantity type raises SchemaError.
     """
 
-    def __ge__(self, reading: _T) -> Comparison:
+    def __ge__(self, reading: _Reading) -> Comparison:
         return Comparison(reading, self)
 
 
-class AtLeast(Limit, Generic[_T]):
+class AtLeast(Limit, Generic[_Reading]):
     """Allow the named minimum and everything above it.
 
     Omit `of` for a whole count. By default, `AtLeast("min_room_mm", Length)`
@@ -119,20 +125,11 @@ class AtLeast(Limit, Generic[_T]):
 
     stricter = -1
 
-    def __le__(self, reading: _T) -> Comparison:
+    def __le__(self, reading: _Reading) -> Comparison:
         return Comparison(reading, self)
 
 
-# Preserve legacy isinstance checks. Strict limits expose only their own
-# comparison operator to a type checker.
-if typing.TYPE_CHECKING:
-    _Upper = Limit
-    _Lower = Limit
-else:
-    _Upper, _Lower = AtMost, AtLeast
-
-
-class Below(_Upper, Generic[_T]):
+class Below(AtMost[_Inclusive], Generic[_T, _Inclusive]):
     """Require less than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
@@ -144,15 +141,13 @@ class Below(_Upper, Generic[_T]):
         return Comparison(reading, self)
 
 
-class Above(_Lower, Generic[_T]):
+class Above(AtLeast[_Inclusive], Generic[_T, _Inclusive]):
     """Require more than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
     """
 
     break_at = True
-
-    stricter = -1
 
     def __lt__(self, reading: _T) -> Comparison:
         return Comparison(reading, self)
@@ -199,7 +194,7 @@ _numbers: ContextVar[tuple[Limit, ...]] = ContextVar("numbers", default=())
 _Q = TypeVar("_Q", bound=Quantity)
 
 
-class _Fits(Above[_T], Below[_T], AtMost[_T], AtLeast[_T]):
+class _Fits(Above[_T, _T], Below[_T, _T]):
     """The signature supplies the direction when the rule is bound."""
 
 
@@ -326,7 +321,7 @@ class Rule:
         judge: Judge,
         *,
         version: int,
-        limit: AtMost | AtLeast | Below | Above | Band,
+        limit: AtMost | AtLeast | Band,
         numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
@@ -360,7 +355,7 @@ def rule(
     id: str,
     *,
     version: int,
-    limit: AtMost | AtLeast | Below | Above | Band,
+    limit: AtMost | AtLeast | Band,
     numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
@@ -391,7 +386,7 @@ def rule(
     id: str,
     *,
     version: int,
-    limit: AtMost | AtLeast | Below | Above | Band | None = None,
+    limit: AtMost | AtLeast | Band | None = None,
     numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
@@ -518,7 +513,7 @@ class _Signature:
             exact = number.exact if number.kind and of else None
             declarations.append(kind(key, of, exact=exact))
         first, *extra = declarations
-        assert isinstance(first, (AtMost, AtLeast, Above, Below))
+        assert isinstance(first, (AtMost, AtLeast))
         made = Rule(
             self.id,
             typing.cast(Judge, self.judge),

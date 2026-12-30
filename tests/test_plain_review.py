@@ -2,6 +2,8 @@
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -73,6 +75,99 @@ def test_standalone_needs_the_matching_declaration(
     assert core.command("compile", [str(file), str(said), str(out)]) == 2
     assert "Run `lox said` again" in capfd.readouterr().err
     assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "name", "passing"),
+    [("AtMost", "Below", "MAX", 1), ("AtLeast", "Above", "MIN", 3)],
+)
+def test_legacy_limit_subtypes(tmp_path: Path, parent: str, child: str, name: str, passing: int) -> None:
+    """The 0.1.1 relations hold for constants, aliases and parameter defaults under strict mypy."""
+    file = project(tmp_path) / "frame_count.py"
+    file.with_suffix(".toml").write_text('severity = "warning"\ncrowded_at = 2\nwhy = "Post count"\n')
+    file.write_text(f'''from loxodrome.rules import {parent}, {child}, Drawn, Example, Measured as Result, draw, fails, rule
+from tests.park.kinds import Frame, Slide
+
+Bound = {parent}
+{name}: {parent} = {child}("crowded_at")
+
+
+@rule("frame.count", version=1, limit={name})
+def frame_count(frame: Frame) -> Result:
+    """Count the posts of a frame."""
+    return Result(frame.written(Frame.posts))
+
+
+def _frame(count: int) -> Drawn:
+    return draw(Slide, "S", [(0, 0), (4, 0)], posts=["P"] * count)
+
+
+def _passing(bound: Bound = {child}("crowded_at")) -> Example:
+    return Example(f"Inside {{bound.name}}", [_frame({passing})])
+
+
+EXAMPLES = [_passing(), Example("Equality fails", [_frame(2)], fails("S", 2, at=(0, 0)))]
+''')
+    command(tmp_path, "check", PARK)
+    command(tmp_path, "compile", file.relative_to(tmp_path), "--out", "count.wasm")
+    wasm = (tmp_path / "count.wasm").read_bytes()
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [("Inside crowded_at", []), ("Equality fails", [])]
+
+
+def test_legacy_numbers_accept_every_limit(tmp_path: Path) -> None:
+    """Each 0.1.1 constructor can supply a named Limit in numbers, including through an import alias."""
+    rules = project(tmp_path)
+    kinds = ("AtMost", "AtLeast", "Below", "Above", "Band", "Input")
+    for kind in kinds:
+        file = rules / f"{kind.lower()}.py"
+        args = '"extra", "upper"' if kind == "Band" else '"extra"'
+        word, read = ("setting", 'n += setting("extra")') if kind == "Input" else ("also", 'also("extra", n)')
+        file.write_text(f'''from loxodrome.rules import AtMost, {kind} as Extra, Measured, rule, {word}
+from loxodrome.rules.rule import Limit
+from tests.park.kinds import Frame
+
+SECOND: Limit = Extra({args})
+
+
+@rule("frame.{kind.lower()}", version=1, limit=AtMost("max_posts"), numbers=[SECOND])
+def count(frame: Frame) -> Measured:
+    """Check the post count with a second number."""
+    n = frame.written(Frame.posts)
+    {read}
+    return Measured(n)
+''')
+        file.with_suffix(".toml").write_text(
+            'severity = "warning"\nmax_posts = 3\nwhy = "Posts"\n[numbers]\nextra = {value = 1, why = "Count"}\n'
+            + ('upper = {value = 5, why = "Ceiling"}\n' if kind == "Band" else "")
+        )
+    command(tmp_path, "compile", PARK, "--out", "built")
+    assert {p.stem for p in (tmp_path / "built").glob("*.wasm")} == {k.lower() for k in kinds}
+
+
+@pytest.mark.parametrize(
+    ("kind", "right", "wrong"),
+    [("AtMost", "<=", "<"), ("Below", "<", "<="), ("AtLeast", ">=", ">"), ("Above", ">", ">=")],
+)
+def test_plain_limit_keeps_its_sign(tmp_path: Path, kind: str, right: str, wrong: str) -> None:
+    file = project(tmp_path) / "frame_count.py"
+    file.write_text(f'''from loxodrome.rules import {kind}, Result, check, limit, rule
+from tests.park.kinds import Frame
+
+@rule("frame.count", version=1, severity="error")
+def frame_count(frame: Frame, cap: {kind}[int] = limit(2, why="Post count")) -> Result:
+    """Count the posts of a frame."""
+    return check(frame.written(Frame.posts) {wrong} cap)
+''')
+    result = command(tmp_path, "--json", "compile", file.relative_to(tmp_path), status=1)
+    assert f"frame_count.py:7: cap is {kind}, so compare with {right}, not {wrong}" in result
+    typed = subprocess.run(
+        [sys.executable, "-m", "mypy", "--strict", "--explicit-package-bases", str(file)],
+        capture_output=True,
+        text=True,
+    )
+    assert typed.returncode == 1 and f"Unsupported operand types for {wrong} " in typed.stdout, typed.stdout
 
 
 def test_legacy_measured_alias(tmp_path: Path) -> None:
