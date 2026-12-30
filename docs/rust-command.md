@@ -67,6 +67,102 @@ The interpreter on examples is a deliberate second opinion. It stays.
 `check`, `said`, `compile`, `try`, `watch`, `profile`, `fuzz` and `upgrade`
 wait for step 4. Until then `lox-rs` names the Python command and exits 2.
 
+## What works now
+
+Step 2 is in [`cli/`](../cli). Build it with `make cli-bin` and give it a
+folder of compiled rules.
+
+```bash
+uv run --locked lox compile example/playground --out target/built
+target/debug/lox-rs judge target/built --map example/data/playground.json --text
+```
+
+`judge` with all its options, `replay`, `layout`, `describe`, `types`,
+`completion` and `help`. The rest names the Python command.
+
+`judge`, `replay` and the reader of kept runs are the code of `host/` that
+the wheel uses. `judging::outcome` gives the report and the exit code before
+anything is printed, for both. The page and the row types of a schema are
+written from the layout in [`schema/src/rows.rs`](../schema/src/rows.rs).
+
+## The same, byte for byte
+
+[`tests/test_rust_command.py`](../tests/test_rust_command.py) runs both
+commands in folders of the same name and compares stdout, stderr and the
+exit code.
+
+- All Python rules of the park on each of its maps, and the report of one map
+  as lines, `--text`, `--json` and `--record-passes`.
+- Findings, gaps, stopped rules, rules on trial, refused maps, profiles,
+  budgets, packed maps, `--jobs`, `--spill`, `--keep` and the errors of missing and
+  broken files.
+- The envelope of `--json` with its problems, pages and next step, and the
+  choice of a format from flags, `LOX_OUTPUT` and a harness.
+- `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
+  and on damaged files.
+- `layout`, `describe` and `types` on six schemas.
+
+## What differs, and why
+
+The test removes the first three before it compares. For usage errors it
+checks the exit code, the stream and all of the envelope except `message`.
+The other rows are not compared.
+
+| What | Python | Rust | Why |
+| --- | --- | --- | --- |
+| A line on stderr | "Ruff may rewrite …" | nothing | Nothing is rewritten |
+| `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` takes such a report with the compiled folder and refuses it with the sources, as another build |
+| Path of a module in `stopped` | `target/try/FOLDER/x.wasm` | `FOLDER/rules/x.wasm` | It is judged where it lies |
+| Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
+| Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
+| `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
+| `--ma` for `--map` | ambiguous with the hidden `--make` | accepted | `--make` is for the Makefile alone |
+| Bytes of a kept run | zlib | miniz | The manifest and the inflated parts have the same form. Without a source digest the settings differ too. Each command replays the runs of the other |
+| `describe` and `types` | refuse if someone edited `kinds.py`, and write it if it is missing | neither | They read the schema alone |
+| A folder outside the working directory | refused | judged | Python has to import from there |
+| A manifest that is not UTF-8 | the words of the decoder | "Invalid kept run manifest." | Exit 2 in both |
+| Ctrl-C | exit 130, with an envelope under `--json` | ended by the signal | A shell reports 130 for it too |
+| An argument that is not UTF-8 | used as it is | refused with exit 2 | The host takes text |
+
+The next step in an envelope can name `lox explain` or `lox report`, which
+`lox-rs` has only after step 3.
+
+## Start and size
+
+Medians on 30 December 2026 in a Linux container with four virtual cores of
+an Intel Xeon at 2.1 GHz and 15 GiB, Python 3.13 and release builds. 15 runs
+each for the first three rows and 9 for the others, after one to warm up.
+In milliseconds.
+
+| Command | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| `--help` | 109 | 2 |
+| `help judge` | 100 | 2 |
+| `layout tests/park` | 99 | 5 |
+| `judge` the starter, one rule | 327 | 7 |
+| `judge` the park, 40 rules on `three.json` | 1,015 | 530 |
+| The same with `--jobs 4` | 984 | 531 |
+| `replay` of that run | 623 | 528 |
+
+`lox judge` type checks, formats and imports the sources each time, with a
+warm cache of mypy here, and reuses the modules that it built. Nearly all of
+the 530 ms is the setup in the host: Wasmtime compiles 40 modules and each
+rule runs its examples. The map itself takes 4 ms, so more workers do not
+help. A cache of compiled modules or a parallel setup would help both
+commands, and belongs in `host/`.
+
+| Build | Size | With gzip |
+| --- | ---: | ---: |
+| `--release` | 23.1 MB | |
+| `--release`, stripped | 17.2 MB | 6.1 MB |
+| `--profile small` | 13.6 MB | 5.2 MB |
+| `lox-judge --release`, stripped, for comparison | 15.6 MB | |
+
+So clap, completion and the frame are 1.6 MB, and the host with Wasmtime is
+the rest. The native part of the wheel is 30.1 MB here. clap
+has only the features `std`, `help`, `usage`, `error-context` and
+`suggestions`.
+
 ## Defaults chosen here
 
 - **The program is `lox-rs`.** The commands that it prints as a next step
@@ -92,8 +188,8 @@ wait for step 4. Until then `lox-rs` names the Python command and exits 2.
   and stop if that fails.
 - **Two commands can drift.** Each new option of `lox` needs a line here
   and a case in the comparison.
-- **Wasmtime sets the size.** The judge needs its compiler, so the binary
-  is measured in megabytes whatever clap adds.
+- **Wasmtime sets the size.** The judge needs its compiler. See the sizes
+  above.
 - **Help and usage errors come from clap** and read differently. Scripts
   should rely on exit codes and on the JSON.
 - **Step 4 has the hard part.** The type check, Ruff and the import have to

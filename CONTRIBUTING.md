@@ -20,6 +20,7 @@ See the [trial tasks and results](docs/skill-trials.md).
 | [`digest/`](digest) | Identifies the schema and files a rule was built for. |
 | [`page/`](page) | Browser host. Start with `index.html` or use `make show` for your own map and rules in `show.html`. |
 | [`host/`](host) | Native Rust host with memory and step limits. See [nightly runs](docs/large-maps.md) and the [sixty-rule benchmark](bench/full-size.md). |
+| [`cli/`](cli) | `lox-rs`, a command for compiled rules without Python. [What it does and what differs from `lox`](docs/rust-command.md). Private, and not in the wheel. |
 | [`contract.md`](contract.md) | What a module supplies and how hosts run it without Python or the compiler. |
 | [`profile/`](profile) | Time by source name and line with `make profile rule=FILE map=FILE`. |
 | [`loxodrome-rs/`](loxodrome-rs) | [Distances, bearings, areas and point-set comparisons](docs/distances.md) in Rust, also available in Python. |
