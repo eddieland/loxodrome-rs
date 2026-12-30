@@ -287,6 +287,7 @@ class Checker:
         self.helpers = {one.name: one for one in tree.body if isinstance(one, ast.FunctionDef) and one is not judge}
         self.up = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         self.used: set[str] = set()
+        self.unnumbered: ast.Call | None = None
         self.scopes: dict[str, Scope] = {}
 
     def run(self) -> None:
@@ -407,23 +408,33 @@ class Checker:
             return
         no(node, f"this {name(node.func)}(…) is not returned, so nobody sees it")
 
+    @staticmethod
+    def reason(node: ast.Call) -> None:
+        """Require a nonempty literal reason."""
+        match node.args:
+            case [ast.Constant(str() as why)] if why.strip():
+                return
+        no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
+
     def call(self, node: ast.Call, scope: Scope) -> None:
         """Check one answer."""
         word = name(node.func)
         if word == "check":
             self.check(node, scope)
-        if word in ("Fail", "Skip"):
-            match node.args:
-                case [ast.Constant(str() as why)] if why.strip():
-                    pass
-                case _:
-                    no(node, f'{word} needs its reason as a text: {word}("…")')
+        if word in ("Skip", "Fail"):
+            self.reason(node)
+        if word in ("Pass", "Fail"):
+            # Still diagnose a misplaced comparison or an unchecked limit first.
+            self.unnumbered = self.unnumbered or node
+            return
         parent = self.up[node]
         if word == "Gap" and isinstance(parent, ast.keyword) and parent.arg == "could_grow":
             return
         if word == "emit":
             if not isinstance(parent, ast.Expr) or len(node.args) < 2:
                 no(node, "write emit(other, answer) on its own line")
+            if any(is_call(part, "Pass", "Fail") for part in ast.walk(node.args[1])):
+                return
             if (node.keywords or len(node.args) > 2) and not isinstance(node.args[1], ast.Lambda):
                 no(node, "format 3 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
         if word in ANSWERS:
@@ -481,9 +492,8 @@ def read(tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: 
     check_exceptions(decorator, numbers)
     checker = Checker(tree, judge, numbers)
     checker.run()
-    for node in ast.walk(judge):
-        if is_call(node, "Pass", "Fail") and isinstance(node, ast.Call):
-            no(node, "format 3 needs a number. Pass and Fail without a number are not supported")
+    if checker.unnumbered:
+        no(checker.unnumbered, "format 3 needs a number. Pass and Fail without a number are not supported")
     if not any(one.kind for one in numbers.values()):
         no(judge, "format 3 needs a limit in the signature")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
@@ -573,5 +583,8 @@ def _imports(tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number
             no(node, f"use another name for {node.name}")
         if isinstance(node, ast.arg) and node.arg in reserved:
             no(node, f"use another name for {node.arg}")
+    for arg in judge.args.args:
+        if arg.arg not in numbers and not name(arg.annotation):
+            no(arg, "give each subject its kind directly, such as chute: Chute")
     if len(judge.args.args) - len(numbers) not in (1, 2):
         no(judge, "give the rule one subject or both ends of a link before the numbers")

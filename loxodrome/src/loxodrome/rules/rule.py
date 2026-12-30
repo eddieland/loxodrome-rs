@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite, log, sqrt
+from pathlib import Path
 from typing import Any, Generic, Literal, NoReturn, Protocol
 
 from typing_extensions import TypeVar
@@ -330,9 +331,9 @@ class Rule:
         each: Any = None,
         reach: Length | None = None,
         horizon: Value | None = None,
-        plain: bool = False,
+        subjects: list[Any] | None = None,
     ) -> None:
-        self.plain = plain
+        self.plain = subjects is not None
         self.id = id
         self.judge = judge
         self.version = version
@@ -345,7 +346,7 @@ class Rule:
         #: The kind that is judged, or the one that a link begins at.
         self.kind: type[Thing]
         self.link: Property | None
-        self.kind, self.link = _judged(judge, each, plain)
+        self.kind, self.link = _judged(judge, each, subjects)
         self.text = inspect.getdoc(judge) or ""
         if not self.text:
             raise SchemaError(f"`{judge.__name__}` does not say what it measures: write a text below its first line")
@@ -431,7 +432,11 @@ def rule(
         def pending(judge: _Plain) -> _Plain:
             if hasattr(judge, _NOTE):
                 raise SchemaError(f"{id} is a rule already")
-            setattr(judge, _NOTE, _Signature(id, version, each, reach, horizon, snapshot(values), judge))
+            # An imported module can survive an edit. Never combine its old
+            # measuring function with the signature from the newer file.
+            path = Path(judge.__code__.co_filename)
+            digest = core.digest(path.read_bytes()) if path.is_file() else None
+            setattr(judge, _NOTE, _Signature(id, version, each, reach, horizon, snapshot(values), judge, digest))
             return judge
 
         return pending
@@ -494,10 +499,13 @@ class _Signature:
     horizon: Value | None
     received: dict[str, str]
     judge: Callable[..., Result]
+    digest: str | None
 
     def bind(self, module: types.ModuleType, author: Settings | None) -> Rule:
         if not author or not author.signature:
             raise SchemaError(f"{self.id}: a plain check needs a checked source signature")
+        if self.digest != author.digest:
+            raise SchemaError(f"{self.id}: the source changed after import. Reload the rule")
         directions = {"AtMost": AtMost, "AtLeast": AtLeast, "Below": Below, "Above": Above}
         declarations: list[Limit] = []
         for key, number in author.signature.items():
@@ -520,7 +528,7 @@ class _Signature:
             horizon=self.horizon,
             limit=first,
             numbers=extra,
-            plain=True,
+            subjects=[vars(module).get(key) for key in author.subjects],
         )
         made._received = self.received
         return made
@@ -549,17 +557,18 @@ def rules_in(module: types.ModuleType, author: Settings | None = None) -> list[R
 _NOTE = "__rule__"
 
 
-def _judged(judge: Judge, each: Any, plain: bool = False) -> tuple[type[Thing], Property | None]:
-    """A kind, and the link of it if both ends are judged."""
+def _judged(judge: Judge, each: Any, kinds: list[Any] | None = None) -> tuple[type[Thing], Property | None]:
+    """Plain checks supply the subjects from source. Legacy rules use the decorated function."""
     named = f"`{judge.__name__}`"
-    try:
-        hints = typing.get_type_hints(judge)
-    except NameError as wrong:
-        raise SchemaError(f"a type in {named}: {wrong}") from None
-    taken = inspect.signature(judge).parameters
-    if any(one.kind is one.KEYWORD_ONLY for one in taken.values()):
-        raise SchemaError(f"{named} gets what it judges without a name: leave out the `*`")
-    kinds = [hints.get(name) for name, arg in taken.items() if not plain or arg.default is inspect.Parameter.empty]
+    if kinds is None:
+        try:
+            hints = typing.get_type_hints(judge)
+        except NameError as wrong:
+            raise SchemaError(f"a type in {named}: {wrong}") from None
+        taken = inspect.signature(judge).parameters
+        if any(one.kind is one.KEYWORD_ONLY for one in taken.values()):
+            raise SchemaError(f"{named} gets what it judges without a name: leave out the `*`")
+        kinds = [hints.get(name) for name in taken]
     if len(kinds) not in (1, 2) or not all(isinstance(kind, type) and issubclass(kind, Thing) for kind in kinds):
         raise SchemaError(
             f"{named} takes what it judges, with its type, such as `slide: Slide`, or both ends of a link"

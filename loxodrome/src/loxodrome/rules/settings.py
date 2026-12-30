@@ -94,6 +94,7 @@ class Settings:
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
     signature: dict[str, plain.Number] = field(default_factory=dict)
+    subjects: tuple[str, ...] = ()
     digest: str | None = None
 
     def compare(self, received: dict[str, str], units: dict[str, Any] | None = None) -> None:
@@ -292,6 +293,11 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     # Numeric arguments come only from this source pass. Compare
                     # separately what Python received on the decorator.
                     result.expected = {k: v for k, v in result.expected.items() if k in (*OPTIONS, "exceptions")}
+                result.subjects = tuple(
+                    arg.annotation.id
+                    for arg in judge.args.args
+                    if arg.arg not in signature and isinstance(arg.annotation, ast.Name)
+                )
                 result.signature = signature
                 result.digest = core.digest(source)
                 return result

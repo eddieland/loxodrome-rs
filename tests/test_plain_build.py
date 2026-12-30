@@ -209,3 +209,44 @@ def test_half_a_unit_on_a_schema_quantity(tmp_path: Path, exact: bool) -> None:
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("name", ["post_load", "chute_band", "chute_run", "post_tether"])
+def test_legacy_declarations_keep_their_examples(tmp_path: Path, name: str) -> None:
+    file = Path("tests/park/rules") / (name + ".py")
+    rule, wasm = compile_rule(tmp_path, file.read_text(), file.with_suffix(".toml").read_text())
+    assert not rule.rule.plain
+    assert not check(SCHEMA, rule)
+    section = core.rule_section(wasm)
+    assert json.loads(section)["format"] == 3
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
+
+
+def test_checked_source_matches_the_loaded_function(tmp_path: Path) -> None:
+    file = tmp_path / "dual.py"
+    file.write_text(DUAL)
+    module = ModuleType("dual")
+    module.__file__ = str(file)
+    exec(compile(DUAL, str(file), "exec", dont_inherit=True), module.__dict__)
+    file.write_text(DUAL.replace("2000", "2100"))
+    with pytest.raises(SchemaError, match="source changed after import"):
+        Loaded(module, file, settings.read(file))
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        ('Skip("")', "Skip needs its reason"),
+        ("Fail()", "Fail needs its reason"),
+        ('Fail("survey missing")', "format 3 needs a number"),
+        ("Pass()", "format 3 needs a number"),
+    ],
+)
+def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error: str) -> None:
+    file = tmp_path / "dual.py"
+    file.write_text(DUAL.replace('Skip("step")', answer))
+    with pytest.raises(SchemaError, match=error):
+        settings.read(file)
