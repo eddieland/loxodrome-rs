@@ -135,7 +135,15 @@ When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScr
 
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 
-For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+
+To show the same end of a nearly symmetric drawing, import `nearest_pin`
+from the generated kinds (`nearestPin` in TypeScript). Use
+`nearest_pin(line, end)` or `nearest_pin(area, end)` for the border.
+Choose the first edge within about a third of a millimetre of the minimum.
+At the cutoff, rounding can tip the choice either way. All languages
+agree on the native host and the page.
+Keep measuring to the drawing directly. See [equal distances](docs/nearest.md).
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 

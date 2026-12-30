@@ -112,7 +112,7 @@ const park = readFileSync("target/park.json", "utf8");
   }
 }
 checked(park, "target/net_tested", 8);
-checked(park, "target/post_near", 8);
+checked(park, "target/post_near", 9);
 checked(park, "target/post_tether", 3);
 checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);

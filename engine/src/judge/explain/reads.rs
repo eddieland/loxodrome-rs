@@ -250,7 +250,7 @@ impl Reads {
         }
         read
       }
-      "line_nearest" | "border_nearest" => {
+      "line_nearest" | "border_nearest" | "nearest_pin" => {
         let mut r = drawing(x);
         r["at"] = place(got);
         r["to"] = place(y);
@@ -423,8 +423,10 @@ impl Reads {
     {
       self.lists.insert(got, self.events.len());
     }
-    if matches!(op, "place_along" | "crossings" | "line_length" | "line_nearest")
-      && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
+    if matches!(
+      op,
+      "place_along" | "crossings" | "line_length" | "line_nearest" | "nearest_pin"
+    ) && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
     {
       row["points"] = route;
     }

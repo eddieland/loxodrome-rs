@@ -13,6 +13,8 @@ independent review. Work out examples by hand. An unknown value stays
 unknown. A gap never proves a pass.
 Pass the thing to plan measurements even with an optional drawing.
 Use `is_drawn(thing)` only when the rule has another source of evidence.
+For [nearly tied places](docs/nearest.md), measure to the drawing.
+Use `nearest_pin` only to choose where to point.
 
 ## Where to start
 

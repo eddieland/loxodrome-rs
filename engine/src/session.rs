@@ -133,6 +133,7 @@ impl BadAnswer {
 pub(crate) struct Judgement {
   pub(crate) optional_drawings: bool,
   pub(crate) legacy_example: bool,
+  pub(crate) example_pins: Option<Box<crate::example::Pins>>,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -507,6 +508,7 @@ impl Session {
   }
 
   pub(crate) fn clear(&mut self) {
+    self.call.example_pins = None;
     self.call.invalid = false;
     self.call.cause = None;
     self.call.numbers.clear();
@@ -758,6 +760,7 @@ macro_rules! each_word {
       turn_deg(before: f64, after: f64) -> f64;
       left_of(begin: i32, towards: i32, spot: i32) -> f64;
       border_distance(area: i32, spot: i32) -> f64;
+      nearest_pin(drawing: i32, spot: i32) -> i32;
       border_nearest(area: i32, spot: i32) -> i32;
       crossings(one: i32, other: i32) -> i32;
       own_crossings(one: i32) -> i32;
@@ -1485,8 +1488,20 @@ pub fn line_nearest(line: i32, place: i32) -> i32 {
     let line = session.drawn(line)?;
     let place = session.place(place)?;
     let home = session.home(&place);
-    let near = nearest(session.map()?, &home, line, &place);
-    Some(session.hold_place(near))
+    let map = session.map()?;
+    let near = nearest(map, &home, line, &place)?;
+    // Only drawn examples need the hint. On one edge both pins coincide.
+    let suggest = session.call.example_pins.is_some()
+      && map.ecef(line).len() > 2
+      && crate::measure::nearest_pin(map, &home, line, &place).is_some_and(|pin| pin.position != near.position);
+    let pin = session.places.put(Ok(near));
+    if pin >= 0
+      && suggest
+      && let Some(pins) = &mut session.call.example_pins
+    {
+      pins.nearest.push(pin);
+    }
+    Some(pin)
   }))
 }
 

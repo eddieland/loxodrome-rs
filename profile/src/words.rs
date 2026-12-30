@@ -87,6 +87,11 @@ const ALL: &[Word] = &[
   all(asks("area_holds", "whether a place is in an area", &[Thing, Place])),
   all(asks("area_size", "the size of an area", &[Thing])),
   all(asks("line_length", "the length of a line", &[Thing])),
+  all(place(
+    "nearest_pin",
+    "the first nearly closest place for display",
+    &[Thing, Place],
+  )),
   all(place("line_nearest", "the nearest place of a line", &[Thing, Place])),
   all(place("place_along", "the place so far along a line", &[Thing, Other])),
   all(asks(

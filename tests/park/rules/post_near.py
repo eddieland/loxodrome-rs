@@ -2,7 +2,7 @@ from typing import Any
 
 from loxodrome.rules import AtMost, Drawn, Example, Length, Measured, draw, fails, meters, mm, no_verdict, rule
 
-from tests.park.kinds import Frame, Post, Slide
+from tests.park.kinds import Frame, Post, Slide, nearest_pin
 
 
 @rule(
@@ -13,7 +13,7 @@ from tests.park.kinds import Frame, Post, Slide
 )
 def post_near(frame: Frame, post: Post) -> Measured:
     """A post stands near what it carries."""
-    near = frame.nearest(post.place())
+    near = nearest_pin(frame, post.place())
     return Measured(post.place().distance_to(frame)).at(post.place()).show(near=near)
 
 
@@ -26,6 +26,14 @@ def _post(gap: float, **values: Any) -> Drawn:
 
 
 EXAMPLES = [
+    Example(
+        "Equal kerb ends",
+        [
+            draw(Slide, "S", [(0, 0), (5, -5), (10, 0)], age_group=None, posts=["P"]),
+            draw(Post, "P", [(5, 5)], age_group=None),
+        ],
+        fails("S/P", mm(7071), at=(5, 5), near=(0, 0)),
+    ),
     Example("Half a meter", [_slide(), _post(0.5)]),
     Example("A little more", [_slide(), _post(0.6)], fails("S/P", mm(600), at=(2, 0.6), near=(2, 0))),
     Example(

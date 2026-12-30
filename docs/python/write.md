@@ -19,6 +19,7 @@ Import generated functions from `kinds.py`, for example
 | Where two lines or borders touch or overlap | `crossings` |
 | A line through places in order | `line_through` |
 | How far apart two drawings are | `distance_to` |
+| Where to pin a finding at equal distances | `nearest_pin` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
@@ -31,6 +32,14 @@ Import generated functions from `kinds.py`, for example
 Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 `near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
 `heights(line).between(start, end).max_rate()` for the greatest absolute slope.
+
+For a pin on a line or border, import `nearest_pin` from `kinds`.
+It chooses the first edge drawn within about a third of a millimetre of the
+minimum. At the 0.32 mm cutoff, rounding can tip the choice either way.
+All languages agree on the native host and the page.
+Keep the measurement separate, as in
+`Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
+Measuring again to the pin can change the verdict.
 
 For angles, add `[quantity.Angle]` to the schema and import `Angle`,
 `turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
