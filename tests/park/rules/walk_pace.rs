@@ -16,7 +16,7 @@ pub fn examples() -> Vec<Example> {
   vec![
     example("At the limit", [walk(100).with(Walk::KERB, ["K"]), edge()]),
     example("Too fast", [walk(101).with(Walk::KERB, ["K"]), edge()]).fails("W", 101, (2., 0.)),
-    example("No kerb", [walk(100).with(Walk::KERB, [])]).no_verdict("W", "schema"),
+    example("No kerb", [Walk::draw("A/B", &[]).with(Walk::PACE, 100).with(Walk::KERB, [])]).no_verdict("A%2FB", "schema"),
     example("No list", [walk(100)]).no_verdict("W", "schema"),
     example("Missing row", [walk(100).with(Walk::KERB, ["K"])]).no_verdict("W", "schema"),
   ]

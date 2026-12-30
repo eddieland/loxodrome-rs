@@ -13,7 +13,7 @@ edge = draw(Kerb, "K", [(2, 0), (3, 0)])
 EXAMPLES = [
     Example("At the limit", [draw(Walk, "W", pace=100, kerb=["K"]), edge]),
     Example("Too fast", [draw(Walk, "W", pace=101, kerb=["K"]), edge], fails("W", 101, at=(2, 0))),
-    Example("No kerb", [draw(Walk, "W", pace=100, kerb=[])], no_verdict("W", "schema")),
+    Example("No kerb", [draw(Walk, "A/B", pace=100, kerb=[])], no_verdict("A%2FB", "schema")),
     Example("No list", [draw(Walk, "W", pace=100)], no_verdict("W", "schema")),
     Example("Missing row", [draw(Walk, "W", pace=100, kerb=["K"])], no_verdict("W", "schema")),
 ]

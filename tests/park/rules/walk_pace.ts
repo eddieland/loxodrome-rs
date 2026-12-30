@@ -16,7 +16,7 @@ export default rule({
   examples: [
     example("At the limit", [draw(Walk, "W", [], { pace: 100, kerb: ["K"] }), edge]),
     example("Too fast", [draw(Walk, "W", [], { pace: 101, kerb: ["K"] }), edge], fails("W", 101, [2, 0])),
-    example("No kerb", [draw(Walk, "W", [], { pace: 100, kerb: [] })], noVerdict("W", "schema")),
+    example("No kerb", [draw(Walk, "A/B", [], { pace: 100, kerb: [] })], noVerdict("A%2FB", "schema")),
     example("No list", [draw(Walk, "W", [], { pace: 100 })], noVerdict("W", "schema")),
     example("Missing row", [draw(Walk, "W", [], { pace: 100, kerb: ["K"] })], noVerdict("W", "schema")),
   ],
