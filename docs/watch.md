@@ -112,12 +112,6 @@ A changed rule body still runs on every subject. Rust and custom measurement
 modules can carry state between calls, so watch reuses the map but asks
 those modules again.
 
-For at least 8,192 subjects, a full run of an independent rule with its
-original settings can use up to four Wasm instances on one shared map.
-The host joins consecutive batches in subject order and checks their
-combined fuel. Memory growth, a stop or a doubtful fuel total requires
-a fresh serial judgement. `--once` runs a full check.
-
 See [current save timings](../bench/isolated-save.md), the
 [original breakdown](../bench/instant.md) and the
 [second-night experiment](../bench/full-size.md#second-night).

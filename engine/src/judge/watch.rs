@@ -1,8 +1,6 @@
 //! Retain readings only while their dependencies remain valid. For the
 //! native watch host and modules whose calls are independent.
 
-pub mod split;
-
 use super::{on, with};
 use crate::rows;
 

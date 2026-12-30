@@ -318,7 +318,6 @@ pub struct Rule {
   measures: Vec<Arc<Opened>>,
   running: Running,
   tracking: instant::Tracking,
-  watch_layout: Option<String>,
   /// What it asked of them, if somebody wants to know.
   costs: Option<Vec<Cost>>,
   asked: Asked,
@@ -578,7 +577,6 @@ impl Rule {
       measures,
       running,
       tracking: instant::Tracking::Off,
-      watch_layout: None,
       costs: None,
       asked: Asked::default(),
       watch,
@@ -606,11 +604,6 @@ impl Rule {
   /// A failure opening the replacement leaves the old rule selected.
   pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
     let number = judge::open_rule(schema, &self.section, file, profile)?;
-    self.watch_layout = (self.tracking == instant::Tracking::Calls
-      && profile.is_empty()
-      && (file.is_empty()
-        || loxodrome_engine::settings::fill(schema, &self.section, file).is_ok_and(|s| s == self.section)))
-    .then(|| schema.to_owned());
     judge::judge_reuse(self.number, number);
     judge::drop_rule(std::mem::replace(&mut self.number, number));
     self.part.facts = judge::rule_facts(number)?;
@@ -828,8 +821,6 @@ impl Rule {
     .ok_or("no map is open")?;
     if backwards {
       things.reverse();
-    } else if self.watch_layout.is_some() && self.split(&things) {
-      return Ok(());
     }
     self.on_things(things)
   }
