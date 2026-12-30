@@ -26,10 +26,12 @@ const tests = ["includes", "startsWith", "endsWith"];
 function prepare(path, source) {
   if (!tests.some(name => source.includes(name))) return source;
   const insert = [];
+  const identifiers = new Set();
   function visit(node) {
+    if (node.kind === Is.Identifier) identifiers.add(node.text);
     const call = node.expression;
     if (node.kind === Is.CallExpression && call.kind === Is.PropertyAccessExpression && tests.includes(call.name.text)) {
-      insert.push([call.expression.getStart(), "_textReceiver("], [call.expression.end, ")"]);
+      insert.push([call.expression.getStart(), true], [call.expression.end, false]);
     }
     node.forEachChild(visit);
   }
@@ -39,19 +41,25 @@ function prepare(path, source) {
   } finally {
     api.close();
   }
-  for (const [at, piece] of insert.sort(([a], [b]) => b - a)) source = source.slice(0, at) + piece + source.slice(at);
-  return source;
+  if (!insert.length) return source;
+  // Import under a name absent from every scope, including escaped identifiers.
+  let receiver = "_textReceiver";
+  while (identifiers.has(receiver)) receiver += "_";
+  for (const [at, open] of insert.sort(([a], [b]) => b - a)) {
+    source = source.slice(0, at) + (open ? receiver + "(" : ")") + source.slice(at);
+  }
+  return source + `\nimport { textReceiver as ${receiver} } from ${JSON.stringify(import.meta.url)};\n`;
 }
 
 const tooLong = (text) => text.length > 4096 || Buffer.byteLength(text) > 4096;
-globalThis._textReceiver = (text) => {
+export function textReceiver(text) {
   if (typeof text !== "string") return text;
   const test = (name) => (part) => {
     if (tooLong(text) || tooLong(part)) throw globalThis.core.textGap;
     return text[name](part);
   };
   return { includes: test("includes"), startsWith: test("startsWith"), endsWith: test("endsWith") };
-};
+}
 
 /** Make it from the file of the rule and from what `lox-schema fill` says about it. `layout` is the schema as data. */
 export async function reference(core, layout, said, file, measures, arithmetic) {

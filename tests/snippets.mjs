@@ -38,6 +38,7 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Slide", 'const _textReceiver = "SLOW"; const _textReceiver_ = "LOW"; return _textReceiver.includes(_textReceiver_) ? 1 : 0;'),
   size("Slide", "const path = lineThrough(it.places()); return { value: path.length(), at: path.end() };"),
   size("Chute", "return heights(lineThrough(it.places())).mean();"),
   count("Slide", "return crossings(lineThrough([it.start(), it.end()]), it).length;"),
