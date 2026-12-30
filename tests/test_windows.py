@@ -237,22 +237,21 @@ def test_require_a_written_id_then_follow_it() -> None:
 def test_bad_walk_does_not_hide_a_good_one_or_forge_a_pass() -> None:
     use = copy(PARK)
     use.rules = [PARK.rule("walk.pace")]
+    line = [[0, 0], [1000, 0]]
     rows = dict(
         crs=CRS,
         walk=[
-            dict(id="A/B", kerb=None),
-            dict(id="B", pace=101, kerb=["Y", "X"]),
-            dict(id="C", pace=100, kerb=["X", "gone"]),
-            dict(id="D", pace=100, kerb=["B"]),
-            dict(id="E", pace=100, kerb=["X"]),
+            dict(id="A/B", geometry=line, kerb=None),
+            dict(id="B", geometry=line, pace=101, kerb=["Y", "X"]),
+            dict(id="C", geometry=line, pace=100, kerb=["X", "gone"]),
+            dict(id="D", geometry=line, pace=100, kerb=["B"]),
+            dict(id="E", geometry=line, pace=100, kerb=["X"]),
         ],
         kerb=[
             dict(id="X", geometry=[[0, 0, None], [10, 0, None]]),
             dict(id="Y", geometry=[[20, 0, None], [30, 0, None]]),
         ],
     )
-    for walk in rows["walk"]:
-        walk["geometry"] = [[0, 0], [1000, 0]]
     result = judge(use, rows, record_passes=True)
     assert not result["stopped"] and result["passed"] == ["walk.pace/E"]
     assert [(gap["key"], gap["cause"]) for gap in result["gaps"]] == [
