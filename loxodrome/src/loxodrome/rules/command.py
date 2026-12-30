@@ -312,12 +312,6 @@ def _check(given: argparse.Namespace) -> int:
     from loxodrome.rules import build
     from loxodrome.rules.check import check
 
-    skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (given.use / "rules").glob(ext) if f.is_file())
-    if skipped:
-        noun = "file" if skipped == 1 else "files"
-        print(
-            f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked.", file=sys.stderr
-        )
     errors: dict[Path, str] = {}
     use = Use(given.use) if given.rule else Use.collect(given.use, errors)
     rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
@@ -328,6 +322,20 @@ def _check(given: argparse.Namespace) -> int:
         ),
         rules=[],
     )
+    skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (given.use / "rules").glob(ext) if f.is_file())
+    if skipped:
+        noun, pronoun = ("file", "it") if skipped == 1 else ("files", "them")
+        if rules or errors:
+            warning = (
+                f"Only Python rules get an ok. lox check skipped {skipped} Rust or TypeScript {noun}. "
+                f"lox judge decides about {pronoun}."
+            )
+        else:
+            warning = f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked."
+        if given.structured:
+            given.result["warning"] = warning
+        else:
+            print(warning, file=sys.stderr)
     if not given.structured:
         print(
             f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties",
@@ -342,15 +350,7 @@ def _check(given: argparse.Namespace) -> int:
     # Keep Python failures and selector order. Only passing examples need the build.
     results = [check(schema, rule) if isinstance(rule.examples, (list, tuple)) else None for rule in rules]
     passing = [rule for rule, wrong in zip(rules, results) if wrong == []]
-    others = build.other_ids(use) if passing and skipped else {}
-    unreadable = [str(file) for file, name in others.items() if not name]
-    if unreadable:
-        for path in unreadable:
-            message = f"cannot read the rule id in {path} to check for duplicates"
-            given.issues.append(output.problem(message, "Use one declaration with a literal rule id.", path))
-            print(f"lox: {message}", file=sys.stderr)
-        return 2
-    rejected = build.check(use, passing, others, structured=given.structured)
+    rejected = build.check(use, passing, structured=given.structured)
     failed = len(errors)
     for rule, wrong in zip(rules, results):
         if wrong is None:

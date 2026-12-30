@@ -54,16 +54,10 @@ come first and the remaining rules still run. Only rules that pass their
 Python examples go on to Ruff and compilation. A compiled failure keeps
 the `FAILS ID: N examples` line and gives the reason below it.
 
-`check` tests Python rules. It reports how many Rust and TypeScript files
-it skipped on stderr. Without Python rules it checks just the schema.
-In a mixed folder it names both files if another rule claims a Python id.
-Like `judge`, it takes one file per stem, preferring Python, then Rust.
-It reads Rust and TypeScript syntax without running those files. Each
-must have one rule declaration with a literal id. Comments and strings
-containing examples of declarations do not count. With a computed,
-ambiguous or missing id, `check` names the file and exits 2 before any
-`ok` because it cannot rule out a duplicate.
-Use `make judge` to run the whole folder.
+`check` reads Python rules only. On stderr or in the JSON `warning` field,
+it reports how many Rust and TypeScript files it skipped. Without Python
+rules it checks just the schema. `lox judge` finds duplicate rule ids across
+languages. Use `make judge` to run the whole folder.
 
 Only a run on the intended map with its profile can reveal missing tables,
 data-dependent gaps, overrides, stops or exhausted budgets on those rows.

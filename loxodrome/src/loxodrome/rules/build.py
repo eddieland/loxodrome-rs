@@ -265,12 +265,7 @@ def run(args: argparse.Namespace) -> int:
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 
-def other_ids(use: Use) -> dict[Path, str]:
-    """Read the Rust and TypeScript declarations selected by the judge."""
-    return {file: _other_id(file) for file in _rules(_relative(use.folder)) if file.suffix != ".py"}
-
-
-def check(use: Use, rules: list[Loaded], others: dict[Path, str], *, structured: bool) -> dict[Path, str]:
+def check(use: Use, rules: list[Loaded], *, structured: bool) -> dict[Path, str]:
     """Build each distinct Python source once and run the judge's checks without a map."""
     from loxodrome.rules.check import check as examples
 
@@ -283,11 +278,6 @@ def check(use: Use, rules: list[Loaded], others: dict[Path, str], *, structured:
     folder.write_text(layout, use.schema.layout)
     sources = {root / "rules" / rule.file.name: rule for rule in rules}
     batch = folder.Folder(root, list(sources), partial(_validate, warn=False), loaded=use)
-    by_id = {rule.rule.id: file for file, rule in sources.items()}
-    for other, name in others.items():
-        if name in by_id:
-            file = by_id[name]
-            batch.errors[file] = f"two rules are called {name}: {file}, {other}"
     modules: dict[str, Path] = {}
     for file, rule in sources.items():
         if file in batch.errors:
@@ -338,16 +328,6 @@ def _compiler_diagnostic() -> Iterator[None]:
         finally:
             log.seek(0)
             shutil.copyfileobj(log, sys.stderr.buffer)
-
-
-def _other_id(file: Path) -> str:
-    """Load the syntax parsers only when a Python check encounters another language."""
-    from loxodrome.rules.rule_ids import literal
-
-    try:
-        return literal(file.read_bytes(), rust=file.suffix == ".rs")
-    except (OSError, UnicodeError):
-        return ""
 
 
 def _relative(path: Path) -> Path:

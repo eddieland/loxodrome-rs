@@ -504,117 +504,20 @@ def test_check_without_python_rules(garden: Path, suffix: str) -> None:
     assert result.stderr == "lox check: skipped 1 Rust or TypeScript file. Only Python rules were checked.\n"
 
 
-@pytest.mark.parametrize("suffix", [".ts", ".rs"])
-def test_check_names_both_sources_of_a_duplicate(garden: Path, suffix: str) -> None:
-    other = garden / "rules/earlier"
-    source = Path("example/playground/rules/swing_room").with_suffix(suffix).read_text()
-    other.with_suffix(suffix).write_text(source.replace("swing.room", "swing.c"))
-    other.with_suffix(".toml").write_bytes((garden / "rules/c.toml").read_bytes())
-    for selectors in ((), ("swing.c",)):
-        out = run(garden, "check", ".", *selectors, code=1)
-        assert "FAILS swing.c:" in out and "rules/c.py" in out and f"rules/earlier{suffix}" in out
-        assert "ok    swing.c" not in out
-    # The judge takes one source per stem, preferring Python.
-    other.with_suffix(suffix).rename(garden / f"rules/c{suffix}")
-    assert "ok    swing.c" in run(garden, "check", ".", "swing.c")
-
-
-def unreadable_id(garden: Path, other: Path, *selectors: str) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", ".", *selectors],
-        cwd=garden,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 2 and "ok    " not in result.stdout, (result.stdout, result.stderr)
-    assert str(other.relative_to(garden)) in result.stderr and "cannot read the rule id" in result.stderr
-
-
-def test_check_refuses_even_a_computable_id_in_a_checkout(garden: Path) -> None:
-    (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
-    source = Path("example/playground")
-    (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
-    other = garden / "rules/earlier.ts"
-    other.write_text((source / "rules/swing_room.ts").read_text().replace('"swing.room"', '"swing." + "a"'))
-    other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
-    unreadable_id(garden, other, "swing.a")
-    assert not (garden / "kinds.ts").exists()
-
-
-@pytest.mark.parametrize(
-    ("suffix", "source"),
-    [
-        ("ts", 'export default rule({ /* id: "other", */ horizon, id: "swing.a" });'),
-        (
-            "rs",
-            '/* outer /* inner */ pub const RULE: Rule<i64> = Rule::new("other", 1); */\n'
-            'pub const RULE: Rule<i64> = Rule::new("swing.a", 1);',
-        ),
-        ("ts", 'const s = `export default rule({id: "other"});`;\nexport default rule({id: "swing.a"});'),
-        ("rs", 'const S: &str = r#"Rule::new("other", 1)"#;\npub const RULE: Rule<i64> = Rule::new("swing.a", 1);'),
-    ],
-)
-def test_check_reads_only_the_live_declaration(garden: Path, suffix: str, source: str) -> None:
-    other = garden / f"rules/other.{suffix}"
-    other.write_text(source)
-    out = run(garden, "check", ".", "swing.a", code=1)
-    assert "two rules are called swing.a" in out and "rules/a.py" in out and f"rules/other.{suffix}" in out
-
-
-@pytest.mark.parametrize(
-    ("suffix", "source"),
-    [
-        ("ts", 'export default rule({id: "other", id: "swing.a"});'),
-        ("ts", 'export default rule({id: "other", ...more});'),
-        ("ts", 'export default rule({id: "other", id});'),
-        ("ts", 'export default rule({id: "other", version: 1}); const extra = rule({id: "swing.a"});'),
-        (
-            "rs",
-            'pub const RULE: Rule<i64> = Rule::new("other", 1);\n'
-            'pub const SECOND: Rule<i64> = Rule::new("swing.a", 1);',
-        ),
-        ("rs", 'pub const RULE: Rule<i64> = Rule::new(concat!("swing.", "a"), 1);'),
-        ("ts", 'const s = `export default rule({id: "swing.a"});`;'),
-        ("rs", 'const S: &str = r#"pub const RULE: Rule<i64> = Rule::new("swing.a", 1);"#;'),
-        ("ts", '// export default rule({id: "other"});'),
-        ("rs", '/* pub const RULE: Rule<i64> = Rule::new("other", 1); */'),
-    ],
-)
-def test_check_needs_one_literal_id(garden: Path, suffix: str, source: str) -> None:
-    other = garden / f"rules/other.{suffix}"
-    other.write_text(source)
-    unreadable_id(garden, other)
-
-
-@pytest.mark.parametrize("suffix", ["ts", "rs"])
-def test_check_cannot_exclude_a_duplicate_from_an_imported_id(garden: Path, suffix: str) -> None:
-    source = Path("example/playground")
-    helpers = garden / "helpers"
-    helpers.mkdir()
-    if suffix == "ts":
-        (garden / "typescript").symlink_to(Path("typescript").resolve(), target_is_directory=True)
-        (garden / "words.ts").write_bytes((source / "words.ts").read_bytes())
-        (helpers / "ids.ts").write_text('export const ID = "swing.a";\n')
-        declaration, imported = "export default rule", 'import { ID } from "../helpers/ids.ts";'
-    else:
-        (helpers / "ids.rs").write_text('pub const ID: &str = "swing.a";\n')
-        declaration, imported = "pub const RULE", '#[path = "../helpers/ids.rs"] mod ids;\nuse ids::ID;'
-    other = garden / f"rules/other.{suffix}"
-    text = (source / f"rules/swing_room.{suffix}").read_text().replace('"swing.room"', "ID")
-    other.write_text(text.replace(declaration, f"{imported}\n{declaration}"))
-    other.with_suffix(".toml").write_bytes((garden / "rules/a.toml").read_bytes())
-    for selectors in ((), ("swing.a",)):
-        unreadable_id(garden, other, *selectors)
-
-
-def test_check_counts_shadowed_sources_without_reading_them(garden: Path) -> None:
-    for name in ("a.ts", "b.ts", "b.rs"):
-        (garden / "rules" / name).write_bytes(b"\xff")
+def test_check_mixed_folder_reports_only_python_rules(garden: Path) -> None:
+    expected = run(garden, "check", ".")
+    (garden / "rules/other.ts").write_text('export default rule({ id: "swing.a" });')
+    (garden / "rules/broken.rs").write_bytes(b"\xff")
+    warning = "Only Python rules get an ok. lox check skipped 2 Rust or TypeScript files. lox judge decides about them."
     result = subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
     )
-    assert result.returncode == 0 and result.stdout.count("ok   ") == 3
-    assert result.stderr == "lox check: skipped 3 Rust or TypeScript files. Only Python rules were checked.\n"
+    assert result.returncode == 0 and result.stdout == expected
+    assert result.stderr == warning + "\n"
+    report = json.loads(run(garden, "--json", "check", "."))
+    assert report["warning"] == warning and not report["cli"]["problems"]
+    assert [r["id"] for r in report["rules"] if r["ok"]] == ["swing.a", "swing.b", "swing.c"]
+    run(garden, "check", ".", "missing", code=2)
 
 
 def test_check_against_release(garden: Path) -> None:
@@ -675,26 +578,19 @@ def test_check_reloads_the_edited_declaration(garden: Path) -> None:
     run(garden, "compile", "rules/a.py", code=2)
 
 
-def test_check_json_keeps_compiler_locations_and_mixed_ids(garden: Path) -> None:
+def test_check_json_keeps_compiler_locations(garden: Path) -> None:
     file = garden / "rules/a.py"
     file.write_text(file.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
-    other = garden / "rules/other.ts"
-    other.write_text('export default rule({ /* id: "other", */ id: "swing.b" });')
+    (garden / "rules/other.ts").write_bytes(b"\xff")
     report = json.loads(run(garden, "--json", "check", ".", code=1))
+    assert report["warning"] == (
+        "Only Python rules get an ok. lox check skipped 1 Rust or TypeScript file. lox judge decides about it."
+    )
     assert report["cli"]["exit"] == 1 and not report["cli"]["ok"]
-    assert [(r["id"], r["ok"]) for r in report["rules"]] == [("swing.a", False), ("swing.b", False), ("swing.c", True)]
-    compiler, duplicate = report["cli"]["problems"]
+    assert [(r["id"], r["ok"]) for r in report["rules"]] == [("swing.a", False), ("swing.b", True), ("swing.c", True)]
+    [compiler] = report["cli"]["problems"]
     assert compiler["file"] == "rules/a.py" and compiler["rule"] == "swing.a"
     assert "write `x * x`" in compiler["message"] and "**" in file.read_text().splitlines()[compiler["line"] - 1]
-    assert (
-        duplicate["rule"] == "swing.b"
-        and "rules/b.py" in duplicate["message"]
-        and "rules/other.ts" in duplicate["message"]
-    )
     page = json.loads(run(garden, "check", ".", "--json", "--limit", "1", "--offset", "2", code=1))
-    assert page["rules"] == report["rules"][2:] and page["cli"]["page"]["totals"]["cli.problems"] == 2
-    other.write_text('export default rule({ id: "swing." + "b" });')
-    refused = json.loads(run(garden, "--json", "check", ".", "swing.c", code=2))
-    assert refused["cli"]["exit"] == 2 and not refused["rules"]
-    [issue] = refused["cli"]["problems"]
-    assert issue["file"] == "rules/other.ts" and "cannot read the rule id" in issue["message"]
+    assert page["rules"] == report["rules"][2:] and page["cli"]["page"]["totals"]["cli.problems"] == 1
+    assert page["warning"] == report["warning"]
