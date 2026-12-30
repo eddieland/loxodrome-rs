@@ -89,6 +89,11 @@ def test_results() -> None:
         data = machine(f"--json {name} {options}", 4 if name in ("judge", "report") else 0)
         assert data["cli"]["command"] == name
         assert len(data) > 1
+    page = machine("--json find . Bin.level --limit 10")
+    assert "uses" not in page["rules"][0] and page["rules"][0]["matches"][0]["name"] == "Bin.level"
+    assert machine("--json find . Bin.level --full")["rules"][0]["uses"]
+    names = machine("--json find . --measurements --limit 3")
+    assert len(names["measurements"]) == 3 and names["cli"]["page"]["totals"]["measurements"] > 3
     assert machine("--json explain bin.fill/B run.lox")["version"] == 1
     assert invoke("init", 2).stderr
     os.chdir("rules")
@@ -98,6 +103,71 @@ def test_results() -> None:
     invoke(judged["cli"]["next"].removeprefix("lox "))
     assert machine("check . bin.fill --json")["rules"][0]["ok"]
     assert machine("--json try bin_fill.py")["rule"]["id"] == "bin.fill"
+
+
+def test_help_and_errors() -> None:
+    for args in ("--json --help check", "--json check --he", "--json check --help"):
+        answer = machine(args)
+        assert answer["cli"]["command"] == "check" and "lox check ." in answer["help"]
+    assert "one document per line" in machine("--json watch --help")["help"]
+    invoke("init")
+    Path("bad.json").write_text('{"builds":{},"cli":null}')
+    assert machine("--json report . --map map.json --report bad.json", 2)["cli"]["problems"]
+
+
+def test_interrupted_watch_and_unexpected_error() -> None:
+    invoke("init")
+    for event, code in (("signal.raise_signal(signal.SIGINT)", 130), ("raise AttributeError('broken')", 1)):
+        script = f"""
+import signal
+from loxodrome import console
+from loxodrome.rules import watch
+def fail(self, current):
+    {event}
+watch._Watch.evaluate = fail
+raise SystemExit(console.main())
+"""
+        args = shlex.split("--json watch rules/bin_fill.py --map map.json --once")
+        child = subprocess.run([sys.executable, "-c", script, *args], capture_output=True, text=True)
+        assert child.returncode == code and "Traceback" not in child.stderr
+        cli = json.loads(child.stdout)["cli"]
+        assert cli["exit"] == code and not cli["ok"] and cli["problems"]
+
+
+def test_flag_paths_and_spill() -> None:
+    invoke("init")
+    Path("map.json").rename("--coverage")
+    args = "judge . --map=--coverage"
+    raw = json.loads(invoke(args + " --json", 4).stdout)
+    assert raw["findings"][0]["key"] == "bin.fill/B"
+    assert machine("--json " + args + " --make", 4)["cli"]["status"] == "findings"
+    rows = json.loads(Path("--coverage").read_text())
+    rows["bin"] = [dict(rows["bin"][1], id=str(i)) for i in range(3200)]
+    Path("--coverage").write_text(json.dumps(rows))
+    full = machine("--json " + args, 4)
+    saved = invoke("--json " + args + " --spill .", 4)
+    assert len(saved.stdout) > 1024 * 1024 and json.loads(saved.stdout) == full
+    invoke(full["cli"]["next"].removeprefix("lox "))
+
+
+def test_bad_spill_is_never_published() -> None:
+    invoke("init")
+    script = """
+import os
+from loxodrome import console
+from loxodrome.rules import core
+real = core.command
+def broken(name, *args):
+    status = real(name, *args)
+    if name == 'judge':
+        os.write(1, b' ' * (1 << 20) + b'garbage')
+    return status
+core.command = broken
+raise SystemExit(console.main())
+"""
+    args = shlex.split("--json judge . --map map.json --spill .")
+    child = subprocess.run([sys.executable, "-c", script, *args], capture_output=True)
+    assert child.returncode == 2 and json.loads(child.stdout)["cli"]["problems"]
 
 
 def test_judge_text() -> None:
@@ -145,6 +215,11 @@ def test_pages_and_empty_returns() -> None:
     raw = json.loads(invoke(args + " --json", 4, OPENCODE="1").stdout)
     assert "cli" not in raw and raw["findings"] == full["findings"]
     assert len(full["findings"]) == 500 and full["findings"][10:20] == more["findings"]
+    folder = machine("--json try . --map map.json --limit 10")
+    page = folder["cli"]["page"]
+    assert page["more"] == "--full"
+    next_try = machine(page["failures"]["bin.fill.map.fail"].removeprefix("lox "))
+    assert next_try["map"]["fail"][0] != folder["rules"][0]["map"]["fail"][0]
     tried = machine("--json try rules/bin_fill.py --map map.json --limit 10")
     assert tried["map"]["findings"] == 500 and len(tried["map"]["fail"]) == 10
     rows["bin"] = []

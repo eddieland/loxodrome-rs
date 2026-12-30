@@ -70,10 +70,13 @@ def replay(path: Path | str) -> dict[str, Any]:
     return _report(_again(open_run(Path(path)))[2])
 
 
-def command(path: Path, jobs: str = "1") -> int:
+def command(path: Path, jobs: str = "1", result: dict[str, Any] | None = None) -> int:
     """Compare the full answers, even when no rule reported a finding."""
     same, line, _ = _again(open_run(path), jobs)
-    print(line)
+    if result is None:
+        print(line)
+    else:
+        result.update(same=same, comparison=line)
     return 0 if same else 1
 
 

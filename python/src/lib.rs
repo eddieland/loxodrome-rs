@@ -194,6 +194,13 @@ mod rules {
     }
   }
 
+  #[pyfunction]
+  fn spill_summary(file: &str) -> PyResult<String> {
+    loxodrome_host::judging::spill_summary(file)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Keep the judgement in memory for the standalone HTML writer.
   #[pyfunction]
   fn judge_files(
@@ -221,6 +228,21 @@ mod rules {
   fn compiler_sources(file: &str) -> PyResult<Vec<(String, String)>> {
     rule_compiler::command::sources(file).map_err(PyValueError::new_err)
   }
+
+  /// Which library methods can take a field in the compiled layout.
+  #[pyfunction]
+  fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {
+    let several = match link {
+      "" => None,
+      "one" => Some(false),
+      "several" => Some(true),
+      _ => return &[],
+    };
+    rule_compiler::property_words(several, reverse)
+  }
+
+  #[pymodule_export]
+  const PLAN_METHODS: &[&str] = loxodrome_schema::Kind::PLAN_METHODS;
 
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
