@@ -28,6 +28,11 @@ Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
 waits one quiet interval. If the settings file is empty, watch waits
 200 ms before reading it in case a save is still in progress.
 
+If inputs change while watch judges or prepares the output, it discards
+that answer. The next comparison uses the last successful answer shown.
+After two seconds of retries, watch says it is behind on stderr, keeping
+JSON output for answers.
+
 Changing a limit in a separate settings file can reuse the module,
 open map and saved readings. When you edit a Python
 rule, watch rebuilds it and compares the written settings with the values
