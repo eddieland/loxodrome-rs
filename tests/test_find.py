@@ -504,6 +504,32 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
     assert not (tmp_path / "kinds.py").exists()
 
 
+def test_closest_matches_show_one_line_per_word(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_text(
+        (PARK / "schema.toml").read_text()
+        + """
+[measure.frame_width]
+about = '''The width of the frame
+between its ends.
+Use the plan view.'''
+takes = { frame = "Frame" }
+gives = "Length"
+"""
+    )
+    notice = "closest matches, read what each does"
+    words = json.loads(find(tmp_path, "--words", "width", "--json"))["measurements"]
+    assert {w["name"] for w in words} == {"frame_width", "nearest_gap", "paired_gap"}
+    text = find(tmp_path, "--words", "width")
+    assert text.count(notice) == 1
+    assert text.index(notice) < text.index(words[0]["signature"])
+    for word in words:
+        assert word["about"] and len(word["about"].splitlines()) == 1
+        assert word["about"] in text.split(word["signature"], 1)[1].splitlines()[1]
+    assert "The width of the frame between its ends." in text
+    assert notice not in find(tmp_path, "--measurements")
+    assert notice not in find(tmp_path, "--words", "temperature")
+
+
 def test_measurement_evidence(compiled: Path) -> None:
     answer = json.loads(find(compiled, "--words", "sand", "--json"))
     sand = next(m for m in answer["measurements"] if m["name"] == "sand")

@@ -25,6 +25,10 @@ See [which Python word to use](python/write.md#find-a-measurement).
 Try a name or a short phrase such as “self intersection”, “how far”
 or “area of a polygon”. The search uses a small set of synonyms and
 can match a description’s first sentence, such as “Every drawn position”.
+Read the line under each match. For “How far along the line is this point?”
+use `length_before`. For the shortest distance from the point to the line
+use `distance_to`.
+
 Use `lox find FOLDER --measurements` to browse what this schema can use.
 A folder with points alone has no line width.
 “Count the posts” finds `how_many`. “Temperature of the sand” finds no

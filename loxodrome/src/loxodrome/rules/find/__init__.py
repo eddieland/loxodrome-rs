@@ -180,6 +180,8 @@ def run(args: argparse.Namespace) -> int:
         _table(["RULE", "WHY", "OPEN"], [(r["id"], r["reason"], _at(r)) for r in hits])
     if found:
         print("MEASUREMENTS")
+        if args.words:
+            print("  closest matches, read what each does")
         for word in found:
             source = "kinds.py (custom, measures/)" if word.source == "measures/" else word.source
             print(f"  {word.signature}  [{source}]")
