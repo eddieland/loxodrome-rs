@@ -1,4 +1,4 @@
-"""A made line stays in one call. Only the evidence for its pin survives."""
+"""A made line stays in one call. Its vertices can survive as evidence."""
 
 import json
 import subprocess
@@ -19,6 +19,7 @@ from loxodrome.rules.measurement import Asked
 from loxodrome.rules.report import read_snapshot
 from loxodrome.rules.run import Judge, Map
 
+from tests import undrawn_walk
 from tests.park.kinds import Kerb, crossings, own_crossings, place_along
 
 PARK = Use(Path("tests/park"))
@@ -152,6 +153,57 @@ def test_replay_a_passing_pin_after_the_line_expires() -> None:
         assert finding["key"] == "walk.middle/S"
         assert finding["at"] == {"lon_ndeg": 8983, "lat_ndeg": 13566}
         assert [p["lat_ndeg"] for p in finding["constructed"]] == [27132, 0]
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_join_on_a_walk_can_be_the_pin_or_a_witness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
+    use = Path("pinned_walk" if pinned else "shown_walk")
+    rows = undrawn_walk.prepare(tmp_path / use, pinned)
+    monkeypatch.chdir(tmp_path)
+    park = Use(use)
+    file = tmp_path / "join.lox"
+    with (
+        closing(Map.of_rows(park.schema, rows.read_text())) as on,
+        closing(Judge(park.schema, park.rule("walk.middle"))) as judge,
+    ):
+        judge.lay(file='severity = "warning"\nmin_length_mm = 1000\nwhy = "Allow a short walk."')
+        judge.remember()
+        assert "walk.middle/S" in (judge.all(record_passes=True).passed or [])
+        judge.lay()
+        [finding] = judge.all().findings
+        saved = on.keep(file, [judge])
+    assert replay(file) == saved
+    assert saved["findings"] == [finding]
+    report = tmp_path / "report.html"
+    result = subprocess.run(
+        [Path(sys.executable).with_name("lox"), "report", file, "--out", report], capture_output=True, text=True
+    )
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert read_snapshot(report)["run"]["findings"] == [finding]
+    trace = explain("walk.middle/S", use, rows)
+    [answer] = trace["occurrences"]
+    assert answer["explicit"] is pinned
+    for evidence in (finding, answer):
+        assert evidence["subjects"] == ["S"]
+        assert [(p["lon_ndeg"], p["lat_ndeg"]) for p in evidence["constructed"]] == [(8983, 27132), (8983, 0)]
+        if pinned:
+            assert "no_place" not in evidence and not evidence["shown"]
+            point = evidence["at"]
+        else:
+            assert evidence["at"] is None and evidence["no_place"] is True
+            point = evidence["shown"]["middle"]
+        assert (point["lon_ndeg"], point["lat_ndeg"]) == (8983, 13566)
+    text = "\n".join(lines(trace))
+    assert "constructed line · vertex 1" in text
+    assert ("No map pin" in text) is not pinned
+    if not pinned:
+        assert "middle " in text
+    html = page(trace)
+    assert 'class="route"' in html
+    assert ('class="pin"' in html) is pinned
+    assert ('class="witness"' in html) is not pinned
 
 
 def _probe(tmp_path: Path, body: str, walk: str = "W") -> dict[str, Any]:

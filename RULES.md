@@ -36,7 +36,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
 | Something must never happen | Count occurrences as in `post_load` and use `AtMost("max_faults")` with `max_faults = 0`. |
-| A kind with no drawing | Omit geometry as for [`Corner`](tests/park/schema.toml), use `draw(Corner, "C")` and pin the measurement with `.at(…)` on a linked thing. |
+| A kind with no drawing | [`permit_signed`](tests/park/rules/permit_signed.py) uses `fails("P", 1)` in Python and TypeScript, `.fails("P", 1, None)` in Rust. For a link to a drawn thing, supply a pin. |
 | Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
@@ -101,7 +101,7 @@ See [what compiles](docs/languages.md#what-compiles) before using a library or w
 
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
-For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
+For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. A reverse list gives each source once in ascending map ID byte order, even if it wrote the link several times. Use [`incoming(post, Post.carries)`](docs/geometry.md#which-row-came-first) for every mounting in table and row order, including repeats. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 

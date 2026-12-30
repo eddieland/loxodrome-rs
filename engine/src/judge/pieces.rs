@@ -37,7 +37,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     .unwrap_or_default();
   Ok(Module {
     edition: digest(bytes),
-    links: has("link_count") || has("link_at") || has("links_to"),
+    links: has("incoming") || has("link_count") || has("link_at") || has("links_to"),
     search: has("near_thing") || has("near_place") || has("near_thing_if_covered") || has("near_place_if_covered"),
     texts,
   })
@@ -363,14 +363,19 @@ pub fn cut_with_owners(
     if matches!(kind.as_str(), "units" | "crs" | "covers") {
       continue;
     }
-    for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
+    for (ordinal, row) in std::mem::take(table.as_array_mut().ok_or("expected rows")?)
+      .into_iter()
+      .enumerate()
+    {
       let Some(t) = row["id"].as_str().and_then(|id| map.ids.find(id)) else {
         continue;
       };
       if map.kind(t) == NOT_HERE {
         continue;
       }
-      raw[t as usize] = json!([kind, row]).to_string();
+      // Bind the original table position to the row revision. Inventory
+      // order and delivery order both differ from source order.
+      raw[t as usize] = json!([kind, row, ordinal]).to_string();
     }
   }
   let source = Source { map: &map, budget };

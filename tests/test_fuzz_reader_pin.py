@@ -50,6 +50,20 @@ def test_explicit_null_cannot_be_replaced_by_a_subject_pin() -> None:
             _pin(_gate(), located=located)
 
 
+@pytest.mark.parametrize(
+    ("language", "call"),
+    [(".py", 'fails("G2", 1)'), (".rs", 'fails("G2", 1, None)'), (".ts", 'fails("G2", 1, null, {})')],
+)
+def test_no_place_requires_undrawn_kinds(language: str, call: str) -> None:
+    [finding] = compare.findings([dict(_gate(), no_place=True)], "")["findings"]
+    kind = {"name": "gate", "class": "Gate", "is": [], "number": 0, "properties": []}
+    layout = Layout({"quantities": {}, "kinds": [kind]}, [{"rule": {}}])
+    drawing = Drawing(layout, language, {"gate": [{"id": "G2"}]})
+    assert call in drawing.example("Gate", {"findings": [finding]})
+    with pytest.raises(SchemaError, match="null pin"):
+        _pin(finding, located=True)
+
+
 def test_omitted_pin_needs_a_real_vertex() -> None:
     gate = _gate()
     del gate["at"]
