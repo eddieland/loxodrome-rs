@@ -5,12 +5,11 @@ import { readFileSync } from "node:fs";
 import { judge } from "../page/index.mjs";
 
 const dir = "target/search";
-const { layout, cases } = JSON.parse(execFileSync("uv", [
-  "run", "--locked", "--package", "loxodrome", "--all-extras", "python", "tests/test_table_search.py", dir,
-]));
-assert.deepEqual(Object.keys(cases), ["null", "omitted", "strict", "recover"]);
-const module = readFileSync(dir + "/post_room.wasm");
-for (const [name, { rows, native }] of Object.entries(cases)) {
+for (const name of ["null", "omitted", "strict", "recover"]) {
+  const { layout, rows, native } = JSON.parse(execFileSync("uv", [
+    "run", "--locked", "--package", "loxodrome", "--all-extras", "python", "tests/test_table_search.py", dir, name,
+  ]));
+  const module = readFileSync(dir + "/post_room.wasm");
   const page = await judge(layout, JSON.stringify(rows), [module], { recordPasses: true });
   for (const report of [page, native]) {
     assert.deepEqual(report.passed, [], name);

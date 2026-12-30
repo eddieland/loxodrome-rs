@@ -3,7 +3,6 @@
 import json
 import sys
 from contextlib import closing
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +15,8 @@ from loxodrome.rules.run import Judge, Map
 CRS = "OGC:CRS84"
 
 
-def _searches(root: Path) -> dict[str, Any]:
-    folder = root / "clearance"
+def _search(root: Path, case: str) -> dict[str, Any]:
+    folder = root / f"clearance_{case}"
     rules = folder / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (folder / "schema.toml").write_text(f"""name = "clearance"
@@ -37,7 +36,7 @@ holds = "point"
 required = false
 """)
     source = rules / "post_room.py"
-    source.write_text('''from clearance.kinds import Post, Seat
+    source.write_text(f'''from {folder.name}.kinds import Post, Seat
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, near, rule
 
 
@@ -64,49 +63,45 @@ EXAMPLES = [
         module = root / "post_room.wasm"
         assert core.command("compile", [str(source), str(said), str(module), "1"]) == 0
         layout = park.schema.layout
-        cases = {}
-        readers = ["null", "omitted"]
-        if find_spec("numpy") is not None:
-            readers += ["strict", "recover"]
-        for case in readers:
-            if case in ("strict", "recover"):
-                data = open_map(
-                    park.schema,
-                    post=Table({"id": ["A"], "geometry": [(0, 0)]}, crs=CRS),
-                    seat=Table({"id": ["Z"], "geometry": [None]}, crs=CRS),
-                    recover=case == "recover",
-                )
-            else:
-                seat = {"id": "Z", "geometry": None} if case == "null" else {"id": "Z"}
-                data = Map.of_rows(park.schema, {"crs": CRS, "post": [{"id": "A", "geometry": [0, 0]}], "seat": [seat]})
-            with closing(data), closing(Judge(park.schema, rule)) as judge:
-                result = judge.all(record_passes=True)
-                run = core.Kept.capture(
-                    layout, "", "", True, [(module.name, module.read_bytes(), rule.source, "")], None
-                )
-                assert run.snapshot is not None
-                # The page takes JSON. Pass the live rows from each table loader.
-                cases[case] = {
-                    "rows": {"crs": CRS, **json.loads(run.snapshot)["rows"]},
-                    "native": json.loads(run.output(False)[1]),
-                    "interpreted": {
-                        "gaps": result.gaps,
-                        "passed": result.passed,
-                        "findings": data.findings + result.findings,
-                    },
-                }
-        return {"layout": layout, "cases": cases}
+        if case in ("strict", "recover"):
+            data = open_map(
+                park.schema,
+                post=Table({"id": ["A"], "geometry": [(0, 0)]}, crs=CRS),
+                seat=Table({"id": ["Z"], "geometry": [None]}, crs=CRS),
+                recover=case == "recover",
+            )
+        else:
+            seat = {"id": "Z", "geometry": None} if case == "null" else {"id": "Z"}
+            data = Map.of_rows(park.schema, {"crs": CRS, "post": [{"id": "A", "geometry": [0, 0]}], "seat": [seat]})
+        with closing(data), closing(Judge(park.schema, rule)) as judge:
+            result = judge.all(record_passes=True)
+            run = core.Kept.capture(layout, "", "", True, [(module.name, module.read_bytes(), rule.source, "")], None)
+            assert run.snapshot is not None
+            # The page takes JSON. Pass the live rows from each table loader.
+            return {
+                "layout": layout,
+                "rows": {"crs": CRS, **json.loads(run.snapshot)["rows"]},
+                "native": json.loads(run.output(False)[1]),
+                "interpreted": {
+                    "gaps": result.gaps,
+                    "passed": result.passed,
+                    "findings": data.findings + result.findings,
+                },
+            }
 
 
-def test_unlocated_seat_cannot_prove_clearance(tmp_path: Path) -> None:
-    for name, case in _searches(tmp_path)["cases"].items():
-        for host in ("interpreted", "native"):
-            report = case[host]
-            assert report["passed"] == [] and report["findings"] == [], (name, host, report)
-            assert [(g["key"], g["reason"], g["about"]) for g in report["gaps"]] == [
-                ("post.room/A", "missing_value", "Z")
-            ], (name, host, report)
+@pytest.mark.parametrize("reader", ["null", "omitted", "strict", "recover"])
+def test_unlocated_seat_cannot_prove_clearance(tmp_path: Path, reader: str) -> None:
+    if reader in ("strict", "recover"):
+        pytest.importorskip("numpy")
+    case = _search(tmp_path, reader)
+    for host in ("interpreted", "native"):
+        report = case[host]
+        assert report["passed"] == [] and report["findings"] == [], (host, report)
+        assert [(g["key"], g["reason"], g["about"]) for g in report["gaps"]] == [
+            ("post.room/A", "missing_value", "Z")
+        ], (host, report)
 
 
 if __name__ == "__main__":
-    print(json.dumps(_searches(Path(sys.argv[1]).resolve())))
+    print(json.dumps(_search(Path(sys.argv[1]).resolve(), sys.argv[2])))
