@@ -4,6 +4,7 @@ import json
 import subprocess
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 from loxodrome.rules import SchemaError, core
@@ -30,6 +31,12 @@ BAD = [
     "bearing(1e308) == bearing(0)",
     "bearing(1e18) == bearing(0)",
 ]
+GOOD = [
+    "um(9007199254740991) - um(9007199254740990) == um(1)",
+    "bearing(1) + mdeg(1) == bearing(1.001)",
+    "bearing(180.123456789).turn_to(bearing(0.123456789)) == deg(180)",
+    "bearing(0.123456789).turn_to(bearing(180.123456789)) == deg(180)",
+]
 PAGE = """
 import {readFileSync} from "node:fs";
 import {loadCore} from "./page/core.mjs";
@@ -39,26 +46,37 @@ const {layout, rows, files} = JSON.parse(readFileSync(0, "utf8"));
 openMap(core, layout, rows);
 console.log(JSON.stringify(files.map(file => {
     const rule = new Rule(core, layout, readFileSync(file));
-    return report(core, [rule]).stopped;
+    return report(core, [rule], "", [], { recordPasses: true });
 })));
 """
 
 
-def test_range_stops(tmp_path: Path) -> None:
+def check_report(condition: str, outcome: dict[str, Any]) -> None:
+    if condition in GOOD:
+        assert not outcome["stopped"] and len(outcome["passed"]) == 1, (condition, outcome)
+    else:
+        [failure] = outcome["stopped"]
+        assert STOP in failure["why"], (condition, failure)
+
+
+def test_quantity_boundaries(tmp_path: Path) -> None:
     files = []
-    for at, condition in enumerate(BAD):
-        source = "from loxodrome.rules import bearing, deg, dm2, m, ms\n" + GRADE
-        source = source.replace("READING", f"(mm_per_m(0) if {condition} else mm_per_m(1))").replace("EXPECT", "")
+    for at, condition in enumerate(BAD + GOOD):
+        source = "from loxodrome.rules import bearing, deg, dm2, m, mdeg, ms\n" + GRADE
+        source = source.replace("READING", f"(mm_per_m(0) if {condition} else mm_per_m(501))").replace("EXPECT", "")
         rule, wasm = compile_rule(tmp_path, source)
         with closing(Map.of_rows(SCHEMA, ROWS)) as on, closing(Judge(SCHEMA, rule)) as judge:
             on.use()
-            with pytest.raises(SchemaError) as wrong:
-                judge.all()
-            assert STOP in str(wrong.value), (condition, wrong.value)
+            if condition in GOOD:
+                passed = judge.all(record_passes=True).passed
+                assert passed and len(passed) == 1, condition
+            else:
+                with pytest.raises(SchemaError) as wrong:
+                    judge.all()
+                assert STOP in str(wrong.value), (condition, wrong.value)
             on.use()
             run = core.Kept.capture(SCHEMA.layout, "", "", True, [("dual.wasm", wasm, rule.source, "")], None)
-            [failure] = json.loads(run.output(False)[1])["stopped"]
-            assert STOP in failure["why"], (condition, failure)
+            check_report(condition, json.loads(run.output(False)[1]))
         file = tmp_path / f"{at}.wasm"
         file.write_bytes(wasm)
         files.append(str(file))
@@ -66,6 +84,5 @@ def test_range_stops(tmp_path: Path) -> None:
     if Path("page/engine.wasm").exists():
         inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=files))
         output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
-        for condition, stopped in zip(BAD, json.loads(output), strict=True):
-            [failure] = stopped
-            assert STOP in failure["why"], (condition, failure)
+        for condition, report in zip(BAD + GOOD, json.loads(output), strict=True):
+            check_report(condition, report)
