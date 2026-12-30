@@ -76,7 +76,10 @@ for a complete rule and its examples.
 
 .. autofunction:: distance
 
-.. autofunction:: height_at(line, place) -> Length
+.. autoclass:: Height
+   :members:
+
+.. autofunction:: height_at(line, place) -> Height
 
 .. autofunction:: knows_height(line, place) -> bool
 

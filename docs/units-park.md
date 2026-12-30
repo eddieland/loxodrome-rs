@@ -36,8 +36,9 @@ also keeps its compact rendering for non-exact readings.
 
 All three new chute checks read heights through the plain
 [`height_at` function](../loxodrome/src/loxodrome/rules/rule.py).
-It still returns a length. A future change to surveyed heights can
-start there without changing the geometry method for old rules.
+The two grade rules already subtract heights. The comparison copy of
+`chute.ends` uses `.above_datum()` to reproduce the old reading.
+See [the corrected rule](heights.md) for a surveyed landing.
 
 ## The two half steps
 
