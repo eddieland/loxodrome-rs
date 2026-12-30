@@ -17,7 +17,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
-from loxodrome.rules.settings import Severity, Shared, Timing, When
+from loxodrome.rules.settings import Severity, Shared, Timing, When, snapshot
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -241,7 +241,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
-        self._inline = any(isinstance(n, Limit) and Limit._defaults(n) for n in (limit, *self.numbers))
+        self._received: dict[str, str] = {}
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -290,6 +290,23 @@ def rule(
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
+    # Freeze mutable containers before the rest of the module can change them.
+    numbers = tuple(numbers)
+    options = dict(severity=severity, trial=trial, when=when)
+    received = {k: snapshot(v) for k, v in options.items() if v is not None}
+    if exceptions is not None:
+        received["exceptions"] = snapshot(len(exceptions))
+        for j, change in enumerate(exceptions):
+            received[f"exceptions[{j}]"] = snapshot(change)
+    limits = (limit, *numbers)
+    if received or any(isinstance(n, Limit) and Limit._defaults(n) for n in limits):
+        for i, number in enumerate(limits):
+            path = "limit" if i == 0 else f"numbers[{i - 1}]"
+            received[path + ".name"] = snapshot(number.name)
+            if isinstance(number, Band):
+                received[path + ".upper"] = snapshot(number.upper)
+            for key, value in Limit._defaults(number).items():
+                received[f"{path}.{key}"] = snapshot(value)
 
     def note(judge: _Judge) -> _Judge:
         if not isinstance(judge, types.FunctionType):
@@ -311,7 +328,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
-        made._inline |= any(field is not None for field in (severity, trial, when, exceptions))
+        made._received = received
         setattr(judge, _NOTE, made)
         return judge
 

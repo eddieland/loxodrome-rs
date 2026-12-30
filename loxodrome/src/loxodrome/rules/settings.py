@@ -42,6 +42,19 @@ class When:
     why: str | None = None
 
 
+def snapshot(value: object) -> str:
+    """Freeze the arguments now. Python considers True, 1 and 1.0 equal."""
+    if type(value) in (str, bool, int, float, type(None)):
+        return repr(value)
+    if type(value) in (Shared, When):
+        return type(value).__name__ + snapshot(vars(value))
+    if type(value) is dict:
+        return "{" + ", ".join(f"{snapshot(k)}: {snapshot(v)}" for k, v in value.items()) + "}"
+    if type(value) is tuple or type(value) is list:
+        return type(value).__name__ + "(" + ", ".join(map(snapshot, value)) + ")"
+    return f"<{type(value).__name__}>"
+
+
 @dataclass
 class Settings:
     """Engine input and the original locations for diagnostics, explain and find."""
@@ -51,6 +64,23 @@ class Settings:
     code: bytes | None = None
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
+    expected: dict[str, tuple[int, str]] = field(default_factory=dict)
+
+    def expect(self, key: str, line: int, value: object) -> None:
+        """Remember the source value and its location until import."""
+        self.expected[key] = line, snapshot(value)
+
+    def compare(self, received: dict[str, str]) -> None:
+        """Check every source argument against the values captured by @rule."""
+        for key in dict.fromkeys((*self.expected, *received)):
+            line, written = self.expected.get(key, (self.lines[0], "<absent>"))
+            actual = received.get(key, "<absent>")
+            if written != actual:
+                raise SchemaError(
+                    f"{self.path}:{line}: {key} is {written} in the source but @rule received {actual}. "
+                    "Write the literal directly in the decorator."
+                )
+        self.expected.clear()
 
     def fill(self, layout: str, said: str) -> str:
         """Fill a declaration and point back to the author's source on failure."""
@@ -205,7 +235,9 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
 
     for key in call.keywords:
         if key.arg in OPTIONS:
-            rendered = _toml(literal(key.value))
+            option = literal(key.value)
+            result.expect(str(key.arg), key.value.lineno, option)
+            rendered = _toml(option)
             result.locations[str(key.arg)] = key.lineno
             if key.arg == "severity":
                 result.locations[rendered] = key.value.lineno
@@ -214,13 +246,15 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
             if not isinstance(key.value, ast.List):
                 raise SchemaError(f"{file}:{key.lineno}: give a list of When(...)")
             emit(key.lineno, "except = [")
-            for item in key.value.elts:
+            result.expect("exceptions", key.lineno, len(key.value.elts))
+            for j, item in enumerate(key.value.elts):
                 if not isinstance(item, ast.Call) or not isinstance(item.func, ast.Name) or item.func.id != "When":
                     raise SchemaError(f"{file}:{item.lineno}: write When(...) in exceptions")
                 try:
                     change = When(
                         *(literal(a) for a in item.args), **{str(k.arg): literal(k.value) for k in item.keywords}
                     )
+                    result.expect(f"exceptions[{j}]", item.lineno, change)
                     fields = {k: v for k, v in vars(change).items() if v is not None and k != "limits"}
                     if "any_of" in fields:
                         fields["any"] = fields.pop("any_of")
@@ -238,14 +272,18 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
 
     edits: list[tuple[int, int, int | None]] = []
     for i, number in enumerate(numbers):
+        path = "limit" if i == 0 else f"numbers[{i - 1}]"
         args = {k.arg: k.value for k in number.keywords}
         for index, prefix in enumerate(("", "upper_")):
             fields = {k: args[prefix + k] for k in FIELDS if prefix + k in args}
-            if index and not fields:
+            if index and not fields and not (isinstance(number.func, ast.Name) and number.func.id == "Band"):
                 continue
             token = number.args[index] if index < len(number.args) else args.get("upper" if index else "name")
             if not token or not isinstance(name := literal(token), str):
                 raise SchemaError(f"{file}:{number.lineno}: give a literal limit name")
+            result.expect(path + (".upper" if index else ".name"), token.lineno, name)
+            if index and not fields:
+                continue
             result.locations[name] = token.lineno
             values: dict[str, Any] = {}
             for k, arg in fields.items():
@@ -260,8 +298,10 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
                         raise SchemaError(f"{file}:{arg.lineno}: use Shared(name)")
                     result.locations[shared] = arg.lineno
                     values[k] = shared
+                    result.expect(f"{path}.{prefix}{k}", arg.lineno, Shared(shared))
                 else:
                     values[k] = literal(arg)
+                    result.expect(f"{path}.{prefix}{k}", arg.lineno, values[k])
                     if k == "value":
                         if type(values[k]) is not int:
                             raise SchemaError(f"{file}:{arg.lineno}: give an integer or Shared(name)")

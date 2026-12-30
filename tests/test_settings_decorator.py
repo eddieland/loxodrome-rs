@@ -173,6 +173,58 @@ def test_no_mutable_defaults(tmp_path: Path, touch: str) -> None:
         settings.read(file, code.encode())
 
 
+def helper_rule(tmp_path: Path) -> tuple[Path, Path]:
+    file = inline(park(tmp_path, "frame_posts"))
+    body = file.read_text().replace("value=2", "value=MAXIMUM")
+    file.write_text(
+        body.replace("@rule(", "MAXIMUM = 2\nfrom tests.park.helper import READY  # noqa: E402, F401\n\n\n@rule(")
+    )
+    helper = file.parents[1] / "helper.py"
+    helper.write_text("READY = True\n")
+    return file, helper
+
+
+def test_imported_change_cannot_use_a_cached_module(tmp_path: Path) -> None:
+    from tests.test_watch import MAP
+
+    file, helper = helper_rule(tmp_path)
+    shutil.copy(MAP, tmp_path / MAP)
+    assert "1 built" in command(tmp_path, "compile", PARK)
+    assert "1 reused" in command(tmp_path, "compile", PARK)
+    helper.write_text(
+        "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
+    )
+    line = next(i for i, s in enumerate(file.read_text().splitlines(), 1) if "value=MAXIMUM" in s)
+    for args in [
+        ("check", PARK),
+        ("compile", PARK),
+        ("compile", file.relative_to(tmp_path)),
+        ("judge", PARK, "--map", MAP, "--json"),
+    ]:
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=tmp_path, text=True, capture_output=True
+        )
+        out = result.stdout + result.stderr
+        assert (
+            result.returncode and f"{file.name}:{line}:" in out and "2 in the source" in out and "received 1" in out
+        ), out
+        if args[0] == "judge":
+            assert "frame.posts" not in json.loads(result.stdout)["builds"]
+
+
+def test_snapshot_at_decoration_survives_a_later_restore(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "post_near"))
+    code = file.read_text().replace('limits={"max_gap_mm": 200}', "limits=LIMITS")
+    code = code.replace("@rule(", "LIMITS = {}\nfrom tests.park.helper import restore\n\n@rule(")
+    file.write_text(code + "\nrestore()\n")
+    (file.parents[1] / "helper.py").write_text(
+        "from sys import modules\nlimits = modules['tests.park.rules.post_near'].LIMITS\n"
+        "limits.setdefault('max_gap_mm', 1900)\ndef restore():\n    limits.clear()\n"
+    )
+    error = command(tmp_path, "check", PARK, status=1)
+    assert file.name in error and "exceptions[0]" in error and "{}" in error and "1900" in error, error
+
+
 def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
     from tests.test_watch import MAP, comparable, full, watching
 
