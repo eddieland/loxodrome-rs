@@ -57,7 +57,7 @@ jobs:
 
   wheels:
     if: needs.check.outputs.attempt == github.run_attempt
-    name: ${{ matrix.platform.runner }} / ${{ matrix.build.abi }}
+    name: ${{ matrix.platform.runner }} / cp312-abi3
     needs: check
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 60
@@ -70,12 +70,9 @@ jobs:
           - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
           - { runner: macos-15, target: aarch64-apple-darwin }
-        build:
-          - { abi: cp310, python: "3.10", interpreter: cp310-cp310, features: "", test: "3.10" }
-          - { abi: abi3, python: "3.11", interpreter: cp311-cp311, features: "--features abi3", test: "3.11 3.12 3.13 3.14" }
     env:
-      ARTIFACT: ${{ github.run_attempt }}-wheels-${{ matrix.platform.target }}-${{ matrix.build.abi }}
-      TEST_NPM: ${{ matrix.platform.runner == 'ubuntu-24.04' && matrix.build.abi == 'abi3' }}
+      ARTIFACT: ${{ github.run_attempt }}-wheels-${{ matrix.platform.target }}
+      TEST_NPM: ${{ matrix.platform.runner == 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,13 +83,13 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-          python-version: ${{ matrix.build.python }}
+          python-version: "3.12"
 
       - name: Collect notices and choose the native interpreter
         id: build
         env:
-          INTERPRETER: ${{ matrix.build.interpreter }}
-          PYTHON_VERSION: ${{ matrix.build.python }}
+          INTERPRETER: cp312-cp312
+          PYTHON_VERSION: "3.12"
         run: |
           mkdir -p target loxodrome/dist
           rustup component add rust-docs
@@ -115,12 +112,12 @@ jobs:
           manylinux: manylinux_2_28
           target: ${{ matrix.platform.target }}
           working-directory: loxodrome
-          args: --release --locked --out dist ${{ matrix.build.features }} --interpreter ${{ steps.build.outputs.python }}
+          args: --release --locked --out dist --interpreter ${{ steps.build.outputs.python }}
           sccache: false
 
       - name: Install the wheel and run the README outside the checkout
         env:
-          TEST_PYTHONS: ${{ matrix.build.test }}
+          TEST_PYTHONS: "3.12 3.13 3.14"
         run: |
           wheels=(loxodrome/dist/*.whl)
           test "${#wheels[@]}" = 1
@@ -171,7 +168,7 @@ jobs:
           retention-days: 7
 
   packages:
-    name: Verify all seven downloads from the same build
+    name: Verify all four downloads from the same build
     needs: [check, wheels]
     # A complete earlier attempt lets us skip the entire matrix.
     if: >-
@@ -197,7 +194,7 @@ jobs:
           path: tested
           pattern: ${{ env.PACKAGE_ATTEMPT }}-*
 
-      - name: Verify all six wheels and the npm tarball without contacting a registry
+      - name: Verify all three wheels and the npm tarball without contacting a registry
         run: python3 .github/scripts/registry.py rehearse
 
   publish:
@@ -257,7 +254,7 @@ jobs:
         with:
           packages-dir: dist
 
-      - name: Wait for all six matching files on PyPI
+      - name: Wait for all three matching files on PyPI
         run: python3 .github/scripts/registry.py verify
 
   publish_npm:

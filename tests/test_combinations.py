@@ -1,7 +1,7 @@
 """Exhaust every completion of three flags. No engine calls in the reference verdict."""
 
 import json
-import sys
+import tomllib
 from contextlib import closing
 from copy import copy
 from itertools import product
@@ -16,11 +16,6 @@ from loxodrome.rules.run import Judge, Map
 from example.judge import Lists
 from tests.park.kinds import Chute
 from tests.test_numbers import RULE, USE
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 Record = dict[str, Any]
 FLAGS = ("staffed", "has_rail", "is_wet")

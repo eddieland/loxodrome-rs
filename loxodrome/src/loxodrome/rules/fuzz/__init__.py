@@ -10,12 +10,12 @@ import shlex
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import TextIO
+from typing import Any, TextIO
 
 from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
@@ -41,7 +41,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     parser.add_argument("--differences", type=Path, help="JSON file of intentional differences")
     parser.add_argument("--tolerance-mm", type=float, default=0.0, help="absolute length tolerance in comparisons")
     parser.add_argument("--seed", type=int, default=1, help="unsigned 64-bit seed (default 1)")
-    parser.add_argument("--cases", type=int, default=64, help="maps per rule (default 64)")
+    parser.add_argument("--cases", type=int, help="maps per rule (default 64 plus any later exception cases)")
     parser.add_argument(
         "--seconds", type=float, default=19.0, help="time for maps across all rules, excluding builds (default 19)"
     )
@@ -54,7 +54,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Share the search budget across rules. Compilation is outside the clock."""
-    if not 0 <= args.seed < 2**64 or not 1 <= args.cases <= 2**32:
+    if not 0 <= args.seed < 2**64 or (args.cases is not None and not 1 <= args.cases <= 2**32):
         raise SchemaError("use an unsigned 64-bit --seed and a positive --cases up to 2^32")
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         raise SchemaError("--seconds must be positive and finite")
@@ -115,7 +115,8 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError(f"{args.differences} {error}") from None
     options = {
         "seed": args.seed,
-        "cases": args.cases,
+        "cases": args.cases or 64,
+        "automatic": args.cases is None and not args.faulty,
         "skip": args.skip,
         "faulty": args.faulty,
         "schema": str(args.schema) if args.schema else None,
@@ -138,8 +139,10 @@ def run(args: argparse.Namespace) -> int:
             report, spent = _worker(file, options | {"work": work, "seconds": share, "progress": str(progress)})
             if "incomplete" in report or "timed out" in report.get("error", ""):
                 report["seed"] = args.seed
-                if progress.is_file():
-                    report["last"] = json.loads(progress.read_bytes())
+                if progress.is_file() and "action" not in report:
+                    # A hard timeout has only the last checkpoint. Prefer the
+                    # worker's final counts whenever it returned a report.
+                    report = json.loads(progress.read_bytes()) | report
             remaining -= min(share, spent)
             report.update(file=str(file), seconds=share)
             if len(files) > 1:
@@ -157,7 +160,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 @contextmanager
-def _adopt_descendants() -> Iterator[None]:
+def _adopt_descendants() -> Generator[None]:
     """Reap orphaned commands here even in Linux containers whose init never waits."""
     if sys.platform != "linux":
         yield
@@ -194,6 +197,7 @@ def _worker(file: Path, options: Record) -> tuple[Record, float]:
         start_new_session=os.name == "posix",
     ) as process:
         start = None
+        ready: dict[str, Any] = {}
         try:
             assert process.stdin and process.stdout
             process.stdin.write(json.dumps(options) + "\n")
@@ -232,8 +236,10 @@ def _worker(file: Path, options: Record) -> tuple[Record, float]:
 
 def _print(report: Record) -> None:
     share = f"   folder share {report['seconds']:.3f} s" if report.get("folder_share") else ""
-    if "error" in report or "cases" not in report:
+    if "error" in report or "checks" not in report:
         print(report["file"], report.get("error", report.get("incomplete")), share, file=sys.stderr)
+        if "cases" in report:
+            print(f"  {report['cases']} maps   {report['refused']} refused", file=sys.stderr)
         if last := report.get("last"):
             _replay(report, last, sys.stderr)
         elif "seed" in report:
@@ -327,8 +333,11 @@ def _print(report: Record) -> None:
             label = "branch sides" if kind == "branches" else kind
             print(f"    {len(missed) - 5} more missed {label}, use --json for the full list")
     if "incomplete" in report:
-        print("  incomplete", report["incomplete"])
-        if failure and failure["example"] == "":
+        # The JSON reason includes every selector. The list above is bounded.
+        print("  incomplete", "unreached exceptions" if "action" in report else report["incomplete"])
+        if action := report.get("action"):
+            print(" ", action)
+        elif failure and failure["example"] == "":
             print("  Run again with --json and read failure.map for the failing map.")
         elif last := report.get("last"):
             _replay(report, last, sys.stdout)

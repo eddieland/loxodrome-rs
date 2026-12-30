@@ -143,7 +143,11 @@ every map. Using plain numbers as millimetre probes again found all 12, with zer
 | Gap between points | 300 and 301 | 11 |
 | Gap between points | 1200 and 1201 | 11 |
 | Line length | 900 and 901 | 3 |
-| Fall along a surveyed line | 4000 and 4001 | 3 |
+| Fall along a surveyed line, using `<` | 4000 and 4001 | 3 |
+
+For the fall, case 3 distinguishes `fall.count("mm") < 4000` from `fall.count("mm") < 4001`.
+Repeating just that comparison with `>` in both rules gave the first difference at case 5
+on all three seeds. Those three checks are separate from the 12 above.
 
 The whole shape still scales to fit the schema. Repeating the 90 `walk.pace` searches
 exercised all 5,760 maps without a refusal. A plain `max_turn_deg` of 30 now gives the
