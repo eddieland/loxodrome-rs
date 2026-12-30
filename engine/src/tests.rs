@@ -77,6 +77,139 @@ pub(crate) fn open() -> Map {
 }
 
 #[test]
+fn require_written_links_even_in_typed_batches() {
+  use crate::map::{Batch, Cells};
+
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("warning");
+  link["at_least"] = json!(2);
+  let schema = Schema::read(&signed(layout.clone()).to_string()).unwrap();
+  let mut map = Map::new(schema).unwrap();
+  let batch = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(2, Cells::Links(vec![Some((0, 1)), Some((1, 0))], vec!["A"]))],
+    ..Batch::default()
+  };
+  map.add(&batch).unwrap();
+  map.connect();
+  // One id meets the row requirement. Two are needed only to read the list.
+  assert_eq!(map.things(2).collect::<Vec<_>>(), [0]);
+  assert_eq!(map.links(0, 3), Some([0].as_slice()));
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["key"], "schema.required_link/B@likes");
+  assert_eq!(findings[0]["severity"], "warning");
+  assert_eq!(findings[0]["found"], json!([]));
+  let override_level = "[\"schema.required_link\"]\nseverity='error'\nwhy='Review all sheets'";
+  assert_eq!(map.validation(override_level).unwrap().findings[0]["severity"], "error");
+
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["C"],
+      starts: vec![0, 0],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert_eq!(map.blocked_incoming(0, 3), Some(("unknown_incoming", "C".into())));
+  assert!(map.validation("").unwrap().findings[1]["found"].is_null());
+  things(&mut map, &json!([{"id":"C","likes":["A","A"]}])).unwrap();
+  assert_eq!(map.links(0, 3).unwrap().len(), 2);
+
+  // A typed repair must retire the omission, just as the JSON repair did.
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["B"],
+      starts: vec![0, 0],
+      cells: vec![(2, Cells::Links(vec![Some((0, 2))], vec!["A", "A"]))],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[2]), [0, 2, 1]);
+  assert_eq!(map.links(0, 3).unwrap().len(), 3);
+
+  let reverse = &mut layout["kinds"][2]["properties"][3];
+  reverse["required"] = json!(true);
+  reverse["severity"] = json!("error");
+  assert!(Schema::read(&signed(layout).to_string()).is_err());
+}
+
+#[test]
+fn require_written_links_in_packed_rows() {
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("error");
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  let mut file = format!("LOXROW1\n{}", schema.digest).into_bytes();
+  // In separate frames, supply id, size, sort, likes, width and count.
+  for (id, tag) in [(b'A', 0), (b'B', 1)] {
+    let frame = [2, 1, 0, 0, 0, id, 0, 0, tag, 0, 0];
+    file.extend((frame.len() as u32).to_le_bytes());
+    file.extend(frame);
+  }
+  file.extend(0u32.to_le_bytes());
+  let map = crate::rows::packed::open(schema, file.as_slice(), || || {}).unwrap();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 2);
+  assert_eq!(findings[0]["key"], "schema.required_link/A@likes");
+  assert!(findings[0]["found"].is_null());
+  assert_eq!(findings[1]["found"], json!([]));
+  assert_eq!(findings[1]["row"], 2);
+}
+
+#[test]
+fn forward_entries_and_distinct_reverse_sources() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"Z","likes":["X"]},{"id":"A","likes":["B","X","B"]},
+      {"id":"X","likes":[]},{"id":"B","likes":[]} ]}"#,
+  )
+  .unwrap();
+  let [z, a, x, b] = ["Z", "A", "X", "B"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(a, 2).unwrap(), [b, x, b]);
+  assert_eq!(map.links(b, 3).unwrap(), [a]);
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
+fn incoming_keeps_live_rows_and_each_entry_across_edits_and_snapshots() {
+  let mut map = open();
+  // A gets a handle before Z, even though its row comes last.
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"X","likes":["A"]},{"id":"Z","likes":["X","A","X"]},{"id":"A","likes":["X"]}]}"#,
+  )
+  .unwrap();
+  let [x, z, a] = ["X", "Z", "A"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, z, a]);
+  assert_eq!(map.incoming_entries(a, 3).unwrap(), [x, z]);
+  let replace = r#"{"crs":"OGC:CRS84","thing":[{"id":"Z","likes":["X"]}]}"#;
+  let (changed, _) = edit(&mut map, replace).unwrap();
+  assert!(changed.contains(&x));
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, a]);
+  let saved = map.snapshot().unwrap();
+  let replay = Map::from_snapshot(Schema::read(&schema().to_string()).unwrap(), &saved).unwrap();
+  let [x2, z2, a2] = ["X", "Z", "A"].map(|id| replay.ids.find(id).unwrap());
+  assert_eq!(replay.incoming_entries(x2, 3).unwrap(), [z2, a2]);
+  edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["Z"]}"#).unwrap();
+  edit(&mut map, replace).unwrap();
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
 fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
   use crate::map::{ABSENT, Batch};
 
@@ -930,9 +1063,77 @@ fn out_of_grid_native_column_never_reaches_the_frame() {
       .contains("latitude")
   );
   batch.lat_ndeg[0] = 0;
-  let mut clean = open();
-  clean.add(&batch).unwrap();
-  assert_eq!(clean.things(3).count(), 1);
+  map.add(&batch).unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[3]), [0]);
+}
+
+#[test]
+fn typed_replacements_keep_only_current_rejections() {
+  use crate::map::{Batch, Cells, Text};
+
+  let mut map = open();
+  let mut batch = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(1, Cells::Texts(vec![Text::Is("bad"), Text::Is("bad")]))],
+    ..Batch::default()
+  };
+  map.add(&batch).unwrap();
+  map.connect();
+  batch.ids[1] = "A";
+  assert!(map.add(&batch).is_err());
+  assert_eq!(map.validation("").unwrap().findings.len(), 2);
+
+  batch.ids.pop();
+  batch.starts.pop();
+  batch.cells[0].1 = Cells::Texts(vec![Text::Is("worse")]);
+  map.add(&batch).unwrap();
+  map.connect();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 2);
+  assert_eq!(findings[0]["found"], "worse");
+
+  batch.cells[0].1 = Cells::Texts(vec![Text::Is("x")]);
+  map.add(&batch).unwrap();
+  map.connect();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["key"], "schema.invalid_choice/B@sort");
+  assert_eq!(map.subjects(&[2]), [0, 1]);
+}
+
+#[test]
+fn a_typed_target_repair_restores_the_hidden_source() {
+  use crate::map::{Batch, Cells};
+
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"B","plan":[0,0]}],"thing":[{"id":"A","likes":["B"]}]}"#,
+  )
+  .unwrap();
+  assert_eq!(
+    map.validation("").unwrap().findings[0]["rule"],
+    "schema.wrong_link_kind"
+  );
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["B"],
+      starts: vec![0, 0],
+      cells: vec![(2, Cells::Links(vec![Some((0, 0))], vec![]))],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[2]), [a, b]);
+  assert_eq!(map.links(b, 3), Some([a].as_slice()));
 }
 
 #[test]

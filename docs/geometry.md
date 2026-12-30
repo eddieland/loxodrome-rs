@@ -64,7 +64,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from park.kinds import Chute
 
 
-@rule("chute.drop", version=1, limit=AtMost("max_drop_um"))
+@rule(
+    "chute.drop",
+    version=1,
+    severity="error",
+    limit=AtMost("max_drop_um", value=800000, why="One platform step"),
+)
 def chute_drop(chute: Chute) -> Measured:
     """The fall down a park slide stays small."""
     run = chute.run
@@ -90,14 +95,6 @@ known. A rejected survey still has its schema finding. The probe alone
 adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
-
-Put the limit in `park/rules/chute_drop.toml`.
-
-```toml
-severity = "error"
-max_drop_um = 800000
-why = "One platform step"
-```
 
 Run `lox check park`, then `lox try park/rules/chute_drop.py --map park/data/park.json`.
 For the map here, expect one failure on west at 850000 um against a limit of
@@ -153,7 +150,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
-- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. Use `required = true` to reject rows without a written id. A list's `at_least = 1` alone gives a gap only on a read. See [the first kerb](../RULES.md#links-and-searches). `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
 - Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
@@ -175,6 +172,78 @@ Move the old file to a safe unused name outside the rules folder, run
 `lox check <folder>` again and compare the two before discarding anything.
 
 What rules ask again and again is a function beside them, as in [`words.py`](../example/playground/words.py), [`words.rs`](../example/playground/words.rs) and [`words.ts`](../example/playground/words.ts).
+
+### What a reverse list holds
+
+With `links = "Walk"` on `Walk.next` and `links = "Walk"`, `reverse = "next"`
+on `Walk.after`, supply only `next` in the rows. Give every walk a list,
+even if it is empty. Read these examples by map ID.
+
+- A writes `next = ["B", "B"]`. A.next gives B twice in written order.
+  B.after gives A once. Its length counts distinct sources.
+- Write rows Z, A, X. Both Z and A name X. X.after gives A then Z.
+  The engine sorts by ascending map ID bytes, including any table prefix.
+  Renaming Z to 0 changes the first source. Swapping rows does not.
+
+To count links instead, import `incoming` from your rule library. It gives
+the source once per matching entry in the forward field. B gets `[A, A]`
+and X gets `[Z, A]`. It also works when the forward field is a single link.
+The result contains things, with no separate edge ID or list index.
+
+| Rule | Every occurrence | Distinct sources |
+| --- | --- | --- |
+| [Python](../tests/park/rules/post_entries.py) | `incoming(walk, Walk.after)` | `walk.after` |
+| [TypeScript](../tests/park/rules/post_entries.ts) | `incoming(walk, Walk.after)` | `walk.after` |
+| [Rust](../tests/park/rules/post_entries.rs) | `incoming(walk, Walk::AFTER)?` | `walk.after()?` |
+
+### When siblings share a forward field
+
+Suppose Net and Slide inherit `Frame.posts`. In 0.1.x, writing
+`links = "Net"` and `reverse = "posts"` on `Post.carries` finds
+`Frame.posts` through Net. The engine reads **every table with that
+same field**, including Slide. An unrelated field also called `posts`
+has a different property number and contributes nothing.
+
+If net N names P once and slide S names P twice, the engine's distinct
+list holds `[N, S]` and `incoming` holds `[N, S, S]` with Net first in the
+layout. Use `links = "Frame"` so the generated type accepts both. With
+`links = "Net"`, the plain accessor can give `missing_thing` for S and
+a compiled `incoming` call can stop on the kind check.
+
+Both reads need coverage for Net **and** Slide. Even with worldwide Net
+coverage and an empty local Slide table, an unseen slide could name P.
+Without enough coverage for `frame.posts` the result is `outside_coverage`
+about `slide`, even for a count.
+
+### Which row came first?
+
+`incoming` scans concrete source tables by increasing kind number in
+the layout. Within a table it follows live rows, then the forward list
+from left to right. For an inherited link this groups sources by table.
+There is no common insertion order across tables. A forward reference
+can allocate an ID before its row arrives. That makes no difference here.
+
+- JSON arrays and example drawings keep their order within each table.
+  Replacing a live row in the same table keeps its place. New rows and
+  rows added back after removal go at the end. A wrong target kind
+  hides a stored row until the engine can check its links again. That
+  row keeps its place. A row rejected before storage, for example for
+  an invalid choice, gets its place when accepted.
+- [Tables](tables.md) use the sequence supplied to the loader, across
+  batches and Arrow chunks. For GeoParquet this is the reader's output.
+  Changing the order of row groups or files can change the first link.
+  The engine cannot recover a writer's order after a sort or parallel scan.
+- [Checked pieces](../contract.md#checked-pieces) restore relative order
+  from the snapshot being cut. Recut after edits and when updating workers.
+  Independent extracts lack that shared ordering evidence.
+- A [kept run](keep.md) saves live rows in order. Replaying it away from
+  the original data rebuilds both lists. A detached report alone has
+  no map to traverse. Sorting findings by key cannot recover row order.
+
+If a business rule needs the same priority across reordered exports,
+store that priority explicitly and settle ties. For **both** reverse reads,
+a missing source table, an unknown forward field or insufficient survey
+coverage can leave a gap even for a count. See [coverage](../contract.md#map-coverage).
 
 ## A map
 

@@ -38,7 +38,7 @@ def _half(line: Line) -> Place:
 
 def _walk(length: float, width: float = 3) -> list[Drawn]:
     return [
-        draw(Walk, "W", left="WL", right="WR"),
+        draw(Walk, "W", left="WL", right="WR", kerb=["WL", "WR"]),
         draw(Kerb, "WL", [(0, width), (length, width)]),
         draw(Kerb, "WR", [(0, 0), (length, 0)]),
     ]

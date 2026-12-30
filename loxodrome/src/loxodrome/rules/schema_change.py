@@ -390,6 +390,8 @@ def _data(old: _Schema, new: _Schema) -> list[Record]:
             if b.get("required") and not (a and a.get("required")):
                 count = b["type"] == "int"
                 reason = "Missing counts give schema.required." if count else "Rows without it are refused."
+                if b["link"]:
+                    reason = "Rows without at least one written id give schema.required_link and are refused."
                 add(
                     "give" if table in old.tables else "table",
                     new.at(key, "required", f"Give {column} ({_type(b)}). {reason}"),

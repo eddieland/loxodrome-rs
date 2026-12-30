@@ -36,6 +36,8 @@ def run(argv: list[str], mode: str, reason: str) -> int:
     if guide:
         argv = argv[1:]
     name = argv[0] if argv else "lox"
+    if name in ("--h", "--he", "--hel"):
+        name = "--help"
     issues: list[output.Record] = []
     try:
         # Preserve argparse's exact usage, error streams and status for existing scripts.
@@ -50,6 +52,8 @@ def run(argv: list[str], mode: str, reason: str) -> int:
             given = root.parse_args(argv)
         else:
             if name in ("--help", "-h"):
+                if mode == "json":
+                    return help_for("lox", mode, reason, root.format_help().rstrip())
                 root.print_help()
                 return 0
             if name not in parsers:
@@ -57,7 +61,7 @@ def run(argv: list[str], mode: str, reason: str) -> int:
                     raise SchemaError(_unknown("option", name, ["--help", "--version", "--text", "--json"]))
                 raise SchemaError(_unknown("command", name, list(COMMANDS)))
             parser = parsers[name]
-            extended = guide or name in ("init", "completion") or mode != "legacy"
+            extended = guide or name in ("init", "completion", "said", "check", "profile") or mode != "legacy"
             if extended:
                 for key, one in parsers.items():
                     _options(key, one)
@@ -180,7 +184,8 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
 def _options(name: str, parser: argparse.ArgumentParser) -> None:
     if "--json" not in parser._option_string_actions:
         parser.add_argument("--json", action="store_true", help="structured result")
-    parser.add_argument("--text", action="store_true", help="human output")
+    if "--text" not in parser._option_string_actions:
+        parser.add_argument("--text", action="store_true", help="human output")
     if name in ("check", "find", "try", "judge", "fuzz", "schema-change", "explain"):
         group = parser.add_mutually_exclusive_group()
         group.add_argument("--limit", type=int, metavar="N", help="JSON items per list")
@@ -209,6 +214,13 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
     if name == "replay":
         examples = "After lox judge . --map map.json --keep run.lox"
     prefix = ""
+    if name in ("check", "said", "init"):
+        prefix = "Put literal Python settings on @rule or in a sibling TOML file. Choose one.\n"
+    if name == "profile":
+        prefix = (
+            "JSON lists repeated questions in again (one judgement) and across (later judgements).\n"
+            "Check repeats_lower_bound and repeat_sites_limited before relying on counts and lines.\n"
+        )
     if name == "completion":
         prefix = (
             "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"

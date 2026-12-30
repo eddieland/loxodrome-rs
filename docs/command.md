@@ -15,7 +15,10 @@ lox judge . --map map.json --text
 lox explain bin.fill/B --map map.json
 ```
 
-The starter writes four files only in an empty or new folder. B has 801 mm
+The starter writes three files in an empty or new folder. Its Python rule
+puts settings directly on `@rule`. Use `lox said . bin.fill` to read them.
+Shared rules can keep [settings in TOML](settings-decorator.md) instead.
+B has 801 mm
 of grain and a limit of 800 mm. Judge exits 4. F lacks a lid flag, so it has
 no verdict. Try changing the expected 801 to 802 in the Over example and run
 `lox check .` again. Restore the expectation before judging.
@@ -31,6 +34,11 @@ Bare `lox` welcomes a terminal user. With stdout redirected it retains the
 0.1.0 usage error on stderr and exits 2. Use `lox help` for the welcome in
 a pipe or `lox --help` for the command list and starting point. This bare
 invocation stays a usage error even under a harness or with `LOX_OUTPUT`.
+
+For [repeated questions](wiki/Profiling.md#repeated-across-judgements), run
+`lox profile rules/bin_fill.py --map map.json --against clean --json`.
+Read `again` within one judgement and `across` between judgements.
+Check `repeats_lower_bound` and `repeat_sites_limited` for incomplete counts or locations.
 
 ## Completion for the current shell
 
@@ -62,6 +70,7 @@ run. It does no source imports, type checking, compiling or cache writes.
 
 Explicit flags win. The last format flag wins if they conflict. Next,
 `LOX_OUTPUT=text` or `LOX_OUTPUT=json` selects the enhanced format.
+`LOX_OUTPUT=json` explicitly selects JSON even at a terminal.
 Otherwise terminal output and ordinary pipes retain 0.1.0 behaviour.
 Only the following non-terminal harness signals enable automatic JSON.
 A generic AGENT flag, CI and TERM alone have no effect. Use `lox help` or
@@ -76,6 +85,12 @@ write generated types or save a report.
 | Codex | nonempty `CODEX_THREAD_ID` | [Rust 0.180.0 shell environment](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/shell_environment.rs#L172-L175) injects the thread id when provided. No dependence on installer or sandbox flags. |
 | Gemini CLI | `GEMINI_CLI=1` | [core 0.74.1](https://registry.npmjs.org/@google/gemini-cli-core/-/gemini-cli-core-0.74.1.tgz), package/dist/src/services/shellExecutionService.js sets GEMINI_CLI_IDENTIFICATION_ENV_VAR in baseEnv. |
 
+A harness marker alone leaves these streams unchanged so redirects still work.
+`types` writes TypeScript, `describe` writes Markdown, `layout` and `said` write
+JSON, `schema-change` writes its report, `upgrade` writes a patch and
+`completion` writes shell code. `judge --record-passes` keeps its portable
+report. Use `lox --json COMMAND` to request CLI metadata for any of them.
+
 A harness receives up to ten entries per pageable collection. For a
 complete response, put `--json` before the command. Selecting JSON with
 `LOX_OUTPUT` also returns the entire result. A pseudo-terminal needs
@@ -87,8 +102,9 @@ Always name the output format in a script that reads lox. An agent may start the
 script, and child commands inherit its environment. Use `lox --text types .`
 for source text, `lox --json check .` for CLI diagnostics and
 `lox judge . --map map.json --json` for the portable report. Check the
-exit status separately. Judge returns 4 for findings even with `--make`.
-The Make recipe accepts 4 as a completed judgement.
+exit status separately. `lox --json judge` returns 4 for findings. The old
+`lox judge --json --make` invocation keeps exit 0 for a completed judgement
+with findings.
 
 ## Explicit formats
 

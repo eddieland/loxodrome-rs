@@ -33,8 +33,15 @@ import it and Ruff can edit it. The wheel builds Python.
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
    Repeat for exceptions. Omit a needed field.
+   For a permit without geometry, use `Measured(int(not permit.signed))`
+   and `fails("P", 1)` for an unsigned permit. Omit the pin only if no
+   kind in the key declares geometry. Optional drawings count.
    Check the key, reading and pin. No findings alone cannot prove a pass.
-4. Copy the [complete Python rule and settings](references/bin.md) if needed.
+4. Start with the [complete Python rule](references/bin.md). Put severity and
+   exceptions on `@rule`, value and reason on each limit. Write each value
+   literally, including inside `When`. Use a separate TOML file for shared
+   numbers, shared rules or independent review. Use only one form.
+   See <https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md>.
    Put the question first in the docstring. Return the measurement even
    when it passes. Let the engine apply limits. For rounding, bands, counts,
    links, geometry or multiple answers see [choices](references/choices.md).

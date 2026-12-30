@@ -64,7 +64,9 @@ enum Expected {
     value: Value,
     limit: Option<String>,
     tolerance: Option<Value>,
-    at: [f64; 2],
+    // Require the field. Null asserts the absence of a pin, never a wildcard.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    at: Option<[f64; 2]>,
     #[serde(default)]
     shown: BTreeMap<String, [f64; 2]>,
   },
@@ -116,12 +118,14 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
     // Examples may deliberately demonstrate a blocked read.
     for problem in map.validation("")?.findings {
+      // A schema finding carries the raw id. Expectations use escaped
+      // keys, including a second id for each. Compare the full key later.
+      let first = problem["subjects"][0].as_str().map(crate::judge::key_part);
       // Missing targets affect only rules that follow those links.
       if problem["rule"] != "schema.missing_target"
-        && !example
-          .expect
-          .iter()
-          .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
+        && !example.expect.iter().any(|e| {
+          matches!(e, Expected::Gap { on, reason } if reason == "schema" && on.split('/').next() == first.as_deref())
+        })
       {
         return Err(example.about(
           number,
@@ -371,8 +375,15 @@ impl Example {
             let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }
+          if at.is_none() != (found["no_place"] == true) {
+            return Err(if at.is_none() {
+              format!("{on}: expected no place, but the finding has a pin")
+            } else {
+              format!("{on}: expected a pin, but the finding has no place")
+            });
+          }
           let places = shown.iter().map(|(name, at)| (name.as_str(), at));
-          for (name, at) in [("", at)].into_iter().chain(places) {
+          for (name, at) in at.iter().map(|p| ("", p)).chain(places) {
             let there = if name.is_empty() {
               &found["at"]
             } else {

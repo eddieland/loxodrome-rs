@@ -54,9 +54,10 @@ from bank.kinds import Gauge, Walk
 @rule(
     "gauge.deck",
     version=1,
-    limit=AtLeast("min_height_mm", Length),
+    severity="warning",
+    limit=AtLeast("min_height_mm", Length, value=300, why="Keep the entrance above high water."),
     reach=meters(5),
-    numbers=[Input("radius_m", Length)],
+    numbers=[Input("radius_m", Length, value=5, why="The gauge covers this stretch of bank.")],
 )
 def gauge_deck(gauge: Gauge) -> Measured:
     """Is the nearest boardwalk high enough at its entrance?"""
@@ -78,17 +79,6 @@ EXAMPLES = [
     Example("Missing entrance", [G, U, Z], no_verdict("G@U", "missing_height")),
     Example("No candidate", [G]),
 ]
-```
-
-`bank/rules/gauge_deck.toml`
-
-```toml
-severity = "warning"
-min_height_mm = 300
-why = "Keep the entrance above high water."
-
-[numbers]
-radius_m = { value = 5, why = "The gauge covers this stretch of bank." }
 ```
 
 `bank/map.json`

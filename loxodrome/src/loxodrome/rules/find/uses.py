@@ -10,6 +10,7 @@ from pathlib import Path
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema, possible, selectors
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
+from loxodrome.rules.settings import read
 
 _HEIGHT = {"geometry_height", "knows_height", "vertex_height"}
 _SEARCH = {"near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"}
@@ -28,6 +29,7 @@ _INTERNAL = {
     "number_of",
     "text_of",
     "link_at",
+    "incoming",
     "link_count",
     "links_to",
     "written",
@@ -147,10 +149,11 @@ class _Rule:
         rule = self.rule
         # Resolve locations only. Compiled declarations decide which keys
         # and selectors matter, even when no TOML survives.
-        settings = self.file.with_suffix(".toml")
-        locations: dict[str, int] = {}
+        author = read(self.file)
+        settings = author.path
+        locations = author.locations.copy()
         if self.file.suffix != ".wasm" and settings.is_file():
-            for line, raw in enumerate(settings.read_text(encoding="utf-8").splitlines(), 1):
+            for line, raw in enumerate(author.text.splitlines(), 1):
                 for key in re.findall(r"(?:^|[,{])\s*(\w+)\s*=", raw.partition("#")[0]):
                     locations.setdefault(key, line)
 

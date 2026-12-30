@@ -26,6 +26,7 @@ try . --json
 try rules/bin_fill.py --json
 judge . --map map.json
 judge . --map map.json --json
+judge . --map map.json --json --make
 judge . --map map.json --record-passes
 judge . --map map.json --json --keep run.lox
 report run.lox
@@ -76,7 +77,8 @@ def main() -> None:
         compare("check .", "rules")
         compare("upgrade .", "rules")
         for folder in (old, new):
-            subprocess.run([candidate, "init", "grain-bins"], cwd=folder, env=env, capture_output=True, check=True)
+            (folder / "grain-bins").mkdir()
+            (folder / "grain-bins/schema.toml").write_bytes((folder / "schema.toml").read_bytes())
         compare("check .", "grain-bins")
         assert not differences, differences
 

@@ -3,7 +3,7 @@
 ## Save the first run
 
 Start in the [tree folder](tutorial.md). The tutorial’s `run.json` is a
-trial and lacks pass keys. Remove `trial = true` from `rules/tree_load.toml`
+trial and lacks pass keys. Remove `trial=True,` from `rules/tree_load.py`
 and record the active verdicts. Expect [exit 4](judge.md) for B.
 
 ```{include} judge.md
@@ -36,7 +36,7 @@ uv run lox judge . --map next.json \
 ## Match the same key
 
 Check `problems` and `stopped` in both reports first.
-Compare **active** keys. Keep repeated occurrences. A missing finding alone
+Compare **active** keys, including findings with `no_place`. Keep repeated occurrences. A missing finding alone
 proves nothing. B might have been deleted or left without a count.
 
 ```{include} ../results.md

@@ -3,7 +3,15 @@ from loxodrome.rules import AtMost, Length, Measured, meters, paired_gap, rule
 from bench.along.kinds import Stream
 
 
-@rule("paired.five", version=1, limit=AtMost("max_total_mm", Length))
+@rule(
+    "paired.five",
+    version=1,
+    limit=AtMost(
+        "max_total_mm", Length, value=0, why="Keep the answer in the report so that the two hosts can compare it."
+    ),
+    severity="info",
+    trial=True,
+)
 def paired_five(stream: Stream) -> Measured:
     """Least, greatest, mean, share below two meters and fastest change."""
     profile = paired_gap(stream.left, stream.right)

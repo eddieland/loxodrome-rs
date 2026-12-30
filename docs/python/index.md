@@ -21,7 +21,7 @@ It cannot tell you whether the map matches the ground.
 
 ## Check a map
 
-A rule measures something. A file beside it sets the limit.
+A Python function measures something. Its `@rule` decorator sets the limit.
 A **finding** tells you where the limit broke.
 A **gap** tells you what prevented a decision.
 

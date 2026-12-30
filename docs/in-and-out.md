@@ -16,7 +16,12 @@ from kinds import Pit
 from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, rule
 
 
-@rule("pit.depth", version=1, limit=AtLeast("min_depth_mm", Length))
+@rule(
+    "pit.depth",
+    version=1,
+    severity="warning",
+    limit=AtLeast("min_depth_mm", Length, value=mm(300), why="Ask for the inspection record below this depth of sand."),
+)
 def pit_depth(pit: Pit) -> Measured:
     """Check the sand at the landing."""
     depth = pit.depth
@@ -29,14 +34,6 @@ EXAMPLES = [
     Example("Enough", [draw(Pit, "P", [(0, 0)], depth=mm(300))]),
     Example("Shallow", [draw(Pit, "P", [(0, 0)], depth=mm(299))], fails("P", mm(299), at=(0, 0))),
 ]
-```
-
-Put the number and its reason in `rules/pit_depth.toml`.
-
-```toml
-severity = "warning"
-min_depth_mm = 300
-why = "Ask for the inspection record below this depth of sand."
 ```
 
 Run this beside your schema. It generates `kinds.py` and checks two examples.

@@ -26,9 +26,9 @@ COMMANDS = {
     ),
     "fuzz": ("Search small maps for contradictions", "fuzz .", "fuzz rules/bin_fill.py --seed 17", "try ."),
     "profile": (
-        "Time one rule on a map",
+        "Time one rule and locate repeated questions",
         "profile rules/bin_fill.py --map map.json",
-        "profile rules/bin_fill.py --map map.json --against clean",
+        "profile rules/bin_fill.py --map map.json --against clean --json",
         "try .",
     ),
     "judge": (
@@ -121,6 +121,10 @@ def main() -> int:
 _LOCAL_JSON = {"schema-change", "try", "judge", "watch", "explain", "profile", "find", "fuzz"}
 
 
+# These streams are commonly redirected to files or sourced by a shell.
+_FILE_OUTPUT = {"completion", "describe", "layout", "said", "schema-change", "types", "upgrade"}
+
+
 def _format(flags: list[str]) -> tuple[str, str]:
     if not flags and not sys.stdout.isatty():
         return "legacy", "default"
@@ -137,6 +141,8 @@ def _format(flags: list[str]) -> tuple[str, str]:
         return setting, "LOX_OUTPUT=" + setting
     if sys.stdout.isatty():
         return "legacy", "terminal"
+    if flags[0] in _FILE_OUTPUT or (flags[0] == "judge" and "--record-passes" in flags):
+        return "legacy", "file output"
     for key in ("OPENCODE", "CLAUDECODE", "GEMINI_CLI"):
         if os.getenv(key) == "1":
             return "json", key + "=1"
