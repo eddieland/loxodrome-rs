@@ -2441,3 +2441,5 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
   let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
   assert!(rounded["rule"].get("comparison").is_none());
 }
+
+mod search_cost;

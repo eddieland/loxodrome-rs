@@ -115,15 +115,18 @@ def test_new_unknown_neighbour_invalidates_an_empty_search() -> None:
             assert (gap["reason"], gap["about"]) == ("missing_value", "L")
             assert live.outcome().passed == []
             live.change({"crs": crs, "lawn": [{"id": "L", "outline": None}]})
+            assert live.outcome().gaps == [gap] and live.outcome().passed == []
+            live.change({"crs": crs, "removed": ["L"]})
             assert live.outcome().passed == ["bench.lawn/B"]
 
 
 @pytest.mark.parametrize("covered", [True, False])
-def test_a_missing_point_can_be_closer_than_a_known_one(covered: bool) -> None:
+@pytest.mark.parametrize("distance", [1000, 20000])
+def test_a_missing_point_can_be_closer_than_a_known_one(covered: bool, distance: int) -> None:
     bench = park.schema.module.Bench
     rows = {
         "crs": crs,
-        "bench": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [1000, 0]}, {"id": "Z"}, {"id": "X"}],
+        "bench": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [distance, 0]}, {"id": "Z"}, {"id": "X"}],
     }
     rule = copy(park.rule("bench.lawn"))
 
@@ -136,7 +139,12 @@ def test_a_missing_point_can_be_closer_than_a_known_one(covered: bool) -> None:
     rule.judge = count
     with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, rule)) as judge:
         result = judge.all(record_passes=True)
-        assert not result.findings and result.passed == []
+        assert result.passed == []
+        if distance == 1000:
+            assert [(f["key"], f["measured"]) for f in result.findings] == [("bench.lawn/A", 1), ("bench.lawn/B", 1)]
+            assert not result.gaps
+            return
+        assert not result.findings
         assert [(g["key"], g["reason"], g["about"]) for g in result.gaps] == [
             ("bench.lawn/A", "missing_value", "X"),
             ("bench.lawn/B", "missing_value", "X"),

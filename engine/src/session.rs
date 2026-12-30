@@ -154,6 +154,10 @@ pub(crate) struct Judgement {
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, String)>,
+  // An incomplete search still supplies measurements. Only a breach
+  // can settle it. Searches inside a callback belong to that target.
+  pub(crate) unlocated: Option<Thing>,
+  pub(crate) local_search: Option<Thing>,
   // Only an explicit bound of the right kind can settle this read.
   unfinished: Option<Unfinished>,
   /// A word was used incorrectly, even if the caller ignored its return value.
@@ -232,6 +236,7 @@ pub(crate) enum Failure {
 
 /// One candidate, pending until the rule completes this call.
 pub(crate) struct Emission {
+  pub local_search: Option<Thing>,
   pub target: Destination,
   pub bound: Option<Bound>,
   pub gap: Option<Failure>,
@@ -507,6 +512,8 @@ impl Session {
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;
+    self.call.unlocated = None;
+    self.call.local_search = None;
     self.call.unfinished = None;
     self.call.wrong_look = None;
     self.call.near_error = None;
@@ -987,6 +994,7 @@ impl Session {
       .map(|(slot, value)| (*slot, if *slot == Slot::Input { *value } else { value.take() }))
       .collect();
     self.call.emitted.push(Emission {
+      local_search: self.call.local_search.take(),
       bound: self.call.bound.take(),
       numbers,
       target,

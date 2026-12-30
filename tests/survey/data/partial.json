@@ -7,7 +7,7 @@
     {"id":"B", "geometry":[[0,9000],[90000,36000]]},
     {"id":"C"}
   ],
-  "bench": [{"id":"D","geometry":[0,0]}, {"id":"E"}, {"id":"F","geometry":null}],
+  "bench": [{"id":"D","geometry":[0,0]}, {"id":"E"}, {"id":"F","geometry":null}, {"id":"P","geometry":[90000,0]}],
   "lawn": [{"id":"G","outline":{"shell":[[-9000,-9000],[9000,-9000],[0,9000]]}}, {"id":"H","outline":null}],
   "walk": [{"id":"I","recorded_peak":900}, {"id":"K","recorded_peak":901}, {"id":"J","path":[[0,0,0],[18000,0,null]]}]
 }

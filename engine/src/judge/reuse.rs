@@ -24,6 +24,7 @@ pub(super) enum Saved {
   },
   Reading {
     bound: Option<session::Bound>,
+    search: (Option<Thing>, Option<Thing>),
     target: Option<Destination>,
     value: f64,
     at: Option<Value>,
@@ -121,6 +122,7 @@ impl Rule {
         }
         Saved::Reading {
           bound,
+          search,
           target,
           value,
           at,
@@ -132,6 +134,7 @@ impl Rule {
           with(|s| {
             s.call.numbers = numbers;
             s.call.bound = bound;
+            (s.call.unlocated, s.call.local_search) = search;
           });
           let emitted = if let Some(target) = &target {
             Some((target, named.as_slice()))

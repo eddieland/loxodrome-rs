@@ -397,7 +397,8 @@ mod tests {
       edit(&mut map, &rows.to_string()).unwrap();
       let saved = round_trip(&map);
       assert!(saved.null_plan(saved.ids.find(b).unwrap()));
-      assert_eq!(saved.tree().unknown[&0], saved.ids.find(a).unwrap());
+      assert_eq!(saved.tree().unknown[&0], saved.ids.find("A").unwrap());
+      assert!(!saved.null_plan(saved.ids.find(a).unwrap()));
     }
   }
 

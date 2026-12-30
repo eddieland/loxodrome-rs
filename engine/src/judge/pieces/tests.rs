@@ -165,7 +165,7 @@ fn searches_receive_the_same_unknown_drawing_across_a_cut() {
   let receipt = worker(&layout, number, &rule, east, &parts.rows[1]);
   let gap = &receipt.answers[0].said.as_ref().unwrap()["gaps"][0];
   assert_eq!(gap["reason"], "missing_value");
-  assert_eq!(gap["about"], "B");
+  assert_eq!(gap["about"], "A");
   crate::judge::drop_rule(number);
 }
 

@@ -24,8 +24,8 @@ reading and keep the setting in millimetres.
 
 Pass the thing to `near` or `nearest_gap` even with `required = false`.
 A missing plan gives a gap. Use `is_drawn(thing)` from `loxodrome.rules`
-to choose another survey. A neighbour with an unknown plan blocks even
-an empty search. An explicit null stays out. See [gaps](gaps.md).
+to choose another survey. An unlocated neighbour, even
+one with a null plan, turns a pass or empty return into a gap. Breaches stand. See [gaps](gaps.md).
 
 ## Give a landing a depth
 

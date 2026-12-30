@@ -90,11 +90,11 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
       assert.deepEqual(expected.passed, ["bench.lawn/E", "edging.close/C@D"]);
       assert.deepEqual(expected.gaps, []);
     } else if (name === "partial") {
-      assert.deepEqual(expected.findings.map(f => f.key), ["bench.lawn/D"]);
+      assert.deepEqual(expected.findings.map(f => f.key), ["bench.lawn/D", "edging.close/A@B"]);
       assert.deepEqual(expected.passed, ["walk.peak/I"]);
       assert.deepEqual(expected.gaps.map(g => [g.key, g.reason, g.about]), [
         ["bench.lawn/E", "missing_value", "E"],
-        ["edging.close/A", "missing_value", "C"],
+        ["bench.lawn/P", "missing_value", "H"],
         ["edging.close/B", "missing_value", "C"],
         ["edging.close/C", "missing_value", "geometry"],
         ["walk.peak/J", "missing_height", "J"],

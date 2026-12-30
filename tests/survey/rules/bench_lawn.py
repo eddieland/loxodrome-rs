@@ -25,5 +25,6 @@ EXAMPLES = [
     Example("Inside", [B, L], fails("B", 1, at=(0, 0))),
     Example("No survey", [draw(Bench, "B")], no_verdict("B", "missing_value")),
     Example("No location", [draw(Bench, "B", geometry=None)]),
-    Example("Unknown extent", [B, L, draw(Lawn, "M")], no_verdict("B", "missing_value")),
+    Example("Known breach", [B, L, draw(Lawn, "M")], fails("B", 1, at=(0, 0))),
+    Example("Unknown extent", [B, draw(Lawn, "M")], no_verdict("B", "missing_value")),
 ]

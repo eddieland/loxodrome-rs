@@ -39,14 +39,15 @@ EXAMPLES = [
     Example(
         "Another could be closer",
         [A, B, C],
-        no_verdict("A", "missing_value"),
+        fails("A@B", mm(1000), at=(0, 0)),
         no_verdict("B", "missing_value"),
         no_verdict("C", "missing_value"),
     ),
     Example(
-        "Known absence",
+        "Null is also unlocated",
         [A, B, draw(Edging, "C", geometry=None)],
         fails("A@B", mm(1000), at=(0, 0)),
+        no_verdict("B", "missing_value"),
         no_verdict("C", "missing_value"),
     ),
 ]

@@ -8,6 +8,6 @@
     {"id":"D","geometry":[[1000000,27131],[1089832,27131]]}
   ],
   "bench": [{"id":"E","geometry":[0,0]}],
-  "lawn": [{"id":"F","outline":null}],
+  "lawn": [],
   "walk": []
 }

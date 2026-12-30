@@ -147,10 +147,11 @@ missing sample gives `missing_height`. A pass needs no location. For a
 finding on an undrawn thing, give another place with `.at(spot)` or
 the missing pin gives a gap naming the drawing.
 
-An omitted drawing of a requested kind could lie closer than **any**
-known neighbour. Even with matches, `near` gives a gap naming that row.
-An explicit null cannot match. An empty result therefore means the
-search was complete. See [edging](../tests/survey/rules/edging_close.py),
+A row with no position, including an explicit null, could be closer
+than **any** known neighbour. Both `near` and `near_if_covered` return
+the drawn matches. A breach stands. A would-be pass or an empty
+return gives a `missing_value` gap naming one unlocated row.
+A missing search centre gives a gap immediately. See [edging](../tests/survey/rules/edging_close.py),
 [benches on lawns](../tests/survey/rules/bench_lawn.py) and
 [a separate height survey](../tests/survey/rules/walk_peak.py).
 

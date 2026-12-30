@@ -93,14 +93,16 @@ Only a finding needs a pin. A measurement independent of the drawing
 can pass. If it fails and the automatic pin needs an absent optional
 drawing, give the same gap unless the rule supplies another place.
 
-After reach, table and window checks, a nonnegative search of a kind with
-an omitted drawing blocks with `missing_value` about that row's id. Use
-the first affected table in schema order, then the smallest id in byte
-order. Even the nearest match is uncertain. Neither search variant
-supplies a list or permits a search bound for this gap. A known null
-cannot match. The usual emission scope applies. Checked pieces carry
-one such row per affected table for search jobs. In an edit a newly
-unknown drawing can affect searches anywhere.
+After reach, table and window checks, a nonnegative search returns
+the drawn matches. An omitted or null drawing of a requested kind
+marks the result incomplete. Both search variants retain breaches.
+An otherwise passing comparison or a return without measurements gives
+a `missing_value` gap about one unlocated id. Use the first affected
+table in schema order, then its smallest id in byte order. A search
+inside an emission affects only that target. Passing emissions from a
+shared incomplete search give one gap on the judgement. Checked pieces
+carry one witness per table and edits to a witness can matter anywhere.
+Links and reverse counts still include live unlocated things.
 
 ### The file beside a rule, and a profile
 

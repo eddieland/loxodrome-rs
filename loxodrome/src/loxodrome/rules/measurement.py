@@ -162,8 +162,9 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
     Searching from a thing excludes itself. Searching from its place can
     return that same thing. Ties use id order. Points in an area have zero
-    distance to it. Declare enough `reach` on the rule. An omitted drawing
-    of the requested kind blocks the search. A known null cannot match.
+    distance to it. Declare enough `reach` on the rule. An unlocated row
+    of the requested kind leaves the matches available. A breach stands,
+    but a pass or empty return becomes a gap naming that row.
 
     A missing table, an incomplete survey or a rejected row can raise
     NoVerdict, including during iteration. A prefix can still be usable.

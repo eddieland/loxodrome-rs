@@ -125,7 +125,7 @@ impl Tree {
       let positions = map.ecef(thing);
       if map.kind(thing) != crate::map::NOT_HERE && !positions.is_empty() {
         things.push(Item::new(thing, Extent::of(positions), &mut high));
-      } else if map.drawing_property(thing).is_some() && !map.null_plan(thing) {
+      } else if map.drawing_property(thing).is_some() {
         let first = unknown.entry(map.kind(thing)).or_insert(thing);
         if map.id(thing) < map.id(*first) {
           *first = thing;

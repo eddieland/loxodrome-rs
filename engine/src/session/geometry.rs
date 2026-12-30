@@ -290,18 +290,13 @@ impl Session {
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }
-    // An unknown drawing could even tie at distance zero. Neither a
-    // prefix nor a lower bound from a survey edge is safe here.
-    if let Some(&missing) = map
-      .tree()
+    // Cache just one id per table. Real matches can prove a breach,
+    // but a search cannot prove a pass without the unlocated rows.
+    let tree = map.tree();
+    let unlocated = tree
       .unknown
       .iter()
-      .find_map(|(kind, thing)| kinds.contains(&f64::from(*kind)).then_some(thing))
-    {
-      self.block("missing_value", missing);
-      self.not_known(0, missing);
-      return None;
-    }
+      .find_map(|(kind, &thing)| kinds.contains(&f64::from(*kind)).then_some(thing));
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
     // A usable outline can rule out a distant omission. An unlocated
     // member of a requested kind can change even an empty answer.
@@ -334,7 +329,7 @@ impl Session {
     // beside the thing that it is on.
     let on = (but == super::NOTHING && is_wanted(from.thing)).then_some(from.thing);
     let mut found: Vec<(f64, Thing)> = on.map(|thing| (0.0, thing)).into_iter().collect();
-    for thing in map.tree().around(&positions, within / 1e6) {
+    for thing in tree.around(&positions, within / 1e6) {
       if thing as i32 != but
         && on != Some(thing)
         && is_wanted(thing)
@@ -352,6 +347,14 @@ impl Session {
         self.block("missing_thing", missing.1);
         self.not_known(crate::judge::MISSING_THING_CODE, missing.1);
         return None;
+      }
+    }
+    if let Some(missing) = unlocated {
+      self.touch(missing as i32);
+      if self.call.scope.is_some() {
+        self.call.local_search.get_or_insert(missing);
+      } else {
+        self.call.unlocated.get_or_insert(missing);
       }
     }
     self.call.touched.extend(found.iter().map(|one| one.1));

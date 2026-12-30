@@ -577,6 +577,11 @@ pub fn judge_nothing(rule: i32) -> i32 {
   answered(rule, |r| {
     if r.blocked() {
       with(session::Session::take_emissions);
+    } else if let Some(missing) = with(|s| s.call.unlocated) {
+      let (first, _) = r.now.ok_or("an empty search without a judgement")?;
+      let gap = ("missing_value".into(), id(missing as i32));
+      r.save_gap(&gap);
+      r.note(first, gap, None);
     } else {
       if r.focus().is_some() {
         r.explain_empty();
@@ -736,8 +741,10 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
         let map = session.map()?;
         let thing = Thing::try_from(thing).ok()?;
         let positions = map.ecef(thing);
-        // A new unknown drawing can affect a search anywhere on the map.
-        if positions.is_empty() && map.drawing_property(thing).is_some() && !map.null_plan(thing) {
+        // A new unlocated row can matter everywhere. Only the current
+        // witness can change an answer, even in a large batch of edits.
+        // Readers of an old witness already depend on its id.
+        if positions.is_empty() && map.tree().unknown.get(&map.kind(thing)) == Some(&thing) {
           return Some(
             (0..map.ids.count() as Thing)
               .filter(|&t| !map.ecef(t).is_empty())
@@ -1107,6 +1114,7 @@ impl Rule {
       self.show(name, place)?;
     }
     with(|s| {
+      s.call.local_search = one.local_search;
       s.call.numbers = one.numbers;
       s.call.bound = one.bound;
     });
@@ -1381,6 +1389,7 @@ impl Rule {
       });
       self.save(reuse::Saved::Reading {
         bound: with(|s| s.call.bound.clone()),
+        search: with(|s| (s.call.unlocated, s.call.local_search)),
         target: emitted.map(|(target, _)| target.clone()),
         value,
         at,
@@ -1471,11 +1480,22 @@ impl Rule {
     let rule = &self.section.rule;
     let readings = Self::readings(rule, &self.unit, own, Some(value))?;
     let checking = drawn && (!own.numbers.is_empty() || rule.limit.break_at);
-    let bound = with(|s| s.call.bound.take());
+    let (bound, unlocated, local) = with(|s| (s.call.bound.take(), s.call.unlocated, s.call.local_search));
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
     let mut verdict = self.verdict(&readings, bound.as_ref());
+    // A search outside a callback belongs to the judgement as a
+    // whole. Coalesce its missing evidence across passing emissions.
+    let mut gap_target = emitted;
+    if matches!(verdict, Ok(None))
+      && let Some(missing) = unlocated.or(local)
+    {
+      verdict = Err(("missing_value".into(), id(missing as i32)));
+      if unlocated.is_some() {
+        gap_target = None;
+      }
+    }
     // Only a finding needs a pin. A rule with independent evidence can
     // still prove a pass or point at another place on the map.
     let at = if matches!(verdict, Ok(Some(_))) {
@@ -1540,7 +1560,7 @@ impl Rule {
     }
     let breach = match verdict {
       Err(gap) => {
-        self.note(first, gap, emitted);
+        self.note(first, gap, gap_target);
         return Ok(2);
       }
       Ok(None) => {
