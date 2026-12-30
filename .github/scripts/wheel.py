@@ -59,7 +59,7 @@ def main() -> None:
     explain = json.loads(lox("explain", "tree.load/B", "--json"))
     assert explain["status"] == "finding" and explain["occurrences"][0]["changes"][0]["delta"] == -1
     assert before == {p: p.read_bytes() for p in Path(".").rglob("*") if p.is_file() and ".venv" not in p.parts}
-    assert "nothing is wrong" in lox("try", rule)
+    assert "nothing is wrong" in lox("try", rule, "--text")
     change = json.loads(lox("schema-change", ".", "schema.toml", "--json"))
     assert [r["status"] for r in change["rules"]] == ["FITS"] and not change["data"]
     assert not json.loads(lox("try", rule, "--json")).get("wrong")
@@ -67,15 +67,17 @@ def main() -> None:
     assert not said["stopped"] and not said["findings"] and not said["tried"]["stopped"], said
     assert [one["measured"] for one in said["tried"]["findings"]] == [4], said
     assert [one["reason"] for one in said["tried"]["gaps"]] == ["missing_value"], said
-    lox("compile", rule, "-o", "out/tree.wasm")
+    lox("compile", rule, "--text", "-o", "out/tree.wasm")
     assert Path("out/tree.wasm").read_bytes() == Path("target/try/tree_load.wasm").read_bytes()
-    assert json.loads(Path("out/schema.json").read_text()) == json.loads(lox("layout", "."))
+    layout = json.loads(lox("layout", ".", "--json"))
+    assert layout.pop("cli")["ok"]
+    assert json.loads(Path("out/schema.json").read_text()) == layout
     assert json.loads(lox("profile", rule, "--json"))["rules"]
     assert Path(f"target/profile/{Path(rule).name}.last.wasm").is_file()
     for end in ("rs", "ts"):
         foreign = Path(rule).with_suffix(f".{end}")
         foreign.touch()
-        assert "wheel compiles Python" in lox("try", str(foreign), status=2)
+        assert "wheel compiles Python" in lox("try", str(foreign), "--text", status=2)
     # A wrong example fails try. A rule on trial stays separate, even on failure.
     source = Path(rule)
     source.write_text(source.read_text().replace('fails("B", 4', 'fails("B", 99'))
@@ -83,7 +85,7 @@ def main() -> None:
     assert json.loads(lox("judge", "--json"))["tried"]["stopped"]
     settings = source.with_suffix(".toml")
     settings.write_text(re.sub(r"trial = true", "trial = false", settings.read_text()))
-    assert "stopped" in lox("judge", status=1)
+    assert "stopped" in lox("judge", "--text", status=1)
     print(f"loxodrome {package.version} on {sys.version}")
 
 

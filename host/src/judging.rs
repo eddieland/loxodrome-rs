@@ -35,11 +35,51 @@ use serde_json::{Value, json};
 
 use crate::spill::Spill;
 use crate::timing::Clock;
-use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
+use crate::{Budgets, Host, Measures, Rule, timed_report};
 
 const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
+
+/// Validate one complete disk report and retain only what the command
+/// needs for diagnostics and the next explanation.
+///
+/// # Errors
+/// Unreadable file, missing report fields, invalid JSON or trailing data.
+pub fn spill_summary(path: &str) -> Result<Value, String> {
+  use serde::de::{Deserializer, IgnoredAny, SeqAccess, Visitor};
+
+  fn first<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Value>, D::Error> {
+    struct First;
+    impl<'de> Visitor<'de> for First {
+      type Value = Vec<Value>;
+      fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an array of verdicts")
+      }
+      fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+        let head = seq.next_element::<Value>()?;
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(head.into_iter().collect())
+      }
+    }
+    d.deserialize_seq(First)
+  }
+
+  #[derive(serde::Deserialize, serde::Serialize)]
+  struct Verdicts {
+    #[serde(deserialize_with = "first")]
+    findings: Vec<Value>,
+    #[serde(deserialize_with = "first")]
+    gaps: Vec<Value>,
+    stopped: Vec<Value>,
+    #[serde(default)]
+    problems: Vec<Value>,
+    tried: Option<Box<Verdicts>>,
+  }
+  let file = fs::File::open(path).map_err(|e| e.to_string())?;
+  let summary: Verdicts = serde_json::from_reader(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
+  Ok(json!(summary))
+}
 
 /// Pass arguments after the executable name. Writes the report or a
 /// diagnostic. Exit priority is 2 for setup, 3 for refusal, 1 for a
@@ -55,37 +95,114 @@ pub fn with_sources(given: Vec<String>, sources: &BTreeMap<String, String>) -> u
   with_build(given, sources, Vec::new())
 }
 
+#[derive(Default)]
+struct Arguments {
+  files: Vec<String>,
+  jobs: usize,
+  limits: BTreeMap<String, u64>,
+  budgets: Option<Budgets>,
+  grants: u32,
+  profile: String,
+  spill: Option<Spill>,
+  cost: bool,
+  timings: bool,
+  packed: bool,
+  coverage: bool,
+  text: bool,
+  human: bool,
+  passes: bool,
+}
+
+impl Arguments {
+  // The builder puts -- before paths. Keep accepting interspersed options
+  // for direct callers, consuming each option's value exactly once.
+  fn parse(given: Vec<String>) -> Result<Self, String> {
+    let mut args = Self {
+      jobs: 1,
+      grants: u32::MAX,
+      ..Self::default()
+    };
+    let mut words = given.into_iter();
+    while let Some(word) = words.next() {
+      let mut next = || words.next().ok_or_else(|| format!("{word} needs something after it"));
+      match word.as_str() {
+        "--" => {
+          args.files.extend(words);
+          break;
+        }
+        "--cost" => args.cost = true,
+        "--timings" => args.timings = true,
+        "--packed" => args.packed = true,
+        "--record-passes" => args.passes = true,
+        "--text" => args.text = true,
+        "--human" => {
+          args.human = true;
+          args.text = true;
+        }
+        "--coverage" => args.coverage = true,
+        "--jobs" => args.jobs = workers(&next()?)?,
+        "--spill" => args.spill = Some(Spill::new(next()?)?),
+        "--grants" => args.grants = crate::grants(&next()?)?,
+        "--profile" | "--budgets" => {
+          let file = next()?;
+          if !std::path::Path::new(&file).is_file() {
+            return Err(format!("there is no file {file}"));
+          }
+          if word == "--profile" {
+            args.profile = text(&file)?;
+          } else {
+            args.budgets = Some(loxodrome_schema::budgets(&file)?);
+          }
+        }
+        "--rule-steps" => {
+          let value = next()?;
+          let (id, n) = match value.rsplit_once('=') {
+            Some(("", _)) => return Err("give a rule id before =".into()),
+            Some(pair) => pair,
+            None => ("", value.as_str()),
+          };
+          let steps = n
+            .parse::<u64>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or("--rule-steps needs [ID=]N with N positive")?;
+          if args.limits.insert(id.to_owned(), steps).is_some() {
+            return Err(format!("repeated --rule-steps for {id:?}"));
+          }
+        }
+        _ => args.files.push(word),
+      }
+    }
+    if args.text && args.spill.is_some() {
+      return Err("--spill needs JSON output".into());
+    }
+    Ok(args)
+  }
+}
+
 /// As [with_sources], including files the builder set aside before judging.
-pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
+pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
   }
-  let before = given.len();
-  given.retain(|one| one != "--cost");
-  let cost = given.len() < before;
-  let before = given.len();
-  given.retain(|one| one != "--text");
-  let as_text = given.len() < before;
-  let before = given.len();
-  given.retain(|one| one != "--record-passes");
-  let record_passes = given.len() < before;
-  let timings = given.iter().any(|one| one == "--timings");
-  let has_budgets = given.iter().any(|one| one == "--budgets");
-  let mut spill = None;
-  let prepare = || {
-    if let Some(dir) = crate::value_given(&mut given, "--spill")? {
-      if as_text {
-        return Err("--spill needs JSON output".into());
-      }
-      spill = Some(Spill::new(dir)?);
+  let mut args = match Arguments::parse(given) {
+    Ok(args) => args,
+    Err(error) => {
+      eprintln!("{error}");
+      return 2;
     }
-    judge_files(given, sources, cost, record_passes, spill.as_mut(), as_text)
   };
-  match prepare() {
+  let mut spill = args.spill.take();
+  let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
+  match judge_files(args, sources, spill.as_mut()) {
     Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
-        println!("{said:#}");
+        // The original --text protocol also returns a portable refusal.
+        // In a terminal the diagnostic above is enough.
+        if !human {
+          println!("{said:#}");
+        }
         return 3;
       }
       if let Some(stopped) = said["stopped"].as_array_mut() {
@@ -100,6 +217,13 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
         }
       } else if as_text {
         print!("{}", lines(&said));
+        if human
+          && let Some(key) = said["findings"][0]["key"]
+            .as_str()
+            .or_else(|| said["tried"]["findings"][0]["key"].as_str())
+        {
+          println!("First finding key: {key} (lox help explain)");
+        }
       } else {
         println!("{said:#}");
       }
@@ -206,6 +330,12 @@ pub(crate) fn lines(report: &Value) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
   let (mut out, mut sums) = (String::new(), String::new());
+  for id in list(&report["unmeasured"]) {
+    out += &format!(
+      "{}: No measurements on this map. Check subjects, switches and empty returns.\n",
+      text(&id)
+    );
+  }
   for one in list(&report["notes"]) {
     out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
   }
@@ -306,41 +436,21 @@ pub fn from_files(
   cost: bool,
   record_passes: bool,
 ) -> Result<Value, String> {
-  judge_files(given, sources, cost, record_passes, None, false)
+  let mut args = Arguments::parse(given)?;
+  args.cost = cost;
+  args.passes = record_passes;
+  judge_files(args, sources, None)
 }
 
 fn judge_files(
-  mut given: Vec<String>,
+  args: Arguments,
   sources: &BTreeMap<String, String>,
-  cost: bool,
-  record_passes: bool,
   spill: Option<&mut Spill>,
-  as_text: bool,
 ) -> Result<Value, String> {
-  let timings = given.iter().any(|one| one == "--timings");
-  given.retain(|one| one != "--timings");
-  let jobs = workers(crate::value_given(&mut given, "--jobs")?.as_deref().unwrap_or("1"))?;
-  let mut limits = BTreeMap::new();
-  while let Some(value) = crate::value_given(&mut given, "--rule-steps")? {
-    let (id, n) = match value.rsplit_once('=') {
-      Some(("", _)) => return Err("give a rule id before =".into()),
-      Some(pair) => pair,
-      None => ("", value.as_str()),
-    };
-    let steps = n
-      .parse::<u64>()
-      .ok()
-      .filter(|&n| n > 0)
-      .ok_or("--rule-steps needs [ID=]N with N positive")?;
-    if limits.insert(id.to_owned(), steps).is_some() {
-      return Err(format!("repeated --rule-steps for {id:?}"));
-    }
-  }
-  let packed = given.iter().any(|one| one == "--packed");
-  given.retain(|one| one != "--packed");
-  let asked = (budgets_given(&mut given)?, grants_given(&mut given)?);
-  let profile = profile_given(&mut given)?;
-  let [schema, rows, modules @ ..] = given.as_slice() else {
+  let (timings, packed, as_text) = (args.timings, args.packed, args.text);
+  let mut unmeasured = Vec::new();
+  let asked = (args.budgets.unwrap_or_default(), args.grants);
+  let [schema, rows, modules @ ..] = args.files.as_slice() else {
     return Err(USAGE.into());
   };
   let setup = timings.then(|| Clock::start(false));
@@ -353,16 +463,17 @@ fn judge_files(
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
   let options = Options {
+    unmeasured: args.coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
-    cost,
+    cost: args.cost,
     setup,
-    jobs,
-    limits,
+    jobs: args.jobs,
+    limits: args.limits,
     spill,
-    record_passes,
+    record_passes: args.passes,
   };
   let mut identity = None;
-  let mut report = judge(&schema, &modules, options, &asked, &profile, || {
+  let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
     let start = || timings.then(|| Clock::start(false));
     let load = start();
     let before_links = || {
@@ -403,6 +514,9 @@ fn judge_files(
     }
     Ok(Some(map))
   })?;
+  if !unmeasured.is_empty() {
+    report["unmeasured"] = unmeasured.into();
+  }
   if as_text && report["problems"][0]["fatal"] == true {
     eprintln!("{}", crate::diagnostics::refusal(rows, &report["problems"][0], packed));
   }
@@ -439,6 +553,7 @@ pub fn workers(value: &str) -> Result<usize, String> {
 pub(crate) struct Options<'a> {
   pub source: Option<&'a str>,
   pub spill: Option<&'a mut Spill>,
+  pub unmeasured: Option<&'a mut Vec<String>>,
   pub cost: bool,
   pub setup: Option<Clock>,
   pub jobs: usize,
@@ -498,6 +613,7 @@ pub(crate) fn judge(
     jobs,
     mut limits,
     spill,
+    unmeasured,
     record_passes,
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
@@ -599,7 +715,15 @@ pub(crate) fn judge(
     clock.end("setup", None);
   }
   let evaluate = || {
-    let report = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill)?;
+    let report = timed_report(
+      &mut all,
+      profile,
+      record_passes,
+      timings,
+      pool.as_ref(),
+      spill,
+      unmeasured,
+    )?;
     if let Some(file) = source {
       let findings = report["findings"].as_array().map_or(&[][..], Vec::as_slice);
       crate::diagnostics::advise(file, findings, &report);

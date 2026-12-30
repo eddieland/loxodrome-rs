@@ -17,14 +17,16 @@ _BLIND = (
 )
 
 
-def run(old: Path, new: Path, as_json: bool) -> int:
+def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
     files = expectations.rules(old)
     reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
     rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)
-    if as_json:
+    if result is not None:
+        result.update(rules=rules, data=data, limitations=_BLIND)
+    elif as_json:
         print(json.dumps(dict(rules=rules, data=data, limitations=_BLIND), ensure_ascii=False))
     else:
         for rule in rules:

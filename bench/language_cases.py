@@ -118,8 +118,8 @@ def probes(work: Path) -> None:
             source = file.read_text().replace(top, decl + "\n\n" + top).replace(end, indent(code, "    ").lstrip())
             (work / file).write_text(source)
             if lang == "py":
-                subprocess.run(["lox", "check", PARK], cwd=work, check=True)
-            run = subprocess.run(["lox", "try", "--make", file], cwd=work, text=True, capture_output=True)
+                subprocess.run(["lox", "--text", "check", PARK], cwd=work, check=True)
+            run = subprocess.run(["lox", "--text", "try", "--make", file], cwd=work, text=True, capture_output=True)
             print(lang, name, "ok" if not run.returncode else run.stderr + run.stdout, flush=True)
 
         (work / file).write_text(file.read_text())
@@ -144,7 +144,7 @@ def tools(work: Path) -> None:
             f"find {PARK} Swing.seats",
         ):
             print(ext, "lox", args, flush=True)
-            run = subprocess.run(["lox", *args.split()], cwd=work)
+            run = subprocess.run(["lox", "--text", *args.split()], cwd=work)
             print("exit", run.returncode, flush=True)
         for profile in ("", "--profile example/data/busy.toml"):
             command = (
@@ -159,7 +159,7 @@ def tools(work: Path) -> None:
             assert reports.setdefault(profile, report) == report
             with TemporaryDirectory(dir="target") as empty:
                 shutil.move(work / "run.lox", empty)
-                subprocess.run(["lox", "replay", "run.lox"], cwd=empty, check=True)
+                subprocess.run(["lox", "--text", "replay", "run.lox"], cwd=empty, check=True)
 
 
 if __name__ == "__main__":

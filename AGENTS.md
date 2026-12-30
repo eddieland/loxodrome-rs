@@ -16,6 +16,11 @@ Use `is_drawn(thing)` only when the rule has another source of evidence.
 For [nearly tied places](docs/nearest.md), measure to the drawing.
 Use `nearest_pin` only to choose where to point.
 
+Read [the command guide](docs/command.md) for output selection and exits.
+Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
+Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+The old local `--json` on judge still writes the portable report.
+
 ## Where to start
 
 With a source archive, install uv and rustup. Run `uv sync --locked`

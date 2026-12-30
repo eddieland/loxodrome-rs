@@ -15,6 +15,12 @@ lox explain 'bin.fill/B' . --map map.json --report run.json --json
 lox report . --map map.json --report run.json --out inspection.html
 ```
 
+A trailing `--json` on judge keeps the portable report. Put `--json` before `judge`
+with the same inputs for a full response with CLI metadata. Automatic harness output may
+show only ten items per list. Read `cli.page.totals` and append `cli.page.more`
+for another page. Check `cli.problems`, `cli.next` and `unmeasured`.
+An empty return provides no evidence of a pass.
+
 Judge runs the folder. Read its status in this order.
 
 | Exit | Meaning |

@@ -43,21 +43,24 @@ def run(args: argparse.Namespace) -> int:
     if args.once:
         with suppress(FileNotFoundError, json.JSONDecodeError):
             last = json.loads(state.read_text(encoding="utf-8"))
+    structured = getattr(args, "structured", False)
     before = core.selected()
     try:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
             try:
-                return _loop(watch, last, state if args.once else None, args.json)
+                return _loop(watch, last, state if args.once else None, args.json, structured)
             finally:
                 if watch.opened is not None:
                     core.drop_map(watch.opened)
                 core.select(before)
     except KeyboardInterrupt:
+        if structured and args.once:
+            raise
         return 130
 
 
-def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
+def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool, structured: bool) -> int:
     previous = None
     waiting = None
     while True:
@@ -91,7 +94,17 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
         report = result.get("judge", {})
         good = bool(report) and not report["problems"]
         changes = _diff(last, result) if good else []
-        line = json.dumps(dict(result, diff=changes), ensure_ascii=False) if machine else _text(result, changes)
+        status = int(bool(report["stopped"])) if good else 3 if report else 2
+        if structured:
+            from loxodrome.output import json_line, problem
+
+            failure = result.get("build", {}).get("error")
+            issues = [problem(failure, "Fix the build and save again.")] if failure else []
+            line = json_line("watch", status, dict(result, diff=changes), issues)
+        elif machine:
+            line = json.dumps(dict(result, diff=changes), ensure_ascii=False)
+        else:
+            line = _text(result, changes)
         # Comparing and formatting a large report can outlast a save.
         if state is None and watch.changed(current):
             continue
@@ -106,9 +119,7 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
         if good:
             last = result
         if state:
-            if not good:
-                return 3 if report else 2
-            return int(bool(report["stopped"]))
+            return status
 
 
 def _stamp(path: Path | str) -> Stamp | None:
