@@ -31,7 +31,9 @@ Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 `heights(line).between(start, end).max_rate()` for the greatest absolute slope.
 
 For a pin on a line or border, import `nearest_pin` from `kinds`.
-It chooses the first edge drawn within 0.32 mm of the minimum.
+It chooses the first edge drawn within about a third of a millimetre of the
+minimum. At the 0.32 mm cutoff, rounding can tip the choice either way.
+All languages agree on the native host and the page.
 Keep the measurement separate, as in
 `Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
 Measuring again to the pin can change the verdict.

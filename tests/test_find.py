@@ -641,7 +641,8 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     pin = catalogue["nearest_pin"]
     assert pin["signature"] == "nearest_pin(drawing: Thing, spot: Place) -> Place"
     assert pin["source"] == "kinds.py" and pin["rule"] == "post.near"
-    assert "not for measuring" in pin["about"] and "0.32 mm" in pin["about"]
+    assert "not for measuring" in pin["about"] and "about a third of a millimetre" in pin["about"]
+    assert "either way" in pin["about"] and "native host and the page" in pin["about"]
     assert pin["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide"]
     assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
     assert catalogue["own_crossings"]["rule"] is None

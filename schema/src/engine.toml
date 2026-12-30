@@ -53,8 +53,9 @@ takes = { area = "Area", spot = "Place" }
 gives = "Length"
 
 [measure.nearest_pin]
-about = """For the pin, not for measuring. The closest place on the first edge within 0.32 mm of the minimum.
-Includes the closing edge of an area."""
+about = """For the pin, not for measuring. Project onto the first edge within about a third of a millimetre of the minimum.
+Count the closing edge of an area last. At the 0.32 mm cutoff, rounding can tip the choice either way.
+All languages agree on the native host and the page."""
 takes = { drawing = "Thing", spot = "Place" }
 gives = "Place"
 

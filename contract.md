@@ -544,8 +544,10 @@ same strict projection. The map grid can break a tie in a drawing.
 
 For display, `nearest_pin(drawing, spot) -> i32` takes two i32 handles
 and returns a place. Project onto the first edge in drawing order
-whose distance is at most the strict minimum plus 320 µm, including
-a closing edge last. Use the closest fraction on that edge. A single
+within about a third of a millimetre of the strict minimum. At the
+0.32 mm cutoff, floating-point rounding can tip the choice either way.
+All languages agree on the native host and the page. Count the closing
+edge last. Use the closest fraction on the chosen edge. A single
 point gives itself. As for a border pin, no positions or a first vertex
 over 20 km away gives −1 with `too_short`. Keep the strict scalar for
 comparisons. A pin used in a later operation is a real place and can

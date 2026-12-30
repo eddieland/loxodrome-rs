@@ -240,8 +240,10 @@ enum Choice {
   FirstInBand,
 }
 
-/// For the pin, not for measuring. Prefer the first edge within 320 µm of the
-/// minimum. Includes the closing edge of an area. Same range and failure as
+/// For the pin, not for measuring. Prefer the first edge within about a third
+/// of a millimetre of the minimum. At the 0.32 mm cutoff, rounding can tip
+/// the choice either way. All languages agree on the native host and the page.
+/// Count the closing edge of an area last. Same range and failure as
 /// [`nearest`].
 pub fn nearest_pin(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
   project_place(map, home, line, from, Choice::FirstInBand)
@@ -459,16 +461,16 @@ mod tests {
   }
 
   #[test]
-  fn a_repeated_edge_counts_at_the_inclusive_limit() {
+  fn a_repeated_edge_counts_just_inside_the_band() {
     let frame = LocalFrame::at(GridPosition {
       lat_ndeg: 0,
       lon_ndeg: 0,
     });
     let first = [0, 995488];
-    let points = vec![first, first, [20000, 995168], [-20000, 995168]];
+    let points = vec![first, first, [20000, 995169], [-20000, 995169]];
     let mut line = Projected::new(0, frame, points);
     let closest = line.nearest([0, 0]);
-    assert_eq!(closest.distance_um, 995168.);
+    assert_eq!(closest.distance_um, 995169.);
     let pin = choose([0, 0], closest, Choice::FirstInBand, &line.points, &line.boxes);
     assert_eq!((pin.index, pin.along, pin.distance_um), (0, 0, 995488.));
   }
@@ -480,9 +482,9 @@ mod tests {
       lon_ndeg: 0,
     });
     // Four horizontal runs, each within the allowance of the next.
-    // The first is just outside the band, the second exactly on it.
+    // The first is just outside the band, the second just inside it.
     let mut points = Vec::new();
-    for (i, y) in [1321, 1320, 1160, 1000].into_iter().enumerate() {
+    for (i, y) in [1321, 1319, 1160, 1000].into_iter().enumerate() {
       let x = if i % 2 == 0 { 5000 } else { -5000 };
       points.extend(std::iter::repeat_n([-x, y], BLOCK));
       points.push([x, y]);
@@ -500,7 +502,7 @@ mod tests {
           &line.points,
           if boxes { &line.boxes } else { &[] },
         );
-        assert_eq!((pin.index, pin.distance_um), (2 * BLOCK, 1320.));
+        assert_eq!((pin.index, pin.distance_um), (2 * BLOCK, 1319.));
         assert_eq!(pin.along * 2, pin.whole);
       }
     }

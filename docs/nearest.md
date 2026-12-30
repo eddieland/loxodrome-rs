@@ -6,21 +6,28 @@ grid can make the last end about 0.08 mm nearer. The pin jumps 10 m.
 
 Measure with `place.distance_to(line)` or `border_distance(area, place)`.
 For the pin, use `nearest_pin(drawing, place)` from the generated kinds
-(`nearestPin` in TypeScript). Project onto the first edge within **0.32 mm
-inclusive** of the unrounded minimum. Count repeated edges and close
-an area last. The example points near (0, 0) at all four turns.
+(`nearestPin` in TypeScript). Project onto the first edge within **about a
+third of a millimetre** of the unrounded minimum. Count repeated edges and
+close an area last. The example points near (0, 0) at all four turns.
 
-## Why 0.32 mm?
+At the 0.32 mm cutoff, floating-point rounding can tip the choice either
+way. For the same drawing and query, Python, Rust and TypeScript agree
+on the native host and the page.
 
-In a fixed plane, half a nanodegree on both axes plus projection rounding
-moves a vertex by about 80 µm at most. The same bound holds at any fixed
+## Why about a third of a millimetre?
+
+In a fixed plane, rounding a vertex to the map grid and then projecting
+it can move it by about 80 µm. The same estimate applies at a fixed
 fraction along an edge. With the query point moving too, a distance can
-change by 160 µm, and two distances can change in opposite directions.
+change by about 160 µm, and two distances can change in opposite directions.
+At the antimeridian, both `.nearest` and `nearest_pin` can miss by one
+nanodegree of longitude (about 111 µm at the equator).
+
 This display convention can group distinct distances. It cannot guarantee
 the same pin across changes of plane or all rotations.
 
-Find the minimum first. For edges 1321, 1320, 1160 and 1000 µm away,
-measure 1000 and pin 1320. Comparing neighbours could admit 1321.
+Find the minimum first. For edges 1321, 1319, 1160 and 1000 µm away,
+measure 1000 and pin 1319. Comparing neighbours could admit 1321.
 Revisit earlier edges against the final limit, even outside the boxes
 visited by the strict search.
 

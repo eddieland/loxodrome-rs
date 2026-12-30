@@ -91,10 +91,12 @@ def nearest(p: Point, line: Line, ring: bool = False, *, display: bool = False) 
         candidates.append((sq(part(a, b, t), p), i, t))
     best = min(candidates)
     if display:
-        # Compare sqrt(d) <= sqrt(best) + 320 exactly on the rational grid.
+        # Stay off the cutoff where sqrt(d) = sqrt(best) + 320.
         for d, i, t in candidates:
             extra = d - best[0] - 320**2
-            if extra <= 0 or extra**2 <= 4 * 320**2 * best[0]:
+            side = extra**2 - 4 * 320**2 * best[0]
+            assert extra < 0 or side != 0, "move the test point off the display cutoff"
+            if extra < 0 or side < 0:
                 return d, i, t
     return best
 

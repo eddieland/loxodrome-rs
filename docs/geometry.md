@@ -280,7 +280,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 
 ## What the engine measures
 
-Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. For a pin use `nearest_pin(frame, place)` from `kinds` (`nearestPin` in TypeScript). It favours the [first edge within 0.32 mm of the minimum](nearest.md). Measuring to that pin can change a verdict.
+Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. For a pin use `nearest_pin(frame, place)` from `kinds` (`nearestPin` in TypeScript). It favours the [first edge within about a third of a millimetre of the minimum](nearest.md). Rounding can tip the choice either way at the cutoff. All languages agree on the native host and the page. Measuring to that pin can change a verdict.
 
 A Python rule can join places from different drawings with
 `line_through([a, b])` from `loxodrome.rules`. Use the line in this
