@@ -133,7 +133,8 @@ def test_kept_fractional_height_matches_the_010_snapshot(tmp_path: Path) -> None
         report = on.keep(file, [])
     [finding] = report["findings"]
     assert finding["detail"] == "vertex 1 has an invalid height in mm"
-    assert report["map_digest"] == "d5e7828babf15b5f"  # Map.snapshot with v0.1.0
+    # v0.1.0 with the Python host's serde_json/preserve_order feature.
+    assert report["map_digest"] == "64066cdfd286629b"
     assert replay(file) == report
 
 
