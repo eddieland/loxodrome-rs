@@ -5,6 +5,9 @@ from pathlib import Path
 
 def create(folder: Path) -> list[str]:
     """Create only new files. Never merge into an existing project."""
+    name = folder.resolve().name
+    if "-" in name:
+        raise ValueError(f"Python cannot import {name}. Use {name.replace('-', '_')} for the project folder.")
     folder.mkdir(parents=True, exist_ok=True)
     if any(folder.iterdir()):
         raise ValueError(f"{folder} is not empty. Run lox init in an empty folder.")
@@ -42,12 +45,18 @@ holds = "yes or no"
 about = "Does it lack a lid?"
 """,
     "rules/bin_fill.py": '''\
-from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule
 
 from kinds import Bin
 
 
-@rule("bin.fill", version=1, limit=AtMost("max_level_mm", Length))
+@rule(
+    "bin.fill",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_level_mm", Length, value=800, range=(700, 900), why="Leave room to shut the lid."),
+    exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+)
 def bin_fill(bin: Bin) -> Measured:
     """Is the bin too full?"""
     return Measured(bin.level)
@@ -62,12 +71,6 @@ EXAMPLES = [
     Example("No flag", [draw(Bin, "F", [(0, 0)], level=mm(750))], no_verdict("F", "missing_value")),
 ]
 ''',
-    "rules/bin_fill.toml": """severity = "warning"
-max_level_mm = 800
-range = [700, 900]
-why = "Leave room to shut the lid."
-except = [{ where = { open_top = true }, max_level_mm = 700 }]
-""",
     "map.json": """{"crs":"OGC:CRS84","units":{"bin":{"level":"mm"}},"bin":[
   {"id":"A","geometry":[0,0],"level":800,"open_top":false},
   {"id":"B","geometry":[10000,0],"level":801,"open_top":false},

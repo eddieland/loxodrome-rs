@@ -1,4 +1,0 @@
-severity = "warning"
-trial = true
-max_offset_mm = 500
-why = "Try keeping the exit near the centre of the landing."

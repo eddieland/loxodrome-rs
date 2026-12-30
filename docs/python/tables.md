@@ -116,7 +116,12 @@ from loxodrome.rules import (
 )
 
 
-@rule("post.assigned", version=1, limit=AtMost("max_unassigned"))
+@rule(
+    "post.assigned",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_unassigned", value=0, why="Show which visitors can use the equipment."),
+)
 def assigned(post: Post) -> Measured:
     """Every post needs an age group."""
     if post.age_group is None:
@@ -129,14 +134,6 @@ EXAMPLES = [
     Example("None", [draw(Post, "B", [(0, 0)], age_group=None)], fails("B", 1, at=(0, 0))),
     Example("Unknown", [draw(Post, "C", [(0, 0)])], no_verdict("C", "missing_value")),
 ]
-```
-
-`rules/post_assigned.toml`
-
-```toml
-severity = "warning"
-max_unassigned = 0
-why = "Show which visitors can use the equipment."
 ```
 
 Run the next block with the same `posts` and imports as above.

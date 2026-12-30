@@ -47,6 +47,10 @@ def test_shell(shell: str) -> None:
         ("ju", "judge"),
         ("judge --ma", "--map"),
         ("check . uns", "unsafe.name"),
+        ("said . bin", "bin.fill"),
+        ("profile rules/bin_fill.py --ag", "--against"),
+        ("profile rules/bin_fill.py --against cl", "clean"),
+        ("profile rules/bin_fill.py --js", "--json"),
         ("find . Bin.l", "Bin.level"),
         ("find . Bi", "Bin"),
         ("judge . --profile prof", "profiles/winter.toml"),
@@ -91,6 +95,7 @@ def test_file_tab(shell: str) -> None:
     if not shutil.which(shell):
         pytest.skip(f"{shell} unavailable")
     Path("complete.rc").write_text(invoke("completion " + shell).stdout)
+    Path("profile").mkdir()
     Path("map-unique.json").touch()
     Path("winter map.json").touch()
     Path("profiles").mkdir()
@@ -108,7 +113,7 @@ def test_file_tab(shell: str) -> None:
         os.close(child)
         try:
             setup = "autoload -Uz compinit; compinit -D; bindkey -e; " if shell == "zsh" else ""
-            setup += 'lox() { echo "ARGS-$# <$3>"; }; '
+            setup += 'lox() { echo "ARGS-$# <$1> <$3>"; }; '
             os.write(parent, (setup + "source complete.rc; echo READY-$((3+4))\n").encode())
 
             def until(needle: bytes) -> None:
@@ -119,6 +124,8 @@ def test_file_tab(shell: str) -> None:
                     buf += os.read(parent, 4096)
 
             until(b"READY-7")
+            os.write(parent, b"lox prof\t\n")
+            until(b"ARGS-1 <profile> <>")
             for flag, prefix, name in (
                 ("--map", "map-uni", "map-unique.json"),
                 ("--map", "win", "winter map.json"),
@@ -126,7 +133,7 @@ def test_file_tab(shell: str) -> None:
                 ("--profile", "profiles/O", "profiles/O'Brien.toml"),
             ):
                 os.write(parent, f"lox judge {flag} {prefix}\t\n".encode())
-                until(f"ARGS-3 <{name}>".encode())
+                until(f"ARGS-3 <judge> <{name}>".encode())
         finally:
             os.close(parent)
             proc.terminate()

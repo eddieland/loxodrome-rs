@@ -139,6 +139,13 @@ about = "No rule reads it."
 links = "Property"
 about = "No rule reads it."
 
+[kind.Permit]
+about = "Permission to open a ride."
+
+[kind.Permit.signed]
+holds = "yes or no"
+about = "Has the inspector signed it?"
+
 [kind.Kerb]
 about = "One edge of a walk, drawn in the direction of travel."
 
@@ -159,6 +166,15 @@ about = "The kerb on the left."
 [kind.Walk.right]
 link = "Kerb"
 about = "The kerb on the right."
+
+[kind.Walk.pace]
+holds = "whole number"
+about = "Steps per minute."
+
+[kind.Walk.kerb]
+links = "Kerb"
+required = true
+about = "Kerbs in walking order."
 
 [measure.drops]
 about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."

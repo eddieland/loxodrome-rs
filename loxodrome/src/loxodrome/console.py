@@ -26,9 +26,9 @@ COMMANDS = {
     ),
     "fuzz": ("Search small maps for contradictions", "fuzz .", "fuzz rules/bin_fill.py --seed 17", "try ."),
     "profile": (
-        "Time one rule on a map",
+        "Time one rule and locate repeated questions",
         "profile rules/bin_fill.py --map map.json",
-        "profile rules/bin_fill.py --map map.json --against clean",
+        "profile rules/bin_fill.py --map map.json --against clean --json",
         "try .",
     ),
     "judge": (

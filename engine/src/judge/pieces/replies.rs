@@ -134,8 +134,9 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
   }
   let mut data: Value = serde_json::from_str(&piece.header).map_err(|e| e.to_string())?;
   let mut have = Inventory::new();
+  let mut delivered = Vec::with_capacity(rows.len());
   for raw in rows {
-    let (table, row): (String, Value) = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let (table, row, ordinal): (String, Value, usize) = serde_json::from_str(raw).map_err(|e| e.to_string())?;
     let id = row["id"].as_str().ok_or("missing row id")?;
     let revision = digest(raw);
     if piece.expected.get(id) != Some(&revision) {
@@ -144,6 +145,10 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     if have.insert(id.into(), revision).is_some() {
       return Err(format!("{id} delivered twice"));
     }
+    delivered.push((ordinal, table, row));
+  }
+  delivered.sort_unstable_by_key(|r| r.0);
+  for (_, table, row) in delivered {
     data[&table].as_array_mut().ok_or("unplanned table")?.push(row);
   }
   let mut map = Map::new(Schema::read(layout)?)?;
