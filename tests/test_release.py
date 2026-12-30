@@ -115,8 +115,9 @@ def test_only_latest_main_ci_attempt_qualifies() -> None:
 
 
 def test_only_the_environment_rule_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "10")
-    user = {"type": "User", "reviewer": {"id": 10}}
+    # The organisation owns the repository. Comparing with it once refused the right person.
+    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "117122522")
+    user = {"type": "User", "reviewer": {"login": "eddie-on-gh", "id": 3201057}}
     rule = {"type": "required_reviewers", "reviewers": [user]}
     env = {"name": "pypi", "protection_rules": [rule]}
     with patch.object(review, "_api", return_value=env) as api:
@@ -128,6 +129,7 @@ def test_only_the_environment_rule_is_read(monkeypatch: pytest.MonkeyPatch) -> N
         [dict(rule, reviewers=[user, user])],
         [dict(rule, reviewers=[dict(user, type="Team")])],
         [dict(rule, reviewers=[dict(user, reviewer={"id": 11})])],
+        [dict(rule, reviewers=[dict(user, reviewer={"login": "eddieland", "id": 117122522})])],
         [{"type": "required_reviewers"}],
         [dict(rule, reviewers=[{"type": "User"}])],
     ):
@@ -390,6 +392,8 @@ def test_release_workflow_guards() -> None:
     concurrency = workflow.split("concurrency:", 1)[1].split("\n\n", 1)[0]
     assert "github.ref" not in concurrency and "cancel-in-progress: false" in concurrency
     assert "review.py ci" in workflow and "registry.py plan" in workflow
+    # A rehearsal has to notice a wrong reviewer, so this step has no condition.
+    assert "one reviewer\n        env:" in workflow.split("  wheels:\n")[0]
     matrix = workflow.split("  wheels:\n")[1].split("\n  packages:")[0]
     assert "download-artifact@" not in matrix
     assert "github.run_attempt" in matrix and "steps.build.outputs.restored" not in matrix
@@ -425,11 +429,10 @@ def test_no_rebuild_over_an_expired_partial_release(tmp_path: Path, monkeypatch:
 def test_version_checked_again_after_approval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     version_files(tmp_path, monkeypatch)
     Path("page/package.json").write_text('  "version": "1.2.4"')
-    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "10")
     monkeypatch.setenv("GITHUB_REF_NAME", "v1.2.3")
     monkeypatch.setitem(sys.modules, "version", version)
     monkeypatch.setitem(sys.modules, "registry", registry)
-    owner = {"id": 10}
+    owner = {"id": 3201057}
     rule = {"type": "required_reviewers", "reviewers": [{"type": "User", "reviewer": owner}]}
     for name in ("pypi", "npm", "crates-io"):
         env = {"name": name, "id": 123}
