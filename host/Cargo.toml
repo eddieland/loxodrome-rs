@@ -16,6 +16,8 @@ path = "src/main.rs"
 [features]
 # The Python wheel uses its standard library to inflate the same file.
 replay = ["dep:flate2"]
+# Only for bench/compiler_speed/setup.rs: the quick compiler of Wasmtime beside Cranelift.
+winch = ["wasmtime/winch"]
 
 [dependencies]
 flate2 = { version = "1", optional = true, default-features = false, features = ["rust_backend"] }
@@ -28,3 +30,11 @@ wasmtime = { version = "=51.0.2", default-features = false, features = ["craneli
 
 [dev-dependencies]
 wat = "1"
+
+[[example]]
+name = "setup"
+path = "../bench/compiler_speed/setup.rs"
+
+[[example]]
+name = "inside"
+path = "../bench/compiler_speed/inside.rs"
