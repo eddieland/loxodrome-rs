@@ -64,6 +64,11 @@ impl Pieces {
         started: |_, _| Ok(()),
         link: |_, linker| {
           linker.allow_shadowing(true);
+          linker.func_wrap("core", "incoming", |mut c: Caller<'_, State>, t: i32, p: i32| {
+            asked(&mut c)?;
+            pieces::observe_link(p);
+            checked_read(session::incoming(t, p))
+          })?;
           linker.func_wrap("core", "link_count", |mut c: Caller<'_, State>, t: i32, p: i32| {
             asked(&mut c)?;
             pieces::observe_link(p);

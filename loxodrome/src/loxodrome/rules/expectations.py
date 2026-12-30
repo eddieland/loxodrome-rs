@@ -156,7 +156,7 @@ def selectors(rule: Record) -> set[str]:
 def possible(p: Record, words: set[str]) -> bool:
     """Could a computed operand of one of these operations refer to this field?"""
     if p["link"]:
-        return bool(words & {"link_at", "link_count", "written", "links_to"})
+        return bool(words & {"incoming", "link_at", "link_count", "written", "links_to"})
     if p["type"] in GEOMETRY:
         return bool(words & {"geometry_of", "near", p["type"]})
     return ("text_of" if p["type"] == "str" else "number_of") in words

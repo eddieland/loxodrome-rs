@@ -84,13 +84,13 @@ Data
   NEW:100  Multiply chute.geometry heights by 1000 (mm to um).
 
 7. Split Slide in two
-LOOK AT IT  post.clear  NEW:234  frame now includes long_slide. Check whether the rule applies.
-   NEW:230  frame now includes short_slide. Check whether the rule applies.
+LOOK AT IT  post.clear  NEW:241  frame now includes long_slide. Check whether the rule applies.
+   NEW:237  frame now includes short_slide. Check whether the rule applies.
    OLD:58  frame no longer includes slide. Check the rule's scope.
 Data
   OLD:58  Maps with the slide table are refused. Move rows to long_slide, short_slide.
-  NEW:233  Supply long_slide as [] if known empty.
-  NEW:229  Supply short_slide as [] if known empty.
+  NEW:240  Supply long_slide as [] if known empty.
+  NEW:236  Supply short_slide as [] if known empty.
 
 8. Link to several pits
 BUILD AGAIN CANNOT HELP  chute.ends  NEW:110  chute.into now takes several ids. Loop over chute.into and handle an empty list.

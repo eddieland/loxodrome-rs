@@ -77,17 +77,16 @@ FREE: Row = dict(id="free", rank=1, geometry=[0, 0])
 F: Row = dict(id="F", rank=1, geometry=[0, 0], posts=["P", "Q", "P"], braces=["P", "Q", "P"], main="Q", spare="Q")
 
 
-def installation(folder: Path, required: bool) -> Use:
+def installation(folder: Path, schema: str, probes: dict[str, tuple[str, int]]) -> Use:
     rules = folder / "rules"
     rules.mkdir(parents=True)
-    schema = SCHEMA.replace("[kind.Frame.posts]", "[kind.Frame.posts]\nrequired = true") if required else SCHEMA
     (folder / "schema.toml").write_text(schema)
-    for name, (expression, limit) in PROBES.items():
+    for name, (expression, limit) in probes.items():
         each = name == "frame.each"
         kind = name.split(".")[0].title()
         path = rules / (name.replace(".", "_") + ".py")
         path.write_text(f'''
-from loxodrome.rules import AtMost, Measured, rule
+from loxodrome.rules import AtMost, Measured, incoming, rule
 from {folder.name}.kinds import Frame, Post
 
 @rule("{name}", version=1, limit=AtMost("max_count"){", each=Frame.posts" if each else ""})
@@ -144,7 +143,8 @@ def test_the_same_links_drawn_loaded_and_repaired(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, required: bool
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    use = installation(tmp_path / ("supports" if required else "installation"), required)
+    schema = SCHEMA.replace("[kind.Frame.posts]", "[kind.Frame.posts]\nrequired = true") if required else SCHEMA
+    use = installation(tmp_path / ("supports" if required else "installation"), schema, PROBES)
     modules = compile_rules(use)
     worker = Pieces(use.schema.layout, modules, record_passes=True)
 
@@ -305,3 +305,69 @@ def test_the_same_links_drawn_loaded_and_repaired(
     assert "post.frames/P" in short["passed"]
     [gap] = [g for g in omitted["gaps"] if g["key"] == "post.frames/P"]
     assert (gap["reason"], gap["about"], gap["cause"]) == ("schema", "F", "schema.required_link/F@posts")
+
+
+@pytest.fixture(scope="module")
+def undrawn(tmp_path_factory: pytest.TempPathFactory) -> Use:
+    schema = """
+name = "undrawn"
+version = 1
+crs = "OGC:CRS84"
+[kind.Frame]
+about = "A frame."
+[kind.Frame.rank]
+holds = "whole number"
+about = "Grade of the frame."
+[kind.Frame.posts]
+links = "Post"
+required = true
+about = "Written supports."
+[kind.Post]
+about = "A support."
+[kind.Post.frames]
+links = "Frame"
+reverse = "posts"
+about = "Frames naming this post."
+"""
+    probes = {"frame.grade": ("it.rank", 1), "post.entries": ("len(incoming(it, Post.frames))", 1)}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(tmp_path_factory.mktemp("links"))
+        return installation(Path("undrawn"), schema, probes)
+
+
+def test_no_place_does_not_make_a_rejected_frame_judgeable(undrawn: Use) -> None:
+    rows = dict(crs="OGC:CRS84", post=[dict(id="P")], frame=[dict(id="F", rank=2), dict(id="G", rank=2, posts=["P"])])
+    with (
+        closing(Map.of_rows(undrawn.schema, rows)) as on,
+        closing(Judge(undrawn.schema, undrawn.rule("frame.grade"))) as grade,
+    ):
+        [issue] = on.findings
+        result = grade.all(record_passes=True)
+        [finding], [gap] = result.findings, result.gaps
+        assert finding["key"] == "frame.grade/G" and finding["no_place"] is True
+        assert finding["at"] is issue["at"] is None and "no_place" not in issue
+        assert gap["key"] == "frame.grade/F" and gap["reason"] == "schema"
+        assert gap["cause"] == issue["key"] == "schema.required_link/F@posts"
+        assert result.passed == []
+
+
+def test_incoming_from_a_rejected_frame_distinguishes_unknown_and_empty(undrawn: Use) -> None:
+    rows = dict(crs="OGC:CRS84", post=[dict(id="P")], frame=[dict(id="F"), dict(id="G", posts=["P", "P"])])
+    with (
+        closing(Map.of_rows(undrawn.schema, rows)) as on,
+        closing(Judge(undrawn.schema, undrawn.rule("post.entries"))) as entries,
+    ):
+        result = entries.all(record_passes=True)
+        assert result.findings == []
+        assert result.passed == []
+        [gap] = result.gaps
+        assert (gap["key"], gap["reason"], gap["about"]) == ("post.entries/P", "schema", "F")
+        assert gap["cause"] == on.findings[0]["key"] == "schema.required_link/F@posts"
+        on.change({"crs": "OGC:CRS84", "frame": [{"id": "F", "posts": []}]})
+        [issue] = on.findings
+        assert issue["key"] == gap["cause"] and issue["found"] == []
+        result = entries.all(record_passes=True)
+        assert result.gaps == []
+        assert result.passed == []
+        [finding] = result.findings
+        assert finding["key"] == "post.entries/P" and finding["measured"] == 2

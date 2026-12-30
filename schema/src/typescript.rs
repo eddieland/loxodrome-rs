@@ -161,7 +161,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = writeln!(
       out,
       "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, number: {number}, from: {class}, to: () => {to}{minimum} }};",
-      comment(&one.about),
+      comment(&one.comment()),
       low(name)
     );
   }
@@ -172,7 +172,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       let _ = write!(
         out,
         "\n  /** {} */\n  get {}(): {gives} {{\n    return {read};\n  }}\n",
-        comment(&one.about),
+        comment(&one.comment()),
         low(name)
       );
     }

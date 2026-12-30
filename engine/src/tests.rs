@@ -167,6 +167,49 @@ fn require_written_links_in_packed_rows() {
 }
 
 #[test]
+fn forward_entries_and_distinct_reverse_sources() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"Z","likes":["X"]},{"id":"A","likes":["B","X","B"]},
+      {"id":"X","likes":[]},{"id":"B","likes":[]} ]}"#,
+  )
+  .unwrap();
+  let [z, a, x, b] = ["Z", "A", "X", "B"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(a, 2).unwrap(), [b, x, b]);
+  assert_eq!(map.links(b, 3).unwrap(), [a]);
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
+fn incoming_keeps_live_rows_and_each_entry_across_edits_and_snapshots() {
+  let mut map = open();
+  // A gets a handle before Z, even though its row comes last.
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"X","likes":["A"]},{"id":"Z","likes":["X","A","X"]},{"id":"A","likes":["X"]}]}"#,
+  )
+  .unwrap();
+  let [x, z, a] = ["X", "Z", "A"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, z, a]);
+  assert_eq!(map.incoming_entries(a, 3).unwrap(), [x, z]);
+  let replace = r#"{"crs":"OGC:CRS84","thing":[{"id":"Z","likes":["X"]}]}"#;
+  let (changed, _) = edit(&mut map, replace).unwrap();
+  assert!(changed.contains(&x));
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, a]);
+  let saved = map.snapshot().unwrap();
+  let replay = Map::from_snapshot(Schema::read(&schema().to_string()).unwrap(), &saved).unwrap();
+  let [x2, z2, a2] = ["X", "Z", "A"].map(|id| replay.ids.find(id).unwrap());
+  assert_eq!(replay.incoming_entries(x2, 3).unwrap(), [z2, a2]);
+  edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["Z"]}"#).unwrap();
+  edit(&mut map, replace).unwrap();
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
 fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
   use crate::map::{ABSENT, Batch};
 

@@ -1405,11 +1405,7 @@ class Body {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
       if (name === "precedes") return this.call(node, this.expr(owner), word, this.expr(given[0]));
       if (name === "linksTo" || name === "written") {
-        const link = bare(given[0]);
-        const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
-        const property = this.kinds.get(ownerKind)?.get(link.name.text);
-        if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
-        const part = this.make(link, "attribute", this.lox(link, ownerKind), property.name);
+        const part = this.linkProperty(given[0]);
         return this.call(node, this.expr(owner), word, part, ...given.slice(1).map(one => this.expr(one)));
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
@@ -1426,6 +1422,13 @@ class Body {
     const own = bare(node).kind === Is.StringLiteral && this.kinds.get(sort)?.get(bare(node).text);
     if (!own) throw new Refused(node, "write the name of a property here, in quotes");
     return this.make(node, "attribute", this.lox(node, sort), own.name);
+  }
+  linkProperty(node) {
+    const link = bare(node);
+    const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
+    const property = this.kinds.get(ownerKind)?.get(link.name.text);
+    if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
+    return this.make(link, "attribute", this.lox(link, ownerKind), property.name);
   }
   named(node, called, given) {
     if (given.some((one) => one.kind === Is.SpreadElement)) throw new Refused(node, "give this function a value for each name");
@@ -1454,6 +1457,9 @@ class Body {
       const args = [this.expr(given[0])];
       if (given[1]) args.push(name === "setting" ? this.lox(given[1], this.symbolOf(bare(given[1]))?.name) : this.expr(given[1]));
       return this.make(node, "call", this.lox(called, name), args, []);
+    }
+    if (this.isLox(called, "incoming")) {
+      return this.make(node, "call", this.lox(called, "incoming"), [this.expr(given[0]), this.linkProperty(given[1])], []);
     }
     if (this.isLox(called, "near", "nearIfCovered")) {
       const name = snake(this.symbolOf(called).name);

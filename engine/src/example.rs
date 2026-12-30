@@ -64,7 +64,9 @@ enum Expected {
     value: Value,
     limit: Option<String>,
     tolerance: Option<Value>,
-    at: [f64; 2],
+    // Require the field. Null asserts the absence of a pin, never a wildcard.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    at: Option<[f64; 2]>,
     #[serde(default)]
     shown: BTreeMap<String, [f64; 2]>,
   },
@@ -373,8 +375,15 @@ impl Example {
             let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }
+          if at.is_none() != (found["no_place"] == true) {
+            return Err(if at.is_none() {
+              format!("{on}: expected no place, but the finding has a pin")
+            } else {
+              format!("{on}: expected a pin, but the finding has no place")
+            });
+          }
           let places = shown.iter().map(|(name, at)| (name.as_str(), at));
-          for (name, at) in [("", at)].into_iter().chain(places) {
+          for (name, at) in at.iter().map(|p| ("", p)).chain(places) {
             let there = if name.is_empty() {
               &found["at"]
             } else {

@@ -64,7 +64,7 @@ def _xy(p: Record) -> XY:
 def _plan(a: Record) -> str:
     things = [t for t in a["things"] if t["points"]]
     if not things:
-        return "<p>No accepted drawing for this key.</p>"
+        return "" if a.get("no_place") else "<p>No accepted drawing for this key.</p>"
     points = [_xy(p) for t in things for p in t["points"]]
     full = full_readings(a)
     reads = a.get("reads", [])
@@ -173,9 +173,10 @@ def _plan(a: Record) -> str:
         if abs(y - v) > abs(x - u):
             beside.add(middle)
             below.add((x, y) if y > v else (u, v))
+    mark = "witness" if a.get("no_place") else "pin"
     for pin in pins:
         x, y = xy(pin)
-        out.append(f'<circle class="pin" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')
+        out.append(f'<circle class="{mark}" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')
     for x, y, name in labels:
         half = 5.3 * len(name) + 3
         steps: tuple[int, ...] = (27, -17) if (x, y) in below else (-17, 27)
@@ -243,6 +244,7 @@ text{font:600 14px var(--mono);fill:var(--ink);stroke:var(--faint);stroke-width:
 .coverage{stroke:var(--edge);fill:var(--tint);fill-opacity:.8;stroke-width:2}
 circle.search,.route{stroke:var(--warning);stroke-dasharray:6 5;fill:none}
 .distance,.pin{stroke:var(--pick);stroke-width:3}
+.witness{fill:var(--pick)}
 circle.contact{fill:var(--pick);stroke:var(--paper);stroke-width:2}
 circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:1.7}
 @media(max-width:750px){article{display:block}.visual{margin:0 auto 1.2rem;max-width:30rem}}
