@@ -71,7 +71,7 @@ def test_shapes_and_survey_are_independent() -> None:
         "walk": [{"id": "W", "path": [[0, 0, None], [90000, 0, 0]]}],
     }
     assert issubclass(kinds.Bench, Point) and issubclass(kinds.Lawn, Area)
-    assert issubclass(kinds.Edging, Line) and issubclass(kinds.Walk, Line)
+    assert all(issubclass(line, Line) for line in (kinds.Edging, kinds.Walk))
     with closing(Map.of_rows(park.schema, rows)):
         a, b = (kinds.Edging(i) for i in core.things(park.schema.kinds.index(kinds.Edging)))
         core.begin(a._n, -1)

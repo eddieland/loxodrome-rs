@@ -46,7 +46,7 @@ vectorized = ["numpy>=1.24"]
 dev = [
     "codespell>=2.4.1",
     "maturin>=1.14,<1.17",
-    "mypy>=2.5.0",
+    "pyrefly>=1.5.3,<1.6",
     "numpy>=2,<3",
     "pytest-sugar>=1.0.0",
     "pytest>=8.3.5",
@@ -101,12 +101,20 @@ cache-keys = [
 [tool.codespell]
 ignore-words-list = "atleast,atmost,notin"
 
-[tool.mypy]
-python_version = "3.12"
-strict = true
-files = ["src", "tests"]
-color_output = true
-error_summary = true
-pretty = true
-show_error_codes = true
-warn_unused_configs = true
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["src", "tests"]
+search-path = ["src", "tests"]
+python-version = "3.12"
+
+[tool.pyrefly.errors]
+# An empty list or a lambda gets its type from its use often enough. mypy asked for no more.
+implicit-any-empty-container = "ignore"
+implicit-any-lambda = "ignore"
+# `int(…)` where a caller of the package may hand over a number of numpy.
+unnecessary-type-conversion = "ignore"
+# mypy --strict has these. The preset leaves them off.
+incompatible-comparison = "error"
+no-any-return = "error"
+unannotated-return = "error"
+unused-type-ignore = "error"

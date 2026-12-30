@@ -15,10 +15,10 @@ import sys
 import threading
 import types
 import typing
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar, cast, override
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError
@@ -121,6 +121,7 @@ class Measurement:
 class EngineWord(Measurement):
     """One that the engine measures itself: it needs no module, and a rule does not say an edition of it."""
 
+    @override
     def _call(self, numbers: list[float]) -> float:
         takes = self._held[0]
         ready = [one if held.is_wide else int(one) for (_, held), one in zip(takes, numbers)]
@@ -401,7 +402,7 @@ class Asked:
             _module(schema, name)
 
     @contextmanager
-    def here(self) -> Iterator[None]:
+    def here(self) -> Generator[None]:
         """A rule that runs in here asks these. They start anew for each map, and after each edit."""
         # The texts of a map have other numbers then, and a module looks them up when it starts.
         on = core.selected(), getattr(_opened, "edits", 0)

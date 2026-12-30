@@ -231,22 +231,22 @@ def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
 
 def at_most(reading: _T, limit: AtMost[_T]) -> Comparison:
     """Use `at_most(reading, limit)` in `check` for `reading <= limit`. Equality passes."""
-    return limit >= reading
+    return limit >= reading  # pyrefly: ignore[unsupported-operation]
 
 
 def at_least(reading: _T, limit: AtLeast[_T]) -> Comparison:
     """Use `at_least(reading, limit)` in `check` for `reading >= limit`. Equality passes."""
-    return limit <= reading
+    return limit <= reading  # pyrefly: ignore[unsupported-operation]
 
 
 def below(reading: _T, limit: Below[_T]) -> Comparison:
     """Use `below(reading, limit)` in `check` for `reading < limit`. Equality fails."""
-    return limit > reading
+    return limit > reading  # pyrefly: ignore[unsupported-operation]
 
 
 def above(reading: _T, limit: Above[_T]) -> Comparison:
     """Use `above(reading, limit)` in `check` for `reading > limit`. Equality fails."""
-    return limit < reading
+    return limit < reading  # pyrefly: ignore[unsupported-operation]
 
 
 def _one_edit(a: str, b: str) -> bool:

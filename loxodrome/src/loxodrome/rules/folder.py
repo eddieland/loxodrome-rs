@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
@@ -39,7 +39,7 @@ class _Output:
 
 
 @contextmanager
-def pending(path: Path) -> Iterator[_Output]:
+def pending(path: Path) -> Generator[_Output]:
     """Stage beside the actual output when its directory permits new files."""
     try:
         mode = S_IMODE(path.stat().st_mode)
@@ -106,7 +106,8 @@ class Folder:
                 _check(python[start : start + _BATCH], validate, self.errors)
             with redirect_stdout(sys.stderr):
                 loaded = Use.collect(use, self.errors)
-            self.schema = loaded.schema
+            # Only a Python rule asks for it.
+            self.schema = loaded.schema  # pyrefly: ignore[possibly-uninitialized-attribute]
             self.rules = {r.file: r for r in loaded.rules}
             self.ids = loaded.ids
 

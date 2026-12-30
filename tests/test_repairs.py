@@ -383,13 +383,13 @@ about = "Nearest sign."
             assert any(f"kiosk row {i}, {field}." in line and clue in line for line in why.splitlines()), why
     repaired(garden, dict(source, kiosk=fixes))
     for field, (clue, good, _) in cases.items():
-        row = dict(id="K", gates=1)
-        row[field] = float("nan")
-        garden.write_text(json.dumps(dict(source, kiosk=[row])))
+        hole: dict[str, Any] = dict(id="K", gates=1)
+        hole[field] = float("nan")
+        garden.write_text(json.dumps(dict(source, kiosk=[hole])))
         why = run(garden, "judge", status=3)
         assert clue in why and field in why and "kiosk row 1" in why, why
-        row[field] = good
-        repaired(garden, dict(source, kiosk=[row]))
+        hole[field] = good
+        repaired(garden, dict(source, kiosk=[hole]))
 
 
 def test_packed_unknown_weight_names_its_row_and_keeps_the_gap(tmp_path: Path) -> None:

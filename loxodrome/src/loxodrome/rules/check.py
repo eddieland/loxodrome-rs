@@ -37,8 +37,8 @@ def _check(schema: Schema, rule: Loaded) -> list[str]:
             # Once is enough to say for each.
             if example not in wrong and (said := _differs(judge, at)):
                 wrong[example] = said
-    except ValueError as said:
-        return [str(said)]
+    except ValueError as error:
+        return [str(error)]
     finally:
         judge.close()
     return list(wrong.values())
