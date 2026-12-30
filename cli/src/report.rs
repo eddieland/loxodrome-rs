@@ -119,10 +119,12 @@ struct Call {
 
 impl Call {
   /// Reject the options that belong to publishing before writing a file.
-  fn check(&self) -> Result<(), String> {
+  fn check(&self) -> Result<(), Failure> {
     match (self.louvre, self.publish) {
-      (true, _) => Err("lox-rs writes the file only. Run lox report with --to louvre to publish it.".into()),
-      (false, true) => Err("Use publishing options with --to louvre.".into()),
+      (true, _) => Err(Failure::Source(
+        "lox-rs alone writes the file and does not publish it.".into(),
+      )),
+      (false, true) => Err("Use publishing options with --to louvre.".to_owned().into()),
       _ => Ok(()),
     }
   }

@@ -13,6 +13,7 @@ mod find;
 mod folder;
 mod format;
 mod judge;
+mod python;
 mod replay;
 mod report;
 mod rows;
@@ -42,6 +43,8 @@ fn version() -> &'static str {
 enum Failure {
   /// Bad input. The text goes to stderr after `lox: `.
   Refused { message: String, file: Option<String> },
+  /// The Python `lox` can do this. The text is for a machine without it.
+  Source(String),
   /// The host already has words for it, as the Python command prints them.
   Host(String),
   /// Nobody reads the output any more, or it cannot be written.
@@ -55,6 +58,13 @@ impl From<String> for Failure {
 }
 
 impl Failure {
+  fn source(file: &str, folder: &str) -> Self {
+    let folder = spelling::shell(&[folder]);
+    Self::Source(format!(
+      "{file}: lox-rs alone reads compiled rules. Compile them with lox compile {folder} --out DIR."
+    ))
+  }
+
   /// A file that cannot be read or written, in the words of Python.
   fn file(error: &io::Error, file: &str) -> Self {
     Self::Refused {
@@ -128,12 +138,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
   }
   let name = args.first().cloned().unwrap_or_else(|| "lox".into());
   if commands::NAMES.contains(&name.as_str()) && !commands::is_here(&name) {
-    return refuse(
-      &name,
-      format,
-      &format!("lox-rs has no {name} yet. Run lox {name}."),
-      None,
-    );
+    return hand_over(&name, format, &format!("{name} needs the Python lox."));
   }
   let mut root = commands::root(!plain);
   if guide {
@@ -171,6 +176,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
       Ok(answer.status)
     }
     Err(Failure::Refused { message, file }) => refuse(name, format, &message, file),
+    Err(Failure::Source(message)) => hand_over(name, format, &message),
     Err(Failure::Host(text)) => {
       eprintln!("{text}");
       if format.mode == Mode::Json {
@@ -278,6 +284,17 @@ fn help(name: &str, format: &Format, body: &str) -> io::Result<u8> {
     writeln!(io::stdout(), "{line}\n{body}")?;
   }
   Ok(0)
+}
+
+/// Let the Python `lox` answer the whole call, or say why nothing does.
+fn hand_over(name: &str, format: &Format, message: &str) -> io::Result<u8> {
+  let Some(program) = python::program() else {
+    return refuse(name, format, &format!("{message} {}", python::HINT), None);
+  };
+  python::run(&program).or_else(|error| {
+    let message = format!("cannot start {}: {error}", program.display());
+    refuse(name, format, &message, None)
+  })
 }
 
 fn refuse(name: &str, format: &Format, message: &str, file: Option<String>) -> io::Result<u8> {

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use loxodrome_host::Measures;
 
+use crate::Failure;
+
 /// Extensions of rules that someone has to compile first.
 const SOURCES: [&str; 3] = ["py", "rs", "ts"];
 
@@ -25,7 +27,7 @@ pub struct Folder {
 impl Folder {
   /// A folder to judge: at least one compiled rule, and no source that could
   /// be newer than its module.
-  pub fn open(given: &str) -> Result<Self, String> {
+  pub fn open(given: &str) -> Result<Self, Failure> {
     let folder = Self::read(given, |_| true)?;
     // Nothing judged would look like a map without findings.
     if folder.count == 0 {
@@ -34,35 +36,30 @@ impl Folder {
       } else {
         folder.path
       };
-      return Err(format!(
-        "{place} has no compiled rules. Run lox compile FOLDER --out DIR"
-      ));
+      return Err(format!("{place} has no compiled rules. Run lox compile FOLDER --out DIR").into());
     }
     Ok(folder)
   }
 
   /// A folder to look into. As in lox, a module stands for the Rust or
   /// TypeScript source beside it. `chosen` has its rule from elsewhere.
-  pub fn inspect(given: &str, chosen: bool) -> Result<Self, String> {
+  pub fn inspect(given: &str, chosen: bool) -> Result<Self, Failure> {
     Self::read(given, |source| !chosen && source.ends_with(".py"))
   }
 
-  fn read(given: &str, refused: impl Fn(&str) -> bool) -> Result<Self, String> {
+  fn read(given: &str, refused: impl Fn(&str) -> bool) -> Result<Self, Failure> {
     let path = relative(given);
     let at = |name: &str| join(&path, name);
     let (toml, json) = (at("schema.toml"), at("schema.json"));
     let from_toml = Path::new(&toml).is_file();
     if !from_toml && !Path::new(&json).is_file() {
-      return Err(format!("{path} has no schema.toml"));
+      return Err(format!("{path} has no schema.toml").into());
     }
     let rules = at("rules");
     let mut sources = files(&rules, &SOURCES)?;
     sources.retain(|file| !file.ends_with("__init__.py"));
     if let Some(source) = sources.iter().find(|file| refused(file)) {
-      return Err(format!(
-        "{source}: lox-rs judges compiled rules. Run lox judge, or compile them with lox compile {} --out DIR",
-        crate::spelling::shell(&[&path])
-      ));
+      return Err(Failure::source(source, &path));
     }
     let mut modules = Vec::new();
     let mut measures = files(&at("measures"), &["wasm"])?;

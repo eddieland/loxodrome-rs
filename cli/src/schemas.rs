@@ -219,22 +219,17 @@ pub fn possible(column: &Value, words: &[Value]) -> bool {
 }
 
 /// Modules of a folder that hold rules, or the refusal of a source.
-pub fn rules(folder: &str) -> Result<Vec<String>, String> {
+pub fn rules(folder: &str) -> Result<Vec<String>, Failure> {
   let rules = join(folder, "rules");
   let modules = files(&rules, &["wasm"])?;
   let mut sources = files(&rules, &["py", "rs", "ts"])?;
   sources.retain(|file| !file.ends_with("__init__.py") && !modules.contains(&beside(file, "wasm")));
   let is_rule = |file: &&String| file.ends_with(".py") || Path::new(&beside(file, "toml")).is_file();
   if let Some(source) = sources.iter().find(is_rule) {
-    return Err(format!(
-      "{source}: lox-rs reads compiled rules. Run lox, or compile them with lox compile {} --out DIR",
-      crate::spelling::shell(&[folder])
-    ));
+    return Err(Failure::source(source, folder));
   }
   if modules.is_empty() && !sources.is_empty() {
-    return Err(format!(
-      "{rules} has sources but no matching rule settings in @rule or .toml"
-    ));
+    return Err(format!("{rules} has sources but no matching rule settings in @rule or .toml").into());
   }
   Ok(modules)
 }

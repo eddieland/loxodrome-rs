@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::commands::{self, SHELLS};
 use crate::explain::list;
 use crate::folder::files;
+use crate::python;
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::{shell as quote, truthy};
 
@@ -108,7 +109,11 @@ fn candidates(words: &[String], at: usize) -> Vec<String> {
   let before = words[..at.min(words.len())].iter().map(String::as_str);
   let before: Vec<_> = before.filter(|word| !matches!(*word, "--json" | "--text")).collect();
   let root = commands::root(true);
-  let names = || root.get_subcommands().map(|one| one.get_name().to_owned());
+  let mut all: Vec<_> = root.get_subcommands().map(|one| one.get_name().to_owned()).collect();
+  if python::program().is_some() {
+    all.extend(owned(&commands::NAMES));
+  }
+  let names = || all.iter().cloned();
   let [name, args @ ..] = &before[..] else {
     return if prefix.starts_with('-') {
       owned(&["--json", "--text", "--version", "--help"])

@@ -105,7 +105,7 @@ pub fn root(paging: bool) -> Command {
     .about("Judge maps with compiled rules. Needs no Python.")
     .after_help(
       "Put --json or --text before the command to choose the output, or set LOX_OUTPUT.\n\
-       The other commands of lox, such as check and try, need Python. Run lox for them.",
+       check, try, compile, watch, said, profile, fuzz, init and upgrade are handed to the Python lox on PATH.",
     )
     .disable_help_subcommand(true)
     .subcommand_required(true)

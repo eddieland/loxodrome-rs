@@ -67,12 +67,12 @@ The interpreter on examples is a deliberate second opinion. It stays.
 6. **A prototype that starts Python** for a rule in Python, measured. It
    changes nothing that a person sees.
 
-`check`, `said`, `compile`, `try`, `watch`, `profile`, `fuzz` and `upgrade`
-wait for step 6. Until then `lox-rs` names the Python command and exits 2.
+`init`, `check`, `said`, `compile`, `try`, `watch`, `profile`, `fuzz` and
+`upgrade` have no Rust part here. `lox-rs` [hands them over](#when-a-rule-is-in-python).
 
 ## What works now
 
-Steps 2 and 3 are in [`cli/`](../cli). Build it with `make cli-bin` and give it a
+All steps are in [`cli/`](../cli), and the cache in `host/`. Build it with `make cli-bin` and give it a
 folder of compiled rules.
 
 ```bash
@@ -82,7 +82,7 @@ target/debug/lox-rs judge target/built --map example/data/playground.json --text
 
 `judge`, `explain`, `report`, `find` and `schema-change` with all their
 options, `replay`, `layout`, `describe`, `types`, `completion` and `help`.
-`report` writes the file and leaves publishing to `lox`. The rest names the
+`report` writes the file and leaves publishing to `lox`. The rest goes to the
 Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
@@ -149,10 +149,11 @@ The other rows are not compared.
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--ma` for `--map` | ambiguous with the hidden `--make` | accepted | `--make` is for the Makefile alone |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
-| `report --to` | publishes to a Louvre | refused with exit 2 | It needs a client that only the Python extra has |
+| `report --to` | publishes to a Louvre | handed over, or refused with exit 2 | It needs a client that only the Python extra has |
 | A `--report` that is not JSON | the message of the parser | the same with the name of the file | |
 | `find` | keeps `.lox-find.json` in the folder | reads each module again | The park takes 0.1 s without it, and a folder of modules can be read-only |
-| `find --like RULE.py` | builds the rule | refused with exit 2 | It needs the compiler of a Python rule |
+| `find --like RULE.py` | builds the rule | handed over, or refused with exit 2 | It needs the compiler of a Python rule |
+| Completion of the options of `check` and the others that are handed over | yes | their names only | Their options are declared in Python |
 | Short forms of options | `--js` for `--json`, except in `find` | the same | |
 | Bytes of a kept run | zlib | miniz | The manifest and the inflated parts have the same form. Without a source digest the settings differ too. Each command replays the runs of the other |
 | `describe` and `types` | refuse if someone edited `kinds.py`, and write it if it is missing | neither | They read the schema alone |
@@ -274,6 +275,45 @@ restore the folder from a shared CI cache.
 Wasmtime has a cache of its own. It keeps a digest in place of the module,
 does not look at the owner of its folder, and brings zstd and more along.
 
+## When a rule is in Python
+
+`lox-rs` starts the Python `lox` in its own place, with the same words,
+streams and environment, for
+
+- a command that it does not have, and its help,
+- `judge`, `explain`, `report`, `find` or `schema-change` on a folder with a
+  source that has no module, for `judge` and `report` any source,
+- `find --like RULE.py`, and `report --to`.
+
+The process is replaced, so Ctrl-C, exit codes and a terminal work as before
+(on Windows it waits for the other one). A test compares 17 calls byte for
+byte. It takes the program from `LOX_PYTHON`, a full path, or the first `lox`
+on `PATH`. It never looks into the folder of a project, since a `lox` that
+comes with a download would run then. An activated environment and `uv run`
+put theirs on `PATH`. Without one the call exits 2 and says what is missing.
+
+**This runs the rules as Python code**, as `lox` does. `lox-rs` on compiled
+rules runs them in the sandbox only. Set `LOX_PYTHON=off` where a folder is
+not trusted, and a source in it is refused.
+
+Medians of 15 runs each in turn, 7 for the park, in milliseconds, with a
+full cache of modules:
+
+| Command on sources | `lox` | `lox-rs`, then `lox` |
+| --- | ---: | ---: |
+| `check` the starter | 115 | 114 |
+| `said` | 104 | 106 |
+| `explain` a key of the starter | 121 | 123 |
+| `judge` the starter | 325 | 322 |
+| `judge` the park | 730 | 782 |
+
+The way over costs 1 to 4 ms. The rest is noise. In a profile of the last
+row, which slows Python down to 890 ms, importing and reading the 40 rules
+takes 330 ms, the type check with Ruff 180 ms, the host 190 ms and the search
+for built modules 70 ms. So a warm interpreter or a faster way over would
+gain little. Knowing from the content that nothing changed would save all
+but the host, and the next section has a file for that.
+
 ## When a compiled folder is older than its sources
 
 `lox-rs` cannot tell today. A module names its source files but not their
@@ -293,6 +333,8 @@ Then `lox-rs` can always say that a module is missing, was replaced or did
 not build, which today is the way in which an old module hides a finding.
 Where the sources are at hand, such as in CI, `--sources FOLDER` could
 compare them without Python and refuse if one differs, is new or is gone.
+With the same file `lox-rs judge` on sources could skip Python while nothing
+has changed: about 200 ms in place of 730 for the park.
 On a machine without the sources it can only show which commit or date the
 build names. This needs a change to `lox compile` in the Python package, so
 nothing of it is built here.
@@ -306,8 +348,8 @@ nothing of it is built here.
   `lox compile --out` writes it. Measurements lie in `measures/` or beside
   the rules, as for `lox find`. Copy `budgets.toml` along if there is one.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
-  `lox-rs judge` refuses with exit 2, even with a module of the same name
-  beside it. It cannot tell whether that module is an older build. `find`
+  `lox-rs judge` leaves the folder to `lox`, or refuses with exit 2, even with
+  a module of the same name beside it. It cannot tell whether that module is an older build. `find`
   and `schema-change` judge nothing. They take the module and refuse only a
   source that has none, as `lox` does.
 - **What `find` says about the Python library** is a table in
@@ -335,5 +377,7 @@ nothing of it is built here.
   above.
 - **Help and usage errors come from clap** and read differently. Scripts
   should rely on exit codes and on the JSON.
-- **Step 6 has the hard part.** The type check, Ruff and the import have to
-  run in the interpreter of the project, and most of the waiting is there.
+- **Starting Python widens what `lox-rs` runs.** A folder with a `.py` in
+  `rules/` then runs code of its author. `LOX_PYTHON=off` keeps it out.
+- **The type check, Ruff and the import stay in Python**, and with them most
+  of the waiting for a rule in Python.

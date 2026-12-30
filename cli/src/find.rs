@@ -151,7 +151,7 @@ fn schema_at(folder: &str) -> Result<Schema, Failure> {
   }
 }
 
-fn reference(folder: &str, like: &str) -> Result<String, String> {
+fn reference(folder: &str, like: &str) -> Result<String, Failure> {
   let inside = |folder: &str| Path::new(folder).join(like);
   let options = [PathBuf::from(like), inside(folder), inside(&join(folder, "rules"))];
   let file = options
@@ -165,9 +165,7 @@ fn reference(folder: &str, like: &str) -> Result<String, String> {
   if file.ends_with(".wasm") {
     Ok(file)
   } else {
-    Err(format!(
-      "{like}: lox-rs reads compiled rules. Run lox find --like {like}"
-    ))
+    Err(Failure::source(like, folder))
   }
 }
 

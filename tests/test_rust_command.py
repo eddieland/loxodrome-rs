@@ -120,6 +120,7 @@ def _built(text: bytes) -> bytes:
 def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     assert RUST.is_file(), "Run make cli-bin first"
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
         yield
 
@@ -634,6 +635,53 @@ def test_sources_and_empty_folders_are_never_passed_over(tmp_path: Path) -> None
     schema.write_text(schema.read_text().replace('unit = "mm"', 'unit = "cm"'))
     report = json.loads(rust("judge", ".", "--map", "map.json", "--json", cwd=pair.rust, code=1).stdout)
     assert report["stopped"] and not report["findings"]
+
+
+def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
+    """Handed over with the same words, so the answer is that of lox."""
+    pair = _mill(tmp_path)
+    here = pair.python
+
+    for line, code in [
+        ("check .", 0),
+        ("check . nope", 2),
+        ("--json check .", 0),
+        ("said . bin.fill", 0),
+        ("help check", 0),
+        ("try --help", 0),
+        ("try . --nope", 2),
+        ("try . --map map.json", 0),
+        ("watch rules/bin_fill.py --map map.json --once --json", 0),
+        ("upgrade .", 0),
+        ("judge . --map map.json", 4),
+        ("judge . --map map.json --text", 4),
+        ("--json judge . --map map.json --limit 1", 4),
+        ("explain bin.fill/B . --map map.json", 0),
+        ("find . Bin.level", 0),
+        ("find . --like rules/bin_fill.py", 0),
+        ("schema-change . schema.toml", 0),
+    ]:
+        runs = [
+            subprocess.run(
+                [program, *line.split()], cwd=here, capture_output=True, env={**os.environ, "LOX_PYTHON": str(LOX)}
+            )
+            for program in (LOX, LOX, RUST)  # The first one can still build.
+        ][1:]
+        assert [run.returncode for run in runs] == [code, code], (line, runs)
+        assert runs[0].stdout == runs[1].stdout and runs[0].stderr == runs[1].stderr, line
+    # The same through PATH, and only there.
+    ways: list[tuple[dict[str, str], int]] = [
+        ({"LOX_PYTHON": "", "PATH": f"{LOX.parent}:{os.environ['PATH']}"}, 0),
+        ({"LOX_PYTHON": "", "PATH": "/nowhere:.:"}, 2),
+        ({"LOX_PYTHON": "off", "PATH": str(LOX.parent)}, 2),
+        ({"LOX_PYTHON": "lox"}, 2),
+        ({"LOX_PYTHON": str(RUST)}, 2),  # It would start itself for ever.
+    ]
+    (here / "lox").write_text("#!/bin/sh\necho planted\n")
+    (here / "lox").chmod(0o755)
+    for env, code in ways:
+        done = rust("check", ".", cwd=here, code=code, **env)
+        assert "planted" not in done.stdout and ("LOX_PYTHON" in done.stderr) == (code == 2), done
 
 
 def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
