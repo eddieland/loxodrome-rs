@@ -198,7 +198,8 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
   Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
   Include `"crs":"OGC:CRS84"` on every map and edit.
-- If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
+- Whole numbers can have a decimal point in rows, examples, table columns, settings and profiles. A surveyed height of `2000.0` means `2000`. For `2000.5` mm, use `2000500` with a survey declared in `um` or round before import. Keep whole counts strictly between −2^53 and 2^53. [Input limits and ids](../contract.md#whole-numbers-on-input)
+- If a decimal half step matters for a quantity, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.

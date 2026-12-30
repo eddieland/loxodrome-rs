@@ -19,10 +19,12 @@ use super::{Holds, Map, Thing};
 use crate::frame::{Ecef, LocalFrame};
 use crate::grid::MAX_EXTENT_M;
 use crate::nearby;
+use crate::rows::Ordinate;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Covers {
+  #[serde(deserialize_with = "corners")]
   shell: Vec<[i64; 2]>,
   #[serde(default)]
   kinds: BTreeMap<String, Override>,
@@ -33,8 +35,16 @@ struct Covers {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Override {
-  Outline { shell: Vec<[i64; 2]> },
+  Outline {
+    #[serde(deserialize_with = "corners")]
+    shell: Vec<[i64; 2]>,
+  },
   Scope(String),
+}
+
+fn corners<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<[i64; 2]>, D::Error> {
+  let points = Vec::<[Ordinate; 2]>::deserialize(reader)?;
+  Ok(points.into_iter().map(|pair| pair.map(|n| n.0)).collect())
 }
 
 #[derive(Clone, Debug)]

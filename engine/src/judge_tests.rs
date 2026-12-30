@@ -2441,3 +2441,47 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
   let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
   assert!(rounded["rule"].get("comparison").is_none());
 }
+
+#[test]
+fn whole_decimals_in_examples_and_settings() {
+  let mut said = section();
+  let line = json!({"kind":"line","id":"L","values":{"plan":[[0,0,0.0],[10,0,2000.0]]}});
+  said["examples"][0]["things"].as_array_mut().unwrap().push(line);
+  example_open(open(&said).unwrap(), 0).unwrap();
+  for height in [json!(2000.5), json!({"count":2000.5,"unit":"mm","of":"Length"})] {
+    said["examples"][0]["things"][1]["values"]["plan"][1][2] = height;
+    let why = example_open(open(&said).unwrap(), 0).unwrap_err();
+    assert!(why.contains("whole millimetres") && why.contains("round"), "{why}");
+  }
+
+  let file = NUMBERS
+    .replace("=100", "=1e2")
+    .replace("[1,200]", "[1.0,200.0]")
+    .replace("=2,", "=2.0,");
+  let fill = |file: &str| crate::settings::fill(&on().to_string(), &numbered().to_string(), file);
+  assert_eq!(fill(&file).unwrap(), fill(NUMBERS).unwrap());
+  let profile = r#"
+    ["thing.wide"]
+    version = 7.0
+    why = "crowd"
+    max_posts = 4.0
+    ahead_mm = 60.0
+    min_width_mm = 80.0
+    [["thing.wide".except]]
+    where = {sort = "x"}
+    min_width_mm = 45.0
+  "#;
+  let filled = serde_json::from_str(&fill(&file).unwrap()).unwrap();
+  laid(&filled, "", profile).unwrap();
+  for bad in [
+    "4.5",
+    "4.0000000000000001",
+    "inf",
+    "nan",
+    "9007199254740992.0",
+    "true",
+    "'4.0'",
+  ] {
+    assert!(laid(&filled, "", &profile.replace("4.0", bad)).is_err(), "{bad}");
+  }
+}

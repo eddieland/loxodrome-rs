@@ -519,7 +519,7 @@ def _cells(values: Iterable[Any], where: str, prop: Property, policy: str | None
                 raise SchemaError(f"{where} row {i}: expected true or false")
         elif (
             type(value) not in (int, float)
-            or (prop.type is int and type(value) is not int)
+            or (prop.type is int and type(value) is float and not value.is_integer())
             or abs(value) >= 2**53
             or not math.isfinite(value)
             or abs(value * factor) >= 2**53

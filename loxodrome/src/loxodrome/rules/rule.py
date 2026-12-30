@@ -564,7 +564,7 @@ class Expected:
     def __init__(
         self,
         on: str,
-        value: Value | None,
+        value: Quantity | float | None,
         at: tuple[float, float] | None,
         reason: str,
         shown: dict[str, tuple[float, float]] | None = None,
@@ -588,10 +588,10 @@ class Expected:
         return self
 
 
-def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
+def fails(on: str, value: Quantity | float, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
     """Expect a finding on a subject, link or emitted key.
 
-    Use `"A"` or `"A/B"` without the rule prefix. Give a count or a
+    Use `"A"` or `"A/B"` without the rule prefix. Give a whole count or a
     quantity such as `mm(299)`. The pin `at` and any named places from
     `show` are local (east, north) pairs in metres. Use `.breaking(name)`
     to check which of several limits broke. An exact limit can expect

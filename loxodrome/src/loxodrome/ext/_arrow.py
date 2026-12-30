@@ -211,7 +211,7 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
         elif prop.type is str:
             valid = _text(t)
         else:
-            valid = pa.types.is_integer(t) or (prop.type is not int and pa.types.is_floating(t))
+            valid = pa.types.is_integer(t) or pa.types.is_floating(t)
     if not valid:
         raise SchemaError(f"{name}.{key}: unexpected Arrow type {field.type}")
     unit = _metadata(field, f"{name}.{key}").get(b"unit")

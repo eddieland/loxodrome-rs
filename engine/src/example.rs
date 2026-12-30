@@ -240,10 +240,7 @@ impl Example {
               }
               let unit = p.unit.as_deref().ok_or("unexpected height")?;
               let h = um / schema.quantities["Length"][unit];
-              if (h - h.round()).abs() > 1e-8 {
-                return Err(format!("expected whole {unit}"));
-              }
-              *z = json!(h.round() as i64);
+              *z = json!(crate::rows::exact(h).ok_or_else(|| crate::rows::height_advice(unit))?);
             }
             Ok(Value::Array(point))
           };

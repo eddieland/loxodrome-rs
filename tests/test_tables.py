@@ -372,3 +372,31 @@ def test_a_prefixed_target_may_lie_beyond_its_table_window(recover: bool) -> Non
         on.change({"crs": "OGC:CRS84", "covers": None})
         [issue] = on.findings
         assert issue["key"] == near.all().gaps[0]["cause"] == "schema.missing_target/S%401@posts"
+
+
+@pytest.mark.parametrize("arrow", [False, True])
+@pytest.mark.parametrize("recover", [False, True])
+def test_whole_float_columns(arrow: bool, recover: bool) -> None:
+    playground = Use(Path("example/playground")).schema
+    seats = playground.module.Swing.seats.number
+    line2 = s.LineString([(0, 0), (0.00001, 0)])
+
+    def swings(count: float, key: Any = 1) -> Table:
+        data = {"id": [key], "geometry": [line2.wkb if arrow else line2], "seats": [count]}
+        return Table(pytest.importorskip("pyarrow").table(data) if arrow else data, crs="OGC:CRS84")
+
+    for n in (-2.0, -0.0, float(2**53 - 1)):
+        with closing(open_map(playground, swing=swings(n), recover=recover)) as on:
+            on.use()
+            assert not on.findings
+            assert core.number_of(0, seats) == n
+    for bad in (2.5, math.nextafter(2.0, 3.0), float(2**53), -float(2**53), math.inf, math.nan):
+        if recover:
+            with closing(open_map(playground, swing=swings(bad), recover=True)) as on:
+                assert [p["rule"] for p in on.findings] == ["schema.invalid_number"]
+        else:
+            with pytest.raises(SchemaError, match="seats"):
+                open_map(playground, swing=swings(bad))
+    if not recover:
+        with pytest.raises(SchemaError, match="id"):
+            open_map(playground, swing=swings(2.0, 1.0))

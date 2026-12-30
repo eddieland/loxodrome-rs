@@ -774,8 +774,10 @@ fn a_list_lasts_until_the_next_judgement() {
 fn only_bad_positions_are_omitted() {
   let mut map = open();
   edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":[2,1]}]}"#).unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"z","plan":[1,-0]}]}"#).unwrap();
+  assert_eq!(map.position(1, 0).unwrap().lat_ndeg, 0);
   for rows in [
-    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0]}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0.5]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":null}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3,1]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","malformed":true}]}"#,
@@ -1245,4 +1247,68 @@ fn table_load_connects_batches_once_and_counts_source_rows_across_them() {
     assert_eq!(map.links(t, 3).unwrap(), &[(t + 2) % 3]);
   }
   assert_eq!(session.map_stamp().1, stamp.1 + 1);
+}
+
+#[test]
+fn whole_decimals_in_both_line_readers_and_recovered_rows() {
+  for extra in ["", r#","units":{}"#] {
+    let mut map = open();
+    let text = format!(
+      r#"{{"crs":"OGC:CRS84","line":[
+      {{"id":"E","plan":[[-0.0,0,0.0],[9e4,0.0,2000.0]]}},
+      {{"id":"F","plan":[[0,0,0],[90000,0,2000]]}}]{extra}}}"#
+    );
+    edit(&mut map, &text).unwrap();
+    assert!(map.validation("").unwrap().findings.is_empty());
+    for id in ["E", "F"] {
+      let t = map.ids.find(id).unwrap();
+      assert_eq!(map.position(t, 1).unwrap().lon_ndeg, 90000);
+      let line = map.geometry(t, 7).unwrap();
+      assert_eq!(line.height_um(0), Some(0));
+      assert_eq!(line.height_um(1), Some(2_000_000));
+    }
+  }
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[
+    {"id":"E","plan":[[0,0,null],[90000,0,2000.5]]},
+    {"id":"F","plan":[[0,0,-0.5],[90000,0,1]]}
+  ]}"#,
+  )
+  .unwrap();
+  let problems = map.validation("").unwrap().findings;
+  assert_eq!(problems.len(), 2);
+  assert_eq!(problems[0]["key"], "schema.height/E@plan");
+  assert_eq!(problems[0]["found"], 1);
+  assert_eq!(problems[0]["at"]["lon_ndeg"], 90000);
+  for finding in problems {
+    let detail = finding["detail"].as_str().unwrap();
+    assert!(
+      detail.contains("whole millimetres") && detail.contains("round"),
+      "{detail}"
+    );
+  }
+}
+
+#[test]
+fn whole_decimals_in_required_counts_and_coverage() {
+  let mut layout = schema();
+  let count = &mut layout["kinds"][2]["properties"][5];
+  count["required"] = json!(true);
+  count["severity"] = json!("error");
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  let rows = r#"{"crs":"OGC:CRS84","thing":[
+    {"id":"a","count":9007199254740991.0},{"id":"b","count":-2e0},
+    {"id":"c","count":9007199254740992.0},{"id":"d","count":false},
+    {"id":"e","count":1.0000000000000002},{"id":"f","count":"1.0"}],
+    "covers":{"shell":[[0.0,0],[90000,0.0],[0,90000.0]],
+    "kinds":{"left":{"shell":[[0,0],[90000.0,0],[0,90000]]}}}}"#;
+  edit(&mut map, rows).unwrap();
+  assert_eq!(map.number(map.ids.find("a").unwrap(), 5), 9007199254740991.);
+  assert_eq!(map.number(map.ids.find("b").unwrap(), 5), -2.);
+  let problems = map.validation("").unwrap().findings;
+  assert_eq!(problems.len(), 4);
+  assert!(problems.iter().all(|p| p["rule"] == "schema.required"));
+  assert!(edit(&mut map, &rows.replace("90000.0", "90000.5")).is_err());
 }

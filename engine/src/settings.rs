@@ -974,9 +974,30 @@ fn many(profile: &str) -> Result<toml::Spanned<Table<'_>>, String> {
   Ok(read)
 }
 
-fn whole(value: &DeValue<'_>) -> Option<i64> {
+/// A decimal TOML count in the exact range shared by all hosts.
+pub fn whole(value: &DeValue<'_>) -> Option<i64> {
   match value {
-    DeValue::Integer(whole) if whole.radix() == 10 => whole.as_str().parse().ok(),
+    DeValue::Integer(n) if n.radix() == 10 => {
+      let n = n.as_str().parse::<i64>().ok()?;
+      (n.unsigned_abs() < 1 << 53).then_some(n)
+    }
+    DeValue::Float(n) => {
+      let text = n.as_str().replace('_', "");
+      let count = crate::rows::exact(text.parse().ok()?)?;
+      // A fine fraction or a tiny exponent can round to an integer
+      // during parsing. Check the decimal places in the token too.
+      let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((&text, "0"));
+      if count == 0 {
+        return mantissa
+          .bytes()
+          .all(|b| matches!(b, b'+' | b'-' | b'0' | b'.'))
+          .then_some(0);
+      }
+      let digits = mantissa.replace('.', "");
+      let places = mantissa.split_once('.').map_or(0, |(_, part)| part.len());
+      let zeros = digits.len() - digits.trim_end_matches('0').len();
+      (exponent.parse::<i64>().ok()? >= places as i64 - zeros as i64).then_some(count)
+    }
     _ => None,
   }
 }
