@@ -112,7 +112,7 @@ const park = readFileSync("target/park.json", "utf8");
   }
 }
 checked(park, "target/net_tested", 8);
-checked(park, "target/post_near", 8);
+checked(park, "target/post_near", 9);
 checked(park, "target/post_tether", 3);
 checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);
@@ -159,6 +159,8 @@ checked(park, "target/chute_bare", 4);
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
+checked(park, "target/walk_first", 5);
+checked(park, "target/walk_sideways", 3);
 checked(park, "target/frame_posts", 3);
 checked(park, "target/permit_signed", 3);
 checked(park, "target/frame_sheet", 3);

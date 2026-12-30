@@ -8,10 +8,12 @@ import shutil
 import signal
 import subprocess
 import time
+from argparse import Namespace
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -37,13 +39,12 @@ def limit(mm: int) -> str:
 
 
 @contextmanager
-def watching(root: Path, source: Path = RULE) -> Iterator[Callable[[], Record]]:
+def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Iterator[Callable[[], Record]]:
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))
-    with subprocess.Popen(
-        [LOX, "watch", source, PARK, "--json", "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE
-    ) as proc:
+    args: list[str | Path] = ["--json", "watch", source, PARK] if structured else ["watch", source, PARK, "--json"]
+    with subprocess.Popen([LOX, *args, "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
 
         def answer() -> Record:
             assert proc.stdout and select.select([proc.stdout], [], [], 180)[0], "no answer"
@@ -81,6 +82,16 @@ def comparable(report: Record) -> Record:
 
 def changes(result: Record) -> list[tuple[str, str, str]]:
     return [(item["kind"], item["change"], item["key"]) for item in result["diff"]]
+
+
+def test_each_save_is_one_json_line(tmp_path: Path) -> None:
+    park(tmp_path)
+    with watching(tmp_path, structured=True) as answer:
+        assert answer()["cli"]["exit"] == 0
+        (tmp_path / MAP).write_text('{"crs":"wrong"}')
+        assert answer()["cli"]["exit"] == 3
+        (tmp_path / MAP).write_text(MAP.read_text())
+        assert answer()["cli"]["ok"]
 
 
 def test_once_and_recovery(tmp_path: Path) -> None:
@@ -259,6 +270,56 @@ EXAMPLES = [
         if session.opened is not None:
             core.drop_map(session.opened)
         core.select(before)
+
+
+@pytest.mark.parametrize("structured", [False, True])
+def test_save_during_judging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], structured: bool
+) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    elapsed = 0.0
+    diff = watch._diff
+
+    def tick(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+        if elapsed >= 5:
+            raise KeyboardInterrupt
+
+    def save(last: Record, result: Record) -> list[Record]:
+        # Save while watch compares the findings, twice, then let the third answer through.
+        mm = result["judge"]["findings"][0]["limit"]["value"]
+        if mm > 1250:
+            tick(1)
+            SETTINGS.write_text(limit(mm - 125))
+        return diff(last, result)
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
+    monkeypatch.setattr(watch, "_diff", save)
+    args = Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)
+    if structured:
+        args.structured = True
+    assert watch.run(args) == 130
+    out, err = capsys.readouterr()
+    reply = json.loads(out)
+    assert ("cli" in reply) == structured
+    assert reply["judge"]["findings"][0]["limit"]["value"] == 1250
+    assert ("finding", "new", "post.clear/P") in changes(reply)
+    assert "behind" in err
+
+
+def test_save_paused_after_truncation(tmp_path: Path) -> None:
+    park(tmp_path)
+    path = tmp_path / SETTINGS
+    with watching(tmp_path) as answer:
+        assert answer()["calls"] == 4
+        with path.open("w") as out:
+            time.sleep(3 * watch.POLL)
+            out.write(limit(1250))
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
+        path.write_text("")
+        assert "min_room_mm" in answer()["build"]["error"]
 
 
 def test_burst_replace_and_branch(tmp_path: Path) -> None:

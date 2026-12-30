@@ -10,7 +10,7 @@ folder substitute the full key and map. Include the original
 `--profile` on explain. Source builds import code and can edit it.
 
 ```sh
-lox explain 'bin.fill/B' . --map map.json
+lox explain 'bin.fill/B' . --map map.json --text
 ```
 
 Start with the short trace. Follow the first difference.

@@ -13,6 +13,7 @@ from loxodrome.rules.load import Use
 from loxodrome.rules.run import Map
 
 from . import earth as e
+from . import park
 from . import plane as p
 from . import profiles as f
 
@@ -159,6 +160,11 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         )
         close("border", core.border_distance(pit, pin), p.decimal(p.nearest(right[0], border, True)[0]).sqrt())
         assert core.place_thing(core.border_nearest(pit, pin)) == pit
+        for owner, path, vertices in ((a, left, x), (pit, border, ring + ring[:1])):
+            _, edge, fraction = p.nearest(right[0], path, owner == pit, display=True)
+            shown = core.nearest_pin(owner, pin)
+            assert core.place_thing(shown) == owner
+            assert position(shown) == park.pin(vertices, edge, fraction)
         inside = p.holds(area, plane(ring[0], y)[0])
         assert core.geometry_holds(patch, pin) == core.area_holds(pit, pin) == inside
         size = p.decimal(p.area(area)) / 10**12
@@ -275,6 +281,11 @@ def cases(long: bool) -> None:
         # Reversal changes walking direction, never the topology of these wide crossings.
         assert result == test_case(x[::-1], y, ring[::-1])
         assert result == test_case(x[:1] + x, y, ring)
+        test_case(
+            draw([(0, 0), (5000000, -5000000), (10000000, 0)]),
+            draw([(5000000, 5000000), (5000000, 6000000)]),
+            ring,
+        )
         test_case(
             draw([(0, 0), (10000000, 0), (2000000, step)]),
             draw([(0, step), (9000000, 2 * step)]),

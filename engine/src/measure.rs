@@ -227,6 +227,29 @@ pub fn length_um(map: &Map, line: Thing) -> Option<f64> {
 }
 #[doc = include_str!("docs/measure-nearest.md")]
 pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
+  project_place(map, home, line, from, Choice::Closest)
+}
+
+/// Allow for four vertex displacements of 80 µm when comparing two
+/// distances for display. This is never an allowance on a measurement.
+const PIN_TIE_UM: f64 = 320.;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+  Closest,
+  FirstInBand,
+}
+
+/// For the pin, not for measuring. Prefer the first edge within about a third
+/// of a millimetre of the minimum. At the 0.32 mm cutoff, rounding can tip
+/// the choice either way. All languages agree on the native host and the page.
+/// Count the closing edge of an area last. Same range and failure as
+/// [`nearest`].
+pub fn nearest_pin(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
+  project_place(map, home, line, from, Choice::FirstInBand)
+}
+
+fn project_place(map: &Map, home: &Home, line: Thing, from: &Place, choice: Choice) -> Option<Place> {
   let drawn = map.ecef(line);
   if drawn
     .first()
@@ -235,7 +258,7 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
     return None;
   }
   let frame = home.plane_from(from);
-  let foot = nearest_edge(map, frame, line, frame.project(from.ecef))?;
+  let foot = select_edge(map, frame, line, frame.project(from.ecef), choice)?;
   Some(foot.place(map, line))
 }
 /// Retain the distance before converting the fraction to a grid position.
@@ -263,6 +286,10 @@ impl Foot {
 }
 /// The closest edge of a drawing, including the closing edge of an area.
 pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint) -> Option<Foot> {
+  select_edge(map, frame, line, here, Choice::Closest)
+}
+
+fn select_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint, choice: Choice) -> Option<Foot> {
   let drawn = map.ecef(line);
   if drawn.len() < 2 {
     return Some(Foot {
@@ -282,16 +309,41 @@ pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, here: Plan
   // A made line can grow between two questions.
   if drawn.len() < 2 * BLOCK || line >= crate::made::FIRST {
     let points = project();
-    return points
+    let closest = points
       .windows(2)
       .enumerate()
       .map(|(index, edge)| Foot::on(here, index, edge))
-      .min_by(|a, b| a.distance_um.total_cmp(&b.distance_um));
+      .min_by(|a, b| a.distance_um.total_cmp(&b.distance_um))?;
+    return Some(choose(here, closest, choice, &points, &[]));
   }
   let mut saved = map.projected.borrow_mut();
   saved.take_if(|old| old.line != line || old.frame != frame);
   let projected = saved.get_or_insert_with(|| Projected::new(line, frame, project()));
-  Some(projected.nearest(here))
+  let closest = projected.nearest(here);
+  Some(choose(here, closest, choice, &projected.points, &projected.boxes))
+}
+
+// Anchor the second pass at the strict minimum. Even if the last search
+// started there, an earlier box outside the strict radius can win the pin.
+fn choose(here: PlanePoint, closest: Foot, choice: Choice, points: &[PlanePoint], boxes: &[[PlanePoint; 2]]) -> Foot {
+  if choice == Choice::Closest {
+    return closest;
+  }
+  let limit = closest.distance_um + PIN_TIE_UM;
+  for start in (0..closest.index).step_by(BLOCK) {
+    if let Some([low, high]) = boxes.get(start / BLOCK)
+      && (0..2).any(|axis| (low[axis] - here[axis]).max(here[axis] - high[axis]) as f64 > limit.ceil() + 1.)
+    {
+      continue;
+    }
+    for i in start..closest.index.min(start + BLOCK) {
+      let foot = Foot::on(here, i, &points[i..]);
+      if foot.distance_um <= limit {
+        return foot;
+      }
+    }
+  }
+  closest
 }
 
 /// Each box covers this many edges, including both ends.
@@ -409,6 +461,54 @@ mod tests {
   }
 
   #[test]
+  fn a_repeated_edge_counts_just_inside_the_band() {
+    let frame = LocalFrame::at(GridPosition {
+      lat_ndeg: 0,
+      lon_ndeg: 0,
+    });
+    let first = [0, 995488];
+    let points = vec![first, first, [20000, 995169], [-20000, 995169]];
+    let mut line = Projected::new(0, frame, points);
+    let closest = line.nearest([0, 0]);
+    assert_eq!(closest.distance_um, 995169.);
+    let pin = choose([0, 0], closest, Choice::FirstInBand, &line.points, &line.boxes);
+    assert_eq!((pin.index, pin.along, pin.distance_um), (0, 0, 995488.));
+  }
+
+  #[test]
+  fn distance_chains_cannot_move_the_pin_past_the_band() {
+    let frame = LocalFrame::at(GridPosition {
+      lat_ndeg: 0,
+      lon_ndeg: 0,
+    });
+    // Four horizontal runs, each within the allowance of the next.
+    // The first is just outside the band, the second just inside it.
+    let mut points = Vec::new();
+    for (i, y) in [1321, 1319, 1160, 1000].into_iter().enumerate() {
+      let x = if i % 2 == 0 { 5000 } else { -5000 };
+      points.extend(std::iter::repeat_n([-x, y], BLOCK));
+      points.push([x, y]);
+    }
+    let mut line = Projected::new(0, frame, points);
+    for first in 0..line.points.len() - 1 {
+      line.last = first;
+      for boxes in [false, true] {
+        let closest = line.nearest([0, 0]);
+        assert_eq!(closest.distance_um, 1000.);
+        let pin = choose(
+          [0, 0],
+          closest,
+          Choice::FirstInBand,
+          &line.points,
+          if boxes { &line.boxes } else { &[] },
+        );
+        assert_eq!((pin.index, pin.distance_um), (2 * BLOCK, 1319.));
+        assert_eq!(pin.along * 2, pin.whole);
+      }
+    }
+  }
+
+  #[test]
   fn boxes_choose_the_same_place_as_all_edges() {
     let mut map = open();
     let mut points: Vec<_> = (0..66).map(|i| [f64::from(i), f64::from(i * 17 % 19)]).collect();
@@ -437,12 +537,20 @@ mod tests {
             .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
             .unwrap();
           let distance = nearest_edge(&map, frame, 0, here).unwrap().distance_um;
-          let scanned = crate::nearby::apart_um(&(vec![here], false), &(all, false), f64::INFINITY);
-          assert_eq!(Some(distance), scanned);
           let expected = Place::between(&map, 0, index, along, whole);
           let found = nearest(&map, &home, 0, &from).unwrap();
           let exact = |p: Place| (p.index, p.part.to_bits(), p.position);
           assert_eq!(exact(found), exact(expected));
+          let (first, (_, n, d)) = all
+            .windows(2)
+            .enumerate()
+            .map(|(i, edge)| (i, nearest_on_segment(here, edge)))
+            .find(|(_, (gap, _, _))| *gap <= distance + PIN_TIE_UM)
+            .unwrap();
+          let pin = nearest_pin(&map, &home, 0, &from).unwrap();
+          assert_eq!(exact(pin), exact(Place::between(&map, 0, first, n, d)));
+          let scanned = crate::nearby::apart_um(&(vec![here], false), &(all, false), f64::INFINITY);
+          assert_eq!(Some(distance), scanned);
         }
       }
       points.reverse();

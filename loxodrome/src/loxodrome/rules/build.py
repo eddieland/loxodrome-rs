@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryFile
 
+from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Loaded, Use, python_folder, schema_at
@@ -26,6 +31,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        parser.set_defaults(structured=False, force_text=False)
         if name == "judge":
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
@@ -194,6 +200,14 @@ def run(args: argparse.Namespace) -> int:
         if batch.errors and getattr(args, "keep", None):
             raise SchemaError("Cannot keep an incomplete build. Correct the sources above first.")
     if args.command == "compile":
+        if args.structured:
+            args.result = dict(
+                modules=list(map(str, modules)),
+                schema=str(layout),
+                reused=batch.reused if batch else 0,
+                stopped=batch.stopped() if batch else [],
+            )
+            return int(bool(batch and batch.errors))
         if batch:
             for module in modules:
                 print(module)
@@ -211,7 +225,11 @@ def run(args: argparse.Namespace) -> int:
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
         if batch:
-            return folder.tried(inputs, modules, measures, batch, args.json)
+            args.rule_files = [file for file in files if file not in batch.errors]
+            return folder.tried(inputs, modules, measures, batch, args.json, args.result if args.structured else None)
+        if args.structured:
+            args.result = json.loads(core.try_files([*inputs, *loaded]))
+            return int(bool(args.result.get("wrong")))
         return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
     assert rows is not None
     if multi:
@@ -220,41 +238,45 @@ def run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, layout, rows, modules, [*flags, str(layout), str(rows), *loaded], sources)
+            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *loaded], sources)
         if args.keep:
             from loxodrome.rules.keep import from_files
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
         flags.extend(["--jobs", args.jobs])
+        if args.structured or args.force_text:
+            flags.append("--coverage")
         if args.packed:
             flags.append("--packed")
         if args.spill:
             flags.extend(["--spill", str(args.spill)])
         if args.record_passes:
             flags.append("--record-passes")
-        if args.text or not (args.json or args.record_passes):
-            flags.append("--text")
+        if not args.json and (not args.record_passes or args.force_text):
+            flags.append("--human" if args.force_text else "--text")
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []
-        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
-        # Make treats every nonzero code as a failed build.
-        return 0 if args.make and status == 4 else status
+        with output.native(args):
+            status = core.command("judge", [*flags, "--", str(layout), str(rows), *loaded], sources, stopped)
+        # Existing Make callers treat findings as a completed judgement.
+        return 0 if args.make and not args.structured and status == 4 else status
     if args.json:
         flags.append("--json")
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 
-def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
+def other_ids(use: Use) -> dict[Path, str]:
+    """Read the Rust and TypeScript declarations selected by the judge."""
+    return {file: _other_id(file) for file in _rules(_relative(use.folder)) if file.suffix != ".py"}
+
+
+def check(use: Use, rules: list[Loaded], others: dict[Path, str], *, structured: bool) -> dict[Path, str]:
     """Build each distinct Python source once and run the judge's checks without a map."""
     from loxodrome.rules.check import check as examples
 
     if not rules:
         return {}
     root = _relative(use.folder)
-    others = {file: _other_id(file) for file in _rules(root) if file.suffix != ".py"}
-    unreadable = [str(file) for file, name in others.items() if not name]
-    if unreadable:
-        raise SchemaError(f"cannot read the rule id in {', '.join(unreadable)} to check for duplicates")
     work = Path("target", "try", root)
     work.mkdir(parents=True, exist_ok=True)
     layout = work / "schema.json"
@@ -280,7 +302,8 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
                 if wrong := examples(use.schema, fresh):
                     raise SchemaError("\n      ".join(wrong))
                 batch.rules[file] = fresh
-            batch.compile(file, base, module, False)
+            with _compiler_diagnostic() if structured else nullcontext():
+                batch.compile(file, base, module, False)
         except (ValueError, SchemaError) as error:
             batch.errors[file] = str(error)
         else:
@@ -289,7 +312,7 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
     measures = sorted((root / "measures").glob("*.wasm"))
     try:
-        stopped = core.check_files([*flags, str(layout), *modules, *map(str, measures)])
+        stopped = core.check_files([*flags, "--", str(layout), *modules, *map(str, measures)])
     except ValueError as error:
         raise SchemaError(str(error)) from None
     for name, why in stopped.items():
@@ -297,6 +320,24 @@ def check(use: Use, rules: list[Loaded]) -> dict[Path, str]:
             raise SchemaError(why)
         batch.errors[modules[name]] = why
     return {sources[file].file: why for file, why in batch.errors.items() if file in sources}
+
+
+@contextmanager
+def _compiler_diagnostic() -> Iterator[None]:
+    """Keep the native error on stderr and attach it to this rule in cli.problems."""
+    with TemporaryFile() as log:
+        try:
+            with output.redirected(2, log.fileno()):
+                yield
+        except SchemaError:
+            log.seek(0)
+            message = log.read().decode(errors="replace").strip()
+            if message:
+                raise SchemaError(message.removeprefix("lox-compile: ")) from None
+            raise
+        finally:
+            log.seek(0)
+            shutil.copyfileobj(log, sys.stderr.buffer)
 
 
 def _other_id(file: Path) -> str:
@@ -448,7 +489,8 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
                 flags.extend(["--against", str(last)])
     elif args.against != "clean":
         flags.extend(["--against", args.against])
-    status = core.command("profile", flags)
+    with output.native(args):
+        status = core.command("profile", flags)
     if not status:
         for suffix in ("wasm", "json"):
             last = Path(f"{base}.last.{suffix}")

@@ -13,6 +13,13 @@ independent review. Work out examples by hand. An unknown value stays
 unknown. A gap never proves a pass.
 Pass the thing to plan measurements even with an optional drawing.
 Use `is_drawn(thing)` only when the rule has another source of evidence.
+For [nearly tied places](docs/nearest.md), measure to the drawing.
+Use `nearest_pin` only to choose where to point.
+
+Read [the command guide](docs/command.md) for output selection and exits.
+Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
+Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+The old local `--json` on judge still writes the portable report.
 
 ## Where to start
 
@@ -78,3 +85,6 @@ See [the two joins and a middle pin](docs/python/write.md#join-places).
 
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
+
+For a stable list use `in_order(walk.beside)`. Check repeats, ties and missing targets.
+For connected things use `reachable(one, lambda w: w.beside)`. Test cycles and missing branches.

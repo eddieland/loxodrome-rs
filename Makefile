@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 WASM := target/wasm32-unknown-unknown/small
 # Compile fixtures with the same command that builds a user's rule.
-module = uv run -q --locked lox compile $(1) --out $(2)
+module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
@@ -45,13 +45,13 @@ help: ## Display this help
 .PHONY: check
 check: ## Check a rule with its examples, and judge the small map
 	uv sync -q --locked
-	uv run lox check example/playground
+	uv run lox check --text example/playground
 	uv run python -m example.judge example/data/playground.json || test "$$?" = 4
 
 # The installed CLI owns discovery, checks, reports, output paths and comparisons.
 # Only a checkout can build Rust, TypeScript and custom measurements.
 lox = uv run -q --locked lox $(1) --make
-on_map = $(if $(filter command line environment,$(origin map)),--map "$(map)") $(if $(json),--json)
+on_map = $(if $(filter command line environment,$(origin map)),--map "$(map)") $(if $(json),--json,--text)
 
 .PHONY: try
 try: ## Everything a machine can say about one rule: make try rule=FILE [map=FILE] [json=1]
@@ -59,7 +59,7 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 
 .PHONY: module
 module:
-	@$(call lox,compile) "$(rule)"
+	@$(call lox,compile) --text "$(rule)"
 
 .PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
 foreign-plain:
@@ -90,7 +90,7 @@ modules:
 
 .PHONY: judge
 judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
-	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)")
+	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") || test "$$?" = 4
 
 # An installed CLI can read a checkout without syncing or writing bytecode there.
 explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)
@@ -184,11 +184,11 @@ lint-rust:
 
 lint-python: types measures
 	uv sync -q --locked
-	uv run lox check example/playground
-	uv run lox check tests/park
-	uv run lox check tests/frozen
-	uv run lox check tests/survey
-	uv run lox check example/nightly
+	uv run lox check --text example/playground
+	uv run lox check --text tests/park
+	uv run lox check --text tests/frozen
+	uv run lox check --text tests/survey
+	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
 	uv run mypy
@@ -203,7 +203,7 @@ test-rust:
 ci-python: workers = 3
 ci-python: lint-python
 test-python ci-python: check measures
-	uv run lox check tests/park
+	uv run lox check --text tests/park
 	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
 
 .PHONY: library
@@ -243,10 +243,10 @@ page-rules:
 	$(if $(LOX_WHEEL),uv pip install --python .venv/bin/python --no-deps --no-index "$(LOX_WHEEL)")
 	$(call rust,example/playground,swing_room,page/swing_room.rs.wasm)
 	$(call script,example/playground,swing_room,page/swing_room.ts.wasm)
-	$(if $(LOX_WHEEL),.venv/bin/lox,uv run -q --locked lox) compile example/playground/rules/swing_room.py --out page/swing_room.py.wasm
+	$(if $(LOX_WHEEL),.venv/bin/lox,uv run -q --locked lox) compile --text example/playground/rules/swing_room.py --out page/swing_room.py.wasm
 
 # Fixtures in all three languages and the cases specific to one or two.
-say_more = permit_signed walk_pace walk_middle walk_outline post_entries post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
+say_more = permit_signed walk_first walk_sideways walk_pace walk_middle walk_outline post_entries post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_band chute_run \
            pit_size pit_sides chute_drops post_rope slide_total chute_bend chute_shade post_clear chute_enters chute_turns post_room chute_grade
 park_rs = $(park_all) post_doubles post_stops post_keeps
@@ -334,7 +334,7 @@ ci-engines:
 
 ci-hosts: types measures
 	uv sync -q --locked
-	uv run lox check tests/park
+	uv run lox check --text tests/park
 	$(MAKE) -j5 park-one park-two park-three park-sources ci-engines
 	$(MAKE) wasm-checks
 	$(MAKE) -j2 host-checks piece-checks
@@ -437,7 +437,7 @@ hunt-grid: ## Compare the engine with a small rational reference using only Pyth
 
 .PHONY: hunt
 hunt: hunt-grid measures ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
-	uv run -q --locked lox check tests/park
+	uv run -q --locked lox check --text tests/park
 	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)

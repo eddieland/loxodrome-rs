@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
+import sys
 import zlib
 from collections.abc import Iterable
 from pathlib import Path
@@ -68,10 +70,13 @@ def replay(path: Path | str) -> dict[str, Any]:
     return _report(_again(open_run(Path(path)))[2])
 
 
-def command(path: Path, jobs: str = "1") -> int:
+def command(path: Path, jobs: str = "1", result: dict[str, Any] | None = None) -> int:
     """Compare the full answers, even when no rule reported a finding."""
     same, line, _ = _again(open_run(path), jobs)
-    print(line)
+    if result is None:
+        print(line)
+    else:
+        result.update(same=same, comparison=line)
     return 0 if same else 1
 
 
@@ -148,8 +153,20 @@ def from_files(
             jobs=args.jobs,
         )
         _write(args.keep, run)
-        status, output = run.output(args.text or not (args.json or args.record_passes))
-        print(output, end="")
+        status, output = run.output(not args.json and (args.force_text or not args.record_passes))
+        if args.structured:
+            args.result = json.loads(output)
+            if run.unmeasured:
+                args.result["unmeasured"] = run.unmeasured
+        elif args.force_text and status == 3:
+            print(f"{rows}: {json.loads(output)['problems'][0]['text']}", file=sys.stderr)
+        else:
+            if args.force_text:
+                for name in run.unmeasured:
+                    print(f"{name}: No measurements on this map. Check subjects, switches and empty returns.")
+            print(output, end="")
+            if args.force_text and run.first_finding:
+                print("Next: " + shlex.join(["lox", "explain", run.first_finding, str(args.keep)]))
         return status
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None

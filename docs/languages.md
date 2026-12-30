@@ -61,7 +61,7 @@ All 15 Python variations passed their examples as Python. Run `lox check` early 
 
 **In compiled Python**, use `items.count(x)` for comparable entries and `items += more` for a named list and a compatible list. Both names still see the result if they refer to the same list. Use `x**2` for an integer square. For floats write the multiplication explicitly and add in a loop. See [what can change the last bit](wiki/Python-Compiler.md#python-expressions-in-a-port).
 
-Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. To sort by width, sort the measurements with `toSorted` and a numeric comparator, then `find` the matching post. Check a possibly empty lookup for `undefined` before using it.
+Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. For pace with ties by id, use [`in_order(walk.beside, lambda w: w.pace)`](../RULES.md#first-by-id) in Python or `inOrder(walk.beside, w => w.pace)` in TypeScript. Check a possibly empty lookup for `undefined` before using it.
 
 For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `npm ci`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurement modules](../tests/park/measures/lib.rs) in Rust once for all three.
 

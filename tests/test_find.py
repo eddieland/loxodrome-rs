@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules.find import words
 from loxodrome.rules.fuzz.builds import _module
 
 LOX = Path(".venv/bin/lox").resolve()
@@ -489,10 +490,15 @@ def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
         site.pop("target", None)
     uses = dependencies(schema, file, section)
     targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
-    assert targets == {"Chute", "Kerb", "Pit", "Post", "Slide", "Net"}
-    assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
-        u.name for u in uses if u.type == "field"
-    }
+    assert targets == {"Chute", "Kerb", "Net", "Pit", "Post", "Slide", "Walk"}
+    assert {
+        "Frame.geometry",
+        "Pit.geometry",
+        "Chute.geometry",
+        "Post.geometry",
+        "Kerb.geometry",
+        "Walk.geometry",
+    } <= {u.name for u in uses if u.type == "field"}
 
 
 def test_height_profile_on_a_named_survey(tmp_path: Path) -> None:
@@ -539,6 +545,58 @@ def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPat
     assert "CARGO_NET_OFFLINE" not in os.environ
 
 
+def test_first_by_id_without_source(compiled: Path) -> None:
+    (compiled / "rules/first.wasm").write_bytes(_module(PARK / "rules/walk_first.py"))
+    assert next(iter(hits(compiled, "--words", "first by id"))) == "walk.first"
+    assert "walk.first" in hits(compiled, "Walk.beside", "--words", "stable sort")
+
+
+def test_find_connected_and_downstream(compiled: Path) -> None:
+    (compiled / "rules/sideways.wasm").write_bytes(_module(PARK / "rules/walk_sideways.py"))
+    (compiled / "rules/first.wasm").write_bytes(_module(PARK / "rules/walk_first.py"))
+    for meaning in ("connected", "downstream", "breadth first", "breadth-first"):
+        matches = hits(compiled, "--words", meaning)
+        assert next(iter(matches)) == "walk.sideways"
+        assert "excludes the start" in matches["walk.sideways"]["reason"]
+        assert "walk.first" not in matches
+    assert "walk.sideways" in hits(compiled, "Walk.beside", "Walk.left", "Walk.right", "Kerb.left_of", "Kerb.right_of")
+
+
+def test_downstream_from_a_description_without_a_marker(tmp_path: Path) -> None:
+    rule = dict(id="walk.route", text="Reachable walks", limit={}, numbers=[])
+    lines = words.lines(tmp_path / "walk.wasm", dict(rule=rule), tmp_path / "schema.toml")
+    corpus = words.Corpus({"walk.route": lines})
+    assert corpus.search("downstream", "walk.route")
+    assert corpus.search("breadth first", "walk.route")
+    assert not corpus.search("first by id", "walk.route")
+
+
+@pytest.mark.parametrize(
+    ("query", "helper", "rule"),
+    [
+        ("first by id", "in_order", "walk.first"),
+        ("connected", "reachable", "walk.sideways"),
+        ("breadth first", "reachable", "walk.sideways"),
+        ("downstream", "reachable", "walk.sideways"),
+    ],
+)
+def test_find_list_helpers(tmp_path: Path, query: str, helper: str, rule: str) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+
+    def first() -> dict[str, Any]:
+        hit: dict[str, Any] = json.loads(find(tmp_path, "--words", query, "--json"))["measurements"][0]
+        return hit
+
+    word = first()
+    assert word["name"] == helper and word["rule"] is None
+    if helper == "reachable":
+        assert "excludes the start" in word["about"].lower()
+    (tmp_path / "rules").mkdir()
+    source = PARK / "rules" / (rule.replace(".", "_") + ".py")
+    (tmp_path / "rules/example.wasm").write_bytes(_module(source))
+    assert first() == word | {"rule": rule}
+
+
 def test_find_before_any_rule(tmp_path: Path) -> None:
     shutil.copy(PARK / "schema.toml", tmp_path)
     for query, expected in (
@@ -547,6 +605,7 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("how far", "distance_to"),
         ("width", "nearest_gap"),
         ("closest", "near"),
+        ("pin at equal distances", "nearest_pin"),
         ("overlap", "crossings"),
         ("bend", "turn_deg"),
         ("signed turn at each corner", "turns"),
@@ -602,6 +661,7 @@ def test_measurement_evidence(compiled: Path) -> None:
     assert sand["kinds"] == ["Chute"] and "mm" in sand["unit"]
     assert sand["rule"] == "chute.drops"
     assert "chute.drops" in find(compiled, "measure:sand")
+    assert "post.near" in find(compiled, "measure:nearest_pin")
     assert "No matches." not in find(compiled, "measure:own_crossings")
     none = find(compiled, "--words", "turnstile")
     assert "turnstile" in none and "rules" in none and "measurements" in none and "lox find" in none
@@ -634,7 +694,7 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
     found = measurements.search(schema, "", {})
     assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
     own = next(m for m in found if m.name == "own_crossings")
-    assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide"]
+    assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide", "Walk"]
     assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
     assert all(m.kinds == ["Chute", "Kerb"] for m in measurements.search(schema, "slope", {}))
     assert "Kerb" not in next(m for m in found if m.name == "knows").kinds
@@ -693,10 +753,16 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert not answer["rules"]
     catalogue = {word["name"]: word for word in answer["measurements"]}
     assert catalogue["sand"]["rule"] == "chute.drops"
-    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide"]
+    assert catalogue["turns"]["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Slide", "Walk"]
     assert catalogue["angle_between"]["rule"] is None
     assert catalogue["vertex_turn_deg"]["unit"] == "deg"
     assert catalogue["near"]["rule"] == "post.room"
+    pin = catalogue["nearest_pin"]
+    assert pin["signature"] == "nearest_pin(drawing: Thing, spot: Place) -> Place"
+    assert pin["source"] == "kinds.py" and pin["rule"] == "post.near"
+    assert "not for measuring" in pin["about"] and "about a third of a millimetre" in pin["about"]
+    assert "either way" in pin["about"] and "native host and the page" in pin["about"]
+    assert pin["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide", "Walk"]
     assert catalogue["distance_to"]["rule"] in {"post.near", "post.room"}
     assert catalogue["own_crossings"]["rule"] is None
     assert catalogue["own_crossings"]["source"] == "kinds.py"
@@ -717,6 +783,7 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     examples = {word["name"]: word["rule"] for word in older["measurements"]}
     assert examples["near"] is None and examples["distance_to"] is None
     assert examples["sand"] == "chute.drops"
+    assert examples["nearest_pin"] == "post.near"
 
 
 def test_angle_catalogue_needs_the_generated_helpers(tmp_path: Path) -> None:
@@ -740,7 +807,7 @@ def test_line_through_needs_places_and_a_resolved_example(tmp_path: Path) -> Non
     words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
     [join] = [w for w in words if w["name"] == "line_through"]
     assert join["signature"] == "line_through(places: Iterable[Place], /) -> Line"
-    assert join["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide"]
+    assert join["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide", "Walk"]
     assert join["source"] == "loxodrome.rules" and join["unit"] == "none"
     assert "Join two or more places" in join["about"] and join["rule"] is None
 
@@ -805,6 +872,8 @@ def test_unquoted_words_only_extend_measurement_search(compiled: Path) -> None:
         ("last drawn position", {"end"}),
         ("vertices of a line", {"places"}),
         ("nearest point on a line", {"nearest"}),
+        ("equally near", {"nearest_pin"}),
+        ("first edge drawn", {"nearest_pin"}),
         ("closest point on the border", {"border_nearest"}),
         ("height at a point", {"height_at"}),
         ("minimum", {"min"}),

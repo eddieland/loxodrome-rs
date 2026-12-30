@@ -152,6 +152,7 @@ pub(crate) struct Rule {
   /// Index before sorting, and the unconverted reading. Only drawn
   /// examples need these. Never add them to a public report.
   example_values: Vec<(usize, f64)>,
+  example_nearest: Vec<(usize, String)>,
   gaps: Vec<Value>,
   gap_start: usize,
   not_in_data: BTreeMap<String, u32>,
@@ -697,6 +698,11 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
         findings[index]["base"] = json!(base);
       }
     }
+    for (index, name) in rule.example_nearest.drain(..) {
+      if matches!(output, Output::Example) {
+        findings[index]["nearest"][name] = true.into();
+      }
+    }
     let mut gaps = std::mem::take(&mut rule.gaps);
     rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
@@ -952,6 +958,7 @@ impl Rule {
       pass_readings: Vec::new(),
       findings: Vec::new(),
       example_values: Vec::new(),
+      example_nearest: Vec::new(),
       gaps: Vec::new(),
       gap_start: 0,
       not_in_data: BTreeMap::new(),
@@ -1134,6 +1141,11 @@ impl Rule {
     }
     self.shown.clear();
     self.shown_lines.clear();
+    with(|s| {
+      if let Some(pins) = &mut s.call.example_pins {
+        pins.shown.clear();
+      }
+    });
     for (label, place) in one.shown.drain(..) {
       let name = match label {
         Label::Index(i) => self
@@ -1168,10 +1180,14 @@ impl Rule {
     let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
       session.start(first, second);
+      let example = self.drawn == Some(session.selected());
       session.call.optional_drawings = self.section.requires_optional_drawings;
       // A 0.1.0 module may have a passing example with unlocated neighbours.
       // Check it as built so it still loads. Repair every actual map.
-      session.call.legacy_example = !session.call.optional_drawings && self.drawn == Some(session.selected());
+      session.call.legacy_example = !session.call.optional_drawings && example;
+      if example {
+        session.call.example_pins = Some(Box::default());
+      }
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.call.numbers.extend(numbers.iter().map(|n| {
@@ -1461,6 +1477,9 @@ impl Rule {
       return Err(format!("{label:?} is shown at no place"));
     };
     let line = with(|s| {
+      if let Some(pins) = &mut s.call.example_pins {
+        pins.shown.insert(label.clone(), place);
+      }
       let thing = s.place(place)?.thing;
       s.map()?.made.extended(thing).map(|_| thing)
     });
@@ -1725,6 +1744,18 @@ impl Rule {
       && let Some(bound) = bound
     {
       finding["bound"] = if bound.direction == 1 { "lower" } else { "upper" }.into();
+    }
+    if drawn {
+      with(|s| {
+        if let Some(pins) = &mut s.call.example_pins {
+          pins.shown.insert(String::new(), place);
+          for (name, handle) in std::mem::take(&mut pins.shown) {
+            if pins.nearest.binary_search(&handle).is_ok() {
+              self.example_nearest.push((self.findings.len(), name));
+            }
+          }
+        }
+      });
     }
     if let Some(base) = example_base {
       self.example_values.push((self.findings.len(), base));

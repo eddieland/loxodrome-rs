@@ -229,6 +229,7 @@ impl Reader {
       "text" => Kind::Text(text(part(0))?),
       "bool" => Kind::Bool(part(0) == true),
       "lambda" => Kind::Lambda(vec![], self.boxed(part(0))?),
+      "unary" => Kind::Lambda(vec![(text(part(0))?, at)], self.boxed(part(1))?),
       "nothing" => Kind::Nothing,
       "name" => Kind::Name(text(part(0))?),
       "attribute" => Kind::Attribute(self.boxed(part(0))?, text(part(1))?),

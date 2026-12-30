@@ -1,7 +1,6 @@
 """Read the Python wrappers, native signatures and command help without a wheel."""
 
 import os
-import re
 import sys
 from contextlib import redirect_stdout
 from io import StringIO
@@ -29,25 +28,18 @@ def commands(app: Sphinx, name: str, source: list[str]) -> None:
     """Use the real parser, stopping before it reads arguments or dispatches a command."""
     if name != "commands":
         return
-    from loxodrome.rules import command
+    from loxodrome.console import COMMANDS, main
 
     def help_text(*args: str) -> str:
         out = StringIO()
-        with patch.object(sys, "argv", ["lox", *args, "--help"]), redirect_stdout(out):
-            try:
-                command.main()
-            except SystemExit as status:
-                if status.code:
-                    raise
+        with patch.object(sys, "argv", ["lox", "--text", *args, "--help"]), redirect_stdout(out):
+            if main():
+                raise ValueError(f"Could not read help for {args}")
         return out.getvalue()
 
     with patch.dict(os.environ, COLUMNS="80"):
         root = help_text()
-        # argparse prints the complete set of subcommands in braces in the usage line.
-        choices = re.search(r"{([\w,-]+)}", root)
-        if choices is None:
-            raise ValueError("Could not find subcommands in lox --help")
-        subcommands = choices[1].split(",")
+        subcommands = list(COMMANDS)
         source[0] += "\n" + " · ".join(f"`{sub} <lox {sub}_>`_" for sub in subcommands) + "\n"
         source[0] += "\n.. code-block:: text\n\n" + indent(root, "    ")
         for sub in subcommands:

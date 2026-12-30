@@ -33,15 +33,16 @@ def test_make_and_lox_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     use = "example/playground"
     profile = "example/data/busy.toml"
     for direct, via_make in [
-        (["try", rule], ["try", f"rule={rule}"]),
+        (["try", rule, "--text"], ["try", f"rule={rule}"]),
         (["try", rule, "--json"], ["try", f"rule={rule}", "json=1"]),
-        (["judge", use], ["judge", f"use={use}"]),
+        (["judge", use, "--text"], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
     ]:
         cmd = subprocess.run([lox, *direct], capture_output=True)
-        assert cmd.returncode == (4 if direct == ["judge", use] else 0), cmd.stderr
-        expected = cmd.stdout
-        assert subprocess.check_output(["make", "-s", *via_make]) == expected
+        assert cmd.returncode == (4 if direct == ["judge", use, "--text"] else 0), cmd.stderr
+        for setting in ({}, {"OPENCODE": "1"}, {"LOX_OUTPUT": "text"}, {"LOX_OUTPUT": "json"}):
+            output = subprocess.check_output(["make", "-s", *via_make], env={**os.environ, **setting})
+            assert output == cmd.stdout, setting
 
 
 def test_build_in_the_schema_directory(tmp_path: Path) -> None:
@@ -137,6 +138,24 @@ def _offset(tmp_path: Path) -> str:
         (tmp_path / path).write_text((source / path).read_text())
     (tmp_path / name).write_text((source / name).read_text().replace("from tests.park.", "from "))
     return name
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_check_only_suggests_nearest_pin_when_it_moves_the_emitted_pin(tmp_path: Path, tied: bool) -> None:
+    file = tmp_path / _offset(tmp_path)
+    measurement = "Measured(slide.distance_to(post.place()))"
+    text = file.read_text().replace(measurement, measurement + ".at(slide.nearest(post.place()))")
+    if tied:
+        text = text.replace("[(0, 0), (1, 0)]", "[(0, 0), (5, -5), (10, 0)]")
+        text = text.replace("(1, 1.001)", "(5, 5)").replace("mm(1001)", "mm(7071)")
+    file.write_text(text)
+    result = subprocess.run(
+        [Path(".venv/bin/lox").resolve(), "check", "."], cwd=tmp_path, capture_output=True, text=True
+    )
+    message = result.stdout + result.stderr
+    distance = 10000 if tied else 1000
+    assert result.returncode and f"the finding points {distance} mm away" in message
+    assert ("two places may be equally near, use nearest_pin" in message) == tied
 
 
 def test_nearest_names_the_line_and_the_point(tmp_path: Path) -> None:

@@ -9,7 +9,7 @@ function half(line: Line): Place {
 }
 
 const walk = (length: number, width = 3) => [
-  draw(Walk, "W", [], { left: "WL", right: "WR", kerb: ["WL", "WR"] }),
+  draw(Walk, "W", [[0, width / 2], [length, width / 2]], { left: "WL", right: "WR", kerb: ["WL", "WR"] }),
   draw(Kerb, "WL", [[0, width], [length, width]]),
   draw(Kerb, "WR", [[0, 0], [length, 0]]),
 ];

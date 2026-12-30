@@ -25,8 +25,10 @@ In `judge`, a failed build counts as an active stop even if the settings
 request a trial. Only a loaded trial reports under `tried`. An incomplete
 build returns 1 with or without `--spill`. A refused map takes precedence
 and returns 3. A blocked cache path, a missing checker or invalid Ruff
-settings return 2. Read the setup error on stderr. There is no report.
+settings return 2. Read stderr or `cli.problems` with `lox --json judge`. There are no verdicts.
 Fix the build before using `--keep`.
+
+Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nursery/data/trays.json --json --limit 10`. Read `cli.page.totals` before counting results. Keep the full output for comparison.
 
 ## Which command proves a rule runs?
 
@@ -40,8 +42,9 @@ Fix the build before using `--keep`.
 
 An `ok` from `check` means the Python source passed both sets of examples
 with the current measurements, settings and budgets. It includes trial rules.
-A rule failure exits 1, a setup error 2. Read stderr for the compiler's
-file, line and column. Fix the expression there and check again.
+A rule failure exits 1, a setup error 2. Read the compiler diagnostic on stderr or in
+`cli.problems` with `lox --json check FOLDER`. Each entry names the rule,
+file and line when known. Fix the expression there and check again.
 
 Select Python rules by id or by path, using the same path prefix as the
 folder. A filtered check first loads the whole Python folder. A broken
@@ -77,8 +80,9 @@ bytes. It always runs the examples and map again when asked. The cache is
 local to a trusted checkout. Use a separate checkout for concurrent builds.
 
 `try` closes the map after each rule. It also finishes that rule's thread
-to free the slots kept for earlier drawings. It prints one result at a time,
-in file order. On a first run in one shared session the process grew from
+to free the slots kept for earlier drawings. Text and the original local
+`--json` stream one result at a time. The new envelope collects the reports
+in file order before paging them. On a first run in one shared session the process grew from
 34 to 74 MiB. Smaller type checks alone made no difference to that growth.
 
 ## Time to check

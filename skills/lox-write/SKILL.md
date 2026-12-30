@@ -11,10 +11,12 @@ import it and Ruff can edit it. The wheel builds Python.
 1. Read the schema. Search **before writing**. Substitute your field and question.
 
    ```sh
-   lox find . Bin.level
+   lox find . Bin.level --json --limit 10
    lox find . --words "too full"
    lox find . --words "crosses itself"
    ```
+
+   Check `cli.page` for omitted matches. Use `--json` alone for all results.
 
    Before writing a measurement or computing it outside the rule, search
    by what it does. Check the measurements even if no rule matches. See
@@ -89,3 +91,14 @@ A build error or refused map leaves the last comparison in place.
 Read fuzz advice and missed branches even on exit 0. Keep the seed and
 exact failing rows. Verify any suggested expectation by hand. Exit 1 means
 a failure, 2 a setup error or incomplete search. Report what remains untested.
+
+For the first by id use `side = in_order(walk.beside)` from `loxodrome.rules`.
+Skip an empty list before reading `side[0].pace`. Repeats remain.
+For the fastest first use `in_order(side, lambda w: -w.pace)`.
+Test tied readings in both input orders and a missing key.
+
+For connected walks, import `reachable` and write
+`side = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)`.
+Use `len(side)` for other walks. Add one for the start. Test a cycle, a shared
+destination and a missing list. A third argument limits steps and gives
+a gap if another thing is reachable. Pieces still need the whole component.

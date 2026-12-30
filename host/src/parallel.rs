@@ -38,6 +38,7 @@ pub(crate) struct Output {
   pub notes: Vec<String>,
   pub costs: Option<Vec<Cost>>,
   pub exhausted: bool,
+  pub unmeasured: bool,
   pub batch: Option<crate::spill::Batch>,
 }
 
@@ -48,9 +49,10 @@ pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool, dir: Option<&P
   let exhausted = rule.step_limit.is_some() && rule.running.out_of_fuel;
   if exhausted {
     said = Err(format!(
-      "{} exhausted its step budget after {} calls",
+      "{} exhausted its step budget after {} calls. {}",
       rule.id(),
-      rule.asked().judged
+      rule.asked().judged,
+      crate::running::STEP_HINT
     ));
   }
   let notes = if said.is_ok() { rule.notes() } else { Vec::new() };
@@ -62,6 +64,8 @@ pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool, dir: Option<&P
     notes,
     costs: None,
     exhausted,
+    // Count before the worker goes away, including for disk batches.
+    unmeasured: rule.asked().judged == rule.asked().nothing,
     batch: rule.batch.take(),
   }
 }

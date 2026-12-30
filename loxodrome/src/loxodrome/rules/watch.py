@@ -43,25 +43,30 @@ def run(args: argparse.Namespace) -> int:
     if args.once:
         with suppress(FileNotFoundError, json.JSONDecodeError):
             last = json.loads(state.read_text(encoding="utf-8"))
+    structured = getattr(args, "structured", False)
     before = core.selected()
     try:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
             try:
-                return _loop(watch, last, state if args.once else None, args.json)
+                return _loop(watch, last, state if args.once else None, args.json, structured)
             finally:
                 if watch.opened is not None:
                     core.drop_map(watch.opened)
                 core.select(before)
     except KeyboardInterrupt:
+        if structured and args.once:
+            raise
         return 130
 
 
-def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
+def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool, structured: bool) -> int:
     previous = None
+    waiting = None
     while True:
         current = watch.inputs()
         if state is None and current == previous:
+            waiting = None
             # Check the rule and its settings often. Sweep helpers every 200 ms.
             for _ in range(5):
                 time.sleep(POLL)
@@ -69,35 +74,52 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     break
             continue
         if state is None:
-            time.sleep(POLL)
-            if current != watch.inputs() or Path(".git/index.lock").exists():
+            now = time.monotonic()
+            if waiting is None:
+                waiting = now
+            elif now - waiting >= 2:
+                print("Watch is behind. Waiting for inputs to settle.", file=sys.stderr, flush=True)
+                waiting = now
+            # A writer can pause after truncating the file. Give empty settings a full helper interval.
+            stamp = current["settings"]
+            time.sleep(5 * POLL if stamp and stamp[-1] == 0 else POLL)
+            if watch.changed(current):
                 continue
         try:
             result = watch.evaluate(current)
         except (SchemaError, ValueError, OSError) as error:
             result = {"build": {"error": str(error)}}
-        if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
+        if state is None and watch.changed(current):
             continue
-        previous = current
         report = result.get("judge", {})
         good = bool(report) and not report["problems"]
         changes = _diff(last, result) if good else []
+        status = int(bool(report["stopped"])) if good else 3 if report else 2
+        if structured:
+            from loxodrome.output import json_line, problem
+
+            failure = result.get("build", {}).get("error")
+            issues = [problem(failure, "Fix the build and save again.")] if failure else []
+            line = json_line("watch", status, dict(result, diff=changes), issues)
+        elif machine:
+            line = json.dumps(dict(result, diff=changes), ensure_ascii=False)
+        else:
+            line = _text(result, changes)
+        # Comparing and formatting a large report can outlast a save.
+        if state is None and watch.changed(current):
+            continue
+        if state and good:
+            state.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=state.parent) as tmp:
+                out = Path(tmp) / "last.json"
+                out.write_text(json.dumps(result), encoding="utf-8")
+                out.replace(state)
+        print(line, flush=True)
+        previous, waiting = current, None
         if good:
             last = result
-            if state:
-                state.parent.mkdir(parents=True, exist_ok=True)
-                with TemporaryDirectory(dir=state.parent) as tmp:
-                    out = Path(tmp) / "last.json"
-                    out.write_text(json.dumps(last), encoding="utf-8")
-                    out.replace(state)
-        if machine:
-            print(json.dumps(dict(result, diff=changes), ensure_ascii=False), flush=True)
-        else:
-            print(_text(result, changes), flush=True)
         if state:
-            if not good:
-                return 3 if report else 2
-            return int(bool(report["stopped"]))
+            return status
 
 
 def _stamp(path: Path | str) -> Stamp | None:
@@ -141,6 +163,9 @@ class _Watch:
             self.scan(self.use / "rules", (self.file.suffix,))
             self.scan(self.use / "measures", (".wasm", ".rs", ".toml", ".py"))
         return dict(sources={p: _stamp(p) for p in (*self.paths, *self.imports)}, **self.primary())
+
+    def changed(self, current: Record) -> bool:
+        return current != self.inputs() or Path(".git/index.lock").exists()
 
     def primary(self) -> Record:
         return dict(

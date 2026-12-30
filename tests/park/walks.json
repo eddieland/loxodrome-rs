@@ -1,10 +1,10 @@
 {
   "crs": "OGC:CRS84",
   "walk": [
-    {"id": "W", "left": "WL", "right": "WR", "kerb": ["WL", "WR"]},
-    {"id": "S", "left": "SL", "right": "SR", "kerb": ["SL", "SR"]},
-    {"id": "F", "left": "WL", "right": "far", "kerb": ["WL", "far"]},
-    {"id": "P", "left": "polar", "right": "north", "kerb": ["polar", "north"]}
+    {"id": "W", "geometry": [[0, 13566], [89832, 13566]], "left": "WL", "right": "WR", "kerb": ["WL", "WR"]},
+    {"id": "S", "geometry": [[0, 13566], [17966, 13566]], "left": "SL", "right": "SR", "kerb": ["SL", "SR"]},
+    {"id": "F", "geometry": [[0, 27132], [89832, 27132]], "left": "WL", "right": "far", "kerb": ["WL", "far"]},
+    {"id": "P", "geometry": [[0, 89999998500], [90000000000, 89999900000]], "left": "polar", "right": "north", "kerb": ["polar", "north"]}
   ],
   "kerb": [
     {"id": "WL", "geometry": [[89832, 27132, null], [0, 27132, null]]},

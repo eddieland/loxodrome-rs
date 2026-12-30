@@ -673,3 +673,28 @@ def test_check_reloads_the_edited_declaration(garden: Path) -> None:
     assert "FAILS swing.a: 7 examples" in checked and "KeyError" in checked
     assert "import os" not in path.read_text()
     run(garden, "compile", "rules/a.py", code=2)
+
+
+def test_check_json_keeps_compiler_locations_and_mixed_ids(garden: Path) -> None:
+    file = garden / "rules/a.py"
+    file.write_text(file.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
+    other = garden / "rules/other.ts"
+    other.write_text('export default rule({ /* id: "other", */ id: "swing.b" });')
+    report = json.loads(run(garden, "--json", "check", ".", code=1))
+    assert report["cli"]["exit"] == 1 and not report["cli"]["ok"]
+    assert [(r["id"], r["ok"]) for r in report["rules"]] == [("swing.a", False), ("swing.b", False), ("swing.c", True)]
+    compiler, duplicate = report["cli"]["problems"]
+    assert compiler["file"] == "rules/a.py" and compiler["rule"] == "swing.a"
+    assert "write `x * x`" in compiler["message"] and "**" in file.read_text().splitlines()[compiler["line"] - 1]
+    assert (
+        duplicate["rule"] == "swing.b"
+        and "rules/b.py" in duplicate["message"]
+        and "rules/other.ts" in duplicate["message"]
+    )
+    page = json.loads(run(garden, "check", ".", "--json", "--limit", "1", "--offset", "2", code=1))
+    assert page["rules"] == report["rules"][2:] and page["cli"]["page"]["totals"]["cli.problems"] == 2
+    other.write_text('export default rule({ id: "swing." + "b" });')
+    refused = json.loads(run(garden, "--json", "check", ".", "swing.c", code=2))
+    assert refused["cli"]["exit"] == 2 and not refused["rules"]
+    [issue] = refused["cli"]["problems"]
+    assert issue["file"] == "rules/other.ts" and "cannot read the rule id" in issue["message"]
