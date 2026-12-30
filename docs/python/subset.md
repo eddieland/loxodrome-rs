@@ -177,6 +177,11 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `seats == [3, 1, 2]` | list[int] cannot be compared with list[int] | `all(a == b for a, b in zip(seats, [3, 1, 2], strict=True))` |
 | `count and slope` | as a value, `and` joins only what is true or false. So does `or` after such a value. Write `… if … else …` | `slope if count else 0.0` |
 | `6 / (2 * m)` | A number divided by Length gives an inverse unit. Divide two quantities of the same kind for a ratio. | `m(6 / 2)` |
+| `gap / 2 * m` | This is already a Length, leave out * m. | `gap / 2` |
+| `m * m` | Give each unit a number before multiplying, as in m(5) * m(2). | `m(5) * m(2)` |
+| `bearing(350) < bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) > deg(0)` |
+| `bearing(350) - bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(10).turn_to(bearing(350))` |
+| `bearing(350) * 2` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) * 2` |
 | `gap > 0` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `gap > Length.zero()` |
 | `m(2) == 2` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `m(2) == m(2)` |
 | `m(1) + 2` | `+` does not work with Length and int. Give the number a unit, such as mm(300) | `m(1) + m(2)` |
