@@ -41,7 +41,7 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    self.shared.used.operations.insert("lox.in_order");
+    self.shared.used.calls.insert("in_order".to_owned());
     let (list, key) = match (values, named) {
       ([list], []) => (list, None),
       ([list, key], []) => (list, Some(key)),

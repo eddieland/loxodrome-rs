@@ -113,7 +113,7 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Task | Start here | Reference |
 | --- | --- | --- |
 | Describe your data | <a name="what-there-is-on-a-map"></a>[Schema](docs/geometry.md#what-there-is-on-a-map) · <a name="a-map"></a>[Map rows](docs/geometry.md#a-map) | [Tables](docs/tables.md) · <a name="judge-a-window"></a>[Survey windows](docs/coverage.md) |
-| Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [All three languages](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
+| Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [Choose a language](docs/languages.md) · [Rule examples](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
 | Set limits | <a name="several-numbers-in-one-rule"></a>[Several limits](docs/limits.md#several-numbers-in-one-rule) | <a name="limits-for-others-and-rules-on-trial"></a>[Profiles and trials](docs/limits.md#limits-for-others-and-rules-on-trial) |
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
 | Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | [Join places with `line_through`](docs/python/write.md#join-places) · <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |

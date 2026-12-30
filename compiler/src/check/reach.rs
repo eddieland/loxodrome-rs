@@ -23,7 +23,7 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    self.shared.used.operations.insert("lox.reachable");
+    self.shared.used.calls.insert("reachable".to_owned());
     let (start, neighbours, steps) = match (values, named) {
       ([start, next], []) => (start, next, None),
       ([start, next, limit], []) => (start, next, Some(limit)),

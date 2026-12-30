@@ -47,6 +47,17 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
   if section(module, "lox.in_order").is_some() {
     facts["in_order"] = json!(true);
   }
+  if let Some(bytes) = section(module, "lox.calls")
+    && let Ok(calls) = serde_json::from_slice::<Vec<String>>(bytes)
+  {
+    facts["calls"] = json!(calls);
+  }
+  // Older modules only mark the presence of a test, with an empty section.
+  if let Some(bytes) = section(module, "lox.asks_known")
+    && let Ok(properties) = serde_json::from_slice::<Vec<usize>>(bytes)
+  {
+    facts["known_properties"] = json!(properties);
+  }
   let mut reads = Reads::default();
   let file = facts["files"][0].as_str().unwrap_or_default();
   let symbolic = file.ends_with(".py") || file.ends_with(".ts");

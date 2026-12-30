@@ -44,7 +44,7 @@ def in_order(things: Sequence[_T], key: Callable[[_T], float | Quantity] | None 
 
 
 def reachable(start: _T, neighbours: Callable[[_T], Sequence[_T]], steps: int | None = None) -> list[_T]:
-    """All other reachable things once, by hop count then id.
+    """Visit connected things once in breadth first order, breaking ties by id. Excludes the start.
 
     Read neighbours once per visited thing, starting at start. Propagate gaps.
     If a new thing lies beyond steps, raise cannot_measure at the frontier.

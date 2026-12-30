@@ -1,4 +1,4 @@
-# Find a rule before writing one
+# Find a rule or measurement
 
 Start with the field the rule would need. To ask about a speed limit on a lane,
 use `lox find FOLDER Lane.speed_limit`. In the invented park, try
@@ -14,6 +14,40 @@ lox find --like tests/park/rules/chute_ends.py
 follow `Chute -> into -> depth`. The latter asks `sand` in a measurement
 module. An example that draws a pit or a comment about depth cannot make
 a rule match this query.
+
+## Find a measurement
+
+Try `lox find tests/park --words crosses itself`. Even with an empty
+`rules/`, the measurements show `own_crossings(one: Thing) -> list[Place]`.
+Use it on a line or the border of an area. Use `crossings` for two.
+See [which Python word to use](python/write.md#find-a-measurement).
+
+Try a name or a short phrase such as “self intersection”, “how far”
+or “area of a polygon”. The search uses a small set of synonyms and
+can match a description’s first sentence, such as “Every drawn position”.
+Read the line under each match. For “How far along the line is this point?”
+use `length_before`. For the shortest distance from the point to the line
+use `distance_to`.
+
+Use `lox find FOLDER --measurements` to browse what this schema can use.
+A folder with points alone has no line width.
+“Count the posts” finds `how_many`. “Temperature of the sand” finds no
+measurement, even though the park has one for sand depth.
+
+A single `measure:NAME` also shows the matching declaration alongside
+rules with that compiled use. Other use filters narrow the rules.
+The measurements come from the engine, the Python rule library and the
+schema, including custom declarations built in `measures/`. A declaration
+can be found before its module is built. Import custom words from
+`kinds.py` and supply the matching module to run them.
+
+Each result gives the Python signature, meaning, result unit, kinds in
+this schema and an example rule when the call can be identified. The
+compiler records which library calls it resolved. For `knows`, it also
+records the properties tested. A rule that tests a drawing cannot serve
+as an example of `knows` on a value or link. With an older module
+that lacks this information, a generated measurement can still have an
+example if the rule calls its import directly.
 
 ## Ask by use
 
@@ -46,9 +80,14 @@ external profiles or predict a verdict.
 
 ## Ask by words or by example
 
-`--words` accepts any matching word or simple English form. Rare words and
-titles count more. Check the matching line from the id, title, description,
-settings or example name. Add a use filter to narrow the hits.
+For rules, `--words` takes one argument. Quote a phrase to rank rules by
+all its words. In `lox find tests/park --words water Pit.depth`, only rules
+that can read `Pit.depth` qualify. The measurement search can also read
+an unquoted phrase such as `--words crosses itself`.
+
+A rule can match any word or simple English form. Rare words and titles
+count more. Check the matching line from the id, title, description,
+settings or example name.
 
 `--like` takes a module or rule with its usual build inputs. A Python draft
 and its TOML can sit beside `schema.toml`. It shows up to five neighbours,
@@ -74,17 +113,20 @@ a build for judging. The optional `.lox-find.json` index checks layout,
 measurement and rule digests.
 [Time 200 compiled rules](../bench/find.py) with `python -m bench.find`.
 
-`--json` gives `format: 1`, `rules`, `unused` and `limitations`. Each hit has
+`--json` gives `format: 1`, `rules`, `measurements`, `unused` and `limitations`.
+Each measurement has `name`, `signature`, `about`, `unit`, `kinds`, `source`
+and a rule id in `rule` (or `null`). Each rule hit has
 `id`, `title`, `file`, `line`, `reason`, `matches`, all `uses`, and where
 applicable `score`, `excerpt` and `similarity`. A binary alone has no source
 line to open (`null`) or TOML comments. Exit 0 includes no hits. Setup and
-usage errors exit 2. For a field or word search, “No matches” means the search
-examined rules. “No rules to search” means the folder had no candidates.
+usage errors exit 2. An empty search names its scope and suggests the
+next command. “No rules to search” means the folder had no candidates.
 Check the path before starting a new rule. A draft given to `--like`
 is excluded from its own results.
 
 Try `lox find tests/park --words "first by id"`, `--words connected`, `--words "breadth first"` or
-`--words downstream`. The Python and TypeScript compilers mark uses of
+`--words downstream`. These queries also find the helpers before you write a rule.
+The Python and TypeScript compilers record uses in `lox.calls` for
 `in_order` and `reachable`, including in called helpers. Search adds
 the corresponding vocabulary even when the rule title omits it.
 For Rust and older builds search uses the wording in the rule and examples.

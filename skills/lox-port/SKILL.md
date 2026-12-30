@@ -14,6 +14,15 @@ description: Move an existing check from another system to loxodrome. Match its 
    id. Search before adding it. Use the project's schema and Python rules
    as patterns. For a new project, see [preparing the map](references/compare.md).
    Source builds can reformat rules.
+
+   Before writing a measurement or computing it outside the rule, search
+   by what it does. Check the measurements even if no rule matches. See
+   “Find a measurement” in the Python guide under “Write a rule”.
+   For example, `kinds.py` supplies `own_crossings` and `crossings`.
+
+   ```sh
+   lox find . --words "crosses itself"
+   ```
 3. Work out edge examples before coding. Return the reading. Put policy in
    TOML. Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)

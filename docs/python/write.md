@@ -5,6 +5,35 @@ kind of thing at a time. The schema gives that thing its fields.
 The Python function measures it. A TOML file beside the function sets
 the limit and explains why it matters.
 
+## Find a measurement
+
+Run `lox find . --words crosses itself` beside `schema.toml`. With a line
+or an area, you can find crossings even before any rule uses them.
+Import generated functions from `kinds.py`, for example
+`from kinds import own_crossings`. A kerb crosses or touches itself if
+`len(own_crossings(kerb)) > 0`. A closed line alone does not count.
+
+| What do you want to know? | Which word? |
+| --- | --- |
+| Where a line or border crosses itself | `own_crossings` |
+| Where two lines or borders touch or overlap | `crossings` |
+| A line through places in order | `line_through` |
+| How far apart two drawings are | `distance_to` |
+| Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
+| Which neighbours are closest | `near` |
+| Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
+| Steepest slope along a surveyed line | `heights`, `max_rate` |
+| A stretch between two offsets | `between` |
+
+Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
+`near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
+`heights(line).between(start, end).max_rate()` for the greatest absolute slope.
+
+Write a custom measurement in Rust when the available words fall short and
+you need one implementation shared across rule languages.
+Building it needs a checkout, as shown in
+[Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
+
 ## Choose the comparison
 
 | Allowed answers | Limit |
