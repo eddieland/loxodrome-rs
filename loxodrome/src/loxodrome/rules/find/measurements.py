@@ -290,6 +290,7 @@ _METHODS = {
     "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
+    "line_through": "Place",
     "near": "located",
     "near_if_covered": "located",
     "nearest_gap": "Line",

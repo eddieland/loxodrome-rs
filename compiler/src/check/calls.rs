@@ -205,10 +205,11 @@ impl Body<'_, '_> {
         return self.checked_math(math, value, thing, at, out);
       }
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
-      Some(Item::Known("line_through")) => {
+      Some(Item::Known(word @ "line_through")) => {
         let ([places], []) = (values, named) else {
           return Err(Problem::new(at, "write line_through(places)"));
         };
+        self.shared.used.calls.insert(word.to_owned());
         return self.line_through(places, at, out);
       }
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {

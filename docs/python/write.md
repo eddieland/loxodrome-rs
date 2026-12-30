@@ -17,6 +17,7 @@ Import generated functions from `kinds.py`, for example
 | --- | --- |
 | Where a line or border crosses itself | `own_crossings` |
 | Where two lines or borders touch or overlap | `crossings` |
+| A line through places in order | `line_through` |
 | How far apart two drawings are | `distance_to` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Which neighbours are closest | `near` |
@@ -24,8 +25,8 @@ Import generated functions from `kinds.py`, for example
 | Steepest slope along a surveyed line | `heights`, `max_rate` |
 | A stretch between two offsets | `between` |
 
-Call `distance_to` on a drawing or place. Import `near`, `nearest_gap`,
-`paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
+Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
+`near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
 `heights(line).between(start, end).max_rate()` for the greatest absolute slope.
 
 Write a custom measurement in Rust when the available words fall short and

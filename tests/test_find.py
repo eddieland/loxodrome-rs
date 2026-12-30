@@ -645,6 +645,22 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert examples["sand"] == "chute.drops"
 
 
+def test_line_through_needs_places_and_a_resolved_example(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+    [join] = [w for w in words if w["name"] == "line_through"]
+    assert join["signature"] == "line_through(places: Iterable[Place], /) -> Line"
+    assert join["kinds"] == ["Chute", "Frame", "Kerb", "Net", "Pit", "Post", "Slide"]
+    assert join["source"] == "loxodrome.rules" and join["unit"] == "none"
+    assert "Join two or more places" in join["about"] and join["rule"] is None
+
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/walk_middle.wasm").write_bytes(_module(PARK / "rules/walk_middle.py"))
+    for query in ("line_through", "line through places"):
+        result = json.loads(find(tmp_path, "--words", query, "--json"))
+        assert result["measurements"][0] == join | {"rule": "walk.middle"}
+
+
 def test_generated_example_and_shape_of_places(tmp_path: Path) -> None:
     shutil.copy(PARK / "schema.toml", tmp_path)
     (tmp_path / "rules").mkdir()
@@ -752,7 +768,7 @@ gives = "Length"
 """)
     result = json.loads(find(tmp_path, "--measurements", "--json"))
     names = {w["name"] for w in result["measurements"]}
-    assert {"distance_to", "near", "place", "direction_deg", "turn_deg"} <= names
+    assert {"distance_to", "near", "place", "line_through", "direction_deg", "turn_deg"} <= names
     assert not names & {
         "square_meters",
         "holds",
@@ -836,7 +852,7 @@ def test_named_drawing_is_not_an_owner_method(tmp_path: Path) -> None:
     words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
     lengths = {w["signature"] for w in words if w["name"] == "length"}
     assert lengths == {"GeoLine.length() -> Length"}
-    assert all(w["name"] not in {"nearest_gap", "length_before", "height_um"} for w in words)
+    assert all(w["name"] not in {"nearest_gap", "length_before", "height_um", "line_through"} for w in words)
 
 
 def test_a_plan_line_can_give_a_gap_but_not_a_slope() -> None:
