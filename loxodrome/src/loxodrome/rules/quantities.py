@@ -110,6 +110,9 @@ class Quantity:
 
     def _need(self, other: object, doing: str) -> None:
         if type(other) is not type(self):
+            if isinstance(other, Quantity) and type(self).__name__ == type(other).__name__:
+                name = type(self).__name__
+                raise TypeError(f"the schema's {name} and the built-in {name} cannot mix")
             plain = isinstance(other, (int, float)) and other == 0
             hint = f"use {type(self).__name__}.zero() for zero" if plain else "both need the same kind of unit"
             raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")

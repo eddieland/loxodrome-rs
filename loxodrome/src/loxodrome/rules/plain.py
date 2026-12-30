@@ -562,8 +562,8 @@ def _imports(
                     no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
                 direct.add(key)
     for number in numbers.values():
-        for item in (number.value, number.round_to, *(number.range or ())):
-            if isinstance(item, Amount) and item.word in UNITS and number.of not in direct:
+        for amount in (number.value, number.round_to, *(number.range or ())):
+            if isinstance(amount, Amount) and amount.word in UNITS and number.of not in direct:
                 no(number.arg, f"the schema's {number.of} and the built-in {number.of} cannot mix")
     for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
