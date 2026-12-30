@@ -283,13 +283,14 @@ def boundaries(h: Hosts) -> None:
         assert len(findings) == count and all(k[0] == "finding" and k[2] == 1 for k in findings)
     rows = limits()
     bands(rows, h.compare(rows))
-    rows["chute"] = [
+    drawn: list[Any] = [
         dict(id="A", geometry=[[0, 0, 0], [10, 0, 3450]], is_wet=True, staffed=False),
         dict(id="B", geometry=[[4, -1, 0], [5, 3, 0], [4, -2, 0]], is_wet=False),
     ]
+    rows["chute"] = drawn
     both = h.compare(rows)
     # Both stations land on the same nanodegree. Only the second clears 1500 mm.
-    line, other = [[tuple(v[:2]) for v in c["geometry"]] for c in rows["chute"]]
+    line, other = [[tuple(v[:2]) for v in c["geometry"]] for c in drawn]
     hits = p.contacts(park.drawing(line[0], line), park.drawing(line[0], other))
     levels = [e.whole(p.decimal(3450 * t)) for _, t in hits]
     assert levels[0] < 1500 <= levels[1]
@@ -374,7 +375,8 @@ def transformations(h: Hosts) -> None:
 
 def unresolved(h: Hosts) -> None:
     # Only the valid permit gets a rule finding.
-    for walk in [dict(id="W", pace=101), dict(id="W", pace=101, kerb=[])]:
+    walks: list[dict[str, Any]] = [dict(id="W", pace=101), dict(id="W", pace=101, kerb=[])]
+    for walk in walks:
         walk["geometry"] = [[0, 0], [1000, 0]]
         answers = h.compare(dict(crs=CRS, permit=[dict(id="U", signed=False)], walk=[walk]))
         park.expect(answers, "permit.signed/U", True, 1)

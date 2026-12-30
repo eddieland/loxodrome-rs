@@ -9,7 +9,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from copy import copy
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from loxodrome.rules import core
@@ -385,7 +385,7 @@ def test_the_next_rule_judges_the_same_map(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_a_rule_that_does_not_end_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    def ends_never(swing: Swing) -> Measured:
+    def ends_never(swing: Swing) -> NoReturn:
         while True:
             try:
                 assert swing.seats < 0
@@ -417,7 +417,7 @@ def test_a_budget_without_a_reason_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_rule_is_stopped_also_if_something_catches_the_first_alarm(monkeypatch: pytest.MonkeyPatch) -> None:
-    def ends_never(_swing: Swing) -> Measured:
+    def ends_never(_swing: Swing) -> NoReturn:
         with suppress(BaseException):  # As the text of an `assert` of pytest does.
             while True:
                 pass

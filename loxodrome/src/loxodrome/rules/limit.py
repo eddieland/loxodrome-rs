@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import signal
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
@@ -23,7 +23,7 @@ class _TooLong(BaseException):
 
 
 @contextmanager
-def within(seconds: float, rule: Loaded) -> Iterator[None]:
+def within(seconds: float, rule: Loaded) -> Generator[None]:
     """Limit the time spent inside a block of interpreted Python.
 
     The alarm uses `seconds` multiplied by the rule's budget in

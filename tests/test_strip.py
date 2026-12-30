@@ -3,7 +3,7 @@
 import json
 import math
 import random
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -20,7 +20,7 @@ Pair = tuple[int, int]
 
 
 @contextmanager
-def _sides(left: list[Pair], right: list[Pair], home: Pair = (0, 0)) -> Iterator[tuple[Place, Slide, Slide]]:
+def _sides(left: list[Pair], right: list[Pair], home: Pair = (0, 0)) -> Generator[tuple[Place, Slide, Slide]]:
     rows = {
         "crs": "OGC:CRS84",
         "post": [{"id": "P", "geometry": home}],
