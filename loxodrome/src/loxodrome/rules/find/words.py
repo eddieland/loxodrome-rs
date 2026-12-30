@@ -52,7 +52,11 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
     # A lowered helper can be invisible in the author's wording. Keep the
     # evidence separate from the actual title and from map dependencies.
     if section.get("reachable") or re.search(r"\breachable\b", rule["text"], re.IGNORECASE):
-        add("operation", "reachable: connected things downstream through links, by hop count", file)
+        add(
+            "operation",
+            "reachable follows links downstream to connected things in breadth first order and excludes the start",
+            file,
+        )
     if section.get("in_order"):
         add("operation", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)
@@ -76,7 +80,9 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
 
 def tokens(text: str) -> set[str]:
     """Case-fold, split identifiers and handle simple English inflections."""
-    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    # Keep "breadth first" distinct from "first by id" in both searches.
+    text = re.sub(r"\bbreadth[\s-]+first\b", "breadth", text.casefold())
+    words = set(re.findall(r"[^\W_]+", text))
     return {_stem(w) for w in words - _COMMON}
 
 
