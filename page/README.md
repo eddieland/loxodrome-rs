@@ -3,12 +3,12 @@
 Loxodrome checks map data against rules you write in Python, TypeScript or Rust.
 
 This package runs trusted WebAssembly rules in Node or a browser. To write rules in TypeScript or Rust, use the [checkout](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md). Install from npm with
-`npm install --save-exact @eddieland/loxodrome@0.1.0`. The package includes the WebAssembly engine,
+`npm install --save-exact @eddieland/loxodrome@0.1.1`. The package includes the WebAssembly engine,
 ES modules and TypeScript declarations. It has no install scripts or runtime dependencies.
 
 If you already have a layout, compiled rule and JSON map, you can run them without Python.
 For the park example, start in an empty folder with the npm install above. In that folder run `uv init --bare --name park --python 3.12`,
-`uv add loxodrome==0.1.0` and `mkdir rules data`. Copy the four files in
+`uv add loxodrome==0.1.1` and `mkdir rules data`. Copy the four files in
 [Rules on a map of your own](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/README.md#rules-on-a-map-of-your-own).
 Run `uv run lox compile rules/tree_load.py` beside `schema.toml`. It writes the two files under
 `target/try/`. Save this example as `judge.mjs` in the same project and run `node judge.mjs`.
