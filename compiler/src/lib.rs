@@ -137,9 +137,9 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
-  let plain = plain::lower(&mut trees[0].1)?;
+  let form = plain::lower(&mut trees[0].1)?;
   let mut world = World::read(&trees, false, generated)?;
-  world.plain = plain;
+  world.form = form;
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
   let any = decorated.iter().any(|(_, above)| above.iter().any(is_rule));
@@ -217,7 +217,7 @@ fn made(
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
   let world = read(files, generated)?;
-  if world.plain && said["plain_source"] != loxodrome_digest::digest(&files[0].1) {
+  if world.form != plain::Form::Legacy && said["plain_source"] != loxodrome_digest::digest(&files[0].1) {
     return Err(Problem::new(
       Span::TOP,
       "the declaration does not match this source. Run `lox said` again",
@@ -309,9 +309,22 @@ fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -
   }
   let code = checked(world, &rule)?;
   let mut section = said.clone();
-  if world.plain {
+  if world.form != plain::Form::Legacy {
     // Build input only. Keep source checks out of the executable section.
     section.as_object_mut().unwrap().shift_remove("plain_source");
+  }
+  // Older declarations can still describe numeric rules completely.
+  // Never advertise format 3 for a new return code, import or rounding step.
+  let declared = &section["rule"];
+  if section["format"] == 3
+    && (world.form == plain::Form::Decisions
+      || declared["limit"].is_null()
+      || declared["limit"].get("round_to").is_some()
+      || declared["numbers"]
+        .as_array()
+        .is_some_and(|ns| ns.iter().any(|n| n.get("round_to").is_some())))
+  {
+    section["format"] = json!(4);
   }
   section["properties"] = json!(world.properties_of(&code.used));
   section["kinds"] = json!(world.tables_of(&code.used));

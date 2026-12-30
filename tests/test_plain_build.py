@@ -296,3 +296,20 @@ def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error
     file.write_text(DUAL.replace('Skip("step")', answer))
     with pytest.raises(SchemaError, match=error):
         settings.read(file)
+
+
+@pytest.mark.parametrize("decisions", [False, True])
+def test_format_three_declaration(tmp_path: Path, decisions: bool) -> None:
+    from tests.test_verdicts import CROSSINGS
+
+    source = CROSSINGS if decisions else Path("tests/plain/rules/post_apron.py").read_text()
+    compile_rule(tmp_path, source)
+    file, said, wasm = (tmp_path / f"dual.{ext}" for ext in ("py", "json", "wasm"))
+    section = json.loads(said.read_text())
+    section["format"] = 3
+    said.write_text(json.dumps(section))
+    assert core.command("compile", [str(file), str(said), str(wasm)]) == 0
+    data = wasm.read_bytes()
+    assert json.loads(core.rule_section(data))["format"] == (4 if decisions else 3)
+    assert (b"emit_decided" in data) == decisions
+    core.WatchRule(SCHEMA.layout, data, [], 1)

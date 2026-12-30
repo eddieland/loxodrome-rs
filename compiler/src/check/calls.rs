@@ -733,8 +733,8 @@ impl Body<'_, '_> {
     out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
     self.fail_if(code(Fault::Measured, at), out);
     // Preserve the target across the branch for either kind of answer.
-    let plain = self.shared.world.plain;
-    if plain {
+    let decisions = self.shared.world.form == crate::plain::Form::Decisions;
+    if decisions {
       let target = self.local(ValType::I32);
       out.extend([
         set(target),
@@ -760,7 +760,7 @@ impl Body<'_, '_> {
     out.extend([get(address), Op::W(W::I32Load(offset(AT, 2)))]);
     out.push(Op::Mark(Some(address)));
     Self::word("emit", out);
-    if plain {
+    if decisions {
       out.push(Op::W(W::End));
     }
     self.fail_if(code(Fault::Measured, at), out);
@@ -880,10 +880,10 @@ impl Body<'_, '_> {
 
   /// It lies in memory, so that `at` and `show` change it wherever it is known.
   fn new_measured(&mut self, is: i32, at: Span, out: &mut Vec<Op>) -> u32 {
-    let plain = self.shared.world.plain;
-    out.push(Op::W(W::I32Const(if plain { MEASURED + 8 } else { MEASURED })));
+    let decisions = self.shared.world.form == crate::plain::Form::Decisions;
+    out.push(Op::W(W::I32Const(if decisions { MEASURED + 8 } else { MEASURED })));
     let address = self.help(Helper::Alloc, at, out);
-    if plain {
+    if decisions {
       out.extend([
         get(address),
         Op::W(W::I32Const(0)),

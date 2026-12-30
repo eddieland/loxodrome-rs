@@ -168,33 +168,43 @@ struct Checks {
   // compilation erase the handles without passing any threshold values.
   helpers: BTreeMap<String, Vec<Parameter>>,
   scopes: BTreeMap<String, Limits>,
+  form: Form,
 }
 
-pub(super) fn lower(file: &mut File) -> Done<bool> {
+/// Only Pass, Fail and reasoned Skip need the extra status word and ABI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Form {
+  #[default]
+  Legacy,
+  Numeric,
+  Decisions,
+}
+
+pub(super) fn lower(file: &mut File) -> Done<Form> {
   // Measured imported as Result still declares a legacy rule.
   if !file
     .imports
     .iter()
     .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Result" && here == "Result")
   {
-    return Ok(false);
+    return Ok(Form::Legacy);
   }
   let functions = &mut file.inside.functions;
   let Some(main) = functions
     .iter_mut()
     .find(|f| f.decorator.is_some() && f.returns.as_ref().is_some_and(|e| name(e) == "Result"))
   else {
-    return Ok(false);
+    return Ok(Form::Legacy);
   };
   let Some(Expr {
     kind: Kind::Call(word, _, options),
     ..
   }) = &mut main.decorator
   else {
-    return Ok(false);
+    return Ok(Form::Legacy);
   };
   if name(word) != "rule" {
-    return Ok(false);
+    return Ok(Form::Legacy);
   }
   if options
     .iter()
@@ -256,6 +266,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
     .collect();
   let mut checks = Checks {
     primary,
+    form: Form::Numeric,
     helpers,
     scopes,
     required,
@@ -282,7 +293,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
   file
     .imports
     .push(("loxodrome.rules".into(), " point".into(), at, " point".into()));
-  Ok(true)
+  Ok(checks.form)
 }
 
 impl Checks {
@@ -399,6 +410,7 @@ impl Checks {
       if word != "Skip" && !self.required.is_empty() {
         return Err(Problem::new(at, "a rule with limits must return check(…)"));
       }
+      self.form = Form::Decisions;
       let status = match word {
         "Pass" => 3,
         "Fail" => 4,

@@ -171,7 +171,12 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   helpers.iter().for_each(|helper| write(&helper_body(*helper)));
   own.iter().for_each(|one| write(&one.body()));
   code.functions.iter().for_each(|function| write(&function.body));
-  write(&entry(code, STEPS * i64::from(times), marked, world.plain));
+  write(&entry(
+    code,
+    STEPS * i64::from(times),
+    marked,
+    world.form == crate::plain::Form::Decisions,
+  ));
 
   let mut module = Module::new();
   module.section(&types.section()).section(&imports).section(&functions);
@@ -350,7 +355,7 @@ fn helper_body(helper: Helper) -> Body {
 }
 
 /// Starts each call afresh, and puts the answer where the host reads it.
-fn entry(code: &Code, steps: i64, marked: bool, plain: bool) -> Body {
+fn entry(code: &Code, steps: i64, marked: bool, decisions: bool) -> Body {
   let mut ops = vec![
     W::I32Const(0),
     W::GlobalSet(FAILED),
@@ -419,7 +424,7 @@ fn entry(code: &Code, steps: i64, marked: bool, plain: bool) -> Body {
     W::If(BlockType::Empty),
   ]);
   more.extend(end(1));
-  if plain {
+  if decisions {
     more.extend([
       W::LocalGet(2),
       W::I32Load(at(crate::code::STATUS, 2)),
@@ -438,7 +443,7 @@ fn entry(code: &Code, steps: i64, marked: bool, plain: bool) -> Body {
   } else {
     [W::I64Load(at(MEASURED_AT + 4, 3)), W::I64Store(at(VALUE, 3))]
   });
-  if plain {
+  if decisions {
     more.push(W::End);
   }
   for (from, to) in [(MEASURED_AT, PLACE), (MEASURED_AT + 12, SHOWN)] {
@@ -459,7 +464,7 @@ fn entry(code: &Code, steps: i64, marked: bool, plain: bool) -> Body {
       W::I32Store(at(56, 2)),
     ]);
   }
-  if plain {
+  if decisions {
     more.extend([W::LocalGet(2), W::I32Load(at(crate::code::STATUS, 2))]);
   } else {
     more.push(W::I32Const(0));
