@@ -42,7 +42,7 @@ function start() {
   choice.onchange();
 }
 
-// This rule compares one swing at a time. Keep its passes for drawing
+// This rule compares one swing at a time. Keep passes and skips for drawing
 // without adding them to the ordinary report.
 function hear(rule) {
   const result = heard(core, rule, { recordPasses: true, recordSkips: true });

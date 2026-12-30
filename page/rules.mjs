@@ -135,9 +135,8 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
       said.stopped.push({ rule: id, why });
       continue;
     }
-    if (one.skipped) {
-      said.skipped ??= [];
-      for (const row of one.skipped) said.skipped.push(row);
+    if (recordSkips) {
+      for (const row of one.skipped ?? []) said.skipped.push(row);
     }
     // One by one: a call takes only so many values.
     if (recordPasses) {
