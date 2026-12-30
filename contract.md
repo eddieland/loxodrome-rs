@@ -280,10 +280,12 @@ TOML also checks the original decimal places in the token.
 
 Heights in a millimetre survey must be whole millimetres. For `2000.5`
 choose a finer unit in the schema and convert the data, or round before
-writing it. A height drawn with a `Length` in an example must convert
-back to the supplied count in its original unit, so `mm(2000.0000001)`
-fails even though ordinary quantity arithmetic rounds it to 2,000,000
-micrometres.
+writing it. When checking, trying, compiling or fuzzing a rule from
+source, a height drawn with a `Length` must convert back to the supplied
+count in its original unit. This rejects `mm(2000.0000001)`. When reading
+a compiled module, including one in a kept run, the engine retains the
+0.1.0 conversion. It rounds the quantity to whole micrometres before
+checking the survey unit.
 The [table adapter](docs/tables.md) rounds measured coordinates in
 degrees to the grid. Both strict import and recovery require heights
 to convert exactly from the source unit to the survey unit.

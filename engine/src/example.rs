@@ -74,6 +74,38 @@ enum Expected {
   },
 }
 
+/// At the source boundary the original count is still available. Inspect
+/// only surveyed vertices. Quantities in other fields keep their rounding.
+pub(crate) fn check_heights(schema: &Schema, examples: &Value) -> Result<(), String> {
+  for example in examples.as_array().into_iter().flatten() {
+    for thing in example["things"].as_array().into_iter().flatten() {
+      let Some(kind) = thing["kind"].as_str().and_then(|name| schema.kind(name).ok()) else {
+        continue;
+      };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing["values"][&p.name].as_array()) else {
+          continue;
+        };
+        for (i, vertex) in vertices.iter().enumerate() {
+          let Some(z) = vertex.get(2) else { continue };
+          let result = if z.is_object() {
+            crate::rule::height(schema, z, unit)
+          } else if let Some(count) = z.as_f64() {
+            crate::rows::exact(count).ok_or_else(|| crate::rows::height_advice(unit))
+          } else {
+            continue;
+          };
+          result.map_err(|why| {
+            let name = example["name"].as_str().unwrap_or("example");
+            format!("{name}, {} vertex {i}: {why}", p.column())
+          })?;
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
 /// Start a fresh check and count four drawings per example, including
 /// one near the date line. Clears recorded boundary coverage.
 ///
@@ -240,7 +272,17 @@ impl Example {
             point[1] = pos.lat_ndeg.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
               let unit = p.unit.as_deref().ok_or("unexpected height")?;
-              *z = json!(crate::rule::height(schema, z, unit).map_err(|why| format!("vertex {i}: {why}"))?);
+              // Modules, including those in kept runs, have always rounded
+              // quantities to whole micrometres before testing the survey unit.
+              let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
+              if what != "Length" {
+                return Err("expected a Length".into());
+              }
+              let h = um / schema.quantities["Length"][unit];
+              if (h - h.round()).abs() > 1e-8 {
+                return Err(format!("vertex {i}: {}", crate::rows::height_advice(unit)));
+              }
+              *z = json!(h.round() as i64);
             }
             Ok(Value::Array(point))
           };

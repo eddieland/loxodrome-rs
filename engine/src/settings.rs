@@ -139,6 +139,19 @@ struct Except {
 #[doc = "\n# Errors\nInvalid layout, declaration, units, limits or exception settings.\n"]
 /// The declaration and its `rule` member must both be JSON objects.
 pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
+  fill_rule(schema, said, file, false)
+}
+
+/// Check heights in newly drawn examples before compiling or testing a rule.
+/// Use [`fill`] to reapply settings to an existing module.
+///
+/// # Errors
+/// As for [`fill`], or a height is not whole in its survey unit.
+pub fn from_source(schema: &str, said: &str, file: &str) -> Result<String, String> {
+  fill_rule(schema, said, file, true)
+}
+
+fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<String, String> {
   let schema = Schema::read(schema)?;
   let mut said: Value =
     loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
@@ -302,6 +315,9 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   // of rules which chose rounding throughout.
   if comparison.values().all(|mode| matches!(mode, Comparison::Rounded)) {
     rule.as_object_mut().unwrap().remove("comparison");
+  }
+  if source {
+    crate::example::check_heights(&schema, &said["examples"])?;
   }
   Ok(said.to_string())
 }

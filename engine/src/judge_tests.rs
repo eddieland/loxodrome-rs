@@ -2452,19 +2452,28 @@ fn whole_decimals_in_examples_and_settings() {
   layout["quantities"]["Length"]["m"] = json!(1_000_000);
   let layout = signed(layout);
   said["schema"] = layout["digest"].clone();
-  let open = |said: &Value| open_rule(&layout.to_string(), &said.to_string(), "", "");
+  let layout = layout.to_string();
+  let file = "severity='warning'
+min_width_mm=100
+why='space'";
+  let source = |said: &Value| crate::settings::from_source(&layout, &said.to_string(), file);
+  let saved = |said: &Value| example_open(open_rule(&layout, &said.to_string(), file, "")?, 0);
   said["examples"][0]["things"][1]["values"]["plan"][1][2] = json!({"count":1.001,"unit":"m","of":"Length"});
-  example_open(open(&said).unwrap(), 0).unwrap();
-  for height in [
-    json!(2000.5),
-    json!(2000.0000001),
-    json!({"count":2000.5,"unit":"mm","of":"Length"}),
-    json!({"count":2000.0000001,"unit":"mm","of":"Length"}),
-    json!({"count":2000000.0001,"unit":"um","of":"Length"}),
+  source(&said).unwrap();
+  saved(&said).unwrap();
+  // Only quantities in a module round to whole micrometres first.
+  for (height, accepted_before) in [
+    (json!(2000.5), false),
+    (json!(2000.0000001), false),
+    (json!({"count":2000.5,"unit":"mm","of":"Length"}), false),
+    (json!({"count":2000.0000001,"unit":"mm","of":"Length"}), true),
+    (json!({"count":2000000.25,"unit":"um","of":"Length"}), true),
+    (json!({"count":2000000.5,"unit":"um","of":"Length"}), false),
   ] {
     said["examples"][0]["things"][1]["values"]["plan"][1][2] = height;
-    let why = example_open(open(&said).unwrap(), 0).unwrap_err();
+    let why = source(&said).unwrap_err();
     assert!(why.contains("whole millimetres") && why.contains("round"), "{why}");
+    assert_eq!(saved(&said).is_ok(), accepted_before);
   }
 
   let file = NUMBERS

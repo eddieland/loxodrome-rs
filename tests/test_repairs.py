@@ -96,6 +96,18 @@ def test_whole_heights_in_the_map_and_the_example(garden: Path) -> None:
         assert done.returncode and "vertex 0" in why and "whole millimetres" in why and "round" in why, why
 
 
+@pytest.mark.parametrize("command", [["check", "."], ["try", RULE], ["compile", RULE], ["fuzz", RULE, "--cases", "1"]])
+def test_fresh_example_refuses_a_fraction_before_building(garden: Path, command: list[str]) -> None:
+    rule = garden.parent / RULE
+    rule.write_text(
+        rule.read_text().replace("_chute(meters(0), meters(2))", "_chute(meters(0), Length.of_base(2000000.25))")
+    )
+    done = subprocess.run([LOX, *command], cwd=garden.parent, capture_output=True, text=True)
+    why = done.stdout + done.stderr
+    assert done.returncode and "vertex 1" in why and "whole millimetres" in why and "round" in why, why
+    assert not list(garden.parent.rglob("chute_steep*.wasm"))
+
+
 def test_nan_in_a_height_keeps_its_place(garden: Path) -> None:
     chute = dict(id="C", geometry=[[0, 0, None], [10000, 0, 0]])
     rows = dict(crs=CRS, chute=[chute])

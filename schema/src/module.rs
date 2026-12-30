@@ -36,7 +36,7 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
     text => text.unwrap_or_default(),
   };
-  loxodrome_engine::settings::fill(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
+  loxodrome_engine::settings::from_source(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
 }
 
 /// Apply [`fill`] and check the layout, helper files and measurement

@@ -61,7 +61,7 @@ class Loaded:
         except (TypeError, AttributeError, ValueError) as error:
             raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
         try:
-            return core.fill_settings(schema.layout, said, self.settings)
+            return core.source_rule(schema.layout, said, self.settings)
         except ValueError as wrong:
             raise SchemaError(f"{self.beside}: {wrong}") from None
 
