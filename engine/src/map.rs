@@ -590,7 +590,18 @@ impl Map {
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
   /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
-    self.fits(batch)?;
+    let replaced = self.checked_ids(batch)?;
+    // As in a JSON edit, recheck wrong-kind links against the new targets.
+    // Retire all earlier claims on each replaced id only after validation.
+    if !self.omitted.is_empty() {
+      self.restore_sources();
+      self.omitted.retain(|row| {
+        row.finding["subjects"][0]
+          .as_str()
+          .is_none_or(|id| !replaced.contains(&id))
+      });
+    }
+    drop(replaced);
     Ok(self.add_checked(batch, 0))
   }
 
@@ -843,8 +854,14 @@ impl Map {
   #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
+    self.checked_ids(batch).map(drop)
+  }
+
+  fn checked_ids<'a>(&self, batch: &'a Batch<'a>) -> Result<HashSet<&'a &'a str>, String> {
     self.check_positions(batch)?;
-    self.check_columns::<false>(batch, 0, &mut HashSet::with_capacity(batch.ids.len()))
+    let mut ids = HashSet::with_capacity(batch.ids.len());
+    self.check_columns::<false>(batch, 0, &mut ids)?;
+    Ok(ids)
   }
 
   #[cfg(not(target_arch = "wasm32"))]
