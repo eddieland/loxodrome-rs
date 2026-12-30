@@ -23,7 +23,7 @@ flowchart TD
 ## What to compare
 
 1. Compare [the playground and its busy profile](https://github.com/eddieland/loxodrome-rs/blob/main/docs/languages.md#what-stays-the-same). Check the gap as well as the finding. The module's examples still use the original settings.
-2. After an edit, compare with a fresh run. A new net can come close to a post that never read it. Python's `Live` asks the engine about new neighbours too. See `test_what_comes_near_after_an_edit_is_seen` in the same test file.
+2. After an edit, compare with a fresh run. A new net can come close to a post that never read it. Python's `Live` asks the engine about new neighbours too. See `test_what_comes_near_after_an_edit_is_seen` in [tests/test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py).
 
 [tests/wasm.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/wasm.mjs) runs the page code in Node. [tests/native.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/native.mjs) checks the native command. Both compare reports with Python. Run `make test-native` from the repository root. It includes those checks. [tests/page.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/page.mjs) also drags a swing in Chromium.
 
@@ -31,6 +31,6 @@ flowchart TD
 
 ## Where agreement ends
 
-A shared engine costs three builds and adapters for the same calls. It cannot make source languages round alike. Python rounds 2.5 to 2, JavaScript to 3. Check the [language differences](https://github.com/eddieland/loxodrome-rs/blob/main/docs/languages.md#when-porting) when translating a rule.
+A shared engine costs three builds and adapters for the same calls. Translations of a rule can still [calculate different readings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/languages.md#when-porting).
 
-Nor can the engine make a browser interrupt a running Rust module. [[Hosts]] describes budgets and how the page marks stale results. Compare completed work under the same settings. Matching the native aggregate step limit across workers is still open.
+A browser cannot interrupt a running Rust module. [[Hosts]] describes budgets and how the page marks stale results. Compare completed work under the same settings. Matching the native aggregate step limit across workers is still open.

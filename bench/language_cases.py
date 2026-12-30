@@ -154,6 +154,8 @@ def tools(work: Path) -> None:
             assert run.returncode == (0 if profile else 4)
             report = json.loads(run.stdout)
             print(ext, profile or "defaults", report.pop("builds"), flush=True)
+            for label, section in (("active", report), ("tried", report["tried"])):
+                print(label, {key: len(section[key]) for key in ("passed", "findings", "gaps")}, flush=True)
             assert reports.setdefault(profile, report) == report
             with TemporaryDirectory(dir="target") as empty:
                 shutil.move(work / "run.lox", empty)

@@ -4,16 +4,16 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 
 | Writing and running a rule | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Judge ten compiled rules natively | 77.5 ms | 69.9 ms | 63.6 ms |
-| Judge the same modules in Chromium | 155.8 ms | 146.1 ms | 143.5 ms |
+| Judge ten compiled rules natively (original / review) | 80 / 130 ms | 70 / 170 ms | 60 / 140 ms |
+| Judge the same modules in Chromium | 160 ms | 150 ms | 140 ms |
 | Native fuel, million steps | 612.7 | 623.1 | 642.0 |
 | Native peak RSS | 55.9 MiB | 55.8 MiB | 58.4 MiB |
 | Page memory for ten rules | 640 KiB | 640 KiB | 11,520 KiB |
 | Ten modules, uncompressed bytes | 46,596 | 45,634 | 335,783 |
-| Run the functions as Python | 221.1 ms, 133.2 MiB peak RSS | — | — |
+| Run the functions as Python | 220 ms, 133.2 MiB peak RSS | — | — |
 | First build of one rule | 0.54 s | 1.19 s | 2.69 s |
 | Rebuild after a text edit | 0.56 s | 1.36 s | 2.47 s |
-| Rebuild 100 unchanged rules | 0.90 s, all reused | 147.5 s, all rebuilt | 169.7 s, all rebuilt |
+| Rebuild 100 unchanged rules | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
 | Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and npm | Checkout, Cargo and Wasm target |
 | `for` and `while` | Both | Both, including `for…of` | Both |
 | Transform a list | List comprehension | `map(x => …)` | Iterator, `map`, `collect` |
@@ -38,9 +38,9 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 
 ## What the timings cover
 
-Medians of five on a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573C, a four-CPU quota and 16 GiB. The [6,144 things](../bench/maps.mjs) gave 5,045 findings, 1,180 gaps and 5,858 passes in every run.
+The original run used a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573C, a four-CPU quota and 16 GiB. Times are medians of five. Judging times are rounded to the nearest 10 ms. The ranges for 100 unchanged rules span the original and review medians. The [6,144 things](../bench/maps.mjs) gave 5,045 findings, 1,180 gaps and 5,858 passes in every run.
 
-**The judging times overlap.** Compiled Python alone ranged from 65 to 232 ms natively. The clearer differences here are module size and reuse. Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. Searches, drawings and the number of findings can change the timings.
+**The compiled rules take about the same time to judge.** The order changes from run to run. Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. Searches, drawings and the number of findings can change the timings.
 
 <details>
 <summary>Rules, clocks and build conditions</summary>
@@ -48,7 +48,8 @@ Medians of five on a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573
 - Loxodrome `954d37f`, Rust nightly 2026-12-26, CPython 3.12.14, Node 24.22.3, Chromium 156. Judging and single-rule builds used CPUs 0–1.
 - Seed 42, 1,024 groups. The [park rules](../tests/park/rules) were `net_tested`, `pit_size`, `pit_sides`, `post_clear`, `post_load`, `post_near`, `chute_ends`, `chute_enters`, `chute_grade` and `chute_steep`.
 - Each fresh host or tab started with an open map and timed through report assembly with pass recording. Loading, examples, writing JSON and drawing were outside the clock. The native release host used one worker and LTO off. Fuel counts work in that host. Peak RSS covers the process including setup. Page memory sums only the ten WebAssembly buffers.
-- With tools and dependencies warm, clear the rule output, build `swing.room`, then edit its description and build again. Separately time a previously built folder of 100 distinct IDs doing the same work. Rust declarations share judge and example functions. Folder builds shared the machine with other builds (TypeScript 128–349 s, Rust 156–254 s).
+- An untimed build of `swing.room` warmed the tools and dependencies. Before each timed pair the driver cleared the rule output. It built a copy with a fresh ID (`swing.a0` through `swing.a4`), then rebuilt it after a description edit.
+- The driver separately timed rebuilding a folder of 100 distinct IDs doing the same work. Rust declarations share judge and example functions. Other builds shared the machine during the original folder runs.
 
 </details>
 
@@ -101,7 +102,7 @@ For a minimum of 3, rounding 2.5 in the rule gives a finding in Python (2) and a
 
 With matching filenames `lox find` takes Wasm first, then Python, Rust and TypeScript. For `explain`, select a file explicitly. All three traced `swing.room/by-the-gate` to the seat count and the length in the helper. Rust can inline a call.
 
-In the [playground editor](../page/index.html) the language menu switches compiled modules. After a drag, `lox watch FILE --once` reported the same new finding in each language, 1048 mm at `by-the-oak`.
+In the [playground editor](../page/index.html) the language menu switches compiled modules. Run [`make test-page`](../tests/page.mjs) to save the map after a drag. On that map, `lox watch FILE --once --map target/dragged.json` reported the same new finding in each language, 1048 mm at `by-the-oak`.
 
 ## What stays the same
 
