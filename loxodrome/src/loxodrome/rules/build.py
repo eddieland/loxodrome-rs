@@ -310,6 +310,23 @@ def _settings_error(files: list[Path]) -> bool:
     return False
 
 
+def _operator_advice(files: list[Path], diagnostics: str) -> None:
+    """Keep the compiler's repair, such as Length.zero(), when mypy gets there first."""
+    pending = {str(path) for path in files}
+    for line in diagnostics.splitlines():
+        path, _, message = line.partition(":")
+        if path not in pending or not message.endswith("[operator]"):
+            continue
+        pending.remove(path)
+        try:
+            core.check_plain(path, "")
+        except ValueError as wrong:
+            # Only offer a repair for the same operation. A file can have
+            # unrelated errors in helpers or in its examples.
+            if str(wrong).startswith(f"{path}:{message.partition(':')[0]}:"):
+                print(wrong, file=sys.stderr)
+
+
 def _validate(files: list[Path]) -> int:
     # Give the author's line before Ruff can move it or discard an unused import.
     for file in files:
@@ -333,6 +350,8 @@ def _validate(files: list[Path]) -> int:
         raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
     if checked.returncode and _settings_error(files):
         return 1
+    if checked.returncode:
+        _operator_advice(files, checked.stdout)
     if checked.stdout or checked.stderr:
         print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:

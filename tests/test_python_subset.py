@@ -386,7 +386,12 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     said = {
         int(at): text
         for at, text in re.findall(
-            r"^lox-compile: subset_refused/rules/n(\d+)\.py:\d+:\d+: (.*)$", run.stderr, re.MULTILINE
+            # The folder can set a file aside at strict type checking.
+            # It keeps the compiler's explanation of the same operation.
+            r"^(?:lox-compile: |subset_refused/rules/n\d+\.py: set aside: )"
+            r"subset_refused/rules/n(\d+)\.py:\d+:\d+: (.*)$",
+            run.stderr,
+            re.MULTILINE,
         )
     }
     wrong = [(row.code, said.get(at)) for at, row in enumerate(rows) if said.get(at) != row.says[0]]
