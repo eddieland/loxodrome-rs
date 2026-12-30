@@ -32,8 +32,39 @@ EXAMPLES = [
     Example("Surveyed", [draw(Chute, "D", geometry=[(0, 0, mm(0)), (2, 0, mm(0))])]),
 ]
 `);
+  writeFileSync(`${cwd}/rules/chute_height.py`, `
+from loxodrome.rules import AtMost, Example, Length, Result, check, draw, fails, height_at, limit, mm, rule
+from kinds import Chute
+
+
+@rule("chute.height", version=1, severity="error")
+def height(
+    chute: Chute,
+    top_mm: AtMost[Length] = limit(mm(2000), round_to=mm(5), why="Platform height"),
+) -> Result:
+    """Check the height at the start of the chute."""
+    return check(height_at(chute, chute.start()) <= top_mm)
+
+
+EXAMPLES = [
+    Example("Low", [draw(Chute, "A", geometry=[(0, 0, mm(2002)), (2, 0, mm(0))])]),
+    Example(
+        "High",
+        [draw(Chute, "B", geometry=[(0, 0, mm(2003)), (2, 0, mm(0))])],
+        fails("B", mm(2005), at=(0, 0)),
+    ),
+]
+`);
   execFileSync(resolve(".venv/bin/lox"), ["--text", "compile", ".", "--out", "compiled"], {cwd});
   const layout = readFileSync(`${cwd}/compiled/schema.json`, "utf8");
+  const height = readFileSync(`${cwd}/compiled/chute_height.wasm`);
+  const rounded = await judge(layout, JSON.stringify({crs:"OGC:CRS84", chute:[
+    {id:"A", geometry:[[0,0,2002],[20000,0,0]]},
+    {id:"B", geometry:[[0,0,2003],[20000,0,0]]},
+  ]}), [height], {recordPasses:true});
+  assert.deepEqual(rounded.stopped, []);
+  assert.deepEqual(rounded.passed, ["chute.height/A"]);
+  assert.deepEqual(rounded.findings.map(f => [f.key, f.measured]), [["chute.height/B", 2005]]);
   const modules = [readFileSync(`${cwd}/compiled/chute_survey.wasm`)];
   const map = JSON.stringify({crs:"OGC:CRS84", chute:[
     {id:"C", geometry:[[0,0,null],[20000,0,null]]},
