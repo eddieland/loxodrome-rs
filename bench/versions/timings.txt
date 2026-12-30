@@ -1,0 +1,10 @@
+lox compile . --out built → 0
+x86_64 3.12.14 map bytes 1950
+v1 only stored 134846 loaded 134846 JSON 23958
+qualified + trial stored 272135 loaded 272135 JSON 51335
+chooser (east map) stored 272011 loaded 137165 JSON 24156
+lock + shadow stored 272011 loaded 272011 JSON 48114
+v1 only median ms 317.8 samples [230.76, 239.31, 275.06, 323.32, 317.79, 277.5, 321.18, 340.18, 328.9]
+qualified + trial median ms 577.6 samples [506.93, 586.47, 587.2, 546.79, 561.91, 568.33, 631.82, 641.87, 577.57]
+chooser (east map) median ms 274.9 samples [234.48, 244.5, 248.9, 286.06, 274.92, 294.02, 286.01, 295.37, 274.9]
+lock + shadow median ms 592.2 samples [490.54, 574.11, 502.6, 575.81, 592.24, 683.19, 664.95, 666.05, 679.56]

@@ -1,0 +1,15 @@
+{
+  "crs": "OGC:CRS84",
+  "net": [],
+  "post": [
+    {"id": "P", "geometry": [0, 0], "age_group": null},
+    {"id": "R", "geometry": [200000, 3000], "age_group": null},
+    {"id": "T", "geometry": [210000, 3000], "age_group": "toddlers"}
+  ],
+  "slide": [
+    {"id": "A", "geometry": [[-10000, 4500], [10000, 4500]], "posts": ["P"], "age_group": null},
+    {"id": "B", "geometry": [[-10000, -9000], [10000, -9000]], "posts": ["P", "P"], "age_group": null},
+    {"id": "C", "geometry": [[210000, 0], [220000, 0]], "posts": ["T"], "age_group": null},
+    {"id": "L", "geometry": [[200000, 0], [220000, 0]], "posts": ["R"]}
+  ]
+}
