@@ -364,6 +364,17 @@ def test_live_bytes() -> None:
     assert all(counts[k] for k in ["package", "outside", "replace helper"])
 
 
+def test_duplicate_link_changes_the_count_but_not_the_neighbours(tmp_path: Path) -> None:
+    rows = _rows()
+    with _watch(tmp_path, RULE.with_name("post_entries.py"), data=json.dumps(rows).encode()) as proc:
+        _compare(tmp_path, proc, "one mounting")
+        for count in (2, 1):
+            rows["slide"][0]["posts"] = ["P/0"] * count
+            (tmp_path / MAP).write_text(json.dumps(rows))
+            result, calls = _compare(tmp_path, proc, f"{count} mountings")
+            assert len(result["judge"]["findings"]) == count - 1 and 0 < result["calls"] < calls
+
+
 def test_helper_and_budget(tmp_path: Path) -> None:
     helper = tmp_path / PARK / "helpers.py"
     helper.parent.mkdir(parents=True)
