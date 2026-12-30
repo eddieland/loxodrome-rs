@@ -30,8 +30,9 @@ waits one quiet interval. If the settings file is empty, watch waits
 
 If inputs change while watch judges or prepares the output, it discards
 that answer. The next comparison uses the last successful answer shown.
-After two seconds of retries, watch says it is behind on stderr, keeping
-JSON output for answers.
+Watch checks only between attempts whether it is two seconds behind,
+so a long judgement can delay the message on stderr. If saves continue
+without a pause, watch shows the latest answer once they stop.
 
 Changing a limit in a separate settings file can reuse the module,
 open map and saved readings. When you edit a Python
