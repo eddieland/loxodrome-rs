@@ -285,13 +285,12 @@ def check(use: Use, rules: list[Loaded], *, structured: bool) -> dict[Path, str]
         base = work / file.stem
         module = Path(f"{base}.wasm")
         try:
-            fresh = rule.refreshed()
+            fresh = batch.rules[file]
             if fresh is not rule:
                 if fresh.rule.id != rule.rule.id:
                     raise SchemaError(f"{file}: the rule id changed during validation")
                 if wrong := examples(use.schema, fresh):
                     raise SchemaError("\n      ".join(wrong))
-                batch.rules[file] = fresh
             with _compiler_diagnostic() if structured else nullcontext():
                 batch.compile(file, base, module, False)
         except (ValueError, SchemaError) as error:

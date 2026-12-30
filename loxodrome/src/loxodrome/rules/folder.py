@@ -106,11 +106,17 @@ class Folder:
         if python:
             for start in range(0, len(python), _BATCH):
                 _check(python[start : start + _BATCH], validate, self.errors)
-            if loaded is None:
-                with redirect_stdout(sys.stderr):
-                    loaded = Use.collect(use, self.errors)
+            if loaded is not None:
+                rules = {use / "rules" / r.file.name: r for r in loaded.rules}
+                if all(rules[file].source == core.digest(file.read_bytes()) for file in python):
+                    self.schema, self.rules, self.ids = loaded.schema, rules, loaded.ids
+                    return
+                # Even an unchanged rule can import a definition that Ruff edited.
+                loaded.forget_rules()
+            with redirect_stdout(sys.stderr):
+                loaded = Use.collect(use, self.errors)
             self.schema = loaded.schema
-            self.rules = {use / "rules" / r.file.name: r for r in loaded.rules}
+            self.rules = {r.file: r for r in loaded.rules}
             self.ids = loaded.ids
 
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:

@@ -74,17 +74,6 @@ class Loaded:
                 f"{file}:{self.judge.__code__.co_firstlineno}: write settings directly in @rule or use {self.beside}"
             )
 
-    def refreshed(self) -> Loaded:
-        """After a Ruff edit, discard the old globals and ignore timestamp-based bytecode."""
-        if self.source == core.digest(self.file.read_bytes()):
-            return self
-        sys.modules.pop(_name(self.file), None)
-        errors: dict[Path, str] = {}
-        loaded = Use(self.file.parent.parent, self.file, errors=errors)
-        if errors:
-            raise SchemaError(errors[self.file])
-        return loaded.rules[0]
-
     def said(self, schema: Schema) -> str:
         """Return the rule declaration as JSON for this schema, including settings.
 
@@ -164,6 +153,12 @@ class Use:
     def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
         return cls(folder, errors=errors)
+
+    def forget_rules(self) -> None:
+        """Drop earlier imports together so rules can import one another afresh."""
+        for rule in self.rules:
+            sys.modules.pop(_name(rule.file), None)
+        sys.modules.pop(_name(self.folder / "rules"), None)
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
