@@ -43,6 +43,7 @@ imports! {
     kind(thing: i32) -> i32;
     rule_input(slot: i32) -> f64;
     rule_also(slot: i32, value:f64) -> i32;
+    drawing_state(thing: i32, property: i32) -> i32;
     geometry_of(thing: i32, property: i32, survey: i32) -> i32;
       geometry_length(ticket: i32) -> f64;
       geometry_vertex(ticket: i32, position: i32) -> i32;
@@ -74,8 +75,10 @@ imports! {
     reading_length(reading: i32, after: i32) -> f64;
     reading_place(reading: i32, side: i32) -> i32;
     near_place(place: i32, kinds: i32, within: f64) -> i32;
+    near_place_drawn(place: i32, kinds: i32, within: f64) -> i32;
     near_place_if_covered(place: i32, kinds: i32, within: f64) -> i32;
     near_thing(thing: i32, kinds: i32, within: f64) -> i32;
+    near_thing_drawn(thing: i32, kinds: i32, within: f64) -> i32;
     near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32;
     line_new() -> i32;
     line_add(line: i32, place: i32) -> i32;

@@ -38,6 +38,8 @@ pub struct Section {
   #[serde(rename = "format")]
   _format: u32,
   words_of_core: u32,
+  #[serde(default)]
+  pub(crate) requires_optional_drawings: bool,
   /// `digest` of the schema that it was built for.
   schema: String,
   /// Files with words that are built into it, as the schema names them.

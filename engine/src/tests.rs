@@ -589,6 +589,35 @@ fn half_a_step_goes_away_from_zero() {
 }
 
 #[test]
+fn reverse_counts_include_undrawn_sources() {
+  use crate::session::{drop_map, link_at, link_count, links_to, read_status};
+
+  let mut layout = schema();
+  layout["kinds"][2]["is"] = json!(["has_point"]);
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(
+    &mut map,
+    &json!([
+      {"id":"p","plan":[0,0],"likes":[]},
+      {"id":"a","likes":["p"]},
+      {"id":"b","plan":null,"likes":["p"]}
+    ]),
+  )
+  .unwrap();
+  let handle = with(|s| s.hold_map(map));
+  begin(0, -1);
+  assert_eq!(link_count(0, 3), 2);
+  for i in 0..2 {
+    let owner = link_at(0, 3, i);
+    assert_eq!(link_count(owner, 2), 1);
+    assert_eq!(links_to(owner, 2, 0), 1);
+  }
+  assert_eq!(read_status(), 0);
+  drop_map(handle);
+}
+
+#[test]
 fn a_reverse_link_follows_an_edit() {
   let mut map = open();
   things(

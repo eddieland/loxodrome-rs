@@ -66,8 +66,11 @@ If any of those kinds declares geometry, including optional or inherited
 geometry, the default still needs the first position of the first subject.
 For a permit linked to a post, give a pin explicitly. The engine cannot
 choose a point on the post for the author. A missing or unusable drawing
-does not change the kind. Keep read failures, schema gaps and invalid pins
-as before. Save the distinction when rechecking a passing measurement.
+does not change the kind. For a [missing optional drawing](#optional-drawings)
+on the first subject, a new rule gives a gap naming the drawing. Keep
+named witnesses in `shown` on that gap as on an unpinned finding. A witness
+never supplies the default pin. Keep read failures, schema gaps and invalid
+pins as before. Save the distinction when rechecking a passing measurement.
 A null `at` without `no_place`, as on some schema findings, means the
 position is unavailable. Readers must not infer the kind from that null.
 
@@ -84,9 +87,11 @@ Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a ver
 The layout format and core revision below are independent of that number.
 
 Use format 3 for schema layouts, rules and measurements, with core revision 3.
-The host refuses an older section before decoding its body. Rebuild the rule
-and keep its layout and measurements together. The author versions of the
-schema and rule are independent.
+Keep the layout and measurements with their rule. The author versions of the
+schema and rule are independent. New builds on a schema with optional
+drawings set `requires_optional_drawings: true` in the `rule` or `measures`
+section. A 0.1.0 host refuses this unknown field. Use each module's own
+setting, including inside a measurement called from a newer rule.
 
 Use current schema names in rows and profiles. The alternative selector `any` is reserved, including as a primary limit name.
 
@@ -111,6 +116,50 @@ issues original vertices, `vertex_height` reads observations and
 `geometry_height` interpolates only on that same owner. A judgement cannot
 report a result after an edit or a switch to another map while the rule was
 running. The [park guide](docs/geometry.md) gives row and schema syntax.
+
+### Optional drawings
+
+A row with an optional drawing stays live. `drawing_state(thing, property)`
+takes and returns i32. Pass the global property number or −1 for the owner's
+drawing. It returns 1 for drawn, 0 for explicit null and −1 for unknown,
+without a gap. A foreign property invalidates the call. The probe ignores
+heights. `knows` tests for a nonnegative result and `is_drawn` tests for 1.
+`geometry_of` returns −1 for either absence. Only omission blocks this read.
+A plan operation on the owner, including vertex counts and searches
+from it, blocks on either absence. The gap is `missing_value` about the
+property name on the first judged thing or the id of another row.
+Only a finding needs a pin. A measurement independent of the drawing
+can pass. If it fails and the automatic pin needs an absent optional
+drawing, give the same gap unless the rule supplies another place.
+
+Unmarked revision 3 modules retain their original reads. Both kinds of
+absence give −1 from `geometry_of` without blocking. Owner operations
+keep their original empty-input behaviour. If the first subject lacks
+its optional drawing, a finding without an explicit pin still stops an
+unmarked rule. The following search correction applies
+to both marked and unmarked modules.
+
+After reach, table and window checks, a nonnegative search returns
+the drawn matches. An omitted or null drawing of a requested kind
+marks the result incomplete. Both search variants retain breaches.
+An otherwise passing comparison or a return without measurements gives
+a `missing_value` gap about one unlocated id. Use the first affected
+table in schema order, then its smallest id in byte order. A search
+inside an emission affects only that target. Passing emissions from a
+shared incomplete search give one gap on the judgement. Checked pieces
+carry one witness per table and edits to a witness can matter anywhere.
+Links and reverse counts still include live unlocated things.
+`near_place_drawn` and `near_thing_drawn` have the same signatures
+as `near_place` and `near_thing`. They search only drawn rows, so
+unlocated neighbours cannot prevent a pass. They still require a located
+centre and apply all checks on coverage, tables and rejected rows.
+
+For all three searches a centre from an absent optional drawing gives
+`missing_value`, including in an unmarked module. Charge the gap to the
+emission that uses the place, even when the rule called `place_on`
+before opening that emission. Other targets keep their answers. In a
+marked module an unused request for such a place still leaves a gap.
+A place ticket from a previous judgement is an error.
 
 ### The file beside a rule, and a profile
 
@@ -369,7 +418,7 @@ Without `covers`, supplied tables have their usual global scope. For a window th
 * After checking the rule's reach and table presence, test every requested kind at the **actual search**. Use the same local plane and footprint as the distance test. A place needs the closed disk of the requested radius. A thing needs that radius around its entire footprint, including segments, the closing edge and the interior of an area. This applies after following links too. One point inside and sufficient clearance from every edge prove containment, even at a dent. A zero-radius point on the boundary is covered. A line or area touching it at zero radius conservatively gets a gap.
 * Membership and outline validation use central projection onto a plane perpendicular to the first corner's surface normal, 6,378,137 m from the geocenter. The projected arcs are straight. Snap to the micrometer grid along east and north. For clearance, project nearby arcs into the actual search plane. Bound the deviation from each chord and bisect ambiguous arcs until that bound is at most 1 mm. Reserve two additional micrometers for rounding. Unresolved contact gives `outside_coverage`. With less than half a micrometer of bow use the snapped segment directly, including tangency for a positive radius.
 * A search outside that guarantee has no usable prefix. Even if some candidates are known, ordinary `near_place` and `near_thing` give **no verdict** with `reason: "outside_coverage"` and `about` the first uncovered table. Inside an `emit_begin` callback only that emission gets the gap. Outside a callback the gap discards all pending emissions from that judgement. The words return −1 as for a missing table. A rule that skips the search pays no such cost. The search may be smaller than its declared `reach`.
-* `near_place_if_covered` and `near_thing_if_covered` take the same arguments and use the same checks. At a survey edge they return −2, with a pending `outside_coverage` gap about the first uncovered table. An empty list still means a complete search. Missing tables, rejected rows, reach errors and call budgets keep their usual behavior.
+* `near_place_if_covered` and `near_thing_if_covered` take the same arguments and use the same checks. At a survey edge they return −2, with a pending `outside_coverage` gap about the first uncovered table. An empty list rules out drawn matches within the window. An [undrawn neighbour](#optional-drawings) can still prevent a pass. Missing tables, rejected rows, reach errors and call budgets keep their usual behavior.
 * After −2, `search_bound() -> i32` marks the next primary reading in this call or callback as a lower bound from completed searches. It returns zero on success. It requires an unfinished search and excludes other bounds. The engine compares [all completions](docs/numbers.md#bounds-and-horizons) and keeps the gap when the reading is inconclusive. An empty return, an ordinary reading or `rule_bound` leaves the search gap intact. A search bound cannot settle a failed link or other blocked read.
 * For an absent forward target, first check that **every** possible destination table was supplied. If any is absent, following the id gives `missing_table` about the first absent table, without a finding or `cause`. This takes precedence over any outline or `"world"` claim. If all are supplied and any has a window, the target could be outside it. Give `outside_coverage` about the first such table on a dependent read, with no schema finding or `cause`. The id stays in the written list and in `each` keys. The source's position and `incoming_m` do not locate an absent destination. If all possible destination tables are supplied and global, apply the [ordinary missing target check](#what-a-host-does). A supplied target outside the outline is still available. A rejected row still has its own diagnostic.
 * Reverse counts, indexed reads and membership need every possible source table. A supplied row with an unknown forward link gives `unknown_incoming` about its source id even if another row definitely links in. Known empty lists add no links. Reading membership on an omitted forward field gives `missing_link`. A missing source table gives `missing_table`. These checks survive cuts.
@@ -578,7 +627,7 @@ A temporary line has no map id. For diagnostics the source of a vertex
 is its original drawing and that of an interior place follows the
 preceding vertex. This does not put a join on that drawing.
 
-`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
+`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. An absent optional drawing blocks the read as [above](#optional-drawings). A separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
@@ -705,6 +754,12 @@ gap citing the rejection. A known empty list contributes no incoming ids.
 A rejected first subject gets a `schema` gap citing the
 finding even if the rule never reads the field. A drawn example can
 expect that gap. Apply the same check on replacement rows and typed loads.
+
+If the same row also lacks an optional drawing, the link rejection still
+explains the gap on that row. A neighbour's search treats the row as
+[undrawn](#optional-drawings). It keeps breaches and gives `missing_value`
+for a would-be pass. The drawn-only search skips it.
+
 A written id satisfies the requirement regardless of destination coverage.
 A successful list read therefore has index zero. Resolution can still fail.
 
@@ -752,10 +807,19 @@ The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/l
 
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 
+An omitted or null drawing gives no vertices. With `required = false`
+the row stays live and `geometry_of` answers −1 for that property.
+A rule needing the drawing must give a gap. A required drawing that
+is missing and a supplied drawing with too few vertices both give
+`schema.geometry`. A missing height alone leaves the plan available.
+[Table imports](docs/tables.md#when-a-drawing-is-missing) apply the
+same checks to omitted columns and null cells. Strict imports refuse
+bad rows. Packed rows reserve a zero vertex count for absence.
+
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
 
 For a pin on a line built with `line_extend`, `constructed` gives the ordered vertices.
-With `no_place`, it gives the vertices of the first such line in `shown` by label.
+With `no_place` or a gap for a missing default pin, it gives the vertices of the first such line in `shown` by label.
 Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.

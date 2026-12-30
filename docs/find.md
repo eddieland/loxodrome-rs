@@ -31,6 +31,9 @@ use `distance_to`.
 
 Use `lox find FOLDER --measurements` to browse what this schema can use.
 A folder with points alone has no line width.
+For [optional drawings](geometry.md#optional-drawings), “has a drawing”
+finds `is_drawn`. “Only surveyed neighbours” finds `near_drawn`. Keep
+`near` if an undrawn neighbour could change the answer.
 “Count the posts” finds `how_many`. “Temperature of the sand” finds no
 measurement, even though the park has one for sand depth.
 

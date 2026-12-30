@@ -159,7 +159,7 @@ fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<S
           if matches!(import.ty, TypeRef::Func(_)) {
             if import.module == "core" {
               match import.name {
-                "knows_height" => asks_known = true,
+                "knows_height" | "drawing_state" => asks_known = true,
                 "vertex_height" => vertex_height = Some(functions),
                 _ => {}
               }

@@ -146,6 +146,15 @@ macro_rules! distance {
   };
 }
 
+/// Whether there is a plan, regardless of the heights. Omissions and nulls
+/// give false without a gap.
+///
+/// # Panics
+/// A native call has no map.
+pub fn is_drawn(thing: impl Thing) -> bool {
+  core::drawing_state(thing.number(), -1) == 1
+}
+
 /// A generated row handle. Import this trait for link counts and
 /// `precedes`. The handle is local to the map. Keep no handle across
 /// judgements. Engine operations on all shape traits panic natively.
@@ -167,9 +176,12 @@ pub trait Thing: Copy + 'static {
   fn precedes(self, other: impl Thing) -> bool {
     core::precedes(self.number(), other.number()) == 1
   }
-  #[doc = "For forward lists, `[]` is known and omission is unknown.\n\n# Panics\nA native call has no map."]
-  fn knows<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> bool {
-    core::written(self.number(), link.number) >= 0
+  /// A supplied drawing (even null) or forward list (even empty) is known.
+  ///
+  /// # Panics
+  /// A native call has no map.
+  fn knows<T: crate::declare::Probe>(self, property: crate::declare::Property<T>) -> bool {
+    T::known(self.number(), property.number)
   }
   /// Count ids, including repeats and absent targets. An empty list gives zero.
   #[doc = "\n# Errors\nThe forward list was omitted.\n\n# Panics\nA native call has no map."]

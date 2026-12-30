@@ -718,13 +718,9 @@ impl Map {
       .iter()
       .find(|row| row.finding["rule"] != "schema.required_link")
     {
-      return Err(
-        row.finding["detail"]
-          .as_str()
-          .unwrap_or("invalid packed row")
-          .trim_end_matches('.')
-          .to_owned(),
-      );
+      let key = row.finding["key"].as_str().unwrap_or_default();
+      let detail = row.finding["detail"].as_str().unwrap_or("invalid packed row");
+      return Err(format!("{key} {}", detail.trim_end_matches('.')));
     }
     Ok(())
   }
@@ -796,6 +792,11 @@ impl Columns {
         .or_else(|| {
           geometry.err().map(|why| {
             if let Some(p) = line {
+              // A zero count in a packed column encodes absence. The row
+              // reader already supplied its own defect for an empty array.
+              if shape.0.is_empty() {
+                return Defect::new("geometry", &p.name, serde_json::Value::Null, "a required drawing");
+              }
               let points: Vec<_> = shape.1.iter().zip(shape.0).map(|(x, y)| [x, y]).collect();
               return Defect::new("geometry", &p.name, serde_json::json!(points), why);
             }
@@ -829,6 +830,11 @@ impl Columns {
       }
       let thing = self.thing(id);
       self.lines.failures.remove(&thing);
+      if batch.survey.null_plans.contains(&row) {
+        self.lines.null_plans.insert(thing);
+      } else {
+        self.lines.null_plans.remove(&thing);
+      }
       if let Some(failures) = batch.survey.failures.get(&row) {
         self.lines.failures.insert(thing, failures.clone());
       }
@@ -1150,6 +1156,7 @@ impl Columns {
     let at = thing as usize;
     let there = self.kinds[at] != NOT_HERE;
     self.lines.failures.remove(&thing);
+    self.lines.null_plans.remove(&thing);
     self.kinds[at] = NOT_HERE;
     self.count[at] = 0;
 

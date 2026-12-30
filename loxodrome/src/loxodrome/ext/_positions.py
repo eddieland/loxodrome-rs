@@ -40,7 +40,11 @@ def python_positions(values: Sequence[Any], kind: type[Thing], table: Table) -> 
 
 def _shape(g: Any, kind: type[Thing], at: str) -> Any:
     """Read one geometry without dropping extra parts or measures."""
-    if g is None or cast(Any, np.ma).is_masked(g):
+    # GeoSeries also normalizes a scalar NaN to a missing shape. A NaN
+    # inside a coordinate belongs to the drawing and must be checked.
+    if g is None or (isinstance(g, (float, np.floating)) and np.isnan(g)):
+        return None
+    if cast(Any, np.ma).is_masked(g):
         raise SchemaError(f"{at}: missing geometry or coordinate")
     if isinstance(g, (list, tuple, np.ndarray)):
         try:
@@ -78,13 +82,13 @@ def _shape(g: Any, kind: type[Thing], at: str) -> Any:
     return _coordinates(g)
 
 
-def wkb_positions(values: Iterable[bytes], kind: type[Thing], table: Table) -> Positions:
+def wkb_positions(values: Iterable[bytes | None], kind: type[Thing], table: Table) -> Positions:
     """Read OGC/ISO XY or XYZ, including the common EWKB Z flag."""
 
     def shapes() -> Iterable[Any]:
         for i, raw in enumerate(values):
             try:
-                yield _wkb(raw, kind.shape)
+                yield None if raw is None else _wkb(raw, kind.shape)
             except (ValueError, TypeError, IndexError, struct.error) as e:
                 raise SchemaError(f"{kind.table}.{table.geometry} row {i}: invalid WKB: {e}") from None
 
@@ -119,7 +123,12 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
     dim = 3 if table.z is not None else 2
     parts = []
     starts = [0]
+    missing = []
     for i, part in enumerate(shapes):
+        if part is None:
+            missing.append(i)
+            starts.append(starts[-1])
+            continue
         if dim == 3 and part.shape[1] == 2 and kind.shape == "line":
             raise SchemaError(
                 f"{kind.table}.{table.geometry} row {i}: expected XYZ, got XY. "
@@ -133,7 +142,7 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
         parts.append(part)
         starts.append(starts[-1] + len(part))
     coords = np.concatenate(parts) if parts else np.empty((0, dim))
-    return positions(np.asarray(starts), list(coords.T), kind, table)
+    return positions(np.asarray(starts), list(coords.T), kind, table, missing)
 
 
 _UM = {"m": 1_000_000, "mm": 1000, "um": 1}
@@ -148,15 +157,19 @@ def _survey(z: Any, source: str, unit: str) -> Any:
         return np.where(np.isnan(z) | (candidate / scale == z), candidate, np.inf)
 
 
-def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
+def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table, missing: Any) -> Positions:
     """Check every vertex, including the closing one. Keep missing Z until the native conversion."""
     where = f"{kind.table}.{table.geometry}"
     if table.z not in (None, "m", "mm") or len(axes) != (2 if table.z is None else 3):
         raise SchemaError(f"{where}: Z differs from declaration, set z='m' or 'mm' for XYZ")
     lengths = np.diff(starts)
     minimum = {"point": 1, "line": 2, "area": 4}[kind.shape]
-    if np.any(lengths < minimum):
-        raise SchemaError(f"{where} row {np.argmin(lengths >= minimum)}: empty or fewer than {minimum} positions")
+    # Only an absent cell can give a zero-width range. The engine checks
+    # whether the schema permits that absence for this kind.
+    short = lengths < minimum
+    short[missing] = False
+    if np.any(short):
+        raise SchemaError(f"{where} row {np.argmax(short)}: empty or fewer than {minimum} positions")
 
     def check(bad: Any, message: str) -> None:
         if np.any(bad):
@@ -185,15 +198,16 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table)
     lon[lon == 180_000_000_000] = -180_000_000_000
     lon[np.abs(lat) == 90_000_000_000] = 0
     if kind.shape == "area":
-        first, last = starts[:-1], starts[1:] - 1
+        rings = np.flatnonzero(lengths)
+        first, last = starts[rings], starts[rings + 1] - 1
         for values in axes:
             differs = values[first] != values[last]
             if np.any(differs):
-                raise SchemaError(f"{where} row {np.argmax(differs)}: ring must close, including its height")
+                raise SchemaError(f"{where} row {rings[np.argmax(differs)]}: ring must close, including its height")
         lat, lon = np.delete(lat, last), np.delete(lon, last)
         if heights is not None:
             heights = np.delete(heights, last)
-        starts = starts - np.arange(len(starts))
+        starts[1:] -= np.cumsum(lengths != 0, dtype=starts.dtype)
     if starts[-1] > 2**32 - 1:
         raise SchemaError(f"{where}: too many vertices")
     return Positions(starts.astype(np.uint32), lat, lon, heights)
@@ -230,6 +244,9 @@ def geometry_rows(data: Any, kind: type[Thing], table: Table, prop: Property) ->
         if len(axes) != (3 if table.z else 2):
             raise SchemaError(f"{where}: Z differs from declaration")
     for i in range(len(array)):
+        if not array[i].is_valid:
+            yield None
+            continue
         try:
             if wkb:
                 coords = _wkb(array[i].as_py(), kind.shape)
@@ -244,6 +261,8 @@ def geometry_rows(data: Any, kind: type[Thing], table: Table, prop: Property) ->
 def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
     # [] is an invalid plan even for an optional geometry. Never drop a row
     # or guess a position when its encoding cannot represent a JSON drawing.
+    if coords is None:
+        return None
     if coords.shape[1] == 3 and not table.z:
         return []
     if table.z and not prop.height_unit:

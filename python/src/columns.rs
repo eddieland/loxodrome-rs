@@ -192,7 +192,7 @@ impl Columns {
     let fields = map
       .schema
       .of(self.number)
-      .filter(|p| p.geometry() || self.names.contains_key(&p.name))
+      .filter(|p| self.names.contains_key(&p.name))
       .map(|p| p.name.clone())
       .collect();
     let table = map.schema.table(self.number).to_owned();

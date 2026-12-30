@@ -85,7 +85,11 @@ can lose a fraction before a survey height is checked.
 Find neighbours
 ---------------
 
+.. autofunction:: is_drawn
+
 .. autofunction:: near
+
+.. autofunction:: near_drawn
 
 .. autofunction:: near_if_covered
 

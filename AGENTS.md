@@ -11,6 +11,8 @@ Agree what the rule should say before writing it. For Python, put literal
 settings on the decorator. Use TOML for shared numbers, shared rules or
 independent review. Work out examples by hand. An unknown value stays
 unknown. A gap never proves a pass.
+Pass the thing to plan measurements even with an optional drawing.
+Use `is_drawn(thing)` only when the rule has another source of evidence.
 
 ## Where to start
 
@@ -45,11 +47,15 @@ longitude first. A whole number can have a decimal point. In a survey
 with unit `mm`, `2000.0` is valid. For fractions, choose a finer unit
 or round before import. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
+Omit an unsurveyed optional drawing or give `null`. An empty shape is
+invalid. If a rule needs the missing drawing, give a gap.
 Rebuild the schema and modules together.
 Use `required = true` on forward links when a missing or empty list
 invalidates the row. See [the first kerb](RULES.md#links-and-searches).
 Use `fails("P", 1)` for a finding without a pin only when no kind in
-the key declares geometry. A missing drawing still needs attention.
+the key declares geometry. A missing optional drawing gives a gap when
+the default pin needs it. Use `.at(spot)` to pin the finding elsewhere.
+A witness from `.show(...)` stays on either answer.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).

@@ -32,7 +32,7 @@ fn place(handle: i32) -> Value {
     return Value::Null;
   };
   // A join need not lie on either original drawing.
-  if with(|s| Some(s.map()?.made.extended(s.place(handle)?.thing).is_some())).unwrap_or(false) {
+  if with(|s| Some(s.map()?.made.extended(s.peek_place(handle)?.thing).is_some())).unwrap_or(false) {
     point["constructed"] = true.into();
     return point;
   }
@@ -292,7 +292,12 @@ impl Reads {
         }
         r
       }
-      "near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" => {
+      "near_place"
+      | "near_thing"
+      | "near_place_drawn"
+      | "near_place_if_covered"
+      | "near_thing_drawn"
+      | "near_thing_if_covered" => {
         let tables = with(|s| {
           s.peek_list(y)
             .iter()
@@ -300,7 +305,7 @@ impl Reads {
             .collect::<Vec<_>>()
         });
         let mut r = json!({"within_mm":number(a[2]/1000.),"tables":tables,"known":got>=0});
-        if matches!(op, "near_place" | "near_place_if_covered") {
+        if matches!(op, "near_place" | "near_place_drawn" | "near_place_if_covered") {
           r["at"] = place(x);
           r["id"] = r["at"]["id"].clone();
         } else {
@@ -406,7 +411,14 @@ impl Reads {
     };
     if matches!(
       op,
-      "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" | "crossings" | "own_crossings"
+      "near_thing"
+        | "near_place"
+        | "near_place_drawn"
+        | "near_place_if_covered"
+        | "near_thing_drawn"
+        | "near_thing_if_covered"
+        | "crossings"
+        | "own_crossings"
     ) && got >= 0
     {
       self.lists.insert(got, self.events.len());

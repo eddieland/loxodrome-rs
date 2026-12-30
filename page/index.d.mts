@@ -37,6 +37,9 @@ export interface Finding extends Result {
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {
+  /** Named witnesses when a missing optional drawing prevented the default pin. */
+  shown?: Record<string, Place>;
+  constructed?: Place[];
   /** Missing rows when a checked piece could not answer. */
   missing?: string[];
   cause?: string;
