@@ -170,12 +170,12 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
         fields = schema.fields[key]
         for group in ("Thing", name, *(schema.kinds[parent]["class"] for parent in kind["is"])):
             groups.setdefault(group, set()).add(name)
-        # The compiler checks these arguments even for inherited fields.
         for field in fields.values():
-            for method in core.property_words(field["link"], field["reverse_of"] is not None):
-                groups.setdefault("Thing." + method, set()).add(name)
             shape = field["type"]
-            if shape not in GEOMETRY:
+            # A drawing is a geometry view. Do not suggest testing it with knows.
+            if field["link"] or shape not in GEOMETRY:
+                for method in core.property_words(field["link"], field["reverse_of"] is not None):
+                    groups.setdefault("Thing." + method, set()).add(name)
                 continue
             groups.setdefault(shape, set()).add(name)
             groups.setdefault("located", set()).add(name)
@@ -313,6 +313,8 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 signature = signature.replace("GeoLineZ.", "survey.")
                 surveys = {"line_z": "GeoLineZ", "line_maybe_z": "GeoLineMaybeZ"}
                 about += " Use a " + " or ".join(label for shape, label in surveys.items() if shape in groups) + "."
+            if name == "knows":
+                about += " Skip drawings and reverse links."
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
             unit = "none"

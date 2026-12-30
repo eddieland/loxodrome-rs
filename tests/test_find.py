@@ -729,11 +729,40 @@ gives = "Length"
         "border_distance",
         "place_along",
         "offset",
+        "knows",
         "written",
         "links_to",
     }
     assert all(w["kinds"] == ["Pin"] for w in result["measurements"])
     assert not json.loads(find(tmp_path, "--words", "width", "--json"))["measurements"]
+
+
+def test_knows_excludes_drawings_but_keeps_other_fields(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    schema = tmp_path / "schema.toml"
+    schema.write_text(
+        Path("tests/survey/schema.toml").read_text()
+        + """
+[kind.Slide]
+is = "Chute"
+about = "A slide with a name."
+[kind.Slide.name_tag]
+holds = "text"
+about = "Its name."
+[kind.Pit]
+about = "A pit with an optional outline."
+[kind.Pit.outline]
+holds = "polygon"
+about = "The rim."
+"""
+    )
+    for compiled in (False, True):
+        if compiled:
+            (tmp_path / "schema.json").write_text(printed("layout", schema))
+            schema.unlink()
+        words = json.loads(find(tmp_path, "--words", "knows", "--json"))["measurements"]
+        assert {w["name"]: w["kinds"] for w in words} == {"knows": ["Slide"], "knows_height": ["Chute", "Slide"]}
 
 
 def test_surveyed_height_needs_the_right_receiver(tmp_path: Path) -> None:
