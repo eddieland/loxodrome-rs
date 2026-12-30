@@ -86,12 +86,12 @@ def main() -> None:
         once("compile", str(folder))
         edits = 0
 
-        def cold() -> None:
+        def cold(built: Path = built) -> None:
             """As in a fresh checkout: nothing built, and no memory of the type checker."""
             shutil.rmtree(built, ignore_errors=True)
             shutil.rmtree(".mypy_cache", ignore_errors=True)
 
-        def edit() -> None:
+        def edit(one: Path = one, text: str = text) -> None:
             """One more trailing comment in the body: other bytes, the same answers."""
             nonlocal edits
             edits += 1

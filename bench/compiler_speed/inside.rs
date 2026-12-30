@@ -1,6 +1,7 @@
 //! How much of judging a map is spent in the code of the rules, and how much in the engine and between the two.
 //!
-//! `inside SCHEMA.json MAP.json ROUNDS MODULE.wasm…`. Linux on x86-64. Every
+//! `inside SCHEMA.json MAP.json ROUNDS MODULE.wasm…`, or `-` for the map to
+//! look at the examples instead. Linux on x86-64. Every
 //! millisecond of processor time a signal notes which instruction runs. Code
 //! that Wasmtime made lies outside of this program, so the address says whose
 //! it is. The names of the rest come from `nm`.
@@ -70,7 +71,8 @@ fn functions() -> (usize, usize, Vec<(usize, String)>) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let mut args = std::env::args().skip(1);
   let schema = fs::read_to_string(args.next().ok_or("SCHEMA.json")?)?;
-  let map = fs::read_to_string(args.next().ok_or("MAP.json")?)?;
+  let map = args.next().ok_or("MAP.json")?;
+  let examples = map == "-";
   let rounds: usize = args.next().ok_or("ROUNDS")?.parse()?;
   let files: Vec<_> = args.collect();
   let host = Host::new()?;
@@ -93,19 +95,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   };
   // SAFETY: the handler only reads its context and stores into statics.
   assert_eq!(unsafe { sigaction(27, &action, std::ptr::null_mut()) }, 0);
-  open_map(&schema, &map)?;
+  if !examples {
+    open_map(&schema, &fs::read_to_string(map)?)?;
+  }
   println!("rule, ms for the map, calls, words of the engine per call, own steps per call, % rule code, % crossing, % engine and report");
   let mut total = [0.0; 4];
   let mut hot = std::collections::BTreeMap::<String, usize>::new();
   for (file, bytes) in rules {
     let mut one = [Rule::new(&host, &schema, &bytes, &measures)?];
-    report_open(&mut one, "")?;
+    let work = |one: &mut [Rule; 1]| {
+      if examples {
+        one[0].check().map(|wrong| assert!(wrong.is_empty(), "{wrong:?}"))
+      } else {
+        report_open(one, "").map(|said| drop(std::hint::black_box(said)))
+      }
+    };
+    work(&mut one)?;
     COUNT.store(0, Ordering::Relaxed);
     let mut times = Vec::new();
     clock(997);
     for _ in 0..rounds {
       let start = Instant::now();
-      std::hint::black_box(report_open(&mut one, "")?);
+      work(&mut one)?;
       times.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     clock(0);
@@ -156,7 +167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   );
   let mut hot: Vec<_> = hot.into_iter().collect();
   hot.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-  for (name, count) in hot.iter().take(25) {
+  for (name, count) in hot.iter().take(40) {
     println!("{count:7} {}", name.chars().take(130).collect::<String>());
   }
   Ok(())
