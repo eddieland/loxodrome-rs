@@ -1,6 +1,7 @@
 """Read a folder containing `schema.toml` and `rules/`."""
 
 from __future__ import annotations
+import __future__
 
 import ast
 import importlib
@@ -416,9 +417,14 @@ def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None =
     if "<text receiver>" in namespace:
         return
     tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    # An editor or test running compile() can pass on its annotation mode.
+    functions_here = (
+        fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace
+    )
+    flags = next((fn.__code__.co_flags for fn in functions_here), 0) & __future__.annotations.compiler_flag
 
     def functions() -> dict[str, types.CodeType]:
-        code = compile(tree, str(file), "exec", dont_inherit=True)
+        code = compile(tree, str(file), "exec", flags, dont_inherit=True)
         return {one.co_name: one for one in code.co_consts if isinstance(one, types.CodeType)}
 
     # Compare with the code that was loaded. Never run a decorator or
