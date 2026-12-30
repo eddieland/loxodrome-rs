@@ -170,18 +170,21 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         selves = entries(core.own_crossings(a))
         assert len(selves) == len(p.own(left)), ("own", selves, p.own(left))
         assert len(entries(core.crossings(a, pit))) == len(p.contacts(left, border, False, True))
+        sides = [
+            *(core.place_on(a, k) for k in range(len(x))),
+            *(core.place_on(b, k) for k in reversed(range(len(y)))),
+        ]
         made = core.line_new()
-        for i, h in enumerate(
-            [
-                *(core.place_on(a, k) for k in range(len(x))),
-                *(core.place_on(b, k) for k in reversed(range(len(y)))),
-                start,
-            ],
-            1,
-        ):
+        for i, h in enumerate([*sides, start], 1):
             assert core.line_add(made, h) == i
         faults = entries(core.own_crossings(made))
         assert len(faults) == len(p.own(left + right[::-1], True)), ("strip", left, right, faults)
+        batch = core.line_new()
+        assert core.line_extend(batch, sides[0], sides[-1]) == len(sides)
+        assert core.line_extend(batch, start, start) == len(sides) + 1
+        assert [position(core.place_on(batch, i)) for i in range(len(sides) + 1)] == x + y[::-1] + x[:1]
+        pins = entries(core.own_crossings(batch))
+        assert [position(pin) for pin in pins] == [position(pin) for pin in faults]
         if profiles:
             banks = [[(tuple(v[:2]), v[2] * 1000) for v in row["geometry"]] for row in rows["chute"]]
             check_profiles(a, b, *banks)
