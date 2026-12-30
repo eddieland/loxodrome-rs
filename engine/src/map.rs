@@ -20,6 +20,7 @@ use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
+use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
 
 /// Map-local number, stable across edits of an id. A link may allocate it
@@ -42,8 +43,6 @@ pub const TEXT_EMPTY: u32 = u32::MAX - 1;
 const NO_ROW: u32 = u32::MAX;
 /// Number of links that the data does not have.
 const LINKS_UNKNOWN: u32 = u32::MAX;
-/// Whole numbers from here on are not kept exactly.
-const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 /// Below this, starting threads costs more than it saves.
 const MANY: usize = 100_000;
 
@@ -100,6 +99,34 @@ struct Links {
 }
 
 impl Links {
+  // Group without sorting. The input visits source tables in layout order,
+  // live rows in insertion order and entries in forward list order.
+  fn by_target(pairs: &[(Thing, Thing)], rows: &[u32], size: usize, known: bool) -> Self {
+    let mut links = Self {
+      first: vec![0; size],
+      count: vec![if known { 0 } else { LINKS_UNKNOWN }; size],
+      targets: vec![0; pairs.len()],
+    };
+    if known {
+      let row = |t: Thing| rows[t as usize] as usize;
+      for &(target, _) in pairs {
+        links.first[row(target)] += 1;
+      }
+      let mut next = 0;
+      for start in &mut links.first {
+        let length = *start;
+        *start = next;
+        next += length;
+      }
+      for &(target, source) in pairs {
+        let r = row(target);
+        links.targets[(links.first[r] + links.count[r]) as usize] = source;
+        links.count[r] += 1;
+      }
+    }
+    links
+  }
+
   /// `None` if the data does not say.
   fn of(&self, row: usize) -> Option<&[Thing]> {
     let (first, count) = (*self.first.get(row)? as usize, self.count[row]);
@@ -112,6 +139,11 @@ enum Column {
   Numbers(Vec<f64>),
   Texts(Vec<u32>),
   Links(Links),
+  Reverse {
+    sources: Links,
+    entries: Links,
+    source_kinds: Vec<u8>,
+  },
 }
 
 /// Columns of one kind, by number of the property.
@@ -221,6 +253,7 @@ pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
+  pub(crate) delivery: Option<Box<crate::pieces::Delivery>>,
 }
 /// Shared map storage. Row numbers must match the id and kind indices.
 #[derive(Clone, Debug, Default)]
@@ -300,6 +333,7 @@ impl Map {
       data: Arc::clone(&shared.0),
       projected: RefCell::default(),
       made: Made::default(),
+      delivery: None,
     }
   }
 
@@ -315,6 +349,7 @@ impl Map {
       }),
       projected: RefCell::default(),
       made: Made::default(),
+      delivery: None,
     })
   }
 
@@ -340,6 +375,15 @@ impl Map {
         .unwrap_or(self.rows[thing as usize] as usize)
         + 1
     })
+  }
+
+  /// Only a live row whose concrete kind declares no drawing, even by
+  /// inheritance.
+  pub(crate) fn without_geometry(&self, thing: Thing) -> bool {
+    self
+      .layout
+      .get(usize::from(self.kind(thing)))
+      .is_some_and(|k| k.shape == Shape::None)
   }
 
   /// True for area kinds only. A closed line remains a line.
@@ -551,7 +595,15 @@ impl Map {
   // Internal storage, also used after checking the evidence for a read.
   pub(crate) fn recorded_links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     match self.column(thing, property) {
-      Some((Column::Links(links), row)) => links.of(row),
+      Some((Column::Links(links) | Column::Reverse { sources: links, .. }, row)) => links.of(row),
+      _ => None,
+    }
+  }
+
+  // The session checks coverage and rejected sources through read_links first.
+  pub(crate) fn incoming_entries(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
+    match self.column(thing, property) {
+      Some((Column::Reverse { entries, .. }, row)) => entries.of(row),
       _ => None,
     }
   }
@@ -590,7 +642,18 @@ impl Map {
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
   /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
-    self.fits(batch)?;
+    let replaced = self.checked_ids(batch)?;
+    // As in a JSON edit, recheck wrong-kind links against the new targets.
+    // Retire all earlier claims on each replaced id only after validation.
+    if !self.omitted.is_empty() {
+      self.restore_sources();
+      self.omitted.retain(|row| {
+        row.finding["subjects"][0]
+          .as_str()
+          .is_none_or(|id| !replaced.contains(&id))
+      });
+    }
+    drop(replaced);
     Ok(self.add_checked(batch, 0))
   }
 
@@ -644,22 +707,23 @@ impl Map {
   // A batch in a fresh snapshot. Keep the table's original row numbers.
   // On error the reader must discard the entire unfinished map.
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
+  pub(crate) fn append(&mut self, batch: &Batch<'_>, offset: usize) -> Result<(), String> {
     self.fits(batch)?;
     self.check_new_ids(batch)?;
     if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
       return Err("too many positions".into());
     }
-    let offset = self.tables[usize::from(batch.kind)].things.len();
+    let before = self.omitted.len();
     self.insert_rows(batch, Defects::default(), offset);
-    if let Some(row) = self.omitted.first() {
-      return Err(
-        row.finding["detail"]
-          .as_str()
-          .unwrap_or("invalid packed row")
-          .trim_end_matches('.')
-          .to_owned(),
-      );
+    // An unknown or empty link is a well-formed cell. Keep the schema
+    // evidence, but still refuse malformed drawings in strict snapshots.
+    if let Some(row) = self.omitted[before..]
+      .iter()
+      .find(|row| row.finding["rule"] != "schema.required_link")
+    {
+      let key = row.finding["key"].as_str().unwrap_or_default();
+      let detail = row.finding["detail"].as_str().unwrap_or("invalid packed row");
+      return Err(format!("{key} {}", detail.trim_end_matches('.')));
     }
     Ok(())
   }
@@ -676,6 +740,19 @@ impl Columns {
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
+    // Require written ids before admitting a row, even on a typed import
+    // that leaves out the entire column. Resolve targets only after loading.
+    let required_links: Vec<_> = schema
+      .of(batch.kind)
+      .filter(|p| p.required && !p.link.is_empty())
+      .map(|p| {
+        let ranges = batch.cells.iter().find_map(|(number, cells)| match cells {
+          Cells::Links(ranges, _) if *number == p.number => Some(ranges),
+          _ => None,
+        });
+        (&p.name, ranges)
+      })
+      .collect();
     let line = schema.of(batch.kind).find(|p| p.geometry());
     // Project sound batches together. Only retry row by row when the grid
     // is invalid, so a bad drawing cannot discard a sound neighbour.
@@ -718,6 +795,11 @@ impl Columns {
         .or_else(|| {
           geometry.err().map(|why| {
             if let Some(p) = line {
+              // A zero count in a packed column encodes absence. The row
+              // reader already supplied its own defect for an empty array.
+              if shape.0.is_empty() {
+                return Defect::new("geometry", &p.name, serde_json::Value::Null, "a required drawing");
+              }
               let points: Vec<_> = shape.1.iter().zip(shape.0).map(|(x, y)| [x, y]).collect();
               return Defect::new("geometry", &p.name, serde_json::json!(points), why);
             }
@@ -725,7 +807,17 @@ impl Columns {
             Defect::new("invalid_position", "at", serde_json::json!(points), why)
           })
         })
-        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
+        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)))
+        .or_else(|| {
+          required_links.iter().find_map(|(name, ranges)| {
+            let found = match ranges.and_then(|all| all[row]) {
+              Some((_, 0)) => serde_json::json!([]),
+              Some(_) => return None,
+              None => serde_json::Value::Null,
+            };
+            Some(Defect::new("required_link", name, found, "at least one written id"))
+          })
+        });
       if let Some(defect) = defect {
         let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
         if located {
@@ -741,6 +833,11 @@ impl Columns {
       }
       let thing = self.thing(id);
       self.lines.failures.remove(&thing);
+      if batch.survey.null_plans.contains(&row) {
+        self.lines.null_plans.insert(thing);
+      } else {
+        self.lines.null_plans.remove(&thing);
+      }
       if let Some(failures) = batch.survey.failures.get(&row) {
         self.lines.failures.insert(thing, failures.clone());
       }
@@ -815,8 +912,14 @@ impl Map {
   #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
+    self.checked_ids(batch).map(drop)
+  }
+
+  fn checked_ids<'a>(&self, batch: &'a Batch<'a>) -> Result<HashSet<&'a &'a str>, String> {
     self.check_positions(batch)?;
-    self.check_columns::<false>(batch, 0, &mut HashSet::with_capacity(batch.ids.len()))
+    let mut ids = HashSet::with_capacity(batch.ids.len());
+    self.check_columns::<false>(batch, 0, &mut ids)?;
+    Ok(ids)
   }
 
   #[cfg(not(target_arch = "wasm32"))]
@@ -942,10 +1045,11 @@ impl Map {
       let name = &p.name;
       if !p.geometry()
         && p.required
+        && p.link.is_empty()
         && count != 0
         && !batch.cells.iter().any(|(index, values)| {
           *index == p.number
-            && matches!(values, Cells::Numbers(ns) if ns.iter().all(|n| n.is_finite() && n.fract() == 0.0))
+            && matches!(values, Cells::Numbers(ns) if ns.iter().all(|&n| crate::rows::exact(n).is_some()))
         })
       {
         return Err(format!("{name}: requires a whole number in every row"));
@@ -1055,6 +1159,7 @@ impl Columns {
     let at = thing as usize;
     let there = self.kinds[at] != NOT_HERE;
     self.lines.failures.remove(&thing);
+    self.lines.null_plans.remove(&thing);
     self.kinds[at] = NOT_HERE;
     self.count[at] = 0;
 
@@ -1118,6 +1223,7 @@ impl Map {
 
   fn turn_around(&mut self, kind: u8, property: usize, of: usize, layout: &[Kind]) -> Vec<Thing> {
     let mut pairs: Vec<(Thing, Thing)> = Vec::new();
+    let mut source_kinds = Vec::new();
     let mut missing = None;
     let mut unknown: Option<&str> = None;
     let mut doubt = |id| unknown = Some(unknown.map_or(id, |old| old.min(id)));
@@ -1125,6 +1231,9 @@ impl Map {
       if !source.properties.iter().any(|p| p.number == of) {
         continue;
       }
+      // A narrower declaration can resolve an inherited column. Coverage
+      // needs every table scanned here, including ones with no local links.
+      source_kinds.push(from as u8);
       if !self.tables[from].is_told {
         missing.get_or_insert(&source.name);
         continue;
@@ -1165,35 +1274,35 @@ impl Map {
     let known = !self.incomplete.contains_key(&property);
     // A known pair cannot make the rest of the list known. Keep the
     // evidence in incomplete, including for workers that see no such row.
-    if known {
-      pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
-      pairs.dedup();
-    } else {
+    if !known {
       pairs.clear();
     }
-    let rows = self.tables[usize::from(kind)].things.len();
-    let mut links = Links {
-      first: vec![0; rows],
-      count: vec![if known { 0 } else { LINKS_UNKNOWN }; rows],
-      targets: pairs.iter().map(|pair| pair.1).collect(),
-    };
-    for (index, &(target, _)) in pairs.iter().enumerate() {
-      let row = self.rows[target as usize] as usize;
-      if links.count[row] == 0 {
-        links.first[row] = index as u32;
-      }
-      links.count[row] += 1;
-    }
+    let size = self.tables[usize::from(kind)].things.len();
+    let entries = Links::by_target(&pairs, &self.rows, size, known);
+    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+    pairs.dedup();
+    let sources = Links::by_target(&pairs, &self.rows, size, known);
     let columns = &mut self.tables[usize::from(kind)].columns;
     if columns.len() <= property {
       columns.resize_with(property + 1, || None);
     }
-    let Some(Column::Links(old)) = columns[property].replace(Column::Links(links)) else {
+    let Some(Column::Reverse {
+      sources: old,
+      entries: previous,
+      ..
+    }) = columns[property].replace(Column::Reverse {
+      sources,
+      entries,
+      source_kinds,
+    })
+    else {
       return Vec::new();
     };
     let differs = |&thing: &Thing| {
       let row = self.rows[thing as usize] as usize;
-      row >= old.first.len() || old.of(row) != self.recorded_links(thing, property)
+      row >= old.first.len()
+        || old.of(row) != self.recorded_links(thing, property)
+        || previous.of(row) != self.incoming_entries(thing, property)
     };
     self.things(kind).filter(differs).collect()
   }
@@ -1217,6 +1326,8 @@ impl Column {
       Self::Numbers(all) => all[row] = UNKNOWN,
       Self::Texts(all) => all[row] = TEXT_UNKNOWN,
       Self::Links(links) => links.count[row] = LINKS_UNKNOWN,
+      // Rebuilt in connect. Keep the old lists to detect changes.
+      Self::Reverse { .. } => {}
     }
   }
 }

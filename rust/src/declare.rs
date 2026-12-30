@@ -192,6 +192,24 @@ impl<T> Property<T> {
   }
 }
 
+/// A drawing or forward list that can be checked without consuming it.
+pub trait Probe {
+  #[doc(hidden)]
+  fn known(owner: i32, property: i32) -> bool;
+}
+
+impl Probe for Json {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::drawing_state(owner, property) >= 0
+  }
+}
+
+impl<K: Thing> Probe for Several<K> {
+  fn known(owner: i32, property: i32) -> bool {
+    crate::core::written(owner, property) >= 0
+  }
+}
+
 /// Target kinds for a generated link. A single id, a list and an
 /// optional link to the same kind accept the same row types.
 pub trait Leads {
@@ -317,7 +335,7 @@ impl Drawn {
     assert_eq!(path.len(), all.len());
     for (point, h) in path.iter_mut().zip(all) {
       point.as_array_mut().unwrap().truncate(2);
-      point.as_array_mut().unwrap().push(plain(*h));
+      point.as_array_mut().unwrap().push(h.drawn());
     }
     self
   }
@@ -375,8 +393,9 @@ impl Example {
   /// See [the check](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs).
   /// Give the key after the rule id, e.g. `A/B` for a link or `A@B`
   /// for an emission. [Escape](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md) punctuation in ids.
-  pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
-    self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
+  /// Pass `None` to require no pin when no kind in the key declares geometry.
+  pub fn fails<T: Value>(self, on: &str, value: T, at: impl Into<Option<(f64, f64)>>) -> Self {
+    self.expect(json!({"on": on, "value": plain(value), "at": at.into(), "shown": {}}))
   }
   /// Allow variation in the last expected reading. The verdict must still
   /// match.

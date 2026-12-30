@@ -90,7 +90,7 @@ def commands(folder: Path) -> None:
     for pre in blocks("commands"):
         heading = pre.find_previous("h2")
         command = heading.get_text().rstrip("¶") if heading else "lox"
-        help_text = subprocess.check_output(["uv", "run", *command.split(), "--help"], cwd=folder, text=True)
+        help_text = subprocess.check_output(["uv", "run", *command.split(), "--text", "--help"], cwd=folder, text=True)
         assert pre.get_text().strip() == help_text.strip(), command
 
 
@@ -108,8 +108,8 @@ def examples(folder: Path, wheel: Path) -> None:
     kept_run(folder, "trees.lox")
     if os.environ.get("CHROMIUM"):
         subprocess.run(["node", ROOT / "docs/python/report.mjs", folder / "trees.html"], check=True)
-    settings = folder / "rules/tree_load.toml"
-    settings.write_text(settings.read_text().replace("trial = true\n", ""))
+    rule = folder / "rules/tree_load.py"
+    rule.write_text(rule.read_text().replace("    trial=True,\n", ""))
     page("judge", folder)
     page("compare", folder)
     commands(folder)
@@ -120,7 +120,7 @@ def kept_run(folder: Path, name: str) -> None:
     with TemporaryDirectory() as tmp:
         shutil.copy(folder / name, tmp)
         binary = folder / ".venv/bin"
-        line = subprocess.check_output([binary / "lox", "replay", name], cwd=tmp, text=True)
+        line = subprocess.check_output([binary / "lox", "replay", name, "--text"], cwd=tmp, text=True)
         assert "Same answer" in line, line
         subprocess.run(
             [
@@ -243,7 +243,7 @@ def main() -> None:
         shell(tables, extras.get_text())
         page("tables", tables)
         kept_run(tables, "run.lox")
-        shell(tables, "uv run lox check .")
+        shell(tables, "uv run lox check . --text")
         coverage(tables)
         reference(tables)
     for name, document in PAGES.items():

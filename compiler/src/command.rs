@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::{Build, Problem, imports, made, made_tree, path};
 
-const HELP: &str = "lox-compile [--lines | --explain] RULE.py SAID.json OUT.wasm [TIMES]
+const HELP: &str = "lox-compile [--lines | --explain] [--kinds MODULE] RULE.py SAID.json OUT.wasm [TIMES]
+    MODULE is the dotted import name of the generated Python schema.
 lox-compile [--lines | --explain] RULE.tree.json KINDS.py SAID.json OUT.wasm [TIMES]
     The same for a rule in TypeScript, which typescript/build.mjs has read. KINDS.py is what `lox-schema python` prints.
 
@@ -37,6 +38,10 @@ fn run(given: &[&str]) -> Result<(), String> {
     ["--explain", given @ ..] => (Build::Explain, given),
     given => (Build::Normal, given),
   };
+  let (generated, given) = match given {
+    ["--kinds", name, rest @ ..] => (Some(*name), rest),
+    _ => (None, given),
+  };
   let (kinds, given) = match given {
     [tree, kinds, rest @ ..] if tree.ends_with(".tree.json") => (Some(*kinds), [&[*tree], rest].concat()),
     given => (None, given.to_vec()),
@@ -55,8 +60,9 @@ fn run(given: &[&str]) -> Result<(), String> {
     return write(out, made, shown);
   }
   let files = sources(rule)?;
+  let generated = files.iter().position(|(name, _)| Some(name.as_str()) == generated);
   let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
-  write(out, made(&files, &said, times, build), shown)
+  write(out, made(&files, &said, times, build, generated), shown)
 }
 
 /// The complete Python inputs in compiler order, including generated kinds and

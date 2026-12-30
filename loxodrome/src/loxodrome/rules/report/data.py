@@ -26,7 +26,9 @@ def snapshot(
     trial = _select(run["tried"])
     wanted = _subjects(main, trial)
     rejected = {(f["kind"], f["row"]) for f in main["findings"] if f.get("rejected")}
-    things, context, omitted = _drawings(schema, rows, wanted, rejected, ordinals)
+    left, skipped, nearby = _routes(main, trial, VERTICES)
+    things, context, omitted = _drawings(schema, rows, wanted, rejected, ordinals, left, nearby)
+    omitted += skipped
     # In particular a fatal problem can repeat the entire rejected input in "found".
     problems = [{k: p[k] for k in ("key", "fatal", "text")} for p in run.get("problems", [])]
     return {
@@ -50,6 +52,8 @@ def sample(data: Record, places: int, *, drawings: bool = True) -> Record:
     wanted = _subjects(main, trial)
     things = {}
     omitted = data["omittedDrawings"] + len(data["context"])
+    if not drawings:
+        omitted += _routes(main, trial, 0)[1]
     for key, thing in data["things"].items():
         if key in wanted:
             things[key] = thing if drawings else {"kind": thing["kind"], "row": thing["row"]}
@@ -151,13 +155,35 @@ def _cell(point: list[int]) -> tuple[int, int, int]:
     return round(r * math.cos(lon)), round(r * math.sin(lon)), round(63710 * math.sin(lat))
 
 
+def _routes(main: Record, trial: Record, left: int) -> tuple[int, int, set[tuple[int, int, int]]]:
+    """Keep complete paths within the drawing allowance, without changing the original report."""
+    nearby: set[tuple[int, int, int]] = set()
+    omitted = 0
+    for rows in (main["findings"], trial["findings"], main["gaps"], trial["gaps"]):
+        for i, row in enumerate(rows):
+            if not (route := row.get("constructed")):
+                continue
+            if len(route) > left:
+                rows[i] = {k: v for k, v in row.items() if k != "constructed"}
+                omitted += 1
+            else:
+                nearby.update(_cell([p["lon_ndeg"], p["lat_ndeg"]]) for p in route)
+                left -= len(route)
+    return left, omitted, nearby
+
+
 def _drawings(
-    schema: Record, rows: Record, wanted: set[str], rejected: set[tuple[str, int]], ordinals: dict[str, int] | None
+    schema: Record,
+    rows: Record,
+    wanted: set[str],
+    rejected: set[tuple[str, int]],
+    ordinals: dict[str, int] | None,
+    left: int,
+    nearby: set[tuple[int, int, int]],
 ) -> tuple[Record, list[Record], int]:
     things: Record = {}
     context: list[Record] = []
-    nearby: set[tuple[int, int, int]] = set()
-    left, omitted = VERTICES, 0
+    omitted = 0
     for subjects in (True, False):
         for kind in schema["kinds"]:
             name = kind["name"]

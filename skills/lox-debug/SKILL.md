@@ -10,13 +10,17 @@ folder substitute the full key and map. Include the original
 `--profile` on explain. Source builds import code and can edit it.
 
 ```sh
-lox explain 'bin.fill/B' . --map map.json
+lox explain 'bin.fill/B' . --map map.json --text
 ```
 
 Start with the short trace. Follow the first difference.
 
 - No answer? Check rejected rows, missing tables, trials and off switches.
   A stop cancels earlier answers. Follow the failing row and stack.
+- Search gap? Check where the search ran. Inside an `emit` callback it
+  affects only that target, even if the rule got the place earlier.
+  For a shared incomplete search, explain a passing target to see the
+  single gap on its parent. Breaches on other targets stand.
 - Wrong reading? Check selected row, units, rounding and pin. Read
   unknown fields directly. A zero fallback can turn a gap into a pass.
 - Right reading? Check the winning limit's file and line. A profile

@@ -9,12 +9,12 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::verdict::{Breach, Reading};
-use super::{Answer, Gap, Rule, Target, id, on, pin};
+use super::{Answer, Gap, Rule, Target, id, on};
 use crate::session::Bound;
 
 #[derive(Default)]
 pub(super) struct Trace {
-  key: String,
+  pub(super) key: String,
   sources: origin::Sources,
   active: bool,
   ends: RefCell<Vec<Value>>,
@@ -252,8 +252,10 @@ impl Rule {
       Ok(None) => "pass",
       Err(_) => "gap",
     };
-    let mut note =
-      json!({"status":status,"subjects":subjects,"at":pin(first,place),"explicit":place>=0,"shown":self.shown});
+    let pin = self.pin_evidence(first, second, emitted, place);
+    // Reserve the 0.1.0 slot for "at" before Pin::attach fills it.
+    let mut note = json!({"status":status,"subjects":subjects,"at":null,"explicit":place>=0,"shown":self.shown});
+    pin.attach(&mut note);
     if let Some(b) = bound {
       note["bound"] = json!({"direction":if b.direction==1 {"lower"} else {"upper"},"reason":b.gap.0,"about":b.gap.1});
     }

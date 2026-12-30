@@ -2,6 +2,7 @@
 // where it stands. `node tests/typescript.mjs [WORD [FILE]]`, from the folder above: only the snippets with this word in them, or
 // those of another file.
 
+import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -33,8 +34,8 @@ writeFileSync(`${FOLDER}/tsconfig.json`, JSON.stringify({
   include: [".", "../../typescript/core.d.ts"],
 }));
 
-const LOX = ["Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
-const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
+const LOX = ["inOrder", "reachable", "Length", "emit", "atMost", "lineThrough", "nearestGap", "pairedGap", "heightAbove", "heights", "incoming", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
+const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const|function) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
 const all = [...SAME, ...REFUSED].filter(({ body, top }) => `${top}${body}`.includes(word)).map((one, at) => {
   const { kind, body, top, limit } = one;
   const isNear = body.includes("near(") || body.includes("nearIfCovered(");
@@ -67,9 +68,15 @@ const found = Object.groupBy(problems(project, all.map(({ file }) => file)), (te
 const core = await loadCore(readFileSync("page/engine.wasm"));
 const measures = [new Measures(core, JSON.stringify(layout), readFileSync(MEASURES))];
 const map = openMap(core, JSON.stringify(layout), JSON.stringify(MAP));
-const { _said } = await import(resolve("typescript/rules.ts"));
+const { _said, draw, mm } = await import(resolve("typescript/rules.ts"));
 written.set(`${FOLDER}/kinds.ts`, []);
-const { DECLARED: declared, LAYOUT: schema } = await import(`${FOLDER}/kinds.ts`);
+const { DECLARED: declared, LAYOUT: schema, Chute } = await import(`${FOLDER}/kinds.ts`);
+
+// A survey must expose the original input, even when ordinary arithmetic rounds it.
+const fine = mm(2000.0000001);
+assert.equal(fine.base, 2000000);
+const sample = draw(Chute, "C", [[0, 0], [2, 0]], {}, [fine, mm(2000)]);
+assert.deepEqual(sample.values.geometry.map((v) => v[2].count), [2000.0000001, 2000000]);
 
 /** The module of a snippet, or why there is none. */
 async function built({ file }) {

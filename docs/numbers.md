@@ -1,8 +1,9 @@
 # Write a rule with several numbers
 
-Read [the three reviews](limits.md) first. The settings for a rule live beside
-its source. All three languages share one TOML file. A **profile** is a
-separate file that chooses local values without changing the examples.
+For Python write the number where you declare the limit, as in the
+[tree example](tree-example.md). The park shares a [settings file](settings-decorator.md)
+across languages. Read [the three reviews](limits.md) to see edits to those files.
+A **profile** is a separate file that chooses local values without changing the examples.
 
 ## Full readings
 
@@ -62,6 +63,27 @@ known quantity to test equality. Leave room for the grid when testing
 a drawing on either side. Where the checker requires an edge pair,
 give a pass and a failure within one named unit of each exact edge.
 
+## Angular limits
+
+Use [the Angle table and helpers](geometry.md#turns-at-corners).
+On `@rule`, a limit of
+`AtMost("max_bend_deg", Angle, value=90, why="Leave a rider room to turn")`
+passes 90.286° by default. At 90.5° it compares 91°. A signed −90.5°
+compares −91°. For finer settings name the limit `max_bend_mdeg` and
+write `value=90000` for 90°. Both settings take whole numbers.
+
+As with lengths, construction with a unit rounds to whole base units.
+The helpers scale one degree by the measured number and retain fractional
+millidegrees. With `exact=True` on the 90° limit, 90° passes and
+90.286° fails. Even 90.00000000000006° fails. If the rule
+allows for [grid error](geometry.md#how-short-is-too-short), use an
+exact `max_bend_mdeg` of 90019 for legs of at least 1 m or 90002 for
+legs of at least 10 m.
+
+The [example](../tests/park/rules/chute_bend.py)
+uses `fails("C", Angle(90.286, "deg"), at=(10, 0)).within(Angle(5, "mdeg"))`.
+That tolerance checks the example reading only.
+
 ## When equality fails
 
 Write the condition that passes. `AtMost` permits equality and `Below`
@@ -91,6 +113,10 @@ gives the lower end in `limit` and the matching upper end in `limit.upper`,
 each with the exception that set it.
 
 ## Share a number
+
+Use the settings file to reference a number by name. This keeps a single
+value, range and reason in the schema. In Python declare the limit as
+`AtLeast("min_room_mm", Length)` and leave all settings in the file.
 
 Review walking space once in the folder's `schema.toml`.
 
@@ -264,8 +290,12 @@ gives one finding.
 A rule returns the primary measurement. Declare additional inputs and limits
 in `numbers`. Read an input with `setting`. Give each additional limit its
 own measurement with `also`, once on every path that returns a measurement.
+Write each setting as a literal. A band takes `value` and `upper_value`.
+For a limit in millimetres you can spell `2000` as `mm(2000)`.
 The engine applies each comparison separately at the same place.
 For each subject or emitted target, the engine compares all limits together.
+Here is a Python-only version of the park rule. In a copy of the park,
+save it as `tests/park/rules/chute_run.py` without a TOML file.
 
 ```python
 from loxodrome.rules import (
@@ -275,6 +305,7 @@ from loxodrome.rules import (
     Input,
     Length,
     Measured,
+    When,
     also,
     draw,
     fails,
@@ -289,19 +320,25 @@ from tests.park.kinds import Chute
 @rule(
     "chute.run",
     version=1,
-    limit=AtMost("max_start_mm", Length),
-    numbers=[Input("min_run_mm", Length), AtMost("max_end_mm", Length)],
+    severity="error",
+    limit=AtMost("max_start_mm", Length, value=2000, range=(1500, 2500), why="Height of the platform"),
+    numbers=[
+        Input("min_run_mm", Length, value=1000, range=(500, 1500), why="Exclude short steps"),
+        AtMost("max_end_mm", Length, value=300, range=(100, 500), why="One step down"),
+    ],
+    exceptions=[When(any_of=[{"staffed": True}, {"has_rail": True}], limits={"max_end_mm": 450})],
 )
 def chute_run(chute: Chute) -> Measured:
     """Both ends of a ride must be low enough."""
-    if chute.length().rounded("mm") < setting("min_run_mm", Length):
+    if chute.geometry.length().rounded("mm") < setting("min_run_mm", Length):
         return Measured.nothing()
     also("max_end_mm", chute.geometry.height_at(chute.end()))
     return Measured(chute.geometry.height_at(chute.start()))
 
 
 def ride(start: int, end: int, rail: bool = False) -> Drawn:
-    return draw(Chute, "C", [(0, 0), (2, 0)], heights=[mm(start), mm(end)], staffed=False, has_rail=rail)
+    """Draw a two-metre ride with no staff at the exit."""
+    return draw(Chute, "C", geometry=[(0, 0, mm(start)), (2, 0, mm(end))], staffed=False, has_rail=rail)
 
 
 EXAMPLES = [
@@ -315,7 +352,7 @@ EXAMPLES = [
 ```
 
 Drawing coordinates are metres east and north. The last two drawings omit
-`heights`. The short one passes without needing heights. The next one needs
+vertex heights. The short one passes without needing heights. The next one needs
 them and expects an explicit gap. A drawing can move by a fraction of a
 millimetre when rotated. Here the rule counts the run to the nearest
 millimetre before applying the cutoff, so 1 m reliably counts.

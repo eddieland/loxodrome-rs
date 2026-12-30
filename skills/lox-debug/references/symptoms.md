@@ -40,5 +40,7 @@ and the selected id for a selection failure. A reduced example can lose
 those details. Test renamed ties, missing fields and reversed rows.
 Compare `branches.missing` in try and fuzz. Several offsets on one
 line can include checks added by the compiler. For an `ids` failure,
-check tied searches and reverse links. Compare recorded passing keys
+check tied searches and reverse links. A reverse property lists distinct
+sources by ascending map ID bytes. `incoming` keeps repeats in concrete
+kind number, live row and forward list order. Check the loader's row sequence. Compare recorded passing keys
 after undoing the rename. Check a proposed answer before adopting it.

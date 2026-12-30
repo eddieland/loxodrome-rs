@@ -32,7 +32,17 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 }
 ```
 
+The [`lox find` report](docs/find.md) keeps rule hits separate from the
+`measurements` catalogue in JSON format 1. Measurement search leaves
+rule filters, scores and evidence unchanged. A declaration alone gives
+no evidence of a compiled call.
+
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
+
+The optional `lox.calls` section lists the library calls resolved by
+the compiler as JSON strings such as `"near"`, `"Line.places"` and `"kinds.turns"`.
+It supplies examples for `lox find`. Like `lox.reports`, it changes the
+module digest and has no effect on execution.
 
 - **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
 - **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
@@ -44,15 +54,44 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
+### Findings without a map pin
+
+Use the ordinary default place for a permit. If **every concrete kind in
+the key** declares no geometry, the default gives `"at": null, "no_place": true`.
+Check the first subject, the other end of a judged link and any emitted target.
+Extra names and shown places do not change the key. An explicit pin still
+wins and must resolve. Never substitute a named subject's position.
+
+If any of those kinds declares geometry, including optional or inherited
+geometry, the default still needs the first position of the first subject.
+For a permit linked to a post, give a pin explicitly. The engine cannot
+choose a point on the post for the author. A missing or unusable drawing
+does not change the kind. For a [missing optional drawing](#optional-drawings)
+on the first subject, a new rule gives a gap naming the drawing. Keep
+named witnesses in `shown` on that gap as on an unpinned finding. A witness
+never supplies the default pin. Keep read failures, schema gaps and invalid
+pins as before. Save the distinction when rechecking a passing measurement.
+A null `at` without `no_place`, as on some schema findings, means the
+position is unavailable. Readers must not infer the kind from that null.
+
+In an example, `{"on":"P","value":1,"at":null}` requires a finding without
+a pin. A coordinate pair still requires a real pin. Keep `at` present on
+findings, omit it on gaps and check named places separately. Format 3
+and core revision 3 stand. No new word or handle is needed. Earlier hosts
+reject the null example when reading the rule. Without such an example
+they can load the module but stop the rule on its first unplaced failure.
+
 ### Package and engine versions
 
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
 Use format 3 for schema layouts, rules and measurements, with core revision 3.
-The host refuses an older section before decoding its body. Rebuild the rule
-and keep its layout and measurements together. The author versions of the
-schema and rule are independent.
+Keep the layout and measurements with their rule. The author versions of the
+schema and rule are independent. New builds on a schema with optional
+drawings set `requires_optional_drawings: true` in the `rule` or `measures`
+section. A 0.1.0 host refuses this unknown field. Use each module's own
+setting, including inside a measurement called from a newer rule.
 
 Use current schema names in rows and profiles. The alternative selector `any` is reserved, including as a primary limit name.
 
@@ -78,9 +117,56 @@ issues original vertices, `vertex_height` reads observations and
 report a result after an edit or a switch to another map while the rule was
 running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
+### Optional drawings
+
+A row with an optional drawing stays live. `drawing_state(thing, property)`
+takes and returns i32. Pass the global property number or −1 for the owner's
+drawing. It returns 1 for drawn, 0 for explicit null and −1 for unknown,
+without a gap. A foreign property invalidates the call. The probe ignores
+heights. `knows` tests for a nonnegative result and `is_drawn` tests for 1.
+`geometry_of` returns −1 for either absence. Only omission blocks this read.
+A plan operation on the owner, including vertex counts and searches
+from it, blocks on either absence. The gap is `missing_value` about the
+property name on the first judged thing or the id of another row.
+Only a finding needs a pin. A measurement independent of the drawing
+can pass. If it fails and the automatic pin needs an absent optional
+drawing, give the same gap unless the rule supplies another place.
+
+Unmarked revision 3 modules retain their original reads. Both kinds of
+absence give −1 from `geometry_of` without blocking. Owner operations
+keep their original empty-input behaviour. If the first subject lacks
+its optional drawing, a finding without an explicit pin still stops an
+unmarked rule. The following search correction applies
+to both marked and unmarked modules.
+
+After reach, table and window checks, a nonnegative search returns
+the drawn matches. An omitted or null drawing of a requested kind
+marks the result incomplete. Both search variants retain breaches.
+An otherwise passing comparison or a return without measurements gives
+a `missing_value` gap about one unlocated id. Use the first affected
+table in schema order, then its smallest id in byte order. A search
+inside an emission affects only that target. Passing emissions from a
+shared incomplete search give one gap on the judgement. Checked pieces
+carry one witness per table and edits to a witness can matter anywhere.
+Links and reverse counts still include live unlocated things.
+`near_place_drawn` and `near_thing_drawn` have the same signatures
+as `near_place` and `near_thing`. They search only drawn rows, so
+unlocated neighbours cannot prevent a pass. They still require a located
+centre and apply all checks on coverage, tables and rejected rows.
+
+For all three searches a centre from an absent optional drawing gives
+`missing_value`, including in an unmarked module. Charge the gap to the
+emission that uses the place, even when the rule called `place_on`
+before opening that emission. Other targets keep their answers. In a
+marked module an unused request for such a place still leaves a gap.
+A place ticket from a previous judgement is an error.
+
 ### The file beside a rule, and a profile
 
-People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+Python authors give settings in [the decorator](docs/tree-example.md) or in
+[a file beside the rule](docs/settings-decorator.md). Supplying both is an error.
+Rust and TypeScript use the file. The Python loader translates literal settings
+to the same TOML. **Only the engine judges settings** and applies profiles.
 
 ```toml
 severity = "error"
@@ -263,6 +349,49 @@ FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody 
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
+## Whole numbers on input
+
+`2000`, `2000.0` and `2e3` give the same whole number. This applies to
+positions in nanodegrees (including coverage shells), surveyed heights in
+their declared unit, whole properties, examples, Python decorator
+settings and TOML settings and profiles, including ranges and exceptions.
+A value must be finite and integral with magnitude **below 2^53**.
+At 2^53 a double can no longer
+distinguish every adjacent integer. Both signs of that boundary and
+everything beyond it are refused, even when a particular number is
+representable. Each field keeps its own narrower limits. Strings and
+booleans cannot supply numbers. JSON decimals and floating columns
+are checked as decoded doubles, with no tolerance or rounding. Digits
+lost when converting a decimal to a double cannot be recovered.
+TOML and Python decorator settings also check the original decimal
+places in the token. An integer range endpoint written without a decimal
+point or exponent retains the full signed 64-bit range.
+
+Heights in a millimetre survey must be whole millimetres. For `2000.5`
+choose a finer unit in the schema and convert the data, or round before
+writing it. When checking, trying, compiling or fuzzing a rule from
+source, a height drawn with a `Length` must convert back to the supplied
+count in its original unit. This rejects `mm(2000.0000001)`. When reading
+a compiled module, including one in a kept run, the engine retains the
+0.1.0 conversion. It rounds the quantity to whole micrometres before
+checking the survey unit.
+The [table adapter](docs/tables.md) rounds measured coordinates in
+degrees to the grid. Both strict import and recovery require heights
+to convert exactly from the source unit to the survey unit.
+
+JSON ids and links are text. A table can also supply integer ids and
+links, including large integers, since it preserves their decimal digits.
+A floating id could already have lost those digits. Packed positions
+and heights stay signed 64-bit integers and packed numeric cells stay
+doubles. Format tags, module declarations, handles and indices keep
+their wire types so that existing readers agree on the layout.
+Python and Rust measurements keep typed integer arguments to distinguish
+counts from quantities. TypeScript uses safe integers for whole numeric
+inputs. In Rust and TypeScript, the example helpers take a Length per
+vertex. The engine checks the height in the survey unit after conversion.
+JSON files that differ only in writing `2000.0` or `2000` have different
+source digests because `map_digest` hashes the original bytes.
+
 ## Map coverage
 
 Without `covers`, supplied tables have their usual global scope. For a window the host can give this header alongside the tables.
@@ -289,7 +418,7 @@ Without `covers`, supplied tables have their usual global scope. For a window th
 * After checking the rule's reach and table presence, test every requested kind at the **actual search**. Use the same local plane and footprint as the distance test. A place needs the closed disk of the requested radius. A thing needs that radius around its entire footprint, including segments, the closing edge and the interior of an area. This applies after following links too. One point inside and sufficient clearance from every edge prove containment, even at a dent. A zero-radius point on the boundary is covered. A line or area touching it at zero radius conservatively gets a gap.
 * Membership and outline validation use central projection onto a plane perpendicular to the first corner's surface normal, 6,378,137 m from the geocenter. The projected arcs are straight. Snap to the micrometer grid along east and north. For clearance, project nearby arcs into the actual search plane. Bound the deviation from each chord and bisect ambiguous arcs until that bound is at most 1 mm. Reserve two additional micrometers for rounding. Unresolved contact gives `outside_coverage`. With less than half a micrometer of bow use the snapped segment directly, including tangency for a positive radius.
 * A search outside that guarantee has no usable prefix. Even if some candidates are known, ordinary `near_place` and `near_thing` give **no verdict** with `reason: "outside_coverage"` and `about` the first uncovered table. Inside an `emit_begin` callback only that emission gets the gap. Outside a callback the gap discards all pending emissions from that judgement. The words return −1 as for a missing table. A rule that skips the search pays no such cost. The search may be smaller than its declared `reach`.
-* `near_place_if_covered` and `near_thing_if_covered` take the same arguments and use the same checks. At a survey edge they return −2, with a pending `outside_coverage` gap about the first uncovered table. An empty list still means a complete search. Missing tables, rejected rows, reach errors and call budgets keep their usual behavior.
+* `near_place_if_covered` and `near_thing_if_covered` take the same arguments and use the same checks. At a survey edge they return −2, with a pending `outside_coverage` gap about the first uncovered table. An empty list rules out drawn matches within the window. An [undrawn neighbour](#optional-drawings) can still prevent a pass. Missing tables, rejected rows, reach errors and call budgets keep their usual behavior.
 * After −2, `search_bound() -> i32` marks the next primary reading in this call or callback as a lower bound from completed searches. It returns zero on success. It requires an unfinished search and excludes other bounds. The engine compares [all completions](docs/numbers.md#bounds-and-horizons) and keeps the gap when the reading is inconclusive. An empty return, an ordinary reading or `rule_bound` leaves the search gap intact. A search bound cannot settle a failed link or other blocked read.
 * For an absent forward target, first check that **every** possible destination table was supplied. If any is absent, following the id gives `missing_table` about the first absent table, without a finding or `cause`. This takes precedence over any outline or `"world"` claim. If all are supplied and any has a window, the target could be outside it. Give `outside_coverage` about the first such table on a dependent read, with no schema finding or `cause`. The id stays in the written list and in `each` keys. The source's position and `incoming_m` do not locate an absent destination. If all possible destination tables are supplied and global, apply the [ordinary missing target check](#what-a-host-does). A supplied target outside the outline is still available. A rejected row still has its own diagnostic.
 * Reverse counts, indexed reads and membership need every possible source table. A supplied row with an unknown forward link gives `unknown_incoming` about its source id even if another row definitely links in. Known empty lists add no links. Reading membership on an omitted forward field gives `missing_link`. A missing source table gives `missing_table`. These checks survive cuts.
@@ -303,14 +432,14 @@ The trade-off is lost verdicts near the edge and, without a justified link bound
 
 This is an optional host protocol. The module format, words and ordinary whole-map calls stay the same. The source has one JSON snapshot, including any [coverage claim](#map-coverage). Rules must be deterministic, use handles only as handles and retain no state between judgements. A worker cannot prove that the source itself saw every row. The participants are trusted. [Digests](#what-a-digest-is) detect mix-ups.
 
-* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. An optional empty section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Hosts can ignore or strip both diagnostic sections.
+* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. The optional section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Its JSON array lists the zero-based indices in `properties` passed to `Thing.knows`. Older modules have an empty marker without the indices. Hosts can ignore or strip both diagnostic sections.
 * `lox try` and `lox fuzz` measure branch coverage on a diagnostic copy of the module. Coverage leaves verdicts and the step budget of the original unchanged. The JSON field `branches` contains the total number of sides, every missing side and an incomplete count.
 * In a fuzz rule report, `cases` counts original maps exercised. `refused` counts ordinary generated maps skipped for schema findings. `first_refusal`, when present, gives the original zero-based `index` and first `finding`. `refused_checks` counts rejected transformations by check. If more than half the original maps or more than half the attempts at a check are refused, a search without a failure is incomplete. Deliberate findings under `--faulty` stay in the search.
-* Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all three link words at run time, including a count of zero. A breach during work stops the rule on that piece.
+* Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all link traversal words at run time, including a count of zero. A breach during work stops the rule on that piece.
 * To collect [passing keys](#reports), set `record_passes: true` in each rule's inputs before cutting. Omit it by default. The plan, workers and merger must agree. A comparison blocked by `outside_coverage` gives a gap and contributes no passing key on the worker or in the joined report. Keep a job's `said.passed` even for a job with only passes. A job with no measurements can have status `passed` and no keys. Use the joined report for the final list.
 * `inputs` describes each effective rule by id, version, schema, edition, trial status and numbers of first kinds. `each` is a single link property, if any. Follow `links` in any order until there is no new id. They come from module imports and property globals. Embedded numbers without globals and opaque measurements can require all link properties. Include the parents used by `limits_by` on both ends. Keep full rows, including complete shapes for walks along two sides.
-* `cut` takes two increasing lists of boundaries, longitude then latitude in integer nanodegrees. It enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. Optional `owners` maps first ids to zero-based [longitude cell, latitude cell] pairs. Each index ranges from zero through the number of cuts on that axis. Refuse any other index or an id with no job. The choice applies to every rule on that first id. For other ids use the first drawn position, north or east on ties, and (0, 0) for a thing without positions. Ownership changes scheduling alone. Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. Workers check incoming evidence on the actual read. Expansion can require inputs for branches the rule skips.
-* Keep the returned plan. Each manifest binds the snapshot, cuts, budget, rules and owner assignments to jobs, expected ids and revisions. It carries the source's column presence, the declared texts in use and evidence for omitted rows. This includes ids, kinds, usable outlines and known links. Every worker can therefore check negative search results and reverse links across cuts. Rebuild plans when updating workers. Send it with its list of opaque JSON strings, one per row. Keep receipt fields in the order the worker returns them, including the evidence for notes. `work` checks rows before running a job and checks its reads afterwards. `join` checks the inventory and the digest of each answer against its manifest. Stale, extra, repeated, changed and misplaced deliveries are errors. Replan after edits.
+* `cut` takes two increasing lists of boundaries, longitude then latitude in integer nanodegrees. It enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. Optional `owners` maps first ids to zero-based [longitude cell, latitude cell] pairs. Each index ranges from zero through the number of cuts on that axis. Refuse any other index or an id with no job. The choice applies to every rule on that first id. For other ids use the first drawn position, north or east on ties, and (0, 0) for a thing without positions. Ownership changes scheduling alone. Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. Expansion can plan rows for branches the rule skips. The first `required` ids in `need` cover the first thing, the ends of `each` and spatial search inputs. The worker needs these before running the job. It checks further linked rows when resolving a list, including a count. Testing membership of a known pair needs only that pair.
+* Keep the returned plan. Each manifest binds the snapshot, cuts, budget, rules and owner assignments to jobs, expected ids and revisions. It carries the source's column presence, the declared texts in use and evidence for omitted rows. This includes ids, kinds, usable outlines and known links. For reverse properties the manifest records receiver, property number and source, using the positions of the two ids in the sorted inventory. A worker can therefore detect a lost source even when the local reverse list looks empty. Rebuild plans when updating workers. Send it with its list of opaque JSON strings, one per row. Keep receipt fields in the order the worker returns them, including the evidence for notes. `work` checks rows before running a job and checks its reads afterwards. `join` checks the inventory and the digest of each answer against its manifest. For jobs that check links on demand the answer digest also binds a partial delivery to the rows received. Stale, extra, repeated, changed and misplaced deliveries are errors. Replan after edits.
 * `jobs` is in source order. Each answer has an ordinal, a zero-based rule index, first id and status `passed`, `findings` or `no_verdict`. Inspect `reason`, `missing` (row ids or table names), `stopped` (detail) and `said` (engine results). A gap takes precedence over findings on other occurrences. Those findings remain in `said`. A missing value can have no missing row. `missing_rows` lists every absent requirement, `missing_piece` the planned inputs, `missing_reply` a lost answer. `bad_row` marks a rejected first id. `missing_thing` names missing link targets or omitted spatial candidates. `missing_table` names a required table absent from the snapshot. An explicit empty table is complete within its scope. `outside_coverage` names the table whose window is insufficient. `unknown_incoming` identifies a source whose destinations are unknown. Workers consult the signed evidence when reading a reverse list, even if the source lies outside the piece. `input_budget` names the first obstruction found when expansion ran out.
 * `report` uses the usual host assembly. Preserve the original order among equal keys. Merge observations for profile notes before wording them. With complete evidence and successful execution in both modes, the reports have the same bytes in that host. On incomplete delivery read the job answers too. Planning and delivery holes add gaps. A stopped rule contributes no partial findings to the report, even from other workers.
 
@@ -347,7 +476,7 @@ Its memory then has, at these bytes, little-endian:
 | At | Type | For | What |
 | --- | --- | --- | --- |
 | 16 | `f64`, or `i64` if the limit is a whole number | 0 | The value, in the smallest unit |
-| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` |
+| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` or [no pin](#findings-without-a-map-pin) |
 | 28 | `i32` | 0 | Below 1: nothing more to show. Else the address of a list: how many (`i32`), 4 bytes of anything, the address (`i32`) of the entries. Each has 16 bytes: the number in `labels`, and at 8 the place |
 | 32 | `i32` | 2 | The reason: 0 `missing_value`, 1 `missing_link`, 2 `missing_thing`, 3 `missing_height`, 4 `too_short`, 5 `not_in_data`, 6 as a measurement said, 7 `beyond_reach`, 8 `arithmetic`, 9 `cannot_measure`, 10 `horizon` |
 | 36 | `i32` | 2 | What the next number is: 0 a text, 1 a thing, 2 a thing that lacks a property |
@@ -401,6 +530,22 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
 
+With `[quantity.Angle]` the schema writer supplies the ordinary quantity
+`"Angle": {"mdeg": 1, "deg": 1000}` unless units are explicit. The
+[corner and angle helpers](docs/geometry.md#turns-at-corners) retain
+f64 millidegrees. `angle_between` uses `turn_deg`. Adding a quantity
+to an existing layout changes its digest as usual.
+
+`turns` imports one additional word,
+`vertex_turn_deg(line: i32, spot: i32) -> f64`. Supply a vertex of the
+line. It returns a signed turn in degrees in (−180, 180], right positive.
+Consecutive equal longitude and latitude count once at the first copy.
+Endpoints and later copies give positive infinity. A distinct leg with
+no bearing, or a line with no direction, gives NaN with reason `too_short`.
+Modules importing this word need an updated host. Core revision and
+format both stay at 3. Existing 0.1.0 modules run unchanged with their
+original layouts and measurements.
+
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
 Search reach is stored in whole micrometers. Allow half a micrometer
@@ -435,7 +580,87 @@ For adjacent edges, `own_crossings` reports the turn once for an exact reversal 
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.
 
-`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
+**Lines through places**
+
+Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
+`line_through(places)?` use `line_new`, `line_extend` and `line_has_extent`.
+A successful extension opts that line into route evidence and
+source-specific missing heights. Other lines in the same judgement
+keep their own behaviour. Format 3 and core
+revision 3 still apply. Earlier hosts refuse the unknown import.
+
+`line_extend(line, first, last) -> i32` appends an inclusive run of
+one to 256 consecutive live place handles, in increasing handle order.
+For one place pass its handle twice. Combine only handles seen in that
+order. Repeat, skip or reverse by starting another run. A generator
+appends before asking for its next place. Each call costs one core word.
+The result is the new vertex count or −1. Only the distance failure
+sets a reason. Discard the entire line after any failure.
+
+Use live places, including places on different things or other
+temporary lines. A named survey vertex is a different type. Fewer than two places stops the rule, as does an invalid handle.
+An append beyond 20 km by chord from the first place gives `too_short`
+about the offending source. Never judge a prefix after failure.
+
+Keep repeats, including a closing copy. Check the whole path once with
+`line_has_extent(line) -> i32`. It gives 1 for two or more distinct
+plan positions, 0 for a collapsed path and −1 for an invalid temporary
+line or fewer than two vertices. If every place measures zero
+in plan from the first, give `too_short` about the first source. Even
+distinct longitudes can coincide on the micrometre grid near a pole.
+Test the extent of individual sides separately when they must be lines
+in their own right. Use the places' map positions, independent of which
+planes produced them. Length sums chords. For self contacts use the
+judgement plane, falling back to the plane of the first place when
+over 20 km from home. No survey window is needed to join known places.
+A nearby search, including an optional one, from the line or a place
+on it stops the rule. Use original drawings for searches and stations.
+
+Copy the height at each input station, rounded to whole micrometres,
+halves away from zero. Interpolation needs both observations. Preserve
+missing samples and broken surveys for height profiles. A required
+missing sample gives `missing_height` with its source drawing in `about`,
+even through a second construction. If both ends are missing, use the
+first required sample in walking order. Construction
+does no datum conversion. Only compare heights in a common datum.
+The plan works without heights.
+
+Rust's `AnyLine::through(places)?` retains the 0.1.0 contract. It uses
+one `line_add` per place and accepts coincident positions. On a line
+built with `line_add` alone a profile reports `missing_height` about
+the first judged thing. These appends produce no individual reads in
+`explain`. As before, `own_crossings` records the walk it examined.
+
+A finding pinned to a line built with `line_extend` adds `constructed`,
+the ordered list of positions in the same integer nanodegree objects
+as `at`. For a finding with `no_place`, take the line of the first
+shown place on such a line, in label order. The place stays in
+`shown` and `at` stays null. A line made with `line_add` alone keeps
+the original pin without a route, even inside a measurement. Replay compares the whole
+report, including the presence or absence of the route. The pin and
+route add no subjects or key parts. The judged ids, emission target
+and explicit names still apply.
+A temporary line has no map id. For diagnostics the source of a vertex
+is its original drawing and that of an interior place follows the
+preceding vertex. This does not put a join on that drawing.
+
+`distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. An absent optional drawing blocks the read as [above](#optional-drawings). A separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
+
+`line_nearest` and `border_nearest` choose the minimum unrounded
+binary64 distance on the projected micrometre grid, then the lowest
+edge index. An off-line `length_before` or `line_direction_deg` uses that
+same strict projection. The map grid can break a tie in a drawing.
+
+For display, `nearest_pin(drawing, spot) -> i32` takes two i32 handles
+and returns a place. Project onto the first edge in drawing order
+within about a third of a millimetre of the strict minimum. At the
+0.32 mm cutoff, floating-point rounding can tip the choice either way.
+All languages agree on the native host and the page. Count the closing
+edge last. Use the closest fraction on the chosen edge. A single
+point gives itself. As for a border pin, no positions or a first vertex
+over 20 km away gives −1 with `too_short`. Keep the strict scalar for
+comparisons. A pin used in a later operation is a real place and can
+change the answer. See [the choice of margin](docs/nearest.md).
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
@@ -511,6 +736,27 @@ remains until the next snapshot or withdrawal of that table.
 
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
+Forward lists preserve written order and repetitions. A reverse property
+gives each distinct source once in ascending byte order of its map id,
+including any prefix. This applies to both `link_count` and `link_at`.
+In 0.1.x the named source kind resolves the forward property. Both the
+reverse scan and its coverage check use every concrete table with that
+property number, including siblings that inherit it. For example, naming
+Net to reverse `Frame.posts` also requires coverage for Slide. Declare
+Frame to let generated accessors accept both kinds.
+
+`incoming(thing, property) -> i32` takes two i32 arguments and returns a
+judgement-local list handle for `list_count` and `list_at`. Require a reverse
+property of this kind. Give the source thing once per matching forward entry,
+in increasing concrete kind number, live table row order and forward list
+order. Apply the same evidence and resolution checks as `link_count`, including
+on an empty result. Check `read_status` on failure (−1) before resuming.
+Plan and observe the property like `link_at`, including in measurements.
+Checked pieces bind the table position into each opaque row's revision
+and restore order before connecting links. Recut when updating workers.
+This additional import keeps format 3 and core revision 3. An older host
+cannot instantiate a rule that uses it.
+
 The core import `links_to(thing, property, other) -> i32` takes three i32 values.
 It tests membership by id, returning 1 for yes, 0 for no and −1 for unknown.
 The link must be supplied and meet its minimum length. A reverse list requires
@@ -527,6 +773,33 @@ import alone adds no link expansion to piece inputs. For a forward list,
 They give false for an omitted list and true even for an empty list.
 Membership still requires the schema minimum.
 
+A forward `link` or `links` with `required = true` needs at least one written
+id on each source row. Use the existing layout fields `required` and
+`severity` (default `error`). Refuse a required reverse or optional link.
+`at_least` on a list still sets a separate minimum for reads. For example
+one id meets the load check even if a read needs two.
+
+Reject a row without an entry as for a bad drawing. Report
+`schema.required_link` with `found` null for an omitted list and `[]` for a
+known empty list (including list null). Preserve that distinction for
+incoming links. An omitted list can block a reverse read with a schema
+gap citing the rejection. A known empty list contributes no incoming ids.
+A rejected first subject gets a `schema` gap citing the
+finding even if the rule never reads the field. A drawn example can
+expect that gap. Apply the same check on replacement rows and typed loads.
+
+If the same row also lacks an optional drawing, the link rejection still
+explains the gap on that row. A neighbour's search treats the row as
+[undrawn](#optional-drawings). It keeps breaches and gives `missing_value`
+for a would-be pass. The drawn-only search skips it.
+
+A written id satisfies the requirement regardless of destination coverage.
+A successful list read therefore has index zero. Resolution can still fail.
+
+Format 3, core revision 3 and the imports stay unchanged. Existing 0.1.0
+modules run with their matching layouts. Opting in changes the schema
+digest. Rebuild together and use a host that accepts required links.
+
 When every possible destination table is supplied (even as `[]`) and global,
 report `schema.missing_target`
 once per forward property naming an absent id. Include the source id,
@@ -540,8 +813,9 @@ incoming links to another id. A wrong-kind target still rejects the source.
 Drawn examples supply every table with global scope. For an absent or windowed
 destination see [map coverage](#map-coverage). A piece job includes absent
 ids encountered in link expansion in `absent`. They need no row. The worker checks reads against
-these ids as well as `need` and the manifest's rejected rows. A missing delivery
-from `need` still prevents the job from running.
+these ids as well as `need` and the manifest's rejected rows. A lost row on a link
+the job never follows does not by itself give a delivery gap. See
+[checked pieces](#checked-pieces).
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Loaded trials do not affect the status.
@@ -561,13 +835,28 @@ Optional top-level `missing_tables` maps each absent concrete starting table to 
 
 `builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
 
+The [lox command](docs/command.md) adds a `cli` object beside the result fields for `lox --json judge` and automatic agent responses. The `cli.version` field identifies the package. The local option in `lox judge --json` keeps the portable 0.1.0 format. The optional `unmeasured` list records no calls or only empty returns. Neither `cli` nor `unmeasured` is part of portable data or kept answers. Only full reports can be compared. A response with `cli.page` is a slice.
+
 Source runs of `lox judge` add `map_digest`, the same digest over the exact bytes of the map file, even on refusal if the file was readable as UTF-8. This identifies an input for replay. It does not authenticate a report.
 
 The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/louvre.md) can show different samples of the results. Both count the whole run.
 
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 
+An omitted or null drawing gives no vertices. With `required = false`
+the row stays live and `geometry_of` answers −1 for that property.
+A rule needing the drawing must give a gap. A required drawing that
+is missing and a supplied drawing with too few vertices both give
+`schema.geometry`. A missing height alone leaves the plan available.
+[Table imports](docs/tables.md#when-a-drawing-is-missing) apply the
+same checks to omitted columns and null cells. Strict imports refuse
+bad rows. Packed rows reserve a zero vertex count for absence.
+
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
+
+For a pin on a line built with `line_extend`, `constructed` gives the ordered vertices.
+With `no_place` or a gap for a missing default pin, it gives the vertices of the first such line in `shown` by label.
+Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 
@@ -655,3 +944,21 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 [Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A spot exactly at a drawn vertex needs just that observation on that side. Interpolation and rates need both ends of their edge. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
+
+## Library operations on things
+
+`in_order` copies the complete list, preserving duplicates. It compares an optional
+finite numeric reading first and breaks ties by id using `precedes`. Read each key
+once in input order, even for a singleton. A NaN or infinity gives an `arithmetic`
+gap about the thing that produced it. Equal ids with equal
+readings retain input order. To avoid claiming a symmetric pair, compare distinct
+ids with the first judged thing second and invert the answer when necessary.
+For offline search the shared compiler can record `in_order` in `lox.calls`.
+Hosts ignore it.
+
+`reachable` uses ordinary reads to expand the specified neighbours. Exclude
+the start and visit each thing once in increasing step count, then by id.
+Propagate incomplete reads. An optional step guard gives `cannot_measure`
+if a new thing is discovered beyond it. No spatial reach or primary reading
+horizon is implied. Checked pieces still expand all used links to closure.
+The optional `reachable` entry in `lox.calls` likewise advises offline search only.

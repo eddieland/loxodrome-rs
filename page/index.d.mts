@@ -18,6 +18,10 @@ export interface Result {
 export interface Finding extends Result {
   version: number;
   at: Place | null;
+  /** No kind in the finding key has geometry. A null pin alone does not imply this. */
+  no_place?: true;
+  /** Vertices of the pin's joined line, or the first joined witness by label for no_place. */
+  constructed?: Place[];
   /** One-based source row for a schema finding. */
   row?: number;
   kind?: string;
@@ -33,6 +37,9 @@ export interface Finding extends Result {
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {
+  /** Named witnesses when a missing optional drawing prevented the default pin. */
+  shown?: Record<string, Place>;
+  constructed?: Place[];
   /** Missing rows when a checked piece could not answer. */
   missing?: string[];
   cause?: string;

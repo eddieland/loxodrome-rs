@@ -47,7 +47,11 @@ impl Session {
     let (reason, line) = match error {
       Error::Limit => return,
       Error::Short(line) => (TOO_SHORT, line),
-      Error::Height(line) => (MISSING_HEIGHT, line),
+      Error::Height(line, index) => {
+        // A 0.1.0 survey wrapper reported the judgement's first subject.
+        let source = self.map().and_then(|m| m.made.extended(line)?.missing_height(index));
+        (MISSING_HEIGHT, source.unwrap_or(line))
+      }
     };
     let subject = if line < made::FIRST {
       line
@@ -66,7 +70,7 @@ impl Session {
     let mut side = Vec::with_capacity(count);
     for i in 0..count {
       let value = self.lists.get(list)?[i];
-      let line = self.touch(value as i32)?;
+      let line = self.drawn(value as i32)?;
       if value != f64::from(line) {
         return None;
       }
@@ -292,7 +296,7 @@ pub fn reading_place(reading: i32, side: i32) -> i32 {
       _ => return None,
     };
     let place = s.along.profiles.get(profile)?.place(s.map()?, r, other);
-    Some(s.places.put(place))
+    Some(s.places.put(Ok(place)))
   }))
 }
 
@@ -334,6 +338,50 @@ mod tests {
     let back = along_open(2, side(&[1]), -1);
     let end = along_stat(back, 4, 0.);
     assert_eq!(reading_length(along_read(back, 2, end), 0), 700_000.);
+  }
+
+  #[test]
+  fn missing_height_follows_the_source_through_a_second_join() {
+    use crate::session::{line_add, line_extend, line_length, line_new, place_along, place_on};
+
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,700],[0,1000,800]]},
+      {"id":"B","plan":[[1000,0,null],[1000,1000,null]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    let (a, b) = (place_on(0, 0), place_on(1, 0));
+    let join = line_new();
+    assert_eq!(line_extend(join, a, b), 2);
+    let middle = place_along(join, line_length(join) / 2.);
+    assert_eq!(place_thing(middle), 0);
+    let next = line_new();
+    assert_eq!(line_extend(next, middle, place_on(0, 1)), 2);
+    let profile = along_open(2, side(&[next]), -1);
+    assert_eq!(reading_length(along_read(profile, 2, line_length(next)), 0), 800_000.);
+    assert_eq!(along_read(profile, 2, 0.), -1);
+    let n = why();
+    with(|s| {
+      let gap = s.reason(n).unwrap();
+      assert_eq!((gap.reason, gap.subject), (MISSING_HEIGHT, 1));
+    });
+
+    // Using both constructors in one judgement must not change the old one.
+    let old = line_new();
+    line_add(old, a);
+    line_add(old, b);
+    let profile = along_open(2, side(&[old]), -1);
+    assert!(along_stat(profile, 0, 0.).is_nan());
+    let n = why();
+    with(|s| {
+      let gap = s.reason(n).unwrap();
+      assert_eq!((gap.reason, gap.subject), (MISSING_HEIGHT, 0));
+    });
   }
 
   #[test]

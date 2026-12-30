@@ -6,9 +6,10 @@ from contextlib import closing
 from fractions import Fraction as Q
 from itertools import pairwise
 from pathlib import Path
+from random import Random
 from typing import Any
 
-from loxodrome.rules import Length, core, mm
+from loxodrome.rules import Length, core, incoming, mm
 from loxodrome.rules.measurement import Asked
 from loxodrome.rules.run import Judge, Map
 
@@ -105,6 +106,7 @@ def measurements() -> None:
         core.begin(ids["P"], -1)
         for a, x in ids.items():
             assert core.kind(x) == 3
+            assert core.drawing_state(x, -1) == core.drawing_state(x, 6) == 1
             for b, y in ids.items():
                 assert core.precedes(x, y) == (a.encode() < b.encode())
             label = core.text_of(x, 7)
@@ -160,13 +162,43 @@ def measurements() -> None:
             for by_place in [True, False]:
                 point = core.place_on(ids["P"], 0)
                 for search in (
-                    [core.near_place, core.near_place_if_covered]
+                    [core.near_place, core.near_place_if_covered, core.near_place_drawn]
                     if by_place
-                    else [core.near_thing, core.near_thing_if_covered]
+                    else [core.near_thing, core.near_thing_if_covered, core.near_thing_drawn]
                 ):
                     actual = entries(search(point if by_place else ids["P"], handles(3), radius))
                     wanted = p.nearby(None if by_place else "P", reference["P"], reference, Q(radius))
                     assert actual == [ids[k] for k in wanted], (radius, actual, wanted)
+
+
+def incoming_links() -> None:
+    dice = Random(481)
+    posts = "PQR"
+    cases = 256
+    for case in range(cases):
+        names = list("ABCDEFGHIJKL")
+        dice.shuffle(names)
+        rows: dict[str, Any] = dict(crs=CRS, post=[dict(id=k, geometry=(i, 0)) for i, k in enumerate(posts)])
+        # Supply tables in the opposite order to their concrete kind numbers.
+        for table in ("slide", "net"):
+            rows[table] = [
+                dict(id=names.pop(), geometry=[(i, 0), (i, 100)], posts=dice.choices(posts, k=dice.randint(1, 6)))
+                for i in range(dice.randrange(7))
+            ]
+
+        wanted: dict[str, list[str]] = {k: [] for k in posts}
+        for frame in rows["net"] + rows["slide"]:
+            for key in frame["posts"]:
+                wanted[key].append(frame["id"])
+        with closing(Map.of_rows(PARK.schema, rows)) as on:
+            assert not on.findings, on.findings
+            for key, number in zip(posts, core.things(3), strict=True):
+                core.begin(number, -1)
+                post = Post(number)
+                actual = [frame.id for frame in incoming(post, Post.carries)]
+                assert actual == wanted[key], (case, key, rows, actual, wanted[key])
+                assert [frame.id for frame in post.carries] == sorted(set(wanted[key])), (case, key, rows)
+    print(f"Incoming links and distinct sources agree with plain lists on {cases} random parks")
 
 
 def incomplete() -> None:
@@ -265,6 +297,7 @@ def check() -> None:
     inventory()
     quantities()
     measurements()
+    incoming_links()
     incomplete()
     charges()
     print("Links, ties, lists, missing samples and park measurements agree")

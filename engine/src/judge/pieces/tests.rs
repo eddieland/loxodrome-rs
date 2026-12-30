@@ -51,6 +51,50 @@ fn with_points() -> Value {
 }
 
 #[test]
+fn incoming_order_survives_delivery_and_a_cut() {
+  use crate::session::{self, incoming, list_at, list_count};
+
+  let layout = with_points();
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let rules = [rule];
+  let data = json!({"crs":"OGC:CRS84","thing":[
+    {"id":"Z","plan":[10,0],"likes":["X","X"]},
+    {"id":"A","plan":[20,0],"likes":["X"]},
+    {"id":"X","plan":[-20,0],"likes":[]}
+  ]});
+  let layout = layout.to_string();
+  let mut cut = cut(&layout, &data.to_string(), &rules, &[vec![0], vec![]], 3).unwrap();
+  assert_eq!(cut.plan.pieces.len(), 2);
+  for _ in 0..2 {
+    let work = prepare(&layout, &rules, &cut.plan.pieces[0], &cut.rows[0]).unwrap();
+    let first = work.todo[0].1;
+    session::begin(first, -1);
+    let got = incoming(first, 3);
+    assert_eq!(list_count(got), 3);
+    let ids = [0, 1, 2].map(|i| {
+      let t = list_at(got, i) as Thing;
+      session::with(|s| s.map().unwrap().id(t).to_owned())
+    });
+    assert_eq!(ids, ["Z", "Z", "A"]);
+    session::drop_map(work.map);
+    cut.rows[0].reverse();
+  }
+  // Losing Z removes both occurrences from the worker's local index.
+  // The reverse evidence still blocks a count, but not an unrelated read.
+  let piece = &cut.plan.pieces[0];
+  cut.rows[0].retain(|row| !row.contains("\"Z\""));
+  let work = prepare(&layout, &rules, piece, &cut.rows[0]).unwrap();
+  let first = work.todo[0].1;
+  session::begin(first, -1);
+  assert_eq!(session::link_count(first, 2), 0);
+  assert_eq!(incoming(first, 3), -1);
+  session::drop_map(work.map);
+  cut.plan.pieces[0].reverse.clear();
+  assert!(prepare(&layout, &rules, &cut.plan.pieces[0], &cut.rows[0]).is_err());
+}
+
+#[test]
 fn one_way_cycle_unknown_incoming_and_budget() {
   let layout = with_points();
   let data = json!({"crs":"OGC:CRS84","thing":[
@@ -139,6 +183,34 @@ fn worker(layout: &str, number: i32, rule: &Inputs, manifest: &Manifest, data: &
   }
   session::drop_map(work.map);
   work.receipt
+}
+
+#[test]
+fn searches_receive_the_same_unknown_drawing_across_a_cut() {
+  let mut layout = schema();
+  layout["kinds"][6]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let (number, rule) = line_rule(&layout);
+  let layout = layout.to_string();
+  let data = json!({"crs":"OGC:CRS84","line":[
+    {"id":"Z"}, {"id":"A","plan":null}, {"id":"B"},
+    {"id":"east","plan":[[900000,0,null],[910000,0,null]]}
+  ]});
+  let parts = cut(
+    &layout,
+    &data.to_string(),
+    std::slice::from_ref(&rule),
+    &[vec![0], vec![]],
+    100,
+  )
+  .unwrap();
+  let east = &parts.plan.pieces[1];
+  assert_eq!(east.jobs[0].need.len(), 2);
+  let receipt = worker(&layout, number, &rule, east, &parts.rows[1]);
+  let gap = &receipt.answers[0].said.as_ref().unwrap()["gaps"][0];
+  assert_eq!(gap["reason"], "missing_value");
+  assert_eq!(gap["about"], "A");
+  crate::judge::drop_rule(number);
 }
 
 #[test]

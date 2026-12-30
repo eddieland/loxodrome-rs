@@ -245,10 +245,16 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
       data: Cow::Owned(serde_json::json!(targets.collect::<Vec<_>>()).to_string().into_bytes()),
     });
   }
+  if !code.used.calls.is_empty() {
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.calls"),
+      data: Cow::Owned(serde_json::json!(code.used.calls).to_string().into_bytes()),
+    });
+  }
   if code.used.asks_known {
     module.section(&CustomSection {
       name: Cow::Borrowed("lox.asks_known"),
-      data: Cow::Borrowed(&[]),
+      data: Cow::Owned(serde_json::json!(code.used.known_properties).to_string().into_bytes()),
     });
   }
   let mut names = NameMap::new();
@@ -352,8 +358,17 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
     W::GlobalSet(STEPS_LEFT),
     W::I32Const(START),
     W::GlobalSet(HEAP),
-    W::LocalGet(0),
   ];
+  if code.used.calls.contains("in_order") || code.used.calls.contains("reachable") {
+    ops.extend([
+      // Keep the judged handle for comparisons inside helpers, even after
+      // reassignment.
+      W::I32Const(0),
+      W::LocalGet(0),
+      W::I32Store(at(crate::code::FIRST, 2)),
+    ]);
+  }
+  ops.push(W::LocalGet(0));
   if code.judges.len() > 1 {
     ops.push(W::LocalGet(1));
   }

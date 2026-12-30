@@ -37,8 +37,13 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     .unwrap_or_default();
   Ok(Module {
     edition: digest(bytes),
-    links: has("link_count") || has("link_at") || has("links_to"),
-    search: has("near_thing") || has("near_place") || has("near_thing_if_covered") || has("near_place_if_covered"),
+    links: has("incoming") || has("link_count") || has("link_at") || has("links_to"),
+    search: has("near_thing_drawn")
+      || has("near_place_drawn")
+      || has("near_thing")
+      || has("near_place")
+      || has("near_thing_if_covered")
+      || has("near_place_if_covered"),
     texts,
   })
 }
@@ -152,8 +157,11 @@ pub struct Job {
   /// Even a missing worker must account for each known link occurrence.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub ends: Vec<String>,
-  /// Ids the worker must receive. A partial delivery cannot prove a pass.
+  /// Planned rows, including links on branches that might never run.
   pub need: Vec<String>,
+  /// Length of the prefix needed before execution. Check further rows on link
+  /// reads.
+  pub required: usize,
   /// Ids known to be absent from the source, never a delivery failure.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub absent: Vec<String>,
@@ -174,6 +182,10 @@ pub struct Manifest {
   pub jobs: Vec<Job>,
   #[doc = "Source id to digest of its encoded row. Workers report the subset\nreceived."]
   pub expected: Inventory,
+  // A lost forward row leaves no trace in a worker's reverse index.
+  // Receiver, reverse property and source, using positions in expected.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  reverse: Vec<(usize, usize, usize)>,
   header: String,
   // Only the source knows which missing rows could have been here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -192,6 +204,7 @@ impl Manifest {
       self.owner,
       &self.jobs,
       &self.expected,
+      &self.reverse,
       &self.header,
       &self.omitted,
       &self.incomplete,
@@ -251,7 +264,7 @@ impl Source<'_> {
     rows: &mut Vec<Thing>,
     seen: &mut HashSet<Thing>,
     absent: &mut Vec<String>,
-  ) -> Result<(), Hole> {
+  ) -> Result<usize, Hole> {
     let map = self.map;
     rows.clear();
     seen.clear();
@@ -283,6 +296,12 @@ impl Source<'_> {
       }
     }
     let ends = rows.len();
+    if rule.reach_um.is_some() {
+      for &witness in map.tree().unknown.values() {
+        take(witness, rows)?;
+      }
+    }
+    let mut required = rows.len();
     let mut next = 0;
     while next < rows.len() {
       let here = rows[next];
@@ -304,6 +323,9 @@ impl Source<'_> {
         for t in map.tree().around(map.ecef(here), reach as f64 / 1e6 + 0.001) {
           take(t, rows)?;
         }
+        // A missing search candidate could silently change a negative
+        // answer. Without an anchor every reached shape is a search origin.
+        required = rows.len();
       }
       if rule.links.is_empty() && rule.limits_by.is_empty() {
         continue;
@@ -321,7 +343,7 @@ impl Source<'_> {
         }
       }
     }
-    Ok(())
+    Ok(required)
   }
 }
 #[doc = include_str!("docs/pieces-cut.md")]
@@ -363,14 +385,19 @@ pub fn cut_with_owners(
     if matches!(kind.as_str(), "units" | "crs" | "covers") {
       continue;
     }
-    for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
+    for (ordinal, row) in std::mem::take(table.as_array_mut().ok_or("expected rows")?)
+      .into_iter()
+      .enumerate()
+    {
       let Some(t) = row["id"].as_str().and_then(|id| map.ids.find(id)) else {
         continue;
       };
       if map.kind(t) == NOT_HERE {
         continue;
       }
-      raw[t as usize] = json!([kind, row]).to_string();
+      // Bind the original table position to the row revision. Inventory
+      // order and delivery order both differ from source order.
+      raw[t as usize] = json!([kind, row, ordinal]).to_string();
     }
   }
   let source = Source { map: &map, budget };
@@ -409,6 +436,7 @@ pub fn cut_with_owners(
         owner,
         jobs: Vec::new(),
         expected: Inventory::new(),
+        reverse: Vec::new(),
         header: header.to_string(),
         omitted: map.omitted.clone(),
         incomplete: map.incomplete.clone(),
@@ -429,6 +457,7 @@ pub fn cut_with_owners(
           .map(|&t| map.id(t).to_owned())
           .collect(),
         need: Vec::new(),
+        required: 0,
         absent: Vec::new(),
         blocked: None,
         cause: map
@@ -441,7 +470,8 @@ pub fn cut_with_owners(
       }
       match source.needed(rule, first, &mut needed, &mut seen, &mut job.absent) {
         Err(hole) => job.blocked = Some(hole),
-        Ok(()) => {
+        Ok(required) => {
+          job.required = required;
           for &t in &needed {
             let id = map.id(t).to_owned();
             tile
@@ -462,6 +492,7 @@ pub fn cut_with_owners(
   let mut pieces = Vec::new();
   let mut rows = Vec::new();
   for mut tile in tiles.into_values() {
+    tile.index_reverse(&map, rules);
     tile.tag = tile.signature();
     rows.push(
       tile
@@ -488,5 +519,7 @@ pub fn cut_with_owners(
 #[cfg(test)]
 mod tests;
 
+mod delivery;
+pub(crate) use delivery::Delivery;
 mod replies;
 pub use replies::*;

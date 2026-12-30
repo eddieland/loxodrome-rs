@@ -162,12 +162,16 @@ impl Positions {
         .into_iter()
         .map(|mm| {
           if mm.is_nan() {
-            ABSENT
-          } else {
-            (mm.round() * 1000.0) as i64
+            return Ok(ABSENT);
           }
+          // A micrometre survey can have a fractional millimetre.
+          let um = (mm * 1000.0).round() as i64;
+          if um as f64 / 1000.0 != mm || um == ABSENT {
+            return Err(PyValueError::new_err("expected a height in whole micrometres"));
+          }
+          Ok(um)
         })
-        .collect();
+        .collect::<PyResult<_>>()?;
     }
     Ok((
       self.starts.to_vec(py)?,
@@ -188,7 +192,7 @@ impl Columns {
     let fields = map
       .schema
       .of(self.number)
-      .filter(|p| p.geometry() || self.names.contains_key(&p.name))
+      .filter(|p| self.names.contains_key(&p.name))
       .map(|p| p.name.clone())
       .collect();
     let table = map.schema.table(self.number).to_owned();

@@ -2,7 +2,7 @@
 //! another, for whoever calls one and for whoever makes one. `lox-schema`
 //! prints what is called and what is made.
 
-use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Thing};
+use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 use crate::quantity::Length;
 use crate::{answer, core};
 
@@ -214,12 +214,14 @@ pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
 /// A row excludes itself from its search. A position has no exclusion.
 pub trait Around {
   #[doc = "Radius in micrometres. −1 for failure, −2 if uncovered.\n\n# Panics\nA native call has no map."]
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32;
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32;
 }
 
 impl Around for Place {
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
-    if IF_COVERED {
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32 {
+    if DRAWN {
+      core::near_place_drawn(self.number(), kinds, within)
+    } else if IF_COVERED {
       core::near_place_if_covered(self.number(), kinds, within)
     } else {
       core::near_place(self.number(), kinds, within)
@@ -228,8 +230,10 @@ impl Around for Place {
 }
 
 impl<T: Thing> Around for T {
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
-    if IF_COVERED {
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32 {
+    if DRAWN {
+      core::near_thing_drawn(self.number(), kinds, within)
+    } else if IF_COVERED {
       core::near_thing_if_covered(self.number(), kinds, within)
     } else {
       core::near_thing(self.number(), kinds, within)
@@ -240,7 +244,8 @@ impl<T: Thing> Around for T {
 /// Find the requested kind within an **inclusive** plan radius.
 /// The nearest comes first, then the lower id in UTF-8 byte order.
 /// A thing skips itself. A place can find its owner. Touching or
-/// overlapping drawings have distance zero.
+/// overlapping drawings have distance zero. Unlocated neighbours leave
+/// the matches available but turn a pass into a gap. See [`near_drawn`].
 #[doc = include_str!("docs/measure-near.md")]
 /// # Errors
 /// No drawing, missing data, inadequate coverage or insufficient reach
@@ -250,7 +255,19 @@ impl<T: Thing> Around for T {
 /// A native call, a kind without schema numbers, an invalid centre or
 /// radius, or searching beyond the declared [`Rule::reach`](crate::Rule::reach).
 pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
-  Ok(search::<T, false>(to, within)?.expect("ordinary search"))
+  Ok(search::<T, false, false>(to, within)?.expect("ordinary search"))
+}
+
+/// Search only the drawn members of a kind. An undrawn neighbour
+/// cannot prevent a pass. The centre still needs a drawing.
+///
+/// # Errors
+/// As for [`near`], including missing tables and inadequate coverage.
+///
+/// # Panics
+/// As for [`near`].
+pub fn near_drawn<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
+  Ok(search::<T, false, true>(to, within)?.expect("ordinary search"))
 }
 
 /// A survey edge gives `Ok(None)`. A covered but empty circle gives
@@ -262,14 +279,17 @@ pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIt
 /// # Panics
 /// As for [`near`].
 pub fn near_if_covered<T: Thing>(to: impl Around, within: Length) -> Known<Option<impl ExactSizeIterator<Item = T>>> {
-  search::<T, true>(to, within)
+  search::<T, true, false>(to, within)
 }
 
-fn search<T: Thing, const IF_COVERED: bool>(to: impl Around, within: Length) -> Known<Option<Neighbours<T>>> {
+fn search<T: Thing, const IF_COVERED: bool, const DRAWN: bool>(
+  to: impl Around,
+  within: Length,
+) -> Known<Option<Neighbours<T>>> {
   assert!(!T::KINDS.is_empty(), "`near` finds a kind of the schema");
   let kinds = list(T::KINDS.iter().map(|&kind| i64::from(kind)));
   core::why();
-  let found = to.near::<IF_COVERED>(kinds, within.out());
+  let found = to.near::<IF_COVERED, DRAWN>(kinds, within.out());
   if found == -2 {
     return Ok(None);
   }
@@ -331,6 +351,10 @@ impl AnyLine {
   /// Make a temporary line in iteration order. Heights round to whole
   /// micrometres. It expires at the next judgement. Building costs one
   #[doc = "engine call per place. It cannot centre a [`near`] search.\n"]
+  /// This is the 0.1.0 constructor. It accepts coincident places, keeps
+  /// pins without routes and reports missing heights on the judged thing.
+  /// Use [`line_through`] for a checked path with source evidence.
+  ///
   /// # Errors
   /// `too_short` if any place is over 20 km by chord from the first.
   /// The total path may be longer.
@@ -350,6 +374,39 @@ impl AnyLine {
     assert!(core::position_count(line) > 1, "a line has two positions or more");
     Ok(Self(line))
   }
+}
+
+/// Make a temporary line in iteration order. Heights round to whole
+/// micrometres. It expires at the next judgement. Building costs one
+/// engine call per place and one check of the whole line.
+/// A [`near`] search cannot start on it or its places.
+/// A pin retains the route. A missing height names the source drawing.
+///
+/// # Errors
+/// `too_short` if all places coincide on the plan grid or any place
+/// is over 20 km by chord from the first.
+/// The total path may be longer.
+///
+/// # Panics
+/// A native call, fewer than two places or a stale place.
+pub fn line_through(places: impl IntoIterator<Item = Place>) -> Known<AnyLine> {
+  let line = core::line_new();
+  let mut first = None;
+  let mut count = 0;
+  for place in places {
+    count = core::line_extend(line, place.number(), place.number());
+    if count < 0 {
+      let why = core::why();
+      assert!(why >= 0, "a place of another judgement");
+      return Err(NoVerdict::as_said(why));
+    }
+    first.get_or_insert(place.number());
+  }
+  assert!(count > 1, "a line needs at least two places");
+  if core::line_has_extent(line) != 1 {
+    return Err(NoVerdict::about(Reason::TooShort, core::place_thing(first.unwrap())));
+  }
+  Ok(AnyLine(line))
 }
 
 macro_rules! any {

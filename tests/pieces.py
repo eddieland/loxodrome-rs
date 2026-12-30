@@ -93,6 +93,11 @@ def run() -> None:
             plan = case["plan"]
             mixed = [worker.work(m, rows) for m, rows in zip(plan["pieces"], case["rows"])]
             assert json.dumps(worker.join(plan, case["replies"])["report"]) == json.dumps(whole)
+            for loss in case.get("losses", []):
+                left = [r for r in case["rows"][0] if json.loads(r)[1]["id"] not in loss["lost"]]
+                native = worker.work(plan["pieces"][0], left)
+                assert worker.join(plan, [native]) == worker.join(plan, [loss["receipt"]])
+                assert worker.join(plan, [native])["report"] == loss["report"]
             print(json.dumps(mixed))
 
 

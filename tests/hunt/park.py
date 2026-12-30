@@ -120,6 +120,7 @@ def check(rows: Rows, answers: Answers) -> None:
             bare += int(all(p.sq(loc, v) > 10**12 for v in posts_xy))
         want("chute.bare/" + name, bare > 5, bare)
         # These surveys have two vertices, hence no swing or return.
+        want("chute.bend/" + name, False)
         shell = list(map(tuple, rows["pit"][0]["geometry"]["shell"]))
         pit_xy = drawing(at, shell)
         enters = p.contacts(xy, pit_xy, False, True)
@@ -209,6 +210,8 @@ def check(rows: Rows, answers: Answers) -> None:
         carried = [s for s in rows["slide"] if name in s["posts"]]
         load = sum(s["age_group"] != "all" for s in carried)
         want("post.load/" + name, load >= 2, load)
+        entries = sum(frame["posts"].count(name) for frame in rows["net"] + rows["slide"])
+        want("post.entries/" + name, entries > 1, entries)
         want("post.depth/" + name, False)
         if carried:
             walk = rope(origin, [slides[s["id"]] for s in carried])

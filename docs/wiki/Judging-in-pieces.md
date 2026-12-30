@@ -8,7 +8,7 @@ Giving both workers the border rows helps. Now both might judge P. Removing dupl
 
 ## When the snapshot has bad rows
 
-The source rejects every claimant to a repeated id and lists each occurrence in `report.findings`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. Rebuild plans when updating workers.
+The source rejects every claimant to a repeated id and lists each occurrence in `report.findings`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. The opaque row carries its original table position, covered by the row digest. Workers restore row order for `incoming` even if delivery is shuffled. Rebuild plans when updating workers.
 
 ## Give the job one owner
 
@@ -26,13 +26,13 @@ flowchart LR
 Start with one snapshot and the **compiled** rules, even in Python. A survey window belongs to the **source**. Every worker receives that same `covers` header. A worker boundary is just a delivery choice. See [[Missing values]] for the difference between a window, an empty table and an absent one. [[Hosts]] gives the three APIs. Workers and source must agree on layout, modules, settings and budgets. These are trusted participants. No receipt can show that the source knew about every row.
 
 1. **Cut.** [The planner](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) asks the spatial index for candidates around the whole shape within the declared reach plus 1 mm. The search can return extras. That margin affects delivery only. P still asks for 2 m. Keep all of S, even the far end.
-2. **Follow the links.** A nearby thing can lead outside the margin. Follow the links the rule or a measurement could use until there are no new ids. Include parents needed for exceptions. For a list with no position, search around reachable shapes. Check the forward lists that establish reverse links. This can require rows even on a branch the rule never takes.
+2. **Follow the links.** A nearby thing can lead outside the margin. Follow the links the rule or a measurement could use until there are no new ids. Include parents needed for exceptions. For a list with no position, search around reachable shapes. Check the forward lists that establish reverse links. This can plan rows even on a branch the rule never takes.
 3. **Work.** Keep the plan at the source. Send each manifest (its jobs and expected inputs) with its own row strings. The worker checks revisions and reads. It returns a receipt, including evidence for notes.
 4. **Join.** Send back one receipt per owner, in any order. [The merger](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces/replies.rs) checks the plan and receipts, restores source order even for equal keys, and merges observations before writing profile notes. Repeated or stale deliveries are errors. After an edit cut again, even if the old search was empty.
 
 ## Read both answers
 
-`written` counts entries on the source alone. Taking the length after following the links requires the destination rows. A job lists ids already absent at the source in `absent`. Only a read that needs one gives a gap. A row in `need` that fails to arrive gives a delivery gap.
+`written` counts entries on the source alone. Taking the length after following the links requires the destination rows. A job lists ids already absent at the source in `absent`. Only a read that needs one gives a gap. The first `required` rows in `need` cover the start, the ends of `each` and spatial searches. A missing row there blocks the job. For other links the worker checks delivery when the job resolves a list. The manifest identifies reverse sources, so a lost source cannot silently lower a count.
 
 With `precedes` the earlier end owns a symmetric pair. Workers belong to a whole sweep, so processing a single job creates no selection gap. If the earlier end was supplied, its job owns the pair even when the host moves it to another worker. An uncovered search gives a gap on the searching end before it can identify partners.
 

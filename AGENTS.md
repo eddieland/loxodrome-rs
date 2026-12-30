@@ -3,9 +3,23 @@
 For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Run source commands only on trusted code. They import the rules and
-Ruff can edit them. Search for an existing rule first. Agree what the
-rule should say before writing it. Keep limits in settings. Work out
-examples by hand. An unknown value stays unknown. A gap never proves a pass.
+Ruff can edit them. Search for an existing rule first. Before adding a
+measurement, try `lox find . --words crosses itself` with your own question.
+See [Find a measurement](docs/python/write.md#find-a-measurement).
+
+Agree what the rule should say before writing it. For Python, put literal
+settings on the decorator. Use TOML for shared numbers, shared rules or
+independent review. Work out examples by hand. An unknown value stays
+unknown. A gap never proves a pass.
+Pass the thing to plan measurements even with an optional drawing.
+Use `is_drawn(thing)` only when the rule has another source of evidence.
+For [nearly tied places](docs/nearest.md), measure to the drawing.
+Use `nearest_pin` only to choose where to point.
+
+Read [the command guide](docs/command.md) for output selection and exits.
+Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
+Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+The old local `--json` on judge still writes the portable report.
 
 ## Where to start
 
@@ -36,9 +50,19 @@ Choose the page for the task. Open its references only as needed.
 | Measure and speed up a correct rule | [lox-profile](skills/lox-profile/SKILL.md) |
 
 Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
-longitude first. Supply units for quantities. Give `[]` for a known
+longitude first. A whole number can have a decimal point. In a survey
+with unit `mm`, `2000.0` is valid. For fractions, choose a finer unit
+or round before import. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
+Omit an unsurveyed optional drawing or give `null`. An empty shape is
+invalid. If a rule needs the missing drawing, give a gap.
 Rebuild the schema and modules together.
+Use `required = true` on forward links when a missing or empty list
+invalidates the row. See [the first kerb](RULES.md#links-and-searches).
+Use `fails("P", 1)` for a finding without a pin only when no kind in
+the key declares geometry. A missing optional drawing gives a gap when
+the default pin needs it. Use `.at(spot)` to pin the finding elsewhere.
+A witness from `.show(...)` stays on either answer.
 
 When comparing a port with [`lox fuzz`](docs/fuzz.md), check the completed
 map count and any schema refusals. An incomplete search proves no pass.
@@ -46,5 +70,20 @@ map count and any schema refusals. An incomplete search proves no pass.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
+Use `lox find FOLDER angle` to find rules that measure angles.
+Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
+
+When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
+A reverse property lists each source once in map ID order. `incoming`
+keeps repeats and follows the supplied rows within each source table.
+
+Use `line_through` for a path through existing places in a Python rule.
+It checks the whole path. Check individual sides when each must have extent.
+See [the two joins and a middle pin](docs/python/write.md#join-places).
+
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
+
+For a stable list use `in_order(walk.beside)`. Check repeats, ties and missing targets.
+For connected things use `reachable(one, lambda w: w.beside)`. Test cycles and missing branches.

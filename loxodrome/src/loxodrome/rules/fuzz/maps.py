@@ -28,6 +28,7 @@ class Layout:
         }
         primary = sections[0]
         self.ownership = "precedes" in primary.get("reads", [])
+        self.drawn_only = bool({"near_thing_drawn", "near_place_drawn"}.intersection(primary.get("reads", [])))
         reads = {name for _, name in primary.get("properties", [])}
         self.reads = (
             reads
@@ -175,16 +176,16 @@ class Layout:
                 if name not in row or p.get("required") and p["type"] != "line_maybe_z":
                     continue
                 value = row[name]
-                if isinstance(value, dict):
+                if isinstance(value, dict) and p["type"] != "polygon":
                     continue
-                if not p["link"] and p["type"] == "line_maybe_z":
+                if not p["link"] and p["type"] == "line_maybe_z" and value is not None:
                     for j, point in enumerate(value):
                         if point[2] is not None:
                             yield table, i, name, j
                 if not p.get("required"):
                     yield table, i, name, None
 
-    def omit(self, data: Record, index: int) -> Iterator[tuple[Record, str]]:
+    def omit(self, data: Record, index: int) -> Iterator[tuple[Record, str, str | None]]:
         """Leave out one field or survey height, never replace it with a default."""
         cells = list(self.omissions(data))
         if not self.opaque:
@@ -200,7 +201,10 @@ class Layout:
                     del row[name]
                 else:
                     row[name][j][2] = None
-                yield changed, f"{row['id']}.{name}" + ("" if j is None else f"[{j}].height")
+                p = self.fields[table][name]
+                drawing = j is None and not p["link"] and p["type"] in GEOMETRY
+                label = f"{row['id']}.{name}" + ("" if j is None else f"[{j}].height")
+                yield changed, label, row["id"] if drawing else None
 
     def edit(self, data: Record, index: int) -> tuple[Record, Record] | None:
         """A different snapshot and a real replacement that restores this case."""
@@ -221,12 +225,18 @@ class Layout:
             elif positions:
                 for point in positions:
                     point[1] += 1000
-            elif fields := list(changed.keys() - {"id"}):
+            elif fields := [n for n in changed if n != "id" and not self.fields[table][n]["link"]]:
                 name = min(fields)
                 changed[name] = 0 if changed[name] else 1
             else:
-                # A kind with no fields can only be inserted or removed.
+                # Removing a required target can invalidate another row.
                 before[table].pop(i)
+                for t, _, other in self.rows(before):
+                    for name, p in self.fields[t].items():
+                        if p.get("required") and p["link"]:
+                            targets = other.get(name)
+                            if row["id"] == targets or isinstance(targets, list) and row["id"] in targets:
+                                return None
         return before, {"crs": data["crs"], "units": data["units"], table: [row]}
 
     def smaller(self, data: Record) -> Iterator[Record]:
@@ -241,6 +251,7 @@ class Layout:
                 smaller[table].pop(i)
                 replacement = smaller[table][0]["id"] if merge else None
                 used = False
+                broken = False
                 for t, _, other in self.rows(smaller):
                     for name, p in self.fields[t].items():
                         ids = other.get(name)
@@ -248,12 +259,14 @@ class Layout:
                             if merge:
                                 other[name] = replacement
                             else:
+                                broken |= bool(p.get("required"))
                                 del other[name]
                             used = True
                         elif p["link"] == "several" and isinstance(ids, list) and row["id"] in ids:
                             other[name] = [replacement if v == row["id"] else v for v in ids if merge or v != row["id"]]
                             used = True
-                if not merge or used:
+                            broken |= bool(p.get("required") and not other[name])
+                if not broken and (not merge or used):
                     yield smaller
         for table, i, row in self.rows(data):
             for name in sorted(row.keys() - {"id"}):
@@ -270,6 +283,8 @@ class Layout:
                         smaller[table][i][name] = n
                         yield smaller
                 vertices = value.get("shell", []) if isinstance(value, dict) else value
+                if p["link"] and p.get("required") and isinstance(vertices, list) and len(vertices) <= 1:
+                    continue
                 if isinstance(vertices, list) and p["type"] != "point":
                     for j in range(len(vertices)):
                         if p["link"] or len(vertices) > (3 if p["type"] == "polygon" else 2):

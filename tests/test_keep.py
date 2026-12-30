@@ -45,6 +45,95 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
 
 
+def test_a_finding_without_a_pin_survives_new_settings_and_a_kept_run(tmp_path: Path) -> None:
+    park = Use(PARK, only=PARK / "rules/permit_signed.py")
+    file = tmp_path / "permit.lox"
+    with (
+        closing(Map.of_rows(park.schema, (PARK / "permits.json").read_text())) as on,
+        closing(Judge(park.schema, park.rule("permit.signed"))) as judge,
+    ):
+        judge.lay(file='severity="error"\nmax_unsigned=1\nwhy="Allow one"')
+        judge.remember()
+        assert judge.all(record_passes=True).passed == ["permit.signed/P", "permit.signed/S"]
+        judge.lay()
+        answer = judge.all(record_passes=True)
+        [finding] = answer.findings
+        assert finding["key"] == "permit.signed/P" and finding["subjects"] == ["P"]
+        assert finding["measured"] == 1 and finding["at"] is None and finding["no_place"] is True
+        assert answer.passed == ["permit.signed/S"]
+        assert [g["key"] for g in answer.gaps] == ["permit.signed/U"]
+        report = on.keep(file, [judge], record_passes=True)
+    assert report["findings"] == [finding]
+    assert replay(file) == report
+
+
+def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Frozen at v0.1.0 (9811564) with tests/park/strip.json, post.strip and
+    # the park measurements. The measurement used line_add for its own ring.
+    file = Path(__file__).with_name("post-strip-0.1.0.lox").resolve()
+    [finding] = json.loads(open_run(file).output(False)[1])["findings"]
+    assert finding["key"] == "post.strip/P" and "constructed" not in finding
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+    invoke("report", file, "--out", "strip.html", cwd=tmp_path, code=4)
+    assert (tmp_path / "strip.html").is_file()
+    [answer] = json.loads(invoke("explain", "post.strip/P", file, "--json", cwd=tmp_path))["occurrences"]
+    assert not any(r["op"] in ("line_add", "line_extend") for r in answer["reads"])
+    [walk] = [r for r in answer["reads"] if r["op"] == "own_crossings"]
+    assert len(walk["points"]) == 6
+
+
+def test_explain_the_strip_matches_0_1_0_bytes() -> None:
+    # The released CLI wrote the fixture with this relative path in "map".
+    file = Path("tests/post-strip-0.1.0.lox")
+    actual = subprocess.check_output([LOX, "explain", "post.strip/P", file, "--json"])
+    assert actual == file.with_suffix(".explain.json").read_bytes()
+
+
+def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
+    # At 9811564 a Rust WithSurvey wrapper read the mean height of
+    # AnyLine::through([a.end(), b.start()]). B lacks its first sample.
+    file = Path(__file__).with_name("chute-join-0.1.0.lox").resolve()
+    [gap] = json.loads(open_run(file).output(False)[1])["gaps"]
+    assert (gap["key"], gap["reason"], gap["about"]) == ("chute.join/A", "missing_height", "A")
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+    invoke("report", file, "--out", "join.html", cwd=tmp_path)
+    assert (tmp_path / "join.html").is_file()
+
+
+def test_replay_fractional_micrometres_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Kept with lox judge at 9811564. The last sample of "Up is as steep
+    # as down" was Length.of_base(2000000.25), rounded to 2000 mm.
+    file = Path(__file__).with_name("chute-height-0.1.0.lox").resolve()
+    run = open_run(file)
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert height == {"count": 2000000.25, "unit": "um", "of": "Length"}
+    [finding] = json.loads(run.output(False)[1])["findings"]
+    assert (finding["key"], finding["measured"]) == ("chute.steep/C", 1797)
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_replay_explains_a_whole_height_that_used_to_leave_a_gap(tmp_path: Path) -> None:
+    # Kept by 0.1.0 (9811564) with a raw height and no_verdict("C", "schema").
+    file = Path(__file__).with_name("chute-gap-0.1.0.lox").resolve()
+    run = open_run(file)
+    assert not json.loads(run.output(False)[1])["stopped"]
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert type(height) is float and height == 2000.0
+    assert example["expect"] == [{"on": "C", "reason": "schema"}]
+
+    line = invoke("replay", file, cwd=tmp_path, code=1)
+    assert len(line.splitlines()) == 1
+    assert "Different answer" in line and "stopped" in line
+    assert "Decimal summit" in line and "2000.0 mm" in line
+    assert "schema gap" in line and "valid" in line and "Update" in line
+    [stop] = replay(file)["stopped"]
+    assert "Decimal summit" in stop["why"] and "2000.0 mm" in stop["why"]
+
+
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
     file = tmp_path / "park.lox"
     invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
@@ -126,6 +215,18 @@ def test_refusal(tmp_path: Path, raw: str) -> None:
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
 
 
+def test_kept_fractional_height_matches_the_010_snapshot(tmp_path: Path) -> None:
+    rows = dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])
+    file = tmp_path / "height.lox"
+    with closing(Map.of_rows(Use(PARK).schema, rows)) as on:
+        report = on.keep(file, [])
+    [finding] = report["findings"]
+    assert finding["detail"] == "vertex 1 has an invalid height in mm"
+    # v0.1.0 with the Python host's serde_json/preserve_order feature.
+    assert report["map_digest"] == "64066cdfd286629b"
+    assert replay(file) == report
+
+
 def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
     park = Use(PARK, only=PARK / "rules/post_room.py")
     rows = json.loads((PARK / "three.json").read_bytes())
@@ -140,6 +241,67 @@ def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
         assert report["findings"] == expected.findings and expected.findings
         assert report["passed"] == expected.passed
     assert replay(file) == report
+
+
+def test_table_replay_preserves_a_missing_required_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.ext.tables import Table, open_map
+
+    from tests import undrawn_walk
+
+    folder = Path("saved_walks")
+    undrawn_walk.pace(tmp_path / folder)
+    monkeypatch.chdir(tmp_path)
+    park = Use(folder)
+    walks = Table({"id": [7], "pace": [100]}, prefix="W/")
+    with pytest.raises(SchemaError, match="at least one written id"):
+        open_map(park.schema, walk=walks)
+
+    file = tmp_path / "walk.lox"
+    with (
+        closing(open_map(park.schema, recover=True, walk=walks)) as on,
+        closing(Judge(park.schema, park.rule("walk.pace"))) as judge,
+    ):
+        saved = on.keep(file, [judge], record_passes=True)
+    assert replay(file) == saved
+    assert not saved["stopped"] and not saved["passed"]
+    [issue], [gap] = saved["findings"], saved["gaps"]
+    assert issue["row"] == 1 and issue["found"] is None
+    assert issue["key"] == gap["cause"] == "schema.required_link/W%2F7@kerb"
+    assert gap["key"] == "walk.pace/W%2F7" and gap["reason"] == "schema"
+    assert gap["subjects"] == issue["subjects"] == ["W/7"]
+    assert gap["sources"] == issue["sources"] == [{"kind": "walk", "id": 7}]
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_incoming_follows_supplied_parquet_rows_and_survives_replay(tmp_path: Path, recover: bool) -> None:
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    shape = pytest.importorskip("shapely")
+    from loxodrome.ext.tables import Table, open_map
+
+    park = Use(PARK, only=PARK / "rules/post_entries.py")
+    posts = Table({"id": ["P"], "geometry": [(0, 0)]}, crs=CRS)
+    nets = Table({"id": [], "geometry": []}, crs=CRS)
+    lines = [shape.LineString([(x, 0), (x, 0.001)]).wkb for x in (0.001, 0.002)]
+    column = {"encoding": "WKB", "geometry_types": ["LineString"]}
+    geo = {"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": column}}
+    slides = pa.table(
+        {"id": ["Z", "A"], "geometry": lines, "posts": [["P", "P"], ["P"]]}, metadata={"geo": json.dumps(geo)}
+    )
+    path = tmp_path / "slides.parquet"
+    pq.write_table(slides, path, row_group_size=1)
+    file = tmp_path / "run.lox"
+    for groups, pin in [([0, 1], 1000000), ([1, 0], 2000000)]:
+        rows = pq.ParquetFile(path).read_row_groups(groups)
+        with (
+            closing(open_map(park.schema, recover=recover, post=posts, slide=Table(rows, crs=CRS), net=nets)) as on,
+            closing(Judge(on.schema, park.rule("post.entries"))) as judge,
+        ):
+            [finding] = judge.all().findings
+            assert (finding["measured"], finding["at"]["lon_ndeg"]) == (3, pin)
+            saved = on.keep(file, [judge])
+            assert saved["findings"] == [finding]
+        assert replay(file) == saved
 
 
 def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Path) -> None:
@@ -190,7 +352,9 @@ def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Pa
     assert data["covers"] == covers
     assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
     assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
-    assert data["rows"]["chute"][0]["geometry"][0][2] == 2000000
+    assert data["rows"]["chute"][0]["geometry"][0][2] is None
+    [height] = [f for f in saved["findings"] if f["rule"] == "schema.height"]
+    assert height["detail"] == "vertex 0 has an invalid height in mm"
     assert "net" not in data["rows"]
 
 
@@ -460,3 +624,39 @@ def test_a_refused_binary_input_cannot_replace_a_kept_run(tmp_path: Path) -> Non
     message = invoke("judge", PLAY, "--map", packed, "--packed", "--keep", kept, code=2)
     assert "Cannot keep a refused packed map" in message
     assert kept.read_bytes() == b"unchanged"
+
+
+def test_explain_each_emission_with_one_shared_search_gap(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_bytes(Path("tests/survey/schema.toml").read_bytes())
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "shared.toml").write_text('severity="error"\nmax_nearby=0\nwhy="Keep some room."')
+    (rules / "shared.py").write_text('''from kinds import Bench
+from loxodrome.rules import AtMost, Example, Measured, draw, emit, fails, meters, near, rule
+
+@rule("bench.shared", version=1, limit=AtMost("max_nearby"), reach=meters(1))
+def shared(bench: Bench) -> Measured:
+    """Leave the earlier seats clear."""
+    found = near(Bench, bench, meters(1))
+    for other in found:
+        emit(other, Measured(1 if other.precedes(bench) else 0))
+    return Measured.nothing()
+
+P = draw(Bench, "P", [(0, 0)])
+EXAMPLES = [
+    Example("Alone", [P]),
+    Example("Two seats", [P, draw(Bench, "T", [(0, 0)])], fails("T@P", 1, at=(0, 0))),
+]
+''')
+    benches = [dict(id=name, geometry=[0, 0]) for name in ("P", "T", "U")]
+    (tmp_path / "rows.json").write_text(json.dumps(dict(crs=CRS, bench=[*benches, {"id": "Z"}])))
+    fresh = [".", "--map", "rows.json"]
+    saved = json.loads(invoke("judge", *fresh, "--keep", "run.lox", "--record-passes", cwd=tmp_path, code=4))
+    [gap] = [g for g in saved["gaps"] if g["key"] == "bench.shared/P"]
+    assert gap["about"] == "Z" and not saved["passed"]
+    for source in (fresh, ["run.lox"]):
+        for suffix in ("", "@T", "@U"):
+            result = json.loads(invoke("explain", "bench.shared/P" + suffix, *source, "--json", cwd=tmp_path))
+            [answer] = result["occurrences"]
+            assert result["status"] == "gap" and answer["gap"] == gap
+            assert answer["missing"]["id"] == "Z"

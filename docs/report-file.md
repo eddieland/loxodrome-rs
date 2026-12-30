@@ -14,7 +14,17 @@ To [publish a copy to Louvre](louvre.md), install `loxodrome[louvre]` and add `-
 
 Open the HTML in a recent browser with JavaScript enabled. Press `/` to find an ID. Sort within a rule and step with ↑ and ↓. **Map** keeps your filters and selection. Pick a cluster, then a row to zoom in. **Print** ignores filters. Choose portrait A4 or Letter at 100% with browser headers and footers off.
 
+When a tap reaches several marks, the nearest centre wins. If that mark is a witness, a pin or cluster less than one pixel from the witness, centre to centre, takes precedence.
+
 Check **Run details** for missing tables, counts and builds. A [gap](results.md) has no verdict. Exit 4 means findings, 1 a stopped rule and 3 a refused map. Each writes a file. Review IDs, diagnostics and locations before sharing.
+
+A pin on a line made by a rule has a dashed path labelled “Constructed line”.
+A finding with no pin or a gap for a missing drawing can also show this
+path for a named place on the line.
+If several qualify, the first by label supplies the path. Its positions share
+the drawing allowance. Omit an entire path if it will not fit. Pins and
+named places stay. Only map subjects have ids. Older modules that
+built lines with `line_add` keep just the pin, including on replay.
 
 ## Use a saved run
 

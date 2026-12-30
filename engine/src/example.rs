@@ -30,6 +30,14 @@ const HOMES: [[f64; 3]; 4] = [
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
+// Follow the actual .nearest result, not every pin from a rule that used it.
+// Place handles increase within a judgement. Only examples keep this list.
+#[derive(Default)]
+pub(crate) struct Pins {
+  pub nearest: Vec<i32>,
+  pub shown: BTreeMap<String, i32>,
+}
+
 /// A small map and its expected findings and gaps. An empty list can
 /// mean a pass or a skipped comparison.
 #[derive(Debug, Clone, Deserialize)]
@@ -64,7 +72,9 @@ enum Expected {
     value: Value,
     limit: Option<String>,
     tolerance: Option<Value>,
-    at: [f64; 2],
+    // Require the field. Null asserts the absence of a pin, never a wildcard.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    at: Option<[f64; 2]>,
     #[serde(default)]
     shown: BTreeMap<String, [f64; 2]>,
   },
@@ -72,6 +82,38 @@ enum Expected {
     on: String,
     reason: String,
   },
+}
+
+/// At the source boundary the original count is still available. Inspect
+/// only surveyed vertices. Quantities in other fields keep their rounding.
+pub(crate) fn check_heights(schema: &Schema, examples: &Value) -> Result<(), String> {
+  for example in examples.as_array().into_iter().flatten() {
+    for thing in example["things"].as_array().into_iter().flatten() {
+      let Some(kind) = thing["kind"].as_str().and_then(|name| schema.kind(name).ok()) else {
+        continue;
+      };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing["values"][&p.name].as_array()) else {
+          continue;
+        };
+        for (i, vertex) in vertices.iter().enumerate() {
+          let Some(z) = vertex.get(2) else { continue };
+          let result = if z.is_object() {
+            crate::rule::height(schema, z, unit)
+          } else if let Some(count) = z.as_f64() {
+            crate::rows::exact(count).ok_or_else(|| crate::rows::height_advice(unit))
+          } else {
+            continue;
+          };
+          result.map_err(|why| {
+            let name = example["name"].as_str().unwrap_or("example");
+            format!("{name}, {} vertex {i}: {why}", p.column())
+          })?;
+        }
+      }
+    }
+  }
+  Ok(())
 }
 
 /// Start a fresh check and count four drawings per example, including
@@ -116,17 +158,24 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
     // Examples may deliberately demonstrate a blocked read.
     for problem in map.validation("")?.findings {
+      // A schema finding carries the raw id. Expectations use escaped
+      // keys, including a second id for each. Compare the full key later.
+      let first = problem["subjects"][0].as_str().map(crate::judge::key_part);
       // Missing targets affect only rules that follow those links.
       if problem["rule"] != "schema.missing_target"
-        && !example
-          .expect
-          .iter()
-          .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
+        && !example.expect.iter().any(|e| {
+          matches!(e, Expected::Gap { on, reason } if reason == "schema" && on.split('/').next() == first.as_deref())
+        })
       {
-        return Err(example.about(
-          number,
-          &format!("the example does not fit the schema: {}", problem["detail"]),
-        ));
+        let mut why = format!("the example does not fit the schema: {}", problem["detail"]);
+        // The finding itself is part of the kept map's digest.
+        if problem["rule"] == "schema.height"
+          && let (Some(kind), Some(name)) = (problem["kind"].as_str(), problem["property"].as_str())
+        {
+          why.push_str(". ");
+          why.push_str(&crate::rows::advice(&rule.schema, kind, name));
+        }
+        return Err(example.about(number, &why));
       }
     }
     Ok(map)
@@ -223,7 +272,7 @@ impl Example {
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
         if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.name == *name) {
-          let vertex = |v: &Value| -> Result<Value, String> {
+          let vertex = |(i, v): (usize, &Value)| -> Result<Value, String> {
             let mut point = v
               .as_array()
               .filter(|v| v.len() >= 2)
@@ -234,25 +283,32 @@ impl Example {
             point[0] = pos.lon_ndeg.into();
             point[1] = pos.lat_ndeg.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
+              let unit = p.unit.as_deref().ok_or("unexpected height")?;
+              // Modules, including those in kept runs, have always rounded
+              // quantities to whole micrometres before testing the survey unit.
               let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
               if what != "Length" {
                 return Err("expected a Length".into());
               }
-              let unit = p.unit.as_deref().ok_or("unexpected height")?;
               let h = um / schema.quantities["Length"][unit];
               if (h - h.round()).abs() > 1e-8 {
-                return Err(format!("expected whole {unit}"));
+                return Err(format!("vertex {i}: {}", crate::rows::height_advice(unit)));
               }
               *z = json!(h.round() as i64);
             }
             Ok(Value::Array(point))
           };
           let path = |v: &Value| -> Result<Value, String> {
-            v.as_array().ok_or("expected vertices")?.iter().map(vertex).collect()
+            v.as_array()
+              .ok_or("expected vertices")?
+              .iter()
+              .enumerate()
+              .map(vertex)
+              .collect()
           };
           let grid = match p.holds.as_str() {
             _ if value.is_null() => Value::Null,
-            "point" => vertex(value)?,
+            "point" => vertex((0, value))?,
             "polygon" => json!({"shell":path(&value["shell"])?}),
             _ => path(value)?,
           };
@@ -287,6 +343,35 @@ impl Example {
     Ok(all)
   }
 
+  // Only raw decimals changed from rejected to valid. A Length in a saved
+  // module still goes through the original quantity conversion in draw().
+  fn decimal_heights(&self, schema: &Schema, on: &str) -> Vec<String> {
+    let mut heights = Vec::new();
+    let subjects = on.split('#').next().unwrap_or(on);
+    for thing in &self.things {
+      let id = crate::judge::key_part(&thing.id);
+      if !subjects.split(['/', '@']).any(|part| part == id) {
+        continue;
+      }
+      let Ok(kind) = schema.kind(&thing.kind) else { continue };
+      for p in schema.of(kind).filter(|p| p.geometry() && p.survey() != 0) {
+        let (Some(unit), Some(vertices)) = (p.unit.as_deref(), thing.values.get(&p.name).and_then(Value::as_array))
+        else {
+          continue;
+        };
+        for vertex in vertices {
+          if let Some(z) = vertex.get(2).filter(|v| v.is_f64())
+            && let Some(n) = z.as_f64().and_then(crate::rows::exact)
+            && crate::rows::scaled_height(p, n).is_some()
+          {
+            heights.push(format!("{z} {unit}"));
+          }
+        }
+      }
+    }
+    heights
+  }
+
   fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), String> {
     let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
     let (mut findings, mut gaps) = (list("findings"), list("gaps"));
@@ -316,6 +401,16 @@ impl Example {
           let found = gaps
             .iter()
             .position(|one| one["key"] == key && one["reason"] == **reason);
+          if found.is_none() && reason == "schema" {
+            let heights = self.decimal_heights(&rule.schema, on);
+            if !heights.is_empty() {
+              return Err(format!(
+                "expected a schema gap on {on}. Whole decimal heights are now valid ({}). \
+                 The rule reported “{told}”. Update the expected result and rebuild the rule.",
+                heights.join(", ")
+              ));
+            }
+          }
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding {
@@ -371,8 +466,15 @@ impl Example {
             let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }
+          if at.is_none() != (found["no_place"] == true) {
+            return Err(if at.is_none() {
+              format!("{on}: expected no place, but the finding has a pin")
+            } else {
+              format!("{on}: expected a pin, but the finding has no place")
+            });
+          }
           let places = shown.iter().map(|(name, at)| (name.as_str(), at));
-          for (name, at) in [("", at)].into_iter().chain(places) {
+          for (name, at) in at.iter().map(|p| ("", p)).chain(places) {
             let there = if name.is_empty() {
               &found["at"]
             } else {
@@ -384,8 +486,13 @@ impl Example {
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
             if apart > NEAR_UM {
               let what = if name.is_empty() { "the finding" } else { name };
+              let hint = if found["nearest"][name] == true {
+                "\n  two places may be equally near, use nearest_pin"
+              } else {
+                ""
+              };
               return Err(format!(
-                "{on}: {what} points {:.0} mm away from ({}, {})",
+                "{on}: {what} points {:.0} mm away from ({}, {}){hint}",
                 apart / 1e3,
                 at[0],
                 at[1]
@@ -424,7 +531,34 @@ fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option
 
 #[cfg(test)]
 mod tests {
-  use super::Example;
+  use super::{Example, HOMES};
+  use crate::frame::nearest_on_segment;
+  use crate::measure::{Home, drawn_at, nearest};
+  use crate::tests::open;
+
+  #[test]
+  fn the_strict_nearest_kerb_end_changes_when_the_example_turns() {
+    let ends = HOMES.map(|[lon, lat, turn]| {
+      let draw = |xy| drawn_at(lat, lon, turn, xy).unwrap();
+      let start = draw([5., 5.]);
+      let home = Home::at(&start);
+      let mut map = open();
+      let kerb = map.make_line();
+      for xy in [[0., 0.], [5., -5.], [10., 0.]] {
+        map.lengthen(kerb, &draw(xy)).unwrap().unwrap();
+      }
+      let frame = home.plane_from(&start);
+      let right = frame.project_all(map.ecef(kerb));
+      let distances = [0, 1].map(|i| nearest_on_segment(frame.project(start.ecef), &right[i..]).0);
+      let display = crate::measure::nearest_pin(&map, &home, kerb, &start).unwrap();
+      assert!(home.distance_um(&display, &draw([0., 0.])) < 200.);
+      let pin = nearest(&map, &home, kerb, &start).unwrap();
+      let end = usize::from(distances[1] < distances[0]);
+      assert!(home.distance_um(&pin, &draw([10. * end as f64, 0.])) < 200.);
+      end
+    });
+    assert_eq!(ends, [0, 1, 0, 1]);
+  }
 
   #[test]
   fn an_example_reports_longitude_first_and_the_actual_turn() {

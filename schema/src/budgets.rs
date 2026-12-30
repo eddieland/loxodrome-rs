@@ -101,10 +101,10 @@ pub fn read(text: &str) -> Result<BTreeMap<String, Budget>, String> {
         name.get_ref()
       )));
     }
-    let times = said.get("times").and_then(|times| match times.get_ref() {
-      DeValue::Integer(whole) => whole.as_str().parse::<u32>().ok(),
-      _ => None,
-    });
+    let times = said
+      .get("times")
+      .and_then(|times| loxodrome_engine::settings::whole(times.get_ref()))
+      .and_then(|n| u32::try_from(n).ok());
     let times = times
       .filter(|times| (2..=MOST).contains(times))
       .ok_or_else(|| wrong(&format!("needs `times`, a whole number from 2 to {MOST}")))?;
@@ -133,6 +133,10 @@ mod tests {
       why: "It looks at all pairs.".to_owned(),
     };
     assert_eq!(said.get("post.near"), Some(&budget));
+    for n in ["10.0", "1e1", "1.0e1"] {
+      let text = format!("[\"post.near\"]\ntimes = {n}\nwhy = \"It looks at all pairs.\"");
+      assert_eq!(read(&text).unwrap(), said);
+    }
     assert!(budgets("no/such/budgets.toml").unwrap().is_empty());
   }
 

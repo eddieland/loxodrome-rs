@@ -88,8 +88,7 @@ fn width(thing: i32, _: i32) -> Option<f64> {
 #[test]
 fn the_limit_is_the_one_of_the_innermost_place() {
   let rule = open(&section()).unwrap();
-  // Findings need a place, and things of this kind have none: so they point at
-  // a line.
+  // An explicit pin on a line is valid even for things with no drawing.
   let row =
     |id: &str, width: i64, sort: Value, likes: Value| json!({"id": id, "width": width, "sort": sort, "likes": likes});
   map(&json!({"crs":"OGC:CRS84",
@@ -109,8 +108,8 @@ fn the_limit_is_the_one_of_the_innermost_place() {
     place_on(0, 0);
     width(thing, other)
   });
-  // Without a place of its own there is nowhere to point, and the rule has to
-  // say so.
+  // The helper passed 0, an invalid explicit handle. Never treat it as the
+  // default.
   assert!(
     judge_said(rule)
       .unwrap_err()
@@ -599,7 +598,7 @@ fn examples_are_judged_like_any_map() {
 #[test]
 fn an_example_says_where_a_finding_points_and_what_it_shows() {
   let mut section = section();
-  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [3, 0,null]]}});
+  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [1, 0,null], [3, 0,null]]}});
   let mut thing = section["examples"][0]["things"][0].clone();
   thing["values"]["width"]["count"] = json!(1);
   let mut said = |at: Value, shown: Value| {
@@ -610,14 +609,145 @@ fn an_example_says_where_a_finding_points_and_what_it_shows() {
     example_open(rule, 1).unwrap();
     // Kinds are read in the order of their names: the line is 0.
     assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
-    judge_shows(rule, 0, place_on(0, 0));
-    judge_measured(rule, 1000.0, place_on(0, -1));
+    let start = place_on(0, 0);
+    let end = place_on(0, -1);
+    judge_shows(rule, 0, crate::session::line_nearest(0, start));
+    judge_measured(rule, 1000.0, crate::session::nearest_pin(0, end));
     example_differs(rule, 1).unwrap()
   };
+  assert!(said(Value::Null, json!({})).contains("expected no place"));
   assert_eq!(said(json!([3, 0]), json!({"here": [0, 0]})), "");
-  assert!(said(json!([0, 0]), json!({})).contains("the finding points 3000 mm away from (0, 0)"));
-  assert!(said(json!([3, 0]), json!({"here": [0, 1]})).contains("here points 1000 mm away"));
+  let wrong = said(json!([0, 0]), json!({}));
+  assert!(wrong.contains("the finding points 3000 mm away from (0, 0)"));
+  assert!(!wrong.contains("nearest_pin"));
+  let shown = said(json!([3, 0]), json!({"here": [0, 1]}));
+  assert!(shown.contains("here points 1000 mm away"));
+  assert!(!shown.contains("nearest_pin"));
   assert!(said(json!([3, 0]), json!({"there": [0, 0]})).contains("does not show there"));
+}
+
+#[test]
+fn a_null_pin_is_an_assertion_in_every_drawing() {
+  let mut section = section();
+  let example = &mut section["examples"][0];
+  example["things"][0]["values"]["width"]["count"] = json!(1);
+  example["expect"] = json!([{"on":"a","value":{"count":1,"unit":"mm","of":"Length"}}]);
+  assert!(open(&section).is_err());
+  for (pin, error) in [(Value::Null, ""), (json!([0, 0]), "expected a pin")] {
+    section["examples"][0]["expect"][0]["at"] = pin;
+    let rule = open(&section).unwrap();
+    assert_eq!(example_count(rule), Ok(8));
+    for at in 0..4 {
+      let handle = example_open(rule, at).unwrap();
+      assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+      assert_eq!(judge_measured(rule, 1000., -1), 1);
+      let message = example_differs(rule, at).unwrap();
+      assert_eq!(message.is_empty(), error.is_empty(), "{message}");
+      assert!(message.contains(error), "{message}");
+      crate::session::drop_map(handle);
+    }
+    drop_rule(rule);
+  }
+}
+
+#[test]
+fn the_default_checks_both_ends_and_each_emitted_target() {
+  use crate::judge::judge_emitted;
+  use crate::session::emit;
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  section["rule"]["link"] = json!("likes");
+  let rule = open(&section).unwrap();
+  map(&json!({"left":[{"id":"L","plan":[0,0]}],"thing":[{"id":"A","likes":["B"]},{"id":"B"}]}));
+  let begin = || assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+  begin();
+  assert_eq!(judge_measured(rule, 1000., -1), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["key"], "thing.wide/A/B");
+  assert_eq!(said["findings"][0]["no_place"], true);
+  begin();
+  assert_eq!(emit(2, 1000., -1), 0);
+  assert_eq!(judge_emitted(rule), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["key"], "thing.wide/A/B@B");
+  assert_eq!(said["findings"][0]["no_place"], true);
+  begin();
+  assert_eq!(emit(0, 1000., -1), 0);
+  assert_eq!(judge_emitted(rule), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
+
+  // The second end has a point. The engine must not choose it silently.
+  let mut layout = on();
+  layout["kinds"][2]["properties"][2]["type"] = json!("left");
+  layout["kinds"][2]["properties"][3]["reverse_of"] = Value::Null;
+  let layout = signed(layout);
+  section["schema"] = layout["digest"].clone();
+  let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut data,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"L","plan":[0,0]}],"thing":[{"id":"A","likes":["L"]}]}"#,
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 0));
+  assert_eq!(judge_measured(rule, 1000., -1), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 0));
+  assert_eq!(judge_measured(rule, 1000., place_on(0, 0)), 1);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["at"], json!({"lon_ndeg":0,"lat_ndeg":0}));
+  assert!(said["findings"][0].get("no_place").is_none());
+}
+
+#[test]
+fn missing_inherited_geometry_is_not_a_kind_without_geometry() {
+  let mut layout = on();
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let mut section = section();
+  section["schema"] = layout["digest"].clone();
+  section["rule"]["kind"] = json!("both");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut data,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"L"},{"id":"N","plan":null}],
+    "right":[{"id":"R","plan":[23,27]}],"thing":[{"id":"T"}]}"#,
+  )
+  .unwrap();
+  let [left, none, right, thing] = ["L", "N", "R", "T"].map(|id| data.ids.find(id).unwrap() as i32);
+  with(|s| s.hold_map(data));
+  assert_eq!((judge_begin(rule, left), judge_at(rule, left, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, 1000., -1), -1);
+  assert!(judge_said(rule).unwrap_err().contains("say where"));
+  drop_rule(rule);
+
+  // The same witness on a new rule. Only the key decides the default pin.
+  section["requires_optional_drawings"] = json!(true);
+  for (kind, row) in [("both", left), ("both", none), ("thing", thing)] {
+    section["rule"]["kind"] = json!(kind);
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    assert_eq!((judge_begin(rule, row), judge_at(rule, row, 0)), (1, -1));
+    assert_eq!(judge_shows(rule, 0, place_on(right, 0)), 0);
+    assert_eq!(judge_measured(rule, 1000., -1), if row == thing { 1 } else { 2 });
+    let answer = judge_said(rule).unwrap();
+    let record = if row == thing {
+      let finding = &answer["findings"][0];
+      assert_eq!(finding["no_place"], true);
+      assert_eq!(finding.get("at"), Some(&Value::Null));
+      finding
+    } else {
+      let gap = &answer["gaps"][0];
+      assert_eq!(gap["reason"], "missing_value");
+      assert_eq!(gap["about"], "plan");
+      assert!(gap.get("at").is_none() && gap.get("no_place").is_none());
+      gap
+    };
+    assert_eq!(record["shown"]["here"], json!({"lon_ndeg":23,"lat_ndeg":27}));
+    drop_rule(rule);
+  }
 }
 
 /// A module can come from anywhere, so its text can say anything.
@@ -2440,4 +2570,136 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
   );
   let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
   assert!(rounded["rule"].get("comparison").is_none());
+}
+
+#[test]
+fn whole_decimals_in_examples_and_settings() {
+  let mut said = section();
+  let line = json!({"kind":"line","id":"L","values":{"plan":[[0,0,0.0],[10,0,2000.0]]}});
+  said["examples"][0]["things"].as_array_mut().unwrap().push(line);
+  example_open(open(&said).unwrap(), 0).unwrap();
+  let mut layout = on();
+  layout["quantities"]["Length"]["m"] = json!(1_000_000);
+  let layout = signed(layout);
+  said["schema"] = layout["digest"].clone();
+  let layout = layout.to_string();
+  let file = "severity='warning'
+min_width_mm=100
+why='space'";
+  let source = |said: &Value| crate::settings::from_source(&layout, &said.to_string(), file);
+  let saved = |said: &Value| example_open(open_rule(&layout, &said.to_string(), file, "")?, 0);
+  said["examples"][0]["things"][1]["values"]["plan"][1][2] = json!({"count":1.001,"unit":"m","of":"Length"});
+  source(&said).unwrap();
+  saved(&said).unwrap();
+  // Only quantities in a module round to whole micrometres first.
+  for (height, accepted_before) in [
+    (json!(2000.5), false),
+    (json!(2000.0000001), false),
+    (json!({"count":2000.5,"unit":"mm","of":"Length"}), false),
+    (json!({"count":2000.0000001,"unit":"mm","of":"Length"}), true),
+    (json!({"count":2000000.25,"unit":"um","of":"Length"}), true),
+    (json!({"count":2000000.5,"unit":"um","of":"Length"}), false),
+  ] {
+    said["examples"][0]["things"][1]["values"]["plan"][1][2] = height;
+    let why = source(&said).unwrap_err();
+    assert!(why.contains("whole millimetres") && why.contains("round"), "{why}");
+    assert_eq!(saved(&said).is_ok(), accepted_before);
+  }
+
+  let file = NUMBERS
+    .replace("=100", "=1e2")
+    .replace("[1,200]", "[1.0,200.0]")
+    .replace("=2,", "=2.0,");
+  let fill = |file: &str| crate::settings::fill(&on().to_string(), &numbered().to_string(), file);
+  assert_eq!(fill(&file).unwrap(), fill(NUMBERS).unwrap());
+  let profile = r#"
+    ["thing.wide"]
+    version = 7.0
+    why = "crowd"
+    max_posts = 4.0
+    ahead_mm = 60.0
+    min_width_mm = 80.0
+    [["thing.wide".except]]
+    where = {sort = "x"}
+    min_width_mm = 45.0
+  "#;
+  let filled = serde_json::from_str(&fill(&file).unwrap()).unwrap();
+  laid(&filled, "", profile).unwrap();
+  for bad in [
+    "4.5",
+    "4.0000000000000001",
+    "inf",
+    "nan",
+    "9007199254740992.0",
+    "true",
+    "'4.0'",
+  ] {
+    assert!(laid(&filled, "", &profile.replace("4.0", bad)).is_err(), "{bad}");
+  }
+}
+
+#[test]
+fn revision_three_keeps_old_reads_and_pins() {
+  use crate::session::{
+    begin, drop_map, geometry_of, near_error, near_place, near_place_drawn, near_place_if_covered, place_at,
+    position_count, read_status, set_optional_drawings,
+  };
+
+  let mut layout = schema();
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let mut section = json!({"format":3,"words_of_core":3,"schema":layout["digest"],
+    "rule":{"numbers":[],"id":"right.count","version":1,"kind":"right","text":"Count seats.",
+      "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep clear"}}});
+  let mut map = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","right":[{"id":"Z"},{"id":"A","plan":null}]}"#,
+  )
+  .unwrap();
+  let handle = with(|s| s.hold_map(map));
+  for marked in [false, true] {
+    for search in [near_place, near_place_drawn, near_place_if_covered] {
+      begin(0, -1);
+      let old = place_at(0., 0., 0., 0., 0.);
+      assert!(old >= 0);
+      begin(0, -1);
+      set_optional_drawings(i32::from(marked));
+      let centre = place_on(1, 0);
+      assert_eq!(search(centre, list_new(), 1e6), -1);
+      assert!(near_error().is_none() && why() >= 0);
+      assert_eq!(search(old, list_new(), 1e6), -1);
+      assert!(near_error().unwrap().contains("outside this judgement"));
+    }
+    if marked {
+      section["requires_optional_drawings"] = json!(true);
+    }
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    judge(rule, &[4], |thing, _| {
+      assert_eq!(geometry_of(thing, 9, 3), -1);
+      assert_eq!(
+        read_status(),
+        i32::from(marked && with(|s| s.map().unwrap().id(thing as u32) == "Z"))
+      );
+      if !marked {
+        assert_eq!(place_on(thing, 0), -1);
+      }
+      assert_eq!(position_count(thing), 0);
+      assert_eq!(read_status(), i32::from(marked));
+      Some(0.)
+    });
+    judge_said(rule).unwrap();
+    judge(rule, &[4], |_, _| {
+      judge_measured(rule, 1., -1);
+      None
+    });
+    let result = judge_said(rule);
+    if marked {
+      assert_eq!(result.unwrap()["gaps"][0]["reason"], "missing_value");
+    } else {
+      assert!(result.unwrap_err().contains("has no place"));
+    }
+    drop_rule(rule);
+  }
+  drop_map(handle);
 }

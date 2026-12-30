@@ -47,6 +47,7 @@ use std::fmt;
 use ast::Span;
 use serde_json::{Value, json};
 use world::World;
+pub use world::property_words;
 
 /// First rejected construct. Display prints the line and column but leaves
 /// the file name to the caller.
@@ -104,7 +105,7 @@ fn coding(line: &str) -> Option<String> {
 ///
 /// # Errors
 /// Returns the first [`Problem`] of a file that cannot be read.
-pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
+pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Result<World, Problem> {
   if files.is_empty() {
     return Err(Problem::new(
       Span::TOP,
@@ -135,7 +136,7 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
-  let mut world = World::read(&trees, false)?;
+  let mut world = World::read(&trees, false, generated)?;
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
   let any = decorated.iter().any(|(_, above)| above.iter().any(is_rule));
@@ -188,7 +189,7 @@ enum Build {
 /// Reports an empty file list or the first unreadable source, unsupported
 /// operation, unresolved name, type error or disagreement with the declaration.
 pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
-  made(files, said, times, Build::Normal)
+  made(files, said, times, Build::Normal, None)
 }
 
 /// Build as in [`compile`], retaining file names and line information for
@@ -198,15 +199,27 @@ pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Ve
 /// # Errors
 /// As [`compile`], also if line information cannot be written.
 pub fn compile_with_lines(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
-  made(files, said, times, Build::Lines)
+  made(files, said, times, Build::Lines, None)
 }
 
-fn made(files: &[(String, String)], said: &Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
+fn made(
+  files: &[(String, String)],
+  said: &Value,
+  times: u8,
+  build: Build,
+  generated: Option<usize>,
+) -> Result<Vec<u8>, Problem> {
   let words = files
     .iter()
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
-  written(&read(files)?, said, Value::Object(words.collect()), times, build)
+  written(
+    &read(files, generated)?,
+    said,
+    Value::Object(words.collect()),
+    times,
+    build,
+  )
 }
 
 /// Pass the reader's JSON tree, including its ordered `files`. Use 1 for
@@ -251,7 +264,7 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   let number = trees.len() as u32;
   trees.push((world::KINDS.to_owned(), parse::parse(kinds, number)?));
   names.push("kinds.ts".to_owned());
-  let mut world = World::read(&trees, true)?;
+  let mut world = World::read(&trees, true, Some(number as usize))?;
   world.names = names;
   for (file, one) in tree["files"].as_array().into_iter().flatten().enumerate() {
     for entry in one["inlined"].as_array().into_iter().flatten() {
@@ -524,12 +537,12 @@ def every(answers: Iterable[bool]) -> bool:
     raise NotImplementedError
 ";
     let rule = format!(
-      "from loxodrome.rules import AtMost, Length, Line, Measured, heights, measurement, mm, near, nearest_gap, paired_gap, rule\nfrom kinds import Post, Rope, every, sag, spread, total\n\n{NOTE}\
+      "from loxodrome.rules import AtMost, Length, Line, Measured, heights, line_through, measurement, mm, near, nearest_gap, paired_gap, rule\nfrom kinds import Post, Rope, every, sag, spread, total\n\n{NOTE}\
 def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
 @measurement\ndef own(post: Post) -> int:\n    raise NotImplementedError\n"
     );
     let files = [("rules.some", rule), ("kinds", kinds.to_owned())].map(|(name, text)| (name.to_owned(), text));
-    let mut said = read(&files).and_then(|world| declare::rule(&world)).unwrap().said;
+    let mut said = read(&files, None).and_then(|world| declare::rule(&world)).unwrap().said;
     said = json!({ "rule": said, "examples": [], "measures": editions });
     let made = compile(&files, &said, 1).map_err(|problem| problem.to_string())?;
     wasmparser::validate(&made).unwrap();
@@ -547,7 +560,7 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
       ("rules.some".to_owned(), format!("{head}{helper}\n{NOTE}{body}")),
       ("kinds".to_owned(), KINDS.to_owned()),
     ];
-    let said = declare::rule(&read(&files)?)?.said;
+    let said = declare::rule(&read(&files, None)?)?.said;
     compile(&files, &json!({ "rule": said, "examples": [] }), 1)
   }
 
@@ -588,7 +601,7 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
       ("kinds", KINDS.to_owned()),
     ];
     let files = files.map(|(name, text)| (name.to_owned(), text));
-    let said = read(&files).and_then(|world| declare::rule(&world)).unwrap().said;
+    let said = read(&files, None).and_then(|world| declare::rule(&world)).unwrap().said;
     let made = |times| compile(&files, &json!({ "rule": said, "examples": [] }), times).unwrap();
     let memory = |module: &[u8]| {
       let parts = wasmparser::Parser::new(0).parse_all(module);
@@ -607,6 +620,27 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
     };
     let has = |module: &[u8], what: &[u8]| module.windows(what.len()).any(|part| part == what);
     assert!(has(&usual, &steps(1)) && has(&more, &steps(3)) && !has(&more, &steps(1)));
+  }
+
+  #[test]
+  fn a_minus_can_make_the_integer_fit() {
+    for value in [
+      "-9223372036854775808",
+      "-(9223372036854775808)",
+      "-((9223372036854775808))",
+    ] {
+      asks(&format!("x = mm({value})"), &json!({})).unwrap();
+    }
+    for value in [
+      "9223372036854775808",
+      "-9223372036854775809",
+      "-(-9223372036854775808)",
+      "-(9223372036854775808 - 1)",
+    ] {
+      let body = BODY.replace("mm(1)", &format!("mm({value})"));
+      let problem = wrong(&format!("{NOTE}{body}"));
+      assert!(problem.contains("64 bits"), "{problem}");
+    }
   }
 
   #[test]
@@ -686,7 +720,7 @@ def some(post: Post) -> Measured:
         ("rules.some".to_owned(), source),
         ("kinds".to_owned(), KINDS.to_owned()),
       ];
-      let said = declare::rule(&read(&files)?)?.said;
+      let said = declare::rule(&read(&files, None)?)?.said;
       compile(&files, &json!({ "rule": said, "examples": [] }), 1)
     };
     let gap = r#"AtMost("max_gap_mm", Length)"#;
@@ -772,6 +806,9 @@ def some(post: Post) -> Measured:
       ("total([True])", "`shares` takes several float, and here are bool"),
       ("own(post)", "only a schema adds a measurement"),
       ("near(post, post, mm(1))", "takes a kind of the schema first"),
+      ("line_through([post])", "line_through takes places"),
+      ("line_through([None])", "line_through takes places"),
+      ("line_through(post.place(), post.place())", "write line_through(places)"),
       ("near(Line, post, mm(1))", "takes a kind of the schema first"),
       ("near(Post, None, mm(1))", "takes a place or a thing, and this is None"),
       ("near(Post, post, 1.0)", "Give the number a unit"),
@@ -811,7 +848,7 @@ def some(post: Post) -> Measured:
     let kinds = kinds.to_owned() + KINDS.split_once("\n\n").unwrap().1;
     let files = [("rules.some", rule), ("kinds", kinds), ("words", words.to_owned())];
     let files = files.map(|(name, text)| (name.to_owned(), text));
-    let said = read(&files).and_then(|world| declare::rule(&world)).unwrap().said;
+    let said = read(&files, None).and_then(|world| declare::rule(&world)).unwrap().said;
     let said = json!({ "rule": said, "examples": [] });
     let without = compile(&files, &said, 1).unwrap_or_else(|wrong| panic!("{wrong}"));
     let with = compile_with_lines(&files, &said, 1).unwrap_or_else(|wrong| panic!("{wrong}"));

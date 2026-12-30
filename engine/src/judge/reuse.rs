@@ -24,9 +24,10 @@ pub(super) enum Saved {
   },
   Reading {
     bound: Option<session::Bound>,
+    search: (Option<Thing>, Option<Thing>),
     target: Option<Destination>,
     value: f64,
-    at: Option<Value>,
+    at: super::Pin,
     named: Vec<Thing>,
     numbers: Vec<(session::Slot, Option<f64>)>,
     shown: Object<String, Value>,
@@ -113,7 +114,7 @@ impl Rule {
           cause,
         } => {
           if let Some(target) = target {
-            self.note_cause(key.0, gap, Some((&target, &named)), cause);
+            self.record_gap(key.0, gap, Some((&target, &named)), cause, None);
           } else {
             restore(named);
             self.note(key.0, gap, None);
@@ -121,6 +122,7 @@ impl Rule {
         }
         Saved::Reading {
           bound,
+          search,
           target,
           value,
           at,
@@ -132,6 +134,7 @@ impl Rule {
           with(|s| {
             s.call.numbers = numbers;
             s.call.bound = bound;
+            (s.call.unlocated, s.call.local_search) = search;
           });
           let emitted = if let Some(target) = &target {
             Some((target, named.as_slice()))

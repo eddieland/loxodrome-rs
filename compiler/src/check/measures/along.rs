@@ -41,13 +41,13 @@ impl Body<'_, '_> {
       {
         let has_survey = self.shared.world.properties.iter().any(|p| {
           kinds.is(p.owner)
-            && !p.optional
             && matches!(
               p.holds,
               crate::world::Holds::Value(Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"))
             )
         });
-        if !has_survey {
+        // A generic Line can carry samples copied by line_through.
+        if kinds.number() != LINE && !has_survey {
           return Err(Problem::new(value.at, "height profiles require a surveyed line"));
         }
       }
@@ -139,6 +139,7 @@ impl Body<'_, '_> {
       "beside" => ("reading_place", 1, Type::Place),
       _ => return Err(self.unknown_word(&Type::Reading, name, at)),
     };
+    self.shared.used.calls.insert(format!("Reading.{name}"));
     out.push(int(which));
     Self::word(word, out);
     let answer = self.local(raw(&gives));

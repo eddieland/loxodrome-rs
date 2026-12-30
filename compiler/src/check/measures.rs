@@ -44,6 +44,97 @@ const fn int(value: i32) -> Op {
 }
 
 impl Body<'_, '_> {
+  /// Consume the source once. Never let a failed append leave a usable prefix.
+  pub(super) fn line_through(&mut self, places: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let source = self.stream(places, out)?;
+    // Only batch an evaluated list. A generator must stop at the failing
+    // append, before evaluating its next expression.
+    let batch = matches!(source, Source::List(..)) && !matches!(places.kind, Kind::Each(_));
+    let [line, first, count, start, last] = std::array::from_fn(|_| self.local(ValType::I32));
+    Self::word("line_new", out);
+    out.extend([set(line), int(0), set(count)]);
+    self.walk(places, &source, out, |own, kind, out| {
+      if *kind == Type::Unknown {
+        return Ok(());
+      }
+      if *kind != Type::Place {
+        return Err(Problem::new(
+          places.at,
+          format!("line_through takes places, got {}", kind.shown()),
+        ));
+      }
+      let point = own.keep(kind, out)[0];
+      if batch {
+        // Group only handles actually seen in order. Repeats, skips and
+        // reversals start a new run, as does reaching the core's bound.
+        out.extend([
+          get(count),
+          Op::W(W::I32Eqz),
+          Op::W(W::If(BlockType::Empty)),
+          get(point),
+          set(start),
+          Op::W(W::Else),
+          get(last),
+          int(1),
+          Op::W(W::I32Add),
+          get(point),
+          Op::W(W::I32Ne),
+          get(point),
+          get(start),
+          Op::W(W::I32Sub),
+          int(256),
+          Op::W(W::I32GeU),
+          Op::W(W::I32Or),
+          Op::W(W::If(BlockType::Empty)),
+        ]);
+        own.extend_line(line, start, last, at, out);
+        out.extend([
+          get(point),
+          set(start),
+          Op::W(W::End),
+          Op::W(W::End),
+          get(point),
+          set(last),
+        ]);
+      } else {
+        own.extend_line(line, point, point, at, out);
+      }
+      out.extend([get(count), int(1), Op::W(W::I32Add), set(count)]);
+      out.extend([
+        get(count),
+        int(1),
+        Op::W(W::I32Eq),
+        Op::W(W::If(BlockType::Empty)),
+        get(point),
+        set(first),
+        Op::W(W::End),
+      ]);
+      Ok(())
+    })?;
+    out.extend([get(count), int(2), Op::W(W::I32LtS)]);
+    self.fail_if(code(Fault::ShortLine, at), out);
+    if batch {
+      self.extend_line(line, start, last, at, out);
+    }
+    out.push(get(line));
+    Self::word("line_has_extent", out);
+    out.extend([int(1), Op::W(W::I32Ne), Op::W(W::If(BlockType::Empty)), get(first)]);
+    Self::word("place_thing", out);
+    let owner = self.local(ValType::I32);
+    out.push(set(owner));
+    self.miss("too_short", ABOUT_THING, get(owner), int(0), at, out);
+    out.extend([Op::W(W::End), get(line)]);
+    Ok(Type::Thing(self.shared.world.kinds[LINE].kinds.clone()))
+  }
+
+  fn extend_line(&mut self, line: u32, first: u32, last: u32, at: Span, out: &mut Vec<Op>) {
+    out.extend([get(line), get(first), get(last)]);
+    Self::word("line_extend", out);
+    let result = self.local(ValType::I32);
+    out.push(set(result));
+    self.unless_known(result, &Type::Place, Fault::Measured, at, out);
+  }
+
   /// What it takes, and whether that is a list of these.
   fn takes(&self, file: usize, kind: &Expr) -> Done<(Type, bool)> {
     let world = self.shared.world;
@@ -160,27 +251,29 @@ impl Body<'_, '_> {
   /// Call `near(Kind, to, within)`.
   pub(super) fn near(
     &mut self,
-    if_covered: bool,
+    mode: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let (answer, of) = self.search(if_covered, values, named, at, out)?;
+    let (answer, of) = self.search(mode, values, named, at, out)?;
     let list = Type::List(Box::new(of));
-    let gives = if if_covered { list.maybe() } else { list };
+    let gives = if mode == "near_if_covered" { list.maybe() } else { list };
     self.back(&gives, answer, at, out)?;
     Ok(gives)
   }
 
   pub(super) fn search(
     &mut self,
-    if_covered: bool,
+    mode: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<(u32, Type)> {
+    // A for loop can compile a search directly, without making a list.
+    self.shared.used.calls.insert(mode.to_owned());
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,
@@ -197,8 +290,10 @@ impl Body<'_, '_> {
     let number = number.ok_or_else(|| Problem::new(kind.at, "`near` takes a kind of the schema first"))?;
     let of = Type::Thing(self.shared.world.kinds[number].kinds.clone());
     let word = match self.value(to, out)? {
-      Type::Place if if_covered => "near_place_if_covered",
-      Type::Thing(_) if if_covered => "near_thing_if_covered",
+      Type::Place if mode == "near_if_covered" => "near_place_if_covered",
+      Type::Thing(_) if mode == "near_if_covered" => "near_thing_if_covered",
+      Type::Place if mode == "near_drawn" => "near_place_drawn",
+      Type::Thing(_) if mode == "near_drawn" => "near_thing_drawn",
       Type::Place => "near_place",
       Type::Thing(_) => "near_thing",
       other => {
@@ -349,7 +444,7 @@ impl Body<'_, '_> {
   }
 
   /// Put the value for an answer that is known.
-  fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
+  pub(super) fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
     match kind {
       Type::Maybe(of) => {
         let (is, slots) = (self.local(ValType::I32), self.slots(of));

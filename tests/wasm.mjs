@@ -9,6 +9,7 @@ import { loadCore } from "../page/core.mjs";
 import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { compiled, python, same } from "./same.mjs";
+import { walks, checkWalks } from "./walks.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -111,11 +112,12 @@ const park = readFileSync("target/park.json", "utf8");
   }
 }
 checked(park, "target/net_tested", 8);
-checked(park, "target/post_near", 8);
+checked(park, "target/post_near", 9);
 checked(park, "target/post_tether", 3);
 checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
+checked(park, "target/post_entries", 4);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
@@ -143,11 +145,26 @@ for (const rule of offsets) {
 }
 core.drop_map(farPost);
 checked(park, "target/chute_bare", 4);
+{
+  const outlines = checked(park, "target/walk_outline", 5);
+  const middles = checked(park, "target/walk_middle", 4);
+  const map = openMap(core, park, readFileSync(walks, "utf8"));
+  for (const [i, outline] of outlines.entries()) {
+    const said = report(core, [outline, middles[i]]);
+    checkWalks(said);
+    writeFileSync(`target/walks.${LANGUAGES[i]}.json`, JSON.stringify(said));
+  }
+  core.drop_map(map);
+}
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
+checked(park, "target/walk_first", 5);
+checked(park, "target/walk_sideways", 3);
 checked(park, "target/frame_posts", 3);
+checked(park, "target/permit_signed", 3);
 checked(park, "target/frame_sheet", 3);
+checked(park, "target/walk_pace", 5);
 checked(park, "target/post_pair", 2);
 // B ends within 2 m, but starts beyond the local plane for a pin.
 const aprons = checked(park, "target/post_apron", 2);
@@ -170,6 +187,7 @@ checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
 checked(park, "target/chute_enters", 8);
 checked(park, "target/chute_turns", 2);
+checked(park, "target/chute_bend", 4);
 checked(park, "target/chute_shade", 6);
 const clearances = checked(park, "target/post_clear", 10);
 const sloping = openMap(core, park, JSON.stringify({

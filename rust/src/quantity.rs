@@ -36,6 +36,11 @@ macro_rules! quantity {
       pub const fn of_base(count: f64) -> Self {
         Self(count)
       }
+    }
+    $crate::quantity!(@methods $name, $units);
+  };
+  (@methods $name:ident, $units:expr) => {
+    impl $name {
       #[doc = "Divide by the named factor without rounding to a whole count.\n\n# Panics"]
       /// The unit is absent from this quantity's table.
       pub fn count(self, unit: &str) -> f64 {
@@ -48,7 +53,7 @@ macro_rules! quantity {
       }
       /// Discard the sign without rounding fractional base units.
       pub fn abs(self) -> Self {
-        Self(self.0.abs())
+        Self::of_base(self.0.abs())
       }
       /// Keep the receiver on equality or an unordered comparison (NaN).
       pub fn max(self, other: Self) -> Self {
@@ -68,7 +73,7 @@ macro_rules! quantity {
     }
     impl $crate::printed::Held for $name {
       fn held(count: f64) -> Self {
-        Self(count)
+        Self::of_base(count)
       }
     }
     impl $crate::printed::Passed for $name {
@@ -77,7 +82,7 @@ macro_rules! quantity {
         $crate::printed::Passed::out(self.0)
       }
       fn back(raw: f64) -> Self {
-        Self($crate::printed::Passed::back(raw))
+        Self::of_base($crate::printed::Passed::back(raw))
       }
     }
     impl $crate::printed::Said for $name {
@@ -88,19 +93,19 @@ macro_rules! quantity {
     impl ::std::ops::Add for $name {
       type Output = Self;
       fn add(self, other: Self) -> Self {
-        Self(self.0 + other.0)
+        Self::of_base(self.0 + other.0)
       }
     }
     impl ::std::ops::Sub for $name {
       type Output = Self;
       fn sub(self, other: Self) -> Self {
-        Self(self.0 - other.0)
+        Self::of_base(self.0 - other.0)
       }
     }
     impl ::std::ops::Mul<f64> for $name {
       type Output = Self;
       fn mul(self, times: f64) -> Self {
-        Self(self.0 * times)
+        Self::of_base(self.0 * times)
       }
     }
     impl ::std::ops::Div<f64> for $name {
@@ -108,7 +113,7 @@ macro_rules! quantity {
       #[track_caller]
       fn div(self, parts: f64) -> Self {
         assert!(parts != 0.0, "division by zero");
-        Self(self.0 / parts)
+        Self::of_base(self.0 / parts)
       }
     }
     impl ::std::ops::Div<i64> for $name {
@@ -121,10 +126,66 @@ macro_rules! quantity {
   };
 }
 
-quantity!(
-  #[doc = include_str!("docs/quantity-Length.md")]
-  Length,
-  &[
+#[doc = include_str!("docs/quantity-Length.md")]
+#[derive(Debug, Clone, Copy)]
+pub struct Length(
+  f64,
+  // Only native declarations draw examples. Keep the single f64 in a rule.
+  #[cfg(not(target_arch = "wasm32"))] Option<(&'static str, f64)>,
+);
+
+impl Length {
+  /// Round the scaled count to micrometres, halves away from zero.
+  /// A drawn height must also be exact in its survey unit.
+  ///
+  /// # Panics
+  /// Unknown unit.
+  pub const fn new(count: f64, unit: &str) -> Self {
+    let (_name, scale) = named_unit(Self::UNITS, unit);
+    let base = (count * scale).round();
+    Self(
+      base,
+      #[cfg(not(target_arch = "wasm32"))]
+      if base / scale == count {
+        None
+      } else {
+        Some((_name, count))
+      },
+    )
+  }
+
+  /// Keep the supplied micrometres without rounding.
+  pub const fn of_base(count: f64) -> Self {
+    Self(
+      count,
+      #[cfg(not(target_arch = "wasm32"))]
+      None,
+    )
+  }
+
+  pub(crate) fn drawn(self) -> crate::Json {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some((unit, count)) = self.1 {
+      return serde_json::json!({"of":"Length","unit":unit,"count":count});
+    }
+    crate::declare::plain(self)
+  }
+}
+
+// Measurements compare in base units, regardless of how they were supplied.
+impl PartialEq for Length {
+  fn eq(&self, other: &Self) -> bool {
+    self.0 == other.0
+  }
+}
+
+impl PartialOrd for Length {
+  fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    self.0.partial_cmp(&other.0)
+  }
+}
+
+quantity!(@methods Length, &[
     ("um", 1.0),
     ("mm", 1e3),
     ("cm", 1e4),
@@ -145,10 +206,14 @@ pub const fn meters(count: f64) -> Length {
 #[doc = "First exact match, in table order. Case matters.\n\n# Panics"]
 /// An absent unit panics or prevents constant evaluation.
 pub const fn factor(units: &[(&str, f64)], unit: &str) -> f64 {
+  named_unit(units, unit).1
+}
+
+const fn named_unit<'a>(units: &[(&'a str, f64)], unit: &str) -> (&'a str, f64) {
   let mut at = 0;
   while at < units.len() {
     if same(units[at].0, unit) {
-      return units[at].1;
+      return units[at];
     }
     at += 1;
   }
@@ -180,6 +245,15 @@ mod tests {
     assert_eq!(meters(1.0), mm(1000.0));
     assert_eq!(Length::new(1.0, "ft").count("in"), 12.0);
     assert_eq!(Length::new(0.4, "um").base(), 0.0, "rounded");
+  }
+
+  #[test]
+  fn a_survey_keeps_the_input_before_rounding() {
+    let h = mm(2000.0000001);
+    assert_eq!(h, mm(2000.0));
+    assert_eq!(h.drawn()["count"], 2000.0000001);
+    assert_eq!(h.drawn()["unit"], "mm");
+    assert_eq!(meters(1.001).drawn()["count"], 1001000.0);
   }
 
   #[test]

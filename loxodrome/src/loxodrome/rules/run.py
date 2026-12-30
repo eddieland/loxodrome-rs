@@ -26,13 +26,13 @@ Said = dict[str, Any]
 
 
 class Outline(TypedDict):
-    """A survey boundary in integer nanodegrees, longitude first.
+    """A survey boundary in whole nanodegrees, longitude first. A value such as 2.0 is valid.
 
     Give at least three distinct corners in `shell`. The last joins the
     first. Supply every row that touches the boundary or its interior.
     """
 
-    shell: Sequence[tuple[int, int] | list[int]]
+    shell: Sequence[tuple[float, float] | list[int] | list[float]]
 
 
 class Covers(Outline):
@@ -265,7 +265,7 @@ class Judge:
     """
 
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
-        """`profile` is the text of a file that lies on top of the one beside the rule."""
+        """`profile` is the text of a file that lies on top of the author settings."""
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None

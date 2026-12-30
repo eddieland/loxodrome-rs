@@ -2,6 +2,7 @@
 | --- | --- | --- |
 | [`chute_band`](rules::chute_band::judge) | [`Band(level_mm, room_mm)`](rules::chute_band::RULE) | At the first crossing with each neighbour, test only the higher chute. Both ends of the forbidden band pass. [Cases](rules::chute_band::examples) |
 | [`chute_bare`](rules::chute_bare::judge) | [`AtMost(max_bare)`](rules::chute_bare::RULE) | From zero, count metre marks without a post within 1 m. Stop at the survey edge with a lower bound. Allow 0.1 mm at the end. [Cases](rules::chute_bare::examples) |
+| [`chute_bend`](rules::chute_bend::judge) | [`AtMost(max_bend_deg)`](rules::chute_bend::RULE) | Pin the largest absolute change of heading. [Cases](rules::chute_bend::examples) |
 | [`chute_crossings`](rules::chute_crossings::judge) | [`AtLeast(min_clearance_mm)`](rules::chute_crossings::RULE) | On a wet chute emit the absolute height difference per crossing. An unknown height affects that comparison. [Cases](rules::chute_crossings::examples) |
 | [`chute_drops`](rules::chute_drops::judge) | [`AtMost(max_drop_mm)`](rules::chute_drops::RULE) | Take the largest positive drop less the sand depth. Explicitly absent sand counts as zero. Skip a level chute. [Cases](rules::chute_drops::examples) |
 | [`chute_ends`](rules::chute_ends::judge) | [`AtMost(max_fall_mm)`](rules::chute_ends::RULE) | Skip an exit outside the pit or with no sand. Double a wet exit height before subtracting depth. Clamp at zero. [Cases](rules::chute_ends::examples) |
@@ -15,12 +16,14 @@
 | [`frame_posts`](rules::frame_posts::judge) | [`AtMost(max_posts)`](rules::frame_posts::RULE) | Count written entries, including repeats. [Cases](rules::frame_posts::examples) |
 | [`frame_sheet`](rules::frame_sheet::judge) | [`AtLeast(min_posts)`](rules::frame_sheet::RULE) | An omitted post list gives a missing link. An empty list measures zero. [Cases](rules::frame_sheet::examples) |
 | [`net_tested`](rules::net_tested::judge) | [`AtLeast(min_weight_kg)`](rules::net_tested::RULE) | Compare the recorded test weight in kg. The corner and age group can change the limit. [Cases](rules::net_tested::examples) |
+| [`permit_signed`](rules::permit_signed::judge) | [`AtMost(max_unsigned)`](rules::permit_signed::RULE) | An unsigned permit fails without a map pin. [Cases](rules::permit_signed::examples) |
 | [`pit_sides`](rules::pit_sides::judge) | [`AtMost(max_side_mm)`](rules::pit_sides::RULE) | Compare plan lengths, starting with the closing side. Pin the start of the first longest side. [Cases](rules::pit_sides::examples) |
 | [`pit_size`](rules::pit_size::judge) | [`AtLeast(min_size_dm2)`](rules::pit_size::RULE) | Round plan area to whole square decimetres. [Cases](rules::pit_size::examples) |
 | [`post_apron`](rules::post_apron::judge) | [`AtMost(max_pits)`](rules::post_apron::RULE) | For each slide within 2 m count pits within 1 m of its nearest point. [Cases](rules::post_apron::examples) |
 | [`post_clear`](rules::post_clear::judge) | [`AtLeast(min_room_mm)`](rules::post_clear::RULE) | Another post within 300 mm gives zero. Otherwise use the first unlinked frame within 2 m, if any. [Cases](rules::post_clear::examples) |
 | [`post_depth`](rules::post_depth::judge) | [`AtMost(max_levels)`](rules::post_depth::RULE) | Walk each chain of corners. Report a lower bound after four levels or on a missing link. [Cases](rules::post_depth::examples) |
 | [`post_doubles`](rules::post_doubles::judge) | [`AtMost(max_posts)`](rules::post_doubles::RULE) | Deliberate overflow on repeated doubling. Use to test a stop. [Cases](rules::post_doubles::examples) |
+| [`post_entries`](rules::post_entries::judge) | [`AtMost(max_entries)`](rules::post_entries::RULE) | Count each incoming entry. Pin the first source row. [Cases](rules::post_entries::examples) |
 | [`post_keeps`](rules::post_keeps::judge) | [`AtMost(max_posts)`](rules::post_keeps::RULE) | Deliberate state leak. Repeated calls change the count from 2 to 0. [Cases](rules::post_keeps::examples) |
 | [`post_load`](rules::post_load::judge) | [`Below(crowded_at)`](rules::post_load::RULE) | Count carried frames for toddlers and those explicitly without an age group. Equality fails. [Cases](rules::post_load::examples) |
 | [`post_near`](rules::post_near::judge) | [`AtMost(max_gap_mm)`](rules::post_near::RULE) | For a linked pair show the closest place on the frame. Measure from the post before rounding the pin. [Cases](rules::post_near::examples) |
@@ -33,3 +36,8 @@
 | [`post_tether`](rules::post_tether::judge) | [`AtMost(max_tether_mm).exact()`](rules::post_tether::RULE) | Measure from the start of a frame to each linked post. Compare the full distance with 1500 mm. [Cases](rules::post_tether::examples) |
 | [`slide_offset`](rules::slide_offset::judge) | [`AtMost(max_offset_mm)`](rules::slide_offset::RULE) | Compare the distance to each distinct linked post once. Checking for repeats can take quadratic time. [Cases](rules::slide_offset::examples) |
 | [`slide_total`](rules::slide_total::judge) | [`AtMost(max_total_mm)`](rules::slide_total::RULE) | Four links deliberately send a negative repeat count. No links leave no post to pin. [Cases](rules::slide_total::examples) |
+| [`walk_first`](rules::walk_first::judge) | [`AtMost(max_paces)`](rules::walk_first::RULE) | Take the first by id, skipping an empty list. [Cases](rules::walk_first::examples) |
+| [`walk_middle`](rules::walk_middle::judge) | [`AtLeast(min_length_mm)`](rules::walk_middle::RULE) | Mark the middle of the join between kerb midpoints. [Cases](rules::walk_middle::examples) |
+| [`walk_outline`](rules::walk_outline::judge) | [`AtMost(max_crossings)`](rules::walk_outline::RULE) | Count self contacts on the closed walk. [Cases](rules::walk_outline::examples) |
+| [`walk_pace`](rules::walk_pace::judge) | [`AtMost(max_pace)`](rules::walk_pace::RULE) | Pin the pace at the start of the first required kerb. [Cases](rules::walk_pace::examples) |
+| [`walk_sideways`](rules::walk_sideways::judge) | [`AtMost(max_others)`](rules::walk_sideways::RULE) | Count reachable walks once, excluding the start. [Cases](rules::walk_sideways::examples) |

@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from loxodrome.rules.fuzz.maps import Record
+from loxodrome.rules.settings import read
 
-_WEIGHT = {"id": 3, "title": 4, "message": 3, "why": 2, "comment": 2, "example": 1}
+_WEIGHT = {"id": 3, "title": 4, "message": 3, "operation": 3, "why": 2, "comment": 2, "example": 1}
 _COMMON = frozenset(
     (
         "a an and are as at be by do does for from how if in is it its of on or "
@@ -49,6 +50,17 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
                 location = next((i for i, raw in enumerate(source(path), 1) if part in raw), None)
                 result.append(Line(field, part, str(path if location else file), location))
 
+    # A lowered helper can be invisible in the author's wording. Keep the
+    # evidence separate from the actual title and from map dependencies.
+    calls = section.get("calls", ())
+    if "reachable" in calls or section.get("reachable") or re.search(r"\breachable\b", rule["text"], re.IGNORECASE):
+        add(
+            "operation",
+            "reachable follows links downstream to connected things in breadth first order and excludes the start",
+            file,
+        )
+    if "in_order" in calls or section.get("in_order"):
+        add("operation", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)
     for i, part in enumerate(rule["text"].splitlines()):
         add("message" if i else "title", part, file)
@@ -56,7 +68,7 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
         add("message", rule["when"], file)
     for example in section.get("examples", []):
         add("example", example["name"], file)
-    settings = file.with_suffix(".toml")
+    settings = read(file).path
     for item in [rule["limit"], *rule["numbers"], *rule.get("ends", []), *rule.get("exceptions", [])]:
         if why := item.get("why"):
             add("why", why, schema if item.get("shared") else settings)
@@ -70,7 +82,9 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
 
 def tokens(text: str) -> set[str]:
     """Case-fold, split identifiers and handle simple English inflections."""
-    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    # Keep "breadth first" distinct from "first by id" in both searches.
+    text = re.sub(r"\bbreadth[\s-]+first\b", "breadth", text.casefold())
+    words = set(re.findall(r"[^\W_]+", text))
     return {_stem(w) for w in words - _COMMON}
 
 

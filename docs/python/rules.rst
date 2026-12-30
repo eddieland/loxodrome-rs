@@ -11,6 +11,8 @@ Declare a rule
 
 .. autofunction:: rule
 
+.. autoclass:: When
+
 .. autoclass:: AtMost
    :members:
 
@@ -67,6 +69,9 @@ Test an example
 Quantities and units
 --------------------
 
+See :doc:`rounding` for how arithmetic on lengths and decoding floats
+can lose a fraction before a survey height is checked.
+
 .. autofunction:: mm
 
 .. autofunction:: meters
@@ -80,12 +85,24 @@ Quantities and units
 Find neighbours
 ---------------
 
+.. autofunction:: in_order
+
+.. autofunction:: reachable
+
+.. autofunction:: is_drawn
+
 .. autofunction:: near
+
+.. autofunction:: near_drawn
 
 .. autofunction:: near_if_covered
 
+.. autofunction:: incoming
+
 Measure along lines
 -------------------
+
+.. autofunction:: line_through
 
 .. autofunction:: nearest_gap
 

@@ -68,6 +68,46 @@ def test_first_bad_number_is_the_first_row_to_fix(garden: Path) -> None:
     repaired(garden, rows)
 
 
+def test_whole_heights_in_the_map_and_the_example(garden: Path) -> None:
+    rule = garden.parent / RULE
+    source = rule.read_text().replace(
+        "_chute(meters(1.4), meters(0))", 'draw(Chute, "C", geometry=[[0, 0, 1400.0], [2, 0, 0.0]])'
+    )
+    source = source.replace('fails("C", 701,', 'fails("C", 701.0,')
+    rule.write_text(source)
+    reports = []
+    for height in (2000, 2000.0):
+        row = dict(id="E", geometry=[[0, 0, height * 0], [90000, 0, height]])
+        report = repaired(garden, dict(crs=CRS, chute=[row]))
+        assert report.pop("map_digest") == core.digest(garden.read_bytes())
+        assert not report["gaps"]
+        reports.append(report)
+    assert reports[0] == reports[1]
+
+    garden.write_text(json.dumps(dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])))
+    for cmd, status in [(["judge"], 4), (["try", RULE], 0)]:
+        message = run(garden, *cmd, status=status)
+        assert "whole millimetres" in message and "round" in message, message
+
+    for bad in ("2000.5", "2000.0000001", "mm(2000.0000001)", "Length.of_base(2000000.0001)"):
+        rule.write_text(source.replace("1400.0", bad))
+        done = subprocess.run([LOX, "try", RULE], cwd=garden.parent, capture_output=True, text=True)
+        why = done.stdout + done.stderr
+        assert done.returncode and "vertex 0" in why and "whole millimetres" in why and "round" in why, why
+
+
+@pytest.mark.parametrize("command", [["check", "."], ["try", RULE], ["compile", RULE], ["fuzz", RULE, "--cases", "1"]])
+def test_fresh_example_refuses_a_fraction_before_building(garden: Path, command: list[str]) -> None:
+    rule = garden.parent / RULE
+    rule.write_text(
+        rule.read_text().replace("_chute(meters(0), meters(2))", "_chute(meters(0), Length.of_base(2000000.25))")
+    )
+    done = subprocess.run([LOX, *command], cwd=garden.parent, capture_output=True, text=True)
+    why = done.stdout + done.stderr
+    assert done.returncode and "vertex 1" in why and "whole millimetres" in why and "round" in why, why
+    assert not list(garden.parent.rglob("chute_steep*.wasm"))
+
+
 def test_nan_in_a_height_keeps_its_place(garden: Path) -> None:
     chute = dict(id="C", geometry=[[0, 0, None], [10000, 0, 0]])
     rows = dict(crs=CRS, chute=[chute])
@@ -309,12 +349,12 @@ link = "Post"
 about = "Nearest sign."
 """)
     # JSON links also allow a single target in place of a singleton list.
-    wrong: dict[str, Any] = dict(whole=2, number=2.5, flag=True, text="2.5", array=[2], obj={"count": 2})
+    wrong: dict[str, Any] = dict(whole=2, decimal=2.0, number=2.5, flag=True, text="2.5", array=[2], obj={"count": 2})
     cases: dict[str, tuple[str, Any, set[str]]] = {
-        "seats": ("whole number", 2, {"whole"}),
-        "gates": ("integer JSON", 2, {"whole"}),
-        "ratio": ("finite number", 0.5, {"whole", "number"}),
-        "load": ("finite number", 1.5, {"whole", "number"}),
+        "seats": ("whole number", 2.0, {"whole", "decimal"}),
+        "gates": ("whole number", 2.0, {"whole", "decimal"}),
+        "ratio": ("finite number", 0.5, {"whole", "decimal", "number"}),
+        "load": ("finite number", 1.5, {"whole", "decimal", "number"}),
         "is_open": ("true or false", True, {"flag"}),
         "label": ("text in double quotes", "Hill", {"text"}),
         "colour": ('"green"', "green", set()),

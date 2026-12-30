@@ -25,7 +25,19 @@ A `missing_table` change names a table in `key` and lists the affected rule ids 
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
-waits one quiet interval. A limit edit reuses the open map and saved readings.
+waits one quiet interval. If the settings file is empty, watch waits
+200 ms before reading it in case a save is still in progress.
+
+If inputs change while watch judges or prepares the output, it discards
+that answer. The next comparison uses the last successful answer shown.
+Watch checks only between attempts whether it is two seconds behind,
+so a long judgement can delay the message on stderr. If saves continue
+without a pause, watch shows the latest answer once they stop.
+
+Changing a limit in a separate settings file can reuse the module,
+open map and saved readings. When you edit a Python
+rule, watch rebuilds it and compares the written settings with the values
+passed to `@rule`, even if you changed only one digit in `value=`.
 
 Changing the map bytes reopens the map and invalidates the saved readings
 for the entire rule. Separate `--once` processes keep the previous comparison

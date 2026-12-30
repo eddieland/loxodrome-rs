@@ -16,6 +16,7 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
+use crate::running::STEP_HINT;
 use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, rule_section};
 
 /// How many findings the text lists. As JSON, all are there.
@@ -306,7 +307,15 @@ impl Told {
           other["examples"] = json!([less, example]);
           tried.holds(&other)
         });
-        if is_gone {
+        if is_gone && tried.selects_drawings(&column) {
+          // Examples do not distinguish an empty return from a pass.
+          // Removing a drawing can take a row out of the rule's scope.
+          self.look(format!(
+            "example {}: without {column} a finding goes away. Check that the rule only needs drawn things",
+            text(&example["name"])
+          ));
+          seen.push(column);
+        } else if is_gone {
           self.wrong(format!(
             "example {}: if nobody knows {column}, it passes, and it has to give no verdict. Read the value and let the rule end there: do not catch that, and put no other value in its place",
             example["name"].as_str().unwrap_or_default()
@@ -408,7 +417,7 @@ impl Told {
     let cost = format!("it takes about {each} steps for one thing");
     if each > STEPS_EACH * u64::from(tried.times) {
       self.wrong(format!(
-        "{cost}, which is hours for 1,000,000 of them. Is there a loop in a loop? Nothing else was looked at on the map, because of this. {}",
+        "{cost}, which is hours for 1,000,000 of them. {STEP_HINT}. Nothing else was checked on this map. {}",
         how_to_ask(rule.id(), tried.times)
       ));
       return Ok(());
@@ -416,7 +425,7 @@ impl Told {
     // Whoever asked for more knows that it is slow.
     if each > SLOW && tried.times == 1 {
       self.look(format!(
-        "{cost}. Along lines with hundreds of positions that is as it has to be. If those on this map are shorter, look for a loop in a loop"
+        "{cost}. Along lines with hundreds of positions that is as it has to be. {STEP_HINT}"
       ));
     }
     if sorted(&said) != sorted(&rule.all_backwards()?) {
@@ -979,6 +988,24 @@ impl Tried<'_> {
     } else {
       *limit = json!(count as i64);
     }
+  }
+
+  /// A probe can deliberately choose independent evidence. A drawn-only
+  /// search can deliberately change its population. Neither choice
+  /// excuses a missing height, scalar or link.
+  fn selects_drawings(&self, column: &str) -> bool {
+    let chosen = self.rule.part.module.imports().any(|op| {
+      op.module() == "core" && matches!(op.name(), "drawing_state" | "near_thing_drawn" | "near_place_drawn")
+    });
+    if !chosen {
+      return false;
+    }
+    let (Some((table, field)), Ok(layout)) = (column.split_once('.'), crate::Schema::read(self.schema)) else {
+      return false;
+    };
+    layout
+      .kind(table)
+      .is_ok_and(|kind| layout.of(kind).any(|p| p.name == field && p.geometry() && !p.required))
   }
 
   /// Whether the schema lets a property say that there is none. In any other,

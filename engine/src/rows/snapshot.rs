@@ -95,6 +95,7 @@ impl<'de> Visitor<'de> for Rows<'_> {
   fn visit_seq<A: SeqAccess<'de>>(self, mut input: A) -> Result<(), A::Error> {
     let schema = Arc::clone(&self.map.schema);
     let mut rows = Vec::new();
+    let mut offset = 0;
     loop {
       while rows.len() < BATCH {
         let Some(Unique(row)) = input.next_element()? else {
@@ -113,7 +114,11 @@ impl<'de> Visitor<'de> for Rows<'_> {
       if !bad.rows.is_empty() || !bad.units.is_empty() || !batch.survey.failures.is_empty() {
         return Err(A::Error::custom("row needs recovery"));
       }
-      self.map.append(&batch).map_err(A::Error::custom)?;
+      self.map.append(&batch, offset).map_err(A::Error::custom)?;
+      if !self.map.omitted.is_empty() {
+        return Err(A::Error::custom("row needs recovery"));
+      }
+      offset += rows.len();
       if rows.len() < BATCH {
         return Ok(());
       }

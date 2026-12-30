@@ -43,7 +43,8 @@ _T = TypeVar("_T")
 
 #: A tuple of zero or more links, exported as `loxodrome.rules.Links`.
 #:
-#: For example, `Links[Post]` gives the posts in the order written, including repeats.
+#: Forward lists keep written order and repeats. Reverse lists give each source
+#: once, in ascending map ID byte order.
 Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf
@@ -254,6 +255,10 @@ class Thing:
         A supplied empty list is known. So is an explicit optional None.
         """
         for one in properties:
+            if issubclass(one.type, Geometry):
+                if core.drawing_state(self._n, one.number) < 0:
+                    return False
+                continue
             if one.several and one.reverse_of is None:
                 if core.written(self._n, one.number) < 0:
                     return False
@@ -301,6 +306,11 @@ class Thing:
 
     def __repr__(self) -> str:
         return f"{self.table} {self.id}"
+
+
+def is_drawn(thing: Thing, /) -> bool:
+    """Whether this thing is drawn. An omitted or null plan gives False without a gap."""
+    return core.drawing_state(thing._n, -1) == 1
 
 
 class _Located(Thing):

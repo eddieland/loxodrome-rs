@@ -48,20 +48,34 @@ def test_separated_coordinates_across_slices() -> None:
         open_map(schema, post=_native("point", points, edges="spherical"))
 
 
-def test_interleaved_and_big_endian_heights() -> None:
+@pytest.mark.parametrize("height", [0.001, 0.0005])
+def test_interleaved_and_big_endian_heights(height: float) -> None:
     xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
-    coords = [(1.0, 1.0, -0.0005), (1.000001, 1.0, 0.0005)]
+    coords = [(1.0, 1.0, -height), (1.000001, 1.0, height)]
     lines = pa.array([coords], type=pa.list_(pa.field("vertices", xyz, nullable=False)))
     wkb = struct.pack(">BII6d", 0, 1002, 2, *coords[0], *coords[1])
     for data in [
         _native("linestring", lines),
         pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
     ]:
-        with closing(open_map(schema, chute=Table(data, crs="OGC:CRS84", z="m"))):
+        table = Table(data, crs="OGC:CRS84", z="m")
+        if height == 0.0005:
+            with pytest.raises(SchemaError, match="whole millimetres"):
+                open_map(schema, chute=table)
+            with closing(open_map(schema, chute=table, recover=True)) as on:
+                assert [f["rule"] for f in on.findings] == ["schema.height"]
+            continue
+        with closing(open_map(schema, chute=table)):
             assert [
                 core.geometry_height(core.geometry_of(0, schema.module.Chute.geometry.number, 2), core.place_on(0, i))
                 for i in (0, 1)
             ] == [-1000, 1000]
+
+
+def test_null_height_in_a_later_arrow_chunk() -> None:
+    xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
+    coords = [(1.0, 1.0, -0.001), (1.000001, 1.0, 0.001)]
+    lines = pa.array([coords], type=pa.list_(pa.field("vertices", xyz, nullable=False)))
     bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
     with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
         open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))
@@ -335,7 +349,8 @@ def test_geoparquet_requires_an_explicit_crs() -> None:
 
 @pytest.mark.parametrize("bad", [None, b"", point[:-1], point + b"!", struct.pack("<BIddd", 1, 2001, 1, 2, 3)])
 def test_invalid_wkb(bad: bytes | None) -> None:
-    with pytest.raises(SchemaError, match="post.geometry row 1.*WKB"):
+    reason = "schema.geometry/2@geometry" if bad is None else "WKB"
+    with pytest.raises(SchemaError, match=f"post.geometry row 1.*{reason}"):
         open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs="OGC:CRS84"))
 
 
@@ -353,6 +368,55 @@ def test_check_empty_types_and_link_lists() -> None:
                 pa.table({"id": [1, 2], "geometry": [point, point], "age_group": ["all", "bogus"]}), crs="OGC:CRS84"
             ),
         )
+
+
+def test_required_link_through_geoparquet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pq = pytest.importorskip("pyarrow.parquet")
+    crs = pytest.importorskip("pyproj").CRS("OGC:CRS84").to_json_dict()
+    from tests import undrawn_walk
+
+    folder = Path("parquet_walks")
+    undrawn_walk.pace(tmp_path / folder)
+    monkeypatch.chdir(tmp_path)
+    park = Use(folder)
+    schema = park.schema
+    geo = {
+        "version": "1.1.0",
+        "primary_column": "geometry",
+        "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["LineString"], "crs": crs}},
+    }
+    line = struct.pack("<BII4d", 1, 2, 2, 120, 4, 120.00001, 4)
+    kerbs = pa.table({"id": ["K"], "geometry": [line]}).replace_schema_metadata({"geo": json.dumps(geo)})
+    walks = pa.table({"id": [1, 2, 3], "pace": [100, 100, 101], "kerb": [None, [], ["K"]]})
+    pq.write_table(kerbs, tmp_path / "kerbs.parquet")
+    pq.write_table(walks, tmp_path / "walks.parquet", row_group_size=1)
+    with (
+        closing(
+            open_map(
+                schema,
+                recover=True,
+                walk=Table(pq.read_table(tmp_path / "walks.parquet"), nulls={"kerb": "unknown"}),
+                kerb=pq.read_table(tmp_path / "kerbs.parquet"),
+            )
+        ) as on,
+        closing(Judge(schema, park.rule("walk.pace"))) as judge,
+    ):
+        out = judge.all(record_passes=True)
+        assert out.passed == []
+        assert [f["found"] for f in on.findings] == [None, []]
+        out.findings.extend(on.findings)
+
+    path = tmp_path / "report.parquet"
+    pq.write_table(to_arrow(out, geometry=True), path)
+    saved = pq.read_table(path)
+    assert json.loads(saved.schema.metadata[b"geo"])["columns"]["geometry"]["crs"] == crs
+    fast, missing, empty, first, second = saved.to_pylist()
+    assert fast["key"] == "walk.pace/3" and fast["geometry"] == struct.pack("<BIdd", 1, 1, 120, 4)
+    for row, issue, gap in [(1, missing, first), (2, empty, second)]:
+        assert issue["row"] == row and issue["key"] == gap["cause"] == f"schema.required_link/{row}@kerb"
+        assert gap["key"] == f"walk.pace/{row}" and gap["reason"] == "schema"
+        assert gap["sources"] == issue["sources"] == [{"kind": "walk", "id": str(row), "integer": True}]
+        assert issue["geometry"] is None and gap["geometry"] is None
 
 
 def test_geopandas_round_trip(tmp_path: Path) -> None:

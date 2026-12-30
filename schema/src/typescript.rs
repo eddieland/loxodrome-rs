@@ -37,6 +37,9 @@ pub fn print(layout: &Layout) -> String {
   for one in layout.callable() {
     measure(&mut out, layout, &one);
   }
+  if layout.angles() {
+    out.push_str(crate::angles::TYPESCRIPT);
+  }
   out
 }
 
@@ -142,7 +145,11 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = writeln!(out, "    readonly {}?: {said}{};", low(name), or_null(one));
   }
   out.push_str("  };\n");
-  if kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+  if kind
+    .properties
+    .values()
+    .any(|p| p.geometry().is_some() && p.holds.ends_with("_z"))
+  {
     out.push_str("  declare readonly _survey: true;\n");
   }
   let own = || kind.properties.iter().filter(|(_, one)| one.of == table);
@@ -150,14 +157,14 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let to = &layout.kinds[&one.holds].class;
     let (number, _) = layout.number(name, one);
     let minimum = if one.link == "several" && one.reverse_of.is_none() {
-      format!(", minimum: {}", one.at_least)
+      format!(", minimum: {}", one.minimum())
     } else {
       String::new()
     };
     let _ = writeln!(
       out,
       "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, number: {number}, from: {class}, to: () => {to}{minimum} }};",
-      comment(&one.about),
+      comment(&one.comment()),
       low(name)
     );
   }
@@ -168,7 +175,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       let _ = write!(
         out,
         "\n  /** {} */\n  get {}(): {gives} {{\n    return {read};\n  }}\n",
-        comment(&one.about),
+        comment(&one.comment()),
         low(name)
       );
     }
@@ -246,10 +253,14 @@ fn read(layout: &Layout, name: &str, one: &Property) -> (String, String) {
   if !one.link.is_empty() {
     let kind = &layout.kinds[&one.holds].class;
     if one.link == "several" {
-      return (
-        format!("readonly {kind}[]"),
-        format!("lox._several(this, {number}, {kind}, {})", one.at_least),
-      );
+      let read = format!("lox._several(this, {number}, {kind}, {})", one.minimum());
+      if one.required {
+        // _several checks the minimum before returning. Keep array
+        // semantics (including possibly missing later indices).
+        let list = format!("{kind}[] & {{ readonly 0: {kind} }}");
+        return (format!("readonly {list}"), format!("{read} as {list}"));
+      }
+      return (format!("readonly {kind}[]"), read);
     }
     let read = format!("lox._one(this, {number}, {kind})");
     return (format!("{kind}{or_none}"), known(read, "missing_link"));

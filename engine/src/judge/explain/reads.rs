@@ -17,6 +17,7 @@ pub(super) struct Reads {
   lists: HashMap<i32, usize>,
   visited: HashMap<usize, BTreeSet<usize>>,
   lengths: HashMap<i32, usize>,
+  vertices: HashMap<i32, i32>,
   locations: HashMap<i32, Value>,
   profiles: HashMap<i32, &'static str>,
   reading_fields: HashMap<i32, &'static str>,
@@ -30,6 +31,11 @@ fn place(handle: i32) -> Value {
   let Some(mut point) = position(handle) else {
     return Value::Null;
   };
+  // A join need not lie on either original drawing.
+  if with(|s| Some(s.map()?.made.extended(s.peek_place(handle)?.thing).is_some())).unwrap_or(false) {
+    point["constructed"] = true.into();
+    return point;
+  }
   let owner = session::place_thing(handle);
   if owner >= 0 {
     point["id"] = id(owner).into();
@@ -101,7 +107,7 @@ impl Reads {
         self.tickets.insert(got, (x, y as usize));
         return;
       }
-      "number_of" | "text_of" | "link_count" | "written" | "link_at" | "links_to" => {
+      "number_of" | "text_of" | "link_count" | "incoming" | "written" | "link_at" | "links_to" => {
         let Some(mut data) = with(|s| {
           let schema = &s.map()?.schema;
           let p = schema.properties.get(y as usize)?;
@@ -131,6 +137,7 @@ impl Reads {
         };
         match op {
           "text_of" => data["value"] = json!((got >= 0).then(|| text(got))),
+          "incoming" => data["value"] = json!((got >= 0).then(|| names(got))),
           "link_at" => {
             data["index"] = z.into();
             data["value"] = json!((got >= 0).then(|| id(got)));
@@ -165,6 +172,41 @@ impl Reads {
         json!({"id":id(x),"value":with(|s|s.map().filter(|_|got>=0).map(|m|m.schema.table(got as u8).to_owned()))})
       }
       "turn_deg" => json!({"before":a[0],"after":a[1],"value":number(v),"unit":"deg"}),
+      "line_add" => {
+        // Keep numbering correct for a later extension. A legacy append
+        // did not produce a read of its own.
+        if got >= 0 {
+          self.vertices.insert(x, got);
+        }
+        return;
+      }
+      "line_extend" => {
+        // A batch can stop part way through. Only the first rejected
+        // vertex failed, and later places were never read.
+        let count = self.vertices.entry(x).or_default();
+        let after = if got >= 0 {
+          got
+        } else {
+          with(|s| s.map()?.made.get(x as u32).map(|l| l.positions.len() as i32)).unwrap_or(*count)
+        };
+        let last = if z >= y && z.abs_diff(y) < 256 { z } else { y };
+        for handle in y..=last {
+          let known = *count < after;
+          if known {
+            *count += 1;
+          }
+          let mut vertex =
+            json!({"op":op,"constructed":true,"at":place(handle),"known":known,"value":known.then_some(*count)});
+          if !source.is_null() {
+            vertex["code"] = source.clone();
+          }
+          self.events.push(vertex);
+          if !known {
+            break;
+          }
+        }
+        return;
+      }
       "position_count" => {
         let mut r = drawing(x);
         r["value"] = got.into();
@@ -208,13 +250,13 @@ impl Reads {
         }
         read
       }
-      "line_nearest" | "border_nearest" => {
+      "line_nearest" | "border_nearest" | "nearest_pin" => {
         let mut r = drawing(x);
         r["at"] = place(got);
         r["to"] = place(y);
         r
       }
-      "place_along" | "length_before" | "line_direction_deg" => {
+      "place_along" | "length_before" | "line_direction_deg" | "vertex_turn_deg" => {
         let mut r = drawing(x);
         r["at"] = place(if op == "place_along" { got } else { y });
         let (value, unit) = match op {
@@ -250,7 +292,12 @@ impl Reads {
         }
         r
       }
-      "near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" => {
+      "near_place"
+      | "near_thing"
+      | "near_place_drawn"
+      | "near_place_if_covered"
+      | "near_thing_drawn"
+      | "near_thing_if_covered" => {
         let tables = with(|s| {
           s.peek_list(y)
             .iter()
@@ -258,7 +305,7 @@ impl Reads {
             .collect::<Vec<_>>()
         });
         let mut r = json!({"within_mm":number(a[2]/1000.),"tables":tables,"known":got>=0});
-        if matches!(op, "near_place" | "near_place_if_covered") {
+        if matches!(op, "near_place" | "near_place_drawn" | "near_place_if_covered") {
           r["at"] = place(x);
           r["id"] = r["at"]["id"].clone();
         } else {
@@ -283,9 +330,19 @@ impl Reads {
           .into_iter()
           .map(|p| place(p as i32))
           .collect::<Vec<_>>();
-        let mut r = json!({"id":id(x),"known":got>=0,"value":points});
+        let mut r = if with(|s| s.map().and_then(|m| m.made.extended(x as u32)).is_some()) {
+          drawing(x)
+        } else {
+          json!({"id":id(x)})
+        };
+        r["known"] = (got >= 0).into();
+        r["value"] = points.into();
         if op == "crossings" {
-          r["other"] = id(y).into();
+          if let Some(route) = with(|s| Some(json!(s.map()?.made.extended(y as u32)?.positions))) {
+            r["other_points"] = route;
+          } else {
+            r["other"] = id(y).into();
+          }
         }
         r
       }
@@ -354,10 +411,24 @@ impl Reads {
     };
     if matches!(
       op,
-      "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" | "crossings" | "own_crossings"
+      "near_thing"
+        | "near_place"
+        | "near_place_drawn"
+        | "near_place_if_covered"
+        | "near_thing_drawn"
+        | "near_thing_if_covered"
+        | "crossings"
+        | "own_crossings"
     ) && got >= 0
     {
       self.lists.insert(got, self.events.len());
+    }
+    if matches!(
+      op,
+      "place_along" | "crossings" | "line_length" | "line_nearest" | "nearest_pin"
+    ) && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
+    {
+      row["points"] = route;
     }
     if op == "reading_place" {
       let side = if y == 0 { "at" } else { "to" };

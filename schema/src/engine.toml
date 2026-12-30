@@ -7,14 +7,14 @@ version = 1
 
 [measure.place_along]
 about = """
-The place on a line so far from its start, along the line. None before the start and beyond the end."""
+The place at a given distance along the line from its start. None before the start and beyond the end."""
 takes = { line = "Line", after = "Length" }
 gives = "Place"
 may_be_none = true
 
 [measure.length_before]
 about = """
-How long a line is from its start to a place, or if that lies beside it, to the place of the line that is nearest."""
+How far along the line a point lies, measured from the start to the nearest place on the line."""
 takes = { line = "Line", spot = "Place" }
 gives = "Length"
 
@@ -32,6 +32,14 @@ Clockwise from north, from 0 up to 360. At a bend it is that of the part which b
 takes = { line = "Line", spot = "Place" }
 gives = "number"
 
+[measure.vertex_turn_deg]
+about = """
+Signed turn at a vertex of this line. Right is positive. None at endpoints and later copies of a repeated vertex. \
+A distinct leg lost on the grid gives too_short."""
+takes = { line = "Line", spot = "Place" }
+gives = "number"
+may_be_none = true
+
 [measure.turn_deg]
 about = """
 The turn from one direction to another: above 0 to the right, up to 180, and below 0 to the left. For how far apart they \
@@ -48,9 +56,16 @@ gives = "Length"
 may_be_none = true
 
 [measure.border_distance]
-about = "How far a place lies from the border of an area, even inside it. Use border_nearest for the pin."
+about = "How far a place lies from the border of an area, even inside it. Use nearest_pin for the pin."
 takes = { area = "Area", spot = "Place" }
 gives = "Length"
+
+[measure.nearest_pin]
+about = """For the pin, not for measuring. Project onto the first edge within about a third of a millimetre of the minimum.
+Count the closing edge of an area last. At the 0.32 mm cutoff, rounding can tip the choice either way.
+All languages agree on the native host and the page."""
+takes = { drawing = "Thing", spot = "Place" }
+gives = "Place"
 
 [measure.border_nearest]
 about = "The place of the border of an area that is nearest to a place, inside or outside."

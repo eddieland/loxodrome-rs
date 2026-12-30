@@ -53,8 +53,8 @@ coordinate system refuses the map. Flat coordinates are reserved for later.
 
 Omit unit, datum and height_severity on a plain line. A `point` takes one
 pair and has `place()`. A `polygon` takes `{"shell":[[0,0],[20000,0],[0,20000]]}`
-and has `holds(place)` and `square_meters()`. With `required = false` the
-property itself can be absent. Test for None before use.
+and has `holds(place)` and `square_meters()`. See [optional drawings](#optional-drawings)
+for a park still being surveyed.
 
 Write `park/rules/chute_drop.py`. The module name matches the rule id with
 dots replaced by underscores. The checker generates `park/kinds.py` for you.
@@ -64,7 +64,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from park.kinds import Chute
 
 
-@rule("chute.drop", version=1, limit=AtMost("max_drop_um"))
+@rule(
+    "chute.drop",
+    version=1,
+    severity="error",
+    limit=AtMost("max_drop_um", value=800000, why="One platform step"),
+)
 def chute_drop(chute: Chute) -> Measured:
     """The fall down a park slide stays small."""
     run = chute.run
@@ -91,14 +96,6 @@ adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
 
-Put the limit in `park/rules/chute_drop.toml`.
-
-```toml
-severity = "error"
-max_drop_um = 800000
-why = "One platform step"
-```
-
 Run `lox check park`, then `lox try park/rules/chute_drop.py --map park/data/park.json`.
 For the map here, expect one failure on west at 850000 um against a limit of
 800000 um. A successful check of the rule exits with status 0, even when
@@ -124,6 +121,54 @@ where = { kind = "chute", id = "west", property = "run" }
 severity = "info"
 why = "West is fenced off"
 ```
+
+## Optional drawings
+
+With `required = false`, pass the **thing** to plan operations such as
+`place_along(edging, meters(1))` and `nearest_gap(edging, other)`.
+A point still has `place()` and an area still has `holds(spot)`.
+Without a drawing these reads give a `missing_value` gap naming the
+property on the judged thing or the id of another thing.
+
+| Row | `is_drawn(bench)` | `bench.knows(Bench.geometry)` | `bench.geometry` |
+| --- | --- | --- | --- |
+| Drawing supplied | True | True | A view |
+| Drawing omitted | False | False | Gap |
+| Explicit null | False | True | None |
+
+Use `is_drawn` from `loxodrome.rules` or Rust's `loxodrome_rules`,
+and `isDrawn` in TypeScript, when another source can answer the question.
+For a named view, narrow `None`, `null` or Rust's `Option` before use.
+A plan with unknown heights is drawn. Only a measurement that needs a
+missing sample gives `missing_height`. A pass needs no location. For a
+finding on an undrawn thing, give another place with `.at(spot)` or
+the missing pin gives a gap naming the drawing. When no kind in the key
+declares geometry, the same default gives a finding with `no_place: true`.
+Both answers keep places from `.show(...)` in `shown`. Use `.at(spot)`
+to make one of those places the pin.
+
+A row with no position, including an explicit null, could be closer
+than **any** known neighbour. Both `near` and `near_if_covered` return
+the drawn matches. A breach stands. A would-be pass or an empty
+return gives a `missing_value` gap naming one unlocated row.
+Use `near_drawn` (`nearDrawn` in TypeScript) only for a rule about
+the drawn subset. All three need a located centre, a supplied table
+and enough coverage. A coverage window cannot locate an undrawn thing.
+A piece carries one witness for each affected table, regardless of distance.
+Links in either direction and their counts still include undrawn things.
+So does `incoming`, in source order and with repeats.
+
+Suppose post P supports seats A and B. Inside `emit(seat, ...)`, a search
+affects just that seat. If A lies on a tag and B has no drawing, keep
+the finding on P@A and give a gap on P@B. This holds even if the rule
+takes `seat.place()` before calling `emit`. All three searches need a centre.
+If the rule instead shares one incomplete search among several emissions,
+keep their breaches and replace their passes with one gap on P.
+
+See [edging](../tests/survey/rules/edging_close.py),
+[benches on lawns](../tests/survey/rules/bench_lawn.py),
+[surveyed benches only](../tests/survey/rules/bench_drawn.py) and
+[a separate height survey](../tests/survey/rules/walk_peak.py).
 
 ## What there is on a map
 
@@ -153,8 +198,9 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
-- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. Use `required = true` to reject rows without a written id. A list's `at_least = 1` alone gives a gap only on a read. See [the first kerb](../RULES.md#links-and-searches). `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
 - Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
+- `[quantity.Angle]` supplies degrees and millidegrees for [turns at corners](#turns-at-corners).
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
@@ -175,6 +221,78 @@ Move the old file to a safe unused name outside the rules folder, run
 `lox check <folder>` again and compare the two before discarding anything.
 
 What rules ask again and again is a function beside them, as in [`words.py`](../example/playground/words.py), [`words.rs`](../example/playground/words.rs) and [`words.ts`](../example/playground/words.ts).
+
+### What a reverse list holds
+
+With `links = "Walk"` on `Walk.next` and `links = "Walk"`, `reverse = "next"`
+on `Walk.after`, supply only `next` in the rows. Give every walk a list,
+even if it is empty. Read these examples by map ID.
+
+- A writes `next = ["B", "B"]`. A.next gives B twice in written order.
+  B.after gives A once. Its length counts distinct sources.
+- Write rows Z, A, X. Both Z and A name X. X.after gives A then Z.
+  The engine sorts by ascending map ID bytes, including any table prefix.
+  Renaming Z to 0 changes the first source. Swapping rows does not.
+
+To count links instead, import `incoming` from your rule library. It gives
+the source once per matching entry in the forward field. B gets `[A, A]`
+and X gets `[Z, A]`. It also works when the forward field is a single link.
+The result contains things, with no separate edge ID or list index.
+
+| Rule | Every occurrence | Distinct sources |
+| --- | --- | --- |
+| [Python](../tests/park/rules/post_entries.py) | `incoming(walk, Walk.after)` | `walk.after` |
+| [TypeScript](../tests/park/rules/post_entries.ts) | `incoming(walk, Walk.after)` | `walk.after` |
+| [Rust](../tests/park/rules/post_entries.rs) | `incoming(walk, Walk::AFTER)?` | `walk.after()?` |
+
+### When siblings share a forward field
+
+Suppose Net and Slide inherit `Frame.posts`. In 0.1.x, writing
+`links = "Net"` and `reverse = "posts"` on `Post.carries` finds
+`Frame.posts` through Net. The engine reads **every table with that
+same field**, including Slide. An unrelated field also called `posts`
+has a different property number and contributes nothing.
+
+If net N names P once and slide S names P twice, the engine's distinct
+list holds `[N, S]` and `incoming` holds `[N, S, S]` with Net first in the
+layout. Use `links = "Frame"` so the generated type accepts both. With
+`links = "Net"`, the plain accessor can give `missing_thing` for S and
+a compiled `incoming` call can stop on the kind check.
+
+Both reads need coverage for Net **and** Slide. Even with worldwide Net
+coverage and an empty local Slide table, an unseen slide could name P.
+Without enough coverage for `frame.posts` the result is `outside_coverage`
+about `slide`, even for a count.
+
+### Which row came first?
+
+`incoming` scans concrete source tables by increasing kind number in
+the layout. Within a table it follows live rows, then the forward list
+from left to right. For an inherited link this groups sources by table.
+There is no common insertion order across tables. A forward reference
+can allocate an ID before its row arrives. That makes no difference here.
+
+- JSON arrays and example drawings keep their order within each table.
+  Replacing a live row in the same table keeps its place. New rows and
+  rows added back after removal go at the end. A wrong target kind
+  hides a stored row until the engine can check its links again. That
+  row keeps its place. A row rejected before storage, for example for
+  an invalid choice, gets its place when accepted.
+- [Tables](tables.md) use the sequence supplied to the loader, across
+  batches and Arrow chunks. For GeoParquet this is the reader's output.
+  Changing the order of row groups or files can change the first link.
+  The engine cannot recover a writer's order after a sort or parallel scan.
+- [Checked pieces](../contract.md#checked-pieces) restore relative order
+  from the snapshot being cut. Recut after edits and when updating workers.
+  Independent extracts lack that shared ordering evidence.
+- A [kept run](keep.md) saves live rows in order. Replaying it away from
+  the original data rebuilds both lists. A detached report alone has
+  no map to traverse. Sorting findings by key cannot recover row order.
+
+If a business rule needs the same priority across reordered exports,
+store that priority explicitly and settle ties. For **both** reverse reads,
+a missing source table, an unknown forward field or insufficient survey
+coverage can leave a gap even for a count. See [coverage](../contract.md#map-coverage).
 
 ## A map
 
@@ -198,7 +316,8 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
   Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
   Include `"crs":"OGC:CRS84"` on every map and edit.
-- If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
+- Whole numbers can have a decimal point in rows, examples, table columns, settings and profiles. A surveyed height of `2000.0` means `2000`. For `2000.5` mm, use `2000500` with a survey declared in `um` or round before import. Keep whole counts strictly between −2^53 and 2^53. [Input limits and ids](../contract.md#whole-numbers-on-input)
+- If a decimal half step matters for a quantity, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
@@ -211,9 +330,16 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 
 ## What the engine measures
 
-Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. Keep `frame.nearest(place)` for the pin. Measuring to that pin can change a verdict because it lies on a 0.1 mm grid.
+Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. For a pin use `nearest_pin(frame, place)` from `kinds` (`nearestPin` in TypeScript). It favours the [first edge within about a third of a millimetre of the minimum](nearest.md). Rounding can tip the choice either way at the cutoff. All languages agree on the native host and the page. Measuring to that pin can change a verdict.
 
-The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
+A Python rule can join places from different drawings with
+`line_through([a, b])` from `loxodrome.rules`. Use the line in this
+judgement, including for a pin between the drawings. A missing height
+stays unknown and a gap identifies the source drawing. See the
+[walk outline and middle](python/write.md#join-places).
+TypeScript has `lineThrough` and Rust has `loxodrome_rules::line_through`.
+
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg`, `vertex_turn_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
@@ -235,11 +361,131 @@ def post_clear(post: Post) -> Measured:
         if frame.links_to(Frame.posts, post):
             continue
         frame.name_in_finding()
-        return Measured(post.distance_to(frame)).at(frame.nearest(place))
+        return Measured(post.distance_to(frame)).at(nearest_pin(frame, place))
     return Measured.nothing()
 ```
 
 An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
+
+## Turns at corners
+
+Add a table heading `[quantity.Angle]` on its own in `schema.toml`. This
+supplies `units = { mdeg = 1, deg = 1000 }`. Keep that line if you already
+have it. Rebuild after adding a quantity. The generated `kinds` now
+includes `Angle`, `turns` and `angle_between`. An existing nonstandard
+scale or a custom measurement shadowing either helper, `vertex_turn_deg`
+or `turn_deg`, keeps its own meaning and disables the pair of helpers.
+
+For a maximum in either direction, take the **absolute value before
+choosing the largest**. Here is a Python version of the park rule for
+a line called Chute. With the settings on `@rule`, leave out the
+`.toml` file beside the rule.
+
+```python
+from loxodrome.rules import AtMost, Measured, rule
+from tests.park.kinds import Angle, Chute, turns
+
+
+@rule(
+    "chute.bend",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_bend_deg", Angle, exact=True, value=90, range=(0, 180), why="Leave a rider room to turn"),
+)
+def chute_bend(chute: Chute) -> Measured:
+    """How sharply does the chute turn at its sharpest corner?"""
+    worst = Angle(0, "deg")
+    at = chute.start()
+    for corner, turn in turns(chute):
+        if abs(turn) > worst:
+            worst, at = abs(turn), corner
+    return Measured(worst).at(at)
+```
+
+The rule uses [exact comparison](numbers.md#full-readings) at 90°.
+A straight line measures zero. The first largest bend gets the pin.
+The park shares [one settings file](../tests/park/rules/chute_bend.toml)
+across [Python](../tests/park/rules/chute_bend.py),
+[TypeScript](../tests/park/rules/chute_bend.ts) and
+[Rust](../tests/park/rules/chute_bend.rs).
+
+**Leave room at 90° if the rule allows it.** A drawn right angle can
+measure 90.004308°. Even a right angle on the grid can give
+90.00000000000006°. Both fail an exact limit of 90°. For
+[grid error alone](#how-short-is-too-short), allow 0.019° when both
+legs are at least 1 m, or 0.002° when both are at least 10 m.
+If the limit must stay at 90°, give a gap when the uncertainty could
+change the verdict. Example tolerances apply only to examples.
+
+For legs of at least 1 m, put this expression after `limit=` on `@rule`
+to allow 19 millidegrees. For legs of at least 10 m, use `value=90002`.
+
+```python
+AtMost("max_bend_mdeg", Angle, exact=True, value=90019, range=(0, 180000), why="Leave a rider room to turn")
+```
+
+**Bearings** run clockwise from local north in [0°, 360°). For A–B–C,
+`turns` looks from B towards both neighbours in B's plane, then reverses
+the first ray to follow the walk. The signed change lies in (−180°, 180°].
+Right is positive, left negative, straight zero. Either exact half turn
+gives +180°. The same convention holds for `turn_deg(before, after)`,
+which returns a number. From 359° to 1° gives +2°, the reverse −2°.
+To detect a swing keep the signs in order. Choose a minimum meaningful
+change before counting sign changes near zero or a reversal.
+
+Each pair is a place and an Angle. Visit interior vertices in drawing
+order, including straight continuations. Consecutive positions with
+the same longitude and latitude in nanodegrees count once, at the first
+copy. Heights play no part. A–B–B–C still has the bend at B. A–B–A has
+one reversal. Endpoints never form an extra corner. A single resolved
+leg gives an empty list.
+
+If two distinct positions project to the same micrometre, skipping that
+leg could hide a reversal. In that case `turns` gives a `too_short` gap
+for the line, even if other corners have bearings. The same applies
+if the whole line has no direction or a leg exceeds the 20 km chord
+limit. An invalid drawing can give a schema gap earlier.
+
+**Two kerbs meeting at B.** Take `a = direction_deg(B, A)` and
+`b = direction_deg(B, C)` pointing out from the junction. If either
+is `None`, raise `NoVerdict("too_short", kerb)`. Otherwise
+`angle_between(a, b)` gives the smaller unsigned opening in [0°, 180°].
+A straight continuation has a 180° opening and zero turn. At a bend
+`line_direction_deg` gives the outgoing bearing, so it cannot supply
+both rays. These are local plan directions. The distance library's
+initial and final geodesic bearings answer a different question.
+
+| Python | TypeScript | Rust |
+| --- | --- | --- |
+| `turns(line)` | `turns(line)` | `turns(line)?` |
+| `angle_between(a, b)` | `angleBetween(a, b)` | `angle_between(a, b)?` |
+| `Angle(5, "mdeg")` | `new Angle(5, "mdeg")` | `Angle::new(5., "mdeg")` |
+
+### How short is too short?
+
+Estimate the grid effect in a fixed plane. On a square grid of pitch
+*g*, rounding both endpoints can move the difference vector by up to
+*g* on each axis. For a leg of length *L* the heading error is at most
+asin(√2 *g* / *L*) when the ratio is below one. Add the two bounds at a
+corner, even though the legs share an endpoint. Measure error around
+the circle, since a tiny movement can exchange +179.99° and −179.99°.
+
+| Leg length | One heading, 0.1 mm pitch | Turn, two equal legs | Turn allowing 0.113 mm pitch |
+| --- | ---: | ---: | ---: |
+| 10 cm | 0.0811° | 0.1621° | 0.1832° |
+| 1 m | 0.00811° | 0.01621° | 0.01832° |
+| 10 m | 0.000811° | 0.001621° | 0.001832° |
+
+Values round up. The last column allows 0.112 mm per nanodegree
+plus 0.001 mm for projection rounding. This estimates coordinate
+quantisation alone. It excludes survey error, changes of plane and
+geodesic distortion. A grid-sized leg can lose its heading altogether.
+
+For a 0.02° turn error budget from the grid alone, require both legs
+to be at least 1 m. Put that choice in settings. If a shorter nonzero
+leg could change the verdict, give a gap. Dropping it could erase the
+sharpest corner. Use longer chords only if the rule calls for a turn
+over that distance. An example tolerance never relaxes the limit.
 
 ## A value all along a line
 
@@ -284,7 +530,7 @@ pub fn sand(chute: Chute) -> Known<Option<Length>> {
 }
 ```
 
-A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
+A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. This 0.1.0 constructor accepts coincident places, keeps pins without routes and attributes missing heights to the judged thing. Use `line_through(places)?` for a checked path with a route and the source of missing samples. With either constructor, a nearby search from the line or any place on it stops the rule.
 
 In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](../tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
 

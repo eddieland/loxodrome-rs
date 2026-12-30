@@ -89,6 +89,28 @@ pub struct Property {
   pub reverse_of: Option<usize>,
 }
 
+/// Methods that can take a property as an argument. A value has no link,
+/// a single link has `Some(false)` and a list has `Some(true)`.
+pub const fn property_words(several: Option<bool>, reverse: bool) -> &'static [&'static str] {
+  match several {
+    None => &["knows"],
+    Some(false) => &["knows", "links_to"],
+    Some(true) if reverse => &["links_to"],
+    Some(true) => &["knows", "links_to", "written"],
+  }
+}
+
+impl Property {
+  pub fn words(&self) -> &'static [&'static str] {
+    let several = match self.holds {
+      Holds::Links(_, many) => Some(many),
+      Holds::Value(_) => None,
+      Holds::Unclear => return &[],
+    };
+    property_words(several, self.reverse_of.is_some())
+  }
+}
+
 /// Map the location and value of a use to the literal's definition.
 type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 
@@ -111,6 +133,8 @@ pub struct World {
   blocked: HashSet<(usize, String)>,
   /// The file with the schema.
   pub schema: Option<usize>,
+  /// Only the build can identify the generated file for the catalogue.
+  pub generated: Option<usize>,
   unclear: Vec<Problem>,
   /// Names of the functions with `@rule(…)` in the first file.
   pub rules: Vec<String>,
@@ -155,7 +179,8 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 60] = [
+const LOX: [&str; 66] = [
+  "is_drawn",
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -168,6 +193,7 @@ const LOX: [&str; 60] = [
   "setting",
   "also",
   "nearest_gap",
+  "line_through",
   "paired_gap",
   "height_above",
   "heights",
@@ -202,7 +228,11 @@ const LOX: [&str; 60] = [
   "meters",
   "mm",
   "near",
+  "near_drawn",
   "near_if_covered",
+  "in_order",
+  "reachable",
+  "incoming",
   "no_verdict",
   "position",
   "reverse",
@@ -290,7 +320,7 @@ fn name_of(value: &Expr) -> &str {
 /// A number that stands in a file as it is.
 fn number_of(value: &Expr) -> Option<f64> {
   match value.kind {
-    Kind::Int(number) if number.abs() < 1 << 53 => Some(number as f64),
+    Kind::Int(number) if number.unsigned_abs() < 1 << 53 => Some(number as f64),
     Kind::Float(number) => Some(number),
     _ => None,
   }
@@ -302,9 +332,10 @@ impl World {
   ///
   /// # Errors
   /// Returns the first [`Problem`] of a file that cannot be read at all.
-  pub fn read(files: &[(String, File)], is_script: bool) -> Done<Self> {
+  pub fn read(files: &[(String, File)], is_script: bool, generated: Option<usize>) -> Done<Self> {
     let mut world = Self {
       is_script,
+      generated,
       ..Self::default()
     };
     for (number, name) in BASES.iter().enumerate() {
@@ -351,10 +382,12 @@ impl World {
         inside.push((number, at));
       }
     }
-    // The schema is the file that has one, and its kinds come first.
-    let schema = files.iter().position(|(_, file)| {
-      let all = &file.inside.constants;
-      all.iter().any(|one| one.name == "SCHEMA")
+    // Older callers supply only source texts. Keep their numbering and
+    // measurement checks, but SCHEMA alone cannot identify generated code.
+    let schema = generated.or_else(|| {
+      files
+        .iter()
+        .position(|(_, file)| file.inside.constants.iter().any(|one| one.name == "SCHEMA"))
     });
     world.schema = schema;
     if let Some(schema) = schema {
@@ -938,7 +971,11 @@ pub struct Used {
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,
+  /// Indices into the module's properties passed to Thing.knows.
+  pub known_properties: BTreeSet<usize>,
   /// Keep the type of each additional subject before lowering to an integer
   /// handle.
   pub reports: BTreeSet<(&'static str, usize)>,
+  /// Resolved library calls before several spellings become one operation.
+  pub calls: BTreeSet<String>,
 }

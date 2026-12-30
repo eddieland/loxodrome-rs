@@ -33,6 +33,10 @@ def findings(report: Any, default_unit: str) -> Record:
         ):
             raise SchemaError("each finding needs a key and a finite measured number, optionally a unit")
         entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
+        if "no_place" in item:
+            if item["no_place"] is not True or item.get("at", False) is not None:
+                raise SchemaError("no_place requires true and a null pin")
+            entry["no_place"] = True
         if "at" in item and item["at"] is None:
             entry["at"] = None
         elif "at" in item:
@@ -203,6 +207,17 @@ def omissions(before: Record, after: Record) -> tuple[list[str], list[str], list
             unseen.append(key)
     raised = [key for key in sorted(b - a) if not unknown(key, before)]
     return passed, unseen, raised
+
+
+def unexplained(before: Record, after: Record, owner: str, unseen: list[str]) -> list[str]:
+    """Which lost findings have no surviving breach on the same search?"""
+    judged = {f["key"].partition("@")[0] for f in after["findings"]}
+    explained = {
+        f["key"]
+        for f in before["findings"]
+        if f["key"].partition("@")[0] in judged and f["key"].partition("@")[2].partition("#")[0] == _part(owner)
+    }
+    return [key for key in unseen if key not in explained]
 
 
 def allowed(value: Any) -> list[Record]:

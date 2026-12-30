@@ -77,6 +77,139 @@ pub(crate) fn open() -> Map {
 }
 
 #[test]
+fn require_written_links_even_in_typed_batches() {
+  use crate::map::{Batch, Cells};
+
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("warning");
+  link["at_least"] = json!(2);
+  let schema = Schema::read(&signed(layout.clone()).to_string()).unwrap();
+  let mut map = Map::new(schema).unwrap();
+  let batch = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(2, Cells::Links(vec![Some((0, 1)), Some((1, 0))], vec!["A"]))],
+    ..Batch::default()
+  };
+  map.add(&batch).unwrap();
+  map.connect();
+  // One id meets the row requirement. Two are needed only to read the list.
+  assert_eq!(map.things(2).collect::<Vec<_>>(), [0]);
+  assert_eq!(map.links(0, 3), Some([0].as_slice()));
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["key"], "schema.required_link/B@likes");
+  assert_eq!(findings[0]["severity"], "warning");
+  assert_eq!(findings[0]["found"], json!([]));
+  let override_level = "[\"schema.required_link\"]\nseverity='error'\nwhy='Review all sheets'";
+  assert_eq!(map.validation(override_level).unwrap().findings[0]["severity"], "error");
+
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["C"],
+      starts: vec![0, 0],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert_eq!(map.blocked_incoming(0, 3), Some(("unknown_incoming", "C".into())));
+  assert!(map.validation("").unwrap().findings[1]["found"].is_null());
+  things(&mut map, &json!([{"id":"C","likes":["A","A"]}])).unwrap();
+  assert_eq!(map.links(0, 3).unwrap().len(), 2);
+
+  // A typed repair must retire the omission, just as the JSON repair did.
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["B"],
+      starts: vec![0, 0],
+      cells: vec![(2, Cells::Links(vec![Some((0, 2))], vec!["A", "A"]))],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[2]), [0, 2, 1]);
+  assert_eq!(map.links(0, 3).unwrap().len(), 3);
+
+  let reverse = &mut layout["kinds"][2]["properties"][3];
+  reverse["required"] = json!(true);
+  reverse["severity"] = json!("error");
+  assert!(Schema::read(&signed(layout).to_string()).is_err());
+}
+
+#[test]
+fn require_written_links_in_packed_rows() {
+  let mut layout = schema();
+  let link = &mut layout["kinds"][2]["properties"][2];
+  link["required"] = json!(true);
+  link["severity"] = json!("error");
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  let mut file = format!("LOXROW1\n{}", schema.digest).into_bytes();
+  // In separate frames, supply id, size, sort, likes, width and count.
+  for (id, tag) in [(b'A', 0), (b'B', 1)] {
+    let frame = [2, 1, 0, 0, 0, id, 0, 0, tag, 0, 0];
+    file.extend((frame.len() as u32).to_le_bytes());
+    file.extend(frame);
+  }
+  file.extend(0u32.to_le_bytes());
+  let map = crate::rows::packed::open(schema, file.as_slice(), || || {}).unwrap();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 2);
+  assert_eq!(findings[0]["key"], "schema.required_link/A@likes");
+  assert!(findings[0]["found"].is_null());
+  assert_eq!(findings[1]["found"], json!([]));
+  assert_eq!(findings[1]["row"], 2);
+}
+
+#[test]
+fn forward_entries_and_distinct_reverse_sources() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"Z","likes":["X"]},{"id":"A","likes":["B","X","B"]},
+      {"id":"X","likes":[]},{"id":"B","likes":[]} ]}"#,
+  )
+  .unwrap();
+  let [z, a, x, b] = ["Z", "A", "X", "B"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(a, 2).unwrap(), [b, x, b]);
+  assert_eq!(map.links(b, 3).unwrap(), [a]);
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
+fn incoming_keeps_live_rows_and_each_entry_across_edits_and_snapshots() {
+  let mut map = open();
+  // A gets a handle before Z, even though its row comes last.
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"X","likes":["A"]},{"id":"Z","likes":["X","A","X"]},{"id":"A","likes":["X"]}]}"#,
+  )
+  .unwrap();
+  let [x, z, a] = ["X", "Z", "A"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, z, a]);
+  assert_eq!(map.incoming_entries(a, 3).unwrap(), [x, z]);
+  let replace = r#"{"crs":"OGC:CRS84","thing":[{"id":"Z","likes":["X"]}]}"#;
+  let (changed, _) = edit(&mut map, replace).unwrap();
+  assert!(changed.contains(&x));
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [z, a]);
+  let saved = map.snapshot().unwrap();
+  let replay = Map::from_snapshot(Schema::read(&schema().to_string()).unwrap(), &saved).unwrap();
+  let [x2, z2, a2] = ["X", "Z", "A"].map(|id| replay.ids.find(id).unwrap());
+  assert_eq!(replay.incoming_entries(x2, 3).unwrap(), [z2, a2]);
+  edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["Z"]}"#).unwrap();
+  edit(&mut map, replace).unwrap();
+  assert_eq!(map.incoming_entries(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
 fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
   use crate::map::{ABSENT, Batch};
 
@@ -456,6 +589,35 @@ fn half_a_step_goes_away_from_zero() {
 }
 
 #[test]
+fn reverse_counts_include_undrawn_sources() {
+  use crate::session::{drop_map, link_at, link_count, links_to, read_status};
+
+  let mut layout = schema();
+  layout["kinds"][2]["is"] = json!(["has_point"]);
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(
+    &mut map,
+    &json!([
+      {"id":"p","plan":[0,0],"likes":[]},
+      {"id":"a","likes":["p"]},
+      {"id":"b","plan":null,"likes":["p"]}
+    ]),
+  )
+  .unwrap();
+  let handle = with(|s| s.hold_map(map));
+  begin(0, -1);
+  assert_eq!(link_count(0, 3), 2);
+  for i in 0..2 {
+    let owner = link_at(0, 3, i);
+    assert_eq!(link_count(owner, 2), 1);
+    assert_eq!(links_to(owner, 2, 0), 1);
+  }
+  assert_eq!(read_status(), 0);
+  drop_map(handle);
+}
+
+#[test]
 fn a_reverse_link_follows_an_edit() {
   let mut map = open();
   things(
@@ -774,8 +936,10 @@ fn a_list_lasts_until_the_next_judgement() {
 fn only_bad_positions_are_omitted() {
   let mut map = open();
   edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":[2,1]}]}"#).unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"z","plan":[1,-0]}]}"#).unwrap();
+  assert_eq!(map.position(1, 0).unwrap().lat_ndeg, 0);
   for rows in [
-    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0]}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0.5]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":null}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3,1]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","malformed":true}]}"#,
@@ -930,9 +1094,77 @@ fn out_of_grid_native_column_never_reaches_the_frame() {
       .contains("latitude")
   );
   batch.lat_ndeg[0] = 0;
-  let mut clean = open();
-  clean.add(&batch).unwrap();
-  assert_eq!(clean.things(3).count(), 1);
+  map.add(&batch).unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[3]), [0]);
+}
+
+#[test]
+fn typed_replacements_keep_only_current_rejections() {
+  use crate::map::{Batch, Cells, Text};
+
+  let mut map = open();
+  let mut batch = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(1, Cells::Texts(vec![Text::Is("bad"), Text::Is("bad")]))],
+    ..Batch::default()
+  };
+  map.add(&batch).unwrap();
+  map.connect();
+  batch.ids[1] = "A";
+  assert!(map.add(&batch).is_err());
+  assert_eq!(map.validation("").unwrap().findings.len(), 2);
+
+  batch.ids.pop();
+  batch.starts.pop();
+  batch.cells[0].1 = Cells::Texts(vec![Text::Is("worse")]);
+  map.add(&batch).unwrap();
+  map.connect();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 2);
+  assert_eq!(findings[0]["found"], "worse");
+
+  batch.cells[0].1 = Cells::Texts(vec![Text::Is("x")]);
+  map.add(&batch).unwrap();
+  map.connect();
+  let findings = map.validation("").unwrap().findings;
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["key"], "schema.invalid_choice/B@sort");
+  assert_eq!(map.subjects(&[2]), [0, 1]);
+}
+
+#[test]
+fn a_typed_target_repair_restores_the_hidden_source() {
+  use crate::map::{Batch, Cells};
+
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"B","plan":[0,0]}],"thing":[{"id":"A","likes":["B"]}]}"#,
+  )
+  .unwrap();
+  assert_eq!(
+    map.validation("").unwrap().findings[0]["rule"],
+    "schema.wrong_link_kind"
+  );
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  map
+    .add(&Batch {
+      kind: 2,
+      ids: vec!["B"],
+      starts: vec![0, 0],
+      cells: vec![(2, Cells::Links(vec![Some((0, 0))], vec![]))],
+      ..Batch::default()
+    })
+    .unwrap();
+  map.connect();
+  assert!(map.validation("").unwrap().findings.is_empty());
+  assert_eq!(map.subjects(&[2]), [a, b]);
+  assert_eq!(map.links(b, 3), Some([a].as_slice()));
 }
 
 #[test]
@@ -1245,4 +1477,63 @@ fn table_load_connects_batches_once_and_counts_source_rows_across_them() {
     assert_eq!(map.links(t, 3).unwrap(), &[(t + 2) % 3]);
   }
   assert_eq!(session.map_stamp().1, stamp.1 + 1);
+}
+
+#[test]
+fn whole_decimals_in_both_line_readers_and_recovered_rows() {
+  for extra in ["", r#","units":{}"#] {
+    let mut map = open();
+    let text = format!(
+      r#"{{"crs":"OGC:CRS84","line":[
+      {{"id":"E","plan":[[-0.0,0,0.0],[9e4,0.0,2000.0]]}},
+      {{"id":"F","plan":[[0,0,0],[90000,0,2000]]}}]{extra}}}"#
+    );
+    edit(&mut map, &text).unwrap();
+    assert!(map.validation("").unwrap().findings.is_empty());
+    for id in ["E", "F"] {
+      let t = map.ids.find(id).unwrap();
+      assert_eq!(map.position(t, 1).unwrap().lon_ndeg, 90000);
+      let line = map.geometry(t, 7).unwrap();
+      assert_eq!(line.height_um(0), Some(0));
+      assert_eq!(line.height_um(1), Some(2_000_000));
+    }
+  }
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[
+    {"id":"E","plan":[[0,0,null],[90000,0,2000.5]]},
+    {"id":"F","plan":[[0,0,-0.5],[90000,0,1]]}
+  ]}"#,
+  )
+  .unwrap();
+  let problems = map.validation("").unwrap().findings;
+  assert_eq!(problems.len(), 2);
+  assert_eq!(problems[0]["key"], "schema.height/E@plan");
+  assert_eq!(problems[0]["found"], 1);
+  assert_eq!(problems[0]["at"]["lon_ndeg"], 90000);
+  assert_eq!(problems[0]["detail"], "vertex 1 has an invalid height in mm");
+  assert_eq!(problems[1]["detail"], "vertex 0 has an invalid height in mm");
+}
+
+#[test]
+fn whole_decimals_in_required_counts_and_coverage() {
+  let mut layout = schema();
+  let count = &mut layout["kinds"][2]["properties"][5];
+  count["required"] = json!(true);
+  count["severity"] = json!("error");
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  let rows = r#"{"crs":"OGC:CRS84","thing":[
+    {"id":"a","count":9007199254740991.0},{"id":"b","count":-2e0},
+    {"id":"c","count":9007199254740992.0},{"id":"d","count":false},
+    {"id":"e","count":1.0000000000000002},{"id":"f","count":"1.0"}],
+    "covers":{"shell":[[0.0,0],[90000,0.0],[0,90000.0]],
+    "kinds":{"left":{"shell":[[0,0],[90000.0,0],[0,90000]]}}}}"#;
+  edit(&mut map, rows).unwrap();
+  assert_eq!(map.number(map.ids.find("a").unwrap(), 5), 9007199254740991.);
+  assert_eq!(map.number(map.ids.find("b").unwrap(), 5), -2.);
+  let problems = map.validation("").unwrap().findings;
+  assert_eq!(problems.len(), 4);
+  assert!(problems.iter().all(|p| p["rule"] == "schema.required"));
+  assert!(edit(&mut map, &rows.replace("90000.0", "90000.5")).is_err());
 }

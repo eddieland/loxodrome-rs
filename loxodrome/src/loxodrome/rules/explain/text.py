@@ -133,9 +133,14 @@ def _measurement(a: Record) -> Iterator[str]:
             exact = amount(read["value"], "mm", full_readings(a))
             drawn = amount(read["drawn_mm"], "mm")
             yield f"{distance_label(read)} is {exact}. The rounded map points are {drawn} apart."
+    pins = []
+    if a.get("no_place"):
+        yield "No map pin. The kinds in this key have no geometry."
     if a.get("at"):
         label = "Marked" if a["explicit"] else "Default map pin (first position only)"
-        pins = [f"{label} {point(a['at'])}"] + [f"{k} {point(v)}" for k, v in a["shown"].items()]
+        pins.append(f"{label} {point(a['at'])}")
+    pins.extend(f"{k} {point(v)}" for k, v in a.get("shown", {}).items())
+    if pins:
         yield " · ".join(pins) + " (longitude, latitude in nanodegrees)"
 
 
@@ -363,7 +368,9 @@ def _reads(a: Record) -> Iterator[str]:
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
-    if any(r.get("constructed") and r["op"] != "position_count" and not r.get("points") for r in reads):
+    if any(
+        r.get("constructed") and r["op"] not in ("position_count", "line_extend") and not r.get("points") for r in reads
+    ):
         yield "The route of a constructed line is unknown from these reads."
     if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
         yield "The trace leaves open which distances determined the answer."
@@ -395,6 +402,8 @@ def _read(r: Record, full: bool) -> str:
         return prop + " = " + (known if r["known"] else "unknown") + " (selector)"
     if op == "parent":
         return f"{prop} = {value} (direct link)"
+    if op == "incoming":
+        return f"{prop} in source row order = {value}"
     if op == "links_to":
         return f"{prop} names {r['other']} = {value}"
     if op == "precedes":
@@ -409,7 +418,14 @@ def _read(r: Record, full: bool) -> str:
         return f"{prop} = {value}"
     at = point(r["at"]) if r.get("at") else ""
     to = point(r["to"]) if r.get("to") else ""
-    if op in ("near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"):
+    if op in (
+        "near_place",
+        "near_thing",
+        "near_place_drawn",
+        "near_place_if_covered",
+        "near_thing_drawn",
+        "near_thing_if_covered",
+    ):
         selected = "selected " if r.get("selected") else ""
         center = " of " + at if at else ""
         return f"{', '.join(r['tables'])} within {r['within_mm']} mm{center} · {selected}{value}"
@@ -417,7 +433,10 @@ def _read(r: Record, full: bool) -> str:
         label = "selected crossing" if r.get("selected") else "crossings"
         if r.get("constructed"):
             label = "constructed line · " + label
-        return label + " with " + str(r.get("other", "itself")) + " · " + (", ".join(map(point, r["value"])) or "none")
+        other = "constructed line" if r.get("other_points") else str(r.get("other", "itself"))
+        return label + " with " + other + " · " + (", ".join(map(point, r["value"])) or "none")
+    if op == "line_extend":
+        return f"constructed line · vertex {value} at {at}" if r["known"] else f"cannot add {at} to constructed line"
     if op == "emit_begin":
         return "check at " + at
     if op == "along_open":

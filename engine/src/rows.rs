@@ -3,7 +3,9 @@
 //! unit.
 
 mod advice;
+pub(crate) use advice::height as height_advice;
 mod named;
+pub(crate) use named::scaled as scaled_height;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
 mod refusal;
@@ -19,8 +21,42 @@ use serde_json::{Map as Object, Value};
 use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, NOT_HERE, Text, Thing, UNKNOWN};
 use crate::schema::{Property, Schema};
 
-/// Whole numbers from here on are not kept exactly.
+/// First magnitude at which two consecutive integers can give the same double.
 pub(crate) const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
+
+/// Convert only after checking the value. At 2^53 neighbouring integers
+/// can have the same double representation.
+pub(crate) fn exact(count: f64) -> Option<i64> {
+  if count.abs() < TOO_LARGE && count.fract() == 0.0 {
+    Some(count as i64)
+  } else {
+    None
+  }
+}
+
+fn integer(value: &Value) -> Option<i64> {
+  exact(value.as_f64()?)
+}
+
+// Keep integer tokens intact for the grid and height range checks.
+fn coordinate(n: &serde_json::Number) -> Option<i64> {
+  n.as_i64().or_else(|| exact(n.as_f64()?))
+}
+
+/// Whole coordinates in a streamed drawing or a coverage outline.
+#[derive(serde::Deserialize)]
+#[serde(try_from = "serde_json::Number")]
+pub(crate) struct Ordinate(pub i64);
+
+impl TryFrom<serde_json::Number> for Ordinate {
+  type Error = &'static str;
+
+  fn try_from(n: serde_json::Number) -> Result<Self, Self::Error> {
+    coordinate(&n)
+      .map(Self)
+      .ok_or("expected a whole coordinate with magnitude below 2^53")
+  }
+}
 
 /// Keep the decimal digits of rejected integers that a browser cannot read as
 /// numbers.
@@ -184,10 +220,10 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row, base: bo
       continue;
     }
     let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
-    let cells = if one.required {
-      named::required(&mut batch, one, &values)
-    } else if !one.link.is_empty() {
+    let cells = if !one.link.is_empty() {
       links(one, &values, &mut bad)
+    } else if one.required {
+      named::required(&mut batch, one, &values)
     } else if one.holds == "str" {
       texts(one, &values, &mut bad)
     } else {
@@ -311,17 +347,18 @@ fn numbers(
     match value {
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
       Value::Number(number) if one.holds != "bool" && (base || !is_quantity || unit.is_some()) => {
-        let count = if base && (is_quantity || one.holds == "int") {
-          number.as_i64().map_or(f64::NAN, |n| n as f64)
-        } else {
-          number.as_f64().unwrap_or(f64::NAN)
-        };
+        let count = number.as_f64().unwrap_or(f64::NAN);
         let count = if is_quantity && !base {
           whole(count * factor)
         } else {
           count
         };
-        if count.abs() < TOO_LARGE && ((one.holds != "int" && !is_quantity) || count.fract() == 0.0) {
+        let valid = if one.holds == "int" || is_quantity {
+          exact(count).is_some()
+        } else {
+          count.abs() < TOO_LARGE
+        };
+        if valid {
           return count;
         }
       }

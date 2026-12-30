@@ -10,8 +10,9 @@ use crate::map::Map;
 use crate::rows::edit;
 use crate::session::{
   begin, border_nearest, crossings, direction_deg, kind, left_of, length_before, line_add, line_direction_deg,
-  line_length, line_new, list_add, list_at, list_count, list_new, name, near_place, near_thing, own_crossings,
-  place_along, place_at, place_distance, place_height, place_on, place_thing, position_count, turn_deg, why, with,
+  line_extend, line_has_extent, line_length, line_new, list_add, list_at, list_count, list_new, name, near_place,
+  near_thing, own_crossings, place_along, place_at, place_distance, place_height, place_on, place_thing,
+  position_count, turn_deg, vertex_turn_deg, why, with,
 };
 use crate::tests::{draw, open};
 
@@ -70,6 +71,28 @@ fn a_place_lies_so_far_along_a_line() {
   assert_eq!([place_along(0, line_length(0) + 2.0), place_along(0, -2.0)], [-2, -2]);
   assert_eq!(why(), -1);
   assert_eq!([place_along(0, f64::NAN), place_along(0, f64::INFINITY)], [-1, -1]);
+}
+
+#[test]
+fn a_missing_bearing_cannot_hide_a_reversal() {
+  let mut map = open();
+  let y = 89_900_000_000_i64;
+  let rows = json!({"crs":"OGC:CRS84","line": [
+    {"id":"full","plan":[[0,y-10000,0],[0,y,0],[2,y,0],[-2,y,0],[2,y,0]]},
+    {"id":"tail","plan":[[2,y,0],[-2,y,0],[-2,y,1],[2,y,0]]},
+    {"id":"tiny","plan":[[0,y,0],[2,y,0]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  assert!(vertex_turn_deg(0, place_on(0, 1)).is_nan());
+  assert_eq!(reason(), Some((TOO_SHORT, 0)));
+  assert_eq!(vertex_turn_deg(0, place_on(0, 3)), 180.);
+  assert_eq!(vertex_turn_deg(1, place_on(1, 1)), 180.);
+  for i in [0, 2, 3] {
+    assert_eq!(vertex_turn_deg(1, place_on(1, i)), f64::INFINITY);
+  }
+  assert!(vertex_turn_deg(2, place_on(2, 0)).is_nan());
+  assert_eq!(reason(), Some((TOO_SHORT, 2)));
 }
 
 #[test]
@@ -677,6 +700,55 @@ fn a_made_line_is_no_larger_than_a_thing_on_the_map() {
   let far = [place_on(0, 0), place_on(1, 0), place_on(1, 1)].map(|place| line_add(made, place));
   assert_eq!((far, reason()), ([1, 2, -1], Some((TOO_SHORT, 1))));
   assert_eq!(position_count(made), 2);
+}
+
+#[test]
+fn a_long_repeated_prefix_is_not_the_whole_line() {
+  drawn(&[("line", &[[0., 0.], [1., 0.]])]);
+  begin(0, -1);
+  let line = line_new();
+  let start = place_on(0, 0);
+  assert_eq!(line_has_extent(line), -1);
+  assert_eq!(line_extend(line, start, start), 1);
+  assert_eq!(line_has_extent(line), -1);
+  for count in 2..=9999 {
+    assert_eq!(line_extend(line, start, start), count);
+  }
+  assert_eq!(line_has_extent(line), 0);
+  let end = place_on(0, 1);
+  assert_eq!(line_extend(line, end, end), 10000);
+  assert_eq!(line_has_extent(line), 1);
+  begin(0, -1);
+  assert_eq!(line_has_extent(line), -1);
+}
+
+#[test]
+fn a_batch_checks_every_place_and_only_new_lines_request_evidence() {
+  drawn(&[
+    ("line", &[[-15_000.0, 0.0], [0.0, 0.0]]),
+    ("line", &[[0.0, 0.0], [15_000.0, 0.0]]),
+  ]);
+  begin(0, -1);
+  let first = place_on(0, 0);
+  let next = place_on(0, 1);
+  let far = place_on(1, 1);
+  let last = place_on(1, 0);
+  let (old, new) = (line_new(), line_new());
+  assert_eq!(line_add(old, first), 1);
+  assert_eq!(line_extend(new, first, next), 2);
+  with(|s| {
+    let lines = &s.map().unwrap().made;
+    assert!(lines.extended(old as u32).is_none());
+    assert!(lines.extended(new as u32).is_some());
+  });
+  assert_eq!(line_extend(new, far, last), -1);
+  assert_eq!(reason(), Some((TOO_SHORT, 1)));
+  let scratch = line_new();
+  assert_eq!(line_extend(scratch, first, last), -1);
+  assert_eq!(line_extend(scratch, -1, -1), -1);
+  assert_eq!(reason(), None); // An expired handle must not inherit the gap.
+  assert_eq!(line_extend(scratch, next, first), -1);
+  assert_eq!(line_extend(scratch, first, first + 256), -1);
 }
 
 #[test]

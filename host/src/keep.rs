@@ -145,6 +145,9 @@ pub struct Run {
   pub engine: String,
   budgets: String,
   settings: Settings,
+  /// Rules without measurements during capture. Never stored or compared on
+  /// replay.
+  pub unmeasured: Vec<String>,
 }
 
 impl Run {
@@ -195,7 +198,9 @@ impl Run {
         beside,
       })
       .collect();
+    let mut unmeasured = Vec::new();
     let mut run = Self {
+      unmeasured: Vec::new(),
       schema,
       profile,
       budgets,
@@ -216,12 +221,14 @@ impl Run {
         match rows::open(layout, text, || || ()) {
           Ok(map) => {
             run.map = map.snapshot()?;
-            run.report = run.judge(jobs, || Ok(Some(map)))?;
+            run.report = run.judge(jobs, Some(&mut unmeasured), || Ok(Some(map)))?;
           }
           Err(error) => {
             run.settings.refused = true;
             run.map = text.to_owned();
-            run.report = run.judge(jobs, || Err(rows::refused(&run.schema, text, &error)))?;
+            run.report = run.judge(jobs, Some(&mut unmeasured), || {
+              Err(rows::refused(&run.schema, text, &error))
+            })?;
           }
         }
       }
@@ -235,7 +242,7 @@ impl Run {
         run.map = map.snapshot()?;
         // Packed bytes can fit even when the stored snapshot cannot.
         check_map_size(run.map.len())?;
-        run.report = run.judge(jobs, || Ok(Some(map)))?;
+        run.report = run.judge(jobs, Some(&mut unmeasured), || Ok(Some(map)))?;
       }
       Input::Selected => {
         run.map = session::with(|s| {
@@ -246,18 +253,25 @@ impl Run {
           map.snapshot()
         })?;
         run.settings.map_digest = digest(run.map.as_bytes());
-        run.report = run.judge(jobs, || Ok(None))?;
+        run.report = run.judge(jobs, Some(&mut unmeasured), || Ok(None))?;
       }
     }
+    run.unmeasured = unmeasured;
     Ok(run)
   }
 
-  fn judge(&self, jobs: usize, input: impl FnOnce() -> Result<Option<Map>, Value>) -> Result<Value, String> {
+  fn judge(
+    &self,
+    jobs: usize,
+    unmeasured: Option<&mut Vec<String>>,
+    input: impl FnOnce() -> Result<Option<Map>, Value>,
+  ) -> Result<Value, String> {
     let asked = (loxodrome_schema::read_budgets(&self.budgets)?, u32::MAX);
     let mut report = judging::judge(
       &self.schema,
       &self.settings.modules,
       judging::Options {
+        unmeasured,
         jobs,
         record_passes: self.settings.record_passes,
         ..Default::default()
@@ -388,6 +402,7 @@ impl Run {
       settings,
       report,
       engine: manifest.engine,
+      unmeasured: Vec::new(),
     })
   }
 
@@ -409,13 +424,13 @@ impl Run {
     let schema = Schema::read(&self.schema)?;
     if self.settings.refused {
       let mut map = Map::new(schema)?;
-      self.judge(jobs, || {
+      self.judge(jobs, None, || {
         rows::edit(&mut map, &self.map).map_err(|e| rows::refused(&self.schema, &self.map, &e))?;
         Ok(Some(map))
       })
     } else {
       let map = Map::from_snapshot(schema, &self.map)?;
-      self.judge(jobs, || Ok(Some(map)))
+      self.judge(jobs, None, || Ok(Some(map)))
     }
   }
 

@@ -11,9 +11,17 @@ import it and Ruff can edit it. The wheel builds Python.
 1. Read the schema. Search **before writing**. Substitute your field and question.
 
    ```sh
-   lox find . Bin.level
+   lox find . Bin.level --json --limit 10
    lox find . --words "too full"
+   lox find . --words "crosses itself"
    ```
+
+   Check `cli.page` for omitted matches. Use `--json` alone for all results.
+
+   Before writing a measurement or computing it outside the rule, search
+   by what it does. Check the measurements even if no rule matches. See
+   “Find a measurement” in the Python guide under “Write a rule”.
+   Import `own_crossings` for one line or `crossings` for two from `kinds.py`.
 
    Read the closest rule and its settings. A field hit means it can read the
    field. A word hit may just be a comment. Extend a suitable rule.
@@ -25,13 +33,27 @@ import it and Ruff can edit it. The wheel builds Python.
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
    Repeat for exceptions. Omit a needed field.
+   For a permit without geometry, use `Measured(int(not permit.signed))`
+   and `fails("P", 1)` for an unsigned permit. Omit the pin only if no
+   kind in the key declares geometry. Optional drawings count.
    Check the key, reading and pin. No findings alone cannot prove a pass.
-4. Copy the [complete Python rule and settings](references/bin.md) if needed.
+4. Start with the [complete Python rule](references/bin.md). Put severity and
+   exceptions on `@rule`, value and reason on each limit. Write each value
+   literally, including inside `When`. Use a separate TOML file for shared
+   numbers, shared rules or independent review. Use only one form.
+   See <https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md>.
    Put the question first in the docstring. Return the measurement even
    when it passes. Let the engine apply limits. For rounding, bands, counts,
    links, geometry or multiple answers see [choices](references/choices.md).
    For a search radius in settings, a tie and missing heights, copy
    [the nearest boardwalk](references/nearest.md).
+   Even with `required = false`, pass the thing to `near` and `nearest_gap`.
+   A missing or null drawing turns a search pass into a gap. Breaches stand.
+   Use `is_drawn(thing)` from `loxodrome.rules` to choose another source.
+   Use `near_drawn` only for a rule about the drawn subset. It needs a centre.
+   Test an undrawn neighbour and an undrawn centre. A search inside the
+   `emit` callback affects only its target. A shared incomplete search
+   replaces passing emissions with one gap on the parent. Keep breaches.
 5. Run these checks on your rule. Use your map for watch.
 
    ```sh
@@ -40,9 +62,38 @@ import it and Ruff can edit it. The wheel builds Python.
    lox fuzz rules/bin_fill.py --seed 17
    ```
 
+For [corners](references/choices.md) use `turns(line)` from
+`kinds`. Right is positive, left negative. Take `abs(turn)` before
+choosing the sharpest bend to either side.
+
+For a join import `line_through` from `loxodrome.rules` and
+`place_along` from your kinds. With two places from this call use
+
+    join = line_through([a, b])
+    pin = place_along(join, join.length() * 0.5)
+    if pin is None:
+        raise NoVerdict("too_short", join)
+    return Measured(value).at(pin)
+
+Repeat the start to close a ring. Call `own_crossings` on the ring to
+include both joins. A collapsed line or a vertex over 20 km from the
+start gives a gap. Check each required side separately. A collapsed
+side can leave a simple triangle. Never search from this line or its pins.
+
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.
 A build error or refused map leaves the last comparison in place.
 Read fuzz advice and missed branches even on exit 0. Keep the seed and
 exact failing rows. Verify any suggested expectation by hand. Exit 1 means
 a failure, 2 a setup error or incomplete search. Report what remains untested.
+
+For the first by id use `side = in_order(walk.beside)` from `loxodrome.rules`.
+Skip an empty list before reading `side[0].pace`. Repeats remain.
+For the fastest first use `in_order(side, lambda w: -w.pace)`.
+Test tied readings in both input orders and a missing key.
+
+For connected walks, import `reachable` and write
+`side = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)`.
+Use `len(side)` for other walks. Add one for the start. Test a cycle, a shared
+destination and a missing list. A third argument limits steps and gives
+a gap if another thing is reachable. Pieces still need the whole component.

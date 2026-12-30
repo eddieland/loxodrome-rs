@@ -145,6 +145,19 @@ mod rules {
       self.0.pack().map_err(PyValueError::new_err)
     }
 
+    #[getter]
+    fn unmeasured(&self) -> Vec<String> {
+      self.0.unmeasured.clone()
+    }
+
+    #[getter]
+    fn first_finding(&self) -> Option<&str> {
+      let report = &self.0.report;
+      report["findings"][0]["key"]
+        .as_str()
+        .or_else(|| report["tried"]["findings"][0]["key"].as_str())
+    }
+
     fn output(&self, text: bool) -> (u8, String) {
       self.0.output(text)
     }
@@ -181,6 +194,13 @@ mod rules {
     }
   }
 
+  #[pyfunction]
+  fn spill_summary(file: &str) -> PyResult<String> {
+    loxodrome_host::judging::spill_summary(file)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Keep the judgement in memory for the standalone HTML writer.
   #[pyfunction]
   fn judge_files(
@@ -208,6 +228,21 @@ mod rules {
   fn compiler_sources(file: &str) -> PyResult<Vec<(String, String)>> {
     rule_compiler::command::sources(file).map_err(PyValueError::new_err)
   }
+
+  /// Which library methods can take a field in the compiled layout.
+  #[pyfunction]
+  fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {
+    let several = match link {
+      "" => None,
+      "one" => Some(false),
+      "several" => Some(true),
+      _ => return &[],
+    };
+    rule_compiler::property_words(several, reverse)
+  }
+
+  #[pymodule_export]
+  const PLAN_METHODS: &[&str] = loxodrome_schema::Kind::PLAN_METHODS;
 
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
@@ -409,6 +444,12 @@ mod rules {
   #[pyfunction]
   fn open_rule(schema: &str, rule: &str, file: &str, profile: &str) -> PyResult<i32> {
     judge::open_rule(schema, rule, file, profile).map_err(PyValueError::new_err)
+  }
+
+  /// Check a fresh source declaration and apply its adjacent settings.
+  #[pyfunction]
+  fn source_rule(schema: &str, rule: &str, file: &str) -> PyResult<String> {
+    loxodrome_engine::settings::from_source(schema, rule, file).map_err(PyValueError::new_err)
   }
 
   /// What a rule says about itself, with what the file beside it says.

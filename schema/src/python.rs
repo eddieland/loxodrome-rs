@@ -69,15 +69,24 @@ pub fn print(layout: &Layout) -> String {
         (_, None) => "link",
         (_, Some(_)) => "reverse",
       });
+      // Keep the author's property text intact for schema introspection.
+      let note = match one.link_comment() {
+        "" => String::new(),
+        text => format!("    # {text}\n"),
+      };
       let _ = write!(
         body,
-        "\n    {name}: {holds} = {made}\n    \"{}\"\n",
+        "\n{note}    {name}: {holds} = {made}\n    \"{}\"\n",
         escaped(&one.about)
       );
     }
   }
   for one in layout.callable() {
     measure(&mut body, &mut names, &one);
+  }
+  if layout.angles() {
+    names.extend(["Line", "Place"]);
+    body.push_str(crate::angles::PYTHON);
   }
   let abc = if body.contains(": Iterable[") {
     "from collections.abc import Iterable\n"
@@ -156,7 +165,7 @@ fn said(layout: &Layout, one: &Property) -> (String, String) {
   let kind = &layout.kinds[&one.holds].class;
   let made = match &one.reverse_of {
     Some(turned) => format!("reverse(lambda: {kind}.{turned})"),
-    None if one.at_least > 0 => format!("link(at_least={})", one.at_least),
+    None if one.minimum() > 0 => format!("link(at_least={})", one.minimum()),
     None => "link()".to_owned(),
   };
   let holds = if one.link == "several" {

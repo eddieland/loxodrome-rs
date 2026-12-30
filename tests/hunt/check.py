@@ -13,6 +13,7 @@ from loxodrome.rules.load import Use
 from loxodrome.rules.run import Map
 
 from . import earth as e
+from . import park
 from . import plane as p
 from . import profiles as f
 
@@ -123,6 +124,11 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
             assert position(here) == v and core.knows_height(view, here) == 1
             assert core.vertex_height(here, 2) == rows["chute"][0]["geometry"][i][2] * 1000
             close("length_before", core.length_before(a, here), marks[i], 0.01)
+            if 0 < i < len(x) - 1:
+                back, ahead = e.bearing(v, x[i - 1]), e.bearing(v, x[i + 1])
+                if back is not None and ahead is not None:
+                    bend = e.turn(D(180), e.turn(back, ahead))
+                    close("vertex turn", core.vertex_turn_deg(a, here), bend, 1e-10)
         for h in (core.geometry_length(view), core.line_length(a)):
             close("length", h, marks[-1], 0.01)
         assert position(core.place_along(a, core.line_length(a))) == x[-1]
@@ -154,6 +160,11 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         )
         close("border", core.border_distance(pit, pin), p.decimal(p.nearest(right[0], border, True)[0]).sqrt())
         assert core.place_thing(core.border_nearest(pit, pin)) == pit
+        for owner, path, vertices in ((a, left, x), (pit, border, ring + ring[:1])):
+            _, edge, fraction = p.nearest(right[0], path, owner == pit, display=True)
+            shown = core.nearest_pin(owner, pin)
+            assert core.place_thing(shown) == owner
+            assert position(shown) == park.pin(vertices, edge, fraction)
         inside = p.holds(area, plane(ring[0], y)[0])
         assert core.geometry_holds(patch, pin) == core.area_holds(pit, pin) == inside
         size = p.decimal(p.area(area)) / 10**12
@@ -170,18 +181,22 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         selves = entries(core.own_crossings(a))
         assert len(selves) == len(p.own(left)), ("own", selves, p.own(left))
         assert len(entries(core.crossings(a, pit))) == len(p.contacts(left, border, False, True))
+        sides = [
+            *(core.place_on(a, k) for k in range(len(x))),
+            *(core.place_on(b, k) for k in reversed(range(len(y)))),
+        ]
         made = core.line_new()
-        for i, h in enumerate(
-            [
-                *(core.place_on(a, k) for k in range(len(x))),
-                *(core.place_on(b, k) for k in reversed(range(len(y)))),
-                start,
-            ],
-            1,
-        ):
+        for i, h in enumerate([*sides, start], 1):
             assert core.line_add(made, h) == i
         faults = entries(core.own_crossings(made))
         assert len(faults) == len(p.own(left + right[::-1], True)), ("strip", left, right, faults)
+        batch = core.line_new()
+        assert core.line_extend(batch, sides[0], sides[-1]) == len(sides)
+        assert core.line_extend(batch, start, start) == len(sides) + 1
+        assert core.line_has_extent(batch) == (len(set(left + right)) > 1)
+        assert [position(core.place_on(batch, i)) for i in range(len(sides) + 1)] == x + y[::-1] + x[:1]
+        pins = entries(core.own_crossings(batch))
+        assert [position(pin) for pin in pins] == [position(pin) for pin in faults]
         if profiles:
             banks = [[(tuple(v[:2]), v[2] * 1000) for v in row["geometry"]] for row in rows["chute"]]
             check_profiles(a, b, *banks)
@@ -267,6 +282,11 @@ def cases(long: bool) -> None:
         assert result == test_case(x[::-1], y, ring[::-1])
         assert result == test_case(x[:1] + x, y, ring)
         test_case(
+            draw([(0, 0), (5000000, -5000000), (10000000, 0)]),
+            draw([(5000000, 5000000), (5000000, 6000000)]),
+            ring,
+        )
+        test_case(
             draw([(0, 0), (10000000, 0), (2000000, step)]),
             draw([(0, step), (9000000, 2 * step)]),
             [ring[j] for j in (0, 2, 3, 1)],
@@ -289,6 +309,15 @@ def projection_cases(long: bool) -> None:
             (line,) = core.things(2)
             core.begin(line, -1)
             first = core.place_on(line, 0)
+            # One nanodegree east can disappear near a pole. Test the
+            # two-place prefix before extending it to a long line.
+            second = core.place_on(line, 1)
+            made = core.line_new()
+            assert core.line_extend(made, first, second) == 2
+            assert core.line_has_extent(made) == (e.project(origin, route[1]) != (0, 0))
+            last = core.place_on(line, -1)
+            assert core.line_extend(made, last, last) == 3
+            assert core.line_has_extent(made) == 1
             for j, pt in enumerate(route):
                 near_tie += int(e.ambiguous(origin, pt))
                 # One point at plane origin: half a step on each axis,

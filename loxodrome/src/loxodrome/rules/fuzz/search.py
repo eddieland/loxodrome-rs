@@ -248,7 +248,7 @@ class Search:
         return None
 
     def _omit(self, data: Record, before: Record, *, record: bool) -> Record | None:
-        for changed, name in self.layout.omit(data, self.index):
+        for changed, name, owner in self.layout.omit(data, self.index):
             after = self._judge(changed)
             if self._refused_change(after, "omit", record):
                 continue
@@ -256,10 +256,20 @@ class Search:
                 self.counts["omit"] += 1
             if after.get("stopped"):
                 keys: list[str] = []
-            elif self.branches.asks_known():
+            elif owner is not None or self.branches.asks_known():
                 keys, unseen, raised = compare.omissions(before, after)
+                if owner is not None:
+                    # An unlocated target no longer has a pair key. A
+                    # breach on another drawn pair can still settle the
+                    # judgement. A pass needs an explicit drawn-only search.
+                    if self.layout.drawn_only:
+                        unseen += keys
+                        keys = []
+                    elif not self.branches.asks_known():
+                        keys += compare.unexplained(before, after, owner, unseen) + raised
+                        unseen, raised = [], []
                 # Keep one illustration of each direction. An earlier note
-                # never excuses a pass on this map or any later one.
+                # never excuses a pass on an ordinary search.
                 if record:
                     for direction, affected in (("unseen", unseen), ("raised", raised)):
                         if affected and direction not in self.advice:

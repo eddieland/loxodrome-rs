@@ -4,6 +4,13 @@
 /** On these things each of them is judged. Some values are not known, and some are none. */
 export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
+  kerb: [{ id: "K", geometry: [[0, 0, null], [100, 0, null]] }],
+  walk: [
+    { id: "A", geometry: [[0, 0], [100, 0]], kerb: ["K"], beside: ["C", "B", "A", "C"], pace: 4 },
+    { id: "C", geometry: [[0, 0], [300, 0]], kerb: ["K"], beside: ["B"], pace: 8 },
+    { id: "B", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["A"], pace: 8 },
+    { id: "D", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["D"] },
+  ],
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [
     { id: "P1", geometry: [0, 0], age_group: "all" },
@@ -38,7 +45,21 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Walk", "for (const w of inOrder(it.beside, w => -w.pace)) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "for (const w of inOrder(it.beside, w => it.distanceTo(w))) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "return inOrder(it.beside, w => w.pace * 1e308 * 0.0).length;"),
+  count("Walk", "return inOrder(it.beside, w => w.length().times(1e308)).length;"),
+  count("Walk", "for (const w of reachable(it, w => w.beside)) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "return reachable(it, w => w.beside, 1).length;"),
+  count("Slide", 'return Math.round(angleBetween(359, 1).count("mdeg"));'),
+  count("Slide", 'for (const [at, turn] of turns(it)) return { value: Math.round(turn.count("mdeg")), at }; return 0;'),
+  size("Slide", "const path = lineThrough(it.places()); return { value: path.length(), at: path.end() };"),
+  size("Chute", "return heights(lineThrough(it.places())).mean();"),
+  count("Slide", "return crossings(lineThrough([it.start(), it.end()]), it).length;"),
+  count("Slide", "return ownCrossings(lineThrough([it.start(), it.start()])).length;"),
+  count("Slide", "return ownCrossings(lineThrough(it.places().slice(0, 1))).length;"),
   count("Slide", "return it.written(Frame.posts);"),
+  count("Post", "return incoming(it, Post.carries).length;"),
   count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),
   count("Chute", "return it.geometry.knowsHeight(it.start()) ? 1 : 0;"),
@@ -296,6 +317,9 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return turns(it).toReversed().length;", "toReversed` on turns"),
+  no("Slide", "const bends = turns(it); return bends.toReversed().length;", "toReversed` on turns"),
+  no("Slide", "return incoming(it, Frame.posts).length;", "give a reverse list of this kind"),
   no("Slide", `let widest: Post | null = it.posts[0] ?? null;
     if (widest === null) return null;
     for (const one of it.posts) {
@@ -313,6 +337,7 @@ export const REFUSED = [
   no("Slide", 'return it.geometry.nearest(it.start()).distanceTo(it.end()).count("mm");', "slide.nearest(post.place())"),
   no("Slide", 'return Math.round(it.nearest(it.posts[0]!.geometry.place()).distanceTo(it.end()).count("mm"));', "slide.nearest(post.place())"),
   no("Slide", "return it.start().height();", "does not exist"),
+  no("Slide", "return lineThrough([it]).length();", "not assignable|missing"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.

@@ -211,7 +211,7 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
         elif prop.type is str:
             valid = _text(t)
         else:
-            valid = pa.types.is_integer(t) or (prop.type is not int and pa.types.is_floating(t))
+            valid = pa.types.is_integer(t) or pa.types.is_floating(t)
     if not valid:
         raise SchemaError(f"{name}.{key}: unexpected Arrow type {field.type}")
     unit = _metadata(field, f"{name}.{key}").get(b"unit")
@@ -228,8 +228,16 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     array, wkb = storage(data, kind, table)
     if wkb:
         return wkb_positions((v.as_py() for v in array), kind, table)
-    starts, axes = native_axes(array.combine_chunks(), kind, table)
-    return positions(starts, axes, kind, table)
+    a = array.combine_chunks()
+    if not a.null_count:
+        starts, axes = native_axes(a, kind, table)
+        return positions(starts, axes, kind, table, [])
+    # A null can still own storage. Discard it before flattening and put
+    # back a zero-width range at each original row, including for points.
+    valid = a.is_valid().to_numpy(zero_copy_only=False)
+    starts, axes = native_axes(a.drop_null(), kind, table, np.flatnonzero(valid))
+    offsets = starts[np.r_[0, np.cumsum(valid)]]
+    return positions(offsets, axes, kind, table, ~valid)
 
 
 def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
@@ -284,7 +292,8 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
     encoding = declared[0] if declared else "wkb"
     if encoding == "wkb":
         if not (
-            pa.types.is_binary(array.type)
+            pa.types.is_null(array.type)
+            or pa.types.is_binary(array.type)
             or pa.types.is_large_binary(array.type)
             or pa.types.is_binary_view(array.type)
         ):
@@ -341,15 +350,18 @@ def _crs(value: Any) -> None:
     raise ValueError(f"expected WGS84 degrees, got crs {value!r}")
 
 
-def native_axes(a: Any, kind: type[Thing], table: Table) -> tuple[Any, list[Any]]:
+def native_axes(a: Any, kind: type[Thing], table: Table, rows: Any = None) -> tuple[Any, list[Any]]:
     """Unpack one native geometry column without quantizing vertices."""
     where = f"{kind.table}.{table.geometry}"
+
+    def source(row: Any) -> Any:
+        return row if rows is None else rows[row]
 
     def required(values: Any, starts: Any = None) -> None:
         if values.null_count:
             index = values.is_null().index(True).as_py()
             row = index if starts is None else np.searchsorted(starts, index, side="right") - 1
-            raise SchemaError(f"{where} row {row}: null geometry or vertex")
+            raise SchemaError(f"{where} row {source(row)}: null geometry or vertex")
 
     required(a)
     starts = np.arange(len(a) + 1)
@@ -359,7 +371,7 @@ def native_axes(a: Any, kind: type[Thing], table: Table) -> tuple[Any, list[Any]
         offsets = a.offsets.to_numpy()
         starts = offsets - offsets[0]
         if level == 2 and np.any(np.diff(starts) != 1):
-            raise SchemaError(f"{where} row {np.argmax(np.diff(starts) != 1)}: empty polygon or hole")
+            raise SchemaError(f"{where} row {source(np.argmax(np.diff(starts) != 1))}: empty polygon or hole")
         a = a.flatten()
         required(a, starts)
     if pa.types.is_struct(a.type) and [field.name for field in a.type] in (["x", "y"], ["x", "y", "z"]):
@@ -409,6 +421,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("limit_certain", pa.bool_()),
             ("limit_alternatives", pa.list_(text)),
             ("limit_where", pa.map_(text, text)),
+            ("no_place", pa.bool_()),
             ("lat_ndeg", integer),
             ("lon_ndeg", integer),
             ("shown", pa.list_(point)),
@@ -423,13 +436,11 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         limit = item["limit"]
         if "certain" not in limit or "alternatives" not in limit:
             raise SchemaError("Run the rules again to include certainty and alternatives for each finding.")
-        shown = [dict(name=name, **p) for name, p in item["shown"].items()]
         rows.append(
             dict(
                 item,
                 status="finding",
                 **(item["at"] or {}),
-                shown=shown,
                 limit_name=limit["name"],
                 comparison=limit.get("comparison"),
                 limit_value=limit["value"],
@@ -450,8 +461,10 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         dict(status="not_in_data", rule=rule, about=column, count=n)
         for (rule, column), n in sorted(outcome.not_in_data.items())
     )
-    # A list can mix strings with integers wider than 64 bits.
     for row in rows:
+        if "shown" in row:
+            row["shown"] = [dict(name=name, **p) for name, p in row["shown"].items()]
+        # A list can mix strings with integers wider than 64 bits.
         if "sources" in row:
             row["sources"] = [
                 dict(kind=s["kind"], id=str(s["id"]), integer=isinstance(s["id"], int)) if s else None

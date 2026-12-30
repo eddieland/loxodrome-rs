@@ -16,6 +16,22 @@ and keep the same unit in settings and reports.
 :end-before: "## Measurements in a module of their own"
 ```
 
+## What the height check can still see
+
+In a new example, a millimetre survey accepts `2000.0` and refuses
+`2000.5`. Two steps can lose a fraction before the check.
+
+- Python keeps the original count for a height drawn directly with
+  `mm(2000.0000001)`, so the example fails the check. The `Length` itself
+  has already rounded to whole micrometres. Arithmetic such as
+  `mm(2000.0000001) + mm(0)` uses that rounded value and gives 2000 mm.
+  Arithmetic can also produce a fraction. The check sees any fraction
+  that survives, as it does with `Length.of_base(2000000.25)`.
+- A JSON decoder or a floating-point column can round a decimal to
+  the nearest representable float. For example, `2000.00000000000001`
+  becomes `2000.0` in a double. The check sees only the decoded value.
+  Check the original digits before converting if they matter.
+
 ## A half in two units
 
 ```python
@@ -36,14 +52,13 @@ the same length rounds to 3,700 and fails.
 
 ## Exact comparison
 
-Use `AtLeast("min_room_m", Length, exact=True)` to compare the full
+Use `AtLeast("min_room_m", Length, value=4, exact=True)` to compare the full
 reading. With a minimum of 4 m, 3.7 m now fails and 4 m still passes.
 The engine uses the value the rule returns. It cannot restore precision
 lost when loading a row or drawing a point on the grid.
 
-If the rule leaves `exact` unset, you can put `min_room_m = "exact"`
-under `[comparison]` in its TOML file. Keep the number in the usual
-place. An explicit choice in code and one in the file must agree.
+If you keep settings in a TOML file, you can put `min_room_m = "exact"`
+under `[comparison]` there. An explicit choice in code and one in the file must agree.
 Counts stay whole.
 
 For an exact maximum of 1500 mm, a finding can show 1500.3 mm.

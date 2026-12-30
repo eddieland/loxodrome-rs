@@ -43,6 +43,9 @@ def park_map(i: int) -> Rows:
         crs=CRS,
         units={"pit": {"depth": "mm"}},
         net=[],
+        # No walks were drawn. Omitting their table makes both reverse
+        # kerb links incomplete on every piece and prevents Python replay.
+        walk=[],
         post=[
             dict(id="P", geometry=origin, age_group=None),
             dict(id="Q", geometry=pt(-999500 + near, 0), age_group=None),
@@ -104,7 +107,9 @@ def run(long: bool) -> None:
             if long and i % 60 == 0:
                 print(f"Whole maps and cuts, rotations {i} to {i + 59}", flush=True)
             rows = park_map(i)
+            replayed = h.replayed
             answers = h.compare(rows)
+            assert h.replayed == replayed + 1, f"Python replay skipped park rotation {i}"
             park.check(rows, answers)
             if i % 15 == 0:
                 assert lower(answers) == lower(h.compare(altered(rows)))
@@ -116,7 +121,7 @@ def run(long: bool) -> None:
 def limits() -> Rows:
     # Half a millimetre on both edges of a band. Put the second pair a
     # metre north of the first so that each crosses just one partner.
-    rows: Rows = dict(crs=CRS, slide=[], net=[], post=[], pit=[], chute=[])
+    rows: Rows = dict(crs=CRS, slide=[], net=[], walk=[], post=[], pit=[], chute=[])
     for name, other, y, x, z0, z1 in [
         ("A", "B", 0, 18, 73, 1743),
         ("C", "D", 9000, 17, 217, 4947),
@@ -168,6 +173,7 @@ def paired(h: Hosts) -> None:
             crs=CRS,
             slide=[],
             net=[],
+            walk=[],
             post=[],
             pit=[],
             chute=[
@@ -185,7 +191,7 @@ def paired(h: Hosts) -> None:
 def midpoints(h: Hosts) -> None:
     # Height on the first line uses the station, on the other it uses
     # the foot from the returned pin. Here one step changes the verdict.
-    rows: Rows = dict(crs=CRS, slide=[], net=[], post=[], pit=[], chute=[])
+    rows: Rows = dict(crs=CRS, slide=[], net=[], walk=[], post=[], pit=[], chute=[])
     wanted = {}
     for i, (west, east, y) in enumerate(
         [
@@ -224,6 +230,7 @@ def boundaries(h: Hosts) -> None:
         crs=CRS,
         slide=[],
         net=[],
+        walk=[],
         post=[],
         pit=[],
         chute=[
@@ -263,6 +270,7 @@ def boundaries(h: Hosts) -> None:
             crs=CRS,
             slide=[dict(id="S", geometry=b)],
             net=[],
+            walk=[],
             post=[],
             pit=[],
             chute=[dict(id="C", geometry=[[*q, None] for q in a], is_wet=False)],
@@ -310,6 +318,7 @@ def boundaries(h: Hosts) -> None:
         park.expect(answers, "frame.posts/A", None if n is None else n > 2, n)
         park.expect(answers, "frame.sheet/A", None if n is None else n < 1, n)
         park.expect(answers, "post.load/P", None if n is None else True, 5 + int(bool(n)))
+        park.expect(answers, "post.entries/P", None if n is None else True, 5 + (n or 0))
         if not n:
             park.expect(answers, "post.room/P@A", None)
         else:
@@ -323,6 +332,7 @@ def boundaries(h: Hosts) -> None:
     del rows["net"]
     absent = h.compare(rows)
     assert absent["gap", "post.load/P", "missing_table", "net"] == 1
+    assert absent["gap", "post.entries/P", "missing_table", "net"] == 1
     rows["net"] = []
     # Keep every drawing intersecting the survey. The omitted post Q
     # stands to its west. No new conclusive verdict can appear.
@@ -363,6 +373,15 @@ def transformations(h: Hosts) -> None:
 
 
 def unresolved(h: Hosts) -> None:
+    # Only the valid permit gets a rule finding.
+    for walk in [dict(id="W", pace=101), dict(id="W", pace=101, kerb=[])]:
+        walk["geometry"] = [[0, 0], [1000, 0]]
+        answers = h.compare(dict(crs=CRS, permit=[dict(id="U", signed=False)], walk=[walk]))
+        park.expect(answers, "permit.signed/U", True, 1)
+        park.expect(answers, "schema.required_link/W@kerb", True)
+        for rule in ("walk.first", "walk.middle", "walk.outline", "walk.pace", "walk.sideways"):
+            assert answers["gap", f"{rule}/W", "schema", "W"] == 1
+
     # One absent target must not erase either occurrence of P. With a
     # partial survey the same id can instead be outside the window.
     for source in ("global", "partial", "absent", "rejected", "wrong kind"):
@@ -392,6 +411,7 @@ def unresolved(h: Hosts) -> None:
         if source == "global":
             park.expect(answers, "schema.missing_target/A@posts", True)
             park.expect(answers, "post.load/P", True, 2)
+            park.expect(answers, "post.entries/P", True, 3)
 
 
 def bounds(h: Hosts) -> None:
@@ -408,6 +428,7 @@ def bounds(h: Hosts) -> None:
             slide=[],
             pit=[],
             net=[],
+            walk=[],
             post=[],
             chute=[dict(id="C", geometry=[[*v, 0] for v in path], is_wet=False)],
             covers=dict(shell=whole, kinds=dict(post=dict(shell=shell))),

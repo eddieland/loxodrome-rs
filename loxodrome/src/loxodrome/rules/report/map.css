@@ -11,7 +11,7 @@
 .survey {stroke:var(--edge);stroke-width:1.4}
 .survey .vertex {stroke-width:1.3}
 .survey.point .vertex {fill:var(--sub)}
-.marker {cursor:pointer}
+.marker,#drawing .end {cursor:pointer}
 .symbol {fill:currentColor;stroke:var(--paper);stroke-width:1.5}
 .marker text {fill:var(--paper);stroke:none;font:700 12px var(--mono)}
 .active {color:var(--pick)}

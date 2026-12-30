@@ -36,7 +36,7 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
     text => text.unwrap_or_default(),
   };
-  loxodrome_engine::settings::fill(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
+  loxodrome_engine::settings::from_source(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
 }
 
 /// Apply [`fill`] and check the layout, helper files and measurement
@@ -48,6 +48,7 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
 pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let mut said: Value = serde_json::from_str(&fill(layout, said, file)?).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
+  mark_drawings(layout, &mut said);
   let declared = said.as_object_mut().and_then(|said| said.remove("declared"));
   if declared != Some(layout.declared().into()) {
     return Err(OTHER_MEASURES.to_owned());
@@ -56,6 +57,17 @@ pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<Stri
   let built = built.filter_map(|(name, one)| Some((name.clone(), one.edition.clone()?.into())));
   said["measures"] = Value::Object(built.collect());
   Ok(said.to_string())
+}
+
+// Older hosts reject unknown fields in these sections. Mark only new builds,
+// never a module being loaded, replayed or given different settings.
+fn mark_drawings(layout: &Layout, said: &mut Value) {
+  if layout
+    .all_properties()
+    .any(|(_, _, p)| !p.required && p.geometry().is_some())
+  {
+    said["requires_optional_drawings"] = true.into();
+  }
 }
 
 fn no_json(error: &serde_json::Error) -> String {
@@ -113,6 +125,7 @@ fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
 fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
   let mut said: Value = loxodrome_digest::json::read(said).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
+  mark_drawings(layout, &mut said);
   let stamp = said.as_object_mut().and_then(|said| said.remove("stamp"));
   let wanted = stamp.map(|stamp| stamp.as_u64().unwrap_or(0).to_le_bytes());
   said["properties"] = layout
@@ -177,7 +190,7 @@ pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<V
   }
   // Whoever has no kinds cannot depend on those of a schema.
   let any = layout.kinds.is_empty();
-  let said = json!({
+  let mut said = json!({
     "format": loxodrome_engine::FORMAT,
     "words_of_core": loxodrome_engine::rule::WORDS,
     "schema": if any { Value::Null } else { layout.digest().into() },
@@ -188,6 +201,7 @@ pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<V
     "quantities": quantities,
     "measures": measures,
   });
+  mark_drawings(layout, &mut said);
   let stamp = loxodrome_digest::digest(layout.digest() + &layout.declared());
   let stamp = u64::from_str_radix(&stamp, 16).map_err(|error| error.to_string())?;
   write(module, Some(stamp.to_le_bytes()), MEASURES, &said, false)

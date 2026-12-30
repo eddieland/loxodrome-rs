@@ -1,6 +1,8 @@
 Finish one call with a reading in **base units**. For a length, pass
 micrometres, including any fraction. For a finding, `place` selects
 the pin. A negative value uses the first vertex of the first subject.
+When every kind in the key lacks geometry, the default gives `at: null`
+and `no_place: true`. An optional drawing still counts as geometry.
 
 By default the engine divides the reading by the limit's unit factor. It rounds
 that quotient to the nearest whole count, with ties away from zero,

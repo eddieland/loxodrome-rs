@@ -145,12 +145,14 @@ pub(crate) struct Rule {
   /// What holds for each of these.
   ends: Vec<End>,
   shown: Object<String, Value>,
+  shown_lines: BTreeMap<String, Thing>,
   passed: Option<Vec<Value>>,
   pass_readings: Vec<Value>,
   findings: Vec<Value>,
   /// Index before sorting, and the unconverted reading. Only drawn
   /// examples need these. Never add them to a public report.
   example_values: Vec<(usize, f64)>,
+  example_nearest: Vec<(usize, String)>,
   gaps: Vec<Value>,
   gap_start: usize,
   not_in_data: BTreeMap<String, u32>,
@@ -248,6 +250,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "text": section.rule.text,
       "kinds": rule.kinds,
       "whole": rule.unit.of.is_empty(),
+      "optional_drawings": section.requires_optional_drawings,
       "properties": properties,
       "reads": section.reads,
       "covers": covers,
@@ -577,6 +580,11 @@ pub fn judge_nothing(rule: i32) -> i32 {
   answered(rule, |r| {
     if r.blocked() {
       with(session::Session::take_emissions);
+    } else if let Some(missing) = with(|s| s.call.unlocated) {
+      let (first, _) = r.now.ok_or("an empty search without a judgement")?;
+      let gap = ("missing_value".into(), id(missing as i32));
+      r.save_gap(&gap);
+      r.note(first, gap, None);
     } else {
       if r.focus().is_some() {
         r.explain_empty();
@@ -690,6 +698,11 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
         findings[index]["base"] = json!(base);
       }
     }
+    for (index, name) in rule.example_nearest.drain(..) {
+      if matches!(output, Output::Example) {
+        findings[index]["nearest"][name] = true.into();
+      }
+    }
     let mut gaps = std::mem::take(&mut rule.gaps);
     rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
@@ -734,7 +747,18 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
     let near = rule.reach.and_then(|reach| {
       with(|session| {
         let map = session.map()?;
-        let positions = map.ecef(Thing::try_from(thing).ok()?);
+        let thing = Thing::try_from(thing).ok()?;
+        let positions = map.ecef(thing);
+        // A new unlocated row can matter everywhere. Only the current
+        // witness can change an answer, even in a large batch of edits.
+        // Readers of an old witness already depend on its id.
+        if positions.is_empty() && map.tree().unknown.get(&map.kind(thing)) == Some(&thing) {
+          return Some(
+            (0..map.ids.count() as Thing)
+              .filter(|&t| !map.ecef(t).is_empty())
+              .collect(),
+          );
+        }
         Some(map.tree().around(positions, reach / 1e6))
       })
     });
@@ -835,15 +859,48 @@ fn missing(one: &Property, thing: i32, reason: &str, judged: i32) -> Gap {
 
 /// Latitude and longitude of a place.
 pub(crate) fn position(place: i32) -> Option<Value> {
-  let (lat, lon) = (session::place_lat_ndeg(place), session::place_lon_ndeg(place));
-  (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
+  let point = with(|s| s.peek_place(place))?.position;
+  Some(json!({ "lat_ndeg": point.lat_ndeg, "lon_ndeg": point.lon_ndeg }))
 }
 
-fn pin(first: i32, place: i32) -> Option<Value> {
+// A temporary path has no map row to draw. Snapshot its vertices
+// before the next judgement, including when we keep a passing reading.
+#[derive(Clone)]
+struct Pin {
+  at: Option<Value>,
+  constructed: Option<Vec<crate::grid::GridPosition>>,
+}
+
+impl Pin {
+  fn attach(self, answer: &mut Value) {
+    if self.at == Some(Value::Null) {
+      answer["no_place"] = true.into();
+    }
+    answer["at"] = self.at.unwrap_or(Value::Null);
+    if let Some(points) = self.constructed {
+      answer["constructed"] = json!(points);
+    }
+  }
+}
+
+// Keep Some(null) distinct from a failed lookup, including when replaying a
+// pass as a finding. Only the subjects in the key decide the default, never
+// extra names.
+fn pin(first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
   }
-  position(session::place_on(first, 0))
+  // A default pin must not turn an independent measurement into a drawing read.
+  with(|s| {
+    let map = s.map()?;
+    if !map.without_geometry(first as Thing) {
+      let p = map.position(first as Thing, 0).ok()?;
+      return Some(json!({"lat_ndeg":p.lat_ndeg, "lon_ndeg":p.lon_ndeg}));
+    }
+    ((second == -1 || map.without_geometry(second as Thing))
+      && emitted.is_none_or(|(target, _)| map.without_geometry(target.other as Thing)))
+    .then_some(Value::Null)
+  })
 }
 
 impl Rule {
@@ -896,10 +953,12 @@ impl Rule {
       map_epoch: 0,
       ends: Vec::new(),
       shown: Object::new(),
+      shown_lines: BTreeMap::new(),
       passed: None,
       pass_readings: Vec::new(),
       findings: Vec::new(),
       example_values: Vec::new(),
+      example_nearest: Vec::new(),
       gaps: Vec::new(),
       gap_start: 0,
       not_in_data: BTreeMap::new(),
@@ -1077,10 +1136,16 @@ impl Rule {
           cause: one.cause.clone(),
         });
       }
-      self.note_cause(first, gap, Some((&one.target, &one.named)), one.cause);
+      self.record_gap(first, gap, Some((&one.target, &one.named)), one.cause, None);
       return Ok(2);
     }
     self.shown.clear();
+    self.shown_lines.clear();
+    with(|s| {
+      if let Some(pins) = &mut s.call.example_pins {
+        pins.shown.clear();
+      }
+    });
     for (label, place) in one.shown.drain(..) {
       let name = match label {
         Label::Index(i) => self
@@ -1094,6 +1159,7 @@ impl Rule {
       self.show(name, place)?;
     }
     with(|s| {
+      s.call.local_search = one.local_search;
       s.call.numbers = one.numbers;
       s.call.bound = one.bound;
     });
@@ -1104,6 +1170,7 @@ impl Rule {
   fn turn(&mut self, first: i32, second: i32) {
     self.collect();
     self.shown.clear();
+    self.shown_lines.clear();
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     if let Some(trace) = &mut self.trace {
@@ -1113,6 +1180,14 @@ impl Rule {
     let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
       session.start(first, second);
+      let example = self.drawn == Some(session.selected());
+      session.call.optional_drawings = self.section.requires_optional_drawings;
+      // A 0.1.0 module may have a passing example with unlocated neighbours.
+      // Check it as built so it still loads. Repair every actual map.
+      session.call.legacy_example = !session.call.optional_drawings && example;
+      if example {
+        session.call.example_pins = Some(Box::default());
+      }
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.call.numbers.extend(numbers.iter().map(|n| {
@@ -1141,7 +1216,10 @@ impl Rule {
   }
 
   fn blocked(&mut self) -> bool {
-    let Some((reason, about)) = with(|s| s.call.blocked.clone()) else {
+    let Some((reason, about)) = with(|s| {
+      s.finish_places();
+      s.call.blocked.clone()
+    }) else {
       return false;
     };
     let Some((first, _)) = self.now else { return false };
@@ -1221,7 +1299,7 @@ impl Rule {
         });
         self.look_up(&[thing], thing);
         if !self.blocked() && !self.is_off() {
-          self.note_cause(thing, (reason.into(), about), None, cause);
+          self.record_gap(thing, (reason.into(), about), None, cause, None);
         }
         return NEXT;
       }
@@ -1280,11 +1358,18 @@ impl Rule {
     }
   }
 
-  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
-    self.note_cause(thing, (reason, about), emitted, None);
+  fn note(&mut self, thing: i32, gap: Gap, emitted: Option<Target<'_>>) {
+    self.record_gap(thing, gap, emitted, None, None);
   }
 
-  fn note_cause(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>, cause: Option<String>) {
+  fn record_gap(
+    &mut self,
+    thing: i32,
+    (reason, about): Gap,
+    emitted: Option<Target<'_>>,
+    cause: Option<String>,
+    missing_pin: Option<Pin>,
+  ) {
     if reason == NOT_IN_DATA && emitted.is_none() {
       if self.focus().is_some() {
         let (key, subjects) = self.identity(thing, self.now.map_or(NOTHING, |n| n.1), None);
@@ -1302,6 +1387,14 @@ impl Rule {
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "reason": reason, "about": about,
     });
+    if let Some(pin) = missing_pin
+      && !self.shown.is_empty()
+    {
+      gap["shown"] = std::mem::take(&mut self.shown).into();
+      if let Some(points) = pin.constructed {
+        gap["constructed"] = json!(points);
+      }
+    }
     let cause = with(|s| {
       cause.or_else(|| s.cause()).or_else(|| {
         if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
@@ -1315,6 +1408,14 @@ impl Rule {
     if let Some(cause) = cause {
       gap["cause"] = cause.into();
       gap["reason"] = "schema".into();
+    }
+    // A shared search records one gap under the parent key. An explanation
+    // for any affected target needs that gap too, even after deduplication.
+    if let Some(trace) = self.focus()
+      && trace.pending.is_some()
+      && trace.key != key
+    {
+      self.explain_gap(emitted, Some(gap.clone()));
     }
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
@@ -1352,22 +1453,56 @@ impl Rule {
     })
   }
 
+  fn pin_evidence(&self, first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Pin {
+    let at = pin(first, second, emitted, place);
+    let constructed = with(|s| {
+      // A shown witness never supplies the pin. Keep its route on both
+      // an unpinned finding and a gap caused by a missing default pin.
+      let line = if place < 0 && at.as_ref().is_none_or(Value::is_null) {
+        *self.shown_lines.values().next()?
+      } else {
+        s.place(place)?.thing
+      };
+      Some(s.map()?.made.extended(line)?.positions.clone())
+    });
+    Pin { at, constructed }
+  }
+
   /// A finding shows this place too.
   pub fn show(&mut self, label: String, place: i32) -> Result<(), String> {
-    let at = position(place).ok_or_else(|| format!("{label:?} is shown at no place"))?;
+    let Some(at) = position(place) else {
+      if with(|s| s.missing_place(place)) {
+        return Ok(());
+      }
+      return Err(format!("{label:?} is shown at no place"));
+    };
+    let line = with(|s| {
+      if let Some(pins) = &mut s.call.example_pins {
+        pins.shown.insert(label.clone(), place);
+      }
+      let thing = s.place(place)?.thing;
+      s.map()?.made.extended(thing).map(|_| thing)
+    });
+    if let Some(line) = line {
+      self.shown_lines.insert(label.clone(), line);
+    } else {
+      self.shown_lines.remove(&label);
+    }
     self.shown.insert(label, at);
     Ok(())
   }
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = pin(self.now.ok_or("nothing is judged")?.0, place);
+      let (first, second) = self.now.ok_or("nothing is judged")?;
+      let at = self.pin_evidence(first, second, emitted, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
       });
       self.save(reuse::Saved::Reading {
         bound: with(|s| s.call.bound.clone()),
+        search: with(|s| (s.call.unlocated, s.call.local_search)),
         target: emitted.map(|(target, _)| target.clone()),
         value,
         at,
@@ -1449,7 +1584,7 @@ impl Rule {
     &mut self,
     value: f64,
     place: i32,
-    saved: Option<Option<Value>>,
+    saved: Option<Pin>,
     emitted: Option<Target<'_>>,
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
@@ -1458,11 +1593,41 @@ impl Rule {
     let rule = &self.section.rule;
     let readings = Self::readings(rule, &self.unit, own, Some(value))?;
     let checking = drawn && (!own.numbers.is_empty() || rule.limit.break_at);
-    let bound = with(|s| s.call.bound.take());
+    let (bound, unlocated, local) = with(|s| (s.call.bound.take(), s.call.unlocated, s.call.local_search));
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
-    let verdict = self.verdict(&readings, bound.as_ref());
+    let mut verdict = self.verdict(&readings, bound.as_ref());
+    // A search outside a callback belongs to the judgement as a
+    // whole. Coalesce its missing evidence across passing emissions.
+    let mut gap_target = emitted;
+    if matches!(verdict, Ok(None))
+      && let Some(missing) = unlocated.or(local)
+    {
+      verdict = Err(("missing_value".into(), id(missing as i32)));
+      if unlocated.is_some() {
+        gap_target = None;
+      }
+    }
+    // Only a finding needs a pin. A rule with independent evidence can
+    // still prove a pass or point at another place on the map.
+    let pin = if matches!(verdict, Ok(Some(_))) {
+      let pin = saved.unwrap_or_else(|| self.pin_evidence(first, second, emitted, place));
+      if self.section.requires_optional_drawings
+        && pin.at.is_none()
+        && place < 0
+        && let Some(name) = with(|s| {
+          let map = s.map()?;
+          let p = &map.schema.properties[map.drawing_property(first as Thing)?];
+          (!p.required).then(|| p.name.clone())
+        })
+      {
+        verdict = Err(("missing_value".into(), name));
+      }
+      Some(pin)
+    } else {
+      None
+    };
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
     } else {
@@ -1509,7 +1674,7 @@ impl Rule {
     }
     let breach = match verdict {
       Err(gap) => {
-        self.note(first, gap, emitted);
+        self.record_gap(first, gap, gap_target, None, pin);
         return Ok(2);
       }
       Ok(None) => {
@@ -1555,27 +1720,42 @@ impl Rule {
         .chain(held.upper.and_then(|(_, by)| by))
         .map(|at| (at, None)),
     );
-    let at = saved
-      .unwrap_or_else(|| pin(first, place))
-      .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let pin = pin.expect("a breach has a pin decision");
+    if pin.at.is_none() {
+      return Err(format!("{} has no place, so say where the finding points", id(first)));
+    }
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
+    // Reserve the 0.1.0 slot for "at" before Pin::attach fills it.
     let mut finding = json!({
       "key": key,
       "rule": rule.id,
       "version": rule.version,
       "subjects": subjects,
-      "at": at,
+      "at": null,
       "measured": count,
       "unit": unit,
       "severity": held.severity.name(),
       "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
+    pin.attach(&mut finding);
     if breach.slot == 0
       && let Some(bound) = bound
     {
       finding["bound"] = if bound.direction == 1 { "lower" } else { "upper" }.into();
+    }
+    if drawn {
+      with(|s| {
+        if let Some(pins) = &mut s.call.example_pins {
+          pins.shown.insert(String::new(), place);
+          for (name, handle) in std::mem::take(&mut pins.shown) {
+            if pins.nearest.binary_search(&handle).is_ok() {
+              self.example_nearest.push((self.findings.len(), name));
+            }
+          }
+        }
+      });
     }
     if let Some(base) = example_base {
       self.example_values.push((self.findings.len(), base));

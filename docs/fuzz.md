@@ -20,6 +20,11 @@ and run `lox try`. Check proposed gap reasons. For a stop, the example tentative
 the exact rows with `--json` too. Drawings in metres cannot always reproduce grid rounding, a bad row
 or an absent column.
 
+For a finding on a line the rule made, look in the actual answer for
+`constructed` (the vertices in order) and `at` (the pin). Both use integer
+nanodegrees. Try `lox fuzz tests/park/rules/walk_middle.py --seed 17`.
+A successful run shows coverage. A disagreement shows the answers.
+
 ## Try your own rule
 
 ```bash
@@ -35,6 +40,10 @@ or the schema itself. A folder takes one file per stem, preferring Python, then 
 The wheel builds Python. Use a checkout for Rust, TypeScript and building custom measurements. A compiled
 rule elsewhere takes `--schema path/to/schema.toml`. Only run trusted sources and commands. Fuzz can run
 even when an example fails.
+
+Ordinary generated rows supply a real target for every required forward link,
+even on a branch the rule skips. Shrinking keeps the last required entry.
+Deliberately faulty cases can still omit it or give an absent id.
 
 By default each rule gets **64 maps, seed 1**. The command divides the remaining time equally among the
 remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
@@ -67,6 +76,8 @@ the search for that rule. With `--faulty` the expected schema findings are part 
 
 A reference finding can omit `at` if the subject has a vertex to use in the example.
 An explicit `"at": null` means the finding has no pin, even if the subject has a drawing.
+Add `"no_place": true` with that null to request a pinless example.
+Fuzz checks that all ids in the key belong to kinds without geometry.
 A pin at longitude and latitude zero is a real point. When a finding cannot be placed,
 the command exits with 2 and explains why in the rule's `incomplete` field.
 In `--json`, read `failure.map`, `failure.actual`, `failure.expected` and `failure.differences`
@@ -154,7 +165,7 @@ run the remaining checks separately.
 | `ids` | A tied nearest neighbour or a reverse link can use lexical order. Literal IDs in exceptions stay fixed. When a rule uses `precedes`, renaming preserves lexical order so the same end owns the pair. A changed pin or displayed name alone gets advice once per rule. A different verdict, partner in a key, reading, bound, limit or number of occurrences fails. |
 | `pieces` | Checked workers receive a complete snapshot and reply in reverse order. Missing evidence can explain a difference in production. A hole here is a failure. Check `split` for actual multi-piece maps. |
 | `edit` | The host warms its cache, replaces a row and compares with a fresh load. An edit history may matter to a different application. Snapshot rules must agree. |
-| `omit` | Withholding a value may create a gap. A finding that becomes an explicit pass on the same key always fails. For rules that use `knows`, `knows_height` or a check such as `height_um() is None`, fuzz gives advice with both answers if a new finding appears or the rule goes silent on a previous finding. Other rules fail on either change. Counts of wholly absent columns have no per-row verdict. |
+| `omit` | Withholding a value may create a gap. A finding that becomes an explicit pass on the same key fails. For an omitted drawing with `near_drawn`, changing the population is intentional and the change gives advice. With ordinary searches a remaining breach can settle a judgement even when the omitted target no longer has its own pair key. For rules that use `knows`, `knows_height` or a check such as `height_um() is None`, fuzz gives advice with both answers if a new finding appears or the rule goes silent on a previous finding. Other rules fail on either change. Counts of wholly absent columns have no per-row verdict. |
 | `selected` | When two subjects each call `precedes` on the other, judge each end alone on the complete map. Every observed pair key needs an answer. Selecting only the later end normally gives `owner_not_selected` on the earlier end's key. Directed emissions alone carry no such obligation. |
 | `window` | Every explicit passing key in a [covered part](../contract.md#map-coverage) must still pass on the whole map, including repeats. Losing verdicts to `outside_coverage` is fine. A false completeness claim can create a contradiction. |
 

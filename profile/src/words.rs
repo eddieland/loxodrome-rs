@@ -52,6 +52,7 @@ const ALL: &[Word] = &[
     "a number, a length or yes and no of a thing",
     &[Thing, Other],
   ),
+  asks("drawing_state", "checks whether a drawing is known", &[Thing, Other]),
   asks("geometry_of", "opens a named plan", &[Thing, Other, Other]),
   asks("geometry_length", "length seen from above", &[Other]),
   place("geometry_vertex", "a drawn vertex", &[Other, Other]),
@@ -60,6 +61,11 @@ const ALL: &[Word] = &[
   asks("geometry_holds", "whether a shell holds a place", &[Other, Place]),
   asks("text_of", "a text or a choice of a thing", &[Thing, Other]),
   asks("links_to", "whether a link names a thing", &[Thing, Other, Thing]),
+  asks(
+    "incoming",
+    "incoming links in source row order, including repeats",
+    &[Thing, Other],
+  ),
   asks("link_count", "how many links a thing has", &[Thing, Other]),
   asks("link_at", "a thing at a link", &[Thing, Other, Other]),
   asks("position_count", "how many positions a thing has", &[Thing]),
@@ -81,6 +87,11 @@ const ALL: &[Word] = &[
   all(asks("area_holds", "whether a place is in an area", &[Thing, Place])),
   all(asks("area_size", "the size of an area", &[Thing])),
   all(asks("line_length", "the length of a line", &[Thing])),
+  all(place(
+    "nearest_pin",
+    "the first nearly closest place for display",
+    &[Thing, Place],
+  )),
   all(place("line_nearest", "the nearest place of a line", &[Thing, Place])),
   all(place("place_along", "the place so far along a line", &[Thing, Other])),
   all(asks(
@@ -98,6 +109,7 @@ const ALL: &[Word] = &[
     "the direction of a line at a place",
     &[Thing, Place],
   )),
+  asks("vertex_turn_deg", "the signed turn at a drawn vertex", &[Thing, Place]),
   word("turn_deg", "how far one direction is from another", &[Other, Other]),
   asks("left_of", "how far a place is to the left", &[Place, Place, Place]),
   all(place(
@@ -108,14 +120,14 @@ const ALL: &[Word] = &[
   all(asks("crossings", "where two lines cross", &[Thing, Thing])),
   all(asks("own_crossings", "where a line crosses itself", &[Thing])),
   word("along_open", "starts measuring along lines", &[Other, Other, Other]),
-  word(
+  asks(
     "along_slice",
     "selects a stretch of a profile",
     &[Other, Other, Other, Other],
   ),
-  word("along_read", "finds a reading along a line", &[Other, Other, Other]),
-  word("along_stat", "summarizes a stretch", &[Other, Other, Other]),
-  word("along_walk", "lists the readings along a line", &[Other]),
+  asks("along_read", "finds a reading along a line", &[Other, Other, Other]),
+  asks("along_stat", "summarizes a stretch", &[Other, Other, Other]),
+  asks("along_walk", "lists the readings along a line", &[Other]),
   word("along_budget", "limits the steps to measure along lines", &[Other]),
   word("along_steps", "counts the steps to measure along lines", &[]),
   word(
@@ -126,18 +138,38 @@ const ALL: &[Word] = &[
   place("reading_place", "the place of a reading", &[Other, Other]),
   asks("near_place", "which things lie near a place", &[Place, Other, Other]),
   asks(
+    "near_place_drawn",
+    "which drawn things lie near a place",
+    &[Place, Other, Other],
+  ),
+  asks(
     "near_place_if_covered",
     "which things lie near a place if surveyed",
     &[Place, Other, Other],
   ),
   asks("near_thing", "which things lie near a thing", &[Thing, Other, Other]),
   asks(
+    "near_thing_drawn",
+    "which drawn things lie near a thing",
+    &[Thing, Other, Other],
+  ),
+  asks(
     "near_thing_if_covered",
     "which things lie near a thing if surveyed",
     &[Thing, Other, Other],
   ),
   word("line_new", "starts a line that is not on the map", &[]),
+  word(
+    "line_extend",
+    "appends consecutive places and keeps the route for pins",
+    &[Other, Place, Place],
+  ),
   word("line_add", "puts a place at the end of such a line", &[Other, Place]),
+  word(
+    "line_has_extent",
+    "checks for two distinct positions on the plan grid",
+    &[Other],
+  ),
   word("list_new", "starts a list for a measurement", &[]),
   word("list_add", "fills a list for a measurement", &[Other, Other]),
   word("list_count", "how long a list of a measurement is", &[Other]),

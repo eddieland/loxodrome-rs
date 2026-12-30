@@ -42,7 +42,8 @@ class Table:
         needs a finite height at every vertex.
     :param nulls: For each nullable source column give `"unknown"` for a
         missing observation or `"none"` for a known absence where allowed.
-        A column containing nulls needs an explicit policy.
+        Geometry nulls always mean "unknown". Other columns containing
+        nulls need an explicit policy.
     :param units: Map source names to units. A suffix or Arrow metadata
         can supply the unit. Declarations must agree.
 
@@ -116,7 +117,8 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     for batch in batches:
         if target in batch.ids:
             col = batch.names.get(result["property"], batch.table.geometry)
-            raise SchemaError(f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {result['detail']}")
+            where = f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target})"
+            raise SchemaError(f"{where}: {result['key']} {result['detail']}")
     raise SchemaError(result["detail"])
 
 
@@ -225,7 +227,7 @@ def _read(
     name = kind.table
     if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
         raise SchemaError(f"{name}: prefix must be 0 to 63 printable ASCII characters without spaces")
-    spatial = kind.shape != "none"
+    drawing = next((p for p in schema.of(kind) if issubclass(p.type, Geometry)), None)
     table = replace(table, units=unique_names(table.units, SchemaError), nulls=unique_names(table.nulls, SchemaError))
     data = table.data
     arrow = not isinstance(data, Mapping)
@@ -253,31 +255,42 @@ def _read(
                 or not hasattr(values, "__iter__")
             ):
                 raise SchemaError(f"{name}.{key}: expected a named column of values")
-    required = [table.id, table.geometry] if spatial else [table.id]
-    if len(set(required)) != len(required):
+    if drawing is not None and table.id == table.geometry:
         raise SchemaError(f"{name}.{table.id}: id and geometry need different columns")
     if len(set(names)) != len(names):
         duplicate = next(k for k in names if names.count(k) > 1)
         raise SchemaError(f"{name}.{duplicate}: duplicate column")
-    for key in required:
-        if key not in names:
-            raise SchemaError(f"{name}.{key}: missing column")
+    if table.id not in names:
+        raise SchemaError(f"{name}.{table.id}: missing column")
     for key in set(table.nulls) | set(table.units):
-        if key not in names or key in required:
+        if key not in names or key == table.id:
             raise SchemaError(f"{name}.{key}: give units and nulls only for property columns that are present")
-    if not spatial and (table.z is not None or table.crs is not None):
-        raise SchemaError(f"{name}: this kind has no geometry")
+    reserved = {table.id}
+    if drawing is None:
+        if table.z is not None or table.crs is not None:
+            raise SchemaError(f"{name}: this kind has no geometry")
+    else:
+        key = table.geometry
+        reserved.add(key)
+        if key in table.units or table.z not in (None, "m", "mm"):
+            raise SchemaError(f"{name}.{key}: omit units for geometry and set z='m' or 'mm' for XYZ")
+        if key in table.nulls and table.nulls[key] != "unknown":
+            raise SchemaError(f'{name}.{key}: omit the geometry null policy or use "unknown"')
+        if key not in names:
+            drawing = None
+            if table.crs not in (None, "OGC:CRS84"):
+                raise SchemaError(f"{name}.{key}: expected crs='OGC:CRS84', got {table.crs!r}")
+        elif not arrow and table.crs != "OGC:CRS84":
+            raise SchemaError(f"{name}.{key}: declare crs='OGC:CRS84', got {table.crs!r}")
     raw = column(data, name, table.id, None)[0] if arrow else data[table.id]
-    fields = _fields(schema, kind, table, data, [key for key in names if key not in required])
-    if spatial and not arrow and table.crs != "OGC:CRS84":
-        raise SchemaError(f"{name}.{table.geometry}: declare crs='OGC:CRS84', got {table.crs!r}")
+    fields = _fields(schema, kind, table, data, [key for key in names if key not in reserved])
     # GeoPandas exports WKB. Older GEOS can lose later heights in that copy.
     # Check the Arrow metadata, then read the original geometry column.
-    if spatial and arrow and geoframe and gp is not None and isinstance(table.data[table.geometry], gp.GeoSeries):
+    if drawing is not None and geoframe and gp is not None and isinstance(table.data[table.geometry], gp.GeoSeries):
         storage(data, kind, table)
         data = {table.geometry: table.data[table.geometry]}
     if rows is not None:
-        return _recover(schema, kind, table, data, raw, fields, rows, seen)
+        return _recover(schema, kind, table, data, raw, fields, rows, seen, drawing)
 
     expected_ids = len(raw)
     ids = []
@@ -294,6 +307,8 @@ def _read(
     if len(ids) != expected_ids:
         raise SchemaError(f"{name}.{table.id}: column length differs from its values")
     batch = _Batch(table, kind, ids, len(table.prefix), integer_ids, None, schema.kinds.index(kind))
+    if drawing is not None:
+        batch.names[drawing.name] = table.geometry
     for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
         batch.names[prop.name] = key
@@ -321,7 +336,7 @@ def _read(
     # The row reader supplies an unknown cell for every omitted property.
     # This also controls whether the engine knows a kind is present.
     for prop in schema.of(kind):
-        if prop.reverse_of or prop.name in batch.names:
+        if prop.reverse_of or issubclass(prop.type, Geometry) or prop.name in batch.names:
             continue
         if prop.links:
             batch.links.append((prop.number, [None] * len(ids)))
@@ -332,8 +347,8 @@ def _read(
     # A standalone batch is ready for the native loader. A whole map
     # defers its drawings until the last header has been checked.
     if drawings is not None:
-        drawings.append(data if spatial else None)
-    elif spatial:
+        drawings.append(data if drawing is not None else None)
+    elif drawing is not None:
         batch.positions = _positions_of(batch, data)
     return batch
 
@@ -372,7 +387,15 @@ def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: l
         if prop.name in seen:
             raise SchemaError(f"{where}: already supplied as {seen[prop.name]}")
         seen[prop.name] = key
-        values, meta = column(data, name, key, prop) if arrow else (data[key], None)
+        if arrow:
+            values, meta = column(data, name, key, prop)
+        else:
+            # Unbox a NumPy float column without narrowing, as Arrow does.
+            raw = data[key]
+            np = sys.modules.get("numpy")
+            if prop.type is int and np is not None and type(raw) is np.ndarray and raw.dtype.kind == "f":
+                raw = raw.tolist()
+            values, meta = raw, None
         units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         policy = table.nulls.get(key)
         if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
@@ -389,6 +412,7 @@ def _recover(
     fields: Iterable[_Field],
     rows: dict[str, Any],
     seen: dict[str, type[Thing]],
+    drawing: Property | None,
 ) -> _Batch:
     # Send every occurrence through the same edit. Dropping rows or opening
     # them separately loses duplicates, blocked links and search evidence.
@@ -408,15 +432,18 @@ def _recover(
     rows["units"][name] = {}
     if len(output) != len(raw):
         raise SchemaError(f"{name}.{table.id}: column length differs from its values")
-    if kind.shape != "none":
+    if drawing is not None:
         from ._positions import geometry_rows
 
-        drawing = next(p for p in schema.of(kind) if issubclass(p.type, Geometry))
+        batch.names[drawing.name] = table.geometry
         shapes = list(geometry_rows(data, kind, table, drawing))
         if len(shapes) != len(output):
             raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
         for row, shape in zip(output, shapes):
-            row[drawing.name] = shape
+            # A table null denotes an unknown survey, just as it does
+            # in the packed reader. Preserve malformed shapes for diagnosis.
+            if shape is not None:
+                row[drawing.name] = shape
     for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
         batch.names[prop.name] = key
@@ -519,7 +546,7 @@ def _cells(values: Iterable[Any], where: str, prop: Property, policy: str | None
                 raise SchemaError(f"{where} row {i}: expected true or false")
         elif (
             type(value) not in (int, float)
-            or (prop.type is int and type(value) is not int)
+            or (prop.type is int and type(value) is float and not value.is_integer())
             or abs(value) >= 2**53
             or not math.isfinite(value)
             or abs(value * factor) >= 2**53

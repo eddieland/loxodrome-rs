@@ -17,14 +17,16 @@ _BLIND = (
 )
 
 
-def run(old: Path, new: Path, as_json: bool) -> int:
+def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
     files = expectations.rules(old)
     reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
     rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)
-    if as_json:
+    if result is not None:
+        result.update(rules=rules, data=data, limitations=_BLIND)
+    elif as_json:
         print(json.dumps(dict(rules=rules, data=data, limitations=_BLIND), ensure_ascii=False))
     else:
         for rule in rules:
@@ -388,6 +390,8 @@ def _data(old: _Schema, new: _Schema) -> list[Record]:
             if b.get("required") and not (a and a.get("required")):
                 count = b["type"] == "int"
                 reason = "Missing counts give schema.required." if count else "Rows without it are refused."
+                if b["link"]:
+                    reason = "Rows without at least one written id give schema.required_link and are refused."
                 add(
                     "give" if table in old.tables else "table",
                     new.at(key, "required", f"Give {column} ({_type(b)}). {reason}"),

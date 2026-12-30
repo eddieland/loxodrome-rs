@@ -42,6 +42,7 @@
   rustdoc::invalid_codeblock_attributes
 )]
 
+mod angles;
 mod budgets;
 mod layout;
 mod module;
@@ -116,12 +117,16 @@ fn load(file: &str, discover_measurements: bool) -> Result<Layout, String> {
 /// for generated source. Rust kinds need the words but no compiled
 /// measurements, so stale editions can be rebuilt. The other forms use
 /// [`open`]. `source` reads just this file and returns JSON with `layout` and
-/// the source `lines` for review. No file is written.
+/// the source `lines` for review. `engine` returns the built-in measurement
+/// declarations as a layout, ignoring the file. No file is written.
 ///
 /// # Errors
 /// Unknown format, unreadable input or invalid schema. Loading neighbours
 /// can also fail as for [`open`].
 pub fn print(what: &str, file: &str) -> Result<String, String> {
+  if what == "engine" {
+    return read("engine.toml", include_str!("engine.toml")).map(|layout| layout.json());
+  }
   // A proposal needs no generated files, helpers or measurement modules.
   if what == "source" {
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;

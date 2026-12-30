@@ -4,7 +4,15 @@ const ll = p=>[p.lon_ndeg,p.lat_ndeg];
 const degrees = p=>p.map(x=>(x/1e9).toFixed(9)+"°").join(", ");
 const all = Object.values(sets).flat();
 const land = [...byId.values(),...context].filter(t=>t.points?.length);
-const origin = land[0]?.points[0] || ll(all.find(f=>f.at)?.at || {lon_ndeg:0,lat_ndeg:0});
+// A shown place can be the only surveyed position in the inspection.
+function firstPosition() {
+  if (land.length) return land[0].points[0];
+  for (const f of all) {
+    const point = f.at || (f.shown && Object.values(f.shown)[0]);
+    if (point) return ll(all.find(row=>row.at)?.at || point);
+  }
+}
+const origin = firstPosition();
 function plane([lon0,lat0]) {
   const rad = Math.PI/180e9, e2 = 0.0066943799901413165;
   const sin0 = Math.sin(lat0*rad), cos0 = Math.cos(lat0*rad);
@@ -22,7 +30,7 @@ function plane([lon0,lat0]) {
     return [x*stretch,y*stretch];
   };
 }
-const xy = plane(origin);
+const xy = origin && plane(origin);
 for (const t of land) {
   t.coords=t.points;
   t.points=t.coords.map(xy);
@@ -86,12 +94,18 @@ function scaleBar(k,w,h) {
 }
 
 function evidence(f) {
+  // A named subject can have a drawing without supplying a pin for this key.
   const things = [...new Set(f.subjects.map(id=>byId.get(id)).filter(t=>t?.points))];
-  const at = f.at ? ll(f.at) : things[0]?.coords[0];
-  if (!at) return null;
-  const places = [[f.at?"Pin":"Subject start",at],...Object.entries(f.shown||{}).map(([s,p])=>[s,ll(p)])];
+  const at = f.no_place || (f.reason && f.shown) ? null : f.at ? ll(f.at) : things[0]?.coords[0];
+  const places = Object.entries(f.shown||{}).map(([s,p])=>[s,ll(p)]);
+  if (at) places.unshift([f.at?"Pin":"Subject start",at]);
+  if (!places.length) return null;
+  if (f.constructed?.length) {
+    const coords = f.constructed.map(ll);
+    things.push({id:"Constructed line",shape:"constructed",coords,points:coords.map(xy)});
+  }
   const ends = places.map(([,p])=>xy(p));
-  return {things,places,ends,pin:ends[0]};
+  return {things,places,ends,pin:at ? ends[0] : null};
 }
 for (const f of all) f.plan = evidence(f);
 const extent = plan=>plan.ends.concat(plan.things.flatMap(t=>t.points));
@@ -99,33 +113,41 @@ const local = land.every(t=>t.points.every(p=>Math.hypot(...p)<20000)) &&
   all.every(f=>!f.plan || f.plan.ends.every(p=>Math.hypot(...p)<20000));
 const offsets = p=>p.map(x=>x.toFixed(3)).join(" m E, ")+" m N";
 
+// The small plans have no labels. Keep each witness beside the plan.
+function shownWithoutPin(f) {
+  if (!f.plan || f.plan.pin) return "";
+  return f.plan.places.map(([name,pt])=>html`<div><code>${name} · ${degrees(pt)}</code></div>`);
+}
+
 // Shows are named places. Their separation need not be the reading.
 function span(f) {
   const [p,q,...more] = f.plan.ends;
-  if (!q || more.length || !f.limit || f.bound) return false;
+  if (!f.plan.pin || !q || more.length || !f.limit || f.bound) return false;
   const factor = get({mm:1000,cm:100,m:1,km:.001},f.unit);
   return Math.round(Math.hypot(p[0]-q[0],p[1]-q[1])*factor)===f.measured;
 }
 function measure(f,to,small=false) {
-  const [p,...others] = f.plan.ends.map(to);
-  return [span(f) ? path([p,others[0]],"distance") : "",
-    others.map(q=>dot(q,small?3:4,"end")),dot(p,small?3:5,"pin")];
+  const points = f.plan.ends.map(to);
+  const pin = f.plan.pin && points.shift();
+  return [span(f) ? path([pin,points[0]],"distance") : "",
+    points.map(q=>dot(q,small?3:4,"end")),pin ? dot(pin,small?3:5,"pin") : ""];
 }
 // Place type after the marks, never move an endpoint to make room for it.
 function labels(f,to,w,h,obstacles=[]) {
-  const {ends,things} = f.plan;
-  const [p,q] = ends.map(to);
+  const {ends,things,places,pin} = f.plan;
+  const points = ends.map(to);
+  const [p,q] = points;
   const used = [[w-23,25,14,24],[74,h-15,67,13],...obstacles];
   const reserve = ([x,y]) => used.push([x,y,7,7]);
   for (const t of things) t.points.map(to).forEach(reserve);
-  reserve(p);
-  if (q) {
+  (pin ? [p] : points).forEach(reserve);
+  if (pin && q) {
     for (let i=1;i<=12;i++) reserve(p.map((x,j)=>x+(q[j]-x)*i/12));
   }
   function place([x,y],s,value=false) {
     if (x<0 || y<0 || x>w || y>h) return "";
     const half = s.length*(value?5.1:4.5)+3;
-    const side = value && Math.abs(p[1]-q[1])>Math.abs(p[0]-q[0]);
+    const side = value && pin && q && Math.abs(p[1]-q[1])>Math.abs(p[0]-q[0]);
     for (const d of [21,36,52,70]) {
       const above = [[x,y-d],[x,y+d]];
       const across = [[x+half+d-10,y],[x-half-d+10,y]];
@@ -139,7 +161,9 @@ function labels(f,to,w,h,obstacles=[]) {
     }
     return "";
   }
-  return [span(f)?place(midpoint(p,q),reading(f),true):"",ends.slice(1).map((pt,i)=>place(to(pt),f.plan.places[i+1][0],true)),things.map(t=>place(to(t.points[0]),t.id))];
+  return [span(f)?place(midpoint(p,q),reading(f),true):"",
+    points.map((pt,i)=>pin && i===0 ? "" : place(pt,places[i][0],true)),
+    things.map(t=>place(to(t.points[0]),t.id))];
 }
 function grid(view,w,h) {
   const step = 10**Math.floor(Math.log10(95/view.k));

@@ -68,12 +68,14 @@ execFileSync("uv", [
 const source = wheel ? [resolve(wheel)] : ["--find-links", work, pythonPin];
 execFileSync("uv", ["pip", "install", "--no-index", "--no-build", ...source], { cwd, env });
 
-// Compile the four files from the installed wheel's README and run the installed Node example verbatim.
+// Compile the tree example from the installed wheel's README and run the installed Node example verbatim.
 const pythonReadme = execFileSync("uv", [
   "run", "python", "-I", "-c", 'from importlib.metadata import metadata; print(metadata("loxodrome")["Description"])',
 ], { cwd, env, encoding: "utf8" });
 for (const directory of ["rules", "data"]) mkdirSync(resolve(cwd, directory));
-for (const file of ["schema.toml", "rules/tree_load.py", "rules/tree_load.toml", "data/rows.json"]) {
+const exampleFiles = ["schema.toml", "rules/tree_load.py", "data/rows.json"];
+if (pythonReadme.includes("`rules/tree_load.toml`\n\n```toml")) exampleFiles.push("rules/tree_load.toml");
+for (const file of exampleFiles) {
   const block = pythonReadme.split("`" + file + "`\n\n```")[1].split("```")[0];
   writeFileSync(resolve(cwd, file), block.slice(block.indexOf("\n") + 1));
 }
@@ -97,6 +99,7 @@ const report: Report = await judge("{}", JSON.stringify({ covers }), [new Uint8A
 const missing: string[] | undefined = report.missing_tables?.swing;
 const build: { version: number, module: string, source?: string } = report.builds["swing.room"];
 const value: number | undefined = report.findings[0]?.limit.value;
+const vertex: number | undefined = report.findings[0]?.constructed?.[0]?.lon_ndeg;
 for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
   const subjects: string[] = answer.subjects;

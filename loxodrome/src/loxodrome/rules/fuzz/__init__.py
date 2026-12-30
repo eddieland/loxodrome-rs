@@ -27,6 +27,7 @@ from loxodrome.rules.fuzz.search import CHECKS
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add the source and replay options to lox."""
     parser = commands.add_parser("fuzz", help=__doc__, description=__doc__)
+    parser.set_defaults(structured=False)
     parser.add_argument("source", type=Path, help="rule in rules/ or folder with schema.toml")
     parser.add_argument("--schema", type=Path, help="schema.toml for a compiled .wasm file")
     parser.add_argument(
@@ -146,7 +147,9 @@ def run(args: argparse.Namespace) -> int:
             if not args.json:
                 _print(report)
             reports.append(report)
-    if args.json:
+    if args.structured:
+        args.result = {"seed": args.seed, "rules": reports}
+    elif args.json:
         print(json.dumps({"seed": args.seed, "rules": reports}, ensure_ascii=False))
     if any("error" in r or "incomplete" in r for r in reports):
         return 2

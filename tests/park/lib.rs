@@ -50,6 +50,8 @@ pub mod kinds {
 )]
 pub mod rules {
   loxodrome_rules::rules!(
+    walk_first,
+    walk_sideways,
     chute_drops,
     chute_band,
     chute_bare,
@@ -57,6 +59,7 @@ pub mod rules {
     chute_surveys,
     chute_enters,
     chute_turns,
+    chute_bend,
     chute_shade,
     chute_ends,
     chute_grade,
@@ -65,12 +68,14 @@ pub mod rules {
     frame_posts,
     frame_sheet,
     net_tested,
+    permit_signed,
     pit_sides,
     pit_size,
     post_apron,
     post_clear,
     post_depth,
     post_doubles,
+    post_entries,
     post_keeps,
     post_load,
     post_near,
@@ -82,6 +87,9 @@ pub mod rules {
     post_room,
     slide_offset,
     slide_total,
-    post_stops
+    post_stops,
+    walk_outline,
+    walk_middle,
+    walk_pace
   );
 }

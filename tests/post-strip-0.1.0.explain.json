@@ -1,0 +1,404 @@
+{
+  "rule": "post.strip",
+  "text": "Two frames carried by a post must enclose one simple strip.",
+  "version": 1,
+  "link": null,
+  "trial": false,
+  "status": "finding",
+  "occurrences": [
+    {
+      "status": "finding",
+      "subjects": [
+        "P"
+      ],
+      "at": {
+        "lat_ndeg": 8221,
+        "lon_ndeg": 8983,
+        "xy_um": [
+          999983,
+          909031
+        ]
+      },
+      "explicit": true,
+      "shown": {},
+      "readings": [
+        {
+          "name": "max_crossings",
+          "unit": "",
+          "sense": "at_most",
+          "measured": 1
+        }
+      ],
+      "ends": [
+        {
+          "id": "P",
+          "cases": [
+            {
+              "when": {},
+              "limits": [
+                {
+                  "name": "max_crossings",
+                  "value": 0,
+                  "source": null,
+                  "result": "finding"
+                }
+              ],
+              "result": "finding"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "name": "max_crossings",
+          "to": 0,
+          "delta": -1,
+          "unit": ""
+        }
+      ],
+      "reads": [
+        {
+          "id": "P",
+          "property": "carries",
+          "known": true,
+          "value": 2,
+          "op": "link_count"
+        },
+        {
+          "id": "P",
+          "property": "carries",
+          "known": true,
+          "index": 0,
+          "value": "L",
+          "op": "link_at"
+        },
+        {
+          "id": "L",
+          "value": "slide",
+          "op": "kind"
+        },
+        {
+          "id": "P",
+          "property": "carries",
+          "known": true,
+          "index": 1,
+          "value": "R",
+          "op": "link_at"
+        },
+        {
+          "id": "R",
+          "value": "slide",
+          "op": "kind"
+        },
+        {
+          "id": "L",
+          "at": {
+            "lat_ndeg": 0,
+            "lon_ndeg": 0,
+            "id": "L",
+            "xy_um": [
+              0,
+              0
+            ]
+          },
+          "index": 0,
+          "op": "place_on"
+        },
+        {
+          "id": "L",
+          "value": 2,
+          "op": "position_count"
+        },
+        {
+          "id": "L",
+          "at": {
+            "lat_ndeg": 9044,
+            "lon_ndeg": 0,
+            "id": "L",
+            "xy_um": [
+              0,
+              1000034
+            ]
+          },
+          "index": 1,
+          "op": "place_on"
+        },
+        {
+          "id": "L",
+          "other": "L",
+          "at": {
+            "lat_ndeg": 0,
+            "lon_ndeg": 0,
+            "id": "L",
+            "xy_um": [
+              0,
+              0
+            ]
+          },
+          "to": {
+            "lat_ndeg": 9044,
+            "lon_ndeg": 0,
+            "id": "L",
+            "xy_um": [
+              0,
+              1000034
+            ]
+          },
+          "value": 1000.034,
+          "unit": "mm",
+          "op": "place_distance"
+        },
+        {
+          "id": "R",
+          "at": {
+            "lat_ndeg": 0,
+            "lon_ndeg": 8983,
+            "id": "R",
+            "xy_um": [
+              999983,
+              0
+            ]
+          },
+          "index": 0,
+          "op": "place_on"
+        },
+        {
+          "id": "R",
+          "value": 3,
+          "op": "position_count"
+        },
+        {
+          "id": "R",
+          "at": {
+            "lat_ndeg": 9948,
+            "lon_ndeg": 8983,
+            "id": "R",
+            "xy_um": [
+              999983,
+              1099993
+            ]
+          },
+          "index": 1,
+          "op": "place_on"
+        },
+        {
+          "id": "R",
+          "other": "R",
+          "at": {
+            "lat_ndeg": 0,
+            "lon_ndeg": 8983,
+            "id": "R",
+            "xy_um": [
+              999983,
+              0
+            ]
+          },
+          "to": {
+            "lat_ndeg": 9948,
+            "lon_ndeg": 8983,
+            "id": "R",
+            "xy_um": [
+              999983,
+              1099993
+            ]
+          },
+          "value": 1099.993,
+          "unit": "mm",
+          "op": "place_distance"
+        },
+        {
+          "id": "R",
+          "at": {
+            "lat_ndeg": 8139,
+            "lon_ndeg": 9881,
+            "id": "R",
+            "xy_um": [
+              1099948,
+              899964
+            ]
+          },
+          "index": 2,
+          "op": "place_on"
+        },
+        {
+          "constructed": true,
+          "value": 6,
+          "op": "position_count"
+        },
+        {
+          "constructed": true,
+          "points": [
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                0
+              ]
+            },
+            {
+              "lat_ndeg": 9044,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                1000034
+              ]
+            },
+            {
+              "lat_ndeg": 8139,
+              "lon_ndeg": 9881,
+              "xy_um": [
+                1099948,
+                899964
+              ]
+            },
+            {
+              "lat_ndeg": 9948,
+              "lon_ndeg": 8983,
+              "xy_um": [
+                999983,
+                1099993
+              ]
+            },
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 8983,
+              "xy_um": [
+                999983,
+                0
+              ]
+            },
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                0
+              ]
+            }
+          ],
+          "known": true,
+          "value": [
+            {
+              "lat_ndeg": 8221,
+              "lon_ndeg": 8983,
+              "xy_um": [
+                999983,
+                909031
+              ]
+            }
+          ],
+          "op": "own_crossings"
+        }
+      ],
+      "code": null,
+      "finding": {
+        "key": "post.strip/P",
+        "rule": "post.strip",
+        "version": 1,
+        "subjects": [
+          "P"
+        ],
+        "at": {
+          "lat_ndeg": 8221,
+          "lon_ndeg": 8983
+        },
+        "measured": 1,
+        "unit": "",
+        "severity": "error",
+        "limit": {
+          "name": "max_crossings",
+          "certain": true,
+          "alternatives": [],
+          "value": 0,
+          "where": {}
+        },
+        "shown": {}
+      },
+      "origin": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 0
+      },
+      "things": [
+        {
+          "id": "P",
+          "kind": "post",
+          "shape": "point",
+          "points": [
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                0
+              ]
+            }
+          ],
+          "row": 1
+        },
+        {
+          "id": "L",
+          "kind": "slide",
+          "shape": "line",
+          "points": [
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                0
+              ]
+            },
+            {
+              "lat_ndeg": 9044,
+              "lon_ndeg": 0,
+              "xy_um": [
+                0,
+                1000034
+              ]
+            }
+          ],
+          "row": 1
+        },
+        {
+          "id": "R",
+          "kind": "slide",
+          "shape": "line",
+          "points": [
+            {
+              "lat_ndeg": 0,
+              "lon_ndeg": 8983,
+              "xy_um": [
+                999983,
+                0
+              ]
+            },
+            {
+              "lat_ndeg": 9948,
+              "lon_ndeg": 8983,
+              "xy_um": [
+                999983,
+                1099993
+              ]
+            },
+            {
+              "lat_ndeg": 8139,
+              "lon_ndeg": 9881,
+              "xy_um": [
+                1099948,
+                899964
+              ]
+            }
+          ],
+          "row": 2
+        }
+      ],
+      "map_edit": null,
+      "source_help": "No source line recorded — rerun lox explain with --rule pointing to the Python source or use make explain with rule=FILE for Rust or TypeScript."
+    }
+  ],
+  "format": 1,
+  "key": "post.strip/P",
+  "map": "tests/post-strip-0.1.0.lox",
+  "profile": null
+}

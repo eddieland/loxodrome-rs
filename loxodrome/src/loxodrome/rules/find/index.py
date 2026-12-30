@@ -67,7 +67,7 @@ def _offline() -> Iterator[None]:
 
 class _Cache:
     # Bump this when the shape or meaning of core.expectations changes.
-    version = 2
+    version = 5
 
     def __init__(self, schema: Schema) -> None:
         self.path = schema.folder / ".lox-find.json"

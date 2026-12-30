@@ -24,7 +24,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place
 from loxodrome.rules.quantities import Length, Quantity
-from loxodrome.rules.schema import Line, Schema, Thing
+from loxodrome.rules.schema import Line, Links, Property, Schema, Thing
 
 _Function = TypeVar("_Function", bound=Callable[..., Any])
 
@@ -156,13 +156,66 @@ class _Neighbours(Sequence[_Near]):
         return cast(_Near, self.kinds[core.kind(one)](one))
 
 
+def incoming(thing: Thing, link: Links[_Near], /) -> Links[_Near]:
+    """One source per forward entry, including repeats.
+
+    Give a reverse property as in `incoming(post, Post.carries)`. Order is
+    concrete kind number, live table row and forward list position.
+    Incomplete evidence gives the same gap as reading `post.carries`.
+    """
+    prop = cast(Property, link)
+    if not isinstance(prop, Property) or prop.reverse_of is None or not isinstance(thing, prop.owner):
+        raise TypeError("incoming needs a reverse list of this kind")
+    found = core.incoming(thing._n, prop.number)
+    if found < 0:
+        raise prop.missing(thing, "missing_link")
+    return tuple(_Neighbours[_Near](found, thing.schema.kinds))
+
+
+def line_through(places: Iterable[Place], /) -> Line:
+    """Join two or more places in order for this judgement. Repeat the first to close.
+
+    Use places from any drawings. Heights remain optional. A path collapsed
+    on the plan grid or extending over 20 km from its start raises NoVerdict.
+    Fewer than two places or an expired place stops the rule. Neither the
+    line nor a place on it can be the origin of a nearby search.
+    """
+    try:
+        line = core.line_new()
+        first = None
+        count = 0
+        for point in places:
+            if not isinstance(point, Place):
+                raise TypeError("line_through takes places from this judgement")
+            count = core.line_extend(line, point._n, point._n)
+            if count < 0:
+                why = core.why()
+                if why < 0:
+                    raise ValueError("line_through needs places from this judgement")
+                raise Unknown("line_through", why)
+            if first is None:
+                first = point
+        if first is None or count < 2:
+            raise ValueError("line_through needs at least two places")
+        if core.line_has_extent(line) != 1:
+            raise NoVerdict("too_short", core.id_of(core.place_thing(first._n)))
+        return Line(line)
+    except NoVerdict:
+        raise
+    except Exception as wrong:
+        vars(_now).setdefault("fault", wrong)
+        raise
+
+
 def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
     """Find things of this kind within a plan distance, nearest first.
 
     Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
     Searching from a thing excludes itself. Searching from its place can
     return that same thing. Ties use id order. Points in an area have zero
-    distance to it. Declare enough `reach` on the rule.
+    distance to it. Declare enough `reach` on the rule. An unlocated row
+    of the requested kind leaves the matches available. A breach stands,
+    but a pass or empty return becomes a gap naming that row.
 
     A missing table, an incomplete survey or a rejected row can raise
     NoVerdict, including during iteration. A prefix can still be usable.
@@ -173,17 +226,30 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     return result
 
 
+def near_drawn(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
+    """Search only drawn neighbours. The centre still needs a place.
+
+    This allows a pass despite unlocated members of the requested kind.
+    Missing tables, rejected rows and survey edges still matter as for `near`.
+    """
+    result = _near(kind, to, within, False, drawn=True)
+    assert result is not None
+    return result
+
+
 def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near] | None:
     """Search as for `near`, returning None if the survey cannot cover the search.
 
-    An empty sequence is a completed search. None keeps a pending gap.
+    Unlocated rows still prevent a pass. None keeps a pending gap.
     Use `Measured(n).so_far()` only when the completed searches prove a
     lower bound. Other missing data can still raise NoVerdict.
     """
     return _near(kind, to, within, True)
 
 
-def _near(kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool) -> Sequence[_Near] | None:
+def _near(
+    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False
+) -> Sequence[_Near] | None:
     try:
         kinds: list[type[Thing]] = _now.kinds if hasattr(_now, "kinds") else []
         if not (isinstance(kind, type) and issubclass(kind, Thing) and kind.table):
@@ -197,7 +263,9 @@ def _near(kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool
             if issubclass(one, kind):
                 core.list_add(numbers, number)
         core.why()
-        if if_covered:
+        if drawn:
+            find = core.near_place_drawn if isinstance(to, Place) else core.near_thing_drawn
+        elif if_covered:
             find = core.near_place_if_covered if isinstance(to, Place) else core.near_thing_if_covered
         else:
             find = core.near_place if isinstance(to, Place) else core.near_thing
@@ -437,9 +505,12 @@ __all__ = [
     "edited",
     "editions",
     "engine_word",
+    "incoming",
+    "line_through",
     "measurement",
     "named_in",
     "near",
+    "near_drawn",
     "near_if_covered",
     "raise_fault",
 ]

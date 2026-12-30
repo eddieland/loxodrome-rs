@@ -52,6 +52,7 @@ pub fn open<F: FnOnce()>(
   }
   let mut map = Map::new(schema)?;
   let mut frame = Vec::new();
+  let mut offsets = vec![0; map.schema.tables().count()];
   for number in 1.. {
     let reading = |error| read_error(error, number);
     let mut size = [0; 4];
@@ -72,7 +73,12 @@ pub fn open<F: FnOnce()>(
     frame.resize(length, 0);
     input.read_exact(&mut frame).map_err(reading)?;
     batch(&map, &frame)
-      .and_then(|batch| map.append(&batch))
+      .and_then(|batch| {
+        let offset = &mut offsets[usize::from(batch.kind)];
+        map.append(&batch, *offset)?;
+        *offset += batch.ids.len();
+        Ok(())
+      })
       .map_err(|why| {
         let why = why.trim_end_matches('.');
         format!("Packed frame {number}: {why}. Rebuild the frame after correcting the source.")
@@ -124,7 +130,7 @@ impl<'a> Bytes<'a> {
 
   fn cell(&mut self, p: &Property, cells: &mut Cells<'a>) -> Result<(), String> {
     let [tag] = self.take()?;
-    if tag > 2 || (tag == 1 && !p.optional && p.link != "several") || (tag == 0 && p.required) {
+    if tag > 2 || (tag == 1 && !p.optional && p.link != "several") || (tag == 0 && p.required && p.link.is_empty()) {
       return Err(format!("invalid presence tag for {}", p.column()));
     }
     match cells {
@@ -148,11 +154,12 @@ impl<'a> Bytes<'a> {
         1 => EMPTY,
         _ => {
           let n = f64::from_le_bytes(self.take()?);
-          if !n.is_finite()
-            || n.abs() >= super::TOO_LARGE
-            || (p.holds != "float" && n.fract() != 0.0)
-            || (p.holds == "bool" && !matches!(n, 0.0 | 1.0))
-          {
+          let valid = match p.holds.as_str() {
+            "float" => n.abs() < super::TOO_LARGE,
+            "bool" => matches!(n, 0.0 | 1.0),
+            _ => super::exact(n).is_some(),
+          };
+          if !valid {
             let mut advice = super::advice::value(p, true);
             if !p.required {
               advice.push_str(" If the value is unknown, omit it at export (tag 0 with no payload).");
@@ -292,6 +299,12 @@ mod tests {
     assert_eq!(map.links(1, 3), Some(&[0][..]));
     assert_eq!(map.text(0, 1), crate::map::TEXT_EMPTY);
     assert_eq!(map.number(0, 4), 7000.);
+    assert_eq!(map.number(0, 5), 5.);
+    for count in [5.5, crate::rows::TOO_LARGE, f64::INFINITY, f64::NAN] {
+      let mut wrong = a[..a.len() - 8].to_vec();
+      wrong.extend(count.to_le_bytes());
+      assert!(read(&file(&[&wrong, b])).unwrap_err().contains("whole number"));
+    }
     assert!(map.number(0, 0).is_nan());
     assert!(map.missing_table(4).is_none());
     assert!(map.missing_table(3).is_some());

@@ -12,6 +12,7 @@ from types import FrameType
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded
+from loxodrome.rules.order import reachable
 
 
 class _TooLong(BaseException):
@@ -39,9 +40,15 @@ def within(seconds: float, rule: Loaded) -> Iterator[None]:
     def stop(_number: int, frame: FrameType | None) -> None:
         if is_over:  # It comes again and again, so also while the last one is told.
             return
-        while frame and Path(frame.f_code.co_filename) != rule.file:
+        where = ""
+        advice = "Look for a loop that does not end, or for a loop in a loop."
+        while frame:
+            if not where and Path(frame.f_code.co_filename) == rule.file:
+                where = f", line {frame.f_lineno}"
+            if frame.f_code is reachable.__code__:
+                advice = "Each call to reachable searches afresh. Check how many starts visit the same component."
             frame = frame.f_back
-        raise _TooLong(f", line {frame.f_lineno}" if frame else "")
+        raise _TooLong(f"{where}. {advice}")
 
     seconds *= rule.times
     before = signal.signal(signal.SIGALRM, stop)
@@ -52,8 +59,7 @@ def within(seconds: float, rule: Loaded) -> Iterator[None]:
     except _TooLong as where:
         is_over = True
         raise SchemaError(
-            f"{rule.rule.id}: it takes more than {seconds:g} s, and was at {rule.file}{where}. Look for a loop that "
-            "does not end, such as one along links that lead back, or for a loop in a loop. "
+            f"{rule.rule.id}: it takes more than {seconds:g} s, and was at {rule.file}{where} "
             + core.how_to_ask(rule.rule.id, rule.times)
         ) from None
     finally:

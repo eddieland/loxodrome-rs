@@ -41,6 +41,23 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
     let targets: Vec<(String, String)> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     facts["reports"] = json!(targets);
   }
+  if section(module, "lox.reachable").is_some() {
+    facts["reachable"] = json!(true);
+  }
+  if section(module, "lox.in_order").is_some() {
+    facts["in_order"] = json!(true);
+  }
+  if let Some(bytes) = section(module, "lox.calls")
+    && let Ok(calls) = serde_json::from_slice::<Vec<String>>(bytes)
+  {
+    facts["calls"] = json!(calls);
+  }
+  // Older modules only mark the presence of a test, with an empty section.
+  if let Some(bytes) = section(module, "lox.asks_known")
+    && let Ok(properties) = serde_json::from_slice::<Vec<usize>>(bytes)
+  {
+    facts["known_properties"] = json!(properties);
+  }
   let mut reads = Reads::default();
   let file = facts["files"][0].as_str().unwrap_or_default();
   let symbolic = file.ends_with(".py") || file.ends_with(".ts");
@@ -156,10 +173,16 @@ impl Reads {
         self.sites.push(json!({"word":word, "via":export, "when":"possible"}));
         // A table can contain an imported word. Its operands are unknown.
         match word {
-          "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
+          "near_thing"
+          | "near_place"
+          | "near_place_drawn"
+          | "near_place_if_covered"
+          | "near_thing_drawn"
+          | "near_thing_if_covered" => {
             self.uncertain.insert("near".into());
           }
-          "number_of" | "text_of" | "written" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
+          "number_of" | "text_of" | "drawing_state" | "written" | "incoming" | "link_count" | "links_to"
+          | "geometry_of" | "link_at" => {
             self.uncertain.insert(word.into());
           }
           _ => {}
@@ -213,7 +236,12 @@ impl Reads {
             } else if from == "core" {
               if matches!(
                 word,
-                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered"
+                "near_thing"
+                  | "near_place"
+                  | "near_place_drawn"
+                  | "near_place_if_covered"
+                  | "near_thing_drawn"
+                  | "near_thing_if_covered"
               ) {
                 // The shared compiler builds a list from the last imported kind
                 // mask immediately before calling near. Rust uses literal
@@ -228,14 +256,19 @@ impl Reads {
             if !symbolic && from == "core" {
               // Only an immediate at the exact argument position proves a slot.
               let slot = match word {
-                "number_of" | "text_of" | "written" | "link_count" => Some(&last),
+                "number_of" | "text_of" | "drawing_state" | "written" | "incoming" | "link_count" => Some(&last),
                 "links_to" | "geometry_of" | "link_at"
                   if matches!(last, Operator::I32Const { .. } | Operator::LocalGet { .. }) =>
                 {
                   Some(&before)
                 }
                 "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
-                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
+                "near_thing"
+                | "near_place"
+                | "near_place_drawn"
+                | "near_place_if_covered"
+                | "near_thing_drawn"
+                | "near_thing_if_covered" => {
                   near = true;
                   None
                 }
@@ -251,6 +284,9 @@ impl Reads {
                 _ => None,
               };
               match slot {
+                Some(Operator::I32Const { value: -1 }) if word == "drawing_state" => {
+                  self.uncertain.insert(word.into());
+                }
                 Some(Operator::I32Const { value }) => {
                   self.slots.insert(*value);
                   site(json!({"slot":value}));

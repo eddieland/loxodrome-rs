@@ -8,8 +8,12 @@ use wasmparser::{Parser, Payload};
 
 use crate::stack::Named;
 
+/// Index in the rule's file list and one-based line number.
+pub type Site = (usize, u32);
+
 /// What the build left in a module about that: `lox-compile --lines` and
 /// `lox-schema finish-lines`.
+#[derive(Default)]
 pub struct Lines {
   context: Option<Context<EndianRcSlice<LittleEndian>>>,
   /// DWARF counts from here.
@@ -45,6 +49,17 @@ impl Lines {
   /// Without lines a profile can still say which words a rule asks.
   pub const fn are_there(&self) -> bool {
     self.context.is_some()
+  }
+
+  /// The innermost line of the rule at this instruction, including inlined
+  /// calls.
+  pub fn site(&self, offset: usize) -> Option<Site> {
+    let named = self.at(offset).into_iter().find(|one| !one.file.is_empty())?;
+    Some((self.files.iter().position(|file| *file == named.file)?, named.line))
+  }
+
+  pub fn source(&self, (file, line): Site) -> (&str, u32) {
+    (&self.files[file], line)
   }
 
   /// The functions at this place of the module, the innermost first: more than

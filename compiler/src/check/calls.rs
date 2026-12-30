@@ -27,52 +27,74 @@ const AT: u64 = 4;
 const VALUE: u64 = 8;
 const SHOWN: u64 = 16;
 
-/// Words of things and of what was measured on them.
-fn words_of(kind: &Type) -> Vec<&'static str> {
+/// Library methods with the receiver that declares each one. Keep this
+/// information at resolution time, before lowering adds calls of its own.
+fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
+  let mut all = Vec::new();
+  let mut add = |owner: &'static str, words: &[&'static str]| {
+    all.extend(words.iter().map(|&word| (owner, word)));
+  };
   match kind {
     Type::Thing(kinds) => {
-      let mut all = vec!["name_in_finding", "knows", "links_to", "precedes", "written"];
+      add(
+        "Thing",
+        &["name_in_finding", "knows", "links_to", "precedes", "written"],
+      );
       for (base, words) in [
-        (POINT, &["place", "distance_to"][..]),
-        (
-          LINE,
-          &["start", "end", "places", "length", "nearest", "distance_to"][..],
-        ),
-        (AREA, &["places", "holds", "square_meters", "distance_to"][..]),
+        (POINT, &["place"][..]),
+        (LINE, &["start", "end", "places", "length", "nearest"][..]),
+        (AREA, &["places", "holds", "square_meters"][..]),
       ] {
         if kinds.is(base) {
-          all.extend(words);
+          add(crate::types::BASES[base], words);
+          add("Ground", &["distance_to"]);
         }
       }
-      all
     }
-    Type::Quantity(_) => vec!["count", "rounded", "part_of"],
-    Type::Profile => vec![
-      "first",
-      "up_to",
-      "trim",
-      "between",
-      "min",
-      "max",
-      "at",
-      "mean",
-      "max_rate",
-      "share_below",
-      "rate_at",
-      "length",
-      "readings",
-    ],
-    Type::Place => vec!["distance_to"],
-    Type::Geometry("GeoPoint") => vec!["place"],
-    Type::Geometry("GeoLine") => vec!["start", "end", "length"],
-    Type::Geometry("GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length", "height_at", "knows_height"],
-    Type::Geometry("GeoPolygon") => vec!["holds", "square_meters"],
-    Type::Ground => vec!["distance_to"],
-    Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
-    Type::Measured => vec!["at", "show", "lower_bound", "upper_bound", "so_far"],
-    Type::List(_) => vec!["append", "sort"],
-    _ => vec![],
+    Type::Quantity(_) => add("Quantity", &["count", "rounded", "part_of"]),
+    Type::Profile => add(
+      "Profile",
+      &[
+        "first",
+        "up_to",
+        "trim",
+        "between",
+        "min",
+        "max",
+        "at",
+        "mean",
+        "max_rate",
+        "share_below",
+        "rate_at",
+        "length",
+        "readings",
+      ],
+    ),
+    Type::Place | Type::Ground => add("Ground", &["distance_to"]),
+    Type::Geometry("GeoPoint") => add("GeoPoint", &["place"]),
+    Type::Geometry(line @ ("GeoLine" | "GeoLineZ" | "GeoLineMaybeZ")) => {
+      add("GeoLine", &["start", "end", "length"]);
+      if *line != "GeoLine" {
+        add("GeoLineZ", &["height_at", "knows_height"]);
+      }
+    }
+    Type::Geometry("GeoPolygon") => add("GeoPolygon", &["holds", "square_meters"]),
+    Type::Surveyed | Type::MaybeSurveyed => {
+      add("Ground", &["distance_to"]);
+      add(
+        if *kind == Type::Surveyed {
+          "Surveyed"
+        } else {
+          "MaybeSurveyed"
+        },
+        &["height_um"],
+      );
+    }
+    Type::Measured => add("Measured", &["at", "show", "lower_bound", "upper_bound", "so_far"]),
+    Type::List(_) => add("list", &["append", "sort"]),
+    _ => {}
   }
+  all
 }
 
 impl Body<'_, '_> {
@@ -92,6 +114,22 @@ impl Body<'_, '_> {
       Some(Item::Quantity(number)) => return self.quantity(number, values, named, at, out),
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
+      Some(Item::Known("in_order")) => return self.in_order(values, named, at, out),
+      Some(Item::Known("reachable")) => return self.reachable(values, named, at, out),
+      Some(Item::Known(word @ "is_drawn")) => {
+        let ([thing], []) = (values, named) else {
+          return Err(Problem::new(at, "write is_drawn(thing)"));
+        };
+        if !matches!(self.value(thing, out)?, Type::Thing(_)) {
+          return Err(Problem::new(at, "is_drawn takes a thing"));
+        }
+        self.shared.used.calls.insert(word.to_owned());
+        self.shared.used.asks_known = true;
+        out.push(Op::W(W::I32Const(-1)));
+        Self::word("drawing_state", out);
+        out.extend([Op::W(W::I32Const(1)), Op::W(W::I32Eq)]);
+        return Ok(Type::Bool);
+      }
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
@@ -179,14 +217,29 @@ impl Body<'_, '_> {
         let ([value, thing], []) = (values, named) else {
           return Err(Problem::new(at, format!("write `{math}(value, thing)`")));
         };
+        self.shared.used.calls.insert(math.to_owned());
         return self.checked_math(math, value, thing, at, out);
       }
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
+      Some(Item::Known(word @ "line_through")) => {
+        let ([places], []) = (values, named) else {
+          return Err(Problem::new(at, "write line_through(places)"));
+        };
+        self.shared.used.calls.insert(word.to_owned());
+        return self.line_through(places, at, out);
+      }
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
+        self.shared.used.calls.insert(word.to_owned());
         return self.profile(word, values, named, at, out);
       }
-      Some(Item::Known(word @ ("near" | "near_if_covered"))) => {
-        return self.near(word == "near_if_covered", values, named, at, out);
+      Some(Item::Known("incoming")) => {
+        let ([thing, link], []) = (values, named) else {
+          return Err(Problem::new(at, "write `incoming(post, Post.carries)`"));
+        };
+        return self.incoming(thing, link, out);
+      }
+      Some(Item::Known(word @ ("near" | "near_drawn" | "near_if_covered"))) => {
+        return self.near(word, values, named, at, out);
       }
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),
@@ -373,6 +426,11 @@ impl Body<'_, '_> {
       ((self.names, self.own), (self.file, self.above)) = (names, before);
       done?;
     }
+    // Helpers in the generated schema share imports with hand-written
+    // calls. Record the resolved function separately for the catalogue.
+    if self.shared.world.generated == Some(word.file) && word.owner.is_none() {
+      self.shared.used.calls.insert(format!("kinds.{name}"));
+    }
     self.shared.calls.entry(self.number).or_default().insert(number);
     out.push(Op::Function(number));
     self.pass_on(out);
@@ -527,7 +585,7 @@ impl Body<'_, '_> {
     let gives = self.shared.world.quantity_type(number);
     let last = crate::code::last(out);
     let written = match last.map(|at| &out[at]) {
-      Some(Op::W(W::I64Const(count))) if count.abs() < 1 << 53 => Some(*count as f64),
+      Some(Op::W(W::I64Const(count))) if count.unsigned_abs() < 1 << 53 => Some(*count as f64),
       Some(Op::W(W::F64Const(count))) => Some(f64::from_bits(count.bits())),
       _ => None,
     };
@@ -907,11 +965,12 @@ impl Body<'_, '_> {
     if let Some(number) = own {
       return self.own(number, true, (values, named), at, out);
     }
+    let Some((base, _)) = words_of(&kind).into_iter().find(|&(_, word)| word == name) else {
+      return Err(self.unknown_word(&kind, name, at));
+    };
+    self.shared.used.calls.insert(format!("{base}.{name}"));
     if kind == Type::Profile {
       return self.on_profile(name, values, named, at, out);
-    }
-    if !words_of(&kind).contains(&name) {
-      return Err(self.unknown_word(&kind, name, at));
     }
     match (&kind, name) {
       (Type::Measured, "lower_bound" | "upper_bound" | "so_far") => {
@@ -1322,7 +1381,7 @@ impl Body<'_, '_> {
   /// A value has no such word.
   pub(super) fn unknown_word(&self, kind: &Type, name: &str, at: Span) -> Problem {
     let world = self.shared.world;
-    let mut known: Vec<String> = words_of(kind).iter().map(|word| format!("{word}()")).collect();
+    let mut known: Vec<String> = words_of(kind).iter().map(|(_, word)| format!("{word}()")).collect();
     let mut property = false;
     if let Type::Thing(kinds) = kind {
       let own = world.properties.iter().filter(|one| kinds.is(one.owner));

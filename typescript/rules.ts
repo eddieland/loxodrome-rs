@@ -65,9 +65,18 @@ const unitsOf = (quantity: object) => (quantity.constructor as unknown as { unit
 /** Half away from zero. */
 const whole = (count: number): number => Math.sign(count) * Math.round(Math.abs(count));
 
+type LengthUnit = "um" | "mm" | "cm" | "m" | "km" | "in" | "ft";
+
 /** A length: `mm(300)`, `meters(1.5)` or `new Length(7, "ft")`. */
-export class Length extends Quantity<"Length", "um" | "mm" | "cm" | "m" | "km" | "in" | "ft"> {
+export class Length extends Quantity<"Length", LengthUnit> {
   static readonly units = { um: 1, mm: 1e3, cm: 1e4, m: 1e6, km: 1e9, in: 25_400, ft: 304_800 };
+
+  /** Only for drawing a survey. Keep a fraction lost on conversion to micrometres. */
+  readonly _given?: { count: number; unit: LengthUnit; of: "Length" };
+  constructor(count: number, unit?: LengthUnit) {
+    super(count, unit);
+    if (unit !== undefined && this.count(unit) !== count) this._given = { count, unit, of: "Length" };
+  }
 }
 
 export const mm = (count: number): Length => new Length(count, "mm");
@@ -216,7 +225,9 @@ export class Thing {
     try {
       for (const name of properties) {
         const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
-        if (link?.minimum !== undefined) {
+        if (name === (this.constructor as typeof Thing)._drawing?.[0]) {
+          if (core.drawing_state(this._number, -1) < 0) return false;
+        } else if (link?.minimum !== undefined) {
           if (core.written(this._number, link.number) < 0) return false;
         } else {
           void this[name];
@@ -228,6 +239,11 @@ export class Thing {
       throw why;
     }
   }
+}
+
+/** A plan is present, regardless of the heights. No gap for omission or null. */
+export function isDrawn(thing: Thing): boolean {
+  return core.drawing_state(thing._number, -1) === 1;
 }
 
 function drawingDistance(value: number): Length {
@@ -314,6 +330,14 @@ export interface Link<A extends Thing, B extends Thing> {
   readonly name: string;
   readonly from: Kind<A>;
   to(): Kind<B>;
+}
+
+/** One source per forward entry, including repeats. Give a reverse link
+ * such as Post.carries. Order is concrete kind number, live row, list entry. */
+export function incoming<A extends Thing, B extends Thing>(thing: A, link: Link<A, B>): B[] {
+  const list = core.incoming(thing._number, link.number);
+  if (list < 0) throw new _Unknown("missing_link", thing._number, link.number);
+  return _all(_kind(link.to()), false)(list);
 }
 
 // What the printed kinds read properties with.
@@ -449,26 +473,32 @@ export function _measuredOrNone<T>(name: string, types: string, given: Given, ma
  * Everything of a kind that is so near to a place or a thing, seen from above, the nearest first. Between two that are as
  * near, the lower id decides. A thing does not find itself, but a place finds the thing that it is on. What lies in an
  * area is not away from it at all. The rule has to say how far it looks, with `reach`, or it stops here.
+ * Unlocated neighbours allow findings but turn a pass into a gap. See nearDrawn.
  * That counts from what is judged: from a thing that a link leads to, less is left, and beyond it there is no verdict.
  */
 export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
-  return neighboursOf(kind, to, within, false)!;
+  return neighboursOf(kind, to, within, "all")!;
+}
+
+/** Count only drawn neighbours. The centre and survey coverage are still required. */
+export function nearDrawn<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
+  return neighboursOf(kind, to, within, "drawn")!;
 }
 
 /** Like near, but outside the survey return null and keep a gap unless the rule gives { value, soFar: true }. */
 export function nearIfCovered<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] | null {
-  return neighboursOf(kind, to, within, true);
+  return neighboursOf(kind, to, within, "covered");
 }
 
-function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, ifCovered: boolean): T[] | null {
+function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, mode: "all" | "covered" | "drawn"): T[] | null {
   if (!kind._kinds.length) return fault("near finds a kind of the schema");
   if (!(within instanceof Length)) return fault(`near takes a length, and not ${within}`);
   const kinds = passedList(kind._kinds);
   const number = passed(to);
   core.why();
   const find = to instanceof Place
-    ? (ifCovered ? core.near_place_if_covered : core.near_place)
-    : (ifCovered ? core.near_thing_if_covered : core.near_thing);
+    ? (mode === "drawn" ? core.near_place_drawn : mode === "covered" ? core.near_place_if_covered : core.near_place)
+    : (mode === "drawn" ? core.near_thing_drawn : mode === "covered" ? core.near_thing_if_covered : core.near_thing);
   const found = find(number, kinds, passed(within));
   if (found === -2) return null;
   if (found >= 0) {
@@ -596,7 +626,7 @@ export interface Measured<T extends Value> {
   readonly soFar?: true;
   readonly lowerBound?: readonly [BoundReason, Thing];
   readonly upperBound?: readonly [BoundReason, Thing];
-  /** Where a finding points. Without it, at the first position of what is judged. */
+  /** The default uses the first subject’s first position, or no pin if no kind in the key declares geometry. */
   readonly at?: Ground;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
   readonly show?: Readonly<Record<string, Ground>>;
@@ -691,12 +721,14 @@ export function rule(said: unknown): Rule {
   const declaration = said as Rule;
 
   return { ...declaration, judge(...things: Thing[]) {
+    judged.push(things[0]!);
     active.push(declaration.numbers ?? []);
     try {
       const result = (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
       if (result && typeof result === "object" && "value" in result) sendBound(result);
       return result;
     } finally {
+      judged.pop();
       active.pop();
     }
   } };
@@ -720,7 +752,7 @@ export function draw<K extends Kind>(
   const [name, shape] = kind._drawing!;
   if (heights && heights.length !== at.length) throw new Error("one height per vertex");
   const path = shape === "point" ? at[0] : shape === "polygon" ? { shell: at }
-    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,plain(heights?.[i] ?? null)]) : at;
+    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,heights?.[i]?._given ?? plain(heights?.[i] ?? null)]) : at;
   return { kind, id, values: { ...values, [name]: path } };
 }
 
@@ -729,7 +761,7 @@ export interface Expected {
   readonly limit?: string;
   readonly tolerance?: Value;
   readonly value?: Value;
-  readonly at?: Position;
+  readonly at?: Position | null;
   readonly shown?: Readonly<Record<string, Position>>;
   readonly reason?: Reason | "schema";
 }
@@ -763,8 +795,8 @@ function expected(data: Expected): ExampleCheck {
   };
 }
 
-/** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
-export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string): ExampleCheck =>
+/** Omit the pin to require no place. Give pins and shown places in metres east and north. */
+export const fails = (on: string, value: Value, at: Position | null = null, shown: Readonly<Record<string, Position>> = {}, limit?: string): ExampleCheck =>
   expected({ on, value, at, shown, ...(limit && { limit }) });
 
 /** No verdict on this thing, and why. */
@@ -851,6 +883,29 @@ function distance(length: Length): number {
   return length instanceof Length ? passed(length) : fault("a profile takes a length such as mm(850) or meters(2)");
 }
 
+/** Join places in order for this judgement. Repeat the start to close.
+ * Fewer than two places stops the rule. A collapsed plan or a vertex
+ * over 20 km from the start gives too_short. Heights can be missing.
+ * Neither the line nor its places may centre a nearby search. */
+export function lineThrough(places: readonly Place[]): WithSurvey {
+  const line = core.line_new();
+  let first: Place | undefined;
+  let count = 0;
+  for (const point of places) {
+    if (!(point instanceof Place)) return fault("lineThrough takes places from this judgement");
+    count = core.line_extend(line, point._number, point._number);
+    if (count < 0) {
+      const why = core.why();
+      if (why < 0) return fault("lineThrough needs places from this judgement");
+      throw new _Unknown("as_said", why);
+    }
+    if (!first) first = point;
+  }
+  if (!first || count < 2) return fault("lineThrough needs at least two places");
+  if (core.line_has_extent(line) !== 1) throw new _Unknown("too_short", core.place_thing(first._number));
+  return new Line(line) as WithSurvey;
+}
+
 /** Distance from each place on the left to the nearest place on the whole right. A section cuts only the left. */
 export function nearestGap(left: Side, right: Side): Profile {
   return new Profile(knownProfile(core.along_open(3, side(left), side(right))));
@@ -915,4 +970,49 @@ export class Reading {
   get after(): Length { return new Length(core.reading_length(this.number, 1)); }
   get at(): Place { return new Place(knownProfile(core.reading_place(this.number, 0))); }
   get beside(): Place { return new Place(knownProfile(core.reading_place(this.number, 1))); }
+}
+
+
+const judged: Thing[] = [];
+
+/** Copy in ascending reading then id order, keeping repeats and reading each key once.
+ * A non-finite key gives an arithmetic gap on that thing. */
+export function inOrder<T extends Thing>(things: readonly T[], key?: (one: T) => Value): T[] {
+  const keyed = things.map(one => {
+    const value = key ? key(one).valueOf() : 0;
+    if (!Number.isFinite(value)) throw noVerdictOn("arithmetic", one);
+    return { one, value };
+  });
+  keyed.sort(({ one: a, value: x }, { one: b, value: y }) => {
+    if (x !== y) return x < y ? -1 : 1;
+    if (a.equals(b)) return 0;
+    // Only an explicit pair guard should record a skipped owner.
+    if (a._number === judged.at(-1)?._number) return b.precedes(a) ? 1 : -1;
+    return a.precedes(b) ? -1 : 1;
+  });
+  return keyed.map(item => item.one);
+}
+
+/** All other reachable things once, by hop count then id. Propagate gaps.
+ * A new thing beyond steps gives cannot_measure at the frontier. */
+export function reachable<T extends Thing>(start: T, neighbours: (here: T) => readonly T[], steps?: number): T[] {
+  if (steps !== undefined && (!Number.isSafeInteger(steps) || steps < 0)) throw noVerdictOn("cannot_measure", start);
+  const result: T[] = [];
+  const seen = new Set([start._number]);
+  let layer = [start];
+  while (layer.length) {
+    const following: T[] = [];
+    for (const here of layer) {
+      for (const other of neighbours(here)) {
+        if (seen.has(other._number)) continue;
+        if (steps === 0) throw noVerdictOn("cannot_measure", here);
+        seen.add(other._number);
+        following.push(other);
+      }
+    }
+    layer = following.length > 1 ? inOrder(following) : following;
+    for (const one of layer) result.push(one);
+    if (steps !== undefined) steps--;
+  }
+  return result;
 }

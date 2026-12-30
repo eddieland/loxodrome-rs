@@ -127,16 +127,26 @@ pub struct Kind {
 }
 
 impl Kind {
-  /// Only expose owner-level plan methods when the kind guarantees a drawing
-  /// and those names are free. Property access is always available.
+  /// Fields with any of these names hide the owner-level plan methods.
+  pub const PLAN_METHODS: &[&str] = &[
+    "place",
+    "length",
+    "start",
+    "end",
+    "places",
+    "nearest",
+    "distance_to",
+    "holds",
+    "square_meters",
+  ];
+
+  /// An optional drawing still gives the owner its spatial methods.
   pub(crate) fn spatial_base(&self) -> &str {
-    if self.properties.iter().any(|(name, p)| {
-      (p.geometry().is_some() && !p.required)
-        || matches!(
-          name.as_str(),
-          "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
-        )
-    }) {
+    if self
+      .properties
+      .keys()
+      .any(|name| Self::PLAN_METHODS.contains(&name.as_str()))
+    {
       "none"
     } else {
       &self.shape
@@ -153,7 +163,8 @@ pub struct Property {
   /// Stored type, including `point`, `polygon`, `line`, `line_z` and
   /// `line_maybe_z`. For a link, the target kind.
   pub holds: String,
-  /// Absence of this drawing or integer yields validation evidence.
+  /// Absence of this drawing, integer or forward link yields validation
+  /// evidence.
   pub required: bool,
   /// Shared vertical reference on surveyed lines. Heights are never shifted.
   pub datum: Option<String>,
@@ -178,6 +189,28 @@ pub struct Property {
 }
 
 impl Property {
+  // Keep the read-time minimum independent of the load-time check.
+  pub(crate) fn minimum(&self) -> u32 {
+    self.at_least.max(u32::from(self.required && self.link == "several"))
+  }
+
+  pub(crate) fn link_comment(&self) -> &'static str {
+    if self.reverse_of.is_some() {
+      "Each source once, in ascending map ID byte order."
+    } else if self.link == "several" {
+      "Forward links in written order, including repeats."
+    } else {
+      ""
+    }
+  }
+
+  pub(crate) fn comment(&self) -> String {
+    match self.link_comment() {
+      "" => self.about.clone(),
+      note => format!("{} {note}", self.about),
+    }
+  }
+
   pub(crate) fn geometry(&self) -> Option<&'static str> {
     if !self.link.is_empty() {
       return None;
@@ -693,8 +726,13 @@ impl Layout {
           _ => Err("needs a height unit of m, mm or um".into()),
         };
       }
-      if !one.required || !one.link.is_empty() || one.holds != "int" {
-        return Err("required and severity apply to a line or a required whole number".into());
+      if one.reverse_of.is_some() {
+        return Err("follows from incoming links, so require the forward link instead".into());
+      }
+      if !one.required || (one.link.is_empty() && one.holds != "int") {
+        return Err(
+          "required and severity apply to a drawing, a required whole number or a required forward link".into(),
+        );
       }
     }
     if one.at_least > 0 && one.reverse_of.is_some() {

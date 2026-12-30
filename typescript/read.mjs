@@ -191,6 +191,10 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
   function measureOf(name) {
     const symbol = symbolOf(name);
     if (fileNameOf(symbol) !== printed) return null;
+    // Generated helpers share their compiled bodies with kinds.py.
+    if (declaredAs(symbol).kind === Is.FunctionDeclaration && ["turns", "angleBetween"].includes(symbol.name)) {
+      return { name: snake(symbol.name), takes: [], gives: "" };
+    }
     const [, from, own] = /_measured\w*\("(\w+)\.(\w+)"/.exec(declaredAs(symbol).getText()) ?? [];
     if (!own) return null;
     const said = from === "measure" ? layout.measures[own] : { takes: [], gives: "" };
@@ -627,7 +631,10 @@ class Body {
     if (is(TypeFlags.NumberLike)) return "number";
     if (is(TypeFlags.StringLike)) return "text";
     if (is(TypeFlags.BooleanLike)) return "truth";
-    return all.length === 1 ? this.shown(all[0]) : "?";
+    if (all.length !== 1) return "?";
+    const name = this.shown(all[0]);
+    // lineThrough returns a Line with a type-only marker for height profiles.
+    return name === "WithSurvey" && (all[0].flags & TypeFlags.Intersection) ? "Line" : name;
   }
   sortOf(node) {
     return this.sort(this.typeAt(node));
@@ -1114,6 +1121,10 @@ class Body {
         if (table) return this.lookup(node, table, node.argumentExpression);
         const { list, at } = this.position(node);
         if (this.isTuple(node.expression)) return this.make(node, "index", list, at);
+        // A required forward list declares index zero on its array type.
+        if (this.typeAt(node.argumentExpression).value === 0 && this.typeAt(node.expression).getProperty("0")) {
+          return this.script(node, "at", list, at);
+        }
         return this.script(node, "maybe_at", list, at);
       }
       case Is.NewExpression: {
@@ -1398,11 +1409,7 @@ class Body {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
       if (name === "precedes") return this.call(node, this.expr(owner), word, this.expr(given[0]));
       if (name === "linksTo" || name === "written") {
-        const link = bare(given[0]);
-        const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
-        const property = this.kinds.get(ownerKind)?.get(link.name.text);
-        if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
-        const part = this.make(link, "attribute", this.lox(link, ownerKind), property.name);
+        const part = this.linkProperty(given[0]);
         return this.call(node, this.expr(owner), word, part, ...given.slice(1).map(one => this.expr(one)));
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
@@ -1420,13 +1427,32 @@ class Body {
     if (!own) throw new Refused(node, "write the name of a property here, in quotes");
     return this.make(node, "attribute", this.lox(node, sort), own.name);
   }
+  linkProperty(node) {
+    const link = bare(node);
+    const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
+    const property = this.kinds.get(ownerKind)?.get(link.name.text);
+    if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
+    return this.make(link, "attribute", this.lox(link, ownerKind), property.name);
+  }
   named(node, called, given) {
     if (given.some((one) => one.kind === Is.SpreadElement)) throw new Refused(node, "give this function a value for each name");
     if (this.isLox(called, "mm", "meters")) {
       return this.make(node, "call", this.lox(called, called.text === "mm" || this.symbolOf(called).name === "mm" ? "mm" : "meters"), [this.expr(given[0])], []);
     }
-    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
+    if (this.isLox(called, "isDrawn", "lineThrough", "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
+    }
+    if (this.isLox(called, "inOrder", "reachable")) {
+      const args = [this.expr(given[0])];
+      if (given[1]) {
+        const fn = bare(given[1]);
+        const param = fn.parameters?.[0];
+        if (fn.kind !== Is.ArrowFunction || fn.parameters.length !== 1 || param.name.kind !== Is.Identifier ||
+            param.initializer || param.dotDotDotToken || !arrowValue(fn)) throw new Refused(fn, "write (one) => expression");
+        args.push(this.make(fn, "unary", this.name(param.name), this.expr(arrowValue(fn))));
+      }
+      if (given[2]) args.push(this.counted(given[2], "a step limit"));
+      return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), args, []);
     }
     if (this.isLox(called, "emit")) {
       const [other, answer, along] = given;
@@ -1448,7 +1474,10 @@ class Body {
       if (given[1]) args.push(name === "setting" ? this.lox(given[1], this.symbolOf(bare(given[1]))?.name) : this.expr(given[1]));
       return this.make(node, "call", this.lox(called, name), args, []);
     }
-    if (this.isLox(called, "near", "nearIfCovered")) {
+    if (this.isLox(called, "incoming")) {
+      return this.make(node, "call", this.lox(called, "incoming"), [this.expr(given[0]), this.linkProperty(given[1])], []);
+    }
+    if (this.isLox(called, "near", "nearDrawn", "nearIfCovered")) {
       const name = snake(this.symbolOf(called).name);
       return this.make(node, "call", this.lox(called, name), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
     }
@@ -1580,6 +1609,15 @@ class Body {
     if (["indexOf", "includes"].includes(name) && given.length === 1) return this.finds(node, name, owner, given[0]);
     const isNew = this.isFresh(owner);
     if (name === "toSorted" || (name === "sort" && isNew)) return this.sorts(node, owner, given[0]);
+    if (name === "toReversed" && this.checker.isArrayType(this.typeAt(owner))) {
+      const [item] = this.checker.getTypeArguments(this.typeAt(owner));
+      if (this.checker.isTupleType(item)) {
+        const pair = this.checker.getTypeArguments(item);
+        if (pair.length === 2 && this.sort(pair[0]) === "Place" && this.sort(pair[1]) === "Angle") {
+          throw new Refused(node, "a compiled rule cannot use `toReversed` on turns. Visit the corners in drawing order");
+        }
+      }
+    }
     if (name === "toReversed" || (name === "reverse" && isNew)) return this.turned(node, this.fit(owner, this.holdsWhole(owner)));
     if (name === "reduce") return this.reduces(node, owner, given);
     if (name === "find" && given.length === 1) return this.search(node, owner, given[0], "first");

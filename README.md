@@ -90,9 +90,17 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
+In this checkout, try `uv run --locked lox init mill` and `uv run --locked lox help judge`.
+See [the command guide](docs/command.md) for shell completion and exit codes.
+
 ## How it works
 
-- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
+- [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
+- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
+- [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
+- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short. See how to [pin a finding at equal distances](docs/nearest.md).
+- [Check a partly surveyed map](docs/geometry.md#optional-drawings). An unlocated post could be the closest one. A missing optional drawing gives a gap if the rule needs it for a pin. See how to [import drawings from tables](docs/tables.md#when-a-drawing-is-missing).
+- An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
 - [Compare a port](docs/fuzz.md) with the old check on generated maps. Read how many maps ran and how many the schema refused.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.
@@ -113,9 +121,12 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 
 | Task | Start here | Reference |
 | --- | --- | --- |
-| Describe your data | <a name="what-there-is-on-a-map"></a>[Schema](docs/geometry.md#what-there-is-on-a-map) · <a name="a-map"></a>[Map rows](docs/geometry.md#a-map) | [Tables](docs/tables.md) · <a name="judge-a-window"></a>[Survey windows](docs/coverage.md) |
-| Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [All three languages](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
+| Describe your data | <a name="what-there-is-on-a-map"></a>[Schema](docs/geometry.md#what-there-is-on-a-map) · <a name="a-map"></a>[Map rows](docs/geometry.md#a-map) · [Whole numbers](contract.md#whole-numbers-on-input) | [Tables](docs/tables.md) · <a name="judge-a-window"></a>[Survey windows](docs/coverage.md) |
+| Write a rule | <a name="three-trees-in-a-park"></a>[Python exercise](loxodrome/README.md) · [Choose a language](docs/languages.md) · [Rule examples](RULES.md) | <a name="rules"></a>[Find and test rules](docs/many-rules.md#rules) · [Skills](AGENTS.md) |
 | Set limits | <a name="several-numbers-in-one-rule"></a>[Several limits](docs/limits.md#several-numbers-in-one-rule) | <a name="limits-for-others-and-rules-on-trial"></a>[Profiles and trials](docs/limits.md#limits-for-others-and-rules-on-trial) |
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
-| Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
+| Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | [Join places with `line_through`](docs/python/write.md#join-places) · <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |
+
+Take the [first by id](RULES.md#first-by-id) with `in_order(walk.beside)`. A reading can come first, with id breaking ties.
+Follow [connected walks](RULES.md#connected-walks) with `reachable(walk, lambda w: w.beside)`, excluding the start.

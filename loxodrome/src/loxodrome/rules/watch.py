@@ -17,7 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import build, core
+from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import printed
@@ -43,25 +43,30 @@ def run(args: argparse.Namespace) -> int:
     if args.once:
         with suppress(FileNotFoundError, json.JSONDecodeError):
             last = json.loads(state.read_text(encoding="utf-8"))
+    structured = getattr(args, "structured", False)
     before = core.selected()
     try:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
             try:
-                return _loop(watch, last, state if args.once else None, args.json)
+                return _loop(watch, last, state if args.once else None, args.json, structured)
             finally:
                 if watch.opened is not None:
                     core.drop_map(watch.opened)
                 core.select(before)
     except KeyboardInterrupt:
+        if structured and args.once:
+            raise
         return 130
 
 
-def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
+def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool, structured: bool) -> int:
     previous = None
+    waiting = None
     while True:
         current = watch.inputs()
         if state is None and current == previous:
+            waiting = None
             # Check the rule and its settings often. Sweep helpers every 200 ms.
             for _ in range(5):
                 time.sleep(POLL)
@@ -69,35 +74,52 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     break
             continue
         if state is None:
-            time.sleep(POLL)
-            if current != watch.inputs() or Path(".git/index.lock").exists():
+            now = time.monotonic()
+            if waiting is None:
+                waiting = now
+            elif now - waiting >= 2:
+                print("Watch is behind. Waiting for inputs to settle.", file=sys.stderr, flush=True)
+                waiting = now
+            # A writer can pause after truncating the file. Give empty settings a full helper interval.
+            stamp = current["settings"]
+            time.sleep(5 * POLL if stamp and stamp[-1] == 0 else POLL)
+            if watch.changed(current):
                 continue
         try:
             result = watch.evaluate(current)
         except (SchemaError, ValueError, OSError) as error:
             result = {"build": {"error": str(error)}}
-        if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
+        if state is None and watch.changed(current):
             continue
-        previous = current
         report = result.get("judge", {})
         good = bool(report) and not report["problems"]
         changes = _diff(last, result) if good else []
+        status = int(bool(report["stopped"])) if good else 3 if report else 2
+        if structured:
+            from loxodrome.output import json_line, problem
+
+            failure = result.get("build", {}).get("error")
+            issues = [problem(failure, "Fix the build and save again.")] if failure else []
+            line = json_line("watch", status, dict(result, diff=changes), issues)
+        elif machine:
+            line = json.dumps(dict(result, diff=changes), ensure_ascii=False)
+        else:
+            line = _text(result, changes)
+        # Comparing and formatting a large report can outlast a save.
+        if state is None and watch.changed(current):
+            continue
+        if state and good:
+            state.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=state.parent) as tmp:
+                out = Path(tmp) / "last.json"
+                out.write_text(json.dumps(result), encoding="utf-8")
+                out.replace(state)
+        print(line, flush=True)
+        previous, waiting = current, None
         if good:
             last = result
-            if state:
-                state.parent.mkdir(parents=True, exist_ok=True)
-                with TemporaryDirectory(dir=state.parent) as tmp:
-                    out = Path(tmp) / "last.json"
-                    out.write_text(json.dumps(last), encoding="utf-8")
-                    out.replace(state)
-        if machine:
-            print(json.dumps(dict(result, diff=changes), ensure_ascii=False), flush=True)
-        else:
-            print(_text(result, changes), flush=True)
         if state:
-            if not good:
-                return 3 if report else 2
-            return int(bool(report["stopped"]))
+            return status
 
 
 def _stamp(path: Path | str) -> Stamp | None:
@@ -105,7 +127,12 @@ def _stamp(path: Path | str) -> Stamp | None:
         s = os.stat(path)
         return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
     except FileNotFoundError:
-        return None
+        # A dangling settings link still competes with a decorator.
+        try:
+            s = os.lstat(path)
+        except FileNotFoundError:
+            return None
+        return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
 
 
 class _Watch:
@@ -117,6 +144,7 @@ class _Watch:
         self.sources: Record = {}
         self.dirs: dict[Path, Stamp | None] = {}
         self.paths: list[str] = []
+        self.imports: set[str] = set()
         self.map_stamp: Stamp | None = None
         self.raw = ""
         self.opened: int | None = None
@@ -133,8 +161,11 @@ class _Watch:
             self.dirs.clear()
             self.scan(self.use, (".toml", self.file.suffix))
             self.scan(self.use / "rules", (self.file.suffix,))
-            self.scan(self.use / "measures", (".wasm", ".rs", ".toml"))
-        return dict(sources={p: _stamp(p) for p in self.paths}, **self.primary())
+            self.scan(self.use / "measures", (".wasm", ".rs", ".toml", ".py"))
+        return dict(sources={p: _stamp(p) for p in (*self.paths, *self.imports)}, **self.primary())
+
+    def changed(self, current: Record) -> bool:
+        return current != self.inputs() or Path(".git/index.lock").exists()
 
     def primary(self) -> Record:
         return dict(
@@ -153,7 +184,9 @@ class _Watch:
                 if entry.is_dir(follow_symlinks=False) and folder != self.use and entry.name != "__pycache__":
                     self.scan(Path(entry.path), suffixes)
                 elif entry.name.startswith("words.") or entry.name.endswith(suffixes):
-                    if entry.name not in ("kinds.py", "kinds.ts") and Path(entry.path) != self.profile:
+                    if folder == self.use and entry.name in ("kinds.py", "kinds.ts"):
+                        continue
+                    if Path(entry.path) != self.profile:
                         self.paths.append(entry.path)
 
     def compile(self, sources: Record) -> None:
@@ -178,6 +211,9 @@ class _Watch:
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
                 raise
+        dependencies = self.work / "imports.json"
+        if dependencies.is_file():
+            self.imports.update(json.loads(dependencies.read_text(encoding="utf-8")))
         if proc.returncode:
             raise SchemaError(output.strip().replace(str(self.work / "source") + "/", ""))
         folder = self.work / "source" / self.use
@@ -191,21 +227,30 @@ class _Watch:
         section = core.rule_section(module)
         rule = json.loads(section)["rule"]
         self.name = rule["id"]
-        self.build = dict(
-            version=rule["version"],
-            module=core.digest(module),
-            source=core.digest((self.work / "source" / self.file).read_bytes()),
-        )
+        staged = self.work / "source" / self.file
+        source = staged.read_bytes()
+        self.inline = bool(settings.read(staged, source).lines)
+        self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
         self.section, self.sources = section, sources
 
+    def prepare(self, current: Record) -> tuple[str, str]:
+        """Only an unchanged build may reuse a compared declaration."""
+        sources = current["sources"]
+        if not self.sources or sources != self.sources:
+            self.compile(sources)
+        if self.inline:
+            if current["settings"] is not None:
+                raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
+            # The embedded section already contains the defaults compared in the child.
+            return self.section, ""
+        author = settings.read(self.file)
+        return author.fill(self.layout, self.section), author.text
+
     def evaluate(self, current: Record) -> Record:
-        if not self.sources or current["sources"] != self.sources:
-            self.compile(current["sources"])
-        settings = self.settings.read_text(encoding="utf-8")
-        section = core.fill_settings(self.layout, self.section, settings)
-        override = self.override.read_text(encoding="utf-8") if current["override"] else settings
+        section, text = self.prepare(current)
+        override = self.override.read_text(encoding="utf-8") if current["override"] else text
         profile = self.profile.read_text(encoding="utf-8") if self.profile else ""
         examples = []
         trial = False
@@ -286,7 +331,7 @@ def _diff(last: Record, result: Record) -> list[Record]:
                 change.update(change="new", after=new.pop())
                 if "before" in change:
                     moved = kind == "finding" and any(
-                        change["before"].get(k) != change["after"].get(k) for k in ("at", "shown")
+                        change["before"].get(k) != change["after"].get(k) for k in ("at", "no_place", "shown")
                     )
                     change["change"] = "moved" if moved else "changed"
             changes.append(change)
@@ -339,8 +384,20 @@ def _text(result: Record, changes: list[Record]) -> str:
 if __name__ == "__main__":
     builds = Builds(Path(sys.argv[1]))
     source = Path(sys.argv[2])
+    imports: set[str] = set()
+
+    def _track(event: str, args: tuple[Any, ...]) -> None:
+        # A helper that raises ImportError disappears from sys.modules. Record it before it runs.
+        if event == "compile" and isinstance(path := args[1], str) and path.endswith(".py"):
+            if Path(path).is_absolute() and not Path(path).is_relative_to(builds.work):
+                imports.add(path)
+
     try:
         builds.stage(source.parent.parent, measures=True if int(sys.argv[3]) else None)
+        if source.suffix == ".py":
+            sys.addaudithook(_track)
         (builds.work / "rule.wasm").write_bytes(builds.module(source))
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         sys.exit(str(problem))
+    finally:
+        (builds.work / "imports.json").write_text(json.dumps(sorted(imports)), encoding="utf-8")

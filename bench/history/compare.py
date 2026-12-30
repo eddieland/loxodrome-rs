@@ -37,6 +37,7 @@ def verdict(report: dict[str, Any], passes: bool) -> list[str]:
                         finding["limit"],
                         finding.get("bound"),
                         finding["at"],
+                        finding.get("no_place"),
                         finding["shown"],
                     )
                 )

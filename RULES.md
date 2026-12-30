@@ -1,7 +1,7 @@
 # Rules in this checkout
 
 For work on a rule see [the six skills](AGENTS.md). This page covers the
-build tools, the example folders and differences between languages.
+build tools and the example folders. [Choose a language](docs/languages.md) before copying a rule.
 For setup and checks see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Install make, uv and rustup. For TypeScript add Node 22.15 or later and npm. Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
@@ -12,6 +12,10 @@ make judge use=example/playground
 make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
+
+For new Python rules put `severity` on `@rule` and `value` and `why` on
+each limit, as in the [tree example](docs/tree-example.md).
+The playground shares [one settings file](docs/settings-decorator.md) across languages.
 
 For Rust and TypeScript use the corresponding source file. To judge
 one of each stem, the build prefers Python, then Rust, then TypeScript.
@@ -28,13 +32,15 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| A closed outline with both joins | [walk_outline](tests/park/rules/walk_outline.py) uses `line_through`, [TypeScript](tests/park/rules/walk_outline.ts) uses `lineThrough`, [Rust](tests/park/rules/walk_outline.rs) uses `line_through`. |
+| A pin between two drawings | [walk_middle](tests/park/rules/walk_middle.py) measures the mean kerb length. |
 | A fault between two values | [`chute_band`](tests/park/rules/chute_band.py) |
 | Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
 | Something must never happen | Count occurrences as in `post_load` and use `AtMost("max_faults")` with `max_faults = 0`. |
-| A kind with no drawing | Omit geometry as for [`Corner`](tests/park/schema.toml), use `draw(Corner, "C")` and pin the measurement with `.at(…)` on a linked thing. |
+| A kind with no drawing | [`permit_signed`](tests/park/rules/permit_signed.py) uses `fails("P", 1)` in Python and TypeScript, `.fails("P", 1, None)` in Rust. For a link to a drawn thing, supply a pin. |
 | Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
@@ -53,6 +59,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 | Report a symmetric pair once | [`post_pair`](tests/park/rules/post_pair.py) |
 | Cannot measure here, or a division that may fail | [`chute_grade`](tests/park/rules/chute_grade.py) |
 | What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
+| [The sharpest corner of a line](docs/geometry.md#turns-at-corners) | [`chute_bend`](tests/park/rules/chute_bend.py) |
 | A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
 
 ## The words
@@ -91,15 +98,32 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 `place.distance_to(area)` is zero inside the area and on its edge. Use `border_distance(area, place)` to measure how far away the outline is from either side. Two drawings have distance zero when they touch, overlap or lie one inside the other. A drawing has distance zero to itself. A search around a drawing skips the drawing itself.
 
-Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
+Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `vertex_turn_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
-**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
+For [angles](docs/geometry.md#turns-at-corners) put `[quantity.Angle]` in the schema.
+Import `Angle`, `turns` and `angle_between` from `kinds`. Use
+`for corner, turn in turns(line):` and compare `abs(turn)` for a maximum
+to either side. For two bearings use `angle_between(a, b)`. The helpers use plan directions and need no trigonometry in the rule.
+
+See [what compiles](docs/languages.md#what-compiles) before using a library or writing a helper. Check [arithmetic differences](docs/languages.md#when-porting) before translating a rule.
 
 ## Links and searches
 
+When every walk must name a kerb, put `links = "Kerb"` and `required = true`
+under `[kind.Walk.kerb]` with its `about`. In [walk.pace](tests/park/rules/walk_pace.py)
+use `return Measured(walk.pace).at(walk.kerb[0].start())`. The same pin is
+`walk.kerb[0].start()` in [TypeScript](tests/park/rules/walk_pace.ts) and
+`walk.kerb()?[0].start()` in [Rust](tests/park/rules/walk_pace.rs).
+Draw `draw(Walk, "W", pace=100, kerb=["K"])` and `draw(Kerb, "K", [(2, 0), (3, 0)])`.
+For an omitted or empty list expect `no_verdict("W", "schema")`.
+The loader rejects W with `schema.required_link`. An omitted list can
+block a reverse lookup with the same cause. A known empty list contributes
+no incoming links. A written id can still
+lead outside the survey. Only a successful read guarantees the first kerb.
+
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
-For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
+For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. A reverse list gives each source once in ascending map ID byte order, even if it wrote the link several times. Use [`incoming(post, Post.carries)`](docs/geometry.md#which-row-came-first) for every mounting in table and row order, including repeats. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
@@ -109,9 +133,17 @@ For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs
 
 When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
-For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. With an undrawn start, the planner covers every possible search origin, so Rust’s broader link declarations can give `missing_rows` for an unused row where Python or TypeScript gives a verdict, but never a false pass. The native host checks aggregate fuel on each piece.
 
-For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+
+To show the same end of a nearly symmetric drawing, import `nearest_pin`
+from the generated kinds (`nearestPin` in TypeScript). Use
+`nearest_pin(line, end)` or `nearest_pin(area, end)` for the border.
+Choose the first edge within about a third of a millimetre of the minimum.
+At the cutoff, rounding can tip the choice either way. All languages
+agree on the native host and the page.
+Keep measuring to the drawing directly. See [equal distances](docs/nearest.md).
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
@@ -140,7 +172,7 @@ In `post.clear`, a missing support list on a nearer frame gives a gap naming tha
 | What the rule needs | Reason |
 | --- | --- |
 | A value the row omits | `missing_value` |
-| An unknown link or too few links | `missing_link` |
+| An unknown link or too few links on an admitted row | `missing_link` |
 | A reverse read when a source omits its forward list, such as `post.carries` when slide S omits `posts` | `unknown_incoming` about S. Give `"posts": []` for a known empty list. |
 | A missing id | `missing_table` about an omitted destination table, or `schema` with `cause` pointing to `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |
@@ -174,30 +206,90 @@ Walk the first side, measuring to the nearest place anywhere on the second. A si
 
 Keep the result as `p` for [more than one question](docs/geometry.md#a-value-all-along-a-line). To count the fraction of a walk with less than 850 mm of room, ask `p.share_below(mm(850))`. For a walk of at most 10 m use `p.up_to(meters(10))` (`upTo` in TypeScript). To require all 10 m use `p.first(meters(10))`. Trimming 1 m from each end of a 10 m stretch leaves 8 m. A missing or empty stretch gives no verdict, `too_short`. Multiply the share by the stretch's `.length()` for the total length under the limit. Separate narrow patches all contribute to that total.
 
-## Where the languages differ
-
-Check intermediate results too. A count can overflow or lose precision before the rule compares anything.
-
-| | Python | TypeScript | Rust |
-| --- | --- | --- | --- |
-| Whole numbers | Plain Python integers have no fixed bound. Compiled rules stop on signed 64-bit overflow. | JavaScript represents every integer through ±2⁵³. Beyond that it skips some. Compiled integer operations stop on signed 64-bit overflow. | The rule build checks `i64` overflow and stops the rule. |
-| A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
-| The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
-| Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
-| A negative count divided | `-3 // 2` is -2, rounded down | `Math.trunc(-3 / 2)` is -1, towards zero. `Math.floor(-3 / 2)` is -2 | `-3 / 2` is -1 for integers. `(-3_i64).div_euclid(2)` is -2 |
-| Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
-| A place that a list has not | Stops the rule | `list[0]` is `undefined`. An empty lookup with `!` stops the rule. Use `!` only after an index, `at` or `find` | Stops the rule, `.first()` gives an `Option` |
-| "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
-| The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
-
-**In TypeScript `judge` and what it calls have a part of the language**, and the examples have all of it. There are `const` and `let`, `if`, `for (const one of list)`, `for (let i = 0; …)`, `while`, functions at the top of the file, lists with `map`, `filter`, `find`, `some`, `every`, `reduce`, `entries`, `at`, `includes`, `indexOf`, `slice` and `[...a, ...b]`, `push` to a list that is made in the same function, a fixed table of numbers, texts or quantities at the top, `new Set([…]).has(…)`, and of `Math` `abs`, `ceil`, `floor`, `max`, `min`, `round`, `sqrt` and `trunc`. There is no `try`, `switch`, `class`, `Map`, object of your own, text that is put together, function in a function, or function that calls itself. The message has the place and what to write instead.
-
-- **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
-- **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
-- Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
-
 ## Pitfalls in the examples
 
 - **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **It takes too many steps, or too much memory.** Mostly that is a loop in a loop, or one that does not end: mend it. If the rule has a real reason, write what the message says into `budgets.toml` beside `schema.toml`, with a `why` that a reviewer can judge, and tell whoever asked.
+
+## First by id
+
+In [walk.first](tests/park/rules/walk_first.py) take a copy and skip the comparison on a known empty list.
+
+```python
+side = in_order(walk.beside)
+if not side:
+    return Measured.nothing()
+return Measured(side[0].pace)
+```
+
+Import `in_order` from `loxodrome.rules`. Every occurrence stays, including repeats.
+The whole list must resolve. Only B needs a pace for `["C", "B"]`.
+Order is ascending UTF-8 id order, even after an edit or a cut.
+Use a separate helper because `precedes` on the judged end also assigns ownership
+of symmetric pairs. Ordinary Python sorting would keep input order on equal readings.
+
+| Order | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Id | `in_order(side)` | `inOrder(side)` | `in_order(&side)` |
+| Nearest | `in_order(side, lambda w: walk.distance_to(w))` | `inOrder(side, w => walk.distanceTo(w))` | `in_order_by(&side, \|w\| walk.distance_to(w))?` |
+| Highest pace first | `in_order(side, lambda w: -w.pace)` | `inOrder(side, w => -w.pace)` | `in_order_by(&side, \|w\| Ok(-w.pace()?))?` |
+
+Use a pure expression giving a finite number or quantity. Keys are read once per occurrence
+in input order, including a singleton. A missing key keeps its gap. NaN or infinity
+gives an `arithmetic` gap on the thing whose key failed. Ties always use ascending id.
+Rust accepts `i64`, `f64` and schema quantities as [`OrderKey`](rust/src/order.rs).
+Negate only a reading that fits after negation. For a quantity use its count in a suitable unit.
+
+## Connected walks
+
+In [walk.sideways](tests/park/rules/walk_sideways.py) one step follows a direct link
+or crosses a kerb to the walks on its other side. `Kerb.left_of` and
+`Kerb.right_of` reverse `Walk.left` and `Walk.right`. Use the ordinary properties
+so the compiler can check the kinds and record all five reads.
+
+```python
+others = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)
+return Measured(len(others))
+```
+
+```ts
+const others = reachable(walk, w => w.beside.concat(w.left.rightOf, w.right.leftOf));
+return others.length;
+```
+
+```rust
+let others = reachable(walk, |w| {
+    let mut next = w.beside()?;
+    next.extend(w.left()?.right_of()?);
+    next.extend(w.right()?.left_of()?);
+    Ok(next)
+})?;
+Ok(measured(others.len() as i64))
+```
+
+Import `reachable` alongside `in_order`. Use a pure function of one thing
+returning a list of the same kind. Follow the direction given. To go downstream
+only, use `reachable(one, lambda stage: stage.ahead)`. The start is excluded
+even on a cycle. Add one to count it. Each other thing appears once, fewest
+steps first and then by id across the entire layer. Every visited thing,
+including the start, needs a complete answer from the function.
+An omitted list, missing target or uncertain reverse read gives its ordinary gap.
+Give an explicit empty list at a dead end.
+
+An optional third argument guards the **whole** traversal. For example,
+`reachable(one, lambda w: w.beside, steps=2)` checks the outgoing links at
+depth two. A new neighbour there gives `cannot_measure` about that frontier
+thing. A loop back to a known thing is fine. Zero permits only the start,
+a negative limit gives a gap. TypeScript takes a positional whole count.
+Rust uses `reachable_with_limit(one, |w| w.beside(), 2)?`.
+This guard never returns a truncated list. Keep configurable limits in settings.
+
+No spatial `reach` or reading `horizon` is needed for links. A step count
+cannot bound a branching count. The piece planner follows the compiled link
+properties to closure even for a guarded rule. A missing row on a link the
+rule follows, a missing table or an insufficient survey leaves a gap.
+For reverse reads a window may need a justified `covers.incoming_m` for each forward column.
+Use `reachable` for small components or a few starts. In one run from every
+walk in a two-way star of 10,000 walks, the native host [exhausted the
+budget](docs/links.md#cost-per-start) on call 1,519 after 336 s.

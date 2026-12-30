@@ -15,6 +15,7 @@ declare module "core" {
   export function kind(thing: number): number;
   export function rule_input(slot: number): number;
   export function rule_also(slot: number, value: number): number;
+  export function drawing_state(thing: number, property: number): number;
   export function geometry_of(thing: number, property: number, survey: number): number;
   export function geometry_length(line: number): number;
   export function geometry_vertex(line: number, index: number): number;
@@ -23,6 +24,7 @@ declare module "core" {
   export function geometry_size(area: number): number;
   export function number_of(thing: number, property: number): number;
   export function text_of(thing: number, property: number): number;
+  export function incoming(thing: number, property: number): number;
   export function link_count(thing: number, property: number): number;
   export function links_to(thing: number, property: number, other: number): number;
   export function link_at(thing: number, property: number, at: number): number;
@@ -35,6 +37,10 @@ declare module "core" {
   export function place_thing(place: number): number;
   export function area_holds(area: number, place: number): number;
   export function area_size(area: number): number;
+  export function line_new(): number;
+  export function line_add(line: number, place: number): number;
+  export function line_extend(line: number, first: number, last: number): number;
+  export function line_has_extent(line: number): number;
   export function line_length(line: number): number;
   export function line_nearest(line: number, place: number): number;
   export function along_open(field: number, left: number, right: number): number;
@@ -47,8 +53,10 @@ declare module "core" {
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;
   export function near_place(place: number, kinds: number, within: number): number;
+  export function near_place_drawn(place: number, kinds: number, within: number): number;
   export function near_place_if_covered(place: number, kinds: number, within: number): number;
   export function near_thing(thing: number, kinds: number, within: number): number;
+  export function near_thing_drawn(thing: number, kinds: number, within: number): number;
   export function near_thing_if_covered(thing: number, kinds: number, within: number): number;
   export function list_new(): number;
   export function list_add(list: number, value: number): number;

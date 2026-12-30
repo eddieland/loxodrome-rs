@@ -56,7 +56,13 @@ from kinds import Post
 from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, near, rule
 
 
-@rule("post.clear", version=1, limit=AtLeast("min_room_mm", Length), reach=mm(300))
+@rule(
+    "post.clear",
+    version=1,
+    severity="error",
+    limit=AtLeast("min_room_mm", Length, value=1500, why="Leave room to run past a post."),
+    reach=mm(300),
+)
 def post_clear(post: Post) -> Measured:
     """Flag a neighbour within 300 mm. Zero marks a close pair."""
     place = post.place()
@@ -75,14 +81,6 @@ EXAMPLES = [
 ]
 ```
 
-`rules/post_clear.toml`
-
-```toml
-severity = "error"
-min_room_mm = 1500
-why = "Leave room to run past a post."
-```
-
 `rules/chute_steep.py`
 
 ```python
@@ -90,7 +88,12 @@ from kinds import Chute
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, rule
 
 
-@rule("chute.steep", version=1, limit=AtMost("max_fall_mm_for_each_m"))
+@rule(
+    "chute.steep",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_fall_mm_for_each_m", value=700, why="Children reach the end sitting."),
+)
 def chute_steep(chute: Chute) -> Measured:
     """Measure the steepest stretch from one drawn place to the next."""
     places = chute.places()
@@ -111,14 +114,6 @@ EXAMPLES = [
         fails("C", 1000, at=(0, 0), to=(2, 0)),
     )
 ]
-```
-
-`rules/chute_steep.toml`
-
-```toml
-severity = "warning"
-max_fall_mm_for_each_m = 700
-why = "Children reach the end sitting."
 ```
 
 ## When each table starts at 1
@@ -197,6 +192,41 @@ Look at `report.to_pylist()[0]`. The rule gives 1,801 mm of fall per metre again
 Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use the snake_case names of concrete kinds, including those with no geometry. Select the columns you mean to supply. Change the id column with `id="code"`. A bad cell names its source column and **zero-based row across chunks**, for example `chute.path row 2: missing or invalid height`. A bad column declaration applies to the entire table.
 
 Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
+
+## When a drawing is missing
+
+For an unsurveyed bench, give Python `None` or Arrow null for the whole
+drawing. A scalar NaN in a Python geometry column also means missing,
+as in a GeoSeries. For a whole unsurveyed table leave out the geometry
+column. Give a CRS whenever you supply the column, even for all nulls.
+In JSON omit the field or write `null`. JSON has no NaN.
+
+In tables a null drawing means the location is unknown. You can state it explicitly with
+`nulls={"geometry": "unknown"}`, using the source name if it differs.
+Omit the policy when you omit the column. A policy of `"none"` would
+claim a known absence that a packed table cannot express. A JSON row
+can express that distinction on the named property. See
+[optional drawings](geometry.md#optional-drawings). An unlocated neighbour
+can be inside any search. A finding still stands, but a pass becomes a
+gap naming one unlocated id. Use `near_drawn` for the drawn subset.
+
+| Input | Strict tables | With `recover=True` |
+| --- | --- | --- |
+| Missing optional drawing | Keep the row | Keep the row |
+| Missing required drawing | Refuse the map | `schema.geometry` and linked rule gaps |
+| Empty or malformed drawing, even if optional | Refuse the map | `schema.geometry` and linked rule gaps |
+| Unmeasured Z on `line_maybe_z` | Keep the plan | Keep the plan |
+| Unmeasured Z on `line_z` | Refuse the map | Keep the plan with `schema.height` |
+
+A rule can judge whether a bench is broken without knowing its position.
+A rule that needs the position can call `bench.place()` directly. A missing
+drawing gives a gap. Use `is_drawn(bench)` when another fact can answer.
+Use `.at(spot)` to give a finding an explicit pin. Without one, a missing
+optional drawing on the judged thing gives a gap naming that drawing.
+When no kind in the key declares geometry, the finding has `no_place: true`.
+Both answers keep named witnesses in `shown`. Never substitute the origin. `POINT EMPTY` supplies a point with no usable position.
+Treating it as missing would hide a faulty drawing. The same holds for
+an empty line or polygon, a null vertex or a nonfinite X or Y.
 
 ## When the first height is unknown
 
@@ -313,14 +343,15 @@ The same choices apply to Python columns and Arrow fields. Give Python columns i
 | A height was not measured | On `line_maybe_z` use NaN in the Z slot, as in `LineString([(0, 0, 900), (0.00002, 0, math.nan)])` with `z="mm"`. This means the same as `null` in a row. Zero is a measurement. |
 | No heights were measured | Use NaN at every vertex, or supply XY and omit `z` for the whole table. A request for a missing height gives a gap. |
 
-A present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
+Except for geometry, a present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
 
 * **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A wrong-kind target or a target missing from a complete map fails strict import. With [recovery](#keep-the-other-rows) a wrong kind rejects the source. A missing target leaves the source available. A target missing from a complete map gives a schema finding on the property. In both modes an absent target gives `missing_table` if a possible destination table was omitted. With all tables supplied, an absent target that could be outside the survey gives `outside_coverage` on a dependent read and no schema finding. Both modes apply table prefixes to ids and links. An absent id takes the target table's prefix when unambiguous. Several possible prefixes with no matching row stop import.
+* **Whole number columns** can hold integers or floating values in Python, NumPy and Arrow. Every supplied count must be finite, whole and strictly between −2^53 and 2^53. For example, `2.0` seats is valid and `2.5` is an error. Keep ids in text or integer columns so their digits survive conversion.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. Use the current property name. The schema's display unit is no default for input. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
 * **Survey window**. Pass `covers={"shell": corners}` to `open_map` alongside the named tables, including with `recover=True`. Give `corners` as longitude and latitude in **integer nanodegrees**, even when the table itself uses degrees. For per-table outlines, incoming links and the host guarantee see [map coverage](../contract.md#map-coverage).
-* **Positions** are x longitude then y latitude in WGS84 degrees. Supply `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
+* **Positions** are x longitude then y latitude in WGS84 degrees. Supply `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
 * **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
-* **Heights**. Declare `z="m"` or `z="mm"` for XYZ. Shapely, WKB and native GeoArrow (including GeoPandas exports) use the same NaN convention. Keep the Z dimension even on an entirely unmeasured line in an XYZ table. Arrow null coordinates, infinite heights and non-finite X or Y are errors. `line_z` needs a finite height at every vertex.
+* **Heights**. Declare `z="m"` or `z="mm"` for XYZ. Each height must convert exactly to a whole number in the schema's survey unit, within the signed 32-bit millimetre range. For example, `1.5` m fits a millimetre survey, while `1500` mm cannot supply whole metres. Use a finer survey unit or round before import. A boolean cannot supply a height. Strict import refuses the row. Recovery keeps its plan with a `schema.height` finding. Shapely, WKB and native GeoArrow (including GeoPandas exports) use the same NaN convention. Keep the Z dimension even on an entirely unmeasured line in an XYZ table. Arrow null coordinates, infinite heights and non-finite X or Y are errors. `line_z` needs a finite height at every vertex.
 
 ## Arrow and map programs
 
@@ -330,7 +361,12 @@ Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguou
 
 The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. Declare CRS84 explicitly in the metadata or on `Table`. A null or missing CRS alone cannot identify the axes. A projected declaration cannot be overridden.
 
-To include schema findings once, add `outcome.findings.extend(on.findings)` before export. Arrow keeps their one-based `row` and original `sources`. A finding without a trusted position has null coordinates and geometry.
+For [incoming links](geometry.md#which-row-came-first), keep the source
+row sequence when reading batches. Splitting a table into row groups
+keeps the same answer if you supply them in the same order. Reading
+them in a different order can change a rule's first source.
+
+To include schema findings once, add `outcome.findings.extend(on.findings)` before export. Arrow keeps their one-based `row` and original `sources`. A finding without a trusted position has null coordinates and geometry. Only a finding whose key needs no pin has `no_place` set to true. For an unavailable position that column stays null.
 `to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. For a finding, `limit_certain` says whether the named limit always breaks and `limit_alternatives` lists the other possible breaches. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` a finding with a position gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
 
 The Arrow column `measured` uses double precision so an exact reading keeps
@@ -379,8 +415,9 @@ rules. Use this order.
 4. Every other field has a u8 tag. Zero is unknown. One means explicitly
    empty for an optional value or a list. Two introduces a value. A link
    is a u32 count followed by that many id strings (one for a single
-   link). A text is a string. All numbers use f64, including flags
-   (0 or 1), whole numbers and quantities (whole base units). Apply the
+   link). A required forward link with tag zero, or a required list with
+   no ids, gives `schema.required_link` on that row. A text is a string.
+   All numbers use f64, including flags (0 or 1), whole numbers and quantities (whole base units). Apply the
    [contract's rounding](../contract.md) at export.
 5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
 

@@ -207,6 +207,7 @@ impl Map {
       let n = p.number;
       let property = &self.schema.properties[n];
       let value = match &p.holds {
+        _ if property.geometry() && self.null_plan(t) => Value::Null,
         _ if property.geometry() => {
           let Some(line) = self.geometry(t, n) else { continue };
           let mut points = Vec::new();
@@ -386,6 +387,22 @@ mod tests {
   }
 
   #[test]
+  fn a_null_plan_stays_known_across_edits_and_snapshots() {
+    let mut layout = crate::tests::schema();
+    layout["kinds"][6]["properties"][0]["required"] = json!(false);
+    let schema = crate::schema::Schema::read(&crate::tests::signed(layout).to_string()).unwrap();
+    let mut map = Map::new(schema).unwrap();
+    for (a, b) in [("A", "B"), ("B", "A")] {
+      let rows = json!({"crs":"OGC:CRS84","line":[{"id":a},{"id":b,"plan":null}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      let saved = round_trip(&map);
+      assert!(saved.null_plan(saved.ids.find(b).unwrap()));
+      assert_eq!(saved.tree().unknown[&0], saved.ids.find("A").unwrap());
+      assert!(!saved.null_plan(saved.ids.find(a).unwrap()));
+    }
+  }
+
+  #[test]
   fn a_kept_omission_needs_a_usable_grid_too() {
     let mut map = open();
     edit(
@@ -457,6 +474,11 @@ mod tests {
       "line":[{"id":"L","plan":[[1,2,55],[401,402,0]]}]});
     edit(&mut map, &rows.to_string()).unwrap();
     let data: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    let mut decimal = data.clone();
+    decimal["rows"]["thing"][0]["width"] = json!(38100.0);
+    decimal["rows"]["line"][0]["plan"][0] = json!([1.0, 2.0, 55000.0]);
+    let again = Map::from_snapshot((*map.schema).clone(), &decimal.to_string()).unwrap();
+    assert_eq!(again.snapshot().unwrap(), map.snapshot().unwrap());
     for (path, value) in [
       ("/rows/thing/0/width", json!(0.5)),
       ("/rows/line/0/plan/0/2", json!(0.5)),

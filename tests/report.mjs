@@ -22,7 +22,7 @@ try {
   const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--profile", profile, "--out", out]);
   assert.equal(result.status, 4, result.stderr.toString());
   const file = readFileSync(out, "utf8");
-  const page = await browser.newPage({ colorScheme: "light", viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ hasTouch: true, colorScheme: "light", viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
   const faults = [];
   page.on("pageerror", e => faults.push(e.message));
@@ -86,7 +86,7 @@ try {
   // and the inspection's own hashes must both allow the list and the plan.
   const sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
   const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
-  async function embedded(sample = false) {
+  async function embedded(sample = false, permit = false) {
     const render = spawnSync(".venv/bin/python", ["-c", `
 import sys
 from pathlib import Path
@@ -106,6 +106,12 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
     assert.equal(await report.locator("#print, #sheets").count(), 0);
     assert.match(await report.locator("dialog[open]").innerText(), /printed sheet/);
     await report.locator("#close").click();
+    if (permit) {
+      await report.locator("#rule").selectOption("permit.signed");
+      assert.match(await report.locator("#inspection").innerText(), /No map pin/);
+      assert.equal(await current.locator("td").nth(1).innerText(), "P");
+      return;
+    }
     if (sample) {
       assert.match(await report.locator(".sample").innerText(), /3 findings.*omitted/);
       assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
@@ -148,6 +154,179 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
       assert.ok(seen.includes(value) && seen.includes("(exact)"), seen);
       await report.locator("#switch").click();
     }
+  }
+  copyFileSync("tests/park/rules/permit_signed.toml", join(park, "rules/permit_signed.toml"));
+  writeFileSync(join(park, "rules/permit_signed.py"),
+    readFileSync("tests/park/rules/permit_signed.py", "utf8").replace("tests.park.kinds", "park.kinds"));
+  const permits = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", resolve("tests/park/permits.json"),
+    "--out", out], { cwd: folder });
+  assert.equal(permits.status, 4, permits.stderr.toString());
+  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  await report.locator("#rule").selectOption("permit.signed");
+  await report.locator("#severity").selectOption("error");
+  await report.locator("#query").fill("permit.signed/P");
+  assert.equal(await current.locator("td").nth(1).innerText(), "P");
+  assert.match(await report.locator("#inspection").innerText(), /No map pin/);
+  await report.locator("#switch").click();
+  assert.match(await report.locator("#detail").innerText(), /No map pin/);
+  assert.equal(await report.locator("#focus").isDisabled(), true);
+  assert.equal(await report.locator(".marker, .pin").count(), 0);
+  await report.locator("#query").fill("no matches");
+  await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  assert.match(await report.locator("#sheets .fault[data-fault]").textContent(), /No map pin/);
+  assert.doesNotMatch(await report.locator("#sheets").textContent(), /0\.000000000°/);
+  await embedded(false, true);
+
+  // The post is a witness only. The report needs no subject drawing or pin
+  // from which to project this point.
+  writeFileSync(join(park, "schema.toml"), `
+[kind.Permit.post]
+link = "Post"
+about = "Where the inspector stood."
+`, { flag: "a" });
+  writeFileSync(join(park, "rules/permit_signed.py"), `
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+from park.kinds import Permit, Post
+
+@rule("permit.signed", version=1, limit=AtMost("max_unsigned"))
+def permit_signed(permit: Permit) -> Measured:
+    """Has the inspector signed the permit?"""
+    return Measured(int(not permit.signed)).show(witness=permit.post.place())
+
+EXAMPLES = [
+    Example("Unsigned", [draw(Permit, "P", signed=False, post="Q"), draw(Post, "Q", [(1, 2)])],
+            fails("P", 1, witness=(1, 2))),
+]
+`);
+  async function inspectPost(slides = []) {
+    const x = 12345678900, y = -34567890123;
+    writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", permit: [{ id: "P", signed: false, post: "Q" }],
+      post: [{ id: "Q", geometry: [x, y] }],
+      slide: slides.map(id => ({ id, geometry: [[x - 30000, y], [x - 30000, y + 18000]], posts: ["Q"] })) }));
+    const witnessed = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", map, "--out", out], { cwd: folder });
+    assert.equal(witnessed.status, 4, witnessed.stderr.toString());
+    await page.setContent('<iframe width="1300" height="800" style="border:0" sandbox="allow-scripts"></iframe>');
+    await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  }
+  await inspectPost();
+  await report.locator("#rule").selectOption("permit.signed");
+  const point = "12.345678900°, -34.567890123°";
+  const inspection = report.locator("#inspection");
+  assert.match(await inspection.innerText(), /No map pin/);
+  assert.equal(await inspection.locator(".plan .end").count(), 1);
+  assert.equal(await inspection.locator(".plan .reading").textContent(), "witness");
+  assert.equal(await inspection.locator(".pin").count(), 0);
+  assert.equal(await inspection.locator("dt").first().innerText(), "witness");
+  assert.equal(await inspection.locator("dd").first().innerText(), point);
+  await report.locator("#switch").click();
+  await report.locator("#query").fill("permit.signed/P");
+  assert.equal(await current.count(), 1);
+  assert.equal(await report.locator("#drawing .marker, #drawing .pin").count(), 0);
+  assert.doesNotMatch(await report.locator("#drawing").textContent(), /No map positions/);
+  const witness = report.locator("#drawing .end");
+  assert.equal(await witness.count(), 1);
+  assert.equal(await report.locator("#drawing.overview").count(), 1);
+  await witness.click();
+  assert.equal(await report.locator("#drawing.overview").count(), 0);
+  assert.equal(await report.locator("#detail .line code").innerText(), "permit.signed/P");
+  assert.equal(await report.locator("#drawing .reading").textContent(), "witness");
+  assert.match(await report.locator("#detail").innerText(), /No map pin/);
+  assert.ok((await report.locator("#detail").innerText()).includes(point));
+  assert.equal(await report.locator(".marker, .pin").count(), 0);
+  await report.locator("#query").fill("no matches");
+  await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const printed = report.locator("#sheets .fault[data-fault]");
+  assert.equal(await printed.locator(".plan .end").isVisible(), true);
+  assert.match(await printed.innerText(), /No map pin/);
+  assert.match(await printed.innerText(), /witness/);
+  assert.ok((await printed.innerText()).includes(point));
+  assert.equal(await printed.locator(".pin, .distance").count(), 0);
+  await page.emulateMedia({ media: "screen" });
+  await embedded(false, true);
+  assert.equal(await inspection.locator(".plan .end").count(), 1);
+
+  // A tether pins the post the permit shows. Move the drawn witness left
+  // by an exact number of CSS pixels, independently of the map scale.
+  const cdp = await page.context().newCDPSession(page);
+  async function tap(x, y, diameter) {
+    const radius = diameter / 2;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart",
+      touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  for (const slides of [["A"], ["A", "B"]]) {
+    await inspectPost(slides);
+    await report.locator("#switch").click();
+    for (const top of [".marker", ".end"]) {
+      async function pick({ focus = false, diameter = 0, gap = 0, offset = 0, below = 0, pin = true } = {}) {
+        await report.locator("#rule").selectOption("permit.signed");
+        await report.locator("#rule").selectOption("");
+        if (focus) await report.locator("#focus").click();
+        assert.equal(await report.locator("#drawing .marker").count(), 1);
+        await witness.evaluate((dot, { gap, below }) => {
+          if (below) {
+            // At this shared height Chromium rounds the two bounding boxes differently.
+            dot.cy.baseVal.value = 358.6;
+            const marker = dot.ownerSVGElement.querySelector(".marker");
+            marker.transform.baseVal.getItem(0).setTranslate(dot.cx.baseVal.value, dot.cy.baseVal.value);
+          }
+          dot.cx.baseVal.value -= gap;
+        }, { gap, below });
+        await report.locator(`#drawing ${top}`).evaluate(el => el.parentNode.append(el));
+        const box = await witness.boundingBox();
+        const x = box.x + box.width / 2 + offset, y = box.y + box.height / 2 + below;
+        if (diameter) await tap(x, y, diameter);
+        else await page.mouse.click(x, y);
+        const label = JSON.stringify({ slides, top, focus, diameter, gap, offset, below });
+        assert.match(await report.locator("#detail .line code").innerText(),
+          pin ? /^post\.tether\// : /^permit\.signed\/P$/, label);
+        assert.equal(await report.locator("#where").isVisible(), pin && slides.length > 1, label);
+        if (!pin) assert.equal(await report.locator("#drawing.overview").count(), 0, label);
+        if (pin && slides.length > 1) assert.equal(await report.locator("#list [data-pos]").count(), slides.length);
+      }
+      await pick();
+      await pick({ focus: true });
+      await pick({ gap: 21, offset: 4, pin: false });
+      for (const diameter of [24, 36]) {
+        await pick({ diameter });
+        await pick({ diameter, below: 2 });
+        // A quarter pixel either side of the midpoint picks the nearer mark.
+        for (const offset of [-2, 4, 9, 10, 10.25]) {
+          await pick({ diameter, gap: 21, offset, pin: false });
+        }
+        for (const offset of [10.5, 10.75, 12]) await pick({ diameter, gap: 21, offset });
+        // Only centres less than a pixel apart share a spot.
+        await pick({ diameter, gap: 0.75 });
+        await pick({ diameter, gap: 1, pin: false });
+      }
+    }
+  }
+  await cdp.detach();
+
+  // Use the same undrawn walk as the saved report. The joined path
+  // survives whether its midpoint supplies a pin or is shown by name alone.
+  for (const pinned of [true, false]) {
+    const name = pinned ? "pinned_walk" : "shown_walk";
+    const setup = spawnSync(resolve(".venv/bin/python"), ["tests/undrawn_walk.py", join(folder, name), pinned ? "pin" : "show"]);
+    assert.equal(setup.status, 0, setup.stderr.toString());
+    const walk = spawnSync(resolve(".venv/bin/lox"), ["report", name, "--map", join(folder, name, "walks.json"),
+      "--out", out], { cwd: folder });
+    assert.equal(walk.status, 4, walk.stderr.toString());
+    await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+    await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+    await report.locator("#rule").selectOption("walk.middle");
+    assert.equal((await inspection.innerText()).includes("No map pin"), !pinned);
+    await report.locator("#switch").click();
+    await report.locator("#focus").click();
+    await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    for (const view of [inspection, report.locator("#drawing"), printed]) {
+      assert.equal(await view.locator(".constructed .edge").count(), 1);
+      assert.equal(await view.locator(".pin").count(), Number(pinned));
+      assert.equal(await view.locator(".end").count(), Number(!pinned));
+    }
+    if (!pinned) assert.match(await printed.textContent(), /middle/);
   }
   assert.deepEqual(faults, []);
 } finally {
