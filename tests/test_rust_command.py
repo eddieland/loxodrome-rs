@@ -876,4 +876,5 @@ def test_output_that_nobody_can_read(mill: Pair, target: str) -> None:
 def test_a_closed_pipe_is_quiet(park: Pair) -> None:
     line = f"set -o pipefail; {RUST} judge tests/park --map tests/park/results.json --json | head -c 1"
     done = subprocess.run(["bash", "-c", line], cwd=park.rust, capture_output=True, text=True)
-    assert done.stdout == "{" and done.stderr == "" and done.returncode == 1
+    # The report can fit into the pipe before head ends, and is then written in full.
+    assert done.stdout == "{" and done.stderr == "" and done.returncode in (1, 4)
