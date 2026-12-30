@@ -160,7 +160,7 @@ Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
 **To write or review a rule**, [choose a guide](../AGENTS.md)
 or [install the skills in your project](skills.md).
 
-[Find rules by what they use or ask](find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
+[Find rules by what they use or ask](find.md) with `lox find FOLDER Swing.seats`. [Find a measurement](find.md#find-a-measurement) with `lox find FOLDER --words crosses itself`, even before the first rule. Compare a draft with `lox find --like rules/name.py`.
 
 [Choose the command](#which-command-proves-a-rule-runs) for the evidence you need.
 `lox check FOLDER` runs the examples in Python and in the compiled rule.
