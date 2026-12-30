@@ -39,7 +39,10 @@ def example_problem(text: str, file: str, rule: str) -> Record:
     """Locate a literal example by name without reevaluating its drawing."""
     issue = problem(text, "Check the expected measurement and rerun lox check .", file, rule)
     name, sep, _ = text.partition(":")
-    if not sep or issue["line"]:
+    if issue["line"]:
+        issue["action"] = "Correct the reported line and rerun lox check ."
+        return issue
+    if not sep:
         return issue
     import ast
     from pathlib import Path
