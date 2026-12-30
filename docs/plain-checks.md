@@ -126,12 +126,21 @@ A lone post has no comparison and earns no pass.
 
 `within` chooses which pairs the rule judges, including the boundary.
 A pair farther apart gets no verdict. `m(2)` means `meters(2)` and supplies
-the rule's reach. Leave out `reach` and `horizon`.
+the rule's reach. For `could_grow=Gap("horizon", other)`, `within` also
+supplies the horizon. Leave out the `reach` and `horizon` decorator options.
 
 For two posts the engine searches a little wider, then measures in each
 post's local plane. The shorter distance decides membership and gives
 the same reading for `distance(post, other)` and `distance(other, post)`.
 Changing ids can move the pin but leaves that distance alone.
+
+A loop using `near` measures from the searching post's plane. Moving a rule
+from a loop to `pairs` can change a verdict right at the search or rounding
+boundary. The pair distance can differ from `post.distance_to(other)` by
+about a micrometre. For example, at `[0, 45000000000]` and
+`[6355, 45000007782]` the loop starting at the first post measures
+999.500184 mm and the pair measures 999.499319 mm. Rounded to millimetres,
+the loop passes a 1000 mm minimum and the pair fails.
 
 The build and profiles check only limits compared directly with
 `distance(post, other)` in either order. Defaults, range ends and exceptions
@@ -179,10 +188,3 @@ return Done()
 
 Use this option directly in a `for` loop over the same kind. It yields only
 larger ids, nearest first. Existing `post.precedes(other)` guards still work.
-Both forms of `near` measure from the searching post's plane. Moving a rule
-from a loop to `pairs` can change a verdict right at the search or rounding
-boundary. The pair distance can differ from `post.distance_to(other)` by
-about a micrometre. For example, at `[0, 45000000000]` and
-`[6355, 45000007782]` the loop starting at the first post measures
-999.500184 mm and the pair measures 999.499319 mm. Rounded to millimetres,
-the loop passes a 1000 mm minimum and the pair fails.
