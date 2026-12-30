@@ -45,6 +45,7 @@ pub mod keep;
 mod nights;
 mod parallel;
 pub mod pieces;
+mod ready;
 mod running;
 mod spill;
 mod timing;
@@ -70,7 +71,7 @@ const LONGEST: usize = 4 << 20;
 /// Most steps for one thing, about as many as instructions of the module.
 const STEPS: u64 = 5_000_000_000;
 /// Base fuel allowance per subject averaged over a map. A call can use
-/// up to 5 billion steps before multipliers. Each core word costs 5,000
+/// up to `STEPS` before multipliers. Each core word costs 5,000
 /// steps plus any metered profile work. Elapsed time varies by machine.
 /// See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs).
 pub const STEPS_EACH: u64 = 100_000_000;
@@ -268,7 +269,7 @@ impl Asked {
 }
 
 /// Compiles modules, once for as many rules as you like.
-pub struct Host(Engine, Option<Watch>);
+pub struct Host(Engine, Option<Watch>, ready::Ready);
 
 impl Host {
   /// Create a Wasmtime engine with fuel accounting and no guest backtrace.
@@ -279,7 +280,9 @@ impl Host {
   pub fn new() -> Result<Self, String> {
     let mut config = Config::new();
     config.consume_fuel(true).wasm_backtrace_max_frames(None);
-    Engine::new(&config).map(|engine| Self(engine, None)).map_err(said)
+    Engine::new(&config)
+      .map(|engine| Self(engine, None, ready::Ready::default()))
+      .map_err(said)
   }
 
   /// One whose rules somebody looks at while they run. `config` is up to
@@ -291,13 +294,19 @@ impl Host {
     let frames = watch.replay.and_then(|_| std::num::NonZeroUsize::new(128));
     config.consume_fuel(true).wasm_backtrace_max_frames(frames);
     Engine::new(&config)
-      .map(|engine| Self(engine, Some(watch)))
+      .map(|engine| Self(engine, Some(watch), ready::Ready::default()))
       .map_err(said)
   }
 
   /// Borrow the configured Wasmtime engine for compatible linkers and stores.
   pub const fn engine(&self) -> &Engine {
     &self.0
+  }
+
+  /// Compile modules ahead on all processors. Errors wait for the call that
+  /// opens the module.
+  pub fn prepare(&self, modules: Vec<&[u8]>) {
+    self.2.prepare(&self.0, modules);
   }
 }
 
@@ -359,7 +368,7 @@ impl Measures {
   pub fn new(host: &Host, schema: &str, bytes: &[u8]) -> Result<Self, String> {
     short_enough(bytes)?;
     let number = measures::open_measures(schema, bytes)?;
-    let part = Module::new(&host.0, bytes).map_err(said).and_then(|module| {
+    let part = host.2.module(&host.0, bytes).map_err(said).and_then(|module| {
       let facts = measures::measures_facts(number)?;
       as_declared(&module, bytes)?;
       Ok(Part { module, facts })
@@ -495,7 +504,7 @@ impl Rule {
   pub fn new(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, String> {
     let section = rule_section(bytes)?;
     Self::saying(
-      Module::new(&host.0, bytes).map_err(said)?,
+      host.2.module(&host.0, bytes).map_err(said)?,
       json!({"module":loxodrome_digest::digest(bytes)}),
       schema,
       section,
