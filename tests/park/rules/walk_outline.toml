@@ -1,0 +1,3 @@
+severity = "error"
+max_crossings = 0
+why = "The kerbs and their joins must enclose one simple area."
