@@ -1,12 +1,13 @@
 //! `judge`: pass a folder of compiled rules to the host.
 
-use std::fs::{self, File, OpenOptions};
+use std::env::{temp_dir, var_os};
+use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use loxodrome_host::judging::{Known, outcome, spill_summary, workers};
-use loxodrome_host::keep::{Build, Input, Run, save_file};
+use loxodrome_host::keep::{Build, Input, Run, new_file, save_file};
 use serde_json::{Map, Value};
 
 use crate::envelope::Answer;
@@ -28,6 +29,8 @@ struct Call {
   json: bool,
   text: bool,
   structured: bool,
+  /// Rules set aside before the host sees them.
+  aside: Vec<Value>,
 }
 
 pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
@@ -51,8 +54,18 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if let Some(file) = &budgets {
     loxodrome_schema::budgets(file)?;
   }
+  let aside = folder.twins()?;
+  for entry in &aside {
+    let word = |name: &str| entry[name].as_str().unwrap_or_default();
+    eprintln!("{}: set aside: {}", word("file"), word("why"));
+  }
+  if keep.is_some() && !aside.is_empty() {
+    let why = "Cannot keep an incomplete build. Correct the sources above first.";
+    return Err(why.to_owned().into());
+  }
   let structured = format.mode == Mode::Json;
   let call = Call {
+    aside,
     map,
     budgets,
     profile,
@@ -118,19 +131,28 @@ impl Call {
       flags.extend(on.then_some(option));
     }
     flags.extend(["--", &self.folder.schema, &self.map]);
-    flags.extend(self.folder.modules.iter().map(String::as_str));
+    let is_aside = |file: &str| self.aside.iter().any(|entry| entry["file"] == file);
+    let modules = self.folder.modules.iter().map(String::as_str);
+    flags.extend(modules.filter(|file| !is_aside(file)));
+    let is_judged = self.folder.rules().len() > self.aside.len();
     let known = Known {
       layout: Some(self.folder.layout.clone()),
-      map_digest: true,
+      failed: self.aside.clone(),
+      // As from lox, which takes the digest along with those of the sources.
+      map_digest: is_judged,
       ..Known::default()
     };
     let mut said = outcome(flags.into_iter().map(str::to_owned).collect(), known).map_err(Failure::Host)?;
     let (status, hint) = (said.status(), said.hint());
     let mut spilled = None;
     let data = if !self.structured {
-      let unfinished = |error: io::Error| match (spill, error.kind()) {
-        (Some(_), kind) if kind != io::ErrorKind::BrokenPipe => Failure::Host(format!("cannot finish report: {error}")),
-        _ => Failure::Output(error),
+      let explains = said.explains_writing();
+      let unfinished = |error: io::Error| {
+        if explains {
+          Failure::Host(format!("cannot finish report: {error}"))
+        } else {
+          Failure::Output(error)
+        }
       };
       let mut out = io::BufWriter::new(io::stdout().lock());
       said.write(&mut out).and_then(|()| out.flush()).map_err(unfinished)?;
@@ -160,11 +182,11 @@ impl Call {
   /// Judge and save the very same bytes.
   fn keep(&self, file: &str) -> Result<Done, Failure> {
     self.separate(file)?;
-    let read = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
+    let read = |name: &str| fs::read_to_string(name).map_err(|error| Failure::file(&error, name));
     let maybe = |name: Option<&String>| name.map_or(Ok(String::new()), |name| read(name));
     let mut modules: Vec<Build> = Vec::new();
     for name in &self.folder.modules {
-      let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
+      let bytes = fs::read(name).map_err(|error| Failure::file(&error, name))?;
       let beside = Some(beside(name)).filter(|file| Path::new(file).is_file());
       modules.push((name.clone(), bytes, None, maybe(beside.as_ref())?));
     }
@@ -246,17 +268,31 @@ fn fields(report: Value) -> Map<String, Value> {
 /// Write a report to a file that has no name when this returns, and read back
 /// what the envelope needs of it.
 fn on_disk(write: impl FnOnce(&File) -> io::Result<()>) -> Result<(File, Value), Failure> {
-  let name = std::env::temp_dir().join(format!("lox-rs-{}.json", std::process::id()));
-  let mut options = OpenOptions::new();
-  options.read(true).write(true).create_new(true);
-  #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  let file = options
-    .open(&name)
-    .map_err(|error| format!("{}: {error}", name.display()))?;
+  let (name, file) = scratch()?;
   let summary = write(&file)
     .map_err(|error| format!("cannot finish report: {error}"))
     .and_then(|()| spill_summary(&name.to_string_lossy()));
   let _ = fs::remove_file(&name);
   Ok((file, summary.map_err(Failure::Host)?))
+}
+
+/// A new file in the first folder that takes one, tried in the order of Python.
+fn scratch() -> Result<(PathBuf, File), String> {
+  let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(var_os);
+  let named = named.filter(|name| !name.is_empty()).map(PathBuf::from);
+  let usual = [
+    temp_dir(),
+    "/tmp".into(),
+    "/var/tmp".into(),
+    "/usr/tmp".into(),
+    ".".into(),
+  ];
+  let mut why = None;
+  for folder in named.chain(usual) {
+    match new_file(&folder) {
+      Ok(found) => return Ok(found),
+      Err(error) => why = why.or(Some(format!("{}: {error}", folder.display()))),
+    }
+  }
+  Err(why.unwrap_or_default())
 }
