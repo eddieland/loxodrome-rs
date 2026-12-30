@@ -413,6 +413,7 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 	$(foreach name,$(survey_rules),$(call rust,tests/survey,$(name),target/$(name).rs.wasm) && ) true
 	$(foreach name,$(survey_rules),$(call script,tests/survey,$(name),target/$(name).ts.wasm) && ) true
 	node tests/geometry.mjs
+	node tests/table-search.mjs
 
 # One implementation per language. Keep the compiled files apart too.
 fixed = tests/frozen

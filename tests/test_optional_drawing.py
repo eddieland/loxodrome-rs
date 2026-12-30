@@ -7,7 +7,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import Area, Line, Measured, Point, core, is_drawn, meters, near, near_if_covered, paired_gap
+from loxodrome.rules import (
+    Area,
+    Line,
+    Measured,
+    Point,
+    core,
+    is_drawn,
+    meters,
+    near,
+    near_drawn,
+    near_if_covered,
+    paired_gap,
+)
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map
 
@@ -149,3 +161,60 @@ def test_a_missing_point_can_be_closer_than_a_known_one(covered: bool, distance:
             ("bench.lawn/A", "missing_value", "X"),
             ("bench.lawn/B", "missing_value", "X"),
         ]
+
+
+@pytest.mark.parametrize("mode", ["ordinary", "covered", "drawn"])
+@pytest.mark.parametrize("extent", [1000, 100000])
+def test_window_and_unlocated_neighbour_are_independent(mode: str, extent: int) -> None:
+    lawn = park.schema.module.Lawn
+    rule = copy(park.rule("bench.lawn"))
+
+    def count(one: Any) -> Measured:
+        if mode == "covered":
+            found = near_if_covered(lawn, one, meters(1))
+            if found is None:
+                return Measured(0).so_far()
+        elif mode == "drawn":
+            found = near_drawn(lawn, one.place(), meters(1))
+        else:
+            found = near(lawn, one, meters(1))
+        return Measured(len(found))
+
+    rule.judge = count
+    rows = {
+        "crs": crs,
+        "bench": [{"id": "P", "geometry": [0, 0]}],
+        "lawn": [{"id": "Z", "outline": None}],
+        "covers": {"shell": [(-extent, -extent), (extent, -extent), (extent, extent), (-extent, extent)]},
+    }
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, rule)) as judge:
+        judge.remember()
+        for _ in range(2):
+            result = judge.all(record_passes=True)
+            assert not result.findings
+            if mode == "drawn" and extent == 100000:
+                assert result.passed == ["bench.lawn/P"] and not result.gaps
+            else:
+                assert result.passed == []
+                [gap] = result.gaps
+                expected = ("outside_coverage", "lawn") if extent == 1000 else ("missing_value", "Z")
+                assert (gap["reason"], gap["about"]) == expected
+
+
+@pytest.mark.parametrize("mode", ["ordinary", "covered", "drawn"])
+def test_all_searches_need_the_centre(mode: str) -> None:
+    lawn = park.schema.module.Lawn
+    rule = copy(park.rule("bench.lawn"))
+
+    def count(one: Any) -> Measured:
+        search = {"ordinary": near, "covered": near_if_covered, "drawn": near_drawn}[mode]
+        found = search(lawn, one, meters(1))
+        return Measured(len(found) if found is not None else 0)
+
+    rule.judge = count
+    rows = {"crs": crs, "bench": [{"id": "B", "geometry": None}], "lawn": []}
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, rule)) as judge:
+        result = judge.all(record_passes=True)
+        assert result.passed == [] and not result.findings
+        [gap] = result.gaps
+        assert (gap["reason"], gap["about"]) == ("missing_value", "geometry")
