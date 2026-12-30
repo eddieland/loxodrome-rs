@@ -1,7 +1,7 @@
 # Judge a map
 
-Use the [tree folder](tutorial.md). Remove `trial = true` from
-`rules/tree_load.toml` when you want the finding to count.
+Use the [tree folder](tutorial.md). Remove `trial=True,` from
+`rules/tree_load.py` when you want the finding to count.
 Keep the map and the settings with your result.
 
 ```bash

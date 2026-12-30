@@ -23,8 +23,11 @@ description: Move an existing check from another system to loxodrome. Match its 
    ```sh
    lox find . --words "crosses itself"
    ```
-3. Work out edge examples before coding. Return the reading. Put policy in
-   TOML. Match the old answers first where possible. Keep a failing case
+3. Work out edge examples before coding. Return the reading. For Python,
+   put severity and exceptions on `@rule` and each value and reason on its
+   limit. Write literals even if the old check named a constant. Use TOML
+   for shared numbers, shared rules or independent review.
+   Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
    for the whole map, generated cases and later engine changes.
 4. Show a person every difference. Record their decision and reason beside
@@ -61,7 +64,7 @@ Give the reviewer one short sheet. Fill in each line with evidence or
 - [ ] Stable rule id, owner, promise in one sentence, approving role and record of agreement **before code**.
 - [ ] Questions and answers for missing values, rounding, equality, exclusions and every other ambiguity.
 - [ ] Hand examples just inside and outside every limit, including equality, each exception and each missing input.
-- [ ] All limits and reasons in settings. No policy thresholds in code.
+- [ ] All limits and reasons in settings. Keep thresholds out of the measuring function.
 - [ ] Same map and settings, both reports with passes, difference list with reasons and human decisions. Zero unresolved.
 - [ ] Search terms and hits, example results, fuzz seed, completed cases and any advice.
 - [ ] Words checked against the project's stability policy (`docs/rule-stability.md` in the archive). Name each experimental word and its approval or remove it.

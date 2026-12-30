@@ -114,7 +114,10 @@ running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
-People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+Python authors give settings in [the decorator](docs/tree-example.md) or in
+[a file beside the rule](docs/settings-decorator.md). Supplying both is an error.
+Rust and TypeScript use the file. The Python loader translates literal settings
+to the same TOML. **Only the engine judges settings** and applies profiles.
 
 ```toml
 severity = "error"

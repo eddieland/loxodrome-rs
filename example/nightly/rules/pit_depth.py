@@ -3,7 +3,12 @@ from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm,
 from example.nightly.kinds import Pit
 
 
-@rule("pit.depth", version=1, limit=AtLeast("min_depth_mm", Length))
+@rule(
+    "pit.depth",
+    version=1,
+    limit=AtLeast("min_depth_mm", Length, value=300, why="Ask for the inspection record below this depth of sand."),
+    severity="warning",
+)
 def pit_depth(pit: Pit) -> Measured:
     """Check the sand at the landing."""
     depth = pit.depth

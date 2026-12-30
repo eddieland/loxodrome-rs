@@ -314,7 +314,7 @@ fn name_of(value: &Expr) -> &str {
 /// A number that stands in a file as it is.
 fn number_of(value: &Expr) -> Option<f64> {
   match value.kind {
-    Kind::Int(number) if number.abs() < 1 << 53 => Some(number as f64),
+    Kind::Int(number) if number.unsigned_abs() < 1 << 53 => Some(number as f64),
     Kind::Float(number) => Some(number),
     _ => None,
   }

@@ -3,7 +3,15 @@ from loxodrome.rules import AtMost, Length, Measured, meters, mm, rule
 from bench.along.kinds import Stream
 
 
-@rule("loop.one", version=1, limit=AtMost("max_total_mm", Length))
+@rule(
+    "loop.one",
+    version=1,
+    limit=AtMost(
+        "max_total_mm", Length, value=0, why="Keep the answer in the report so that the two hosts can compare it."
+    ),
+    severity="info",
+    trial=True,
+)
 def loop_one(stream: Stream) -> Measured:
     """The least gap between two banks."""
     left, right = stream.left, stream.right
