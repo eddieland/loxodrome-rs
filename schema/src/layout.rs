@@ -127,16 +127,27 @@ pub struct Kind {
 }
 
 impl Kind {
+  /// Fields with any of these names hide the owner-level plan methods.
+  pub const PLAN_METHODS: &[&str] = &[
+    "place",
+    "length",
+    "start",
+    "end",
+    "places",
+    "nearest",
+    "distance_to",
+    "holds",
+    "square_meters",
+  ];
+
   /// Only expose owner-level plan methods when the kind guarantees a drawing
   /// and those names are free. Property access is always available.
   pub(crate) fn spatial_base(&self) -> &str {
-    if self.properties.iter().any(|(name, p)| {
-      (p.geometry().is_some() && !p.required)
-        || matches!(
-          name.as_str(),
-          "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
-        )
-    }) {
+    if self
+      .properties
+      .iter()
+      .any(|(name, p)| (p.geometry().is_some() && !p.required) || Self::PLAN_METHODS.contains(&name.as_str()))
+    {
       "none"
     } else {
       &self.shape

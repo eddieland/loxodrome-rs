@@ -222,6 +222,21 @@ mod rules {
     rule_compiler::command::sources(file).map_err(PyValueError::new_err)
   }
 
+  /// Which library methods can take a field in the compiled layout.
+  #[pyfunction]
+  fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {
+    let several = match link {
+      "" => None,
+      "one" => Some(false),
+      "several" => Some(true),
+      _ => return &[],
+    };
+    rule_compiler::property_words(several, reverse)
+  }
+
+  #[pymodule_export]
+  const PLAN_METHODS: &[&str] = loxodrome_schema::Kind::PLAN_METHODS;
+
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
   #[pyo3(signature = (name, args, sources=None, stopped=Vec::new()))]
