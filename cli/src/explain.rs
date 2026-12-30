@@ -167,7 +167,10 @@ impl Call<'_> {
     if let Some(profile) = &self.profile {
       files["profile"] = source(profile)?;
     }
-    files["schema"] = source(&folder.schema)?;
+    // Only the source has lines. What compile wrote is the layout alone.
+    if folder.schema.ends_with(".toml") {
+      files["schema"] = source(&folder.schema)?;
+    }
     let (mut modules, mut times) = (Vec::new(), 1);
     let mut current = Map::new();
     let schema_rule = selected.starts_with("schema.");
@@ -261,6 +264,20 @@ fn declaration(file: &str, module: &[u8]) -> Result<Value, String> {
 /// The module of a rule. A matching filename is only a hint, the declared id
 /// decides.
 fn find(folder: &Folder, selected: &str, chosen: Option<&str>) -> Result<Option<(String, Vec<u8>)>, Failure> {
+  if chosen.is_none() {
+    let twins = folder.twins()?;
+    let files = twins.iter().filter(|entry| entry["rule"] == selected);
+    let files: Vec<_> = files.filter_map(|entry| entry["file"].as_str()).collect();
+    if let [first @ .., last] = &files[..] {
+      return Err(
+        format!(
+          "The id {selected} is not clear because {} and {last} share it. Choose one with --rule FILE.",
+          first.join(", ")
+        )
+        .into(),
+      );
+    }
+  }
   let mut files: Vec<_> = chosen.map_or_else(|| folder.rules().to_vec(), |file| vec![file.to_owned()]);
   let hint = selected.replace('.', "_");
   files.sort_by_key(|file| Path::new(file).file_stem().is_none_or(|stem| *stem != *hint));

@@ -307,7 +307,13 @@ nothing of it is built here.
   by name without the ending, as in `lox`. A link to nothing counts as a file
   and stops the command, because the rest alone could look like a pass.
 - **Two rules with one id are both set aside**, even if one is on trial, and
-  the run cannot be kept. The host alone would judge the first.
+  the run cannot be kept. The host alone would judge the first. `report` does
+  the same, and `explain` refuses such an id and names the files. Until 0.1.1
+  both took the first one in `lox` as well, which could say Pass for a rule
+  that judge does not run.
+- **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
+  or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
+  schema.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` refuses with exit 2, even with a module of the same name
   beside it. It cannot tell whether that module is an older build. `find`

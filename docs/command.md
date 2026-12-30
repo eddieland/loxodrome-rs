@@ -177,6 +177,8 @@ For judge, setup precedes refusal, then stops, findings and success.
 Trial results never set that status. Watch compares saves and try checks
 examples, so a finding on the preview map alone does not fail either.
 Replay compares answers. Explain diagnoses a key even when it failed a limit.
+If several rules share an id, judge and report set all of them aside with
+exit 1. Explain exits 2 and names the files, unless `--rule` chooses one.
 
 ## Design references
 

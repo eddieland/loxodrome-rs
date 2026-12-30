@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import re
+import sys
 import zlib
 from collections.abc import Iterable
 from html import escape, unescape
@@ -15,19 +16,36 @@ from pathlib import Path
 from loxodrome.rules import core
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.load import shared
 
 from .data import Record, snapshot
 
 
 def write(
-    args: argparse.Namespace, layout: Path, rows: Path, modules: list[Path], files: list[str], sources: dict[str, str]
+    args: argparse.Namespace,
+    use: Path,
+    layout: Path,
+    rows: Path,
+    rules: list[Path],
+    modules: list[Path],
+    flags: list[str],
+    measures: list[Path],
+    sources: dict[str, str],
 ) -> int:
     """Use the same compiled files and exit codes as judge, including on refusal."""
+    from loxodrome.rules.keep import separate
+
     from . import louvre
 
     louvre.check_options(args)
-    if any(args.out.resolve() == p.resolve() for p in [rows, layout, args.report, args.profile, *modules] if p):
-        raise SchemaError("Choose a separate output file for the report.")
+    inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
+    separate(args.out, use, rules + modules, inputs, "report")
+    stopped = _shared(rules, modules)
+    aside = {entry["file"] for entry in stopped}
+    for entry in stopped:
+        print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
+    modules = [module for rule, module in zip(rules, modules, strict=True) if str(rule) not in aside]
+    files = [*flags, "--", *map(str, [layout, rows, *modules, *measures])]
     saved = _read(args.report) if args.report else None
     passes = "passed" in saved if saved is not None else args.record_passes
     try:
@@ -38,14 +56,31 @@ def write(
     digest = core.digest(raw)
     if run.setdefault("map_digest", digest) != digest:
         raise SchemaError("The map changed while it was being judged. Run the report again.")
+    if not run["problems"]:
+        run["stopped"][:0] = stopped
     if saved is not None:
         _check(saved, run)
     refused = bool(run["problems"])
     schema = json.loads(layout.read_bytes())
-    rules = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
-    data = snapshot(run, schema, {} if refused else json.loads(raw), rules)
+    declared = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
+    data = snapshot(run, schema, {} if refused else json.loads(raw), declared)
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
     return _finish(args, data, run)
+
+
+def _shared(rules: list[Path], modules: list[Path]) -> list[Record]:
+    """Rules that share an id, as judge sets them aside."""
+    ids = {rule: name for rule, module in zip(rules, modules, strict=True) if (name := _id(module.read_bytes()))}
+    reasons = shared(dict(sorted(ids.items())))
+    return [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())]
+
+
+def _id(module: bytes) -> str | None:
+    try:
+        name = json.loads(core.rule_section(module))["rule"]["id"]
+    except (ValueError, KeyError, TypeError):
+        return None  # The host has the words for it.
+    return name if isinstance(name, str) else None
 
 
 def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) -> int:

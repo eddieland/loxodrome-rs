@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import Use, printed
+from loxodrome.rules.load import Use, declared_id, printed
 
 Record = dict[str, Any]
 
@@ -238,6 +238,28 @@ def _source(path: Path, original: Path | None = None) -> Record:
     return {"file": str(original or path), "text": path.read_text(encoding="utf-8")}
 
 
+def _check_shared(files: list[Path], selected: str) -> None:
+    """Refuse to explain one of several rules with this id. The rest of a broken file is not its concern."""
+    built = {file.stem for file in files if file.suffix != ".wasm"}
+    named = []
+    for file in sorted(files):
+        name = None
+        if file.suffix == ".py":
+            name = declared_id(file)
+        elif file.suffix == ".wasm" and file.stem not in built:  # Else it is the build of that source.
+            try:
+                name = json.loads(core.rule_section(file.read_bytes()))["rule"]["id"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if name == selected:
+            named.append(str(file))
+    if len(named) > 1:
+        raise SchemaError(
+            f"The id {selected} is not clear because {', '.join(named[:-1])} and {named[-1]} share it. "
+            "Choose one with --rule FILE."
+        )
+
+
 def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
     if rule:
         files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
@@ -250,6 +272,7 @@ def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bo
                 raise
             files = []
         files += binaries
+        _check_shared(files, selected)
         # A matching filename is only a hint. Always check the declared id.
         files.sort(key=lambda p: (p.stem != selected.replace(".", "_"), p.suffix not in (".py", ".wasm")))
     skipped = False
