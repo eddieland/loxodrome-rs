@@ -17,7 +17,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
-from loxodrome.rules.settings import Severity, Shared, Timing, When, snapshot
+from loxodrome.rules.settings import Severity, Timing, When
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -40,7 +40,7 @@ class Limit:
     stricter = 1
     upper: str | None = None
     break_at = False
-    __defaults: dict[str, object] | None = None
+    __inline = False
 
     def __init__(
         self,
@@ -48,11 +48,11 @@ class Limit:
         of: type[Quantity] | None = None,
         *,
         exact: bool | None = None,
-        value: int | Shared | None = None,
-        range: tuple[int, int] | None = None,
+        value: int | Length | None = None,
+        range: tuple[int | Length, int | Length] | None = None,
         why: str | None = None,
     ) -> None:
-        Limit._record(self, value=value, range=range, why=why)
+        Limit._record(self, value, range, why)
         if exact is not None and (type(exact) is not bool or not self.stricter):
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
@@ -64,15 +64,13 @@ class Limit:
         #: Nothing for a whole number.
         self.of = of
 
-    def _record(self, **fields: object) -> None:
-        for key, value in fields.items():
-            if value is not None:
-                if self.__defaults is None:
-                    self.__defaults = {}
-                self.__defaults[key] = value
+    def _record(self, *values: object) -> None:
+        # A custom subclass can have its own value= without supplying a default.
+        if any(value is not None for value in values):
+            self.__inline = True
 
-    def _defaults(self) -> dict[str, object]:
-        return self.__defaults or {}
+    def _has_settings(self) -> bool:
+        return self.__inline
 
 
 class AtMost(Limit):
@@ -128,15 +126,15 @@ class Band(Limit):
         of: type[Quantity] | None = None,
         *,
         exact: bool | None = None,
-        value: int | Shared | None = None,
-        range: tuple[int, int] | None = None,
+        value: int | Length | None = None,
+        range: tuple[int | Length, int | Length] | None = None,
         why: str | None = None,
-        upper_value: int | Shared | None = None,
-        upper_range: tuple[int, int] | None = None,
+        upper_value: int | Length | None = None,
+        upper_range: tuple[int | Length, int | Length] | None = None,
         upper_why: str | None = None,
     ) -> None:
         super().__init__(name, of, exact=exact, value=value, range=range, why=why)
-        Limit._record(self, upper_value=upper_value, upper_range=upper_range, upper_why=upper_why)
+        Limit._record(self, upper_value, upper_range, upper_why)
         self.upper = upper
 
 
@@ -241,7 +239,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
-        self._received: dict[str, str] = {}
+        self._inline = any(isinstance(n, Limit) and Limit._has_settings(n) for n in (limit, *self.numbers))
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -274,7 +272,7 @@ def rule(
     ends as parameters and name the forward property in `each`. Keep one
     decorated function per file. Set severity here and value and why on each limit
     or put all settings in a TOML file with the same stem. The loader reads
-    settings directly from source. The decorator returns the original function.
+    literal settings directly from source. The decorator returns the original function.
 
     :param id: Unique name used in reports, for example `"tree.load"`.
     :param version: Rule revision. Change it when the meaning changes.
@@ -290,23 +288,6 @@ def rule(
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
-    # Freeze mutable containers before the rest of the module can change them.
-    numbers = tuple(numbers)
-    options = dict(severity=severity, trial=trial, when=when)
-    received = {k: snapshot(v) for k, v in options.items() if v is not None}
-    if exceptions is not None:
-        received["exceptions"] = snapshot(len(exceptions))
-        for j, change in enumerate(exceptions):
-            received[f"exceptions[{j}]"] = snapshot(change)
-    limits = (limit, *numbers)
-    if received or any(isinstance(n, Limit) and Limit._defaults(n) for n in limits):
-        for i, number in enumerate(limits):
-            path = "limit" if i == 0 else f"numbers[{i - 1}]"
-            received[path + ".name"] = snapshot(number.name)
-            if isinstance(number, Band):
-                received[path + ".upper"] = snapshot(number.upper)
-            for key, value in Limit._defaults(number).items():
-                received[f"{path}.{key}"] = snapshot(value)
 
     def note(judge: _Judge) -> _Judge:
         if not isinstance(judge, types.FunctionType):
@@ -328,7 +309,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
-        made._received = received
+        made._inline |= any(v is not None for v in (severity, trial, when, exceptions))
         setattr(judge, _NOTE, made)
         return judge
 

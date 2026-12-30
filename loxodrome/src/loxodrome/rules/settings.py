@@ -5,13 +5,13 @@ from __future__ import annotations
 import ast
 import json
 import re
-from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.quantities import Length
 
 Severity = Literal["info", "warning", "error"]
 Timing = Literal["instant", "debounced", "on demand", "batch"]
@@ -23,36 +23,16 @@ CONSTRUCTORS = {"AtMost", "AtLeast", "Above", "Below", "Band", "Input"}
 
 
 @dataclass(frozen=True)
-class Shared:
-    """Take a number, its range and its reason from the schema."""
-
-    name: str
-
-
-@dataclass(frozen=True)
 class When:
     """Match all the given properties or any one of several places."""
 
     where: Place | None = None
     _: KW_ONLY
     any_of: list[Place] | None = None
-    limits: dict[str, int] | None = None
+    limits: dict[str, int | Length] | None = None
     off: bool | None = None
     severity: Severity | None = None
     why: str | None = None
-
-
-def snapshot(value: object) -> str:
-    """Freeze the arguments now. Python considers True, 1 and 1.0 equal."""
-    if type(value) in (str, bool, int, float, type(None)):
-        return repr(value)
-    if type(value) in (Shared, When):
-        return type(value).__name__ + snapshot(vars(value))
-    if type(value) is dict:
-        return "{" + ", ".join(f"{snapshot(k)}: {snapshot(v)}" for k, v in value.items()) + "}"
-    if type(value) is tuple or type(value) is list:
-        return type(value).__name__ + "(" + ", ".join(map(snapshot, value)) + ")"
-    return f"<{type(value).__name__}>"
 
 
 @dataclass
@@ -64,28 +44,9 @@ class Settings:
     code: bytes | None = None
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
-    expected: dict[str, tuple[int, str]] = field(default_factory=dict)
-
-    def expect(self, key: str, line: int, value: object) -> None:
-        """Remember the source value and its location until import."""
-        self.expected[key] = line, snapshot(value)
-
-    def compare(self, received: dict[str, str]) -> None:
-        """Check every source argument against the values captured by @rule."""
-        for key in dict.fromkeys((*self.expected, *received)):
-            line, written = self.expected.get(key, (self.lines[0], "<absent>"))
-            actual = received.get(key, "<absent>")
-            if written != actual:
-                raise SchemaError(
-                    f"{self.path}:{line}: {key} is {written} in the source but @rule received {actual}. "
-                    "Write the literal directly in the decorator."
-                )
-        self.expected.clear()
 
     def fill(self, layout: str, said: str) -> str:
         """Fill a declaration and point back to the author's source on failure."""
-        if self.expected:
-            raise SchemaError(f"{self.path}:{self.lines[0]}: load the rule to compare its settings before use")
         try:
             return core.fill_settings(layout, said, self.text)
         except ValueError as wrong:
@@ -168,68 +129,51 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             if args:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
-                return _inline(file, source, tree, call, numbers)
+                return _inline(file, source, call, numbers)
     return Settings(beside)
 
 
-def _constants(tree: ast.Module, before: int) -> dict[str, ast.expr]:
-    """Allow one direct binding. A list or dict must never escape to another reader."""
-    bound: Counter[str] = Counter()
-    reads: Counter[str] = Counter()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            (reads if isinstance(node.ctx, ast.Load) else bound)[node.id] += 1
-        elif isinstance(node, ast.alias):
-            bound[node.asname or node.name.split(".")[0]] += 1
-        elif isinstance(
-            node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
-        ):
-            if node.name:
-                bound[node.name] += 1
-        elif isinstance(node, ast.MatchMapping) and node.rest:
-            bound[node.rest] += 1
-    constants = {}
-    for stmt in tree.body:
-        if stmt.lineno >= before or "*" in bound:
-            break
-        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value:
-            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-            if len(targets) != 1 or not isinstance(name := targets[0], ast.Name) or bound[name.id] != 1:
-                continue
-            # A measurement may read the same integer. Watch rebuilds on changes to it.
-            if reads[name.id] == 1 or isinstance(stmt.value, (ast.Constant, ast.UnaryOp)):
-                constants[name.id] = stmt.value
-    return constants
-
-
-def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers: list[ast.Call]) -> Settings:
+def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) -> Settings:
     """Translate literal settings to the engine's settings text."""
     result = Settings(file)
-    if not numbers or any(k.arg is None for c in [call, *numbers] for k in c.keywords):
-        raise SchemaError(f"{file}:{call.lineno}: declare limits and settings directly in @rule")
-    constants = _constants(tree, call.lineno)
 
-    def literal(arg: ast.expr) -> Any:
-        expr = constants.get(arg.id, arg) if isinstance(arg, ast.Name) else arg
-        try:
-            for part in ast.walk(expr):
-                if isinstance(part, ast.Dict):
-                    keys = [ast.literal_eval(k) for k in part.keys if k]
-                    if len(set(keys)) != len(part.keys) or not all(isinstance(k, str) for k in keys):
-                        raise SchemaError(f"{file}:{arg.lineno}: use distinct literal string keys")
-                    for key, node in zip(keys, part.keys):
-                        result.locations.setdefault(key, node.lineno if node else part.lineno)
-            value = ast.literal_eval(expr)
-            if isinstance(value, float):
-                raise SchemaError(
-                    f"{file}:{arg.lineno}: got {value!r}. Give a whole number or a quantity in whole units"
-                )
-            _toml(value)
-            return value
-        except (ValueError, TypeError):
+    def refused(line: int) -> SchemaError:
+        return SchemaError(
+            f"{file}:{line}: write the literal value here or use a shared number in {file.with_suffix('.toml')}"
+        )
+
+    if not numbers or any(k.arg is None for c in [call, *numbers] for k in c.keywords):
+        raise refused(call.lineno)
+
+    def literal(arg: ast.expr, name: str = "") -> Any:
+        if isinstance(arg, ast.Constant) and type(arg.value) in (str, int, bool):
+            return arg.value
+        if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, ast.USub) and isinstance(arg.operand, ast.Constant):
+            if type(arg.operand.value) is int:
+                return -arg.operand.value
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, float):
             raise SchemaError(
-                f"{file}:{arg.lineno}: use a literal here or assign it once at module level above @rule"
-            ) from None
+                f"{file}:{arg.lineno}: got {arg.value!r}. Give a whole number or a quantity in whole units"
+            )
+        if isinstance(arg, (ast.Tuple, ast.List)):
+            return [literal(item, name) for item in arg.elts]
+        if isinstance(arg, ast.Dict):
+            items = {}
+            for token, value in zip(arg.keys, arg.values):
+                if token is None:
+                    raise refused(value.lineno)
+                key = literal(token)
+                if not isinstance(key, str) or key in items:
+                    raise SchemaError(f"{file}:{token.lineno}: use distinct literal string keys")
+                result.locations.setdefault(key, token.lineno)
+                items[key] = literal(value, key)
+            return items
+        if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
+            if name.endswith("_mm") and len(arg.args) == 1 and not arg.keywords:
+                count = literal(arg.args[0])
+                if type(count) is int:
+                    return count
+        raise refused(arg.lineno)
 
     def emit(line: int, text: str) -> None:
         result.lines.append(line)
@@ -238,7 +182,6 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
     for key in call.keywords:
         if key.arg in OPTIONS:
             option = literal(key.value)
-            result.expect(str(key.arg), key.value.lineno, option)
             rendered = _toml(option)
             result.locations[str(key.arg)] = key.lineno
             if key.arg == "severity":
@@ -246,17 +189,17 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
             emit(key.lineno, f"{key.arg} = {rendered}")
         if key.arg == "exceptions":
             if not isinstance(key.value, ast.List):
-                raise SchemaError(f"{file}:{key.lineno}: give a list of When(...)")
+                raise refused(key.value.lineno)
             emit(key.lineno, "except = [")
-            result.expect("exceptions", key.lineno, len(key.value.elts))
-            for j, item in enumerate(key.value.elts):
+            for item in key.value.elts:
                 if not isinstance(item, ast.Call) or not isinstance(item.func, ast.Name) or item.func.id != "When":
-                    raise SchemaError(f"{file}:{item.lineno}: write When(...) in exceptions")
+                    raise refused(item.lineno)
+                if any(k.arg is None for k in item.keywords):
+                    raise refused(item.lineno)
                 try:
                     change = When(
                         *(literal(a) for a in item.args), **{str(k.arg): literal(k.value) for k in item.keywords}
                     )
-                    result.expect(f"exceptions[{j}]", item.lineno, change)
                     fields = {k: v for k, v in vars(change).items() if v is not None and k != "limits"}
                     if "any_of" in fields:
                         fields["any"] = fields.pop("any_of")
@@ -274,8 +217,9 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
 
     edits: list[tuple[int, int, int | None]] = []
     for i, number in enumerate(numbers):
-        path = "limit" if i == 0 else f"numbers[{i - 1}]"
         args = {k.arg: k.value for k in number.keywords}
+        if "exact" in args:
+            literal(args["exact"])
         for index, prefix in enumerate(("", "upper_")):
             fields = {k: args[prefix + k] for k in FIELDS if prefix + k in args}
             if index and not fields and not (isinstance(number.func, ast.Name) and number.func.id == "Band"):
@@ -283,37 +227,23 @@ def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers
             token = number.args[index] if index < len(number.args) else args.get("upper" if index else "name")
             if not token or not isinstance(name := literal(token), str):
                 raise SchemaError(f"{file}:{number.lineno}: give a literal limit name")
-            result.expect(path + (".upper" if index else ".name"), token.lineno, name)
             if index and not fields:
                 continue
             result.locations[name] = token.lineno
             values: dict[str, Any] = {}
             for k, arg in fields.items():
                 result.locations.setdefault(k, arg.lineno)
-                if (
-                    k == "value"
-                    and isinstance(arg, ast.Call)
-                    and isinstance(arg.func, ast.Name)
-                    and arg.func.id == "Shared"
-                ):
-                    if len(arg.args) != 1 or arg.keywords or not isinstance(shared := literal(arg.args[0]), str):
-                        raise SchemaError(f"{file}:{arg.lineno}: use Shared(name)")
-                    result.locations[shared] = arg.lineno
-                    values[k] = shared
-                    result.expect(f"{path}.{prefix}{k}", arg.lineno, Shared(shared))
-                else:
-                    values[k] = literal(arg)
-                    result.expect(f"{path}.{prefix}{k}", arg.lineno, values[k])
-                    if k == "value":
-                        if type(values[k]) is not int:
-                            raise SchemaError(f"{file}:{arg.lineno}: give an integer or Shared(name)")
-                        if not isinstance(arg, ast.Name) and arg.lineno == arg.end_lineno:
-                            edits.append((arg.lineno - 1, arg.col_offset, arg.end_col_offset))
+                values[k] = literal(arg, name if k != "why" else "")
+                if k == "value":
+                    if type(values[k]) is not int:
+                        raise refused(arg.lineno)
+                    token = arg.args[0] if isinstance(arg, ast.Call) else arg
+                    if token.lineno == token.end_lineno:
+                        edits.append((token.lineno - 1, token.col_offset, token.end_col_offset))
                 if not i and not index:
                     emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")
             if i or index:
-                extra = values["value"] if len(values) == 1 and isinstance(values.get("value"), str) else values
-                emit(fields.get("value", token).lineno, f"numbers.{_toml(name)} = {_toml(extra)}")
+                emit(number.lineno, f"numbers.{_toml(name)} = {_toml(values)}")
     # Python also accepts e.g. 0x1. Only plain decimal edits can skip the guest compiler.
     code = source.splitlines(True)
     for row, start, end in sorted(edits, reverse=True):

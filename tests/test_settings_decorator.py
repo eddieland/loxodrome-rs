@@ -59,8 +59,8 @@ LIMITS = {
     "post_near": """AtMost("max_gap_mm", Length, value=500, range=(100, 2000), why="Nobody walks into it"),
     severity="error", exceptions=[When({"age_group": "toddlers"}, limits={"max_gap_mm": 200})]""",
     "chute_band": """Band("level_mm", "room_mm", Length, value=1000, range=(500, 2500),
-        why="Up to a metre counts as one level", upper_value=Shared("headroom_mm")),
-    severity="error", exceptions=[When({"staffed": True}, limits={"level_mm": 1200, "room_mm": 2800})]""",
+        why="Up to a metre counts as one level", upper_value=mm(3000), upper_range=(mm(1500), mm(4000)), upper_why="Space to pass underneath"),
+    severity="error", exceptions=[When({"staffed": True}, limits={"level_mm": mm(1200), "room_mm": 2800})]""",
     "post_clear": 'AtLeast("min_room_mm", Length, value=1100, why="Walking space around a post"),\n    severity="error"',
 }
 
@@ -72,9 +72,8 @@ def inline(file: Path) -> Path:
         file.write_text(guide.split("```python\n")[1].split("```")[0])
     else:
         start, rest = file.read_text().split("limit=", 1)
-        imports = [name for name in ("When", "Shared") if name in LIMITS[file.stem]]
-        if imports:
-            start = "from loxodrome.rules import " + ", ".join(imports) + "\n" + start
+        if "When" in LIMITS[file.stem]:
+            start = "from loxodrome.rules import When\n" + start
         file.write_text(start + "limit=" + LIMITS[file.stem] + rest.split(")", 1)[1])
     return file
 
@@ -86,6 +85,14 @@ def test_same_declaration(tmp_path: Path, name: str) -> None:
     # The magnitude of the lower endpoint is one more than i64::MAX.
     if name == "frame_posts":
         side.write_text(side.read_text() + "range = [-9223372036854775808, 10]\n")
+
+    if name == "chute_band":
+        # The park shares this end through the schema. Compare two literal declarations here.
+        side.write_text(
+            side.read_text().replace(
+                '"headroom_mm"', '{ value = 3000, range = [1500, 4000], why = "Space to pass underneath" }'
+            )
+        )
 
     def declaration() -> object:
         command(tmp_path, "compile", file.relative_to(tmp_path), "--out", "rule.wasm")
@@ -128,103 +135,54 @@ def test_fractional_limit_is_a_literal_of_the_wrong_type(tmp_path: Path) -> None
     assert file.name in error and "2.5" in error and "whole number or a quantity" in error
 
 
-def test_literal_and_constant(tmp_path: Path) -> None:
-    file = inline(park(tmp_path, "frame_posts"))
-    raw = file.read_text()
-    declared = settings.read(file)
-    with pytest.raises(SchemaError, match="compare"):
-        declared.fill("", "")
-    constant = "COUNT = 2\n" + raw.replace("value=2", "value=COUNT")
-    file.write_text(constant)
-    assert settings.read(file).text == declared.text
-    assert settings.read(file).code != settings.read(file, constant.replace("COUNT = 2", "COUNT = 3").encode()).code
-    assert declared.code == settings.read(file, raw.replace("value=2", "value=30").encode()).code
-
-
 @pytest.mark.parametrize(
-    "assignment",
+    ("old", "new"),
     [
-        "from helpers import COUNT",
-        "COUNT = 2\nfrom helpers import COUNT",
-        "COUNT = 2\nimport helpers as COUNT",
-        "COUNT = 2\nfrom helpers import *",
-        "COUNT = 2\nCOUNT = 3",
-        "COUNT = OTHER = 2",
-        "OTHER = 2\nCOUNT = OTHER",
-        "COUNT = int(2)",
-        "if True:\n    COUNT = 2",
+        ("value=2000", "value=MAXIMUM"),
+        ("value=2000", "value=mm(MAXIMUM)"),
+        ("value=2000", "value=mm(2000, 1)"),
+        ("value=2000", "value=meters(2)"),
+        ("value=2000", "value=2 * 1000"),
+        ("value=2000", "value=mm(1000 + 1000)"),
+        ("value=2000", 'value=Shared("passage_mm")'),
+        ("value=2000", "value=get_limit()"),
+        ("value=2000", "value=defaults.maximum"),
+        ("value=2000", "value=2000 if True else 0"),
+        ("1500, 2500", "1500, MAXIMUM"),
+        ('why="Height of the platform"', "why=REASON"),
+        ('severity="error"', "severity=LEVEL"),
+        ('"min_run_mm"', "NAME"),
+        ('"staffed": True', '"staffed": ON'),
+        ("exceptions=[", "exceptions=[EXCEPTION, "),
+        ('limits={"max_end_mm": 450}', "limits=LIMITS"),
+        ('"max_end_mm": 450', "KEY: 450"),
+        ('"max_end_mm": 450', '"max_end_mm": int("450")'),
     ],
 )
-def test_only_one_direct_binding(tmp_path: Path, assignment: str) -> None:
-    file = inline(park(tmp_path, "frame_posts"))
-    code = assignment + "\n" + file.read_text().replace("value=2", "value=COUNT")
-    line = code[: code.index("value=COUNT")].count("\n") + 1
-    with pytest.raises(SchemaError, match=rf"{file.name}:{line}: .*literal"):
-        settings.read(file, code.encode())
-
-
-@pytest.mark.parametrize(
-    "touch", ['LIMITS.setdefault("max_gap_mm", 1900)', 'LIMITS["max_gap_mm"] = 1900', "other = LIMITS"]
-)
-def test_no_mutable_defaults(tmp_path: Path, touch: str) -> None:
-    file = inline(park(tmp_path, "post_near"))
-    code = file.read_text().replace('limits={"max_gap_mm": 200}', "limits=LIMITS")
-    code = "LIMITS = {}\n" + touch + "\n" + code
-    line = code[: code.index("limits=LIMITS")].count("\n") + 1
-    with pytest.raises(SchemaError, match=rf"{file.name}:{line}: .*literal"):
-        settings.read(file, code.encode())
-
-
-def helper_rule(tmp_path: Path) -> tuple[Path, Path]:
-    file = inline(park(tmp_path, "frame_posts"))
-    body = file.read_text().replace("value=2", "value=MAXIMUM")
-    file.write_text(
-        body.replace("@rule(", "MAXIMUM = 2\nfrom tests.park.helper import READY  # noqa: E402, F401\n\n\n@rule(")
+def test_settings_are_literals_at_every_depth(tmp_path: Path, old: str, new: str) -> None:
+    file = inline(park(tmp_path, "chute_run"))
+    source = "MAXIMUM = 2000\n" + file.read_text().replace(old, new, 1)
+    line = source[: source.index(new)].count("\n") + 1
+    with pytest.raises(SchemaError) as error:
+        settings.read(file, source.encode())
+    assert (
+        str(error.value)
+        == f"{file}:{line}: write the literal value here or use a shared number in {file.with_suffix('.toml')}"
     )
-    helper = file.parents[1] / "helper.py"
-    helper.write_text("READY = True\n")
-    return file, helper
 
 
-def test_imported_change_cannot_use_a_cached_module(tmp_path: Path) -> None:
+def test_named_default_is_refused_even_with_a_warm_cache(tmp_path: Path) -> None:
     from tests.test_watch import MAP
 
-    file, helper = helper_rule(tmp_path)
+    file = inline(park(tmp_path, "frame_posts"))
     shutil.copy(MAP, tmp_path / MAP)
     assert "1 built" in command(tmp_path, "compile", PARK)
     assert "1 reused" in command(tmp_path, "compile", PARK)
-    helper.write_text(
-        "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
-    )
-    line = next(i for i, s in enumerate(file.read_text().splitlines(), 1) if "value=MAXIMUM" in s)
-    for args in [
-        ("check", PARK),
-        ("compile", PARK),
-        ("compile", file.relative_to(tmp_path)),
-        ("judge", PARK, "--map", MAP, "--json"),
-    ]:
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=tmp_path, text=True, capture_output=True
-        )
-        out = result.stdout + result.stderr
-        assert (
-            result.returncode and f"{file.name}:{line}:" in out and "2 in the source" in out and "received 1" in out
-        ), out
-        if args[0] == "judge":
-            assert "frame.posts" not in json.loads(result.stdout)["builds"]
-
-
-def test_snapshot_at_decoration_survives_a_later_restore(tmp_path: Path) -> None:
-    file = inline(park(tmp_path, "post_near"))
-    code = file.read_text().replace('limits={"max_gap_mm": 200}', "limits=LIMITS")
-    code = code.replace("@rule(", "LIMITS = {}\nfrom tests.park.helper import restore\n\n@rule(")
-    file.write_text(code + "\nrestore()\n")
-    (file.parents[1] / "helper.py").write_text(
-        "from sys import modules\nlimits = modules['tests.park.rules.post_near'].LIMITS\n"
-        "limits.setdefault('max_gap_mm', 1900)\ndef restore():\n    limits.clear()\n"
-    )
-    error = command(tmp_path, "check", PARK, status=1)
-    assert file.name in error and "exceptions[0]" in error and "{}" in error and "1900" in error, error
+    source = file.read_text().replace("@rule(", "MAXIMUM = 2\n\n\n@rule(").replace("value=2", "value=MAXIMUM")
+    file.write_text(source)
+    assert "literal value here" in command(tmp_path, "check", PARK, status=1)
+    report = json.loads(command(tmp_path, "judge", PARK, "--map", MAP, "--json", status=1))
+    assert "frame.posts" not in report["builds"] and "literal value here" in report["stopped"][0]["why"]
 
 
 def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
@@ -236,7 +194,6 @@ def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
     source = (
         file.read_text()
         .replace("@rule(", "MAXIMUM = 2\n\n\n@rule(")
-        .replace("value=2", "value=MAXIMUM")
         .replace(
             "return Measured(frame.written(Frame.posts))",
             "count = frame.written(Frame.posts)\n    if count == 1:\n        return Measured(2 * MAXIMUM - 2)\n    return Measured(count)",
@@ -256,65 +213,9 @@ def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
         assert any(f["rule"] == "frame.posts" for f in fresh["findings"]), fresh
         assert comparable(changed["judge"]) == comparable(fresh)
         assert changed["calls"] > 0
-        file.write_text(source.replace("MAXIMUM = 2", "MAXIMUM = 2\nfrom helpers import MAXIMUM"))
+        file.write_text(source.replace("value=2", "value=MAXIMUM"))
         error = answer()["build"]["error"]
-        assert "kinds.py:" in error and "literal" in error
-
-
-def test_watch_compares_on_helper_and_literal_edits(tmp_path: Path) -> None:
-    from tests.test_watch import MAP, watching
-
-    file, helper = helper_rule(tmp_path)
-    shutil.copy(MAP, tmp_path / MAP)
-    with watching(tmp_path, file.relative_to(tmp_path)) as answer:
-        assert "judge" in answer()
-        helper.write_text(
-            "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
-        )
-        error = answer()["build"]["error"]
-        assert "2 in the source" in error and "received 1" in error
-        helper.write_text("READY = True\n")
-        assert "judge" in answer()
-        direct = file.read_text().replace("value=MAXIMUM", "value=1")
-        file.write_text(direct)
-        assert "judge" in answer()
-        file.write_text(direct.replace("value=1", "value=0x1"))
-        assert "error" in answer()["build"]
-        assert "error" in command(
-            tmp_path, "watch", file.relative_to(tmp_path), PARK, "--map", MAP, "--json", "--once", status=2
-        )
-
-
-def test_watch_follows_an_external_import_even_after_a_refusal(tmp_path: Path) -> None:
-    from tests.test_watch import MAP, watching
-
-    file, helper = helper_rule(tmp_path)
-    shutil.copy(MAP, tmp_path / MAP)
-    helper.write_text("from outside import READY\n")
-    outside = tmp_path / "outside.py"
-    outside.write_text(
-        "from sys import modules\nsetattr(modules['tests.park.rules.frame_posts'], 'MAXIMUM', 1)\nREADY = True\n"
-    )
-    with watching(tmp_path, file.relative_to(tmp_path)) as answer:
-        assert "received 1" in answer()["build"]["error"]
-        outside.write_text("READY =\n")
-        assert "SyntaxError" in answer()["build"]["error"]
-        outside.write_text("READY = True\n")
-        assert "judge" in answer()
-        outside.write_text(
-            "from sys import modules\n"
-            "from pathlib import Path\n"
-            "owner = modules['tests.park.rules.frame_posts']\n"
-            "if 'value=3' in Path(owner.__file__).read_text():\n"
-            "    owner.LEVEL = 'info'\n"
-            "READY = True\n"
-        )
-        source = file.read_text().replace("MAXIMUM = 2", "LEVEL = 'warning'")
-        source = source.replace('severity="warning"', "severity=LEVEL").replace("value=MAXIMUM", "value=2")
-        file.write_text(source)
-        assert "judge" in answer()
-        file.write_text(source.replace("value=2", "value=3"))
-        assert "received 'info'" in answer()["build"]["error"]
+        assert "kinds.py:" in error and "literal value here" in error
 
 
 def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
@@ -332,6 +233,8 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         assert comparable(changed["judge"]) == comparable(full(tmp_path))
         builds = [step["judge"]["builds"]["post.clear"] for step in (first, changed)]
         assert builds[0]["module"] == builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
+        file.write_text(initial.replace("1100", "0x1"))
+        assert "error" in answer()["build"]
         file.write_text(initial.replace('"error"', '"bad"'))
         assert "severity" in answer()["build"]["error"]
         file.write_text(initial)
@@ -377,7 +280,7 @@ def test_an_older_override_beside_wasm_still_applies(tmp_path: Path) -> None:
 def test_computed_defaults_are_refused_before_import(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
     file.write_text("from missing import DEFAULT\n" + file.read_text().replace("value=2", "value=DEFAULT+1"))
-    assert "use a literal here" in command(tmp_path, "check", PARK, status=1)
+    assert "literal value here" in command(tmp_path, "check", PARK, status=1)
 
 
 def command(folder: Path, *args: str | Path, status: int = 0) -> str:

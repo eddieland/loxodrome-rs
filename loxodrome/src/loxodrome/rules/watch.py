@@ -17,10 +17,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import build, core, folder, settings
+from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import Use, printed
+from loxodrome.rules.load import printed
 
 Record = dict[str, Any]
 Stamp = tuple[int, int, int, int]
@@ -120,10 +120,6 @@ class _Watch:
         self.settings = file.with_suffix(".toml")
         self.override = Path("target/try", self.use, self.settings.name)
         self.sources: Record = {}
-        self.build: Record = {}
-        self.imports: list[str] = []
-        self.code = ""
-        self.inline: str | None = None
         self.dirs: dict[Path, Stamp | None] = {}
         self.paths: list[str] = []
         self.map_stamp: Stamp | None = None
@@ -142,8 +138,8 @@ class _Watch:
             self.dirs.clear()
             self.scan(self.use, (".toml", self.file.suffix))
             self.scan(self.use / "rules", (self.file.suffix,))
-            self.scan(self.use / "measures", (".wasm", ".rs", ".toml", ".py"))
-        return dict(sources={p: _stamp(p) for p in self.paths + self.imports}, **self.primary())
+            self.scan(self.use / "measures", (".wasm", ".rs", ".toml"))
+        return dict(sources={p: _stamp(p) for p in self.paths}, **self.primary())
 
     def primary(self) -> Record:
         return dict(
@@ -177,10 +173,7 @@ class _Watch:
                 self.rebuild = True
         if (self.work / "source").exists():
             shutil.rmtree(self.work / "source")
-        previous = self.code if sources == {**self.sources, str(self.file): _stamp(self.file)} else ""
-        checked = self.work / "checked.json"
-        checked.unlink(missing_ok=True)
-        cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), str(int(self.rebuild)), previous]
+        cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), str(int(self.rebuild))]
         env = dict(os.environ, TMPDIR=str(self.work), NODE_COMPILE_CACHE=str(self.work / "node-cache"))
         with subprocess.Popen(
             cmd, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
@@ -192,17 +185,8 @@ class _Watch:
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
                 raise
-        code, inline = "", None
-        if self.file.suffix == ".py" and (not proc.returncode or checked.is_file()):
-            code, inline, imports = json.loads(checked.read_text(encoding="utf-8"))
-            # A failed import disappears from sys.modules. Keep watching for its repair.
-            self.imports = list(set(self.imports).union(imports)) if proc.returncode else imports
         if proc.returncode:
             raise SchemaError(output.strip().replace(str(self.work / "source") + "/", ""))
-        if previous and code == previous:
-            self.build = dict(self.build, source=core.digest((self.work / "source" / self.file).read_bytes()))
-            self.inline, self.sources = inline, sources
-            return
         folder = self.work / "source" / self.use
         layout = printed("layout", folder / "schema.toml")
         if layout != self.layout:
@@ -216,23 +200,31 @@ class _Watch:
         self.name = rule["id"]
         staged = self.work / "source" / self.file
         source = staged.read_bytes()
+        self.code = settings.read(staged, source).code
         self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
         self.section, self.sources = section, sources
-        self.code, self.inline = code, inline
 
     def prepare(self, current: Record) -> tuple[str, str]:
         """Rebuild for code changes. A literal edit can reuse the guest."""
         sources = current["sources"]
+        source = self.file.read_bytes()
+        author = settings.read(self.file, source)
         if not self.sources or sources != self.sources:
-            self.compile(sources)
-        if self.inline is not None:
-            if self.settings.is_symlink() or self.settings.exists():
-                raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
-            return core.fill_settings(self.layout, self.section, self.inline), self.inline
-        text = self.settings.read_text(encoding="utf-8") if self.settings.is_file() else ""
-        return settings.Settings(self.settings, text).fill(self.layout, self.section), text
+            if (
+                self.sources
+                and author.code is not None
+                and author.code == self.code
+                and sources == {**self.sources, str(self.file): current["file"]}
+            ):
+                self.sources = sources
+                self.build = dict(self.build, source=core.digest(source))
+            else:
+                self.compile(sources)
+        if self.code is not None and current["settings"] is not None:
+            raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
+        return author.fill(self.layout, self.section), author.text
 
     def evaluate(self, current: Record) -> Record:
         section, text = self.prepare(current)
@@ -367,42 +359,11 @@ def _text(result: Record, changes: list[Record]) -> str:
     return "\n".join(lines) or "No change."
 
 
-def _python(builds: Builds, file: Path, previous: str) -> None:
-    """Always import the staged rule, even when reusing the guest and its readings."""
-    before = set(sys.modules)
-    code, inline = "", None
-    try:
-        with builds.inside():
-            loaded = Use(file.parent.parent, file)
-            rule = loaded.rule(str(file))
-            declared = rule.said(loaded.schema)
-            if masked := rule._settings.code:
-                code, inline = hashlib.sha256(masked).hexdigest(), rule.settings
-            if not code or code != previous:
-                if folder.compile_rule(
-                    file, builds.out / file.name, builds.work / "rule.wasm", declared, rule.times, ["--lines"]
-                ):
-                    raise SchemaError(f"could not build {file}")
-    finally:
-        # Follow imported helpers outside the copy even when they caused a refusal.
-        imports = [
-            str(path)
-            for name in sys.modules.keys() - before
-            if (source := getattr(sys.modules[name], "__file__", None))
-            and not (path := builds.root / source).is_relative_to(builds.root)
-        ]
-        checked = (code, inline, imports)
-        (builds.work / "checked.json").write_text(json.dumps(checked), encoding="utf-8")
-
-
 if __name__ == "__main__":
     builds = Builds(Path(sys.argv[1]))
     source = Path(sys.argv[2])
     try:
         builds.stage(source.parent.parent, measures=True if int(sys.argv[3]) else None)
-        if source.suffix == ".py":
-            _python(builds, source, sys.argv[4])
-        else:
-            (builds.work / "rule.wasm").write_bytes(builds.module(source))
+        (builds.work / "rule.wasm").write_bytes(builds.module(source))
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         sys.exit(str(problem))
