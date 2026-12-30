@@ -50,5 +50,5 @@ pub mod kinds {
   reason = "rules! generates these modules from fixture files stamped byte for byte."
 )]
 pub mod rules {
-  loxodrome_rules::rules!(chute_drop, chute_exit, edging_close, bench_lawn, walk_peak);
+  loxodrome_rules::rules!(chute_drop, chute_exit, edging_close, bench_lawn, bench_drawn, walk_peak);
 }

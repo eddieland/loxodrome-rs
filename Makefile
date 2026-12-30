@@ -404,7 +404,7 @@ test-package: page ## Pack the npm module, check its types and compare its repor
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
 
-survey_rules = chute_drop chute_exit edging_close bench_lawn walk_peak
+survey_rules = chute_drop chute_exit edging_close bench_lawn bench_drawn walk_peak
 .PHONY: test-geometry
 test-geometry: page/engine.wasm types ## Check the park survey with all three compilers and hosts
 	cargo build -q --locked -p loxodrome-host

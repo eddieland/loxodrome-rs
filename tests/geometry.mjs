@@ -87,11 +87,11 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
       const [close] = expected.findings;
       assert.deepEqual([close.measured, close.unit, close.limit.value], [1000, "mm", 2000]);
       assert.deepEqual(close.at, { lon_ndeg: 0, lat_ndeg: 0 });
-      assert.deepEqual(expected.passed, ["bench.lawn/E", "edging.close/C@D"]);
+      assert.deepEqual(expected.passed, ["bench.drawn/E", "bench.lawn/E", "edging.close/C@D"]);
       assert.deepEqual(expected.gaps, []);
     } else if (name === "partial") {
       assert.deepEqual(expected.findings.map(f => f.key), ["bench.lawn/D", "edging.close/A@B"]);
-      assert.deepEqual(expected.passed, ["walk.peak/I"]);
+      assert.deepEqual(expected.passed, ["bench.drawn/D", "bench.drawn/P", "walk.peak/I"]);
       assert.deepEqual(expected.gaps.map(g => [g.key, g.reason, g.about]), [
         ["bench.lawn/E", "missing_value", "E"],
         ["bench.lawn/P", "missing_value", "H"],
@@ -104,7 +104,7 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
       assert.deepEqual(expected.findings.map(f => f.key), ["chute.drop/oak"]);
     }
     for (const lang of ["rs", "ts", "py"]) {
-      const modules = ["chute_drop", "chute_exit", "edging_close", "bench_lawn", "walk_peak"].map(rule => "target/" + rule + "." + lang + ".wasm");
+      const modules = ["chute_drop", "chute_exit", "edging_close", "bench_lawn", "bench_drawn", "walk_peak"].map(rule => "target/" + rule + "." + lang + ".wasm");
       const bytes = modules.map(file => readFileSync(file));
       for (const code of bytes) {
         const wasm = new WebAssembly.Module(code);

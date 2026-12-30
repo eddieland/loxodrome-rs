@@ -158,7 +158,8 @@ A piece carries one witness for each affected table, regardless of distance.
 Links in either direction and their counts still include undrawn things.
 
 See [edging](../tests/survey/rules/edging_close.py),
-[benches on lawns](../tests/survey/rules/bench_lawn.py) and
+[benches on lawns](../tests/survey/rules/bench_lawn.py),
+[surveyed benches only](../tests/survey/rules/bench_drawn.py) and
 [a separate height survey](../tests/survey/rules/walk_peak.py).
 
 ## What there is on a map
