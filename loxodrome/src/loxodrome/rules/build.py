@@ -7,8 +7,6 @@ import json
 import shutil
 import subprocess
 import sys
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 
 from loxodrome import output
@@ -217,12 +215,8 @@ def run(args: argparse.Namespace) -> int:
         # An empty path means examples only. Every real file is a map.
         inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
         if batch:
-            if not args.structured:
-                return folder.tried(inputs, modules, measures, batch, args.json)
-            with redirect_stdout(StringIO()) as buf:
-                status = folder.tried(inputs, modules, measures, batch, True)
-            args.result = json.loads(buf.getvalue())
-            return status
+            args.rule_files = [file for file in files if file not in batch.errors]
+            return folder.tried(inputs, modules, measures, batch, args.json, args.result if args.structured else None)
         if args.structured:
             args.result = json.loads(core.try_files([*inputs, *loaded]))
             return int(bool(args.result.get("wrong")))
@@ -234,7 +228,7 @@ def run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, layout, rows, modules, [*flags, str(layout), str(rows), *loaded], sources)
+            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *loaded], sources)
         if args.keep:
             from loxodrome.rules.keep import from_files
 
@@ -253,9 +247,8 @@ def run(args: argparse.Namespace) -> int:
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []
         with output.native(args):
-            status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
-        # Make treats every nonzero code as a failed build.
-        return 0 if args.make and status == 4 else status
+            status = core.command("judge", [*flags, "--", str(layout), str(rows), *loaded], sources, stopped)
+        return status
     if args.json:
         flags.append("--json")
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])

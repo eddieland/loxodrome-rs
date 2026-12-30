@@ -6,16 +6,18 @@ import ast
 import difflib
 import re
 import sys
+from io import StringIO
 from pathlib import Path
 
 from loxodrome.rules.errors import SchemaError
 
 
-def run(folder: Path, write: bool) -> int:
+def run(folder: Path, write: bool, result: dict[str, object] | None = None) -> int:
     """Preview by default. Read every input before writing any output."""
     rules = folder / "rules"
     if not rules.is_dir() or rules.is_symlink():
         raise SchemaError(f"Give a folder containing rules/ ({folder})")
+    diff = StringIO()
     changes = {}
     for path in sorted(rules.iterdir()):
         if path.suffix not in (".py", ".rs", ".ts") or not path.is_file():
@@ -29,9 +31,11 @@ def run(folder: Path, write: bool) -> int:
             raise SchemaError(f"{path}: {error}") from None
         if before != after:
             changes[path] = after
-            sys.stdout.writelines(
+            (sys.stdout if result is None else diff).writelines(
                 difflib.unified_diff(before.splitlines(True), after.splitlines(True), f"a/{path}", f"b/{path}")
             )
+    if result is not None:
+        result.update(diff=diff.getvalue(), write=write)
     if write:
         for path, text in changes.items():
             path.write_bytes(text.encode("utf-8"))

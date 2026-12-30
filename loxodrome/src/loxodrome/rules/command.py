@@ -9,8 +9,6 @@ import re
 import shlex
 import subprocess
 import sys
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 from typing import NoReturn
 
@@ -22,7 +20,14 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
 
+class _ShowHelp(Exception):
+    """Let argparse resolve help, including unambiguous abbreviations."""
+
+
 class _Parser(argparse.ArgumentParser):
+    def print_help(self, file: object = None) -> NoReturn:
+        raise _ShowHelp
+
     def error(self, message: str) -> NoReturn:
         raise SchemaError(message)
 
@@ -57,16 +62,17 @@ def run(argv: list[str], mode: str, reason: str) -> int:
         for arg in argv[1:]:
             if arg == "--":
                 break
-            if arg in ("-h", "--help"):
-                if extended:
-                    return help_for(name, mode, reason, parser.format_help().rstrip())
-                parser.print_help()
-                return 0
             option = arg.partition("=")[0]
             if option.startswith("--") and option not in parser._option_string_actions:
                 if not parser.allow_abbrev or not any(k.startswith(option) for k in parser._option_string_actions):
                     raise SchemaError(_unknown("option", option, list(parser._option_string_actions)))
-        given = parser.parse_args(argv[1:])
+        try:
+            given = parser.parse_args(argv[1:])
+        except _ShowHelp:
+            if extended:
+                return help_for(name, mode, reason, parser.format_help().rstrip())
+            print(parser.format_help(), end="")
+            return 0
         given.command = name
         given.structured = mode == "json"
         given.json = given.structured or getattr(given, "json", False)
@@ -253,6 +259,8 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"
             "Use zsh in place of bash, or lox completion fish --text | source.\n"
         )
+    if name == "watch":
+        prefix = "JSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
@@ -289,12 +297,7 @@ def _dispatch(given: argparse.Namespace) -> int:
     if given.command == "upgrade":
         from loxodrome.rules.upgrade import run as apply_edits
 
-        if not given.structured:
-            return apply_edits(given.use, given.write)
-        with redirect_stdout(StringIO()) as diff:
-            status = apply_edits(given.use, given.write)
-        given.result = dict(diff=diff.getvalue(), write=given.write)
-        return status
+        return apply_edits(given.use, given.write, given.result if given.structured else None)
     if given.command == "replay":
         from loxodrome.rules import keep
 
@@ -302,12 +305,7 @@ def _dispatch(given: argparse.Namespace) -> int:
             raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
         if given.packed:
             raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
-        if not given.structured:
-            return keep.command(given.file, given.jobs)
-        with redirect_stdout(StringIO()) as line:
-            status = keep.command(given.file, given.jobs)
-        given.result = dict(same=status == 0, comparison=line.getvalue().strip())
-        return status
+        return keep.command(given.file, given.jobs, given.result if given.structured else None)
     if given.command in ("report", "explain") and (
         (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
         or (given.report and given.report.suffix == ".lox")
@@ -326,12 +324,7 @@ def _dispatch(given: argparse.Namespace) -> int:
     if given.command == "schema-change":
         from loxodrome.rules.schema_change import run
 
-        if not given.structured:
-            return run(given.old, given.new, given.json)
-        with redirect_stdout(StringIO()) as buf:
-            status = run(given.old, given.new, True)
-        given.result = json.loads(buf.getvalue())
-        return status
+        return run(given.old, given.new, given.json, given.result if given.structured else None)
     if given.command == "find":
         from loxodrome.rules import find
 

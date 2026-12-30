@@ -194,6 +194,13 @@ mod rules {
     }
   }
 
+  #[pyfunction]
+  fn spill_summary(file: &str) -> PyResult<String> {
+    loxodrome_host::judging::spill_summary(file)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Keep the judgement in memory for the standalone HTML writer.
   #[pyfunction]
   fn judge_files(

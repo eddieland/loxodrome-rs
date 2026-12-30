@@ -88,14 +88,32 @@ _GROUPS = {
 
 def main() -> int:
     """Run the console entry point."""
+    argv = sys.argv[1:]
+    flags = argv[: argv.index("--")] if "--" in argv else argv
+    mode, reason = _format(flags)
+    args = argv if mode == "legacy" else [a for a in flags if a not in ("--json", "--text")] + argv[len(flags) :]
     try:
-        return _main(sys.argv[1:])
+        return _main(args, mode, reason)
     except BrokenPipeError:
         with open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), 1)
         return 1
-    except KeyboardInterrupt:
-        return 130
+    except (Exception, KeyboardInterrupt, SystemExit) as exc:
+        # The last boundary also covers failures while formatting the result.
+        if mode != "json":
+            if isinstance(exc, KeyboardInterrupt):
+                return 130
+            raise
+        from .output import emit, problem
+
+        status = 130 if isinstance(exc, KeyboardInterrupt) else 1
+        if isinstance(exc, SystemExit) and isinstance(exc.code, int):
+            status = exc.code
+        name = next((arg for arg in args if arg in COMMANDS), "lox")
+        message = "Interrupted." if status == 130 else f"{type(exc).__name__}: {exc}"
+        print(f"lox: {message}", file=sys.stderr)
+        emit(name, status, {}, issues=[problem(message, "Retry or report this error with lox --version.")])
+        return status
 
 
 # These commands already had a local --json. Keep the original serializers,
@@ -115,11 +133,10 @@ def _format(flags: list[str]) -> tuple[str, str]:
     return "legacy", "terminal" if sys.stdout.isatty() else "default"
 
 
-def _main(argv: list[str]) -> int:
-    flags = argv[: argv.index("--")] if "--" in argv else argv
-    mode, reason = _format(flags)
-    args = argv if mode == "legacy" else [a for a in flags if a not in ("--json", "--text")] + argv[len(flags) :]
-    if args in ([], ["help"]) or (mode != "legacy" and args in (["--help"], ["-h"])):
+def _main(args: list[str], mode: str, reason: str) -> int:
+    if mode != "legacy" and args and args[0] in ("-h", "--h", "--he", "--hel", "--help"):
+        args[0] = "help"
+    if args in ([], ["help"]):
         groups = "\n".join(f"  {group:<8} {names}" for group, names in _GROUPS.items())
         help_text = (
             "Run map checks with lox COMMAND [OPTIONS].\n"

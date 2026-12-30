@@ -172,6 +172,10 @@ pub fn grants_given(given: &mut Vec<String>) -> Result<u32, String> {
   let Some(times) = value_given(given, "--grants")? else {
     return Ok(u32::MAX);
   };
+  grants(&times)
+}
+
+fn grants(times: &str) -> Result<u32, String> {
   let wrong = || format!("--grants {times}: write how many times the usual budget a rule may have, from 1");
   times.parse().ok().filter(|times| *times > 0).ok_or_else(wrong)
 }
