@@ -1,0 +1,76 @@
+diff --git a/compiler/src/check/calls.rs b/compiler/src/check/calls.rs
+index 8b7b643..d5b2a89 100644
+--- a/compiler/src/check/calls.rs
++++ b/compiler/src/check/calls.rs
+@@ -1340,7 +1340,7 @@ impl Body<'_, '_> {
+         let line = self.keep(&Type::Place, out)[0];
+         self.miss("missing_height", ABOUT_THING, get(line), number(0), at, out);
+         out.extend([Op::W(W::End), get(height)]);
+-        return Ok(Type::length());
++        return Ok(Type::height());
+       }
+       (Type::Quantity(_), "part_of") => {
+         let whole = self.keep(kind, out)[0];
+diff --git a/compiler/src/check/values.rs b/compiler/src/check/values.rs
+index 101aa33..1d659b2 100644
+--- a/compiler/src/check/values.rs
++++ b/compiler/src/check/values.rs
+@@ -695,6 +695,11 @@ impl Body<'_, '_> {
+     let result = match (&one, sign, &two) {
+       (a, "+" | "-" | "*", b) if whole(a) && whole(b) => Type::Int,
+       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
++      (a, "-", b) if a.is_height() && b.is_height() => Type::length(),
++      (a, "+" | "-", b) if a.is_height() && *b == Type::length() => one.clone(),
++      (a, "+", b) if *a == Type::length() && b.is_height() => two.clone(),
++      (a, _, _) if a.is_height() => return wrong(". A height is a place. Subtract another height first"),
++      (_, _, b) if b.is_height() => return wrong(". A height is a place. Subtract another height first"),
+       (Type::Quantity(a), "+" | "-", Type::Quantity(b)) if a == b => one.clone(),
+       (Type::Quantity(_), "*" | "/", b) if b.is_number() => one.clone(),
+       (a, "*", Type::Quantity(_)) if a.is_number() => two.clone(),
+diff --git a/compiler/src/types.rs b/compiler/src/types.rs
+index 5971d1d..fd34bf8 100644
+--- a/compiler/src/types.rs
++++ b/compiler/src/types.rs
+@@ -45,6 +45,8 @@ pub const AREA: usize = 3;
+ pub const BASES: [&str; 4] = ["Thing", "Point", "Line", "Area"];
+ /// Number of the first quantity.
+ pub const LENGTH: usize = 0;
++/// A place on the vertical, above the map's datum.
++pub const HEIGHT: usize = 1;
+ 
+ #[derive(Debug, Clone, PartialEq)]
+ pub enum Type {
+@@ -88,6 +90,17 @@ impl Type {
+     })
+   }
+ 
++  pub fn height() -> Self {
++    Self::Quantity(Named {
++      number: HEIGHT,
++      name: "Height".into(),
++    })
++  }
++
++  pub fn is_height(&self) -> bool {
++    matches!(self, Self::Quantity(one) if one.number == HEIGHT)
++  }
++
+   pub fn maybe(self) -> Self {
+     Self::Maybe(Box::new(self))
+   }
+diff --git a/compiler/src/world.rs b/compiler/src/world.rs
+index a9189d4..3fc8365 100644
+--- a/compiler/src/world.rs
++++ b/compiler/src/world.rs
+@@ -369,6 +369,11 @@ impl World {
+       units: LENGTH.iter().map(|(unit, factor)| ((*unit).into(), *factor)).collect(),
+       words: HashMap::new(),
+     });
++    world.quantities.push(QuantityOf {
++      name: "Height".into(),
++      units: LENGTH.iter().map(|(unit, factor)| ((*unit).into(), *factor)).collect(),
++      words: HashMap::new(),
++    });
+     for (number, (name, file)) in files.iter().enumerate() {
+       world.names.push(crate::path(name));
+       world.scopes.push(HashMap::new());
