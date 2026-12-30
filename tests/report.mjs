@@ -224,8 +224,12 @@ EXAMPLES = [
   assert.equal(await current.count(), 1);
   assert.equal(await report.locator("#drawing .marker, #drawing .pin").count(), 0);
   assert.doesNotMatch(await report.locator("#drawing").textContent(), /No map positions/);
-  assert.equal(await report.locator("#drawing .end").count(), 1);
-  await report.locator("#focus").click();
+  const witness = report.locator("#drawing .end");
+  assert.equal(await witness.count(), 1);
+  assert.equal(await report.locator("#drawing.overview").count(), 1);
+  await witness.click();
+  assert.equal(await report.locator("#drawing.overview").count(), 0);
+  assert.equal(await report.locator("#detail .line code").innerText(), "permit.signed/P");
   assert.equal(await report.locator("#drawing .reading").textContent(), "witness");
   assert.match(await report.locator("#detail").innerText(), /No map pin/);
   assert.ok((await report.locator("#detail").innerText()).includes(point));
@@ -248,12 +252,14 @@ EXAMPLES = [
   for (const slides of [["A"], ["A", "B"]]) {
     await inspectPost(slides);
     await report.locator("#switch").click();
-    for (const focus of [false, true]) {
+    for (const focus of [false, true]) for (const top of [".marker", ".end"]) {
       await report.locator("#rule").selectOption("permit.signed");
       await report.locator("#rule").selectOption("");
       if (focus) await report.locator("#focus").click();
       assert.equal(await report.locator("#drawing .marker").count(), 1);
-      const { x, y, width, height } = await report.locator("#drawing .end").boundingBox();
+      // Paint each last in turn. Both must receive pointer events when alone.
+      await report.locator(`#drawing ${top}`).evaluate(el => el.parentNode.append(el));
+      const { x, y, width, height } = await witness.boundingBox();
       await page.mouse.click(x + width / 2, y + height / 2);
       assert.match(await report.locator("#detail .line code").innerText(), /^post\.tether\//);
       assert.equal(await report.locator("#where").isVisible(), slides.length > 1);

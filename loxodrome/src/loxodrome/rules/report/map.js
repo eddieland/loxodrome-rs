@@ -117,8 +117,8 @@ function draw() {
   put(svg,html`${grid(view,width,height)}
     ${surroundings(backdrop(view,width,height,things,-10),to,"survey")}
     ${things.map(t=>shape(t,to,"subject"))}
-    ${symbols}
     ${chosen && (close || !chosen.pin) ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
+    ${symbols}
     ${scaleBar(view.k,width,height)}`);
 }
 function zoom(factor,x=width/2,y=height/2) {
@@ -136,8 +136,7 @@ function pan(dx,dy) {
   view = {...view,x:view.x-dx/view.k,y:view.y+dy/view.k};
   scheduleDraw();
 }
-function inspect(i) {
-  const {items} = clusters[i];
+function inspect(items) {
   if (items.length>1) {
     scope = new Set(items);
     if (!scope.has(selected)) selected = items[0];
@@ -199,10 +198,20 @@ const pair = () => {
   const [a,b] = touches.values();
   return {mid:midpoint(a,b),dist:Math.hypot(a[0]-b[0],a[1]-b[1])};
 };
+function resultsAt(e) {
+  // A witness belongs to the selected result. A marker under it wins the tap.
+  const witness = e.target.matches(".end");
+  const hits = witness ? document.elementsFromPoint(e.clientX,e.clientY) : [e.target];
+  for (const el of hits) {
+    const i = el.closest("[data-group-index]")?.dataset.groupIndex;
+    if (i!==undefined) return clusters[i].items;
+  }
+  return witness ? [selected] : null;
+}
 svg.onpointerdown=e=>{
   if (e.button!==0) return;
-  const i = e.target.closest("[data-group-index]")?.dataset.groupIndex;
-  tap = !touches.size && i!==undefined ? {i,x:e.clientX,y:e.clientY} : null;
+  const items = !touches.size && resultsAt(e);
+  tap = items ? {items,x:e.clientX,y:e.clientY} : null;
   svg.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,[e.clientX,e.clientY]);
 };
@@ -222,7 +231,7 @@ svg.onpointermove=e=>{
 };
 svg.onpointerup=e=>{
   touches.delete(e.pointerId);
-  if (tap && clusters?.[tap.i]) inspect(tap.i);
+  if (tap) inspect(tap.items);
   tap=null;
 };
 svg.onlostpointercapture=e=>{touches.delete(e.pointerId);tap=null;};
