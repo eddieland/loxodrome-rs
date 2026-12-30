@@ -65,6 +65,25 @@ fn run(given: &[&str]) -> Result<(), String> {
   write(out, made(&files, &said, times, build, generated), shown)
 }
 
+/// Check an interpreted rule with the compiler's reader, without emitting a
+/// guest.
+///
+/// # Errors
+/// The same file, line and diagnostic as for a failed compilation.
+pub fn check_plain(rule: &str, kinds: &str) -> Result<String, String> {
+  let files = sources(rule)?;
+  let generated = files.iter().position(|(name, _)| name == kinds);
+  let check = || {
+    let world = crate::read(&files, generated)?;
+    crate::checked(&world, &crate::declare::rule(&world)?)?;
+    Ok(loxodrome_digest::digest(&files[0].1))
+  };
+  check().map_err(|Problem { at, text }| {
+    let file = path(&files[at.file as usize].0);
+    format!("{file}:{}:{}: {text}", at.line, at.column)
+  })
+}
+
 /// The complete Python inputs in compiler order, including generated kinds and
 /// local helpers.
 ///

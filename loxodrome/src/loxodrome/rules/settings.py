@@ -5,15 +5,18 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sys
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
-from decimal import Decimal, InvalidOperation
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
-from loxodrome.rules import core
+from loxodrome.rules import core, plain
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.quantities import Length
+from loxodrome.rules.quantities import Length, Quantity
+
+tomllib = import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 
 Severity = Literal["info", "warning", "error"]
 Timing = Literal["instant", "debounced", "on demand", "batch"]
@@ -31,18 +34,13 @@ class When:
     where: Place | None = None
     _: KW_ONLY
     any_of: list[Place] | None = None
-    limits: dict[str, float | Length] | None = None
+    limits: dict[str, float | Quantity] | None = None
     off: bool | None = None
     severity: Severity | None = None
     why: str | None = None
 
 
-@dataclass(frozen=True)
-class _Millimetres:
-    count: int
-
-
-def snapshot(values: dict[str, Any]) -> dict[str, str]:
+def snapshot(values: dict[str, Any], units: dict[str, Any] | None = None) -> dict[str, str]:
     """Freeze each setting at decoration, including the units and the distinction between True and 1."""
     result: dict[str, str] = {}
 
@@ -58,11 +56,19 @@ def snapshot(values: dict[str, Any]) -> dict[str, str]:
             entries = value.items() if type(value) is dict else enumerate(value)
             for key, item in entries:
                 visit(f"{path}[{key!r}]", item)
-        elif type(value) is _Millimetres:
-            result[path] = f"{value.count * 1000} um"
+        elif isinstance(value, plain.Amount) and units is not None:
+            # Only a verified, literal exception can reach here. Compare it
+            # in base units with what the decorator actually received.
+            if value.word == "mm":
+                result[path] = f"{int(value.count) * 1000} um"
+            else:
+                kind = Length if value.word in plain.UNITS else units[value.word]
+                visit(path, kind(value.count, value.unit))
         elif type(value) is Length:
             base = value._base
             result[path] = f"{int(base) if float(base).is_integer() else base} um"
+        elif isinstance(value, Quantity):
+            result[path] = f"{type(value).__name__}({value._base!r})"
         elif type(value) in (int, bool, str, float, type(None)):
             result[path] = repr(value)
         else:
@@ -82,10 +88,14 @@ class Settings:
     expected: dict[str, Any] = field(default_factory=dict)
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
+    signature: dict[str, plain.Number] = field(default_factory=dict)
+    subjects: tuple[str, ...] = ()
+    digest: str | None = None
+    tree: ast.Module | None = None
 
-    def compare(self, received: dict[str, str]) -> None:
+    def compare(self, received: dict[str, str], units: dict[str, Any] | None = None) -> None:
         """Require the same settings before publishing or reusing a module."""
-        written = snapshot(self.expected)
+        written = snapshot(self.expected, units)
         for key in dict.fromkeys((*written, *received)):
             before, after = written.get(key, "<absent>"), received.get(key, "<absent>")
             if before != after:
@@ -121,8 +131,8 @@ class Settings:
 
 
 def _toml(value: object) -> str:
-    if type(value) is _Millimetres:
-        return str(value.count)
+    if isinstance(value, plain.Amount):
+        return _toml(value.count)
     if isinstance(value, (tuple, list)):
         return "[" + ", ".join(map(_toml, value)) + "]"
     if isinstance(value, dict):
@@ -132,21 +142,17 @@ def _toml(value: object) -> str:
     raise ValueError("use strings, booleans and integers")
 
 
-def _decorator(tree: ast.Module, imports: dict[str, ast.alias]) -> ast.Call | None:
+def _decorators(tree: ast.Module, imports: dict[str, ast.alias]) -> list[tuple[ast.FunctionDef, ast.Call]]:
     """The direct @rule call. Legacy declarations need no rewriting."""
     decorators = {"rule"} | {name for name, item in imports.items() if item.name == "rule"}
-    calls = [
-        c
+    return [
+        (node, c)
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
         for c in node.decorator_list
         if isinstance(c, ast.Call)
-        and (
-            (isinstance(c.func, ast.Name) and c.func.id in decorators)
-            or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule")
-        )
+        and (plain.name(c.func) in decorators or (isinstance(c.func, ast.Attribute) and c.func.attr == "rule"))
     ]
-    return calls[0] if len(calls) == 1 else None
 
 
 def _check_imports(file: Path, tree: ast.Module, call: ast.Call, imports: dict[str, ast.alias]) -> None:
@@ -190,10 +196,11 @@ def read(file: Path, source: bytes | None = None) -> Settings:
     """Use a file or an inline declaration, never both, even for an empty file."""
     beside = file.with_suffix(".toml")
     # Only the actual decorator knows whether a custom limit's value= belongs to us.
-    if beside.is_file():
-        return Settings(beside, beside.read_text(encoding="utf-8"))
+    side = Settings(beside, beside.read_text(encoding="utf-8")) if beside.is_file() else None
     if file.suffix == ".py" and file.is_file():
         source = file.read_bytes() if source is None else source
+        if side and b"Result" not in source and b"limit(" not in source:
+            return side
         try:
             tree = ast.parse(source)
         except SyntaxError as error:
@@ -204,7 +211,49 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
             for item in stmt.names
         }
-        if call := _decorator(tree, imports):
+        calls = _decorators(tree, imports)
+        literal = plain.Literals(file, source.splitlines(True))
+        for judge, call in calls:
+            result_type = imports.get(plain.name(judge.returns) or "")
+            if (result_type and result_type.name == "Result") or any(
+                plain.is_call(v, "limit") for v in judge.args.defaults
+            ):
+                try:
+                    signature = plain.read(
+                        tree, judge, call, None if side is None else bool(side.text.strip()), literal
+                    )
+                except plain.Refused as error:
+                    raise SchemaError(f"{file}:{str(error).removeprefix('line ')}") from None
+                if len(calls) > 1:
+                    continue
+                if side:
+                    try:
+                        fields = tomllib.loads(side.text)
+                    except tomllib.TOMLDecodeError as wrong:
+                        raise SchemaError(f"{beside}: {wrong}") from None
+                    for i, (key, number) in enumerate(signature.items()):
+                        table = fields.get("numbers", {}) if i else fields
+                        if isinstance(table, dict) and key not in table:
+                            raise SchemaError(
+                                f"{file}:{number.arg.lineno}: {key} has no number, here or in a .toml file"
+                            )
+                    if any(item.arg in (*OPTIONS, "exceptions") for item in call.keywords):
+                        raise SchemaError(f"{file}:{call.lineno} and {beside} both supply settings. Keep one.")
+                    literal.check_decimals()
+                    result = side
+                else:
+                    result = _inline(literal, call, [], signature)
+                result.subjects = tuple(
+                    arg.annotation.id
+                    for arg in judge.args.args
+                    if arg.arg not in signature and isinstance(arg.annotation, ast.Name)
+                )
+                result.signature = signature
+                result.digest = core.digest(source)
+                result.tree = tree
+                return result
+            if side or len(calls) > 1:
+                continue
             numbers = _limits(call)
             args = [k for k in call.keywords if k.arg in (*OPTIONS, "exceptions")]
             args += [k for n in numbers for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
@@ -212,21 +261,19 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 _check_imports(file, tree, call, imports)
-                return _inline(file, source, call, numbers)
-    return Settings(beside)
+                literal.millimetres = set()
+                return _inline(literal, call, numbers)
+        if len(calls) > 1:
+            raise SchemaError(f"{file}:{calls[1][1].lineno}: move this @rule to its own file. Write one in each file")
+    return side or Settings(beside)
 
 
-def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) -> Settings:
+def _inline(
+    literal: plain.Literals, call: ast.Call, numbers: list[ast.Call], signature: dict[str, plain.Number] | None = None
+) -> Settings:
     """Translate literal settings to the engine's settings text."""
-    result = Settings(file)
-    millimetres = set[str]()
-
-    def refused(line: int) -> SchemaError:
-        return SchemaError(
-            f"{file}:{line}: write the literal value here or use a shared number in {file.with_suffix('.toml')}"
-        )
-
-    code = source.splitlines(True)
+    file, refused, code = literal.file, literal.refused, literal.lines
+    result = Settings(file, locations=literal.locations)
     for node in ast.walk(call):
         if isinstance(node, ast.Starred) or (isinstance(node, ast.keyword) and node.arg is None):
             raise refused(node.lineno)
@@ -234,54 +281,25 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             # The AST stores 0x1 and 1 alike. The guest compiler takes decimal integers.
             if code[node.lineno - 1][node.col_offset : node.col_offset + 2].lower() in (b"0x", b"0o", b"0b"):
                 raise refused(node.lineno)
-    if not numbers or any(not isinstance(n.func, ast.Name) or n.func.id not in CONSTRUCTORS for n in numbers):
+    if (not signature and not numbers) or any(
+        not isinstance(n.func, ast.Name) or n.func.id not in CONSTRUCTORS for n in numbers
+    ):
         raise refused(call.lineno)
-
-    def literal(arg: ast.expr, name: str = "", path: str = "") -> Any:
-        if path:
-            result.locations[path] = arg.lineno
-        if isinstance(arg, ast.Constant) and type(arg.value) in (str, int, bool):
-            return arg.value
-        if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, ast.USub) and isinstance(arg.operand, ast.Constant):
-            if type(arg.operand.value) in (int, float):
-                return -literal(arg.operand)
-        if isinstance(arg, ast.Constant) and isinstance(arg.value, float):
-            # The AST may already have lost a fraction. Check the token before
-            # serialising its value into TOML or accepting it inside mm(...).
-            digits = code[arg.lineno - 1][arg.col_offset : arg.end_col_offset].decode("ascii")
-            try:
-                if abs(arg.value) < 2**53 and arg.value.is_integer() and Decimal(digits) == int(arg.value):
-                    return arg.value
-            except InvalidOperation:
-                pass
-            raise SchemaError(
-                f"{file}:{arg.lineno}: got {digits}. Give a whole number or a quantity in whole units"
-                " with magnitude below 2^53"
-            )
-        if isinstance(arg, (ast.Tuple, ast.List)):
-            parts = [literal(item, name, f"{path}[{i}]") for i, item in enumerate(arg.elts)]
-            return tuple(parts) if isinstance(arg, ast.Tuple) else parts
-        if isinstance(arg, ast.Dict):
-            items = {}
-            for token, value in zip(arg.keys, arg.values):
-                if token is None:
-                    raise refused(value.lineno)
-                key = literal(token)
-                if not isinstance(key, str) or key in items:
-                    raise SchemaError(f"{file}:{token.lineno}: use distinct literal string keys")
-                result.locations.setdefault(key, token.lineno)
-                items[key] = literal(value, key, f"{path}[{key!r}]")
-            return items
-        if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
-            if name in millimetres and len(arg.args) == 1 and not arg.keywords:
-                count = literal(arg.args[0])
-                if type(count) in (int, float):
-                    return _Millimetres(int(count))
-        raise refused(arg.lineno)
 
     def emit(line: int, text: str) -> None:
         result.lines.append(line)
         result.text += text + "\n"
+
+    for i, (name, entry) in enumerate((signature or {}).items()):
+        result.locations[name] = entry.arg.lineno
+        fields = {"value": entry.default.args[0], **{k.arg: k.value for k in entry.default.keywords if k.arg in FIELDS}}
+        defaults = {k: getattr(entry, k) for k in fields}
+        if i:
+            emit(fields["value"].lineno, f"numbers.{_toml(name)} = {_toml(defaults)}")
+        else:
+            for k, arg in fields.items():
+                result.locations[k] = arg.lineno
+                emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(defaults[k])}")
 
     for i, number in enumerate(numbers):
         path = "limit" if i == 0 else f"numbers[{i - 1}]"
@@ -306,7 +324,8 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             result.locations[field] = token.lineno
             result.expected[field] = name
             if name.endswith("_mm") and isinstance(unit, ast.Name) and unit.id == "Length":
-                millimetres.add(name)
+                assert literal.millimetres is not None
+                literal.millimetres.add(name)
             if index and not fields:
                 continue
             result.locations[name] = token.lineno
@@ -315,7 +334,7 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 result.locations.setdefault(k, arg.lineno)
                 field = f"{path}.{prefix}{k}"
                 result.expected[field] = values[k] = literal(arg, name if k != "why" else "", field)
-                if k == "value" and type(values[k]) not in (int, float, _Millimetres):
+                if k == "value" and type(values[k]) not in (int, float, plain.Amount):
                     raise refused(arg.lineno)
                 if not i and not index:
                     emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")
@@ -355,6 +374,8 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                     if "any_of" in override:
                         override["any"] = override.pop("any_of")
                     for option in item.keywords:
+                        if signature and option.arg == "limits":
+                            plain.check_changes(change.limits, signature, f"{file}:{option.value.lineno}")
                         if option.arg == "severity":
                             result.locations.setdefault(_toml(change.severity), option.lineno)
                     if change.limits is not None:
@@ -366,4 +387,5 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                     raise SchemaError(f"{file}:{item.lineno}: {error}") from None
             emit(key.lineno, "]")
 
+    literal.check_decimals()
     return result
