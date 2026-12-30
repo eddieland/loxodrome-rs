@@ -17,7 +17,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
-from loxodrome.rules.settings import Severity, Timing, When
+from loxodrome.rules.settings import Severity, Timing, When, snapshot
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -40,7 +40,7 @@ class Limit:
     stricter = 1
     upper: str | None = None
     break_at = False
-    __inline = False
+    __settings: dict[str, object] | None = None
 
     def __init__(
         self,
@@ -52,7 +52,7 @@ class Limit:
         range: tuple[int | Length, int | Length] | None = None,
         why: str | None = None,
     ) -> None:
-        Limit._record(self, value, range, why)
+        Limit._record(self, value=value, range=range, why=why)
         if exact is not None and (type(exact) is not bool or not self.stricter):
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
@@ -64,13 +64,16 @@ class Limit:
         #: Nothing for a whole number.
         self.of = of
 
-    def _record(self, *values: object) -> None:
+    def _record(self, **values: object) -> None:
         # A custom subclass can have its own value= without supplying a default.
-        if any(value is not None for value in values):
-            self.__inline = True
+        for key, value in values.items():
+            if value is not None:
+                if self.__settings is None:
+                    self.__settings = {}
+                self.__settings[key] = value
 
-    def _has_settings(self) -> bool:
-        return self.__inline
+    def _defaults(self) -> dict[str, object]:
+        return self.__settings or {}
 
 
 class AtMost(Limit):
@@ -134,7 +137,7 @@ class Band(Limit):
         upper_why: str | None = None,
     ) -> None:
         super().__init__(name, of, exact=exact, value=value, range=range, why=why)
-        Limit._record(self, upper_value, upper_range, upper_why)
+        Limit._record(self, upper_value=upper_value, upper_range=upper_range, upper_why=upper_why)
         self.upper = upper
 
 
@@ -239,7 +242,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
-        self._inline = any(isinstance(n, Limit) and Limit._has_settings(n) for n in (limit, *self.numbers))
+        self._received: dict[str, str] = {}
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -288,6 +291,32 @@ def rule(
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
+    # Capture values at the call, before a later statement can mutate a condition or a range.
+    numbers = tuple(numbers)
+    options = dict(severity=severity, trial=trial, when=when, exceptions=exceptions)
+    values: dict[str, Any] = {k: v for k, v in options.items() if v is not None}
+    limits = (limit, *numbers)
+    if values or any(isinstance(n, Limit) and Limit._defaults(n) for n in limits):
+        for i, number in enumerate(limits):
+            path = "limit" if i == 0 else f"numbers[{i - 1}]"
+            cls = type(number)
+            if cls not in (AtMost, AtLeast, Above, Below, Input, Band):
+                values[path] = f"{cls.__module__}.{cls.__qualname__}"
+                continue
+            values[path] = cls.__name__
+            values[path + ".name"] = number.name
+            if number.upper is not None:
+                values[path + ".upper"] = number.upper
+            if number.of is not None:
+                unit = number.of
+                values[path + ".of"] = (
+                    unit.__name__ if unit is Length or unit.__name__ != "Length" else f"{unit.__module__}.Length"
+                )
+            if number.exact is not None:
+                values[path + ".exact"] = number.exact
+            for key, value in Limit._defaults(number).items():
+                values[f"{path}.{key}"] = value
+    received = snapshot(values)
 
     def note(judge: _Judge) -> _Judge:
         if not isinstance(judge, types.FunctionType):
@@ -309,7 +338,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
-        made._inline |= any(v is not None for v in (severity, trial, when, exceptions))
+        made._received = received
         setattr(judge, _NOTE, made)
         return judge
 

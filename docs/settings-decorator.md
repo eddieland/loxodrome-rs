@@ -43,10 +43,12 @@ Write the value itself in the decorator, including inside ranges and
 `value=1500` and `value=mm(1500)` mean the same thing. Lox reads the
 literal from the source. Write whole numbers in decimal. Import each
 name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule`.
-Avoid aliases, star imports and other module definitions of those names.
-Even in a helper, don’t declare them `global` or change them through
-`globals()` or the module itself. Otherwise Python could read `mm(2)` as
-two metres. The measuring function can still use constants.
+Avoid aliases and star imports. The measuring function can still use constants.
+
+Before building or reusing a module, Lox compares the written settings
+with what Python passed to `@rule`. If a helper makes `mm(2)` mean two metres,
+Lox reports both lengths in micrometres at that line. `lox watch` rebuilds
+when you edit the decorator. A map or profile edit reuses the checked module.
 
 The engine checks both forms and applies the same profiles. Moving
 literal settings preserves the declaration, examples and verdicts.

@@ -200,30 +200,23 @@ class _Watch:
         self.name = rule["id"]
         staged = self.work / "source" / self.file
         source = staged.read_bytes()
-        self.code = settings.read(staged, source).code
+        self.inline = bool(settings.read(staged, source).lines)
         self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
         self.section, self.sources = section, sources
 
     def prepare(self, current: Record) -> tuple[str, str]:
-        """Rebuild for code changes. A literal edit can reuse the guest."""
+        """Only an unchanged build may reuse a compared declaration."""
         sources = current["sources"]
-        source = self.file.read_bytes()
-        author = settings.read(self.file, source)
         if not self.sources or sources != self.sources:
-            if (
-                self.sources
-                and author.code is not None
-                and author.code == self.code
-                and sources == {**self.sources, str(self.file): current["file"]}
-            ):
-                self.sources = sources
-                self.build = dict(self.build, source=core.digest(source))
-            else:
-                self.compile(sources)
-        if self.code is not None and current["settings"] is not None:
-            raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
+            self.compile(sources)
+        if self.inline:
+            if current["settings"] is not None:
+                raise SchemaError(f"{self.file} and {self.settings} both supply settings. Keep one.")
+            # The embedded section already contains the defaults compared in the child.
+            return self.section, ""
+        author = settings.read(self.file)
         return author.fill(self.layout, self.section), author.text
 
     def evaluate(self, current: Record) -> Record:

@@ -142,7 +142,6 @@ def run(args: argparse.Namespace) -> int:
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     schema = schema_at(use)
-    folder.write_text(layout, schema.layout)
     batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
@@ -181,6 +180,8 @@ def run(args: argparse.Namespace) -> int:
         modules.append(module)
         if multi:
             sources[str(module)] = core.digest(file.read_bytes())
+    if modules or args.command != "compile":
+        folder.write_text(layout, schema.layout)
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)

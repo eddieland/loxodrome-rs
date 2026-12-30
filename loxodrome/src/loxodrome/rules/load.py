@@ -53,7 +53,9 @@ class Loaded:
         self._settings = author or settings.read(file, source)
         #: Author settings, empty if absent.
         self.settings = self._settings.text
-        if self.rule._inline and not self._settings.lines:
+        if self._settings.lines:
+            self._settings.compare(self.rule._received)
+        elif self.rule._received:
             if self.beside.exists() or self.beside.is_symlink():
                 raise SchemaError(
                     f"{file}:{self.judge.__code__.co_firstlineno} and {self.beside} both supply settings. Keep one."
@@ -88,9 +90,6 @@ class Use:
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
-        if errors is None:
-            self._load(only, errors)
-            return
         # Ignore old timestamp-based bytecode, even for same-size edits.
         with TemporaryDirectory() as cache:
             previous = sys.pycache_prefix

@@ -36,18 +36,68 @@ class When:
     why: str | None = None
 
 
+@dataclass(frozen=True)
+class _Millimetres:
+    count: int
+
+
+def snapshot(values: dict[str, Any]) -> dict[str, str]:
+    """Freeze each setting at decoration, including the units and the distinction between True and 1."""
+    result: dict[str, str] = {}
+
+    def visit(path: str, value: Any) -> None:
+        if type(value) is When:
+            result[path] = "When"
+            for name, item in vars(value).items():
+                if item is not None:
+                    visit(f"{path}.{name}", item)
+        elif type(value) is dict:
+            for key, item in value.items():
+                visit(f"{path}[{key!r}]", item)
+            result[path] = repr(sorted(map(repr, value)))
+        elif type(value) in (tuple, list):
+            for i, item in enumerate(value):
+                visit(f"{path}[{i}]", item)
+            result[path] = f"{type(value).__name__} of {len(value)}"
+        elif type(value) is _Millimetres:
+            result[path] = f"{value.count * 1000} um"
+        elif type(value) is Length:
+            base = value._base
+            result[path] = f"{int(base) if float(base).is_integer() else base} um"
+        elif type(value) in (int, bool, str, float, type(None)):
+            result[path] = repr(value)
+        else:
+            result[path] = f"<{type(value).__name__}>"
+
+    for key, value in values.items():
+        visit(key, value)
+    return result
+
+
 @dataclass
 class Settings:
     """Engine input and the original locations for diagnostics, explain and find."""
 
     path: Path
     text: str = ""
-    code: bytes | None = None
+    expected: dict[str, Any] = field(default_factory=dict)
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
 
+    def compare(self, received: dict[str, str]) -> None:
+        """Require the same settings before publishing or reusing a module."""
+        written = snapshot(self.expected)
+        for key in dict.fromkeys((*written, *received)):
+            before, after = written.get(key, "<absent>"), received.get(key, "<absent>")
+            if before != after:
+                line = self.locations.get(key, self.locations.get(key.rpartition(".")[0], self.lines[0]))
+                raise SchemaError(f"{self.path}:{line}: {key} is {before} in the source but @rule received {after}.")
+        self.expected.clear()
+
     def fill(self, layout: str, said: str) -> str:
         """Fill a declaration and point back to the author's source on failure."""
+        if self.expected:
+            raise SchemaError(f"{self.path}:{self.lines[0]}: load the rule to compare its settings before use")
         try:
             return core.fill_settings(layout, said, self.text)
         except ValueError as wrong:
@@ -69,6 +119,8 @@ class Settings:
 
 
 def _toml(value: object) -> str:
+    if type(value) is _Millimetres:
+        return str(value.count)
     if isinstance(value, (tuple, list)):
         return "[" + ", ".join(map(_toml, value)) + "]"
     if isinstance(value, dict):
@@ -95,81 +147,14 @@ def _decorator(tree: ast.Module, imports: dict[str, ast.alias]) -> ast.Call | No
     return calls[0] if len(calls) == 1 else None
 
 
-def _global_writes(file: Path, tree: ast.Module) -> Counter[str]:
-    """Even a nested function or class can change a module binding before @rule runs."""
-    bound: Counter[str] = Counter()
-    modules = {file.stem}
-    namespaces = {"globals()"}
-
-    def key(expr: ast.expr | None) -> str:
-        # Like a star import, an unknown key can replace any of the imports.
-        return expr.value if isinstance(expr, ast.Constant) and isinstance(expr.value, str) else "*"
-
-    aliases = []
-    for node in ast.walk(tree):
-        match node:
-            case ast.Global(names=names):
-                bound.update(names)
-            case ast.alias(name=name, asname=alias) if name.split(".")[-1] == file.stem:
-                modules.add(alias or name)
-            case ast.Subscript(value=ast.Attribute(attr="modules") | ast.Name(id="modules"), slice=index):
-                if ast.unparse(index) == "__name__" or key(index).split(".")[-1] == file.stem:
-                    modules.add(ast.unparse(node))
-            case ast.Assign(value=ast.Call() | ast.Subscript()):
-                aliases.append(node)
-
-    for assignment in aliases:
-        source = ast.unparse(assignment.value)
-        for group in (modules, namespaces):
-            if source in group:
-                group.update(t.id for t in assignment.targets if isinstance(t, ast.Name))
-    namespaces.update(f"{name}.__dict__" for name in modules)
-
-    for node in ast.walk(tree):
-        match node:
-            case ast.Attribute(value=obj, attr=name, ctx=ast.Store() | ast.Del()) if ast.unparse(obj) in modules:
-                bound[name] += 1
-            case ast.Subscript(value=obj, slice=index, ctx=ast.Store() | ast.Del()) if ast.unparse(obj) in namespaces:
-                bound[key(index)] += 1
-            case ast.Call(func=ast.Name(id="setattr" | "delattr"), args=[obj, attr, *_]) if ast.unparse(obj) in modules:
-                bound[key(attr)] += 1
-            case ast.Call(func=ast.Attribute(value=obj, attr=method)) if ast.unparse(obj) in namespaces:
-                if method == "update":
-                    bound.update(k.arg or "*" for k in node.keywords)
-                    for arg in node.args:
-                        bound.update(map(key, arg.keys) if isinstance(arg, ast.Dict) else ["*"])
-                elif method in ("__setitem__", "__delitem__", "pop") and node.args:
-                    bound[key(node.args[0])] += 1
-    return bound
-
-
 def _check_imports(file: Path, tree: ast.Module, call: ast.Call, imports: dict[str, ast.alias]) -> None:
-    """Recognise only direct imports that have no competing module binding."""
-    bound = _global_writes(file, tree)
-    pending: list[ast.AST] = [tree]
-    while pending:
-        node = pending.pop()
-        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            bound[node.name] += 1
-            # Defaults and decorators run outside the local body.
-            pending.extend(n for n in ast.iter_child_nodes(node) if not isinstance(n, ast.stmt))
-            continue
-        if isinstance(node, ast.Lambda):
-            pending.append(node.args)
-            continue
-        if isinstance(node, ast.comprehension):
-            pending.extend([node.iter, *node.ifs])
-            continue
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            bound[node.id] += 1
-        elif isinstance(node, ast.alias):
-            bound[node.asname or node.name.split(".")[0]] += 1
-        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-            bound[node.name] += 1
-        elif isinstance(node, ast.MatchMapping) and node.rest:
-            bound[node.rest] += 1
-        pending.extend(ast.iter_child_nodes(node))
-
+    """Check the import spelling. Python supplies the actual values."""
+    bound = Counter(
+        item.asname or item.name.split(".")[0]
+        for stmt in tree.body
+        if isinstance(stmt, (ast.Import, ast.ImportFrom))
+        for item in stmt.names
+    )
     direct = {
         name for name, item in imports.items() if not item.asname and item.lineno < call.lineno and bound[name] == 1
     }
@@ -184,7 +169,7 @@ def _check_imports(file: Path, tree: ast.Module, call: ast.Call, imports: dict[s
             if name in syntax and (not isinstance(use, ast.Name) or written not in direct or "*" in bound):
                 raise SchemaError(
                     f"{file}:{use.lineno}: write `from loxodrome.rules import {name}` above @rule. "
-                    f"Remove aliases, star imports and other bindings for {name}."
+                    f"Remove aliases, star imports and other imports for {name}."
                 )
 
 
@@ -250,7 +235,9 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
     if not numbers or any(not isinstance(n.func, ast.Name) or n.func.id not in CONSTRUCTORS for n in numbers):
         raise refused(call.lineno)
 
-    def literal(arg: ast.expr, name: str = "") -> Any:
+    def literal(arg: ast.expr, name: str = "", path: str = "") -> Any:
+        if path:
+            result.locations[path] = arg.lineno
         if isinstance(arg, ast.Constant) and type(arg.value) in (str, int, bool):
             return arg.value
         if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, ast.USub) and isinstance(arg.operand, ast.Constant):
@@ -261,7 +248,8 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 f"{file}:{arg.lineno}: got {arg.value!r}. Give a whole number or a quantity in whole units"
             )
         if isinstance(arg, (ast.Tuple, ast.List)):
-            return [literal(item, name) for item in arg.elts]
+            parts = [literal(item, name, f"{path}[{i}]") for i, item in enumerate(arg.elts)]
+            return tuple(parts) if isinstance(arg, ast.Tuple) else parts
         if isinstance(arg, ast.Dict):
             items = {}
             for token, value in zip(arg.keys, arg.values):
@@ -271,26 +259,31 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                 if not isinstance(key, str) or key in items:
                     raise SchemaError(f"{file}:{token.lineno}: use distinct literal string keys")
                 result.locations.setdefault(key, token.lineno)
-                items[key] = literal(value, key)
+                items[key] = literal(value, key, f"{path}[{key!r}]")
             return items
         if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "mm":
             if name in millimetres and len(arg.args) == 1 and not arg.keywords:
                 count = literal(arg.args[0])
                 if type(count) is int:
-                    return count
+                    return _Millimetres(count)
         raise refused(arg.lineno)
 
     def emit(line: int, text: str) -> None:
         result.lines.append(line)
         result.text += text + "\n"
 
-    edits: list[tuple[int, int, int | None]] = []
     for i, number in enumerate(numbers):
+        path = "limit" if i == 0 else f"numbers[{i - 1}]"
+        result.locations[path] = number.lineno
+        result.expected[path] = ast.unparse(number.func)
         args = {k.arg: k.value for k in number.keywords}
         ends = 2 if isinstance(number.func, ast.Name) and number.func.id == "Band" else 1
         unit = number.args[ends] if len(number.args) > ends else args.get("of")
+        if unit is not None and not (isinstance(unit, ast.Constant) and unit.value is None):
+            result.locations[path + ".of"] = unit.lineno
+            result.expected[path + ".of"] = ast.unparse(unit)
         if "exact" in args:
-            literal(args["exact"])
+            result.expected[path + ".exact"] = literal(args["exact"], path=path + ".exact")
         for index, prefix in enumerate(("", "upper_")):
             fields = {k: args[prefix + k] for k in FIELDS if prefix + k in args}
             if index and not fields and ends == 1:
@@ -298,6 +291,9 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             token = number.args[index] if index < len(number.args) else args.get("upper" if index else "name")
             if not token or not isinstance(name := literal(token), str):
                 raise SchemaError(f"{file}:{number.lineno}: give a literal limit name")
+            field = path + (".upper" if index else ".name")
+            result.locations[field] = token.lineno
+            result.expected[field] = name
             if name.endswith("_mm") and isinstance(unit, ast.Name) and unit.id == "Length":
                 millimetres.add(name)
             if index and not fields:
@@ -306,13 +302,10 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             values: dict[str, Any] = {}
             for k, arg in fields.items():
                 result.locations.setdefault(k, arg.lineno)
-                values[k] = literal(arg, name if k != "why" else "")
-                if k == "value":
-                    if type(values[k]) is not int:
-                        raise refused(arg.lineno)
-                    token = arg.args[0] if isinstance(arg, ast.Call) else arg
-                    if token.lineno == token.end_lineno:
-                        edits.append((token.lineno - 1, token.col_offset, token.end_col_offset))
+                field = f"{path}.{prefix}{k}"
+                result.expected[field] = values[k] = literal(arg, name if k != "why" else "", field)
+                if k == "value" and type(values[k]) not in (int, _Millimetres):
+                    raise refused(arg.lineno)
                 if not i and not index:
                     emit(arg.lineno, f"{_toml(name) if k == 'value' else k} = {_toml(values[k])}")
             if i or index:
@@ -321,7 +314,7 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
 
     for key in call.keywords:
         if key.arg in OPTIONS:
-            option = literal(key.value)
+            result.expected[str(key.arg)] = option = literal(key.value, path=str(key.arg))
             rendered = _toml(option)
             result.locations[str(key.arg)] = key.lineno
             if key.arg == "severity":
@@ -331,15 +324,22 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
             if not isinstance(key.value, ast.List):
                 raise refused(key.value.lineno)
             emit(key.lineno, "except = [")
-            for item in key.value.elts:
+            changes: list[When] = []
+            result.expected["exceptions"] = changes
+            result.locations["exceptions"] = key.lineno
+            for j, item in enumerate(key.value.elts):
+                path = f"exceptions[{j}]"
+                result.locations[path] = item.lineno
                 if not isinstance(item, ast.Call) or not isinstance(item.func, ast.Name) or item.func.id != "When":
                     raise refused(item.lineno)
                 if any(k.arg is None for k in item.keywords):
                     raise refused(item.lineno)
                 try:
                     change = When(
-                        *(literal(a) for a in item.args), **{str(k.arg): literal(k.value) for k in item.keywords}
+                        *(literal(a, path=path + ".where") for a in item.args),
+                        **{str(k.arg): literal(k.value, path=f"{path}.{k.arg}") for k in item.keywords},
                     )
+                    changes.append(change)
                     override = {k: v for k, v in vars(change).items() if v is not None and k != "limits"}
                     if "any_of" in override:
                         override["any"] = override.pop("any_of")
@@ -355,9 +355,4 @@ def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) 
                     raise SchemaError(f"{file}:{item.lineno}: {error}") from None
             emit(key.lineno, "]")
 
-    # Only plain decimal edits can skip the guest compiler.
-    for row, start, end in sorted(edits, reverse=True):
-        if code[row][start:end].isdigit():
-            code[row] = code[row][:start] + b"?" + code[row][end:]
-    result.code = b"".join(code)
     return result

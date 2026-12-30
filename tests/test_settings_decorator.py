@@ -183,32 +183,13 @@ def test_settings_are_literals_at_every_depth(tmp_path: Path, old: str, new: str
     [
         ("from loxodrome.rules import meters as mm", "mm"),
         ("from other import mm", "mm"),
-        ("def mm(n): return n", "mm"),
-        ("class When: pass", "When"),
-        ("for AtMost in []: pass", "AtMost"),
-        ("if True: Length = int", "Length"),
         ("from loxodrome.rules import AtLeast as Input", "Input"),
         ("import helper as rule", "rule"),
-        ("When = object", "When"),
-        ("def change():\n    global mm\n    mm = meters\nchange()", "mm"),
-        ("def change():\n    global When", "When"),
-        ("class C:\n    global AtMost\n    AtMost = Input", "AtMost"),
-        ('def change(): globals()["mm"] = meters\nchange()', "mm"),
-        ("globals().update(When=object)", "When"),
-        ('globals().update({"AtMost": Input})', "AtMost"),
-        ('scope = globals()\nscope["mm"] = meters', "mm"),
-        ('globals().__setitem__("mm", meters)', "mm"),
-        ("import sys\nthis = sys.modules[__name__]\nthis.When = object", "When"),
-        ("import sys\nsys.modules[__name__].AtMost = Input", "AtMost"),
-        ('import sys as s\ns.modules["tests.park.rules.chute_run"].mm = meters', "mm"),
-        ('import sys\nsetattr(sys.modules[__name__], "mm", meters)', "mm"),
-        ("from tests.park.rules import chute_run as this\nthis.When = object", "When"),
     ],
 )
-def test_inline_names_have_one_binding(tmp_path: Path, binding: str, name: str) -> None:
+def test_inline_names_have_one_import(tmp_path: Path, binding: str, name: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
-    code = file.read_text().replace("value=2000", "value=mm(2000)")
-    code = code.replace("@rule(", f"from loxodrome.rules import meters\n{binding}\n@rule(")
+    code = file.read_text().replace("value=2000", "value=mm(2000)").replace("@rule(", binding + "\n@rule(")
     with pytest.raises(SchemaError, match=rf"chute_run.py:\d+: .*from loxodrome.rules import {name}\b"):
         settings.read(file, code.encode())
 
@@ -258,6 +239,40 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
     source = source.replace("max_posts", "max_posts_mm").replace("value=2", "value=mm(2)")
     with pytest.raises(SchemaError, match="literal value here"):
         settings.read(file, source.encode())
+
+
+def test_compare_before_compile_and_cache_reuse(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "post_tether"))
+    shutil.copy(PARK / "tethers.json", tmp_path / MAP[1])
+    source = file.read_text().replace("value=1500, range=(1000, 2000)", "value=mm(2)")
+    file.write_text(source)
+    assert "1 built" in command(tmp_path, "compile", PARK)
+    assert "1 reused" in command(tmp_path, "compile", PARK)
+    out = tmp_path / "target/try" / PARK
+    old = {p: p.read_bytes() for p in out.glob("post_tether.*")}
+    file.write_text(
+        source.replace(
+            "@rule(",
+            "from loxodrome.rules import meters\n\nscope: dict[str, object] = globals()\nscope.update(mm=meters)\n\n@rule(",
+        )
+    )
+    for args in (
+        ("check", PARK),
+        ("compile", PARK),
+        ("compile", file.relative_to(tmp_path)),
+        ("judge", PARK, *MAP, "--json"),
+    ):
+        run = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=tmp_path, capture_output=True, text=True
+        )
+        error = run.stdout + run.stderr
+        line = next(i for i, s in enumerate(file.read_text().splitlines(), 1) if "value=mm(2)" in s)
+        assert run.returncode and f"{file.name}:{line}:" in error and "2000 um" in error and "2000000 um" in error, (
+            error
+        )
+        if args[0] == "judge":
+            assert not json.loads(run.stdout)["builds"]
+    assert old and all(p.read_bytes() == contents for p, contents in old.items())
 
 
 def test_named_default_is_refused_even_with_a_warm_cache(tmp_path: Path) -> None:
@@ -318,10 +333,10 @@ def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
         initial = file.read_text()
         file.write_text(initial.replace("1100", "1250"))
         changed = answer()
-        assert first["calls"] > 0 and changed["calls"] == 0
+        assert first["calls"] > 0 and changed["calls"] > 0
         assert comparable(changed["judge"]) == comparable(full(tmp_path))
         builds = [step["judge"]["builds"]["post.clear"] for step in (first, changed)]
-        assert builds[0]["module"] == builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
+        assert builds[0]["module"] != builds[1]["module"] and builds[0]["source"] != builds[1]["source"]
         file.write_text(initial.replace("    mm,", "    meters as mm,").replace("value=1100", "value=mm(2)"))
         assert "from loxodrome.rules import mm" in answer()["build"]["error"]
         file.write_text(initial.replace("1100", "0x1"))
