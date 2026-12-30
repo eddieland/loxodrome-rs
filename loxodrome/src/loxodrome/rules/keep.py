@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import sys
 import zlib
 from collections.abc import Iterable
@@ -160,6 +162,9 @@ def from_files(
                 for name in run.unmeasured:
                     print(f"{name}: No measurements on this map. Check subjects, switches and empty returns.")
             print(output, end="")
+            if args.force_text and run.first_finding:
+                file = os.path.relpath(args.keep, args.caller)
+                print("Next: " + shlex.join(["lox", "explain", run.first_finding, file]))
         return status
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None

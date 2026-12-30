@@ -103,7 +103,11 @@ def test_results() -> None:
 def test_judge_text() -> None:
     invoke("init")
     assert "bin.fill/B" in invoke("judge --text --map map.json", 4).stdout
+    saved = invoke("judge --text --map map.json --keep 'saved run.lox'", 4)
+    next_step = machine("--json judge --map map.json --keep 'saved run.lox'", 4)["cli"]["next"]
+    assert next_step == "lox explain bin.fill/B 'saved run.lox'" and next_step in saved.stdout
     Path("map.json").write_text("{")
+    invoke(next_step.removeprefix("lox "))
     for opt in ("", " --keep refused.lox"):
         bad = invoke("judge --map map.json --text" + opt, 3)
         assert "map.json" in bad.stderr and not bad.stdout
