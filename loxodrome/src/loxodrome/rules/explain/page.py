@@ -68,7 +68,10 @@ def _plan(a: Record) -> str:
     points = [_xy(p) for t in things for p in t["points"]]
     full = full_readings(a)
     reads = a.get("reads", [])
-    routes = [r["points"] for r in reads if r["op"] == "own_crossings" and r.get("points")]
+    routes = []
+    for route in [a.get("constructed"), *(read.get(key) for read in reads for key in ("points", "other_points"))]:
+        if route and route not in routes:
+            routes.append(route)
     points.extend(_xy(p) for route in routes for p in route)
     distances = [
         r
@@ -170,9 +173,10 @@ def _plan(a: Record) -> str:
         if abs(y - v) > abs(x - u):
             beside.add(middle)
             below.add((x, y) if y > v else (u, v))
+    mark = "witness" if a.get("no_place") else "pin"
     for pin in pins:
         x, y = xy(pin)
-        out.append(f'<circle class="pin" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')
+        out.append(f'<circle class="{mark}" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')
     for x, y, name in labels:
         half = 5.3 * len(name) + 3
         steps: tuple[int, ...] = (27, -17) if (x, y) in below else (-17, 27)
@@ -196,7 +200,7 @@ def _plan(a: Record) -> str:
     legend = " · ".join(f"[{i}] {t['kind']} {t['id']}" for i, t in enumerate(things, 1))
     out.append(f"<figcaption>{escape(legend)}</figcaption>")
     if routes:
-        out.append("<small>Dashes show where the rule joins drawn places to test for crossings.</small>")
+        out.append("<small>Dashes show the line the rule made through the places.</small>")
     if len(distances) == 1:
         distance = distances[0]
         mark = "Dot" if distance["value"] == 0 else "Dashed segment"
@@ -240,6 +244,7 @@ text{font:600 14px var(--mono);fill:var(--ink);stroke:var(--faint);stroke-width:
 .coverage{stroke:var(--edge);fill:var(--tint);fill-opacity:.8;stroke-width:2}
 circle.search,.route{stroke:var(--warning);stroke-dasharray:6 5;fill:none}
 .distance,.pin{stroke:var(--pick);stroke-width:3}
+.witness{fill:var(--pick)}
 circle.contact{fill:var(--pick);stroke:var(--paper);stroke-width:2}
 circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:1.7}
 @media(max-width:750px){article{display:block}.visual{margin:0 auto 1.2rem;max-width:30rem}}

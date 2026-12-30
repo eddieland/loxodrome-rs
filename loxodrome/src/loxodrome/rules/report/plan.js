@@ -100,6 +100,10 @@ function evidence(f) {
   const places = Object.entries(f.shown||{}).map(([s,p])=>[s,ll(p)]);
   if (at) places.unshift([f.at?"Pin":"Subject start",at]);
   if (!places.length) return null;
+  if (f.constructed?.length) {
+    const coords = f.constructed.map(ll);
+    things.push({id:"Constructed line",shape:"constructed",coords,points:coords.map(xy)});
+  }
   const ends = places.map(([,p])=>xy(p));
   return {things,places,ends,pin:at ? ends[0] : null};
 }

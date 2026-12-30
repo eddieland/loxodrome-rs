@@ -301,6 +301,31 @@ EXAMPLES = [
     }
   }
   await cdp.detach();
+
+  // Walk has no drawing. The joined path survives whether its midpoint
+  // supplies a pin or is shown by name alone.
+  copyFileSync("tests/park/rules/walk_middle.toml", join(park, "rules/walk_middle.toml"));
+  const middle = readFileSync("tests/park/rules/walk_middle.py", "utf8").replace("tests.park.kinds", "park.kinds");
+  for (const pinned of [true, false]) {
+    writeFileSync(join(park, "rules/walk_middle.py"), pinned ? middle :
+      middle.replace(".at(_half(across))", ".show(middle=_half(across))").replaceAll("at=(", "middle=("));
+    const walk = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", resolve("tests/park/walks.json"),
+      "--out", out], { cwd: folder });
+    assert.equal(walk.status, 4, walk.stderr.toString());
+    await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+    await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+    await report.locator("#rule").selectOption("walk.middle");
+    assert.equal((await inspection.innerText()).includes("No map pin"), !pinned);
+    await report.locator("#switch").click();
+    await report.locator("#focus").click();
+    await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    for (const view of [inspection, report.locator("#drawing"), printed]) {
+      assert.equal(await view.locator(".constructed .edge").count(), 1);
+      assert.equal(await view.locator(".pin").count(), Number(pinned));
+      assert.equal(await view.locator(".end").count(), Number(!pinned));
+    }
+    if (!pinned) assert.match(await printed.textContent(), /middle/);
+  }
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

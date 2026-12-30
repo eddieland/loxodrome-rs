@@ -45,5 +45,9 @@ the key declares geometry. A missing drawing still needs attention.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+Use `line_through` for a path through existing places in a Python rule.
+It checks the whole path. Check individual sides when each must have extent.
+See [the two joins and a middle pin](docs/python/write.md#join-places).
+
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
