@@ -105,7 +105,7 @@ def run(args: argparse.Namespace) -> int:
                     used.update(query.related[fact.name])
             continue
         if args.words or args.measurements or exact:
-            measurements.remember(examples, file, section, facts)
+            measurements.remember(examples, section)
         if args.measurements:
             continue
         matched = query.select(facts)

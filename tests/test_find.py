@@ -602,6 +602,14 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert catalogue["own_crossings"]["source"] == "kinds.py"
     assert not {"list_new", "along_open", "geometry_of"} & catalogue.keys()
 
+    # Older modules have no record of the resolved library spelling.
+    for module in compiled.glob("*.wasm"):
+        module.write_bytes(module.read_bytes().replace(b"lox.calls", b"lox.older"))
+    older = json.loads(find(compiled, "--measurements", "--json"))
+    examples = {word["name"]: word["rule"] for word in older["measurements"]}
+    assert examples["near"] is None and examples["distance_to"] is None
+    assert examples["sand"] == "chute.drops"
+
 
 def test_generated_example_and_shape_of_places(tmp_path: Path) -> None:
     shutil.copy(PARK / "schema.toml", tmp_path)
@@ -760,3 +768,32 @@ def test_a_plan_line_can_give_a_gap_but_not_a_slope() -> None:
     assert {"max_rate", "nearest_gap", "own_crossings"} <= names
     assert not {"holds", "height_um", "heights", "height_above", "square_meters"} & names
     assert not json.loads(find(PLAY, "--words", "slope", "--json"))["measurements"]
+
+
+@pytest.mark.parametrize(
+    ("value", "called", "absent"),
+    [
+        ("1 if rope([frame], frame.start()).length() > mm(0) else 0", "Line.length", "Line.places"),
+        ("1 if frame.knows(Frame.posts) else 0", "Thing.knows", "Thing.written"),
+        ("1 if max(mm(0), nearest_gap(frame, frame).min().value) > mm(0) else 0", "Profile.min", "Profile.max"),
+    ],
+)
+def test_example_needs_the_resolved_call(tmp_path: Path, value: str, called: str, absent: str) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "measures").mkdir()
+    shutil.copy(PARK / "measures/park-measures.wasm", tmp_path / "measures")
+    (tmp_path / "rules").mkdir()
+    source = tmp_path / "rules/frame_check.py"
+    source.write_text(f'''from loxodrome.rules import AtMost, Measured, mm, nearest_gap, rule
+from kinds import Frame, rope
+
+@rule("frame.check", version=1, limit=AtMost("most"))
+def frame_check(frame: Frame) -> Measured:
+    """Check the frame."""
+    return Measured({value})
+''')
+    source.with_suffix(".toml").write_text('severity = "error"\nmost = 4\nwhy = "Check the frame."\n')
+    result = json.loads(find(tmp_path, "--measurements", "--json"))
+    examples = {m["signature"].split("(")[0]: m["rule"] for m in result["measurements"]}
+    assert examples[called] == "frame.check"
+    assert examples[absent] is None

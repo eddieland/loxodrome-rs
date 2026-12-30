@@ -39,6 +39,11 @@ no evidence of a compiled call.
 
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
 
+The optional `lox.calls` section lists the library calls resolved by
+the compiler as JSON strings such as `"near"` and `"Line.places"`.
+It supplies examples for `lox find`. Like `lox.reports`, it changes the
+module digest and has no effect on execution.
+
 - **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
 - **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
 - **`properties`, `kinds`, `texts`, `labels` and `files`** are what the numbers in a module stand for. A rule that is no module leaves them out.

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import ast
 import inspect
 import json
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
 from loxodrome import rules
 from loxodrome.rules.expectations import Schema
 from loxodrome.rules.find import words
-from loxodrome.rules.find.uses import Use
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.load import printed
 
@@ -60,67 +57,19 @@ class Measurement:
     rule: str | None = None
 
 
-# These operations have several Python spellings. Only credit a particular
-# one when the source at the compiled call site tells us which it was.
-_SHARED = {
-    "along_open": "nearest_gap paired_gap heights height_above",
-    "along_slice": "Profile.between Profile.first Profile.trim Profile.up_to",
-    "along_stat": "Profile.mean Profile.max_rate Profile.share_below Profile.rate_at Profile.length",
-    "along_read": "Profile.min Profile.max Profile.at",
-    "reading_length": "Reading.value Reading.after",
-    "reading_place": "Reading.at Reading.beside",
-    "place_on": "Line.start Line.end Point.place",
-    "property": "Thing.knows",
-    "geometry_vertex": "GeoLine.start GeoLine.end GeoPoint.place",
-}
-
-
-def remember(examples: dict[str, str], file: Path, section: Record, facts: list[Use]) -> None:
-    """Credit compiled calls, never a mention in a comment, import or example."""
+def remember(examples: dict[str, str], section: Record) -> None:
+    """Keep resolved library calls and direct imports of generated measurements."""
     rule = section["rule"]["id"]
-    shapes = {u.name for u in facts if u.type == "geometry"}
-    lines: dict[int, set[str]] = {}
+    for spelling in section.get("calls", ()):
+        examples.setdefault(spelling, rule)
+    # Generated functions have their own imports, even in older modules.
+    # An engine operation can never stand in for a Python library method.
     for site in section["sites"]:
         if site["via"] != "judge":
             continue
-        if "measure" in site:
-            examples.setdefault("measure:" + site["measure"], rule)
-            continue
-        op = "property" if "property" in site else site.get("word")
-        if not op:
-            continue
-        # A shared operation proves a method only if the rule can reach
-        # just one of its receiver types.
-        if op == "vertex_height":
-            surveys = shapes & {"line_z", "line_maybe_z"}
-            if len(surveys) == 1:
-                owner = "Surveyed" if "line_z" in surveys else "MaybeSurveyed"
-                examples.setdefault(owner + ".height_um", rule)
-        elif op == "position_count":
-            line = any(shape.startswith("line") for shape in shapes)
-            if line != ("polygon" in shapes):
-                examples.setdefault("Line.places" if line else "Area.places", rule)
-        else:
-            examples.setdefault(op, rule)
-        if op in _SHARED and file.suffix == ".py" and Path(site.get("file", "")).name == file.name:
-            lines.setdefault(site["line"], set()).update(_SHARED[op].split())
-    if not lines:
-        return
-    for node in ast.walk(ast.parse(file.read_bytes())):
-        if isinstance(node, ast.Call):
-            call = node.func
-        elif isinstance(node, ast.Attribute):
-            call = node
-        else:
-            continue
-        for spelling in lines.get(node.lineno, ()):
-            if spelling.startswith("Reading.") != isinstance(node, ast.Attribute):
-                continue
-            name = spelling.rpartition(".")[2]
-            if (isinstance(call, ast.Name) and call.id == name) or (
-                isinstance(call, ast.Attribute) and call.attr == name
-            ):
-                examples.setdefault(spelling, rule)
+        for namespace in ("measure", "word"):
+            if namespace in site:
+                examples.setdefault(namespace + ":" + site[namespace], rule)
 
 
 def terms(text: str) -> set[str]:
@@ -190,7 +139,7 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
                 word.about = word.about.partition(". ")[0].rstrip(".") + "."
                 if word.source == "kinds.py" and word.name == "crossings":
                     word.about += " An overlap includes each drawn position on the shared stretch."
-                word.rule = examples.get(("measure:" if word.source == "measures/" else "") + word.name)
+                word.rule = examples.get(("measure:" if word.source == "measures/" else "word:") + word.name)
             hits.append((score, word))
     return [word for _, word in sorted(hits, key=lambda hit: (-hit[0], hit[1].name))]
 
@@ -286,24 +235,21 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
         )
 
 
-# Public Python spellings and the operations that prove a call in a module.
-# Several methods share an operation. Never claim one from the opcode alone.
+# Public spellings in the Python rule library.
 _METHODS = {
-    "Thing": {"written": "written", "links_to": "links_to", "precedes": "precedes", "knows": ""},
-    "Point": {"place": ""},
-    "Line": {"start": "", "end": "", "places": "", "length": "line_length", "nearest": "line_nearest"},
-    "Area": {"places": "", "holds": "area_holds", "square_meters": "area_size"},
-    "Ground": {"distance_to": "place_distance distance_to_thing thing_distance"},
-    "GeoPoint": {"place": ""},
-    "GeoLine": {"start": "", "end": "", "length": "geometry_length"},
-    "GeoLineZ": {"height_at": "geometry_height", "knows_height": "knows_height"},
-    "GeoPolygon": {"holds": "geometry_holds", "square_meters": "geometry_size"},
-    "Surveyed": {"height_um": ""},
-    "MaybeSurveyed": {"height_um": ""},
-    "Profile": {
-        name: "along_walk" if name == "readings" else "" for name in vars(rules.Profile) if not name.startswith("_")
-    },
-    "Reading": {name: "" for name in vars(rules.Reading) if not name.startswith("_")},
+    "Thing": ("written", "links_to", "precedes", "knows"),
+    "Point": ("place",),
+    "Line": ("start", "end", "places", "length", "nearest"),
+    "Area": ("places", "holds", "square_meters"),
+    "Ground": ("distance_to",),
+    "GeoPoint": ("place",),
+    "GeoLine": ("start", "end", "length"),
+    "GeoLineZ": ("height_at", "knows_height"),
+    "GeoPolygon": ("holds", "square_meters"),
+    "Surveyed": ("height_um",),
+    "MaybeSurveyed": ("height_um",),
+    "Profile": tuple(name for name in vars(rules.Profile) if not name.startswith("_")),
+    "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
     "near": "located",
@@ -332,12 +278,8 @@ _RECEIVERS = {
 
 
 def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Measurement]:
-    for owner, operations in {"": dict.fromkeys(_FUNCTIONS, ""), **_METHODS}.items():
-        for name, ops in operations.items():
-            if name == "near":
-                ops = "near_place near_thing"
-            elif name == "near_if_covered":
-                ops = "near_place_if_covered near_thing_if_covered"
+    for owner, names in {"": tuple(_FUNCTIONS), **_METHODS}.items():
+        for name in names:
             spelling = f"{owner}.{name}" if owner else name
             types = _RECEIVERS.get(spelling, _RECEIVERS.get(owner, [owner])) if owner else [_FUNCTIONS[name]]
             kinds = _kinds(groups, types)
@@ -370,5 +312,4 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 unit = "um"
             if name == "square_meters":
                 unit = "m²"
-            rule = next((examples[op] for op in ops.split() if op in examples), examples.get(spelling))
-            yield Measurement(name, signature, about, unit, kinds, "loxodrome.rules", rule)
+            yield Measurement(name, signature, about, unit, kinds, "loxodrome.rules", examples.get(spelling))

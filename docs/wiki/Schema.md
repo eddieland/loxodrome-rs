@@ -10,8 +10,8 @@ Check what a rule can already call with `lox find . --words crosses itself`.
 The measurements include generated functions such as `own_crossings`,
 custom declarations and Python methods even when no rule calls them.
 Only measurements with usable inputs appear. For example, a point alone
-cannot cross itself. A vertex height call can name a rule as its example
-only when the drawings distinguish `Surveyed` from `MaybeSurveyed`.
+cannot cross itself. For an example of `height_um`, the compiler records
+whether the rule called it on `Surveyed` or `MaybeSurveyed`.
 See [Find a measurement](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement).
 
 First decide who needs to know it. Start in the folder with `schema.toml`.

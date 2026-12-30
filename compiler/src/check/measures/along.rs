@@ -139,6 +139,7 @@ impl Body<'_, '_> {
       "beside" => ("reading_place", 1, Type::Place),
       _ => return Err(self.unknown_word(&Type::Reading, name, at)),
     };
+    self.shared.used.calls.insert(format!("Reading.{name}"));
     out.push(int(which));
     Self::word(word, out);
     let answer = self.local(raw(&gives));

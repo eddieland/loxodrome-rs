@@ -941,4 +941,6 @@ pub struct Used {
   /// Keep the type of each additional subject before lowering to an integer
   /// handle.
   pub reports: BTreeSet<(&'static str, usize)>,
+  /// Resolved library calls before several spellings become one operation.
+  pub calls: BTreeSet<String>,
 }

@@ -36,9 +36,10 @@ can be found before its module is built. Import custom words from
 `kinds.py` and supply the matching module to run them.
 
 Each result gives the Python signature, meaning, result unit, kinds in
-this schema and an example rule when the call can be identified. Some
-methods share an operation in a binary. For these, a Python source
-location can distinguish which spelling the rule used.
+this schema and an example rule when the call can be identified. The
+compiler records which library calls it resolved. With an older module
+that lacks this information, a generated measurement can still have an
+example if the rule calls its import directly.
 
 ## Ask by use
 

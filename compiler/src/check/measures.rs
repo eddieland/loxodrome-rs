@@ -181,6 +181,9 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<(u32, Type)> {
+    // A for loop can compile a search directly, without making a list.
+    let name = if if_covered { "near_if_covered" } else { "near" };
+    self.shared.used.calls.insert(name.to_owned());
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,

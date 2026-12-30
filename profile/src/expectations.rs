@@ -41,6 +41,11 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
     let targets: Vec<(String, String)> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     facts["reports"] = json!(targets);
   }
+  if let Some(bytes) = section(module, "lox.calls")
+    && let Ok(calls) = serde_json::from_slice::<Vec<String>>(bytes)
+  {
+    facts["calls"] = json!(calls);
+  }
   let mut reads = Reads::default();
   let file = facts["files"][0].as_str().unwrap_or_default();
   let symbolic = file.ends_with(".py") || file.ends_with(".ts");
