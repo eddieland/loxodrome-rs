@@ -902,11 +902,23 @@ impl Body<'_, '_> {
         "startswith" => "text_starts_with",
         "endswith" => "text_ends_with",
         "$includes" => "text_contains",
+        "lower" | "upper" | "casefold" => {
+          return Err(Problem::new(
+            at,
+            "text tests match case. Fold both texts in the data first, then write `part in text`",
+          ));
+        }
         _ => return Err(super::text_problem(at)),
       };
       let ([part], []) = (values, named) else {
         return Err(super::text_problem(at));
       };
+      if matches!(part.kind, Kind::Tuple(_)) && matches!(name, "startswith" | "endswith") {
+        return Err(Problem::new(
+          part.at,
+          format!(r#"test each text separately. Write `text.{name}("A") or text.{name}("B")`"#),
+        ));
+      }
       if !self.value(part, out)?.is_text() {
         return Err(super::text_problem(part.at));
       }

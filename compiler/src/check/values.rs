@@ -751,7 +751,10 @@ impl Body<'_, '_> {
   fn position(&mut self, list: &Expr, index: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     let kind = self.value(list, out)?;
     if kind.is_text() {
-      return Err(super::text_problem(list.at));
+      return Err(Problem::new(
+        list.at,
+        "text cannot be sliced or indexed. Write `text.startswith(part)` for a prefix or `text.endswith(part)` for a suffix",
+      ));
     }
     if let Kind::Slice(from, to, turned) = &index.kind {
       if *turned {

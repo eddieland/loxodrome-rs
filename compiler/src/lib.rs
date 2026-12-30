@@ -639,11 +639,23 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
     ] {
       asks(&format!("ok = {test}"), &none).unwrap();
     }
+    for (test, advice) in [
+      (r#""abc"[0]"#, "cannot be sliced or indexed"),
+      (r#""abc"[:2]"#, "text.startswith(part)"),
+      (r#""abc".lower()"#, "Fold both texts in the data"),
+      (
+        r#""abc".startswith(("a", "b"))"#,
+        r#"text.startswith("A") or text.startswith("B")"#,
+      ),
+      (
+        r#""abc".endswith(("a", "b"))"#,
+        r#"text.endswith("A") or text.endswith("B")"#,
+      ),
+    ] {
+      let why = asks(&format!("ok = {test}"), &none).unwrap_err();
+      assert!(why.contains(advice) && !why.contains("without offsets"), "{why}");
+    }
     for test in [
-      r#""abc"[0]"#,
-      r#""abc"[:2]"#,
-      r#""abc".lower()"#,
-      r#""abc".startswith(("a", "b"))"#,
       r#""abc".endswith("c", 1)"#,
       r#"1 in "abc""#,
       r#"len("abc")"#,

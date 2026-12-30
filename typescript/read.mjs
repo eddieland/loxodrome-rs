@@ -1377,6 +1377,15 @@ class Body {
   // Calls.
 
   textProblem(node) {
+    switch (node.expression.name?.text) {
+      case "toUpperCase":
+      case "toLowerCase":
+        return new Refused(node, "text tests match case. Fold both texts in the data first, then write text.includes(part)");
+      case "slice":
+      case "substring":
+      case "substr":
+        return new Refused(node, "text cannot be sliced. Write text.startsWith(part) for a prefix or text.endsWith(part) for a suffix");
+    }
     return new Refused(node, "compare two texts with text.includes(part), text.startsWith(part) or text.endsWith(part). Give one text without offsets");
   }
 
