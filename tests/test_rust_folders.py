@@ -251,7 +251,8 @@ def test_lines_end_alike(rules: dict[tuple[str, str], tuple[str, bytes]], tmp_pa
         return "" if [end[:3] for end in ends] == [ends[0][:3]] * 2 and ends[0][3] >= ends[1][3] else f"{line}: {ends}"
 
     lines = [
-        line.split()
+        # str keeps the type checker from taking them for literals.
+        str(line).split()
         for line in (
             "judge --m low.json place",
             "judge --map low.json --jobs 1 --jobs 2 place",
