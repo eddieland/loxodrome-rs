@@ -93,6 +93,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 ## How it works
 
 - [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
+- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.

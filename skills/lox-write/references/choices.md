@@ -1,29 +1,27 @@
 # What to measure
 
 - `AtMost` (≤) and `AtLeast` (≥) pass on equality. `Below` (<) and
-  `Above` (>) fail on equality. With `Above("min_gap_mm", Length)`
+  `Above` (>) fail on equality. With `Above("min_gap_mm", Length, value=1500)`
   and a limit of 1500, 1500.3 mm rounds to 1500 and fails.
 - Counts stay whole in either mode. Use plain integers in `fails`.
-  For a ban use `AtMost("max_bags")` and set the maximum to zero.
+  For a ban use `AtMost("max_bags", value=0, why="Keep the shelf clear.")`.
 - By default the engine rounds a quantity to the nearest unit in the
   limit name. Halfway values round away from zero. Supply whole base
   units if a decimal tie matters, for example 900500 with unit `um`
   for 900.5 mm. Keep signed differences unless the question asks for
   the magnitude. Then use `abs(difference)`.
 - Comparing the full reading returned by the rule is **experimental**.
-  Opt in per limit. Use `limit=AtMost("max_level_mm", Length, exact=True)`.
+  Opt in per limit. Use `limit=AtMost("max_level_mm", Length, value=800, exact=True)`.
   Or omit `exact` in Python and put `max_level_mm = "exact"` under
   `[comparison]` at the end of the rule's TOML file.
   At a maximum of 800 mm, 800.3 mm passes by default and fails with
   the full reading. Exactly 800 mm passes both ways. Test equality
   with a known value. A drawing can shift on the map grid.
-- `Band("low_mm", "high_mm", Length)` fails strictly **inside**.
-  Set `low_mm` at the top of the settings file. Under `[numbers]`
-  give `high_mm = { value = 500, why = "Free above this level" }`.
-  In `[comparison]` name the first end. Both ends use the same reading.
+- `Band("low_mm", "high_mm", Length, value=100, why="Space below", upper_value=500, upper_why="Free above this level")`
+  fails strictly **inside**. Both ends use the same reading.
   For a count omit `Length`. Test both ends and both inner neighbours.
   For a warning inside the band and an error from the upper edge,
-  use two files and ids. Give the error rule `Below("high_mm", Length)`.
+  use two files and ids. Give the error rule `Below("high_mm", Length, value=500, why="Stop here.")`.
   At the upper edge the warning check passes and the error fires. Check both
   keys on every row, including two gaps for an unknown reading.
 - A missing field means unknown. Read it directly to let the engine give
@@ -40,7 +38,8 @@
 ## Corners
 
 Add `[quantity.Angle]` to the schema. Import `Angle`, `turns` and
-`angle_between` from `kinds`. Use `AtMost("max_bend_deg", Angle)`.
+`angle_between` from `kinds`. On `@rule`, set `severity="warning"` and
+`limit=AtMost("max_bend_deg", Angle, value=89, why="Leave room to turn")`.
 Start with `worst = Angle(0, "deg")`. In `for _, turn in turns(line):`
 take `worst = max(worst, abs(turn))`. Right is positive, left negative,
 a reversal +180°. Repeated points count once. A distinct leg without
@@ -57,21 +56,26 @@ rule allows it, budget 19 mdeg when both legs are at least 1 m or
 List selector fields in `limits_by` at the top of the schema. A field
 can declare `choice = ["open", "covered"]` alongside its `about`.
 For alternatives use a single exception such as
-`except = [{ any = [{ staffed = true }, { fenced = true }], max_height_mm = 800 }]`.
+`exceptions=[When(any_of=[{"staffed": True}, {"fenced": True}], limits={"max_height_mm": 800})]`.
 Either flag suffices. A single `where` table requires every entry.
-Use `off = true` in settings to exempt a judged end. When testing
+Use `off=True` in `When` to exempt a judged end. When testing
 possible settings for an unknown flag, off counts like a pass.
 Return early with `Measured.nothing()` only when the **whole job**
 is out of scope. Test both a missing selector and a missing measurement.
 
 With `each`, the engine checks both ends of the link. For a park book
-exchange, put `except = [{ where = { staffed = true }, off = true }]`
+exchange, put `exceptions=[When({"staffed": True}, off=True)]`
 in the settings and list `staffed` in `limits_by`. Even for a staffed
 shelf, use `return Measured(other.height)`. With a 100 mm maximum,
 an active book measuring 101 mm still gives a finding on `S/B`.
 Returning early for the shelf would skip the book too.
 
 ## Links and searches
+
+When a walk without a kerb is a broken record, give `[kind.Walk.kerb]`
+an `about`, `links = "Kerb"` and `required = true`. Use `walk.kerb[0].start()`.
+Draw both ends. For `draw(Walk, "W", kerb=[])` or an omitted list expect
+`no_verdict("W", "schema")`. A written id may still be outside the survey.
 
 Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
 Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.

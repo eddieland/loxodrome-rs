@@ -178,7 +178,12 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     kind.about,
     layout.covers(table),
   );
-  if kind.spatial_base() == "line" && kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+  if kind.spatial_base() == "line"
+    && kind
+      .properties
+      .values()
+      .any(|p| p.required && p.geometry().is_some() && p.holds.ends_with("_z"))
+  {
     let _ = writeln!(out, "\nimpl loxodrome_rules::WithSurvey for {class} {{}}");
   }
   if kind.spatial_base() != "none" {
@@ -238,7 +243,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
         continue;
       }
       let (gives, read) = read(layout, name, one, &holds);
-      if one.required {
+      if one.required && one.link.is_empty() {
         let number = layout.number(name, one).0;
         let _ = write!(
           out,
@@ -287,7 +292,7 @@ fn read(layout: &Layout, name: &str, one: &Property, holds: &str) -> (String, St
   if one.link == "several" {
     return (
       format!("Vec<{holds}>"),
-      format!("printed::several({at}, {})", one.at_least),
+      format!("printed::several({at}, {})", one.minimum()),
     );
   }
   let gives = if one.optional {

@@ -167,6 +167,15 @@ about = "The kerb on the left."
 link = "Kerb"
 about = "The kerb on the right."
 
+[kind.Walk.pace]
+holds = "whole number"
+about = "Steps per minute."
+
+[kind.Walk.kerb]
+links = "Kerb"
+required = true
+about = "Kerbs in walking order."
+
 [measure.drops]
 about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."
 takes = { line = "Chute" }

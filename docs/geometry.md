@@ -64,7 +64,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from park.kinds import Chute
 
 
-@rule("chute.drop", version=1, limit=AtMost("max_drop_um"))
+@rule(
+    "chute.drop",
+    version=1,
+    severity="error",
+    limit=AtMost("max_drop_um", value=800000, why="One platform step"),
+)
 def chute_drop(chute: Chute) -> Measured:
     """The fall down a park slide stays small."""
     run = chute.run
@@ -90,14 +95,6 @@ known. A rejected survey still has its schema finding. The probe alone
 adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
-
-Put the limit in `park/rules/chute_drop.toml`.
-
-```toml
-severity = "error"
-max_drop_um = 800000
-why = "One platform step"
-```
 
 Run `lox check park`, then `lox try park/rules/chute_drop.py --map park/data/park.json`.
 For the map here, expect one failure on west at 850000 um against a limit of
@@ -153,7 +150,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
-- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. Use `required = true` to reject rows without a written id. A list's `at_least = 1` alone gives a gap only on a read. See [the first kerb](../RULES.md#links-and-searches). `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
 - Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
 - `[quantity.Angle]` supplies degrees and millidegrees for [turns at corners](#turns-at-corners).
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
@@ -331,14 +328,21 @@ scale or a custom measurement shadowing either helper, `vertex_turn_deg`
 or `turn_deg`, keeps its own meaning and disables the pair of helpers.
 
 For a maximum in either direction, take the **absolute value before
-choosing the largest**. Here is the park rule for a line called Chute.
+choosing the largest**. Here is a Python version of the park rule for
+a line called Chute. With the settings on `@rule`, leave out the
+`.toml` file beside the rule.
 
 ```python
 from loxodrome.rules import AtMost, Measured, rule
 from tests.park.kinds import Angle, Chute, turns
 
 
-@rule("chute.bend", version=1, limit=AtMost("max_bend_deg", Angle))
+@rule(
+    "chute.bend",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_bend_deg", Angle, exact=True, value=90, range=(0, 180), why="Leave a rider room to turn"),
+)
 def chute_bend(chute: Chute) -> Measured:
     """How sharply does the chute turn at its sharpest corner?"""
     worst = Angle(0, "deg")
@@ -349,10 +353,10 @@ def chute_bend(chute: Chute) -> Measured:
     return Measured(worst).at(at)
 ```
 
-The [settings](../tests/park/rules/chute_bend.toml) give `max_bend_deg = 90`
-and choose [exact comparison](numbers.md#full-readings). A straight line
-measures zero. The first largest bend gets the pin. See the examples in
-[Python](../tests/park/rules/chute_bend.py),
+The rule uses [exact comparison](numbers.md#full-readings) at 90°.
+A straight line measures zero. The first largest bend gets the pin.
+The park shares [one settings file](../tests/park/rules/chute_bend.toml)
+across [Python](../tests/park/rules/chute_bend.py),
 [TypeScript](../tests/park/rules/chute_bend.ts) and
 [Rust](../tests/park/rules/chute_bend.rs).
 
@@ -364,15 +368,11 @@ legs are at least 1 m, or 0.002° when both are at least 10 m.
 If the limit must stay at 90°, give a gap when the uncertainty could
 change the verdict. Example tolerances apply only to examples.
 
-To allow that room, use `AtMost("max_bend_mdeg", Angle)` and change
-the corresponding settings together.
+For legs of at least 1 m, put this expression after `limit=` on `@rule`
+to allow 19 millidegrees. For legs of at least 10 m, use `value=90002`.
 
-```toml
-max_bend_mdeg = 90019  # 90002 for legs of at least 10 m
-range = [0, 180000]
-
-[comparison]
-max_bend_mdeg = "exact"
+```python
+AtMost("max_bend_mdeg", Angle, exact=True, value=90019, range=(0, 180000), why="Leave a rider room to turn")
 ```
 
 **Bearings** run clockwise from local north in [0°, 360°). For A–B–C,

@@ -124,6 +124,14 @@ may_be_none = true
 
 After a change, run the `make try` line for your rule and language as in [[A tour]]. It regenerates the kinds it needs, builds the module and checks examples. For a new property add an example with it missing. Do not edit generated files. The [geometry guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#what-there-is-on-a-map) lists other declarations.
 
+## The first link
+
+Use `required = true` on a forward `link` or `links` to require one written id.
+An omitted or empty list rejects the row with `schema.required_link`.
+Only omission leaves incoming links uncertain. The separate list minimum
+`at_least` applies on reads. Following even the first entry needs all targets
+of the list. See [[Missing-values]] for coverage.
+
 ## The layout
 
 The layout is the resolved schema. [tables.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/tables.rs) reads the TOML and [layout.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/layout.rs) assigns numbers, resolves inheritance and collects units. The language printers use this layout. The engine reads its JSON. To inspect one, run this from the root.

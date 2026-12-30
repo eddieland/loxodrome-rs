@@ -410,6 +410,18 @@ def test_compiled_helper_needs_no_source_but_checks_one_if_present(tmp_path: Pat
     assert "other words" in find(tmp_path, "Swing.seats", status=2)
 
 
+def test_required_links_come_from_the_layout_and_compiled_reads(compiled: Path) -> None:
+    # The existing frame lists have a read minimum, but allow empty rows.
+    assert not hits(compiled, "required:link")
+    (compiled / "rules/pace.wasm").write_bytes(_module(PARK / "rules/walk_pace.py"))
+    for term in ("required:link", "required:Walk.kerb"):
+        matches = hits(compiled, term)
+        assert list(matches) == ["walk.pace"]
+        [link] = matches["walk.pace"]["matches"]
+        assert link["direction"] == "forward" and link["path"] == ["Walk", "kerb"]
+    assert not hits(compiled, "required:Frame.posts")
+
+
 def test_only_counts_a_reverse_link_once(compiled: Path) -> None:
     fields = ["Frame.age_group", "Post.geometry", "Frame.geometry"]
     assert "post.load" not in hits(compiled, "--only", *fields)
@@ -604,7 +616,7 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
     assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
     assert all(m.kinds == ["Chute", "Kerb"] for m in measurements.search(schema, "slope", {}))
     assert "Kerb" not in next(m for m in found if m.name == "knows").kinds
-    assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide"]
+    assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide", "Walk"]
 
 
 def test_unused_custom_and_override(tmp_path: Path) -> None:
