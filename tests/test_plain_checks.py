@@ -23,7 +23,13 @@ def test_refused(file: Path) -> None:
     expected = re.search(r"^# (line \d+: .*)$", source, re.M)
     beside = re.search(r"^# beside it, a .toml file with: (.*)$", source, re.M)
     with pytest.raises(plain.Refused) as caught:
-        plain.read(tree, judge, decorator, None if not beside else beside[1] != "nothing")
+        plain.read(
+            tree,
+            judge,
+            decorator,
+            None if not beside else beside[1] != "nothing",
+            plain.Literals(file, file.read_bytes().splitlines(True)),
+        )
     assert expected and str(caught.value) == expected[1]
 
 

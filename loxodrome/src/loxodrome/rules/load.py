@@ -11,6 +11,7 @@ import sys
 import types
 from dataclasses import replace
 from hashlib import sha256
+from importlib.abc import MetaPathFinder
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
@@ -494,11 +495,29 @@ def _limit_searches(
             fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
+class _ImportedRules(MetaPathFinder):
+    """A helper can import another rule before the folder loader reaches it."""
+
+    def __init__(self, checked: str) -> None:
+        self.checked = checked
+
+    def find_spec(self, fullname: str, path: object, target: object = None) -> None:
+        """Check local declarations, leaving module resolution to the normal finders."""
+        if fullname != self.checked:
+            file = Path(*fullname.split(".")).with_suffix(".py")
+            if file.is_file() and b"loxodrome.rules" in (source := file.read_bytes()):
+                settings.read(file, source)
+
+
 def _import(file: Path) -> types.ModuleType:
     name = _name(file)
+    guard = _ImportedRules(name)
+    sys.meta_path.insert(0, guard)
     try:
         return importlib.import_module(name)
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
+    finally:
+        sys.meta_path.remove(guard)

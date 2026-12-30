@@ -104,3 +104,40 @@ def test_bad_profile_stops_only_its_rule(tmp_path: Path) -> None:
     assert stopped["rule"] == "post.tether" and "2001" in stopped["why"]
     assert plain["findings"] == legacy["findings"]
     assert plain["findings"][0]["rule"] == "post.pair"
+
+
+@pytest.mark.parametrize("computed", ["first", "second", None, "imported"])
+def test_read_both_signatures_before_import(tmp_path: Path, computed: str | None) -> None:
+    file = project(tmp_path) / "shared.py"
+    source = """from loxodrome.rules import AtMost, Checked, Result, check, limit, rule
+from tests.park.kinds import Post
+
+def computed() -> int:
+    with open("ran", "w") as marker:
+        marker.write("evaluated")
+    return 1
+
+def _answer(n: int, cap: AtMost[int]) -> Checked:
+    return check(n <= cap)
+"""
+    if computed == "imported":
+        first = PARK / "rules/post_load.py"
+        (file.parent / "a.py").write_text("from tests.park.rules.shared import _answer\n" + first.read_text())
+        shutil.copy(first.with_suffix(".toml"), file.parent / "a.toml")
+    for name in ("imported",) if computed == "imported" else ("first", "second"):
+        value = "computed()" if name == computed else "1"
+        source += f'''
+@rule("post.{name}", version=1, severity="error")
+def {name}(post: Post, cap: AtMost[int] = limit({value}, why="Only one")) -> Result:
+    """Count for this post."""
+    return _answer(1, cap)
+'''
+    file.write_text(source)
+    result = command(tmp_path, "check", PARK, "--text", status=1)
+    assert not (tmp_path / "ran").exists()
+    if computed:
+        line = source[: source.index("limit(computed()")].count("\n") + 1
+        assert f"shared.py:{line}: cap: write the number itself" in result, result
+    else:
+        line = source[: source.index('@rule("post.second"')].count("\n") + 1
+        assert f"shared.py:{line}: move this @rule to its own file" in result, result

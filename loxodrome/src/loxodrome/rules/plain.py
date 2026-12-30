@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, NoReturn
 
 from loxodrome.rules.errors import SchemaError
@@ -63,14 +65,6 @@ class Number:
     why: str | None = None
 
 
-@dataclass
-class Scope:
-    """A function with the limits that it can see, each with the name that the rule declared."""
-
-    function: ast.FunctionDef
-    limits: dict[str, str]
-
-
 def no(node: ast.expr | ast.stmt | ast.arg, text: str) -> NoReturn:
     """Refuse at this line."""
     raise Refused(f"line {node.lineno}: {text}")
@@ -91,37 +85,79 @@ def base(value: Any) -> Any:
     return value.count if isinstance(value, Amount) else value
 
 
-def literal(node: ast.expr, key: str) -> Any:
-    """What is written there. Nothing runs."""
-    match node:
-        case ast.UnaryOp(ast.USub(), ast.Constant(int() | float() as value)) if not isinstance(value, bool):
-            return -value
-        case ast.Constant(value):
-            return value
-        case ast.Call(ast.Name(word), [arg], []) if word in UNITS:
-            return amount(node, word, arg, UNITS[word], key)
-        case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []):
-            return amount(node, word, arg, unit, key)
-        case ast.Tuple(items):
-            return tuple(literal(one, key) for one in items)
-        case ast.List(items):
-            return [literal(one, key) for one in items]
-        case ast.Dict(keys, values) if None not in keys:
-            pairs = {}
-            for k, v in zip(keys, values):
-                if not isinstance(k, ast.Constant) or not isinstance(k.value, str) or k.value in pairs:
-                    no(node, "use distinct literal string keys")
-                pairs[k.value] = literal(v, key)
-            return pairs
-    no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
+@dataclass
+class Literals:
+    """Read settings from tokens. Legacy decorators allow only mm on named lengths."""
 
+    file: Path
+    lines: list[bytes]
+    locations: dict[str, int] = field(default_factory=dict)
+    millimetres: set[str] | None = None
+    decimals: list[ast.Constant] = field(default_factory=list)
 
-def amount(node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
-    """Read a signed literal in one named unit."""
-    count = literal(arg, key)
-    if type(count) not in (int, float):
-        no(node, f"{key}: give a number with its unit")
-    return Amount(word, count, unit)
+    def refused(self, line: int) -> SchemaError:
+        """The repair for a computed value on a legacy decorator."""
+        return SchemaError(
+            f"{self.file}:{line}: write the literal value here "
+            f"or use a shared number in {self.file.with_suffix('.toml')}"
+        )
+
+    def check_decimals(self) -> None:
+        """Check the token too, once we know the count or unit fits. The AST may have lost a fraction."""
+        for node in self.decimals:
+            digits = self.lines[node.lineno - 1][node.col_offset : node.end_col_offset].decode("ascii")
+            value = node.value
+            assert isinstance(value, float)
+            try:
+                if abs(value) < 2**53 and value.is_integer() and Decimal(digits) == int(value):
+                    continue
+            except InvalidOperation:
+                pass
+            raise SchemaError(
+                f"{self.file}:{node.lineno}: got {digits}. Give a whole number or a quantity "
+                "in whole units with magnitude below 2^53"
+            )
+
+    def __call__(self, node: ast.expr, key: str = "", path: str = "") -> Any:
+        """Read a value without evaluating author code."""
+        if path:
+            self.locations[path] = node.lineno
+        match node:
+            case ast.UnaryOp(ast.USub(), ast.Constant(int() | float() as value) as arg) if type(value) is not bool:
+                return -self(arg, key)
+            case ast.Constant(float() as value):
+                self.decimals.append(node)
+                return value
+            case ast.Constant(str() | int() as value):
+                return value
+            case ast.Tuple(items) | ast.List(items):
+                parts = [self(item, key, f"{path}[{i}]") for i, item in enumerate(items)]
+                return tuple(parts) if isinstance(node, ast.Tuple) else parts
+            case ast.Dict(keys, values):
+                pairs = {}
+                for token, value_node in zip(keys, values):
+                    if token is None:
+                        raise self.refused(value_node.lineno)
+                    name = self(token)
+                    if not isinstance(name, str) or name in pairs:
+                        raise SchemaError(f"{self.file}:{token.lineno}: use distinct literal string keys")
+                    self.locations.setdefault(name, token.lineno)
+                    pairs[name] = self(value_node, name, f"{path}[{name!r}]")
+                return pairs
+            case ast.Call(ast.Name(word), [arg], []) if word in UNITS:
+                if self.millimetres is None or (word == "mm" and key in self.millimetres):
+                    return self._amount(node, word, arg, UNITS[word], key)
+            case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []) if self.millimetres is None:
+                return self._amount(node, word, arg, unit, key)
+        if self.millimetres is not None or path:
+            raise self.refused(node.lineno)
+        no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
+
+    def _amount(self, node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
+        count = self(arg, key)
+        if type(count) not in (int, float):
+            raise self.refused(node.lineno)
+        return Amount(word, count, unit)
 
 
 def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
@@ -133,7 +169,7 @@ def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
 
 
 def check_value(value: Any, number: Number) -> str | None:
-    """What is wrong with a number that an exception or a profile gives, or None."""
+    """What is wrong with an exception value, or None."""
     if number.round_to and base(value) % number.round_to.count:
         return f"{value} is no multiple of its step {number.round_to}"
     if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
@@ -141,7 +177,7 @@ def check_value(value: Any, number: Number) -> str | None:
     return None
 
 
-def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None) -> Number | None:
+def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, literal: Literals) -> Number | None:
     """Read one parameter of the rule. None for a thing of the map."""
     key = arg.arg
     kind, of = limit_type(arg.annotation)
@@ -238,17 +274,17 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
         no(arg, f"{key}: {value} lies outside its own range")
 
 
-def read_numbers(judge: ast.FunctionDef, beside: bool | None) -> dict[str, Number]:
+def read_numbers(judge: ast.FunctionDef, beside: bool | None, literal: Literals) -> dict[str, Number]:
     """All limits and settings of the rule, in the order of its signature."""
     if judge.args.kwonlyargs or judge.args.posonlyargs or judge.args.vararg or judge.args.kwarg:
         no(judge, "write the subjects and numbers as ordinary parameters")
     args, defaults = judge.args.args, judge.args.defaults
     padded = [None] * (len(args) - len(defaults)) + defaults
-    found = {arg.arg: read_number(arg, default, beside) for arg, default in zip(args, padded)}
+    found = {arg.arg: read_number(arg, default, beside, literal) for arg, default in zip(args, padded)}
     return {key: number for key, number in found.items() if number}
 
 
-def check_exceptions(call: ast.Call, numbers: dict[str, Number]) -> None:
+def check_exceptions(call: ast.Call, numbers: dict[str, Number], literal: Literals) -> None:
     """Look at the limits that `When(…, limits=…)` replaces."""
     for option in call.keywords:
         if option.arg != "exceptions" or not isinstance(option.value, ast.List):
@@ -286,20 +322,16 @@ class Checker:
         self.judge, self.numbers = judge, numbers
         self.helpers = {one.name: one for one in tree.body if isinstance(one, ast.FunctionDef) and one is not judge}
         # Index parents once. Examples can be longer than the rule itself.
-        self.up: dict[ast.AST, ast.AST] = {}
-        pending: list[ast.AST] = [tree]
-        while pending:
-            parent = pending.pop()
-            for child in ast.iter_child_nodes(parent):
-                self.up[child] = parent
-                pending.append(child)
+        self.up = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        self.returns: list[ast.Return] = []
+        self.limits = {key: key for key, one in numbers.items() if one.kind}
         self.used: set[str] = set()
         self.unnumbered: ast.Call | None = None
-        self.scopes: dict[str, Scope] = {}
+        self.scopes: dict[str, dict[str, str]] = {}
 
     def run(self) -> None:
         """Start at the rule. Helpers follow from the calls that hand them a limit."""
-        self.visit(self.judge, {key: key for key, one in self.numbers.items() if one.kind})
+        self.visit(self.judge, self.limits)
         for key, number in self.numbers.items():
             if key not in self.used:
                 no(self.judge, f"{key} is declared and never {'checked' if number.kind else 'used'}")
@@ -307,39 +339,40 @@ class Checker:
     def visit(self, function: ast.FunctionDef, limits: dict[str, str]) -> None:
         """Check one function."""
         before = self.scopes.get(function.name)
-        if before:
-            if before.limits != limits:
+        if before is not None:
+            if before != limits:
                 no(function, f"{function.name} gets different limits from two calls. Use a separate helper for each")
             return
-        self.scopes[function.name] = scope = Scope(function, limits)
+        self.scopes[function.name] = limits
         nodes = [node for one in function.body for node in ast.walk(one)]
         emits = any(is_call(node, "emit") for node in nodes)
         for node in nodes:
             if isinstance(node, ast.Return):
                 self.answer(node, emits)
+                self.returns.append(node)
         for node in nodes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 no(node, "write the helper beside the rule")
             if isinstance(node, ast.arg) and node.arg in (limits.keys() | self.numbers.keys()):
                 no(node, f"{node.arg} is declared in the signature. Use another name here")
             if isinstance(node, ast.Name):
-                self.name(node, scope)
+                self.name(node, limits)
             elif isinstance(node, ast.Call):
-                self.call(node, scope)
+                self.call(node, limits)
         if not ends_with_answer(function.body):
             no(function.body[-1], "the rule can end here without an answer. Return one on every path")
 
-    def name(self, node: ast.Name, scope: Scope) -> None:
+    def name(self, node: ast.Name, limits: dict[str, str]) -> None:
         """Check one use of a name that may be a limit."""
         key = node.id
-        if key in scope.limits or (scope.function is self.judge and key in self.numbers):
+        if key in limits or (limits is self.limits and key in self.numbers):
             if not isinstance(node.ctx, ast.Load):
                 no(node, f"{key} is declared in the signature. Use another name here")
-            if key not in scope.limits:
+            if key not in limits:
                 self.used.add(key)
-        if key not in scope.limits:
+        if key not in limits:
             return
-        kind = str(self.numbers[scope.limits[key]].kind)
+        kind = str(self.numbers[limits[key]].kind)
         up = self.up[node]
         if isinstance(up, ast.Compare):
             self.sign(up, node, kind)
@@ -350,7 +383,7 @@ class Checker:
                 no(up, f"{key} is {kind}, so write {KINDS[kind].word}(…), not {name(up.func)}(…)")
             self.context(up, key)
         elif isinstance(up, ast.Call) and name(up.func) in self.helpers and node in up.args:
-            self.hand_over(up, node, scope)
+            self.hand_over(up, limits)
         else:
             no(node, f"{key} is a limit. Compare a reading with it inside check(…)")
 
@@ -374,23 +407,18 @@ class Checker:
         if isinstance(up, ast.If | ast.While | ast.IfExp | ast.UnaryOp | ast.Assert | ast.comprehension):
             text = "is no yes or no. Return check(…) and let the engine decide"
             no(compare, f"a comparison with the limit {key} {text}")
-        self.place(compare)
-
-    def place(self, comparison: ast.expr) -> None:
-        """A comparison stands directly in a check."""
-        up = self.up[comparison]
         if isinstance(up, ast.Expr):
-            no(comparison, "this comparison goes nowhere. Return check(…)")
-        if not isinstance(up, ast.Call) or name(up.func) != "check" or comparison not in up.args:
-            no(comparison, "write this comparison inside check(…)")
+            no(compare, "this comparison goes nowhere. Return check(…)")
+        if not isinstance(up, ast.Call) or name(up.func) != "check" or compare not in up.args:
+            no(compare, "write this comparison inside check(…)")
 
-    def hand_over(self, call: ast.Call, node: ast.Name, scope: Scope) -> None:
+    def hand_over(self, call: ast.Call, limits: dict[str, str]) -> None:
         """Pass a limit on to a helper in the same file whose parameter has the type of the limit."""
         helper = self.helpers[str(name(call.func))]
         inside = {}
         for value, arg in zip(call.args, helper.args.args):
-            if name(value) in scope.limits:
-                key = scope.limits[str(name(value))]
+            if name(value) in limits:
+                key = limits[str(name(value))]
                 number, kind_of = self.numbers[key], limit_type(arg.annotation)
                 if kind_of != (number.kind, number.of):
                     want = f"{number.kind}[{number.of}]"
@@ -423,11 +451,11 @@ class Checker:
                 return
         no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
 
-    def call(self, node: ast.Call, scope: Scope) -> None:
+    def call(self, node: ast.Call, limits: dict[str, str]) -> None:
         """Check one answer."""
         word = name(node.func)
         if word == "check":
-            self.check(node, scope)
+            self.check(node, limits)
         if word in ("Skip", "Fail"):
             self.reason(node)
         if word in ("Pass", "Fail"):
@@ -447,15 +475,15 @@ class Checker:
         if word in ANSWERS:
             self.placement(node)
 
-    def check(self, node: ast.Call, scope: Scope) -> None:
+    def check(self, node: ast.Call, limits: dict[str, str]) -> None:
         """Each check holds every limit of the rule once."""
         keys: list[str] = []
         for one in node.args:
             found = []
             for part in ast.walk(one):
-                if isinstance(part, ast.Name) and part.id in scope.limits:
-                    self.name(part, scope)
-                    found.append(scope.limits[part.id])
+                if isinstance(part, ast.Name) and part.id in limits:
+                    self.name(part, limits)
+                    found.append(limits[part.id])
             if not found:
                 no(one, "check(…) takes comparisons with a limit from the signature, and this is none")
             if len(found) != 1 or not (isinstance(one, ast.Compare) or is_call(one, *WORDS)):
@@ -489,14 +517,16 @@ class Checker:
             no(node, "Done() says that answers were sent with emit(…), and none were")
 
 
-def read(tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: bool | None) -> dict[str, Number]:
+def read(
+    tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: bool | None, literal: Literals
+) -> dict[str, Number]:
     """Check the entire rule before running any of it. A blank side file still counts."""
     if any(item.arg is None for item in decorator.keywords):
         no(decorator, "write the options directly on @rule")
     if any(item.arg in ("limit", "numbers") for item in decorator.keywords):
         no(decorator, "keep the numbers in one place. Remove limit= and numbers= from @rule")
-    numbers = read_numbers(judge, beside)
-    check_exceptions(decorator, numbers)
+    numbers = read_numbers(judge, beside, literal)
+    check_exceptions(decorator, numbers, literal)
     checker = Checker(tree, judge, numbers)
     checker.run()
     if checker.unnumbered:
@@ -506,84 +536,32 @@ def read(tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: 
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
     _imports(tree, judge, numbers, checker.up)
-    for scope in checker.scopes.values():
-        for statement in scope.function.body:
-            for part in ast.walk(statement):
-                if isinstance(part, ast.Return) and not is_call(part.value, *ANSWERS, *checker.scopes):
-                    no(part, "return a check, a gap, a skip, Done() or a helper that checks the limits")
+    for answer in checker.returns:
+        if not is_call(answer.value, *ANSWERS, *checker.scopes):
+            no(answer, "return a check, a gap, a skip, Done() or a helper that checks the limits")
     # Format 3 puts the primary first, then additional limits, then inputs.
     return dict(sorted(numbers.items(), key=lambda item: item[1].kind is None))
-
-
-def declarations(numbers: dict[str, Number]) -> list[ast.Call]:
-    """Give the settings reader legacy constructor nodes with their original literal positions."""
-    calls = []
-    for key, number in numbers.items():
-        arg, default = number.arg, number.default
-        args: list[ast.expr] = [ast.copy_location(ast.Constant(key), arg)]
-        if number.of != "int":
-            args.append(ast.copy_location(ast.Name(number.of, ast.Load()), arg))
-        options = []
-        if number.kind and number.of != "int":
-            options.append(ast.keyword("exact", ast.copy_location(ast.Constant(number.exact), arg)))
-        if default.args:
-            options.append(ast.keyword("value", _bare(default.args[0])))
-        for item in default.keywords:
-            if item.arg == "why":
-                options.append(item)
-            elif item.arg == "range" and isinstance(item.value, ast.Tuple):
-                values = [_bare(v) for v in item.value.elts]
-                options.append(ast.keyword("range", ast.copy_location(ast.Tuple(values, ast.Load()), item.value)))
-        call = ast.Call(ast.Name(number.kind or "Input", ast.Load()), args, options)
-        calls.append(ast.fix_missing_locations(ast.copy_location(call, arg)))
-    return calls
-
-
-def _bare(value: ast.expr) -> ast.expr:
-    # read_number has checked the constructor, unit and arity. Keep the
-    # original token so a fractional decimal cannot disappear in a float.
-    return value.args[0] if isinstance(value, ast.Call) else value
 
 
 def _imports(
     tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST]
 ) -> None:
     """Only lower direct imports whose names still mean what the author wrote."""
-    reserved = {
-        "rule",
-        "limit",
-        "setting",
-        "Result",
-        "Checked",
-        "emit",
-        "distance",
-        "height_at",
-        "knows_height",
-        "When",
-        "Length",
-        *UNITS,
-        *KINDS,
-        *WORDS,
-        *ANSWERS,
-    }
+    reserved = {*UNITS, *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
+    reserved.update(("emit", "distance", "height_at", "knows_height", "When", "Length"))
     direct: set[str] = set()
     for statement in tree.body:
-        if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            for item in statement.names:
-                key = item.asname or item.name
-                if key == "*":
-                    no(statement, "name the imports of a plain check")
-                if key in reserved:
-                    if (
-                        not isinstance(statement, ast.ImportFrom)
-                        or statement.module != "loxodrome.rules"
-                        or statement.level
-                        or item.asname
-                        or key in direct
-                        or statement.lineno > judge.lineno
-                    ):
-                        no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
-                    direct.add(key)
+        if not isinstance(statement, (ast.Import, ast.ImportFrom)):
+            continue
+        ours = isinstance(statement, ast.ImportFrom) and statement.module == "loxodrome.rules" and not statement.level
+        for item in statement.names:
+            key = item.asname or item.name
+            if key == "*":
+                no(statement, "name the imports of a plain check")
+            if key in reserved:
+                if not ours or item.asname or key in direct or statement.lineno > judge.lineno:
+                    no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
+                direct.add(key)
     for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
             if node.id not in direct or not isinstance(node.ctx, ast.Load):
