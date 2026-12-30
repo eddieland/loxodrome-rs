@@ -86,7 +86,12 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         else:
             parser.add_argument("--map", type=Path, help="JSON map (default: first in data/)")
             detail = "the evidence for this key" if name == "explain" else "the full report"
-            parser.add_argument("--json", action="store_true", help=f"print {detail} as JSON")
+            if name == "judge":
+                output = parser.add_mutually_exclusive_group()
+                output.add_argument("--text", action="store_true", help="print the human-readable report")
+                output.add_argument("--json", action="store_true", help=f"print {detail} as JSON")
+            else:
+                parser.add_argument("--json", action="store_true", help=f"print {detail} as JSON")
         # Only the Makefile opts in to executing source builds in the checkout.
         parser.add_argument("--make", action="store_true", help=argparse.SUPPRESS)
 
@@ -226,7 +231,7 @@ def run(args: argparse.Namespace) -> int:
             flags.extend(["--spill", str(args.spill)])
         if args.record_passes:
             flags.append("--record-passes")
-        elif not args.json:
+        if args.text or not (args.json or args.record_passes):
             flags.append("--text")
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []

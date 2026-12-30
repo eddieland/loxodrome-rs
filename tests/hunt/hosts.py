@@ -182,8 +182,8 @@ class Hosts:
         columns: dict[bool, Counter[str]] = {False: Counter(), True: Counter()}
         for piece, evidence in zip(plan["pieces"], work["rows"], strict=True):
             rows = json.loads(piece["header"])
-            for encoded in evidence:
-                table, row = json.loads(encoded)
+            # Restore each table's source order for incoming(), regardless of delivery order.
+            for table, row, _ in sorted(map(json.loads, evidence), key=lambda item: item[2]):
                 rows[table].append(row)
             jobs: dict[int, list[str]] = {}
             for job in piece["jobs"]:

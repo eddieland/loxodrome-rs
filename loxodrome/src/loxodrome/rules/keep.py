@@ -147,7 +147,7 @@ def from_files(
             jobs=args.jobs,
         )
         _write(args.keep, run)
-        status, output = run.output(not (args.json or args.record_passes))
+        status, output = run.output(args.text or not (args.json or args.record_passes))
         print(output, end="")
         return status
     except ValueError as wrong:

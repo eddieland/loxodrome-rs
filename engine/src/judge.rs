@@ -148,6 +148,7 @@ pub(crate) struct Rule {
   /// What holds for each of these.
   ends: Vec<End>,
   shown: Object<String, Value>,
+  shown_lines: BTreeMap<String, Thing>,
   passed: Option<Vec<Value>>,
   pass_readings: Vec<Value>,
   findings: Vec<Value>,
@@ -835,7 +836,7 @@ pub(crate) fn position(place: i32) -> Option<Value> {
   (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
 }
 
-// A pin on a temporary path has no map row to draw. Snapshot its vertices
+// A temporary path has no map row to draw. Snapshot its vertices
 // before the next judgement, including when we keep a passing reading.
 #[derive(Clone)]
 struct Pin {
@@ -843,22 +844,34 @@ struct Pin {
   constructed: Option<Vec<crate::grid::GridPosition>>,
 }
 
-fn pin_evidence(first: i32, place: i32) -> Pin {
-  let constructed = with(|s| {
-    let point = s.place(place)?;
-    Some(s.map()?.made.extended(point.thing)?.positions.clone())
-  });
-  Pin {
-    at: pin(first, place),
-    constructed,
+impl Pin {
+  fn attach(self, answer: &mut Value) {
+    if self.at == Some(Value::Null) {
+      answer["no_place"] = true.into();
+    }
+    answer["at"] = self.at.unwrap_or(Value::Null);
+    if let Some(points) = self.constructed {
+      answer["constructed"] = json!(points);
+    }
   }
 }
 
-fn pin(first: i32, place: i32) -> Option<Value> {
+// Keep Some(null) distinct from a failed lookup, including when replaying a
+// pass as a finding. Only the subjects in the key decide the default, never
+// extra names.
+fn pin(first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
   }
-  position(session::place_on(first, 0))
+  position(session::place_on(first, 0)).or_else(|| {
+    with(|s| {
+      let map = s.map()?;
+      (map.without_geometry(first as Thing)
+        && (second == -1 || map.without_geometry(second as Thing))
+        && emitted.is_none_or(|(target, _)| map.without_geometry(target.other as Thing)))
+      .then_some(Value::Null)
+    })
+  })
 }
 
 impl Rule {
@@ -911,6 +924,7 @@ impl Rule {
       map_epoch: 0,
       ends: Vec::new(),
       shown: Object::new(),
+      shown_lines: BTreeMap::new(),
       passed: None,
       pass_readings: Vec::new(),
       findings: Vec::new(),
@@ -1096,6 +1110,7 @@ impl Rule {
       return Ok(2);
     }
     self.shown.clear();
+    self.shown_lines.clear();
     for (label, place) in one.shown.drain(..) {
       let name = match label {
         Label::Index(i) => self
@@ -1119,6 +1134,7 @@ impl Rule {
   fn turn(&mut self, first: i32, second: i32) {
     self.collect();
     self.shown.clear();
+    self.shown_lines.clear();
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     if let Some(trace) = &mut self.trace {
@@ -1367,16 +1383,41 @@ impl Rule {
     })
   }
 
+  fn pin_evidence(&self, first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Pin {
+    let at = pin(first, second, emitted, place);
+    let constructed = with(|s| {
+      // Only a deliberately unpinned finding can take its route from a
+      // witness. Keep one path, in label order, without moving the pin.
+      let line = if at == Some(Value::Null) {
+        *self.shown_lines.values().next()?
+      } else {
+        s.place(place)?.thing
+      };
+      Some(s.map()?.made.extended(line)?.positions.clone())
+    });
+    Pin { at, constructed }
+  }
+
   /// A finding shows this place too.
   pub fn show(&mut self, label: String, place: i32) -> Result<(), String> {
     let at = position(place).ok_or_else(|| format!("{label:?} is shown at no place"))?;
+    let line = with(|s| {
+      let thing = s.place(place)?.thing;
+      s.map()?.made.extended(thing).map(|_| thing)
+    });
+    if let Some(line) = line {
+      self.shown_lines.insert(label.clone(), line);
+    } else {
+      self.shown_lines.remove(&label);
+    }
     self.shown.insert(label, at);
     Ok(())
   }
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = pin_evidence(self.now.ok_or("nothing is judged")?.0, place);
+      let (first, second) = self.now.ok_or("nothing is judged")?;
+      let at = self.pin_evidence(first, second, emitted, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
@@ -1570,8 +1611,10 @@ impl Rule {
         .chain(held.upper.and_then(|(_, by)| by))
         .map(|at| (at, None)),
     );
-    let Pin { at, constructed } = saved.unwrap_or_else(|| pin_evidence(first, place));
-    let at = at.ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let pin = saved.unwrap_or_else(|| self.pin_evidence(first, second, emitted, place));
+    if pin.at.is_none() {
+      return Err(format!("{} has no place, so say where the finding points", id(first)));
+    }
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
     let mut finding = json!({
@@ -1579,16 +1622,13 @@ impl Rule {
       "rule": rule.id,
       "version": rule.version,
       "subjects": subjects,
-      "at": at,
       "measured": count,
       "unit": unit,
       "severity": held.severity.name(),
       "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
-    if let Some(points) = constructed {
-      finding["constructed"] = json!(points);
-    }
+    pin.attach(&mut finding);
     if breach.slot == 0
       && let Some(bound) = bound
     {

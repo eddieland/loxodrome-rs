@@ -20,6 +20,25 @@ def park_copy(folder: Path, name: str) -> Path:
     return Path(f"rules/{name}.py")
 
 
+def test_an_unsigned_permit_has_a_reading_without_a_place(tmp_path: Path) -> None:
+    rule = park_copy(tmp_path, "permit_signed")
+    (tmp_path / rule).write_text((PARK / rule).read_text().replace("tests.park.kinds", "kinds"))
+    rows = tmp_path / "map.json"
+    rows.write_text('{"crs":"OGC:CRS84","permit":[{"id":"P","signed":false}]}')
+    subprocess.run([LOX, "check", "."], cwd=tmp_path, check=True)
+    args: list[str | Path] = [LOX, "judge", ".", "--map", rows]
+    machine = subprocess.run([*args, "--json"], cwd=tmp_path, text=True, capture_output=True)
+    assert machine.returncode == 4, machine.stderr
+    report = json.loads(machine.stdout)
+    [finding] = report["findings"]
+    assert finding["key"] == "permit.signed/P" and finding["measured"] == 1
+    assert finding["no_place"] is True and finding["at"] is None and finding["shown"] == {}
+    assert report["gaps"] == report["stopped"] == []
+    text = subprocess.run([*args, "--text"], cwd=tmp_path, text=True, capture_output=True)
+    assert text.returncode == 4, text.stderr
+    assert "permit.signed: P: no place: 1" in text.stdout
+
+
 def test_try_names_the_source_of_unknown_incoming(tmp_path: Path) -> None:
     rows = {
         "crs": "OGC:CRS84",
