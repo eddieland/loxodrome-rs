@@ -308,7 +308,7 @@ class Thing:
 
 
 def is_drawn(thing: Thing, /) -> bool:
-    """Whether this row has a plan. An omitted or null drawing gives False without a gap."""
+    """Whether this thing is drawn. An omitted or null plan gives False without a gap."""
     return core.drawing_state(thing._n, -1) == 1
 
 
