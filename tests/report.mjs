@@ -292,11 +292,14 @@ EXAMPLES = [
       for (const diameter of [24, 36]) {
         await pick({ diameter });
         await pick({ diameter, below: 2 });
-        // At 10 px the witness is nearer by exactly 1 px. At 10.25 px the pin wins the tie.
-        for (const offset of [-2, 4, 9, 10]) {
+        // A quarter pixel either side of the midpoint picks the nearer mark.
+        for (const offset of [-2, 4, 9, 10, 10.25]) {
           await pick({ diameter, gap: 21, offset, pin: false });
         }
-        for (const offset of [10.25, 10.5, 12]) await pick({ diameter, gap: 21, offset });
+        for (const offset of [10.5, 10.75, 12]) await pick({ diameter, gap: 21, offset });
+        // Only centres less than a pixel apart share a spot.
+        await pick({ diameter, gap: 0.75 });
+        await pick({ diameter, gap: 1, pin: false });
       }
     }
   }

@@ -203,7 +203,8 @@ function resultsAt(e) {
   // Compare the centres of the drawn circles that the contact reaches.
   const diameter = Math.max(e.width,e.height);
   const reach = diameter>1 ? diameter/2 : 0;
-  let witnessDistance = Infinity, marker;
+  const markers = [];
+  let nearest;
   for (const dot of svg.querySelectorAll(".end,.marker > circle:first-of-type")) {
     const i = dot.parentNode.dataset.groupIndex;
     const pin = i!==undefined;
@@ -212,13 +213,16 @@ function resultsAt(e) {
     const distance = Math.hypot(e.clientX-x,e.clientY-y);
     const stroke = pin ? 0 : parseFloat(getComputedStyle(dot).strokeWidth);
     if (distance>reach+(box.width+stroke)/2) continue;
-    if (!pin) witnessDistance = Math.min(witnessDistance,distance);
-    else if (!marker || distance<marker.distance) marker = {distance,items:clusters[i].items};
+    const hit = {x,y,distance,items:pin ? clusters[i].items : null};
+    if (pin) markers.push(hit);
+    if (!nearest || distance<nearest.distance || (pin && distance===nearest.distance)) nearest = hit;
   }
-  // Chromium can round coincident centres differently. Compare the nearest
-  // of each kind once, giving pins and clusters ties under one CSS pixel.
-  if (marker && marker.distance-witnessDistance<1) return marker.items;
-  return witnessDistance<Infinity ? [selected] : null;
+  if (!nearest) return null;
+  if (nearest.items) return nearest.items;
+  // Chromium can round coincident centres differently. Check for a marker
+  // at the nearest witness, even if another marker is closer to the tap.
+  const same = markers.find(m=>Math.hypot(m.x-nearest.x,m.y-nearest.y)<1);
+  return same ? same.items : [selected];
 }
 svg.onpointerdown=e=>{
   if (e.button!==0) return;
