@@ -373,6 +373,11 @@ def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: l
             raise SchemaError(f"{where}: already supplied as {seen[prop.name]}")
         seen[prop.name] = key
         values, meta = column(data, name, key, prop) if arrow else (data[key], None)
+        # A mapping can carry a NumPy column directly. Unbox its floats
+        # without narrowing them, as Arrow does for both import modes.
+        np = sys.modules.get("numpy")
+        if prop.type is int and np is not None and type(values) is np.ndarray and values.dtype.kind == "f":
+            values = values.tolist()
         units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         policy = table.nulls.get(key)
         if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):

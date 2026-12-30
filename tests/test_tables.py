@@ -374,16 +374,21 @@ def test_a_prefixed_target_may_lie_beyond_its_table_window(recover: bool) -> Non
         assert issue["key"] == near.all().gaps[0]["cause"] == "schema.missing_target/S%401@posts"
 
 
-@pytest.mark.parametrize("arrow", [False, True])
+@pytest.mark.parametrize("storage", ["python", "arrow", "numpy"])
 @pytest.mark.parametrize("recover", [False, True])
-def test_whole_float_columns(arrow: bool, recover: bool) -> None:
+def test_whole_float_columns(storage: str, recover: bool) -> None:
     playground = Use(Path("example/playground")).schema
     seats = playground.module.Swing.seats.number
     line2 = s.LineString([(0, 0), (0.00001, 0)])
 
     def swings(count: float, key: Any = 1) -> Table:
-        data = {"id": [key], "geometry": [line2.wkb if arrow else line2], "seats": [count]}
-        return Table(pytest.importorskip("pyarrow").table(data) if arrow else data, crs="OGC:CRS84")
+        data: dict[str, Any] = {"id": [key], "geometry": [line2], "seats": [count]}
+        if storage == "arrow":
+            data["geometry"] = [line2.wkb]
+            return Table(pytest.importorskip("pyarrow").table(data), crs="OGC:CRS84")
+        if storage == "numpy":
+            data["seats"] = pytest.importorskip("numpy").array([count])
+        return Table(data, crs="OGC:CRS84")
 
     for n in (-2.0, -0.0, float(2**53 - 1)):
         with closing(open_map(playground, swing=swings(n), recover=recover)) as on:
