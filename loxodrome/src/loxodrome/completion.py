@@ -23,7 +23,7 @@ _lox() {
         COMPREPLY+=("$candidate")
     done < <(RUNNER "$COMP_CWORD" "${COMP_WORDS[@]:1}")
 }
-complete -o default -F _lox lox
+complete -o default -o filenames -F _lox lox
 """,
     "zsh": r"""# After compinit: source <(lox completion zsh --text)
 _lox() {
