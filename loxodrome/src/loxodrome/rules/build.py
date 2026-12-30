@@ -6,9 +6,10 @@ import argparse
 import shutil
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
-from loxodrome.rules import core, folder, foreign
+from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -104,14 +105,18 @@ def run(args: argparse.Namespace) -> int:
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
     use = _relative(args.use if checking or multi else args.rule if directory else args.rule.parent.parent)
-    other_ids: dict[Path, str] = {}
     if checking or multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
         if checking:
-            discovered = _rules(use, allow_empty=True)
-            files = [file for file in discovered if file.suffix == ".py"]
-            other_ids = {file: foreign.rule_id(file) for file in discovered if file.suffix != ".py"}
+            files = _rules(use, suffixes=(".py",), allow_empty=True)
+            skipped = sum(1 for ext in ("*.rs", "*.ts") for f in (use / "rules").glob(ext) if f.is_file())
+            if skipped:
+                noun = "file" if skipped == 1 else "files"
+                print(
+                    f"lox check: skipped {skipped} Rust or TypeScript {noun}. Only Python rules were checked.",
+                    file=sys.stderr,
+                )
         else:
             files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
@@ -150,12 +155,11 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     folder.write_text(layout, schema.layout)
-    requested = folder.select(use, files, args.rule, other_ids) if checking and args.rule else files
+    requested = folder.select(use, files, args.rule) if checking and args.rule else files
     # Build each module once. Repeating it in the host would create a duplicate id.
     files = list(dict.fromkeys(requested))
-    batch = folder.Folder(use, files, _validate) if checking or directory or args.command == "judge" else None
-    if batch and other_ids:
-        batch.check_foreign(other_ids)
+    validate = partial(_validate, warn=False) if checking else _validate
+    batch = folder.Folder(use, files, validate) if checking or directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -316,19 +320,20 @@ def _types(files: list[Path], *, fresh: bool = False) -> int:
     return checked.returncode
 
 
-def _validate(files: list[Path]) -> int:
+def _validate(files: list[Path], *, warn: bool = True) -> int:
     # Catch errors in imports before Ruff can remove them.
     if status := _types(files):
         return status
     before = [file.read_bytes() for file in files]
     config = Path(__file__).with_name("rule.toml")
     ruff = [sys.executable, "-m", "ruff", "--config", str(config)]
-    what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
+    if warn:
+        what = files[0] if len(files) == 1 else f"{len(files)} files"
+        print(
+            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
     for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
         result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
         if result.returncode:
