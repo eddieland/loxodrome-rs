@@ -92,7 +92,7 @@ def write(name: str, direction: str, n: int, unit: str, why: str, body: str, exa
     limit = "AtLeast" if direction == "min" else "AtMost"
     quantity = ", Length" if unit else ""
     source = f'''from loxodrome.rules import (AtMost, AtLeast, Example, Length, Measured, draw, fails,
-    mm, meters, near, no_verdict, rule, paired_gap)
+    mm, meters, near, no_verdict, rule, paired_gap, reachable)
 from target.full.country.kinds import Path, Sign, Verge, Pit, Post, Net, Slide, Frame, Chute
 
 @rule("{name}", version=1, severity="error", limit={limit}("{label}"{quantity}, value={n}, why={why!r}){reach})
@@ -266,14 +266,7 @@ return Measured(worst)""",
         "path.network",
         8,
         "Fit every reachable stage on one evacuation board",
-        """seen: list[Path] = [one]
-i = 0
-while i < len(seen):
-    for other in seen[i].ahead:
-        if other not in seen:
-            seen.append(other)
-    i += 1
-return Measured(len(seen))""",
+        "1 + len(reachable(one, lambda stage: stage.ahead))",
         f"{path},ahead={list('ABCDEFGH')})" + "".join(f',draw(Path,"{k}",[(1,0),(2,0)],ahead=[])' for k in "ABCDEFGH"),
         9,
     )

@@ -123,3 +123,6 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
 | Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | [Join places with `line_through`](docs/python/write.md#join-places) · <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |
+
+Take the [first by id](RULES.md#first-by-id) with `in_order(walk.beside)`. A reading can come first, with id breaking ties.
+Follow [connected walks](RULES.md#connected-walks) with `reachable(walk, lambda w: w.beside)`, excluding the start.

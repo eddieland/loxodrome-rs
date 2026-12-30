@@ -76,3 +76,6 @@ See [the two joins and a middle pin](docs/python/write.md#join-places).
 
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
+
+For a stable list use `in_order(walk.beside)`. Check repeats, ties and missing targets.
+For connected things use `reachable(one, lambda w: w.beside)`. Test cycles and missing branches.

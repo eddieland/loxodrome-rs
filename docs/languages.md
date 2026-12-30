@@ -59,7 +59,7 @@ The table tests code reached from the judgement. Examples can use more of the la
 
 All 15 Python variations passed their examples as Python. Run `lox try` early to check compilation too. Give each unpacked value a distinct name, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. To decline a comparison, [give a reason](../tests/park/rules/chute_grade.py).
 
-Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. To sort by width, sort the measurements with `toSorted` and a numeric comparator, then `find` the matching post. Check a possibly empty lookup for `undefined` before using it.
+Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. For pace with ties by id, use [`in_order(walk.beside, lambda w: w.pace)`](../RULES.md#first-by-id) in Python or `inOrder(walk.beside, w => w.pace)` in TypeScript. Check a possibly empty lookup for `undefined` before using it.
 
 For checkout commands [set up make, uv and rustup](../CONTRIBUTING.md#build-and-test). TypeScript adds Node 22.15+ and `npm ci`. Its reader feeds the same compiler as Python. The [npm package](packages.md#javascript) runs modules. For Rust register the file in [`rules!`](../example/playground/lib.rs) and use the checkout’s [`rule` profile](../Cargo.toml) for checked overflow. Build new [measurement modules](../tests/park/measures/lib.rs) in Rust once for all three.
 

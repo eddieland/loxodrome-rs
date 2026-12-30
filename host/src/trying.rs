@@ -16,6 +16,7 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
+use crate::running::STEP_HINT;
 use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, rule_section};
 
 /// How many findings the text lists. As JSON, all are there.
@@ -416,7 +417,7 @@ impl Told {
     let cost = format!("it takes about {each} steps for one thing");
     if each > STEPS_EACH * u64::from(tried.times) {
       self.wrong(format!(
-        "{cost}, which is hours for 1,000,000 of them. Is there a loop in a loop? Nothing else was looked at on the map, because of this. {}",
+        "{cost}, which is hours for 1,000,000 of them. {STEP_HINT}. Nothing else was checked on this map. {}",
         how_to_ask(rule.id(), tried.times)
       ));
       return Ok(());
@@ -424,7 +425,7 @@ impl Told {
     // Whoever asked for more knows that it is slow.
     if each > SLOW && tried.times == 1 {
       self.look(format!(
-        "{cost}. Along lines with hundreds of positions that is as it has to be. If those on this map are shorter, look for a loop in a loop"
+        "{cost}. Along lines with hundreds of positions that is as it has to be. {STEP_HINT}"
       ));
     }
     if sorted(&said) != sorted(&rule.all_backwards()?) {

@@ -243,10 +243,15 @@ def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
     assert replay(file) == report
 
 
-def test_table_replay_preserves_a_missing_required_link(tmp_path: Path) -> None:
+def test_table_replay_preserves_a_missing_required_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from loxodrome.ext.tables import Table, open_map
 
-    park = Use(PARK)
+    from tests import undrawn_walk
+
+    folder = Path("saved_walks")
+    undrawn_walk.pace(tmp_path / folder)
+    monkeypatch.chdir(tmp_path)
+    park = Use(folder)
     walks = Table({"id": [7], "pace": [100]}, prefix="W/")
     with pytest.raises(SchemaError, match="at least one written id"):
         open_map(park.schema, walk=walks)

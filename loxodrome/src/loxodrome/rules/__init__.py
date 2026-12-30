@@ -13,6 +13,7 @@ from loxodrome.rules.measurement import (
     near_drawn,
     near_if_covered,
 )
+from loxodrome.rules.order import in_order, reachable
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
     Above,
@@ -77,6 +78,7 @@ __all__ = [
     "fails",
     "height_above",
     "heights",
+    "in_order",
     "is_drawn",
     "link",
     "logarithm",
@@ -92,6 +94,7 @@ __all__ = [
     "no_verdict",
     "paired_gap",
     "position",
+    "reachable",
     "reverse",
     "rule",
     "square_root",

@@ -370,9 +370,16 @@ def test_check_empty_types_and_link_lists() -> None:
         )
 
 
-def test_required_link_through_geoparquet(tmp_path: Path) -> None:
+def test_required_link_through_geoparquet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pq = pytest.importorskip("pyarrow.parquet")
     crs = pytest.importorskip("pyproj").CRS("OGC:CRS84").to_json_dict()
+    from tests import undrawn_walk
+
+    folder = Path("parquet_walks")
+    undrawn_walk.pace(tmp_path / folder)
+    monkeypatch.chdir(tmp_path)
+    park = Use(folder)
+    schema = park.schema
     geo = {
         "version": "1.1.0",
         "primary_column": "geometry",

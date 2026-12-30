@@ -25,7 +25,7 @@ pub fn judge(walk: Walk) -> Judged<i64> {
 pub fn examples() -> Vec<Example> {
   let walk = |left: &[(f64, f64)]| {
     vec![
-      Walk::draw("W", &[])
+      Walk::draw("W", &[(0., 1.5), (10., 1.5)])
         .with(Walk::LEFT, "WL")
         .with(Walk::RIGHT, "WR")
         .with(Walk::KERB, ["WL", "WR"]),

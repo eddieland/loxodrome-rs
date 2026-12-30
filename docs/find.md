@@ -148,3 +148,13 @@ usage errors exit 2. An empty search names its scope and suggests the
 next command. “No rules to search” means the folder had no candidates.
 Check the path before starting a new rule. A draft given to `--like`
 is excluded from its own results.
+
+Try `lox find tests/park --words "first by id"`, `--words connected`, `--words "breadth first"` or
+`--words downstream`. These queries also find the helpers before you write a rule.
+The Python and TypeScript compilers record uses in `lox.calls` for
+`in_order` and `reachable`, including in called helpers. Search adds
+the corresponding vocabulary even when the rule title omits it.
+For Rust and older builds search uses the wording in the rule and examples.
+It also recognises `reachable` in a rule description. The search result explains
+that the helper visits connected things breadth first and excludes the start.
+A word match is a lead. Check the direction with a link query and the code.

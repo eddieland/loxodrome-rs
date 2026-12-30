@@ -17,6 +17,8 @@ from loxodrome.rules.load import printed
 
 # Index the author's question too. Leave rule text and its ranking alone.
 _ALIASES = {
+    "in_order": "first by id stable sort",
+    "reachable": "connected downstream breadth first",
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
     "crossings": "intersect intersection touch overlap crossing border",
     "distance_to": "how far apart distance clearance separation",
@@ -333,6 +335,8 @@ _METHODS = {
     "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
+    "in_order": "Thing",
+    "reachable": "Thing",
     "line_through": "Place",
     "near": "located",
     "near_drawn": "optional_drawing",
@@ -376,9 +380,11 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 sig = inspect.signature(obj)
                 if owner:
                     sig = sig.replace(parameters=list(sig.parameters.values())[1:])
-                signature = spelling + str(sig).replace("'", "")
+                signature = spelling + str(sig).replace("'", "").replace("collections.abc.", "")
                 signature = re.sub(r"loxodrome\.rules\.\w+\.", "", signature)
-                signature = signature.replace("_Side", "Line | Sequence[Line]").replace("_Near", "T")
+                signature = (
+                    signature.replace("_Side", "Line | Sequence[Line]").replace("_Near", "T").replace("~_T", "T")
+                )
             about = (inspect.getdoc(obj) or "").splitlines()[0]
             if owner == "GeoLineZ":
                 signature = signature.replace("GeoLineZ.", "survey.")
