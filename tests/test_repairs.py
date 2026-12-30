@@ -84,6 +84,11 @@ def test_whole_heights_in_the_map_and_the_example(garden: Path) -> None:
         reports.append(report)
     assert reports[0] == reports[1]
 
+    garden.write_text(json.dumps(dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])))
+    for cmd, status in [(["judge"], 4), (["try", RULE], 0)]:
+        message = run(garden, *cmd, status=status)
+        assert "whole millimetres" in message and "round" in message, message
+
     rule.write_text(source.replace("1400.0", "2000.5"))
     done = subprocess.run([LOX, "try", RULE], cwd=garden.parent, capture_output=True, text=True)
     why = done.stdout + done.stderr

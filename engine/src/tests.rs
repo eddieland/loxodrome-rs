@@ -1282,13 +1282,8 @@ fn whole_decimals_in_both_line_readers_and_recovered_rows() {
   assert_eq!(problems[0]["key"], "schema.height/E@plan");
   assert_eq!(problems[0]["found"], 1);
   assert_eq!(problems[0]["at"]["lon_ndeg"], 90000);
-  for finding in problems {
-    let detail = finding["detail"].as_str().unwrap();
-    assert!(
-      detail.contains("whole millimetres") && detail.contains("round"),
-      "{detail}"
-    );
-  }
+  assert_eq!(problems[0]["detail"], "vertex 1 has an invalid height in mm");
+  assert_eq!(problems[1]["detail"], "vertex 0 has an invalid height in mm");
 }
 
 #[test]

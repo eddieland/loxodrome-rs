@@ -123,10 +123,15 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
           .iter()
           .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
       {
-        return Err(example.about(
-          number,
-          &format!("the example does not fit the schema: {}", problem["detail"]),
-        ));
+        let mut why = format!("the example does not fit the schema: {}", problem["detail"]);
+        // The finding itself is part of the kept map's digest.
+        if problem["rule"] == "schema.height"
+          && let (Some(kind), Some(name)) = (problem["kind"].as_str(), problem["property"].as_str())
+        {
+          why.push_str(". ");
+          why.push_str(&crate::rows::advice(&rule.schema, kind, name));
+        }
+        return Err(example.about(number, &why));
       }
     }
     Ok(map)

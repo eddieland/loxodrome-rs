@@ -126,6 +126,17 @@ def test_refusal(tmp_path: Path, raw: str) -> None:
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
 
 
+def test_kept_fractional_height_matches_the_010_snapshot(tmp_path: Path) -> None:
+    rows = dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])
+    file = tmp_path / "height.lox"
+    with closing(Map.of_rows(Use(PARK).schema, rows)) as on:
+        report = on.keep(file, [])
+    [finding] = report["findings"]
+    assert finding["detail"] == "vertex 1 has an invalid height in mm"
+    assert report["map_digest"] == "d5e7828babf15b5f"  # Map.snapshot with v0.1.0
+    assert replay(file) == report
+
+
 def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
     park = Use(PARK, only=PARK / "rules/post_room.py")
     rows = json.loads((PARK / "three.json").read_bytes())

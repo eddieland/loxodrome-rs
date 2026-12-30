@@ -294,7 +294,8 @@ Python and Rust measurements keep typed integer arguments to distinguish
 counts from quantities. TypeScript uses safe integers for whole numeric
 inputs. In Rust and TypeScript, the example helpers take a Length per
 vertex. The engine checks the height in the survey unit after conversion.
-These input checks leave the original map bytes used by `map_digest` intact.
+JSON files that differ only in writing `2000.0` or `2000` have different
+source digests because `map_digest` hashes the original bytes.
 
 ## Map coverage
 

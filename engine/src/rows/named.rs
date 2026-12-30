@@ -159,27 +159,23 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
       }
       if z.is_none() && !(p.survey() == 2 && point.get(2) == Some(&Value::Null)) {
         invalid += 1;
-        first.get_or_insert((i, x, y, point.get(2)));
+        first.get_or_insert((i, x, y, point.get(2).is_none_or(Value::is_null)));
       }
       batch.survey.heights.push(z.unwrap_or(ABSENT));
     }
   }
-  if let Some((i, x, y, sample)) = first {
+  if let Some((i, x, y, absent)) = first {
     let pin = json!({"lon_ndeg":x,"lat_ndeg":y});
-    let unit = p.unit.as_deref().unwrap_or_default();
-    let detail = match sample {
-      None | Some(Value::Null) => format!("vertex {i} has an absent height in {unit}"),
-      Some(value) if value.as_f64().is_some_and(|n| n.fract() != 0.0) => {
-        format!("vertex {i} has height {value} {unit}. {}", super::advice::height(unit))
-      }
-      _ => format!("vertex {i} has an invalid height in {unit}"),
-    };
+    let what = if absent { "absent" } else { "invalid" };
     batch.survey.fail(
       row,
       batch.ids[row],
       p,
       Some((vertices.len() - invalid, vertices.len(), pin)),
-      detail,
+      format!(
+        "vertex {i} has an {what} height in {}",
+        p.unit.as_deref().unwrap_or_default()
+      ),
     );
   }
   Ok(())
