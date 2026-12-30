@@ -275,7 +275,6 @@ class Judge:
             self._profile, self._override = profile, ""
             self._layout = schema.layout
             self._section = rule.section(schema)
-            rule.check_profile(profile)
             self.number = core.open_rule(self._layout, self._section, "", profile)
             facts = json.loads(core.rule_facts(self.number))
         except ValueError as wrong:
@@ -308,8 +307,6 @@ class Judge:
         """
         self._require_collected()
         try:
-            if not file:
-                self.rule.check_profile(profile)
             new = core.open_rule(self._layout, self._section, file, profile)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None

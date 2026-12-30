@@ -86,10 +86,6 @@ class Loaded:
                 f"{file}:{self.judge.__code__.co_firstlineno}: write settings directly in @rule or use {self.beside}"
             )
 
-    def check_profile(self, profile: str) -> None:
-        """Report a bad override in the units of the signature."""
-        self._settings.check_profile(profile, self.rule.id, self.rule.version)
-
     def said(self, schema: Schema) -> str:
         """Return the rule declaration as JSON for this schema, including settings.
 

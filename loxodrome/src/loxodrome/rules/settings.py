@@ -109,29 +109,6 @@ class Settings:
                 raise SchemaError(f"{self.path}:{line}: {key} is {before} in the source but @rule received {after}.")
         self.expected.clear()
 
-    def check_profile(self, profile: str, rule: str, version: int) -> None:
-        """Use the author's units for the two source-specific profile diagnostics."""
-        if not profile or not self.signature:
-            return
-        try:
-            section = tomllib.loads(profile).get(rule)
-        except tomllib.TOMLDecodeError:
-            return  # The engine diagnoses the file, including malformed profiles.
-        if not isinstance(section, dict) or section.get("version") != version:
-            return
-        for key, count in section.items():
-            if key in ("version", "severity", "why", "trial", "except"):
-                continue
-            if key not in self.signature:
-                raise SchemaError(f"the profile names {key}, and the rule declares no such number")
-            number = self.signature[key]
-            if not isinstance(count, (int, float)) or isinstance(count, bool):
-                continue
-            unit = number.value or number.round_to
-            value = plain.Amount(unit.word, count, unit.unit) if isinstance(unit, plain.Amount) else count
-            if error := plain.check_value(value, number):
-                raise SchemaError(f"the profile for {key}: {error}")
-
     def fill(self, layout: str, said: str, *, from_source: bool = False) -> str:
         """Fill a declaration and point back to the author's source on failure."""
         if self.expected:

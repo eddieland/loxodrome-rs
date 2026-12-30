@@ -229,8 +229,7 @@ class _Watch:
         self.name = rule["id"]
         staged = self.work / "source" / self.file
         source = staged.read_bytes()
-        self.author = settings.read(staged, source)
-        self.inline = bool(self.author.lines)
+        self.inline = bool(settings.read(staged, source).lines)
         self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
@@ -256,12 +255,10 @@ class _Watch:
         examples = []
         trial = False
         try:
-            if not override:
-                self.author.check_profile(profile, self.name, self.build["version"])
             trial = self.rule.lay(self.layout, override, profile)
             examples = self.rule.check(self.layout, section)
             wrong = "\n".join(line for _, errors in examples for line in errors)
-        except (ValueError, SchemaError) as error:
+        except ValueError as error:
             wrong = str(error)
         result = dict(build=dict(rule=self.name, file=str(self.file)), examples=dict(examples))
         if self.map_stamp != current["rows"] or not current["rows"]:

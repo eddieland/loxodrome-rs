@@ -113,14 +113,13 @@ def test_settings_reach_the_profile_and_the_host(tmp_path: Path) -> None:
         assert judge.trial
         host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
         assert host.lay(SCHEMA.layout, "", profile)
-        for setting, error in [
-            ("top_mm=2501", "the profile for top_mm: mm(2501) lies outside its range"),
-            ("top_mm=2000.5", "the profile for top_mm: mm(2000.5) is no multiple of its step mm(1)"),
-            ("exit_mm=10", "the profile names exit_mm, and the rule declares no such number"),
-            ("run_mm=701", "the profile for run_mm: mm(701) lies outside its range"),
-        ]:
-            with pytest.raises(SchemaError, match=re.escape(error)):
+        for setting in ("top_mm=2501", "top_mm=2000.5", "exit_mm=10", "run_mm=701"):
+            with pytest.raises(ValueError) as host_error:
+                host.lay(SCHEMA.layout, "", PROFILE + setting)
+            with pytest.raises(SchemaError) as interpreted:
                 judge.lay(profile=PROFILE + setting)
+            assert setting.partition("=")[0] in str(interpreted.value)
+            assert str(interpreted.value) == str(host_error.value)
         judge.lay()
     finally:
         judge.close()

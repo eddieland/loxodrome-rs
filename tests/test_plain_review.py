@@ -86,3 +86,21 @@ def test_legacy_measured_alias(tmp_path: Path) -> None:
     rule, _ = compile_rule(tmp_path, source, file.with_suffix(".toml").read_text())
     assert not rule.rule.plain
     assert not check(SCHEMA, rule)
+
+
+def test_bad_profile_stops_only_its_rule(tmp_path: Path) -> None:
+    rules = project(tmp_path)
+    shutil.copy(PLAIN / "post_pair.py", rules)
+    shutil.copy(PARK / "tethers.json", tmp_path)
+    (tmp_path / "local.toml").write_text('["post.tether"]\nversion=1\nmax_tether_mm=2001\nwhy="Extend"\n')
+    args = ("judge", PARK, "--json", "--map", "tethers.json", "--profile", "local.toml")
+    shutil.copy(PLAIN / "post_tether.py", rules)
+    plain = json.loads(command(tmp_path, *args, status=1))
+    shutil.copy(PARK / "rules/post_tether.py", rules)
+    shutil.copy(PARK / "rules/post_tether.toml", rules)
+    legacy = json.loads(command(tmp_path, *args, status=1))
+    assert plain["stopped"] == legacy["stopped"]
+    [stopped] = plain["stopped"]
+    assert stopped["rule"] == "post.tether" and "2001" in stopped["why"]
+    assert plain["findings"] == legacy["findings"]
+    assert plain["findings"][0]["rule"] == "post.pair"
