@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 from types import FrameType
 from typing import Any
 
-from loxodrome.rules import build, core
+from loxodrome.rules import build, core, watch_process
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.watch_build import Compiler, Module
 from loxodrome.rules.watch_inputs import Inputs
@@ -55,8 +55,8 @@ def run(args: argparse.Namespace) -> int:
             last = json.loads(state.read_text(encoding="utf-8"))
     before = core.selected()
     try:
-        with TemporaryDirectory(prefix="lox_watch_") as work:
-            watch = _Watch(Path(work).resolve(), file, rows, args.profile)
+        with watch_process.workspace() as work:
+            watch = _Watch(work, file, rows, args.profile)
             watch.fresh = args.once
             watch.default_map = args.map is None
             try:
@@ -98,7 +98,9 @@ def _terminal(watch: _Watch, machine: bool) -> Iterator[None]:
                     print(f"Building {watch.file} … {int(now - start)} s elapsed.", file=sys.stderr, flush=True)
                 announced = now
 
-    previous = {sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)}
+    previous = {
+        sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT)
+    }
     thread = threading.Thread(target=listen, daemon=True)
     try:
         thread.start()

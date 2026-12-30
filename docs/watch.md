@@ -19,8 +19,9 @@ seconds on standard error.
 Ctrl-C removes the private build. Closing the terminal or the reader of
 standard output also stops the watch. A separate process supervises each
 compiler group, including Cargo and its children. If the watcher itself
-is killed, the supervisor stops the group. A forced kill can leave files
-in the temporary directory.
+is killed, the supervisor stops the group. QUIT also cleans up. After a forced kill, the next watch using the same
+temporary directory removes private folders marked by a dead watch.
+It skips running watches and unmarked folders from older versions.
 
 Rust watch builds use the same module as `judge`. Python and TypeScript
 include line information, so their module digests in `builds` can differ

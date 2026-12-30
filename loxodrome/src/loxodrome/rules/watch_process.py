@@ -2,18 +2,60 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
 import select
 import signal
+import stat
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 from typing import IO
 
-_STOP = {signal.SIGINT, signal.SIGHUP, signal.SIGTERM}
+_STOP = {signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT}
+_MARK = ".lox-watch"
+
+
+@contextmanager
+def workspace() -> Iterator[Path]:
+    """Reclaim only marked, unlocked workspaces belonging to this user."""
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(prefix="lox_watch_") as tmp:
+        work = Path(tmp).resolve()
+        # Write the identifying name only after locking. A simultaneous
+        # startup sees either an empty marker or a live lock. A kill
+        # releases the lock even when no cleanup code can run.
+        with (work / _MARK).open("xb") as owner:
+            fcntl.flock(owner, fcntl.LOCK_EX)
+            owner.write(work.name.encode())
+            owner.flush()
+            for old in work.parent.glob("lox_watch_*"):
+                if old == work:
+                    continue
+                with suppress(OSError):
+                    _reclaim(old)
+            yield work
+
+
+def _reclaim(old: Path) -> None:
+    import shutil
+
+    info = old.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        return
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(old / _MARK, flags), "rb") as mark:
+        marker = os.fstat(mark.fileno())
+        if not stat.S_ISREG(marker.st_mode) or marker.st_uid != info.st_uid or marker.st_nlink != 1:
+            return
+        fcntl.flock(mark, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if mark.read(256) == os.fsencode(old.name) and os.path.samestat(info, old.lstat()):
+            shutil.rmtree(old)
 
 
 def start(

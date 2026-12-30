@@ -6,11 +6,13 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import suppress
 from pathlib import Path
 
 import pytest
+from loxodrome.rules import watch_process
 
 from tests.test_watch import LOX, MAP, RULE, park
 
@@ -114,9 +116,47 @@ def _run(folder: Path, build: str, stop: str) -> None:
             proc.wait()
             _drain()
 
+    if stop == "SIGQUIT":
+        assert not list(scratch.glob("lox_watch_*"))
+    if stop == "SIGKILL":
+        # The next invocation must collect this watch's whole tree without
+        # removing the files of a second invocation or following any links.
+        [left] = scratch.glob("lox_watch_*")
+        outside = folder / "flowers"
+        outside.mkdir()
+        (left / "plants").symlink_to(outside)
+        other = folder / "another"
+        park(other)
+        subprocess.run(
+            [LOX, "watch", RULE, "--map", MAP, "--once", "--json"],
+            cwd=other,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            check=True,
+            timeout=30,
+        )
+        assert not left.exists() and outside.is_dir()
+
+
+def test_workspace_cleanup_preserves_live_and_unknown_trees(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    unknown = tmp_path / "lox_watch_unknown"
+    unknown.mkdir(mode=0o700)
+    alias = tmp_path / "lox_watch_link"
+    alias.symlink_to(unknown)
+    forged = tmp_path / "lox_watch_marker"
+    forged.mkdir(mode=0o700)
+    outside = tmp_path / "other"
+    outside.write_text(forged.name)
+    (forged / ".lox-watch").symlink_to(outside)
+    with watch_process.workspace() as live, watch_process.workspace():
+        assert all(path.is_dir() for path in (live, unknown, alias, forged))
+        assert outside.read_text() == forged.name
+    assert not live.exists()
+
 
 @pytest.mark.parametrize("build", ["python", "cargo"])
-@pytest.mark.parametrize("stop", ["SIGINT", "SIGTERM", "SIGKILL", "SIGHUP", "pipe", "pty"])
+@pytest.mark.parametrize("stop", ["SIGINT", "SIGTERM", "SIGKILL", "SIGQUIT", "SIGHUP", "pipe", "pty"])
 def test_stop_during_build(tmp_path: Path, build: str, stop: str) -> None:
     subprocess.run([sys.executable, "-m", "tests.test_watch_exit", tmp_path, build, stop], check=True, timeout=60)
 
