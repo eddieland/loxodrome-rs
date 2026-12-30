@@ -38,7 +38,7 @@ In an empty folder with [uv](https://docs.astral.sh/uv/) on [Linux or Apple sili
 
 ```sh
 uv init --bare --name park --python 3.12
-uv add loxodrome==0.1.0
+uv add loxodrome==0.1.1
 mkdir rules data
 cat > schema.toml <<'EOF'
 name = "park"
@@ -90,7 +90,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 `try` tests two drawings, then checks the survey. The rule is on trial, so look in `run.json` under `tried` for `post.pair/A@B` in `findings` and `post.pair/C` in `gaps` (`outside_coverage`). Remove `trial = true` to make the finding count towards the exit status (4 for findings).
 
-In this checkout, try `uv run --locked lox init mill` and `uv run --locked lox help judge`.
+In the same uv project, try `uv run lox init mill` and `uv run lox help judge`.
 See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
@@ -114,7 +114,7 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 Loxodrome checks the data you supply. It cannot verify conditions on the ground. A map can span a country. In the rule engine, each [feature](docs/geometry.md#a-map) must stay within 20 km of its first point, and searches reach at most 20 km.
 
-**Status** · [PyPI](https://pypi.org/project/loxodrome/) and npm (`@eddieland/loxodrome@0.1.0`) carry the same release.
+**Status** · [PyPI](https://pypi.org/project/loxodrome/) and npm (`@eddieland/loxodrome@0.1.1`) carry the same release.
 We know of no users outside the project. Keep rule sources, settings, examples and schemas. [Generated files, host interfaces and some answers at rounding limits can change](docs/rule-stability.md).
 
 ## Where next?
