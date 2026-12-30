@@ -63,6 +63,12 @@ Zero means success. Read diagnostics on failure.
 
 - Rebuild generated kinds, layout JSON, measurements and Wasm together.
   Module bytes, imports, budgets and the host protocol can change on any build.
+  For Python `any()` and `all()` and TypeScript `.some()` and `.every()`,
+  the compiler now reads the list before it initializes the result.
+  This changes the order of local variables and can change Wasm bytes
+  even in rules without [text tests](../RULES.md#text-on-notices).
+  With a missing link list, `any()` and `.some()` can take 72 guest steps
+  where they used to take 74.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
   - **Repairs on an edited map.** In 0.1.0, replacing an invalid choice
