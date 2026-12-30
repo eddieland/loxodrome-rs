@@ -65,6 +65,33 @@ For a single segment a measurement could call `crossings(AnyLine::through([a, b]
 
 The [test](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_strip.py) compares every pin with a slow scan of all edge pairs. On the long straight example, the warm Python call took 5.5 ms for 10,000 positions per side and 54 ms for 100,000. These are medians of 11 calls on an open map, in CPU time. Folded lines with many overlapping edges can take longer.
 
+### Large outlines and the native step limit
+
+Under the default budgets the native host allows five billion steps
+per call and charges 5,000 steps for each core word. The page has no
+host fuel limit. Both hosts enforce the compiled rule's own limits.
+Compiled Python and TypeScript can append up to 256 consecutive place
+handles from a list in one `line_extend` call. A generator appends each
+place before asking for the next, so it stops at the first failure.
+
+For a crossing on the last edge, draw 180,000 points per kerb. Starting
+at `i = 0`, use `[0, 800*i]` on the left and `[10000, 800*i]` on the right
+in nanodegrees. Change the last right longitude to −10000. For a single
+drawing, follow the left, the right backwards and the first left point
+again. Supply `null` heights where the schema takes them.
+
+On main at `954d37f`, both hosts found one crossing at `[0, 143998800]`
+with `chute.turns` on the drawing and `post.strip` on the two sides.
+For `walk.outline`, Python, TypeScript and Rust gave that pin and all
+360,001 route vertices on both hosts.
+
+A separate compiled Python rule on main measured the distance from
+each of the first 10,000 right-hand points to the saved start, 60 times.
+With `places()` outside the loop both hosts counted 600,000 visits.
+Reading `places()` afresh each time exhausted native fuel. The page
+finished. Rebuilding the line with `line_through` and measuring its
+length 60 times finished on both hosts with either placement of `places()`.
+
 ## Area inside a border
 
 For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. It recognizes convex rings by their turns and how many times their direction goes round. For other long rings, groups of successive edges share boxes so the crossing search can skip distant groups.
