@@ -2815,3 +2815,25 @@ fn decisions_refuse_thresholds_and_respect_an_unknown_switch() {
   assert_eq!(judge_decided(r, 4, 0, -1), 2);
   assert_eq!(judge_said(r).unwrap()["gaps"][0]["reason"], "missing_value");
 }
+
+#[test]
+fn skip_reasons_are_optional_and_survive_reuse() {
+  use crate::judge::{judge_decided, judge_passes, judge_remember, judge_skips};
+  let rule = open(&decision()).unwrap();
+  map(&json!({"thing":[{"id":"A","sort":"x"}]}));
+  judge_remember(rule, 1);
+  judge_passes(rule, 1);
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  assert_eq!(judge_decided(rule, 5, 0, -1), 0);
+  let silent = judge_said(rule).unwrap();
+  assert!(silent.get("skipped").is_none());
+  assert_eq!(silent["passed"], json!([]));
+  judge_skips(rule, 1);
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -2));
+  let told = judge_said(rule).unwrap();
+  assert_eq!(
+    told["skipped"],
+    json!([{"key":"thing.wide/A","rule":"thing.wide","subjects":["A"],"reason":"survey missing"}])
+  );
+  assert_eq!(told["passed"], json!([]));
+}

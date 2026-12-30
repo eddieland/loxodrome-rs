@@ -24,13 +24,16 @@ pub fn judge_decided(number: i32, status: i32, reason: i32, place: i32) -> i32 {
 
 impl Rule {
   pub(crate) fn outcome(&self, status: i32, reason: i32, place: i32) -> Result<Outcome, String> {
-    if self.section.rule.limit.is_some() {
+    if self.section.format != 4 {
+      return Err("a decision or explicit skip needs format 4".into());
+    }
+    if status != 5 && self.section.rule.limit.is_some() {
       return Err("a rule with limits must return a reading".into());
     }
     if status == 3 && reason == -1 && place == -1 {
       return Ok(Outcome::Pass);
     }
-    if status != 4 || place < -1 {
+    if !matches!(status, 4 | 5) || place < -1 || status == 5 && place != -1 {
       return Err("invalid decision".into());
     }
     let index = reason as usize;
@@ -38,7 +41,11 @@ impl Rule {
     if text.trim().is_empty() || text.len() > 512 || text.chars().any(char::is_control) {
       return Err("give a nonempty reason of at most 512 UTF-8 bytes without control characters".into());
     }
-    Ok(Outcome::Fail(index))
+    Ok(if status == 5 {
+      Outcome::Skip(index)
+    } else {
+      Outcome::Fail(index)
+    })
   }
 
   pub(super) fn resolve(
@@ -52,8 +59,21 @@ impl Rule {
       return self.compare(value, place, saved, emitted);
     }
     let (first, second) = self.now.ok_or("a decision without a judgement")?;
+    if !matches!(outcome, Outcome::Fail(_)) && !self.shown.is_empty() {
+      return Err("a decision pass or skip cannot show places".into());
+    }
     if with(|s| s.call.bound.is_some()) {
       return Err("only readings can have bounds".into());
+    }
+    if matches!(outcome, Outcome::Skip(_))
+      && with(|s| {
+        s.call
+          .numbers
+          .iter()
+          .any(|(slot, v)| *slot != crate::session::Slot::Input && v.is_some())
+      })
+    {
+      return Err("a skip cannot have readings".into());
     }
     if let Outcome::Fail(index) = outcome {
       // One end that is certainly on suffices. Otherwise an unknown
@@ -94,6 +114,7 @@ impl Rule {
       let mut finding = json!({"key":key,"rule":rule.id,"version":rule.version,"subjects":subjects,
         "at":null,"reason":self.section.texts[index],"severity":severity.name(),"shown":std::mem::take(&mut self.shown)});
       pin.attach(&mut finding);
+      self.explain_decision(emitted, "finding", Some(index));
       self.findings.push(finding);
       return Ok(1);
     }
@@ -106,6 +127,19 @@ impl Rule {
       );
       return Ok(2);
     }
+    if let Outcome::Skip(index) = outcome {
+      self.explain_decision(emitted, "skip", Some(index));
+      if !self.is_drawn() && self.skipped.is_some() {
+        let (key, subjects) = self.identity(first, second, emitted);
+        if let Some(rows) = &mut self.skipped {
+          rows.push(
+            json!({"rule":self.section.rule.id,"key":key,"subjects":subjects,"reason":self.section.texts[index]}),
+          );
+        }
+      }
+      return Ok(0);
+    }
+    self.explain_decision(emitted, "pass", None);
     if !self.is_drawn()
       && let Some(keys) = &mut self.passed
     {

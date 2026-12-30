@@ -255,6 +255,7 @@ pub(crate) enum Outcome {
   Reading(f64),
   Pass,
   Fail(usize),
+  Skip(usize),
 }
 
 /// One candidate, pending until the rule completes this call.
@@ -853,6 +854,7 @@ macro_rules! each_step {
       judge_decided(rule: i32, status: i32, reason: i32, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
       judge_passes(rule: i32, yes: i32) -> i32;
+      judge_skips(rule: i32, yes: i32) -> i32;
       judge_remember(rule: i32, yes: i32) -> i32;
       judge_reuse(previous: i32, next: i32) -> i32;
       judge_nothing(rule: i32) -> i32;
@@ -1059,11 +1061,12 @@ impl Session {
       if self.call.whole_emissions && matches!(value,Some(Outcome::Reading(v)) if v.fract() != 0.) {
         return self.bad_answer("emit needs a whole number for this limit");
       }
-      if self
-        .call
-        .numbers
-        .iter()
-        .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
+      if matches!(value, Some(Outcome::Reading(_)))
+        && self
+          .call
+          .numbers
+          .iter()
+          .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
       {
         return self.bad_answer("missing additional reading in emit. Supply it with also");
       }

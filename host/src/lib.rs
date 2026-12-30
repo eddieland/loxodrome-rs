@@ -686,8 +686,10 @@ impl Rule {
   ///
   /// # Errors
   /// As [Self::all].
-  pub fn all_recording(&mut self, record_passes: bool) -> Result<Value, String> {
-    judge::judge_passes(self.number, i32::from(record_passes));
+  pub fn all_recording(&mut self, recording: impl Into<Recording>) -> Result<Value, String> {
+    let recording = recording.into();
+    judge::judge_passes(self.number, i32::from(recording.passes));
+    judge::judge_skips(self.number, i32::from(recording.skips));
     self.start()?;
     self.everything(false)?;
     judge::judge_said(self.number)
@@ -701,6 +703,7 @@ impl Rule {
   /// As for [`Self::all`].
   pub fn all_backwards(&mut self) -> Result<Value, String> {
     judge::judge_passes(self.number, 0);
+    judge::judge_skips(self.number, 0);
     self.start()?;
     self.everything(true)?;
     judge::judge_said(self.number)
@@ -908,7 +911,7 @@ impl Rule {
         let [reason, about, subject] = [running.int(REASON)?, running.int(ABOUT)?, running.int(SUBJECT)?];
         taken(number, judge::judge_gap(number, reason, about, subject, property))
       }
-      MEASURED | 3 | 4 => {
+      MEASURED | 3..=5 => {
         let shown = running.int(SHOWN)?;
         if shown > 0 {
           let entries = address(running.int(shown as usize + 8)?);
@@ -919,6 +922,7 @@ impl Rule {
           }
         }
         if code != MEASURED {
+          self.asked.nothing += usize::from(code == 5);
           let said = judge::judge_decided(number, code, running.int(REASON)?, running.int(PLACE)?);
           self.asked.no_verdict += usize::from(said == NO_VERDICT);
           return taken(number, said);
@@ -935,7 +939,7 @@ impl Rule {
         self.asked.no_verdict += usize::from(said == NO_VERDICT);
         taken(number, said)
       }
-      5.. => Err(self.stopped(
+      6.. => Err(self.stopped(
         &self.part,
         first,
         &format!("it answered {code}, which means nothing"),
@@ -1004,10 +1008,26 @@ fn absent(part: &Part) -> Vec<i32> {
   (0..count).map(|at| judge::ABSENT - at).collect()
 }
 
+/// Optional lists to retain through a complete judgement or a replay.
+#[derive(Clone, Copy, Default)]
+pub struct Recording {
+  /// Keep passing keys and any exact readings.
+  pub passes: bool,
+  /// Keep explicit skips and their reasons.
+  pub skips: bool,
+}
+
+impl From<bool> for Recording {
+  fn from(passes: bool) -> Self {
+    Self { passes, skips: false }
+  }
+}
+
 /// What rules said, in one.
 #[derive(Default)]
 struct Sums {
   passed: Option<Vec<Value>>,
+  skipped: Option<Vec<Value>>,
   // A spilled list has no rows left in memory but still needs its field
   // in the report. A rule with no recorded readings omits it entirely.
   pass_readings: Option<Vec<Value>>,
@@ -1019,7 +1039,7 @@ struct Sums {
 
 fn sort_key(field: &str, one: &Value) -> Vec<String> {
   let names: &[&str] = match field {
-    "findings" | "pass_readings" => &["key"],
+    "findings" | "pass_readings" | "skipped" => &["key"],
     "gaps" => &["rule", "key", "reason", "about"],
     _ => return vec![one.as_str().unwrap_or_default().to_owned()],
   };
@@ -1038,6 +1058,9 @@ impl Sums {
   }
 
   fn add(&mut self, mut said: Value) {
+    if let Some(rows) = said.get_mut("skipped").and_then(Value::as_array_mut) {
+      self.skipped.get_or_insert_default().append(rows);
+    }
     if let Some(keys) = &mut self.passed
       && let Some(more) = said["passed"].as_array_mut()
     {
@@ -1065,6 +1088,10 @@ impl Sums {
         readings.sort_by_cached_key(|one| sort_key("pass_readings", one));
         report["pass_readings"] = Value::Array(readings);
       }
+    }
+    if let Some(mut rows) = self.skipped {
+      rows.sort_by_cached_key(|one| sort_key("skipped", one));
+      report["skipped"] = rows.into();
     }
     report["findings"] = Value::Array(self.findings);
     report["gaps"] = Value::Array(self.gaps);
@@ -1213,20 +1240,24 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
-  timed_report(rules, profile, record_passes, false, None, None, None)
+  timed_report(rules, profile, record_passes.into(), false, None, None, None)
 }
 
 fn timed_report(
   rules: &mut [Rule],
   profile: &str,
-  record_passes: bool,
+  recording: Recording,
   timings: bool,
   pool: Option<&parallel::Pool<'_>>,
   mut spill: Option<&mut spill::Spill>,
   mut unmeasured: Option<&mut Vec<String>>,
 ) -> Result<Value, String> {
   let before = timings.then(|| timing::Clock::start(false));
-  let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
+  let (mut counts, mut tried) = (Sums::new(recording.passes), Sums::new(recording.passes));
+  if recording.skips {
+    counts.skipped = Some(vec![]);
+    tried.skipped = Some(vec![]);
+  }
   let validation = loxodrome_engine::session::validation(profile)?;
   counts.findings = validation.findings;
   let mut ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
@@ -1239,13 +1270,13 @@ fn timed_report(
   let judging = timings.then(|| timing::Clock::start(false));
   let dir = spill.as_ref().map(|out| out.dir.clone());
   let mut answers = pool
-    .map(|pool| pool.run(rules, profile, record_passes, timings, dir.as_deref()))
+    .map(|pool| pool.run(rules, profile, recording, timings, dir.as_deref()))
     .transpose()?
     .map(Vec::into_iter);
   for rule in rules.iter_mut() {
     let output = match &mut answers {
       Some(answers) => answers.next().ok_or("missing worker result")?,
-      None => parallel::judge(rule, record_passes, timings, dir.as_deref()),
+      None => parallel::judge(rule, recording, timings, dir.as_deref()),
     };
     if let Some(costs) = output.costs {
       rule.costs = Some(costs);

@@ -67,6 +67,7 @@ class Outcome:
         self.passed: list[str] | None = None
         #: Readings for recorded passes when at least one limit uses exact comparison.
         self.pass_readings: list[Said] = []
+        self.skipped: list[Said] | None = None
         #: One entry per failed comparison. Keep repeated keys for repeated links.
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
@@ -83,6 +84,10 @@ class Outcome:
         Sum missing-column counts and merge absent-table notices by rule.
         Pass lists contribute only where recording was enabled.
         """
+        if other.skipped is not None:
+            if self.skipped is None:
+                self.skipped = []
+            self.skipped.extend(other.skipped)
         if other.passed is not None:
             if self.passed is None:
                 self.passed = []
@@ -100,6 +105,8 @@ class Outcome:
 
         Gaps sort by rule, key, reason and subject of the missing read.
         """
+        if self.skipped is not None:
+            self.skipped.sort(key=lambda one: str(one["key"]))
         if self.passed is not None:
             self.passed.sort()
             self.pass_readings.sort(key=lambda one: str(one["key"]))
@@ -187,7 +194,9 @@ class Map:
         """Release this map's native storage. Do not use its handles again."""
         core.drop_map(self.number)
 
-    def keep(self, path: Path | str, judges: Iterable[Judge], *, record_passes: bool = False) -> Said:
+    def keep(
+        self, path: Path | str, judges: Iterable[Judge], *, record_passes: bool = False, record_skips: bool = False
+    ) -> Said:
         """Compile trusted rules and save the whole map and run at path.
 
         Use judges with this schema and one profile. Return the report.
@@ -197,7 +206,7 @@ class Map:
         """
         from loxodrome.rules.keep import keep
 
-        return keep(path, self, judges, record_passes=record_passes)
+        return keep(path, self, judges, record_passes=record_passes, record_skips=record_skips)
 
     def change(self, rows: Rows) -> tuple[set[int], set[int]]:
         """Apply a mapping of row replacements, additions and removals.
@@ -320,7 +329,7 @@ class Judge:
         """Return advice about the applied profile after judging the whole map."""
         return core.rule_notes(self.number)
 
-    def all(self, *, record_passes: bool = False) -> Outcome:
+    def all(self, *, record_passes: bool = False, record_skips: bool = False) -> Outcome:
         """Run this rule on every starting subject of the selected map.
 
         Set `record_passes=True` to retain sorted comparison keys, including
@@ -354,6 +363,7 @@ class Judge:
             core.rule_texts(self.number, allow_missing_tables=True)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
+        core.judge_skips(self.number, int(record_skips))
         if record_passes:
             core.judge_passes(self.number, 1)
         try:
@@ -362,6 +372,7 @@ class Judge:
             out.missing_tables = core.missing_tables([(self.rule.rule.id, self.judges)])
             return out
         finally:
+            core.judge_skips(self.number, 0)
             if record_passes:
                 core.judge_passes(self.number, 0)
 
@@ -480,6 +491,7 @@ class Judge:
         finally:
             self._end_selection()
         out = Outcome()
+        out.skipped = said.get("skipped")
         out.passed = said.get("passed")
         out.pass_readings = said.get("pass_readings", [])
         out.findings, out.gaps = said["findings"], said["gaps"]

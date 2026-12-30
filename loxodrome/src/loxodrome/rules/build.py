@@ -50,6 +50,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("--time", default="", help="run time to print verbatim (default: omit)")
             parser.add_argument("--out", type=Path, default=Path("report.html"), help="default: report.html")
         if name in ("judge", "report"):
+            parser.add_argument("--record-skips", action="store_true", help="include explicit skips and their reasons")
             parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys")
             parser.epilog = (
                 "Exit codes in priority order are 2 for usage or setup, 3 for a refused map, "
@@ -231,6 +232,8 @@ def run(args: argparse.Namespace) -> int:
     if multi:
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
+        if args.record_skips:
+            flags.append("--record-skips")
         if export:
             from loxodrome.rules.report import write
 
@@ -248,7 +251,7 @@ def run(args: argparse.Namespace) -> int:
             flags.extend(["--spill", str(args.spill)])
         if args.record_passes:
             flags.append("--record-passes")
-        if not args.json and (not args.record_passes or args.force_text):
+        if not args.json and (not (args.record_passes or args.record_skips) or args.force_text):
             flags.append("--human" if args.force_text else "--text")
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []

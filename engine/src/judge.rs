@@ -155,6 +155,7 @@ pub(crate) struct Rule {
   shown: Object<String, Value>,
   shown_lines: BTreeMap<String, Thing>,
   passed: Option<Vec<Value>>,
+  skipped: Option<Vec<Value>>,
   pass_readings: Vec<Value>,
   findings: Vec<Value>,
   /// Index before sorting, and the unconverted reading. Only drawn
@@ -585,6 +586,16 @@ pub fn judge_passes(rule: i32, yes: i32) -> i32 {
   .map_or(-1, |()| 0)
 }
 
+/// Collect explicit skips with their keys, subjects and literal reasons.
+/// Zero disables recording. Returns −1 for a closed rule.
+pub fn judge_skips(rule: i32, yes: i32) -> i32 {
+  on(rule, |r| {
+    r.skipped = (yes != 0).then(Vec::new);
+    Ok(())
+  })
+  .map_or(-1, |()| 0)
+}
+
 /// Opt into retaining measurements on one map. Zero clears and disables it.
 /// A nonzero value starts a fresh cache. Returns zero or −1 for a closed rule.
 pub fn judge_remember(rule: i32, yes: i32) -> i32 {
@@ -718,6 +729,7 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
       reads.dedup();
     }
     let passed = rule.passed.as_mut().map(std::mem::take);
+    let skipped = rule.skipped.as_mut().map(std::mem::take);
     let mut pass_readings = std::mem::take(&mut rule.pass_readings);
     let mut findings = std::mem::take(&mut rule.findings);
     for (index, base) in rule.example_values.drain(..) {
@@ -752,6 +764,10 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
         pass_readings.sort_by_cached_key(|one| text(one, "key"));
         said["pass_readings"] = pass_readings.into();
       }
+    }
+    if let Some(mut rows) = skipped {
+      rows.sort_by_cached_key(|one| text(one, "key"));
+      said["skipped"] = rows.into();
     }
     said["findings"] = Value::Array(findings);
     said["gaps"] = Value::Array(gaps);
@@ -982,6 +998,7 @@ impl Rule {
       shown: Object::new(),
       shown_lines: BTreeMap::new(),
       passed: None,
+      skipped: None,
       pass_readings: Vec::new(),
       findings: Vec::new(),
       example_values: Vec::new(),

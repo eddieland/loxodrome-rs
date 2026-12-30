@@ -51,6 +51,7 @@ export interface Results {
   gaps: Gap[];
   /** One key per passing comparison, with repeats, when recordPasses is enabled. */
   passed?: string[];
+  skipped?: (Result & { reason: string })[];
   pass_readings?: { key: string; readings: {
     name: string; measured: number; unit: string; comparison: "exact" | "rounded" | "count";
     sense: "at_most" | "at_least" | "below" | "above" | "band"; bound?: "lower" | "upper";
@@ -74,5 +75,5 @@ export function judge(
   layout: string,
   rows: string,
   modules: readonly Bytes[],
-  options?: { profile?: string; engine?: Bytes; recordPasses?: boolean }
+  options?: { profile?: string; engine?: Bytes; recordPasses?: boolean; recordSkips?: boolean }
 ): Promise<Report>;

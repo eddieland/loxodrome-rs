@@ -198,6 +198,21 @@ impl Rule {
     self.trace.as_mut().unwrap().fallback = note;
   }
 
+  pub(super) fn explain_decision(&mut self, emitted: Option<Target<'_>>, status: &str, reason: Option<usize>) {
+    let Some(trace) = self.focus() else { return };
+    let Some((first, second)) = self.now else { return };
+    let (key, subjects) = self.identity(first, second, emitted);
+    if key != trace.key {
+      return;
+    }
+    let mut note = json!({"status":status,"subjects":subjects,"ends":trace.ends.borrow().clone()});
+    if let Some(index) = reason {
+      note["reason"] = self.section.texts[index].clone().into();
+    }
+    trace.reads.attach(&mut note, emitted);
+    self.trace.as_mut().unwrap().answers.push(note);
+  }
+
   pub(super) fn explain_empty(&mut self) {
     if let Some(t) = self.trace.as_mut()
       && !t.key.contains('@')

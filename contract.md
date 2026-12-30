@@ -907,6 +907,16 @@ For a pin on a line built with `line_extend`, `constructed` gives the ordered ve
 With `no_place` or a gap for a missing default pin, it gives the vertices of the first such line in `shown` by label.
 Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
+Format 4 also permits return code 5 for an explicit skip on either kind of
+rule. Use the same reason index as for failure, with no pin or shown places.
+A skip gives neither a pass nor a gap. It cannot cancel a blocked read.
+Use `--record-skips`, `judge_skips(rule, 1)` or `recordSkips` to request
+`skipped` alongside findings in both parts of the report. Each entry gives
+`rule`, `key`, `subjects` and `reason`. Sort by key, keeping repeats in order.
+Use `record_skips` in checked inputs and kept settings, omitted when false.
+An empty return carries no reason. Explain includes an explicit skip even
+when collection was off.
+
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 
 Each passing comparison contributes exactly the key a finding would have had. This includes each linked occurrence, each emitted target with its optional station and each reading compared again under current settings. A band gives one key for a passing value. A bound contributes a pass only when every completion passes. A disabled check, an empty return with no emissions, a gap and an absent column give no key. A later rule gap cancels pending emissions. A gap comparing one completed emission leaves the others intact. Discard the entire rule's list on a stop, including results from other pieces. Schema checks never contribute keys.
