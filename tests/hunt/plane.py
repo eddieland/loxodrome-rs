@@ -84,12 +84,19 @@ def edges(line: Line, ring: bool = False) -> list[Edge]:
     return list(pairwise(line + line[:1] if ring or len(line) == 1 else line))
 
 
-def nearest(p: Point, line: Line, ring: bool = False) -> tuple[Q, int, Q]:
+def nearest(p: Point, line: Line, ring: bool = False, *, display: bool = False) -> tuple[Q, int, Q]:
     candidates = []
     for i, (a, b) in enumerate(edges(line, ring)):
         t = max(Q(0), min(Q(1), foot(a, b, p)))
         candidates.append((sq(part(a, b, t), p), i, t))
-    return min(candidates)
+    best = min(candidates)
+    if display:
+        # Compare sqrt(d) <= sqrt(best) + 320 exactly on the rational grid.
+        for d, i, t in candidates:
+            extra = d - best[0] - 320**2
+            if extra <= 0 or extra**2 <= 4 * 320**2 * best[0]:
+                return d, i, t
+    return best
 
 
 def holds(ring: Line, p: Point) -> bool:
