@@ -1,0 +1,192 @@
+# Which Python compiles
+
+A rule file is ordinary Python. `lox check` runs it as Python. `lox try` and
+`lox judge` also compile it to WebAssembly, and the compiler knows only a part
+of the language. It compiles the function under `@rule`, the helpers that this
+function calls and the constants that they name. `EXAMPLES` and unused helpers
+can use all of Python.
+
+To find out quickly, run `lox try` on the file. mypy and Ruff read it first and
+report ordinary mistakes in their own words. Then the compiler names the line,
+the column and usually what to write.
+
+```text
+lox-compile: rules/bench_room.py:21:12: a compiled rule has no powers: write `x * x`. Here is `**`
+```
+
+A test compiles every snippet on this page and compares the answers with
+Python. Each row can use these names. `bench` is the thing being judged.
+
+```python
+count = bench.seats  # 3
+slope = bench.slope  # 2.5
+sign = bench.sign  # the text "WET PAINT"
+painted = bench.painted  # a year, or None as here
+posts = bench.posts  # links to two posts
+gap = mm(850)  # a Length
+seats = [3, 1, 2]
+total = 0
+```
+
+## What works
+
+| For | Write |
+| --- | --- |
+| Names | `size = count + 1`, `size: int = count`, `first, last = seats[0], seats[-1]`, `first, *rest = seats` |
+| Changing a number | `total += count`, `total -= 1`, `total *= 2`, `total //= 2`, `total %= 2`, `slope /= 2` |
+| Changing a list | `seats.append(4)`, `seats.sort()`, `seats[0] = 9`, `seats[0] += 1` |
+| Conditions | `if count > 2: total = 1`, `count if count > 2 else 0`, `0 < count < 5` |
+| Joining conditions | `count > 2 and slope > 1.0`, `count > 9 or not seats` |
+| A value that can be `None` | `painted is None`, `painted is not None and painted > 2000`, `painted or 2026` |
+| `for` | `for seat in seats: total += seat`, `for at in range(count): total += at`, `for at in range(10, 0, -3): total += at` |
+| `for` over pairs | `for at, seat in enumerate(seats): total += at * seat`, `list(zip(seats, posts, strict=False))` |
+| `while` | `while total < count: total += 1` |
+| Lists | `len(seats)`, `seats[1:]`, `seats[-2:]`, `seats[::-1]`, `seats + [4]`, `2 in seats`, `bench.posts[0] in posts` |
+| Making a list | `[seat * 2 for seat in seats if seat > 1]`, `list(range(count))`, `list(reversed(seats))`, `sorted(seats)` |
+| Tuples | `(count, slope)[1]`, `count in (1, 2, 3)`, `(size, wide), total = (1, 2.0), 3` |
+| Over a list | `any(seat > 2 for seat in seats)`, `all(seat > 0 for seat in seats)`, `sum(seats)`, `sum([gap, gap], mm(0))` |
+| Smallest and largest | `min(seats)`, `max(1, count)`, `min(seats, default=0)`, `max(seats, key=lambda seat: -seat)` |
+| Numbers | `abs(-count)`, `round(slope)`, `int(slope)`, `float(count)`, `bool(count)` |
+| From `math` | `ceil(slope)`, `floor(slope)`, `sqrt(slope)` |
+| Quantities | `gap + mm(150)`, `gap * 2`, `gap / 2`, `gap > mm(300)`, `abs(gap)`, `gap.count("mm")`, `gap.part_of(mm(1700))` |
+| Text | `sign == "DRY"`, `sign in ("WET PAINT", "DRY")`, `"PAINT" in sign`, `sign.startswith("WET")`, `sign.endswith("PAINT")` |
+| Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
+
+`break`, `continue` and `pass` work too. A `lambda` works only where a function
+asks for one, as `key=` does here.
+
+A helper stands at the top of the rule file or in another file of the project.
+Give each parameter and the result a type.
+
+| For | Write |
+| --- | --- |
+| Plain values | `def _twice(size: int) -> int: return size * 2`, `def _is_dry(sign: str) -> bool: return sign == "DRY"` |
+| Things and quantities | `def _room(bench: Bench) -> Length: return bench.length() / bench.seats` |
+| Lists and tuples | `def _ends(seats: list[int]) -> tuple[int, int]: return seats[0], seats[-1]` |
+| Nothing found | `def _large(size: int) -> int \| None: return size if size > 5 else None` |
+| Defaults and names | `def _steep(slope: float, *, most: float = 2.0) -> bool: return slope > most` |
+
+This `words.py` compiles as part of any rule that says
+`from words import longest`. Call it as `longest(posts)`.
+
+```python
+from loxodrome.rules import Links
+
+from kinds import Post
+
+MOST = 5
+
+
+def longest(posts: Links[Post], most: int = MOST) -> int:
+    """Count posts, but no more than `most`."""
+    found = 0
+    for _ in posts:
+        if found == most:
+            break
+        found += 1
+    return found
+```
+
+## Answers that surprise people
+
+These answers are the same in Python and in the compiled rule.
+
+| Write | Answer |
+| --- | --- |
+| `round(2.5)` | 2 |
+| `round(3.5)` | 4 |
+| `int(-2.5)` | -2 |
+| `-7 // 2` | -4 |
+| `-7 % 3` | 2 |
+| `count / 2` | 1.5 |
+| `0.1 + 0.2 == 0.3` | False |
+| `bool(seats)` | True |
+| `bool(seats[3:])` | False |
+| `bool("")` | False |
+| `bool(painted)` | False |
+| `mm(0.1) + mm(0.2) == mm(0.3)` | True |
+
+An empty list, an empty text, `None` and zero count as false. A quantity
+is neither true nor false.
+
+## Where a rule stops
+
+Whole numbers have 64 bits when compiled. One beyond 2⁵³ also cannot become
+a float. The rule stops there and never gives a wrong number. Each judgement
+also has a budget of steps, so a loop that never ends stops too.
+A rule with a good reason can ask for more in `budgets.toml`.
+
+| Snippet | In Python | Compiled |
+| --- | --- | --- |
+| `count * 4_000_000_000_000_000_000` | 12000000000000000000 | whole number out of range. Check the size of the calculation |
+| `float(count + 9_007_199_254_740_990)` | 9007199254740992.0 | whole number out of range. Check the size of the calculation |
+| `while count > 0: total += 1` | never ends | the rule ran out of steps |
+| `sqrt(slope - 3)` | ValueError | arithmetic |
+| `square_root(slope - 3, bench)` | arithmetic | arithmetic |
+| `count // (count - 3)` | arithmetic | arithmetic |
+| `raise NoVerdict("cannot_measure", bench)` | cannot_measure | cannot_measure |
+| `seats[3]` | IndexError | index out of bounds. Check the length before indexing |
+| `max(seats[3:])` | ValueError | the list is empty. Check its length before taking a value |
+| `first, last = seats` | ValueError | wrong number of values to unpack. Check the length of the list |
+
+The single words are [gaps](gaps.md). They leave one thing without a verdict.
+Any other message stops the whole rule. So does an error in Python, which is why
+`square_root` is safer than `sqrt` if a value can be negative.
+
+## What does not work
+
+| Refused | Message | Instead |
+| --- | --- | --- |
+| `{"low": 1}` | a compiled rule has no dictionaries. Use a list of pairs | `[("low", 1)]` |
+| `{1, 2}` | a set has no order, so use a list. Here is `,` | `[1, 2]` |
+| `count ** 2` | a compiled rule has no powers: write `x * x`. Here is `**` | `count * count` |
+| `f"{count} seats"` | a compiled rule has no text with `f` before it | return the number |
+| `sign + "!"`, `sign < "Z"`, `len(sign)`, `sign.split()` | compare two texts with `part in text`, `text.startswith(part)` or `text.endswith(part)`. Give one text without offsets | `"PAINT" in sign` |
+| `sign[0]` | text cannot be sliced or indexed. Write `text.startswith(part)` for a prefix or `text.endswith(part)` for a suffix | `sign.startswith("W")` |
+| `sign.lower()` | text tests match case. Fold both texts in the data first, then write `part in text` | change the data |
+| `sign.startswith(("WET", "DRY"))` | test each text separately. Write `text.startswith("A") or text.startswith("B")` | `sign.startswith("WET") or sign.startswith("DRY")` |
+| `str(count)` | a compiled rule has no `str`. Run the file as plain Python to look at values | return the number |
+| `print(count)` | a compiled rule has no `print`. Run the file as plain Python to look at values | look at readings with [explain](commands.rst) |
+| `sum([slope, slope])` | add floats in a loop. Python 3.11 and 3.12 give other last digits with `sum` | `for part in [slope, slope]: slope += part` |
+| `sorted(seats, reverse=True)` | `sorted` has no `reverse=` in a compiled rule. Write a loop | `sorted(seats)[::-1]` |
+| `sorted(posts, key=lambda post: post.place().distance_to(bench.start()))` | `sorted` has no `key=` in a compiled rule. Write a loop | `in_order(posts, key=lambda post: post.place().distance_to(bench.start()))` |
+| `round(slope, 1)` | `round` takes one value in a compiled rule | `round(slope * 10) / 10` |
+| `slope // 1` | `//` does not work with float and int. Both have to be int. For floats write `floor(a / b)` | `floor(slope / 1)` |
+| `wide: float = count` | `wide` is float, and this is int. In Python it stays a whole number: write `2.0` or `float(…)` | `wide: float = float(count)` |
+| `min(count, slope)` | `min` cannot mix int and float | `min(float(count), slope)` |
+| `[count, slope]` | a list holds values of one type, and here are int and float | `[float(count), slope]` |
+| `seats == [3, 1, 2]` | list[int] cannot be compared with list[int] | `all(a == b for a, b in zip(seats, [3, 1, 2], strict=True))` |
+| `count and slope` | as a value, `and` joins only what is true or false. So does `or` after such a value. Write `… if … else …` | `slope if count else 0.0` |
+| `not gap` | Length is neither true nor false. Compare it with another one | `gap == mm(0)` |
+| `count & 1` | the line should end here. Here is `&` | `count % 2` |
+| `seats[::2]` | a compiled rule has only `[a:b]` and `[::-1]` | `[seats[at] for at in range(0, len(seats), 2)]` |
+| `range(0, 10, count)` | a compiled rule has `range` only after `in`, or as `list(range(…))` | `list(range(0, 10, 3))` |
+| `[a * b for a in seats for b in seats]` | a compiled rule has one `for` and one `if` in here; write a loop. Here is `for` | one loop in another |
+| `seats += [4]` | `+=` changes a list wherever it is known. Write `append`, or `… = … + …` for a new list | `seats.append(4)` |
+| `seats.pop()` | list[int] has no `pop`. It has: append(), sort() | `last = seats[-1]` |
+| `tuple(seats)` | a compiled rule needs a list here: `list(…)` | `list(seats)` |
+| `_, _ = seats[0], seats[1]` | `_` is there twice. Give each value a different name | `_, _other = seats[0], seats[1]` |
+| `size = wide = count` | give each name its value in a line of its own. Here is `=` | `size = count` |
+| `(size := count)` | a compiled rule has no such use of `:=` | `size = count` |
+| `isinstance(count, int)` | a compiled rule knows no function `isinstance` | leave it out: each type is known |
+| `sin(slope)` | a compiled rule cannot use `sin` of `math` | a [measurement](write.md#find-a-measurement) |
+| `assert count > 2` | a rule ends with a value or with `raise NoVerdict(…)` | raise NoVerdict |
+| `raise ValueError("count")` | a rule raises only `NoVerdict("missing_link", "ladder")` | raise NoVerdict |
+| `bench.seats = 4` | a rule changes nothing on the map. Give the value a name of its own | `size = 4` |
+| `LIMITS = [1, 2]` | keep nothing from one thing to the next: the result would depend on their order. So at the top of a file write a number, a text or a tuple of them | `LIMITS = (1, 2)` |
+| `LOW, HIGH = 1, 2` | `=` is missing: outside of functions a file only gives names to values. Here is `,` | `LOW = 1` |
+| `def _down(x: int) -> int: return _down(x - 1) if x > 0 else 0` | `_down` calls itself. A compiled rule needs a loop here | `while count > 0: count -= 1` |
+| `def _most(*sizes: int) -> int: return max(sizes)` | a compiled rule takes no `*` with a name: name each argument. Here is `sizes` | `def _most(seats: list[int]) -> int: return max(seats)` |
+| `def _all(posts: tuple[Post, ...]) -> int: return len(posts)` | a compiled rule cannot use `tuple[Post, ...]`. For a list of links, import `Links` from `loxodrome.rules` and write `Links[Post]` | `def _all(posts: Links[Post]) -> int: return len(posts)` |
+| `def _kind(x: int) -> Literal["small"]: return "small"` | this function returns Literal["small"], and this is str | `def _kind(x: int) -> str: return "small"` |
+| `class _Size(NamedTuple): seats: int` | a compiled rule knows classes with one base: a kind of thing, or `Quantity` | `(count, slope)` |
+
+Also refused: `try`, `with`, `del`, `global`, `match`, `yield`, `@dataclass`,
+a `def` inside a function and `else` after a loop.
+
+At the top of a file the compiler also refuses `if`, `for`, `try`, `assert`
+and `print(…)`, even if the rule never uses what they make. It does not run the
+file, so it cannot follow them. `if __name__ == "__main__":` is fine.
+
+[Languages](https://github.com/eddieland/loxodrome-rs/blob/main/docs/languages.md)
+compares this with TypeScript and Rust.
