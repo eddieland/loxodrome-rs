@@ -1,19 +1,22 @@
 # Measure a park in Python
 
-Write `m(5)` for five metres. The spelling `5 * m` works too. A unit rounds
-once to whole base units. Arithmetic keeps fractions until you ask for rounding.
+Write `m(5)` for five metres. The spelling `5 * m` works too. Calling a base
+unit such as `um` keeps fractions. Larger units round once to whole base units.
 
 ```python
-from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope
+from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope, um
 
 d = m(5)
 assert d == cm(500) == km(0.005)
+assert repr(d) == "m(5)" and str(d) == "5 m"
+assert repr(um(1) / 2) == "um(0.5)"
 assert d.count(mm) == d.count("mm") == 5000
 assert mm(50) / m(1) == 0.05
 grade = slope(mm(50), m(1))
 assert grade.show(mm_per_m) == "50 mm per m"
 assert grade.show(pct) == "5 %"
 assert grade.over(m(2)) == mm(100)
+assert slope(mm(60), m(1)) == pct(6)
 assert bearing(359).turn_to(bearing(1)) == deg(2)
 assert bearing(350) + deg(20) == bearing(10)
 ds = [m(1), mm(300)]
@@ -31,18 +34,24 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 | Reading | Import from `loxodrome.rules` | How to get one |
 | --- | --- | --- |
 | Length | `um`, `mm`, `cm`, `m`, `km`, `meters` | A line’s length |
-| Duration | `ms`, `s`, `seconds` | Elapsed time |
+| Duration | `ms`, `s` | Elapsed time |
 | AreaSize | `dm2`, `m2` | Multiply two lengths or call `area(pit)` on a polygon |
 | Speed | `mm_per_s`, `m_per_s` | Divide a length by a duration |
 | Slope | `mm_per_m`, `pct` | Call `slope(fall, run)` with two lengths |
 | Angle | `mdeg`, `deg` | A clockwise turn is positive. The shortest turn is in (−180°, 180°]. |
 | Bearing | `bearing` | A direction from north in [0°, 360°). Add an angle or use `a.turn_to(b)`. |
 
-Divide any two quantities of the same kind for a plain number. A zero
+Divide two built-in quantities of the same kind for a plain number. A zero
 divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
-Use `slope` for a grade limit and `show` for display after judging.
+Use `slope(fall, run)` for a grade. The argument to `pct` counts percentage
+points, so `pct(6)` means 6%. For quantities in a schema, keep using `part_of`.
 Python prints metric lengths with all their digits and zero in the base
-unit. A finding uses the unit of its limit.
+unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.
+
+Keep magnitudes below 2⁵³ in the base unit (first in each row). Bearings
+use whole nanodegrees before wrapping. A product or ratio holds about
+15 digits, so an area of 10,000 m² is indistinguishable from one a square
+micrometre smaller, and a slope times a length can fall a hair beside a half.
 
 ## Check a chute
 
@@ -51,7 +60,7 @@ plan area and average speed. A missing height leaves a gap.
 
 ```python
 from loxodrome.rules import AreaSize, AtLeast, AtMost, Drawn, Example, Gap, Result, Skip, Slope, Speed
-from loxodrome.rules import check, dm2, draw, fails, height_at, limit, m, m2, m_per_s, mm, pct, rule, seconds, slope
+from loxodrome.rules import check, dm2, draw, fails, height_at, limit, m, m2, m_per_s, mm, pct, rule, s, slope
 from tests.park.kinds import Chute
 
 
@@ -69,7 +78,7 @@ def ride(
     fall = height_at(chute, chute.start()) - height_at(chute, chute.end())
     if fall / run < 0:
         return Gap("cannot_measure", chute)
-    return check(slope(fall, run) <= grade_pct, run * m(1) >= room_m2, run / seconds(2) <= speed_m_per_s)
+    return check(slope(fall, run) <= grade_pct, run * m(1) >= room_m2, run / s(2) <= speed_m_per_s)
 
 
 def ride_on(run_m: float, fall_mm: float) -> Drawn:

@@ -11,7 +11,7 @@ from tests.test_plain_build import SCHEMA, compile_rule
 
 RULE = '''
 from loxodrome.rules import (AtMost, Result, check, limit, rule, setting, Example, draw, fails, no_verdict,
-    bearing, Length, Duration, AreaSize, Slope, Speed, Angle, mm, m, seconds, s, mm_per_m, m_per_s, dm2, deg, slope, um)
+    bearing, Length, Duration, AreaSize, Slope, Speed, Angle, mm, m, s, mm_per_m, m_per_s, dm2, deg, slope, um)
 from tests.park.kinds import Chute
 
 @rule("chute.measure", version=1, severity="error")
@@ -47,9 +47,9 @@ def both(tmp_path: Path, source: str) -> None:
     ("kind", "symbol", "expression"),
     [
         ("Length", "mm", "4 * mm"),
-        ("Duration", "s", "seconds(4)"),
+        ("Duration", "s", "s(4)"),
         ("AreaSize", "dm2", "m(1) * mm(40)"),
-        ("Speed", "m_per_s", "m(8) / seconds(2)"),
+        ("Speed", "m_per_s", "m(8) / s(2)"),
         ("Slope", "mm_per_m", "slope(mm(4), m(1))"),
         ("Angle", "deg", "bearing(359).turn_to(bearing(3))"),
     ],
@@ -62,7 +62,7 @@ def test_types(tmp_path: Path, kind: str, symbol: str, expression: str, precisio
 
 GRADE = '''
 from loxodrome.rules import (AtMost, Result, check, limit, rule, Example, draw, fails, no_verdict,
-    Length, Slope, mm, mm_per_m, slope, um, seconds, m_per_s)
+    Length, Slope, mm, mm_per_m, slope, um, s, m_per_s)
 from tests.park.kinds import Chute
 
 @rule("chute.edge", version=1, severity="error")
@@ -86,7 +86,7 @@ EXAMPLES = [
     [
         "slope(mm(1), Length.zero())",
         "mm_per_m(mm(1) / Length.zero())",
-        "mm_per_m((mm(1) / seconds(0)).count(m_per_s))",
+        "mm_per_m((mm(1) / s(0)).count(m_per_s))",
     ],
 )
 def test_zero_run(tmp_path: Path, expression: str) -> None:
@@ -203,7 +203,7 @@ def test_part_of_still_returns_zero(tmp_path: Path) -> None:
     both(tmp_path, GRADE.replace("READING", "mm_per_m(mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
 
 
-@pytest.mark.parametrize("reading", ["mm(1)", "seconds(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)"])
+@pytest.mark.parametrize("reading", ["mm(1)", "s(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)"])
 def test_ratios(tmp_path: Path, reading: str) -> None:
     imports = "from loxodrome.rules import dm2, deg\n"
     source = imports + GRADE
@@ -266,8 +266,42 @@ def test_schema_keeps_part_of(tmp_path: Path) -> None:
     load = Weight(1, "kg")
     assert load.part_of(load) == 1.0
     with pytest.raises(TypeError, match="part_of"):
-        load / load
+        load / load  # pyrefly: ignore[unsupported-operation]
     source = "from tests.park.kinds import Weight\n" + GRADE
     ratio = 'mm_per_m(Weight(1, "kg") / Weight(1, "kg"))'
     with pytest.raises(SchemaError, match="part_of"):
         compile_rule(tmp_path, source.replace("READING", ratio).replace("EXPECT", ""))
+
+
+@pytest.mark.parametrize(
+    ("expression", "advice"),
+    [
+        ("pct(mm(60) / m(1))", "write slope(mm(60), m(1))"),
+        ("m(5) < deg(2)", "angles with deg(5)"),
+        ("m(2) * m(3) > m(1)", "compare the area with m2(5)"),
+        ("slope(mm(60), m(1)) > 5", "pct(5)"),
+        ("m(5).count()", "count(mm)"),
+    ],
+)
+def test_repairs(tmp_path: Path, expression: str, advice: str) -> None:
+    imports = "from loxodrome.rules import deg, m, mm, pct, slope\n"
+    with pytest.raises(TypeError) as python:
+        exec(imports + expression, {})
+    assert advice in str(python.value)
+    source = "from loxodrome.rules import deg, m, pct\n" + GRADE
+    with pytest.raises(SchemaError) as compiler:
+        compile_rule(tmp_path, source.replace("READING", f"({expression})").replace("EXPECT", ""))
+    assert advice in str(compiler.value)
+
+
+def test_ratio_needs_a_grade(tmp_path: Path) -> None:
+    source = "from loxodrome.rules import m\n" + GRADE
+    with pytest.raises(SchemaError, match=r"slope\(fall, run\)"):
+        compile_rule(tmp_path, source.replace("READING", "mm(60) / m(1)").replace("EXPECT", ""))
+
+
+def test_area_is_not_a_length(tmp_path: Path) -> None:
+    source = "from loxodrome.rules import m\n" + GRADE.replace("AtMost[Slope]", "AtMost[Length]")
+    source = source.replace("max_mm_per_m", "max_mm").replace("mm_per_m(", "mm(").replace("EXPECT", "")
+    with pytest.raises(SchemaError, match=r"m2\(5\)"):
+        compile_rule(tmp_path, source.replace("READING", "m(2) * m(3)"))

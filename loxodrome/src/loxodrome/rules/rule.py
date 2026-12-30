@@ -20,7 +20,7 @@ from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
-from loxodrome.rules.quantities import Length, Quantity, _Threshold
+from loxodrome.rules.quantities import AreaSize, Length, Quantity, Slope, _Threshold
 from loxodrome.rules.schema import Area, Line, Point, Property, Schema, Thing
 from loxodrome.rules.settings import Settings, Severity, Timing, When, snapshot
 
@@ -771,6 +771,10 @@ def check(
             raise SchemaError("give check(…) one comparison per limit")
         if pair.reading is None:
             raise SchemaError(f"{pair.limit.name} needs a reading. Test for None before check(…)")
+        if pair.limit.of is Slope and isinstance(pair.reading, (float, int)):
+            raise SchemaError("A Slope limit needs slope(fall, run) for a grade, or pct(5) for five percent.")
+        if pair.limit.of is Length and isinstance(pair.reading, AreaSize):
+            raise SchemaError("Use one side for a length, or compare the area with m2(5).")
         values[pair.limit.name] = pair.reading
     for key in additional:
         if key not in values:

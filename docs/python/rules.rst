@@ -184,10 +184,6 @@ Write ``d = m(5)`` for five metres and ``d.count(mm)`` for millimetres.
 
    Seconds.
 
-.. py:data:: seconds
-
-   Seconds, also called ``s``.
-
 .. py:data:: dm2
 
    Square decimetres.

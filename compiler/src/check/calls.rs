@@ -211,7 +211,11 @@ impl Body<'_, '_> {
         let [_, value] = values else {
           return Err(Problem::new(at, format!("also needs a measurement for {key}")));
         };
-        if self.value(value, out)? != kind {
+        let got = self.value(value, out)?;
+        if got != kind {
+          if let Some(repair) = crate::units::repair(&got, &kind) {
+            return Err(Problem::new(value.at, repair));
+          }
           return Err(Problem::new(at, format!("{key} needs {}", kind.shown())));
         }
         if kind == Type::Int {
@@ -675,7 +679,14 @@ impl Body<'_, '_> {
     direct: bool,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let kind = self.value(count, out)?;
+    let kind = if number == SLOPE
+      && matches!(&unit.kind, Kind::Text(word) if word == "pct")
+      && let Kind::Math("/", left, right) = &count.kind
+    {
+      self.math("/", left, right, count.at, true, out)?
+    } else {
+      self.value(count, out)?
+    };
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -920,6 +931,9 @@ impl Body<'_, '_> {
     let kind = self.value(value, out)?;
     let limit = self.shared.limit.clone();
     if kind != limit {
+      if let Some(repair) = crate::units::repair(&kind, &limit) {
+        return Err(Problem::new(value.at, repair));
+      }
       let more = match &kind {
         Type::Maybe(_) => ". It can be None: test it first with `is not None`",
         Type::Bool => ". Write `int(…)`",
@@ -1263,6 +1277,14 @@ impl Body<'_, '_> {
     if let Some((word, value)) = named.first() {
       let more = if name == "sort" { " in a compiled rule" } else { "" };
       return Err(Problem::new(value.at, format!("`{name}` has no `{word}=`{more}")));
+    }
+    if name == "count" && values.is_empty() {
+      let text = if kind == Type::Bearing {
+        "Give count a unit, as in direction.count(deg)."
+      } else {
+        "Give count a unit, as in d.count(mm) for millimetres."
+      };
+      return Err(Problem::new(at, text));
     }
     if values.len() != takes.len() {
       let text = if takes.is_empty() {

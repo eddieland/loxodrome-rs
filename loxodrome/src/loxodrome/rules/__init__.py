@@ -41,7 +41,6 @@ from loxodrome.rules.quantities import (
     ms,
     pct,
     s,
-    seconds,
     slope,
     um,
 )
@@ -99,7 +98,6 @@ __all__ = [
     "km",
     "ms",
     "s",
-    "seconds",
     "dm2",
     "m2",
     "mm_per_s",

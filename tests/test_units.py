@@ -22,7 +22,7 @@ from loxodrome.rules import (
     mm,
     mm_per_m,
     pct,
-    seconds,
+    s,
     slope,
     um,
 )
@@ -35,7 +35,7 @@ def test_construction_and_arithmetic() -> None:
     assert (mm(1) / 3).count(um) == 1000 / 3
     assert m(2) / m(5) == 0.4
     assert (cm(25) * m(2)).count(dm2) == 50
-    assert (m(7) / seconds(3)).count(m_per_s) == (7e6 / 3000) / 1000
+    assert (m(7) / s(3)).count(m_per_s) == (7e6 / 3000) / 1000
     assert m(1).part_of(Length.zero()) == 0
     ds = [cm(2), m(1), mm(5)]
     assert sum(ds, Length.zero()) == mm(1025)
@@ -77,7 +77,7 @@ def test_metric_printing() -> None:
     assert str(m(1234.5678)) == "1234.5678 m"
     assert str(Length(1, "in")) == "2.54 cm"
     assert str(mm(0)) == "0 um"
-    assert str(seconds(0)) == "0 ms"
+    assert str(s(0)) == "0 ms"
     assert str(m(0) * m(1)) == "0 dm2"
     assert str(m_per_s(0)) == "0 mm/s"
     assert str(deg(0)) == "0 mdeg"
@@ -109,16 +109,16 @@ def test_wrong_units() -> None:
 
 def test_strict_units(tmp_path: Path) -> None:
     source = tmp_path / "units.py"
-    source.write_text("""from loxodrome.rules import AreaSize, Speed, deg, m, m2, mm, pct, seconds, slope
+    source.write_text("""from loxodrome.rules import AreaSize, Speed, deg, m, m2, mm, pct, s, slope
 distance = m(1)
 area: AreaSize = distance * distance
-speed: Speed = distance / seconds(1)
+speed: Speed = distance / s(1)
 ratio: float = distance / distance
 distance.count(mm)
 distance.count(pct)
 area.count(mm)
 speed.count(m2)
-slope(distance, seconds(2))
+slope(distance, s(2))
 wrong = distance == deg(1)
 same = distance == mm(1)
 area_ratio: float = area / area
@@ -153,6 +153,6 @@ def test_pasteable_readings() -> None:
     assert repr(um(1) / 2) == "um(0.5)"
     assert repr(bearing(1.001)) == "bearing(1.001)"
     assert str(m(5)) == "5 m"
-    for reading in (m(5), um(1) / 2, mm(0), bearing(1.001), pct(5), m(3) * mm(1), seconds(1), m_per_s(2), deg(1)):
+    for reading in (m(5), um(1) / 2, mm(0), bearing(1.001), pct(5), m(3) * mm(1), s(1), m_per_s(2), deg(1)):
         assert eval(repr(reading), vars(rules)) == reading
     assert um(9007199254740991).count(um) == 9007199254740991

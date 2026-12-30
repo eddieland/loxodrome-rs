@@ -24,7 +24,7 @@ pub fn unit(name: &str) -> Option<(usize, &'static str)> {
     "m" | "meters" => (LENGTH, "m"),
     "km" => (LENGTH, "km"),
     "ms" => (DURATION, "ms"),
-    "s" | "seconds" => (DURATION, "s"),
+    "s" => (DURATION, "s"),
     "dm2" => (AREA_SIZE, "dm2"),
     "m2" => (AREA_SIZE, "m2"),
     "mm_per_s" => (SPEED, "mm/s"),
@@ -35,4 +35,20 @@ pub fn unit(name: &str) -> Option<(usize, &'static str)> {
     "deg" => (ANGLE, "deg"),
     _ => return None,
   })
+}
+
+/// Repairs for errors where naming the two types alone leaves the author stuck.
+pub fn repair(left: &crate::types::Type, right: &crate::types::Type) -> Option<&'static str> {
+  use crate::types::Type::Quantity;
+  match (left, right) {
+    (Quantity(a), Quantity(b)) => match (a.number, b.number) {
+      (LENGTH, ANGLE) | (ANGLE, LENGTH) => Some("Compare lengths with m(5) and angles with deg(5)."),
+      (LENGTH, AREA_SIZE) | (AREA_SIZE, LENGTH) => Some("Use one side for a length, or compare the area with m2(5)."),
+      _ => None,
+    },
+    (Quantity(q), n) | (n, Quantity(q)) if q.number == SLOPE && n.is_number() => {
+      Some("Compare a Slope with pct(5) for five percent, or use slope(fall, run).")
+    }
+    _ => None,
+  }
 }

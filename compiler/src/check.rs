@@ -1266,6 +1266,9 @@ impl<'s, 'a> Body<'s, 'a> {
       return Ok(());
     }
     if !got.fits(wanted) {
+      if let Some(repair) = crate::units::repair(got, wanted) {
+        return Err(Problem::new(at, repair));
+      }
       let more = match (got, wanted) {
         (Type::Quantity(a), Type::Quantity(b)) if a.name == b.name => {
           return Err(Problem::new(

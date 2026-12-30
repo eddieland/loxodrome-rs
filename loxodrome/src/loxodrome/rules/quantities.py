@@ -30,6 +30,8 @@ class Unit(Generic[_Own]):
 
     def __call__(self, count: float) -> _Own:
         """Make a quantity. A direct base-unit count can retain fractions."""
+        if self.symbol == "pct" and isinstance(count, _Ratio):
+            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         if self.kind.factor(self.symbol) == 1:
             return self.kind.of_base(count)
         return self.kind(count, self.symbol)
@@ -57,6 +59,10 @@ def _checked(value: float) -> float:
 _Map = TypeVar("_Map", "Length", "Duration", "AreaSize", "Speed", "Slope", "Angle")
 
 
+class _Ratio(float):
+    """A plain float whose immediate use as a percentage would lose a factor of 100."""
+
+
 class _Threshold:
     """Let Python ask the limit for the reflected comparison."""
 
@@ -82,6 +88,14 @@ class _Reading:
             if isinstance(other, Quantity) and type(self).__name__ == type(other).__name__:
                 name = type(self).__name__
                 raise TypeError(f"the schema's {name} and the built-in {name} cannot mix")
+            if isinstance(self, Quantity) and isinstance(other, Quantity):
+                names = {type(self).__name__, type(other).__name__}
+                if names == {"Length", "Angle"}:
+                    raise TypeError("Compare lengths with m(5) and angles with deg(5).")
+                if names == {"Length", "AreaSize"}:
+                    raise TypeError("Use one side for a length, or compare the area with m2(5).")
+            if isinstance(self, Slope) and isinstance(other, (int, float)):
+                raise TypeError("Compare a Slope with pct(5) for five percent, or use slope(fall, run).")
             plain = isinstance(self, Quantity) and isinstance(other, (int, float)) and other == 0
             hint = f"use {type(self).__name__}.zero() for zero" if plain else "both need the same kind of unit"
             raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")
@@ -140,8 +154,10 @@ class Quantity(_Reading):
             raise TypeError(f"{unit.symbol} measures {unit.kind.__name__}, not {type(self).__name__}")
         return unit.symbol
 
-    def count(self, unit: str | Unit[Self]) -> float:
+    def count(self, unit: str | Unit[Self] | None = None) -> float:
         """Return the count in this unit without rounding. Unknown units raise SchemaError."""
+        if unit is None:
+            raise TypeError("Give count a unit, as in d.count(mm) for millimetres.")
         return self._base / self.factor(self._symbol(unit))
 
     def rounded(self, unit: str | Unit[Self]) -> Self:
@@ -184,7 +200,7 @@ class Quantity(_Reading):
             self._need(parts, "divide")
             if type(self) not in _BUILTINS:
                 raise TypeError("For a schema quantity, write one.part_of(other) for a ratio.")
-            return self._base / parts._base
+            return _Ratio(self._base / parts._base)
         return self.of_base(self._base / parts)
 
     def __rtruediv__(self, number: Never) -> object:
@@ -359,8 +375,10 @@ class Bearing(_Reading):
         value = direction._base * 1_000_000 if isinstance(direction, Angle) else direction * 1_000_000_000
         self._base = whole(_checked(value)) % 360_000_000_000
 
-    def count(self, unit: str | Unit[Angle]) -> float:
+    def count(self, unit: str | Unit[Angle] | None = None) -> float:
         """Return the direction in degrees or millidegrees."""
+        if unit is None:
+            raise TypeError("Give count a unit, as in direction.count(deg).")
         symbol = Angle.zero()._symbol(unit)
         return self._base / (1_000_000 * Angle.factor(symbol))
 
@@ -415,7 +433,6 @@ meters = m
 km = Unit(Length, "km")
 ms = Unit(Duration, "ms")
 s = Unit(Duration, "s")
-seconds = s
 dm2 = Unit(AreaSize, "dm2")
 m2 = Unit(AreaSize, "m2")
 mm_per_s = Unit(Speed, "mm/s")

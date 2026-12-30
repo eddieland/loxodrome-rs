@@ -165,6 +165,8 @@ class Literals:
         no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
 
     def _amount(self, node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
+        if word == "pct" and isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Div):
+            no(arg, "For a grade, write slope(mm(60), m(1)). For a five percent limit, write pct(5).")
         count = self(arg, key)
         if type(count) not in (int, float):
             raise self.refused(node.lineno)
@@ -259,7 +261,10 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
         if not isinstance(value, int):
             no(arg, f"{key} is a count, so write a whole number")
     elif not isinstance(value, Amount):
-        no(arg, f"{key} is a {number.of}, so give the number its unit, such as mm({value})")
+        unit = {"Slope": "pct", "AreaSize": "m2", "Angle": "deg", "Speed": "m_per_s", "Duration": "s"}.get(
+            number.of, "mm"
+        )
+        no(arg, f"{key} is a {number.of}, so give the number its unit, such as {unit}({value})")
     elif not key.endswith(suffix(unit := value.unit)):
         why = "profiles and reports show the bare number under that name"
         no(arg, f"{key} is given in {unit}, so its name must end in {suffix(unit)}: {why}")

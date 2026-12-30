@@ -225,7 +225,7 @@ impl Body<'_, '_> {
         at,
       )?,
       Kind::List(all) => small(self.list(all, at, out)?, at)?,
-      Kind::Math(sign, left, right) => self.math(sign, left, right, at, out)?,
+      Kind::Math(sign, left, right) => self.math(sign, left, right, at, false, out)?,
       Kind::Index(list, index) => self.position(list, index, at, out)?,
       Kind::Attribute(owner, name) => self.attribute(owner, name, at, out)?,
       Kind::Call(function, values, named) => match &function.kind {
@@ -635,7 +635,15 @@ impl Body<'_, '_> {
     self.pass_on(out);
   }
 
-  fn math(&mut self, sign: &str, left: &Expr, right: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  pub(super) fn math(
+    &mut self,
+    sign: &str,
+    left: &Expr,
+    right: &Expr,
+    at: Span,
+    percent: bool,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
       && !self.hides(name)
@@ -738,6 +746,12 @@ impl Body<'_, '_> {
           return Err(Problem::new(
             at,
             "For a schema quantity, write one.part_of(other) for a ratio.",
+          ));
+        }
+        if percent {
+          return Err(Problem::new(
+            at,
+            "A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).",
           ));
         }
         Type::Float
@@ -1261,6 +1275,9 @@ fn small(kind: Type, at: Span) -> Done<Type> {
 
 fn incomparable(kinds: [&Type; 2]) -> String {
   let [one, two] = kinds;
+  if let Some(repair) = crate::units::repair(one, two) {
+    return repair.to_owned();
+  }
   let more = if kinds.contains(&&Type::Place) {
     ". For places, write `one.distance_to(other) <= mm(1)`"
   } else if let [Type::Quantity(a), Type::Quantity(b)] = kinds

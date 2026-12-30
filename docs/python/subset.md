@@ -54,7 +54,7 @@ total = 0
 | From `math` | `ceil(slope)`, `floor(slope)`, `sqrt(slope)` |
 | Quantities | `gap + mm(150)`, `gap * 2`, `gap / 2`, `gap > mm(300)`, `abs(gap)`, `gap.count("mm")`, `gap.part_of(mm(1700))` |
 | Text | `sign == "DRY"`, `sign in ("WET PAINT", "DRY")`, `"PAINT" in sign`, `sign.startswith("WET")`, `sign.endswith("PAINT")` |
-| Units | `m(5)`, `mm(300)`, `gap.count(mm)`, `gap / cm(25)`, `m2(2) / m2(1)`, `gap * m(3)`, `gap / seconds(2)` |
+| Units | `m(5)`, `mm(300)`, `gap.count(mm)`, `gap / cm(25)`, `m2(2) / m2(1)`, `gap * m(3)`, `gap / s(2)` |
 | Collections | `sum([gap, gap], Length.zero())`, `min([gap, m(1)])`, `max([gap, m(1)])`, `sorted([m(1), gap])` |
 | Directions | `bearing(-1).count(deg)`, `bearing(359).turn_to(bearing(1))`, `(bearing(350) + deg(20)).count(deg)`, `mm_per_m(50).over(m(1))` |
 | Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
@@ -182,6 +182,11 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `bearing(350) < bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) > deg(0)` |
 | `bearing(350) - bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(10).turn_to(bearing(350))` |
 | `bearing(350) * 2` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) * 2` |
+| `gap.count()` | Give count a unit, as in d.count(mm) for millimetres. | `gap.count(mm)` |
+| `m(5) < deg(2)` | Compare lengths with m(5) and angles with deg(5). | `m(5) < m(2)` |
+| `m(3) * m(2) > m(5)` | Use one side for a length, or compare the area with m2(5). | `m(3) * m(2) > m2(5)` |
+| `mm_per_m(10) > 5` | Compare a Slope with pct(5) for five percent, or use slope(fall, run). | `mm_per_m(10) > pct(5)` |
+| `pct(mm(60) / m(1))` | A ratio is already a fraction. For a grade, write slope(mm(60), m(1)). | `pct(6)` |
 | `gap > 0` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `gap > Length.zero()` |
 | `m(2) == 2` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `m(2) == m(2)` |
 | `m(1) + 2` | `+` does not work with Length and int. Give the number a unit, such as mm(300) | `m(1) + m(2)` |

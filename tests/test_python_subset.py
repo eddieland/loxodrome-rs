@@ -116,7 +116,7 @@ IMPORTS = {
     "math": {"ceil", "floor", "sin", "sqrt"},
     "typing": {"Literal", "NamedTuple"},
     "loxodrome.rules": {"AtMost", "Length", "Links", "Measured", "NoVerdict", "in_order", "meters", "mm", "rule"}
-    | {"m", "cm", "deg", "seconds", "m2", "bearing", "mm_per_m"}
+    | {"m", "cm", "deg", "s", "m2", "bearing", "mm_per_m", "pct"}
     | {"Drawn", "Example", "draw", "fails", "logarithm", "square_root"},
     "{folder}.kinds": {"Bench", "Post"},
     "{folder}.words": {"longest"},
