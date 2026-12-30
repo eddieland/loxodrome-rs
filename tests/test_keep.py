@@ -71,6 +71,20 @@ def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     assert (tmp_path / "join.html").is_file()
 
 
+def test_replay_fractional_micrometres_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Kept with lox judge at 9811564. The last sample of "Up is as steep
+    # as down" was Length.of_base(2000000.25), rounded to 2000 mm.
+    file = Path(__file__).with_name("chute-height-0.1.0.lox").resolve()
+    run = open_run(file)
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert height == {"count": 2000000.25, "unit": "um", "of": "Length"}
+    [finding] = json.loads(run.output(False)[1])["findings"]
+    assert (finding["key"], finding["measured"]) == ("chute.steep/C", 1797)
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
     file = tmp_path / "park.lox"
     invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
