@@ -22,6 +22,13 @@ description: Move an existing check from another system to loxodrome. Match its 
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.
 
+## Which links did the old checker count?
+
+Forward lists keep written order and repeats. A reverse list gives each
+source once in ascending map ID byte order. Try Z naming X twice and A
+naming X once, with Z first in the table. X sees A then Z. Compare counts
+and first choices after swapping rows and after renaming Z to 0.
+
 ## Ready to keep?
 
 Give the reviewer one short sheet. Fill in each line with evidence or

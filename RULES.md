@@ -99,7 +99,7 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
-For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
+For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. A reverse list gives each source once in ascending map ID byte order, even if it wrote the link several times. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 

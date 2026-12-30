@@ -4,6 +4,11 @@ For the map header, named geometry, survey heights and profiles start with [a pa
 
 What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
+Forward lists preserve written order and repeats. If frame Z names P twice
+and frame A names it once, P carries two distinct frames. The reverse list
+gives A then Z in ascending map ID byte order, even if Z came first.
+Renaming a frame can change which one a rule sees first.
+
 ## How do I add a word?
 
 First decide who needs to know it. Start in the folder with `schema.toml`.

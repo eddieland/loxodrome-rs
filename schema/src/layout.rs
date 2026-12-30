@@ -178,6 +178,23 @@ pub struct Property {
 }
 
 impl Property {
+  pub(crate) fn link_comment(&self) -> &'static str {
+    if self.reverse_of.is_some() {
+      "Each source once, in ascending map ID byte order."
+    } else if self.link == "several" {
+      "Forward links in written order, including repeats."
+    } else {
+      ""
+    }
+  }
+
+  pub(crate) fn comment(&self) -> String {
+    match self.link_comment() {
+      "" => self.about.clone(),
+      note => format!("{} {note}", self.about),
+    }
+  }
+
   pub(crate) fn geometry(&self) -> Option<&'static str> {
     if !self.link.is_empty() {
       return None;

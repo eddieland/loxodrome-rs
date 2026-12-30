@@ -112,6 +112,15 @@ def _loaded(text: str, folder: Path) -> Schema:
     return schema_of(module)
 
 
+@pytest.mark.parametrize("language", ["python", "typescript", "rust"])
+def test_link_comments(tmp_path: Path, language: str) -> None:
+    schema = tmp_path / "schema.toml"
+    schema.write_text(EVERYTHING)
+    text = core.print_schema(language, str(schema))
+    assert "Each source once, in ascending map ID byte order." in text
+    assert "Forward links in written order, including repeats." in text
+
+
 def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
     schema = _loaded(EVERYTHING, tmp_path)
     layout = json.loads(core.print_schema("layout", (tmp_path / "schema.toml").as_posix()))

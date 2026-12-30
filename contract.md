@@ -510,6 +510,10 @@ remains until the next snapshot or withdrawal of that table.
 
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
+Forward lists preserve written order and repetitions. A reverse property
+gives each distinct source once in ascending byte order of its map id,
+including any prefix. This applies to both `link_count` and `link_at`.
+
 The core import `links_to(thing, property, other) -> i32` takes three i32 values.
 It tests membership by id, returning 1 for yes, 0 for no and −1 for unknown.
 The link must be supplied and meet its minimum length. A reverse list requires

@@ -77,6 +77,22 @@ pub(crate) fn open() -> Map {
 }
 
 #[test]
+fn forward_entries_and_distinct_reverse_sources() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[
+      {"id":"Z","likes":["X"]},{"id":"A","likes":["B","X","B"]},
+      {"id":"X","likes":[]},{"id":"B","likes":[]} ]}"#,
+  )
+  .unwrap();
+  let [z, a, x, b] = ["Z", "A", "X", "B"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.links(a, 2).unwrap(), [b, x, b]);
+  assert_eq!(map.links(b, 3).unwrap(), [a]);
+  assert_eq!(map.links(x, 3).unwrap(), [a, z]);
+}
+
+#[test]
 fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
   use crate::map::{ABSENT, Batch};
 

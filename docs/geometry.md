@@ -176,6 +176,21 @@ Move the old file to a safe unused name outside the rules folder, run
 
 What rules ask again and again is a function beside them, as in [`words.py`](../example/playground/words.py), [`words.rs`](../example/playground/words.rs) and [`words.ts`](../example/playground/words.ts).
 
+### What a reverse list holds
+
+With `links = "Walk"` on `Walk.next` and `links = "Walk"`, `reverse = "next"`
+on `Walk.after`, supply only `next` in the rows. Give every walk a list,
+even if it is empty. Read these examples by map ID.
+
+- A writes `next = ["B", "B"]`. A.next gives B twice in written order.
+  B.after gives A once. Its length counts distinct sources.
+- Write rows Z, A, X. Both Z and A name X. X.after gives A then Z.
+  The engine sorts by ascending map ID bytes, including any table prefix.
+  Renaming Z to 0 changes the first source. Swapping rows does not.
+
+A missing source table, an unknown forward field or insufficient survey
+coverage can leave a gap even for a count. See [coverage](../contract.md#map-coverage).
+
 ## A map
 
 [Data in, verdicts out](in-and-out.md) follows a park survey through a nightly Python run, an inspection lookup and a comparison with the last run. See [which fixes can be proved](results.md#when-a-finding-disappears).

@@ -10,7 +10,8 @@ of at least nine already breaks a maximum of eight.
   where allowed. Zero is a known value.
 - An empty link list means no entries. An omitted list can give `missing_link` and leave a
   reverse read uncertain even if nobody else names this thing.
-  Repeats count on the written list. In reverse one source appears once.
+  Forward lists keep written order and repeats. In reverse each source
+  appears once in ascending map ID byte order. Renaming can change the first.
 - An empty table means the table was supplied and had no rows.
   An absent starting table leaves no subjects for a rule to judge.
   Look in `missing_tables`, even when the exit code is zero.
