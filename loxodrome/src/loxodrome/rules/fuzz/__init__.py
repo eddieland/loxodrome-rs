@@ -240,7 +240,12 @@ def _print(report: Record) -> None:
             print(f"  seed {report['seed']}   no map reached the judge", file=sys.stderr)
         return
     status = "incomplete" if "incomplete" in report else "failed" if "failure" in report else "complete"
-    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps{share}   {status}")
+    refused = report.get("refused", 0)
+    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps   {refused} refused{share}   {status}")
+    if first := report.get("first_refusal"):
+        print(f"  first refusal at case {first['index']}", first["finding"]["rule"])
+    for check, count in report.get("refused_checks", {}).items():
+        print(f"  {count} refused by the schema during {check}")
     for kind in ("exceptions", "branches"):
         seen = report[kind]
         label = "branch sides" if kind == "branches" else kind
@@ -301,7 +306,7 @@ def _print(report: Record) -> None:
                         or {
                             k: v
                             for k, v in value.items()
-                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes")
+                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes", "invalid")
                         }
                     ),
                 )

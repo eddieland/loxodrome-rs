@@ -102,6 +102,7 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 - [Check a partly surveyed map](docs/geometry.md#optional-drawings). An unlocated post could be the closest one. A missing optional drawing gives a gap if the rule needs it for a pin. See how to [import drawings from tables](docs/tables.md#when-a-drawing-is-missing).
 - An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
+- [Compare a port](docs/fuzz.md) with the old check on generated maps. Check how many maps ran, how many the schema refused and which exceptions went unreached.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.
 - [Compile once to WebAssembly](page/README.md). The same map, settings and module give the same verdicts across [hosts](docs/wiki/Three-hosts.md).
 

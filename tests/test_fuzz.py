@@ -334,7 +334,8 @@ def test_height_omission_and_real_example() -> None:
 
 
 def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
-    source = PARK / "rules/chute_run.py"
+    # A one-map comparison needs a length finding and no unvisited exceptions.
+    source = PARK / "rules/post_pair.py"
     engine = fuzz(source)
     first = engine.map(1, 0, False)
     findings = json.loads(engine.run(first, "whole", "", [[], []]))["findings"]

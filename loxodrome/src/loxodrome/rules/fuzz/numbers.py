@@ -75,8 +75,14 @@ def coverage(
         entry.setdefault("sites", []).append(literal["site"])
     numbers = sorted(unique.values(), key=lambda n: n["first"])
     report: Record = {"total": len(numbers), "numbers": numbers, "tested": 0, "untouched": 0}
+    # Skipping a map leaves a hole in its literal's five probes. Later
+    # indices still belong to their original numbers.
+    end = cases + len(search.refused)
+    probes = {}
     for number in numbers:
-        number["drawings"] = min(5, max(0, cases - number["first"]))
+        first = number["first"]
+        probes[first] = [i for i in range(first, min(first + 5, end)) if i not in search.refused]
+        number["drawings"] = len(probes[first])
     if not numbers:
         return report
     if "against" in search.checks or search.options["faulty"]:
@@ -125,7 +131,7 @@ def coverage(
                 number.setdefault("stops", []).append({"value": other, "why": str(error)})
                 continue
             accepted.append(other)
-            witness = search.distinguish(alternate, number["first"], number["drawings"])
+            witness = search.distinguish(alternate, probes[number["first"]])
             if witness:
                 drawing = Drawing(search.layout, search.language, witness["map"])
                 name = f"Fuzz {number['file']}:{number['line']} seed {search.options['seed']} case {witness['index']}"
