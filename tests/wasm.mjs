@@ -2,6 +2,7 @@
 // in. `node tests/wasm.mjs`, from the folder above.
 
 import assert from "node:assert/strict";
+import "./verdicts.mjs";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 

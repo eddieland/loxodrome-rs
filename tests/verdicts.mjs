@@ -1,0 +1,58 @@
+// Run the park survey through the public JavaScript host, including trial results.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { judge } from "../page/index.mjs";
+
+const cwd = mkdtempSync("target/survey_");
+try {
+  copyFileSync("tests/park/schema.toml", `${cwd}/schema.toml`);
+  mkdirSync(`${cwd}/rules`);
+  writeFileSync(`${cwd}/rules/chute_survey.py`, `
+from loxodrome.rules import Example, Fail, Pass, Result, Skip, draw, fails, knows_height, mm, rule
+from kinds import Chute
+
+
+@rule("chute.survey", version=1, severity="warning", trial=True)
+def survey(chute: Chute) -> Result:
+    """Ask for the survey on long rides."""
+    if chute.length() < mm(1000):
+        return Skip("short ride")
+    known = knows_height(chute, chute.start())
+    return Pass() if known else Fail("survey missing", at=chute, end=chute.end())
+
+
+EXAMPLES = [
+    Example(
+        "Missing",
+        [draw(Chute, "C", [(0, 0), (2, 0)])],
+        fails("C", "survey missing", at=(0, 0), end=(2, 0)),
+    ),
+    Example("Surveyed", [draw(Chute, "D", geometry=[(0, 0, mm(0)), (2, 0, mm(0))])]),
+]
+`);
+  execFileSync(resolve(".venv/bin/lox"), ["--text", "compile", ".", "--out", "compiled"], {cwd});
+  const layout = readFileSync(`${cwd}/compiled/schema.json`, "utf8");
+  const modules = [readFileSync(`${cwd}/compiled/chute_survey.wasm`)];
+  const map = JSON.stringify({crs:"OGC:CRS84", chute:[
+    {id:"C", geometry:[[0,0,null],[20000,0,null]]},
+    {id:"D", geometry:[[0,0,0],[20000,0,0]]},
+    {id:"S", geometry:[[0,0,null],[1000,0,null]]},
+  ]});
+  const silent = await judge(layout, map, modules);
+  assert.deepEqual(silent.stopped, []);
+  assert.deepEqual(silent.tried.stopped, []);
+  assert.equal(silent.tried.skipped, undefined);
+  const report = await judge(layout, map, modules, {recordPasses:true, recordSkips:true});
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(report.skipped, []);
+  assert.deepEqual(report.tried.skipped, [{key:"chute.survey/S", rule:"chute.survey", subjects:["S"], reason:"short ride"}]);
+  assert.deepEqual(report.tried.passed, ["chute.survey/D"]);
+  assert.deepEqual(report.tried.findings, [{
+    key:"chute.survey/C", rule:"chute.survey", subjects:["C"], version:1, severity:"warning",
+    reason:"survey missing", at:{lat_ndeg:0,lon_ndeg:0}, shown:{end:{lat_ndeg:0,lon_ndeg:20000}},
+  }]);
+} finally {
+  rmSync(cwd, {recursive:true, force:true});
+}

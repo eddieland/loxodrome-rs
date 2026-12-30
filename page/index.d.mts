@@ -15,7 +15,7 @@ export interface Result {
   rule: string;
   subjects: string[];
 }
-export interface Finding extends Result {
+interface CommonFinding extends Result {
   version: number;
   at: Place | null;
   /** No kind in the finding key has geometry. A null pin alone does not imply this. */
@@ -29,13 +29,24 @@ export interface Finding extends Result {
   found?: unknown;
   expected?: string;
   detail?: string;
+  severity: "info" | "warning" | "error";
+  shown: Record<string, Place>;
+}
+export interface NumericFinding extends CommonFinding {
+  reason?: never;
   measured: number;
   bound?: "lower" | "upper";
   unit: string;
-  severity: "info" | "warning" | "error";
   limit: { name: string; value: number; comparison?: "exact" | "rounded" | "count"; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
-  shown: Record<string, Place>;
 }
+export interface DecisionFinding extends CommonFinding {
+  reason: string;
+  measured?: never;
+  bound?: never;
+  unit?: never;
+  limit?: never;
+}
+export type Finding = NumericFinding | DecisionFinding;
 export interface Gap extends Result {
   /** Named witnesses when a missing optional drawing prevented the default pin. */
   shown?: Record<string, Place>;
