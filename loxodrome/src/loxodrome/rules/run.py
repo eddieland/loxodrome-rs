@@ -18,7 +18,7 @@ from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, tol
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
-from loxodrome.rules.rule import Measured, _emitted_type, _numbers
+from loxodrome.rules.rule import Gap, Input, Measured, _emitted_type, _numbers, setting
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 #: A report entry. Use its key to match a comparison across runs.
@@ -274,7 +274,7 @@ class Judge:
         try:
             self._profile, self._override = profile, ""
             self._layout = schema.layout
-            self._section = rule.said(schema)
+            self._section = rule.section(schema)
             self.number = core.open_rule(self._layout, self._section, "", profile)
             facts = json.loads(core.rule_facts(self.number))
         except ValueError as wrong:
@@ -491,7 +491,21 @@ class Judge:
     def _one(self, *things: Thing) -> None:
         try:
             try:
-                measured = self.rule.judge(*things)
+                declaration = self.rule.rule
+                if declaration.plain:
+                    arguments: dict[str, object] = {declaration.limit.name: declaration.limit}
+                    for number in declaration.numbers:
+                        if isinstance(number, Input):
+                            arguments[number.name] = (
+                                setting(number.name, number.of) if number.of else setting(number.name)
+                            )
+                        else:
+                            arguments[number.name] = number
+                    measured = self.rule.judge(*things, **arguments)
+                    if isinstance(measured, Gap):
+                        raise NoVerdict(measured.reason, measured.about)
+                else:
+                    measured = self.rule.judge(*things)
             finally:
                 raise_fault()
             if core.read_status() == 1:

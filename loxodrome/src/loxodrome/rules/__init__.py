@@ -1,6 +1,7 @@
 """Everything that a schema or a rule needs."""
 
 from loxodrome.rules.along import Profile, Reading, height_above, heights, nearest_gap, paired_gap
+from loxodrome.rules.check import check as _check_examples  # noqa: F401
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, position
@@ -21,14 +22,29 @@ from loxodrome.rules.rule import (
     AtMost,
     Band,
     Below,
+    Checked,
+    Comparison,
+    Done,
     Drawn,
     Example,
+    Gap,
     Input,
     Measured,
+    Result,
+    Skip,
+    above,
     also,
+    at_least,
+    at_most,
+    below,
+    check,
+    distance,
     draw,
     emit,
     fails,
+    height_at,
+    knows_height,
+    limit,
     logarithm,
     no_verdict,
     rule,
@@ -39,6 +55,21 @@ from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, is_d
 from loxodrome.rules.settings import When
 
 __all__ = [
+    "Checked",
+    "Comparison",
+    "Done",
+    "Gap",
+    "Result",
+    "Skip",
+    "above",
+    "at_least",
+    "at_most",
+    "below",
+    "check",
+    "distance",
+    "height_at",
+    "knows_height",
+    "limit",
     "When",
     "Area",
     "AtLeast",
