@@ -407,6 +407,31 @@ def test_renaming_a_boundary_pair(tmp_path: Path, source: str, exact: bool) -> N
             assert not result.get("stopped") and result["findings"] == out.findings and result["passed"] == out.passed
 
 
+@pytest.mark.parametrize("direct", [True, False], ids=["settled", "unsettled"])
+def test_within_supplies_the_horizon_for_a_lower_bound(tmp_path: Path, direct: bool) -> None:
+    source = (
+        PAIR.split("EXAMPLES =")[0]
+        .replace("Result,", "Result, Gap,")
+        .replace("within=m(2)", "within=mm(1009)")
+        .replace("mm(1000)", "mm(1009)" if direct else "mm(2000)")
+        .replace("at=post", 'could_grow=Gap("horizon", other), at=post')
+    )
+    if not direct:
+        source = source.replace("distance(post, other)", "distance(post, other) - mm(250)")
+    rule, wasm = compile_rule(tmp_path, source)
+    rows = {"crs": "OGC:CRS84", "post": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [9064, 0]}]}
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+        out = judge.all(record_passes=True)
+    assert not out.findings
+    assert out.passed == (["post.pair/A@B"] if direct else [])
+    gaps = [(g["key"], g["reason"], g["about"]) for g in out.gaps]
+    assert gaps == ([] if direct else [("post.pair/A@B", "horizon", "B")])
+    engine = core.Fuzzer(SCHEMA.layout, [wasm], [], {})
+    guest = json.loads(engine.run(json.dumps(rows), "whole", "", [[], []]))
+    assert not guest.get("stopped") and not guest["findings"]
+    assert guest["passed"] == out.passed and guest["gaps"] == out.gaps
+
+
 def test_inclusive_search_before_rounding(tmp_path: Path) -> None:
     # 9064 nanodegrees east on the equator projects to 1,009,000 micrometres.
     # The next nanodegree is outside, though both readings round to 1009 mm.

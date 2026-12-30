@@ -1150,6 +1150,9 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
+    if rule.pair is not None:
+        # The compiler lists this search among the module's imports.
+        said["reads"] = ["near_pair"]
     if rule.distance_limits:
         said["rule"]["distance_limits"] = rule.distance_limits
     if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):

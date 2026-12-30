@@ -431,6 +431,20 @@ impl Unit {
 }
 
 impl Section {
+  /// A pair's search stops at `within`. This supplies a horizon for a
+  /// bound without imposing the primary limit check on unrelated readings.
+  pub(crate) fn bound_horizon(&self) -> Option<&Value> {
+    if self
+      .reads
+      .as_ref()
+      .is_some_and(|ops| ops.iter().any(|op| op == "near_pair"))
+    {
+      self.rule.reach.as_ref()
+    } else {
+      self.rule.horizon.as_ref()
+    }
+  }
+
   /// Read a rule declaration before a layout is available. Use
   /// [`Self::read`] to check the schema, dependencies and numbers too.
   ///
