@@ -667,6 +667,35 @@ A word takes numbers and gives one: of a thing, a place, a kind or a text, a cou
 
 For a quantity in a map row, the engine multiplies the number and unit factor as `f64` and rounds that product to the nearest whole base unit, with exact halves away from zero. A half in decimal can fall just to one side in binary. To preserve decimal rounding, supply a whole count in the base unit.
 
+### Text tests
+
+`core.text_contains`, `core.text_starts_with` and `core.text_ends_with`
+take `(text, part, bytes)` and return 1 or 0. All numbers are `i32`.
+During a judgement, pass −1 for `bytes` to compare two text numbers.
+Nonnegative numbers index the selected map. −3 minus an index names
+a literal in the **judged rule** even if it never appears as a complete
+map value. A measurement must not use a negative number for its own
+literal. Handle missing (−1) and null (−2) before calling.
+
+For a pattern outside that table, pass zero for `part` and an engine
+list of whole UTF-8 bytes for `bytes`. Rust sends at most 4097 entries.
+Bad handles, malformed UTF-8 and invalid byte values invalidate the rule.
+An oversized list needs only its length checked.
+
+Compare exact contiguous UTF-8 bytes, anchored at the indicated end
+where applicable. No case folding or normalization. Check both lengths
+first. Over 4096 bytes on either side blocks this read with `cannot_measure`
+about `text over 4096 UTF-8 bytes`, including inside one emission. Within
+that bound an empty pattern matches every text. Use the usual `read_status`
+protocol on failure. Map text stays in the engine. Each search is bounded
+by the two lengths and costs the usual native 5000 steps per word,
+including each list operation. Python and TypeScript modules also prepay
+8192 of their own steps per test before the call in either host.
+
+Format 3 and core revision 3 stay the same. Modules from 0.1.0 still run
+unchanged with their matching layout and measurements. A module importing
+these words needs an engine that supplies them.
+
 ## Measurements in a module of their own
 
 A schema can declare measurements that the engine does not have, such as `sag`, and rules in every language call the same module:

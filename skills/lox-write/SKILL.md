@@ -25,6 +25,10 @@ import it and Ruff can edit it. The wheel builds Python.
 
    Read the closest rule and its settings. A field hit means it can read the
    field. A word hit may just be a comment. Extend a suitable rule.
+   For a park notice board, `notice.slow` tests `"SLOW" in notice.words`.
+   Use `notice.words.startswith("SLOW")` or `notice.words.endswith("SLOW")`
+   for the start or end. An empty pattern matches even empty text.
+   Missing input or either text over 4096 UTF-8 bytes leaves a gap.
 2. Say who gets one answer and what passes. **Ask the owner before coding**
    where two answers are plausible. Does equality pass? Which unit, exceptions,
    repeats, ties, absent readings and explicit none? Give a row where the

@@ -1,6 +1,7 @@
 """Read a folder containing `schema.toml` and `rules/`."""
 
 from __future__ import annotations
+import __future__
 
 import ast
 import importlib
@@ -20,7 +21,7 @@ from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
-from loxodrome.rules.schema import Schema, schema_of
+from loxodrome.rules.schema import Schema, _MapText, schema_of
 
 
 class Loaded:
@@ -46,8 +47,17 @@ class Loaded:
         self.examples: list[Example] = getattr(module, "EXAMPLES", [])
         #: Budget multiplier from `budgets.toml` beside the schema.
         self.times = 1
+        helpers: list[types.ModuleType] = []
         #: Names of the measurements that it can ask for.
-        self.measures = named_in(module)
+        self.measures = named_in(module, helpers=helpers)
+        if source is not None:
+            _limit_searches(module, file, source)
+        for helper in helpers:
+            # As in the compiler, only a file at its local import path is a
+            # rule source. A project can also contain a virtual environment.
+            path = Path(*helper.__name__.split(".")).with_suffix(".py")
+            if (origin := getattr(helper, "__file__", None)) and Path(origin).resolve() == path.resolve():
+                _limit_searches(helper, path)
         #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
         self._settings = author or settings.read(file, source)
@@ -392,6 +402,62 @@ def _declared_id(file: Path) -> str | None:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 ids.append(arg.value)
     return ids[0] if len(ids) == 1 else None
+
+
+def _receiver(value: object) -> object:
+    # Python dispatches 'part in text' on text alone. A map value already
+    # knows the byte limit, but a literal or a constant on the right does not.
+    return _MapText(value) if type(value) is str else value
+
+
+class _Searches(ast.NodeTransformer):
+    @staticmethod
+    def receiver(value: ast.expr) -> ast.Call:
+        name = ast.Name(id="<text receiver>", ctx=ast.Load())
+        return ast.copy_location(ast.Call(func=name, args=[value], keywords=[]), value)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.Compare:
+        self.generic_visit(node)
+        for at, op in enumerate(node.ops):
+            if isinstance(op, (ast.In, ast.NotIn)):  # codespell:ignore notin
+                node.comparators[at] = self.receiver(node.comparators[at])
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
+            node.func.value = self.receiver(node.func.value)
+        return node
+
+
+def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None = None) -> None:
+    """Give search receivers the byte limit, even when the rule was imported before Use."""
+    namespace = vars(module)
+    if "<text receiver>" in namespace:
+        return
+    tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    # An editor or test running compile() can pass on its annotation mode.
+    functions_here = (
+        fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace
+    )
+    flags = next((fn.__code__.co_flags for fn in functions_here), 0) & __future__.annotations.compiler_flag
+
+    def functions() -> dict[str, types.CodeType]:
+        code = compile(tree, str(file), "exec", flags, dont_inherit=True)
+        return {one.co_name: one for one in code.co_consts if isinstance(one, types.CodeType)}
+
+    # Compare with the code that was loaded. Never run a decorator or
+    # module body twice, or substitute code from a later edit to the file.
+    before = functions()
+    _Searches().visit(tree)
+    ast.fix_missing_locations(tree)
+    for name, checked in functions().items():
+        fn = namespace.get(name)
+        if not isinstance(fn, types.FunctionType) or fn.__globals__ is not namespace:
+            continue
+        if fn.__code__ == before.get(name) and fn.__code__ != checked:
+            namespace["<text receiver>"] = _receiver
+            fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
 def _import(file: Path) -> types.ModuleType:

@@ -256,12 +256,20 @@ impl Body<'_, '_> {
 
   /// Work out what stands after `in`, once.
   pub(super) fn source(&mut self, list: &Expr, out: &mut Vec<Op>) -> Done<Source> {
+    self
+      .source_or_text(list, out)?
+      .ok_or_else(|| super::text_problem(list.at))
+  }
+
+  /// Only membership accepts text. Leave its handle on the stack
+  /// instead of making a loop. Evaluate the right operand just once.
+  pub(super) fn source_or_text(&mut self, list: &Expr, out: &mut Vec<Op>) -> Done<Option<Source>> {
     if let Kind::Call(function, values, named) = &list.kind
       && let Kind::Name(name) = &function.kind
       && self.is_built_in(name)
     {
       match (name.as_str(), values.as_slice(), named.as_slice()) {
-        ("range", [_] | [_, _] | [_, _, _], []) => return self.range(values, out),
+        ("range", [_] | [_, _] | [_, _, _], []) => return self.range(values, out).map(Some),
         ("enumerate", [inner], _) | ("enumerate", [inner, _], []) => {
           let of = Box::new(self.source(inner, out)?);
           let start = match (values.get(1), named.as_slice()) {
@@ -277,7 +285,7 @@ impl Body<'_, '_> {
               Some((self.keep(&Type::Int, out)[0], start.at))
             }
           };
-          return Ok(Source::Counted(start, of));
+          return Ok(Some(Source::Counted(start, of)));
         }
         ("zip", [_, _, ..], _) => {
           let strict = match named.as_slice() {
@@ -303,7 +311,7 @@ impl Body<'_, '_> {
             let text = "a compiled rule has `zip(…, strict=True)` only outside. Make a list of it: `list(zip(…))`";
             return Err(Problem::new(list.at, text));
           }
-          return Ok(Source::Zip(all, strict.then_some(list.at)));
+          return Ok(Some(Source::Zip(all, strict.then_some(list.at))));
         }
         ("reversed", [inner], []) => {
           let of = Box::new(self.source(inner, out)?);
@@ -313,7 +321,7 @@ impl Body<'_, '_> {
           }
           self.times(&of, out);
           let times = self.keep(&Type::Int, out)[0];
-          return Ok(Source::Back(times, of));
+          return Ok(Some(Source::Back(times, of)));
         }
         _ => {}
       }
@@ -324,13 +332,14 @@ impl Body<'_, '_> {
     }
     let kind = self.value(list, out)?;
     match kind {
+      Type::Text | Type::Choice(_) => Ok(None),
       Type::List(of) | Type::Links(of) => {
         let slots = self.keep(&Type::Place, out);
-        Ok(Source::List(slots[0], *of))
+        Ok(Some(Source::List(slots[0], *of)))
       }
       Type::Tuple(kinds) => {
         let (made, of) = self.gather(&kinds, list.at, out)?;
-        Ok(Source::List(made, of))
+        Ok(Some(Source::List(made, of)))
       }
       other => Err(Problem::new(
         list.at,
@@ -550,30 +559,36 @@ impl Body<'_, '_> {
   pub(super) fn fold(&mut self, name: &str, values: &Expr, more: Option<&Expr>, out: &mut Vec<Op>) -> Done<Type> {
     match name {
       "any" | "all" => {
-        let ends = i32::from(name == "any");
-        let result = self.local(ValType::I32);
-        out.extend([Op::W(W::I32Const(1 - ends)), set(result)]);
-        self.over(values, out, |own, kind, out| {
-          own.holds_true(kind, values.at, out)?;
-          if ends == 0 {
-            out.push(Op::W(W::I32Eqz));
-          }
-          let end = own.loops.last().map_or(0, |ends| ends.0);
-          out.extend([
-            Op::W(W::If(BlockType::Empty)),
-            Op::W(W::I32Const(ends)),
-            set(result),
-            Op::W(W::Br(own.depth - end)),
-            Op::W(W::End),
-          ]);
-          Ok(())
-        })?;
-        out.push(get(result));
+        let source = self.stream(values, out)?;
+        self.any_or_all(name, values, &source, out)?;
         Ok(Type::Bool)
       }
       "sum" => self.sum(values, more, out),
       _ => self.best(name, values, more, out),
     }
+  }
+
+  pub(super) fn any_or_all(&mut self, name: &str, values: &Expr, source: &Source, out: &mut Vec<Op>) -> Done {
+    let ends = i32::from(name == "any");
+    let result = self.local(ValType::I32);
+    out.extend([Op::W(W::I32Const(1 - ends)), set(result)]);
+    self.walk(values, source, out, |own, kind, out| {
+      own.holds_true(kind, values.at, out)?;
+      if ends == 0 {
+        out.push(Op::W(W::I32Eqz));
+      }
+      let end = own.loops.last().map_or(0, |ends| ends.0);
+      out.extend([
+        Op::W(W::If(BlockType::Empty)),
+        Op::W(W::I32Const(ends)),
+        set(result),
+        Op::W(W::Br(own.depth - end)),
+        Op::W(W::End),
+      ]);
+      Ok(())
+    })?;
+    out.push(get(result));
+    Ok(())
   }
 
   fn sum(&mut self, values: &Expr, start: Option<&Expr>, out: &mut Vec<Op>) -> Done<Type> {

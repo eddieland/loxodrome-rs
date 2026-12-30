@@ -1,0 +1,20 @@
+name = "notices"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Notice]
+about = "A notice board in the park."
+
+[kind.Notice.geometry]
+holds = "point"
+required = true
+about = "Where it stands."
+
+[kind.Notice.words]
+holds = "text"
+about = "What the notice board says."
+
+[kind.Notice.part]
+holds = "text"
+may_be_none = true
+about = "A phrase to look for."

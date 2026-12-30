@@ -45,6 +45,7 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Slide", 'const _textReceiver = "SLOW"; const _textReceiver_ = "LOW"; return _textReceiver.includes(_textReceiver_) ? 1 : 0;'),
   count("Walk", "for (const w of inOrder(it.beside, w => -w.pace)) w.nameInFinding(); return it.beside.length;"),
   count("Walk", "for (const w of inOrder(it.beside, w => it.distanceTo(w))) w.nameInFinding(); return it.beside.length;"),
   count("Walk", "return inOrder(it.beside, w => w.pace * 1e308 * 0.0).length;"),
@@ -105,6 +106,9 @@ export const SAME = [
   count("Slide", "return A.has(it.ageGroup ?? \"all\") ? 1 : 0;", "const A = new Set([\"all\"]); export const ALL = [A];"),
   count("Slide", "return Math.round(new Length(-2.5, \"um\").count(\"um\")) * 100 + Math.round(new Length(2.5, \"um\").count(\"um\"));"),
   // Texts of which only some can be.
+  count("Slide", 'const s = it.ageGroup; return s !== null && s.startsWith("tod") ? 1 : 0;'),
+  count("Slide", 'const s = it.ageGroup ?? ""; return "all toddlers".includes(s) && s.endsWith("l") ? 1 : 0;'),
+  count("Slide", 'return "雪🦆".includes("🦆") && "雪".endsWith("") ? 1 : 0;'),
   count("Slide", "let state: \"in\" | \"out\" = \"in\"; if (it.posts.length > 1) state = \"out\"; return soft(state === \"in\" ? \"all\" : \"toddlers\") + (size(it.posts.length) === \"big\" ? 1 : 0);",
     "const soft = (g: \"all\" | \"toddlers\") => g === \"all\" ? 4 : 2; const size = (n: number) => n > 1 ? \"big\" : \"small\";"),
   count("Slide", "return any(it.posts.map((post) => post.ageGroup ?? \"all\")) ? 1 : 0;", "const any = (all: readonly string[]) => all.includes(\"toddlers\");"),
@@ -317,6 +321,9 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", 'return "snow".includes("s", 1) ? 1 : 0;', "one text without offsets"),
+  no("Slide", 'return "snow".slice(1) === "now" ? 1 : 0;', "text.startsWith(part) for a prefix"),
+  no("Slide", 'return "snow".toUpperCase() === "SNOW" ? 1 : 0;', "Fold both texts in the data"),
   no("Slide", "return turns(it).toReversed().length;", "toReversed` on turns"),
   no("Slide", "const bends = turns(it); return bends.toReversed().length;", "toReversed` on turns"),
   no("Slide", "return incoming(it, Frame.posts).length;", "give a reverse list of this kind"),
@@ -413,7 +420,7 @@ export const REFUSED = [
   no("Slide", "return { at: it.start(), value: it.posts.length };", "in this order"),
   no("Slide", "outer: for (const a of [1]) for (const b of [2]) { if (a < b) continue outer; } return 1;", "innermost loop|cannot|no such statement"),
   no("Slide", "let n; n = 3; return n;", "give this a value here"),
-  no("Slide", "return it.posts.length > 1 ? \"a\".length : 0;", "cannot ask|only a list"),
+  no("Slide", "return it.posts.length > 1 ? \"a\".length : 0;", "compare two texts with text.includes"),
   no("Slide", "const group = it.ageGroup; return typeof group === \"string\" ? 1 : 0;", "ask for `null` instead"),
   no("Slide", "return it.start() === it.end() ? 1 : 0;", "cannot compare Place and Place"),
   no("Chute", "const pit = it.into; const depth = pit.depth; const is = depth !== null; return is && depth > mm(1) ? 1 : 0;", "Ask first in the same line|ask first in the same line"),

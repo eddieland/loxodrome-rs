@@ -60,6 +60,9 @@ A profile and a reading in [[Along a line]] each occupy one integer, like a plac
 The choice of `nearest_gap` or `paired_gap` sets a selector at compile time. The compiler can check for a length such as `mm(850)`. Only the engine can tell whether the walk is long enough for `first`. Use `up_to` to accept a shorter walk.
 
 A module imports only the words of the engine that its rule uses.
+For `part in text` the compiler evaluates the part and then the text
+once each. It selects list membership or a [text test](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#text-tests)
+by type. Text tests pay for the bounded scan before calling the engine.
 
 ## Lines for a profiler
 

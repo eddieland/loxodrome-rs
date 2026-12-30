@@ -35,7 +35,14 @@ pub fn print(layout: &Layout) -> String {
   for (table, kind) in &layout.kinds {
     for (name, one) in &kind.properties {
       if let (Some(choices), true) = (&one.choices, one.of == *table) {
-        choice(&mut out, &format!("{}{}", kind.class, camel(name)), choices, &one.about);
+        let (_, first) = layout.number(name, one);
+        choice(
+          &mut out,
+          &format!("{}{}", kind.class, camel(name)),
+          choices,
+          &one.about,
+          first,
+        );
       }
     }
     one_kind(&mut out, layout, table, kind);
@@ -142,7 +149,7 @@ fn held_as(held: &Held, any: bool) -> String {
   }
 }
 
-fn choice(out: &mut String, class: &str, choices: &[String], about: &str) {
+fn choice(out: &mut String, class: &str, choices: &[String], about: &str, first: usize) {
   let names: Vec<_> = choices.iter().map(|choice| variant(choice)).collect();
   let _ = write!(
     out,
@@ -150,6 +157,18 @@ fn choice(out: &mut String, class: &str, choices: &[String], about: &str) {
      impl printed::Said for {class} {{\n  fn said(self) -> loxodrome_rules::Json {{\n    {choices:?}[self as usize].into()\n  }}\n}}\n",
     names.join(",\n  "),
   );
+  // Use the same text numbers as the accessor, on either side of a test.
+  let _ = writeln!(
+    out,
+    "impl From<{class}> for loxodrome_rules::TextPattern<'_> {{\n  fn from(value: {class}) -> Self {{\n    Self::Field(printed::choice_text({first}, value as i32))\n  }}\n}}\nimpl {class} {{"
+  );
+  for method in ["contains", "starts_with", "ends_with"] {
+    let _ = writeln!(
+      out,
+      "  pub fn {method}<'a>(self, part: impl Into<loxodrome_rules::TextPattern<'a>>) -> bool {{\n    printed::choice_text({first}, self as i32).{method}(part)\n  }}"
+    );
+  }
+  out.push_str("}\n");
 }
 
 /// `RopeNet` for `rope-net`.
@@ -202,8 +221,6 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
      pub fn draw(id: &str, at: &[(f64, f64)]) -> loxodrome_rules::Drawn {{\n    loxodrome_rules::Drawn::new::<Self>(id, at)\n  }}\n"
   );
   for (name, one) in &kind.properties {
-    // A text that can be anything has no number that a module could know.
-    let free = one.holds == "str" && one.choices.is_none();
     let holds = holds(layout, name, one);
     let said = if one.link == "one" {
       "printed::To"
@@ -227,37 +244,35 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       "\n  /// {}\n  pub const {upper}: printed::Property<{drawn}> = printed::Property::new({name:?}, {number});\n",
       one.comment()
     );
-    if !free {
-      if one.geometry().is_some() {
-        let number = layout.number(name, one).0;
-        let (gives, suffix) = if one.required {
-          (holds.clone(), ".expect(\"required geometry\")")
-        } else {
-          (format!("Option<{holds}>"), "")
-        };
-        let _ = writeln!(
-          out,
-          "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
-          one.comment()
-        );
-        continue;
-      }
-      let (gives, read) = read(layout, name, one, &holds);
-      if one.required && one.link.is_empty() {
-        let number = layout.number(name, one).0;
-        let _ = write!(
-          out,
-          "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    printed::required(self.0, {number})\n  }}\n",
-          one.comment()
-        );
-        continue;
-      }
-      let _ = write!(
+    if one.geometry().is_some() {
+      let number = layout.number(name, one).0;
+      let (gives, suffix) = if one.required {
+        (holds.clone(), ".expect(\"required geometry\")")
+      } else {
+        (format!("Option<{holds}>"), "")
+      };
+      let _ = writeln!(
         out,
-        "\n  /// {}\n  ///\n  /// # Errors\n  /// An omitted value, incomplete link or missing target leaves a gap. Propagate it with `?`.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
+        "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
         one.comment()
       );
+      continue;
     }
+    let (gives, read) = read(layout, name, one, &holds);
+    if one.required && one.link.is_empty() {
+      let number = layout.number(name, one).0;
+      let _ = write!(
+        out,
+        "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    printed::required(self.0, {number})\n  }}\n",
+        one.comment()
+      );
+      continue;
+    }
+    let _ = write!(
+      out,
+      "\n  /// {}\n  ///\n  /// # Errors\n  /// An omitted value, incomplete link or missing target leaves a gap. Propagate it with `?`.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
+      one.comment()
+    );
   }
   out.push_str("}\n");
 }
@@ -294,6 +309,17 @@ fn read(layout: &Layout, name: &str, one: &Property, holds: &str) -> (String, St
       format!("Vec<{holds}>"),
       format!("printed::several({at}, {})", one.minimum()),
     );
+  }
+  // Examples supply a String. A rule reads a handle to the map's text.
+  if one.holds == "str" && one.choices.is_none() {
+    return if one.optional {
+      (
+        "Option<loxodrome_rules::Text>".into(),
+        format!("printed::maybe_text({at})"),
+      )
+    } else {
+      ("loxodrome_rules::Text".into(), format!("printed::text({at})"))
+    };
   }
   let gives = if one.optional {
     format!("Option<{holds}>")

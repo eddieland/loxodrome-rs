@@ -30,6 +30,43 @@ def hits(folder: Path, *args: str) -> dict[str, Any]:
     return {r["id"]: r for r in result["rules"]}
 
 
+def test_find_text_tests_by_compiled_operation() -> None:
+    notices = Path("tests/notices")
+    both = {"notice.match", "notice.slow"}
+    assert hits(notices, "text:contains", "Notice.words").keys() == both
+    assert hits(notices, "measure:text_contains").keys() == both
+    for operation in ("starts_with", "ends_with"):
+        assert list(hits(notices, "text:" + operation)) == ["notice.match"]
+    assert not hits(PLAY, "text:contains")
+
+
+def test_text_catalogue_before_and_after_compilation(tmp_path: Path) -> None:
+    notices = Path("tests/notices")
+    shutil.copy(notices / "schema.toml", tmp_path)
+    for question, operation, expression in (
+        ("contains a substring", "contains", "part in text"),
+        ("starts with a prefix", "starts_with", "text.startswith(part)"),
+        ("ends with a suffix", "ends_with", "text.endswith(part)"),
+    ):
+        [word] = json.loads(find(tmp_path, "--words", *question.split(), "--json"))["measurements"]
+        assert word["name"] == "text_" + operation
+        assert word["signature"] == expression + " -> bool"
+        assert word["rule"] is None and word["kinds"] == ["Notice"]
+        answer = json.loads(find(notices, "text:" + operation, "--json"))
+        [example] = answer["measurements"]
+        assert example["rule"] in {r["id"] for r in answer["rules"]}
+        assert example == word | {"rule": example["rule"]}
+
+    # The park has only choices, including the one inherited by Net and Slide.
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    [prefix] = json.loads(find(tmp_path, "--words", "startswith", "--json"))["measurements"]
+    assert prefix["kinds"] == ["Frame", "Net", "Post", "Property", "Slide"]
+    (tmp_path / "schema.toml").write_text(
+        'name = "bare"\nversion = 1\ncrs = "OGC:CRS84"\n[kind.Post]\nabout = "A post."\n'
+    )
+    assert not json.loads(find(tmp_path, "--words", "substring", "--json"))["measurements"]
+
+
 def test_first_search_distinguishes_an_empty_folder(tmp_path: Path) -> None:
     shutil.copy(PLAY / "schema.toml", tmp_path)
     (tmp_path / "rules").mkdir()
@@ -692,7 +729,7 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
         if isinstance(node, ast.FunctionDef) and node.returns
     }
     found = measurements.search(schema, "", {})
-    assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
+    assert signatures == {m.signature for m in found if m.source in {"kinds.py", "measures/"}}
     own = next(m for m in found if m.name == "own_crossings")
     assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide", "Walk"]
     assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
