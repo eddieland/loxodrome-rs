@@ -29,7 +29,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         epilog=(
             "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, required:Walk.kerb, "
             "judge:Post, report:Slide, measure:sand, text:contains, search:near, search:Frame, geometry:point, "
-            "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
+            "height, angle, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
     )
     parser.add_argument(
@@ -315,6 +315,7 @@ class _Query:
                     "via",
                     "geometry",
                     "height",
+                    "angle",
                     "measure",
                     "text",
                     "search",
@@ -355,6 +356,8 @@ class _Query:
             return self.fields.get(key, key) == u.name and (not u.on or one in self.related[u.on])
         if u.type == "search":
             return name == u.name or key in self.related.get(u.target, set())
+        if u.type == "angle":
+            return name == "angle" or (cat == "angle" and name == u.name)
         if u.type == "height":
             return (
                 name == "height"

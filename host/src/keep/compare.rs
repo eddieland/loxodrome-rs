@@ -56,6 +56,23 @@ pub(super) fn answers(old: &Value, new: &Value, engine: &str) -> (bool, String) 
         .join(", ")
     )
   };
+  // Give the repair once per newly stopped rule, without repeating the
+  // example at all four origins or changing the saved comparison.
+  for (before, after) in [(old, new), (&old["tried"], &new["tried"])] {
+    if same || before["stopped"] == after["stopped"] {
+      continue;
+    }
+    for stop in after["stopped"].as_array().into_iter().flatten() {
+      let why = stop["why"].as_str().unwrap_or_default();
+      if let Some(detail) = why.lines().find(|s| s.contains(": expected a schema gap on "))
+        && !before["stopped"].as_array().is_some_and(|saved| saved.contains(stop))
+      {
+        let file = stop["file"].as_str().unwrap_or_default();
+        let example = detail.strip_prefix(&format!("{file}: ")).unwrap_or(detail);
+        line.push_str(&format!(". Example {}", example.trim_end_matches('.').escape_debug()));
+      }
+    }
+  }
   if engine != VERSION {
     line.push_str(&format!(". Different engine (saved {engine}, now {VERSION})"));
   } else {

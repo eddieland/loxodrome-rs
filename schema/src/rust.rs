@@ -48,6 +48,9 @@ pub fn print(layout: &Layout) -> String {
     one_kind(&mut out, layout, table, kind);
   }
   measures(&mut out, layout);
+  if layout.angles() {
+    out.push_str(crate::angles::RUST);
+  }
   out
 }
 
@@ -198,7 +201,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     && kind
       .properties
       .values()
-      .any(|p| p.required && p.geometry().is_some() && p.holds.ends_with("_z"))
+      .any(|p| p.geometry().is_some() && p.holds.ends_with("_z"))
   {
     let _ = writeln!(out, "\nimpl loxodrome_rules::WithSurvey for {class} {{}}");
   }

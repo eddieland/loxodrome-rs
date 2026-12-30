@@ -113,7 +113,9 @@ class Folder:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
         one = self.rules[file]
         declared = one.said(self.schema)
-        inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, lines]
+        flags = ["--lines"] if lines else []
+        flags.extend(["--kinds", self.schema.module.__name__])
+        inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, flags]
         if one.rule._received:
             inputs.append("compared decorator settings v1")
         key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
@@ -121,7 +123,6 @@ class Folder:
         if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
             self.reused += 1
             return
-        flags = ["--lines"] if lines else []
         if compile_rule(file, base, module, declared, one.times, flags, key):
             raise SchemaError("compilation failed, see compiler diagnostic")
 

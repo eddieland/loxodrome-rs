@@ -4,7 +4,7 @@ use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Property, Schema, TOO_LARGE, UNKNOWN};
+use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Ordinate, Property, Schema, UNKNOWN, integer};
 use crate::map::ABSENT;
 
 const CRS: &str = "OGC:CRS84";
@@ -73,7 +73,7 @@ pub(super) fn required(batch: &mut Batch<'_>, p: &Property, values: &[Option<&Va
     .iter()
     .enumerate()
     .map(|(i, v)| {
-      if let Some(n) = v.and_then(Value::as_i64).filter(|n| (*n as f64).abs() < TOO_LARGE) {
+      if let Some(n) = v.and_then(integer) {
         return n as f64;
       }
       let why = if v.is_none_or(Value::is_null) {
@@ -88,7 +88,7 @@ pub(super) fn required(batch: &mut Batch<'_>, p: &Property, values: &[Option<&Va
   Cells::Numbers(numbers)
 }
 
-fn scaled(p: &Property, z: i64) -> Option<i64> {
+pub(crate) fn scaled(p: &Property, z: i64) -> Option<i64> {
   let factor = match p.unit.as_deref()? {
     "m" => 1_000_000,
     "mm" => 1000,
@@ -105,7 +105,11 @@ fn valid_height(z: i64) -> Option<i64> {
 pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>, bad: &mut Defects, base: bool) {
   if let Some(p) = schema.of(batch.kind).find(|p| p.geometry()) {
     let raw = row.values.get(&p.name).unwrap_or(&Value::Null);
-    if !raw.is_null() || p.required {
+    if raw.is_null() && !p.required {
+      if row.values.contains_key(&p.name) {
+        batch.survey.null_plans.insert(i);
+      }
+    } else {
       let first = batch.lat_ndeg.len();
       if let Err(why) = read_line(raw, p, batch, i, base) {
         batch.lon_ndeg.truncate(first);
@@ -143,7 +147,8 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
       .as_array()
       .filter(|v| v.len() == 2 || (v.len() == 3 && p.survey() != 0))
       .ok_or_else(|| format!("vertex {i} does not match {}", p.holds))?;
-    let (Some(x), Some(y)) = (point[0].as_i64(), point[1].as_i64()) else {
+    let read = |value: &Value| value.as_number().and_then(super::coordinate);
+    let (Some(x), Some(y)) = (read(&point[0]), read(&point[1])) else {
       return Err(format!("vertex {i} needs integer longitude then latitude in ndeg"));
     };
     batch.lon_ndeg.push(x);
@@ -151,7 +156,7 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
     if p.survey() != 0 {
       let z = point
         .get(2)
-        .and_then(Value::as_i64)
+        .and_then(integer)
         .and_then(|n| if base { valid_height(n) } else { scaled(p, n) });
       if base && z.is_none() && point.get(2) != Some(&Value::Null) {
         return Err("expected a height in whole micrometres or null".into());
@@ -299,16 +304,18 @@ impl<'de> Visitor<'de> for Vertices<'_, 'de> {
   fn visit_seq<A: SeqAccess<'de>>(self, mut vertices: A) -> Result<(), A::Error> {
     let first = self.1.lat_ndeg.len();
     if self.0.survey() == 0 {
-      while let Some([x, y]) = vertices.next_element::<[i64; 2]>()? {
+      while let Some([Ordinate(x), Ordinate(y)]) = vertices.next_element::<[Ordinate; 2]>()? {
         self.1.lon_ndeg.push(x);
         self.1.lat_ndeg.push(y);
       }
     } else {
-      while let Some((x, y, z)) = vertices.next_element::<(i64, i64, Option<i64>)>()? {
+      while let Some((Ordinate(x), Ordinate(y), z)) =
+        vertices.next_element::<(Ordinate, Ordinate, Option<Ordinate>)>()?
+      {
         let height = match z {
           None if self.0.survey() == 2 => ABSENT,
           _ => z
-            .and_then(|v| scaled(self.0, v))
+            .and_then(|Ordinate(v)| scaled(self.0, v))
             .ok_or_else(|| A::Error::custom("height"))?,
         };
         self.1.lon_ndeg.push(x);

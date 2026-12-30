@@ -67,6 +67,7 @@ pub mod rules {
     chute_surveys,
     chute_enters,
     chute_turns,
+    chute_bend,
     chute_shade,
     chute_ends,
     chute_grade,

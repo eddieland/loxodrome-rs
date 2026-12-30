@@ -322,7 +322,7 @@ def test_height_omission_and_real_example() -> None:
             break
     else:
         pytest.fail("never reached the far-end limit")
-    assert any(name.endswith("[1].height") for _, name in layout.omit(data, 0))
+    assert any(name.endswith("[1].height") for _, name, _ in layout.omit(data, 0))
     code = Drawing(layout, ".py", data).example("survey", answer)
     # Only evaluate a drawing made here from the repository's own schema.
     names = {f.__name__: f for f in (Example, Length, draw, fails, no_verdict, Chute)}

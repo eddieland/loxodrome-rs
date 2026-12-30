@@ -12,6 +12,7 @@ from math import isfinite, log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
@@ -48,8 +49,8 @@ class Limit:
         of: type[Quantity] | None = None,
         *,
         exact: bool | None = None,
-        value: int | Length | None = None,
-        range: tuple[int | Length, int | Length] | None = None,
+        value: float | Length | None = None,
+        range: tuple[float | Length, float | Length] | None = None,
         why: str | None = None,
     ) -> None:
         Limit._record(self, value=value, range=range, why=why)
@@ -129,11 +130,11 @@ class Band(Limit):
         of: type[Quantity] | None = None,
         *,
         exact: bool | None = None,
-        value: int | Length | None = None,
-        range: tuple[int | Length, int | Length] | None = None,
+        value: float | Length | None = None,
+        range: tuple[float | Length, float | Length] | None = None,
         why: str | None = None,
-        upper_value: int | Length | None = None,
-        upper_range: tuple[int | Length, int | Length] | None = None,
+        upper_value: float | Length | None = None,
+        upper_range: tuple[float | Length, float | Length] | None = None,
         upper_why: str | None = None,
     ) -> None:
         super().__init__(name, of, exact=exact, value=value, range=range, why=why)
@@ -594,7 +595,7 @@ def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None
     Omit unknown properties. Passing both a positional drawing and the
     same named geometry, or several positions for a point, raises SchemaError.
     """
-    from loxodrome.rules.drawing import GeoLineMaybeZ, Geometry, GeoPoint, GeoPolygon
+    from loxodrome.rules.drawing import GeoLineMaybeZ, GeoPoint, GeoPolygon
 
     if positions:
         column = next((p for p in kind.schema.of(kind) if issubclass(p.type, Geometry)), None)
@@ -640,7 +641,7 @@ class Expected:
     def __init__(
         self,
         on: str,
-        value: Value | None,
+        value: Quantity | float | None,
         at: tuple[float, float] | None,
         reason: str,
         shown: dict[str, tuple[float, float]] | None = None,
@@ -664,10 +665,12 @@ class Expected:
         return self
 
 
-def fails(on: str, value: Value, *, at: tuple[float, float] | None = None, **shown: tuple[float, float]) -> Expected:
+def fails(
+    on: str, value: Quantity | float, *, at: tuple[float, float] | None = None, **shown: tuple[float, float]
+) -> Expected:
     """Expect a finding on a subject, link or emitted key.
 
-    Use `"A"` or `"A/B"` without the rule prefix. Give a count or a
+    Use `"A"` or `"A/B"` without the rule prefix. Give a whole count or a
     quantity such as `mm(299)`. Omit `at` to require a finding without
     a pin when no kind in the key declares geometry. The pin `at` and any named places from
     `show` are local (east, north) pairs in metres. Use `.breaking(name)`
@@ -730,6 +733,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
+    if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):
+        said["requires_optional_drawings"] = True
     if called := editions(schema, measures):
         said["measures"] = called
     return json.dumps(said, allow_nan=False, default=_no_value)
@@ -755,6 +760,9 @@ def _expected(one: Expected) -> dict[str, Any]:
 def _plain(value: Any) -> Any:
     """A quantity in its smallest unit, with its name. Everything else is JSON already."""
     if isinstance(value, (list, tuple)):
+        if len(value) == 3 and isinstance(value[2], Length) and hasattr(value[2], "_given"):
+            count, unit = value[2]._given
+            return [_plain(value[0]), _plain(value[1]), {"count": count, "unit": unit, "of": "Length"}]
         return [_plain(one) for one in value]
     if not isinstance(value, Quantity):
         return value

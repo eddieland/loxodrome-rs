@@ -213,7 +213,9 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
     Searching from a thing excludes itself. Searching from its place can
     return that same thing. Ties use id order. Points in an area have zero
-    distance to it. Declare enough `reach` on the rule.
+    distance to it. Declare enough `reach` on the rule. An unlocated row
+    of the requested kind leaves the matches available. A breach stands,
+    but a pass or empty return becomes a gap naming that row.
 
     A missing table, an incomplete survey or a rejected row can raise
     NoVerdict, including during iteration. A prefix can still be usable.
@@ -224,17 +226,30 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     return result
 
 
+def near_drawn(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
+    """Search only drawn neighbours. The centre still needs a place.
+
+    This allows a pass despite unlocated members of the requested kind.
+    Missing tables, rejected rows and survey edges still matter as for `near`.
+    """
+    result = _near(kind, to, within, False, drawn=True)
+    assert result is not None
+    return result
+
+
 def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near] | None:
     """Search as for `near`, returning None if the survey cannot cover the search.
 
-    An empty sequence is a completed search. None keeps a pending gap.
+    Unlocated rows still prevent a pass. None keeps a pending gap.
     Use `Measured(n).so_far()` only when the completed searches prove a
     lower bound. Other missing data can still raise NoVerdict.
     """
     return _near(kind, to, within, True)
 
 
-def _near(kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool) -> Sequence[_Near] | None:
+def _near(
+    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False
+) -> Sequence[_Near] | None:
     try:
         kinds: list[type[Thing]] = _now.kinds if hasattr(_now, "kinds") else []
         if not (isinstance(kind, type) and issubclass(kind, Thing) and kind.table):
@@ -248,7 +263,9 @@ def _near(kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool
             if issubclass(one, kind):
                 core.list_add(numbers, number)
         core.why()
-        if if_covered:
+        if drawn:
+            find = core.near_place_drawn if isinstance(to, Place) else core.near_thing_drawn
+        elif if_covered:
             find = core.near_place_if_covered if isinstance(to, Place) else core.near_thing_if_covered
         else:
             find = core.near_place if isinstance(to, Place) else core.near_thing
@@ -495,6 +512,7 @@ __all__ = [
     "measurement",
     "named_in",
     "near",
+    "near_drawn",
     "near_if_covered",
     "raise_fault",
 ]

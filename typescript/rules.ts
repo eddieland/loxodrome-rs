@@ -65,9 +65,18 @@ const unitsOf = (quantity: object) => (quantity.constructor as unknown as { unit
 /** Half away from zero. */
 const whole = (count: number): number => Math.sign(count) * Math.round(Math.abs(count));
 
+type LengthUnit = "um" | "mm" | "cm" | "m" | "km" | "in" | "ft";
+
 /** A length: `mm(300)`, `meters(1.5)` or `new Length(7, "ft")`. */
-export class Length extends Quantity<"Length", "um" | "mm" | "cm" | "m" | "km" | "in" | "ft"> {
+export class Length extends Quantity<"Length", LengthUnit> {
   static readonly units = { um: 1, mm: 1e3, cm: 1e4, m: 1e6, km: 1e9, in: 25_400, ft: 304_800 };
+
+  /** Only for drawing a survey. Keep a fraction lost on conversion to micrometres. */
+  readonly _given?: { count: number; unit: LengthUnit; of: "Length" };
+  constructor(count: number, unit?: LengthUnit) {
+    super(count, unit);
+    if (unit !== undefined && this.count(unit) !== count) this._given = { count, unit, of: "Length" };
+  }
 }
 
 export const mm = (count: number): Length => new Length(count, "mm");
@@ -217,7 +226,9 @@ export class Thing {
     try {
       for (const name of properties) {
         const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
-        if (link?.minimum !== undefined) {
+        if (name === (this.constructor as typeof Thing)._drawing?.[0]) {
+          if (core.drawing_state(this._number, -1) < 0) return false;
+        } else if (link?.minimum !== undefined) {
           if (core.written(this._number, link.number) < 0) return false;
         } else {
           void this[name];
@@ -229,6 +240,11 @@ export class Thing {
       throw why;
     }
   }
+}
+
+/** A plan is present, regardless of the heights. No gap for omission or null. */
+export function isDrawn(thing: Thing): boolean {
+  return core.drawing_state(thing._number, -1) === 1;
 }
 
 function drawingDistance(value: number): Length {
@@ -465,26 +481,32 @@ export function _measuredOrNone<T>(name: string, types: string, given: Given, ma
  * Everything of a kind that is so near to a place or a thing, seen from above, the nearest first. Between two that are as
  * near, the lower id decides. A thing does not find itself, but a place finds the thing that it is on. What lies in an
  * area is not away from it at all. The rule has to say how far it looks, with `reach`, or it stops here.
+ * Unlocated neighbours allow findings but turn a pass into a gap. See nearDrawn.
  * That counts from what is judged: from a thing that a link leads to, less is left, and beyond it there is no verdict.
  */
 export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
-  return neighboursOf(kind, to, within, false)!;
+  return neighboursOf(kind, to, within, "all")!;
+}
+
+/** Count only drawn neighbours. The centre and survey coverage are still required. */
+export function nearDrawn<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
+  return neighboursOf(kind, to, within, "drawn")!;
 }
 
 /** Like near, but outside the survey return null and keep a gap unless the rule gives { value, soFar: true }. */
 export function nearIfCovered<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] | null {
-  return neighboursOf(kind, to, within, true);
+  return neighboursOf(kind, to, within, "covered");
 }
 
-function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, ifCovered: boolean): T[] | null {
+function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, mode: "all" | "covered" | "drawn"): T[] | null {
   if (!kind._kinds.length) return fault("near finds a kind of the schema");
   if (!(within instanceof Length)) return fault(`near takes a length, and not ${within}`);
   const kinds = passedList(kind._kinds);
   const number = passed(to);
   core.why();
   const find = to instanceof Place
-    ? (ifCovered ? core.near_place_if_covered : core.near_place)
-    : (ifCovered ? core.near_thing_if_covered : core.near_thing);
+    ? (mode === "drawn" ? core.near_place_drawn : mode === "covered" ? core.near_place_if_covered : core.near_place)
+    : (mode === "drawn" ? core.near_thing_drawn : mode === "covered" ? core.near_thing_if_covered : core.near_thing);
   const found = find(number, kinds, passed(within));
   if (found === -2) return null;
   if (found >= 0) {
@@ -736,7 +758,7 @@ export function draw<K extends Kind>(
   const [name, shape] = kind._drawing!;
   if (heights && heights.length !== at.length) throw new Error("one height per vertex");
   const path = shape === "point" ? at[0] : shape === "polygon" ? { shell: at }
-    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,plain(heights?.[i] ?? null)]) : at;
+    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,heights?.[i]?._given ?? plain(heights?.[i] ?? null)]) : at;
   return { kind, id, values: { ...values, [name]: path } };
 }
 

@@ -250,7 +250,7 @@ page-rules:
 # Fixtures in all three languages and the cases specific to one or two.
 say_more = permit_signed walk_pace walk_middle walk_outline post_entries post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_band chute_run \
-           pit_size pit_sides chute_drops post_rope slide_total chute_shade post_clear chute_enters chute_turns post_room chute_grade
+           pit_size pit_sides chute_drops post_rope slide_total chute_bend chute_shade post_clear chute_enters chute_turns post_room chute_grade
 park_rs = $(park_all) post_doubles post_stops post_keeps
 park_ts = $(park_all) post_doubles post_stops post_fills post_counts
 park_py = $(park_all) slide_late
@@ -406,17 +406,16 @@ test-package: page ## Pack the npm module, check its types and compare its repor
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
 
+survey_rules = chute_drop chute_exit edging_close bench_lawn bench_drawn walk_peak
 .PHONY: test-geometry
 test-geometry: page/engine.wasm types ## Check the park survey with all three compilers and hosts
 	cargo build -q --locked -p loxodrome-host
 	$(schema) layout tests/survey/schema.toml > target/survey.json
-	$(call module,tests/survey/rules/chute_drop.py,target/chute_drop.py.wasm)
-	$(call module,tests/survey/rules/chute_exit.py,target/chute_exit.py.wasm)
-	$(call rust,tests/survey,chute_drop,target/chute_drop.rs.wasm)
-	$(call rust,tests/survey,chute_exit,target/chute_exit.rs.wasm)
-	$(call script,tests/survey,chute_drop,target/chute_drop.ts.wasm)
-	$(call script,tests/survey,chute_exit,target/chute_exit.ts.wasm)
+	$(foreach name,$(survey_rules),$(call module,tests/survey/rules/$(name).py,target/$(name).py.wasm) && ) true
+	$(foreach name,$(survey_rules),$(call rust,tests/survey,$(name),target/$(name).rs.wasm) && ) true
+	$(foreach name,$(survey_rules),$(call script,tests/survey,$(name),target/$(name).ts.wasm) && ) true
 	node tests/geometry.mjs
+	node tests/table-search.mjs
 
 # Give the Rust and TypeScript fixtures the Python defaults without putting
 # a second set of settings beside a decorated rule.

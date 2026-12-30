@@ -82,7 +82,12 @@ pub struct Session {
   /// How many numbers of lines that were made are used up.
   made: Thing,
   along: along::Along,
-  places: Shelf<Place>,
+  // Keep the owner of an undrawn place until the operation that uses it.
+  // Only a ticket outside the shelf is expired.
+  places: Shelf<Result<Place, Thing>>,
+  // Old modules see −1 for an absent place. Keep its cause for a search
+  // without changing that value into a pin or a valid vertex.
+  legacy_place: Option<Thing>,
   lists: Shelf<Vec<f64>>,
   /// Incomplete searches and the first thing beyond the certain prefix.
   prefixes: Vec<(i32, Thing)>,
@@ -130,6 +135,8 @@ impl BadAnswer {
 pub(crate) struct Judgement {
   /// Resolve negative text numbers against the rule that made this call.
   pub(crate) text_rule: Option<i32>,
+  pub(crate) optional_drawings: bool,
+  pub(crate) legacy_example: bool,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -158,6 +165,13 @@ pub(crate) struct Judgement {
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, String)>,
+  // An incomplete search still supplies measurements. Only a breach
+  // can settle it. Searches inside a callback belong to that target.
+  pub(crate) unlocated: Option<Thing>,
+  pub(crate) local_search: Option<Thing>,
+  // A place may be obtained before opening its emission. An unused
+  // request for a missing drawing still blocks the outer judgement.
+  pending_places: BTreeMap<i32, Thing>,
   // Only an explicit bound of the right kind can settle this read.
   unfinished: Option<Unfinished>,
   /// A word was used incorrectly, even if the caller ignored its return value.
@@ -236,6 +250,7 @@ pub(crate) enum Failure {
 
 /// One candidate, pending until the rule completes this call.
 pub(crate) struct Emission {
+  pub local_search: Option<Thing>,
   pub target: Destination,
   pub bound: Option<Bound>,
   pub gap: Option<Failure>,
@@ -455,7 +470,7 @@ impl Session {
     if let Some(rule) = self.active.replace(rule) {
       let mut call = std::mem::take(&mut self.call);
       // Save the judge's pins before retiring the rule's tickets.
-      let emission_places = call.emission_pins().map(|pin| self.place(*pin)).collect();
+      let emission_places = call.emission_pins().map(|pin| self.peek_place(*pin)).collect();
       self.parents.push(SuspendedJudgement {
         rule,
         call,
@@ -484,6 +499,8 @@ impl Session {
 
   pub(crate) fn start(&mut self, first: i32, second: i32) {
     self.clear();
+    self.call.optional_drawings = true;
+    self.call.legacy_example = false;
     for thing in [first, second] {
       if let Some(thing) = self.touch(thing) {
         self.call.named.push(thing);
@@ -512,6 +529,9 @@ impl Session {
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;
+    self.call.unlocated = None;
+    self.call.local_search = None;
+    self.call.pending_places.clear();
     self.call.unfinished = None;
     self.call.wrong_look = None;
     self.call.near_error = None;
@@ -522,6 +542,7 @@ impl Session {
     self.views.clear();
     self.along.clear();
     self.places.clear();
+    self.legacy_place = None;
     self.lists.clear();
     self.prefixes.clear();
     self.reasons.clear();
@@ -619,10 +640,37 @@ impl Session {
   }
   fn hold_place(&mut self, place: Option<Place>) -> i32 {
     let Some(place) = place else { return NOTHING };
-    self.places.put(place)
+    self.places.put(Ok(place))
   }
-  pub(crate) fn place(&self, number: i32) -> Option<Place> {
-    self.places.get(number).copied()
+  pub(crate) fn peek_place(&self, number: i32) -> Option<Place> {
+    self.places.get(number)?.as_ref().ok().copied()
+  }
+  pub(crate) fn place(&mut self, number: i32) -> Option<Place> {
+    match *self.places.get(number)? {
+      Ok(place) => Some(place),
+      Err(owner) => {
+        self.need_place(number, owner);
+        None
+      }
+    }
+  }
+  pub(crate) fn missing_place(&mut self, number: i32) -> bool {
+    let Some(&Err(owner)) = self.places.get(number) else {
+      return false;
+    };
+    self.need_place(number, owner);
+    true
+  }
+  fn need_place(&mut self, number: i32, owner: Thing) {
+    self.call.pending_places.remove(&number);
+    if let Some(column) = self.map().and_then(|map| map.drawing_property(owner)) {
+      self.missing_drawing(owner, column);
+    }
+  }
+  pub(crate) fn finish_places(&mut self) {
+    if let Some((&number, &owner)) = self.call.pending_places.first_key_value() {
+      self.need_place(number, owner);
+    }
   }
   /// Everything is measured in the plane at the first position of what is
   /// judged, or if that has none, at the first place that is asked about.
@@ -684,6 +732,7 @@ macro_rules! each_word {
       kind(thing: i32) -> i32;
       rule_input(slot: i32) -> f64;
       rule_also(slot: i32, value: f64) -> i32;
+      drawing_state(thing: i32, property: i32) -> i32;
       geometry_of(thing: i32, property: i32, survey: i32) -> i32;
       geometry_length(ticket: i32) -> f64;
       geometry_vertex(ticket: i32, position: i32) -> i32;
@@ -730,8 +779,10 @@ macro_rules! each_word {
       reading_length(reading: i32, after: i32) -> f64;
       reading_place(reading: i32, side: i32) -> i32;
       near_place(place: i32, kinds: i32, within: f64) -> i32;
+      near_place_drawn(place: i32, kinds: i32, within: f64) -> i32;
       near_place_if_covered(place: i32, kinds: i32, within: f64) -> i32;
       near_thing(thing: i32, kinds: i32, within: f64) -> i32;
+      near_thing_drawn(thing: i32, kinds: i32, within: f64) -> i32;
       near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32;
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
@@ -743,6 +794,7 @@ macro_rules! each_word {
       list_at(list: i32, at: i32) -> f64;
       unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32;
       why() -> i32;
+      vertex_turn_deg(line: i32, spot: i32) -> f64;
     }
   };
 }
@@ -757,6 +809,7 @@ macro_rules! each_call {
       selected() -> i32;
       drop_map(map: i32) -> i32;
       begin(first: i32, second: i32) -> i32;
+      set_optional_drawings(enabled: i32) -> i32;
       has_column(property: i32) -> i32;
       place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_m: f64) -> i32;
       place_lat_ndeg(place: i32) -> f64;
@@ -823,6 +876,11 @@ pub fn drop_map(map: i32) -> i32 {
     session.drop_map(map);
     0
   })
+}
+/// Switch drawing semantics for a separately compiled measurement. Only the
+/// host can do this. Restore the returned setting when the measurement ends.
+pub fn set_optional_drawings(enabled: i32) -> i32 {
+  with(|s| i32::from(std::mem::replace(&mut s.call.optional_drawings, enabled != 0)))
 }
 /// Empty the shelves, and say what is judged now: one thing, or two.
 /// Use −1 for a missing second thing. Returns zero. During an active rule
@@ -924,6 +982,15 @@ impl Session {
     -1
   }
 
+  fn missing_pin(&mut self, place: i32) -> Option<Failure> {
+    let &Err(owner) = self.places.get(place)? else {
+      return None;
+    };
+    self.call.pending_places.remove(&place);
+    let column = self.map()?.drawing_property(owner)?;
+    Some(Failure::Said("missing_value".into(), self.missing_about(owner, column)))
+  }
+
   fn stage(&mut self, other: i32, value: f64, place: i32, mut gap: Option<Failure>) -> i32 {
     let mut cause = None;
     let target = match self.call.scope.take() {
@@ -941,8 +1008,12 @@ impl Session {
       None if gap.is_none() && self.valid_target(other) => Destination { other, station: None },
       _ => return self.bad_answer("invalid or nested emission"),
     };
+    // Pins and witnesses can be captured before opening the emission.
+    if let Some(failure) = self.missing_pin(place) {
+      gap.get_or_insert(failure);
+    }
     if gap.is_none() {
-      if !value.is_finite() || place < -1 || place >= 0 && self.place(place).is_none() {
+      if !value.is_finite() || place < -1 || place >= 0 && self.places.get(place).is_none() {
         return self.bad_answer("invalid value or place in emit");
       }
       if self.call.whole_emissions && value.fract() != 0. {
@@ -997,6 +1068,7 @@ impl Session {
       .map(|(slot, value)| (*slot, if *slot == Slot::Input { *value } else { value.take() }))
       .collect();
     self.call.emitted.push(Emission {
+      local_search: self.call.local_search.take(),
       bound: self.call.bound.take(),
       numbers,
       target,
@@ -1037,10 +1109,15 @@ fn show_on_last(label: Label, place: i32) -> i32 {
       s.call.wrong_look = Some(BadAnswer::Invalid("unknown label in emit"));
       return -1;
     }
-    if s.place(place).is_some()
+    let missing = s.missing_pin(place);
+    if s.places.get(place).is_some()
       && let Some(one) = s.call.emitted.last_mut()
     {
-      one.shown.push((label, place));
+      if let Some(failure) = missing {
+        one.gap.get_or_insert(failure);
+      } else {
+        one.shown.push((label, place));
+      }
       return 0;
     }
     s.call.wrong_look = Some(BadAnswer::Invalid("emit_show needs a measurement and a place"));
@@ -1293,7 +1370,7 @@ pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
 /// thing or a row without a drawing.
 pub fn position_count(thing: i32) -> i32 {
   with(|session| {
-    let thing = session.touch(thing)?;
+    let thing = session.drawn(thing)?;
     Some(session.map()?.ecef(thing).len() as i32)
   })
   .unwrap_or(0)
@@ -1301,19 +1378,36 @@ pub fn position_count(thing: i32) -> i32 {
 
 /// A drawn position. Below 0 counts from the last one.
 /// Index zero is first, −1 last. An absent row or out-of-range index
-/// gives −1. A valid handle expires at the next judgement.
+/// gives −1. An optional drawing can be absent. Retain its owner for a
+/// search inside an emission. All handles expire at the next judgement.
 pub fn place_on(thing: i32, position: i32) -> i32 {
-  with(|session| {
-    let place = session.touch(thing).and_then(|thing| {
-      let map = session.map()?;
-      let count = map.ecef(thing).len() as i32;
-      let index = if position < 0 { count + position } else { position };
-      (0..count)
-        .contains(&index)
-        .then(|| Place::vertex(map, thing, index as usize))
-    });
-    session.hold_place(place)
-  })
+  handle(with(|s| {
+    let owner = s.touch(thing)?;
+    let map = s.map()?;
+    let count = map.ecef(owner).len() as i32;
+    if count == 0
+      && let Some(column) = map.drawing_property(owner)
+    {
+      if !s.call.optional_drawings {
+        s.legacy_place = Some(owner);
+        return None;
+      }
+      let handle = s.places.put(Err(owner));
+      if s.call.scope.is_some() {
+        s.missing_drawing(owner, column);
+      } else {
+        s.call.pending_places.insert(handle, owner);
+      }
+      return Some(handle);
+    }
+    let index = if position < 0 { count + position } else { position };
+    if !(0..count).contains(&index) {
+      s.legacy_place = None;
+      return None;
+    }
+    let place = Place::vertex(map, owner, index as usize);
+    Some(s.places.put(Ok(place)))
+  }))
 }
 
 /// A place on nothing, some meters from a position, for a drawing. `turned_deg`
@@ -1368,7 +1462,7 @@ pub fn place_thing(place: i32) -> i32 {
 /// One inside or on the border, zero outside, −1 for unreadable handles.
 pub fn area_holds(area: i32, place: i32) -> i32 {
   handle(with(|session| {
-    let (area, place) = (session.touch(area)?, session.place(place)?);
+    let (area, place) = (session.drawn(area)?, session.place(place)?);
     Some(i32::from(holds(session.map()?, area, &place)))
   }))
 }
@@ -1377,7 +1471,7 @@ pub fn area_holds(area: i32, place: i32) -> i32 {
 /// See [`crate::measure::size_m2`] for self contacts.
 pub fn area_size(area: i32) -> f64 {
   number(with(|session| {
-    let area = session.touch(area)?;
+    let area = session.drawn(area)?;
     size_m2(session.map()?, area)
   }))
 }
@@ -1386,7 +1480,7 @@ pub fn area_size(area: i32) -> f64 {
 /// vertex, NaN for no positions. Scans the line.
 pub fn line_length(line: i32) -> f64 {
   number(with(|session| {
-    let line = session.touch(line)?;
+    let line = session.drawn(line)?;
     length_um(session.map()?, line)
   }))
 }
@@ -1396,7 +1490,7 @@ pub fn line_length(line: i32) -> f64 {
 /// first edge. See [`crate::measure::nearest`].
 pub fn line_nearest(line: i32, place: i32) -> i32 {
   handle(with(|session| {
-    let line = session.touch(line)?;
+    let line = session.drawn(line)?;
     let place = session.place(place)?;
     let home = session.home(&place);
     let near = nearest(session.map()?, &home, line, &place);

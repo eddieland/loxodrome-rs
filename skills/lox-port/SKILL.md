@@ -42,6 +42,12 @@ in Rust. Compare exact UTF-8. Check case, composed and decomposed accents,
 empty patterns, missing text and the 4096-byte limit on each operand.
 Prepare any folding in the data.
 
+For bends add `[quantity.Angle]` in the schema and import `turns` from
+`kinds`. In `for corner, turn in turns(line):` keep signed values for
+swings and use `abs(turn)` for sharpness. Check the old sign convention
+against a right turn (+90°) and a reversal (+180°). Compare `_deg` and
+`_mdeg` settings at a half unit. Check repeats and short legs separately.
+
 If the old check guards an empty list, decide whether it invalidates
 the row for every rule. If so, add `required = true` to the forward
 `links` declaration. Compare `schema.required_link` and the dependent

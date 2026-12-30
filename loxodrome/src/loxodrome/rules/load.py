@@ -83,7 +83,7 @@ class Loaded:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
             raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
-        return replace(self._settings, text=self.settings).fill(schema.layout, said)
+        return replace(self._settings, text=self.settings).fill(schema.layout, said, from_source=True)
 
 
 class Use:

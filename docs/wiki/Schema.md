@@ -25,7 +25,10 @@ The measurements include generated functions such as `own_crossings`,
 custom declarations and Python methods even when no rule calls them.
 Only measurements with usable inputs appear. For example, a point alone
 cannot cross itself. For an example of `height_um`, the compiler records
-whether the rule called it on `Surveyed` or `MaybeSurveyed`.
+whether the rule called it on `Surveyed` or `MaybeSurveyed`. With
+`[quantity.Angle]`, try `lox find . --words angle between two directions`.
+The catalogue can show `angle_between` before any rule calls it. An example
+needs a recorded call to the helper. The same applies to `turns` on lines.
 See [Find a measurement](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement).
 
 First decide who needs to know it. Start in the folder with `schema.toml`.
