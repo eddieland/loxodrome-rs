@@ -626,6 +626,33 @@ mod tests {
   }
 
   #[test]
+  fn evicting_a_track_keeps_live_handles_valid() {
+    let mut map = open();
+    draw(&mut map, "line", "a", &[[0., 0.], [4., 0.]]);
+    draw(&mut map, "line", "b", &[[0., 2.], [4., 2.]]);
+    let slot = with(|s| s.hold_map(map));
+    // Repeating a line walks it back and forth. Count each occurrence.
+    let paired = |n| along_open(0, side(&vec![0; n]), side(&vec![1; n]));
+    begin(0, -1);
+    let first = paired(1);
+    let track = with(|s| Rc::downgrade(&s.along.profiles.get(first).unwrap().profile));
+    let full = Tracks::LIMIT / 4;
+    assert!(paired(full + 1) >= 0);
+    assert_eq!(with(|s| s.along.tracks.positions), 4);
+    assert!(paired(full) >= 0);
+    assert_eq!(with(|s| s.along.tracks.positions), Tracks::LIMIT);
+    let mean = along_stat(first, 0, 0.);
+    let cost = along_steps();
+    assert!(mean.is_finite() && cost > 0);
+
+    begin(1, -1);
+    assert!(track.upgrade().is_none());
+    assert_eq!(along_stat(paired(1), 0, 0.).to_bits(), mean.to_bits());
+    assert_eq!(along_steps(), cost);
+    with(|s| s.drop_map(slot));
+  }
+
+  #[test]
   fn a_missing_height_is_about_the_same_line_for_every_reader() {
     let mut map = open();
     crate::rows::edit(
