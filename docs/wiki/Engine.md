@@ -38,6 +38,28 @@ position once.
 
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
+## Turns
+
+The [generated helpers](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/angles.rs)
+use `turn_deg` for two bearings and one `vertex_turn_deg` call per
+drawn vertex for a line. At a corner the engine takes both bearings
+in one local frame and shifts their signed difference by a half turn.
+It uses pinned `libm::atan2` on whole micrometre components. Only the
+first copy of a repeated vertex looks ahead. If distinct coordinates
+lose their direction on the grid, the line gives a gap. The walk takes
+linear time and stores the results in the rule.
+
+With the default native step budget, the sharpest-bend rule passed
+110,000 straight corners on a drawn line and 100,000 on a line built
+with `line_through`. The page agreed for all three languages. These
+counts describe the tested walks. Other rule work uses the same budget.
+
+On 6,144 sampled corners, the absolute turns agreed bit for bit across
+the six runs. Each was within 10⁻¹³° of a 60-digit reference using the
+same micrometre grid. That comparison excludes the effect of rounding
+the original coordinates to the grid.
+See [the sign convention and grid estimates](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
+
 ## Does a strip enclose one area?
 
 The park's `strip_crossings(left, right)` walks the left side, joins the ends, walks the right side back and joins the starts. Draw both from the same end. Opposite directions can make the joins cross. The measurement never swaps ends or pairs distances, however unequal the sides.

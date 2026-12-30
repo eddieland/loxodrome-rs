@@ -424,6 +424,11 @@ impl Body<'_, '_> {
       ((self.names, self.own), (self.file, self.above)) = (names, before);
       done?;
     }
+    // Helpers in the generated schema share imports with hand-written
+    // calls. Record the resolved function separately for the catalogue.
+    if self.shared.world.generated == Some(word.file) && word.owner.is_none() {
+      self.shared.used.calls.insert(format!("kinds.{name}"));
+    }
     self.shared.calls.entry(self.number).or_default().insert(number);
     out.push(Op::Function(number));
     self.pass_on(out);

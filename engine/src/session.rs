@@ -786,6 +786,7 @@ macro_rules! each_word {
       list_at(list: i32, at: i32) -> f64;
       unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32;
       why() -> i32;
+      vertex_turn_deg(line: i32, spot: i32) -> f64;
     }
   };
 }

@@ -40,7 +40,7 @@ no evidence of a compiled call.
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
 
 The optional `lox.calls` section lists the library calls resolved by
-the compiler as JSON strings such as `"near"` and `"Line.places"`.
+the compiler as JSON strings such as `"near"`, `"Line.places"` and `"kinds.turns"`.
 It supplies examples for `lox find`. Like `lox.reports`, it changes the
 module digest and has no effect on execution.
 
@@ -485,6 +485,22 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 `precedes(one, other) -> i32` compares map identities in ascending UTF-8 byte order, returning 1 for strict precedence and 0 otherwise. It reveals no id. A symmetric search guards its emissions with this test. Only the earlier end owns the pair. For an explicit selection, Python's `Judge.some` and `Judge.again` give the session the selected first ids for that batch. If the judged end is later and the owner is outside the selection, the engine records a gap on the owner's usual pair key with `reason` equal to `owner_not_selected` and the owner id in `about`. This never creates a passing key. Selected calls bypass whole-map replay. Whole sweeps, incremental updates and workers have no such selection. A neighbour in a piece can be read without being judged there. Assigning a job to a different piece never transfers the pair. If a search crosses the survey edge it stops before `precedes` can be called. The gap then names the searching end and table. There is no pair key for an unseen owner.
 
 A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
+
+With `[quantity.Angle]` the schema writer supplies the ordinary quantity
+`"Angle": {"mdeg": 1, "deg": 1000}` unless units are explicit. The
+[corner and angle helpers](docs/geometry.md#turns-at-corners) retain
+f64 millidegrees. `angle_between` uses `turn_deg`. Adding a quantity
+to an existing layout changes its digest as usual.
+
+`turns` imports one additional word,
+`vertex_turn_deg(line: i32, spot: i32) -> f64`. Supply a vertex of the
+line. It returns a signed turn in degrees in (−180, 180], right positive.
+Consecutive equal longitude and latitude count once at the first copy.
+Endpoints and later copies give positive infinity. A distinct leg with
+no bearing, or a line with no direction, gives NaN with reason `too_short`.
+Modules importing this word need an updated host. Core revision and
+format both stay at 3. Existing 0.1.0 modules run unchanged with their
+original layouts and measurements.
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 

@@ -58,6 +58,10 @@ A witness from `.show(...)` stays on either answer.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
+Use `lox find FOLDER angle` to find rules that measure angles.
+Use `[quantity.Angle]` in the schema and `turns(line)` from `kinds`.
+
 When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
 A reverse property lists each source once in map ID order. `incoming`
 keeps repeats and follows the supplied rows within each source table.
