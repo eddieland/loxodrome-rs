@@ -569,16 +569,16 @@ def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPat
     from loxodrome.rules.fuzz.builds import Builds
 
     def module(builds: Builds, file: Path, **kwargs: Any) -> bytes:
-        assert os.environ["npm_config_offline"] == "true"
+        assert os.environ["pnpm_config_offline"] == "true"
         assert os.environ["CARGO_NET_OFFLINE"] == "true"
         raise OSError("missing compiler")
 
-    monkeypatch.setenv("npm_config_offline", "false")
+    monkeypatch.setenv("pnpm_config_offline", "false")
     monkeypatch.delenv("CARGO_NET_OFFLINE", raising=False)
     monkeypatch.setattr(Builds, "module", module)
     with pytest.raises(OSError, match="missing compiler"):
         list(index.sections(index.schema_at(invented)))
-    assert os.environ["npm_config_offline"] == "false"
+    assert os.environ["pnpm_config_offline"] == "false"
     assert "CARGO_NET_OFFLINE" not in os.environ
 
 

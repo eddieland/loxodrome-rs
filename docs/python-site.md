@@ -34,6 +34,8 @@ to Node, as for the repository’s page tests. This follows **Trial 2**,
 To update the pins, edit [requirements.in](python/requirements.in) and
 run the command at the top of [requirements.txt](python/requirements.txt).
 Check search, both themes and the phone layout again.
+Build with the Python version that the tutorial installs. The checks compare
+help text, and Python 3.13 wraps it differently from 3.12.
 
 See [what the wheel did](python-findings.md) and
 [the owner’s steps](read-the-docs.md).
