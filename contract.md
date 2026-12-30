@@ -436,6 +436,20 @@ On a line made with `line_new` and `line_add`, repeating the start closes the wa
 
 `distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
 
+`line_nearest` and `border_nearest` choose the minimum unrounded
+binary64 distance on the projected micrometre grid, then the lowest
+edge index. An off-line `length_before` or `line_direction_deg` uses that
+same strict projection. The map grid can break a tie in a drawing.
+
+For display, `nearest_pin(drawing, spot) -> i32` takes two i32 handles
+and returns a place. Project onto the first edge in drawing order
+whose distance is at most the strict minimum plus 320 µm, including
+a closing edge last. Use the closest fraction on that edge. A single
+point gives itself. As for a border pin, no positions or a first vertex
+over 20 km away gives −1 with `too_short`. Keep the strict scalar for
+comparisons. A pin used in a later operation is a real place and can
+change the answer. See [the choice of margin](docs/nearest.md).
+
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
 A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. For a direct loop over neighbours, read `list_at` from zero until NaN. Counting, materialising, or stepping beyond the known prefix of an incomplete search prevents a verdict. The prefix ends at the first possible missing neighbour in distance and id order. A search beyond [map coverage](#map-coverage) has no prefix. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.

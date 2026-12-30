@@ -208,7 +208,7 @@ impl Reads {
         }
         read
       }
-      "line_nearest" | "border_nearest" => {
+      "line_nearest" | "border_nearest" | "nearest_pin" => {
         let mut r = drawing(x);
         r["at"] = place(got);
         r["to"] = place(y);

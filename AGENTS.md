@@ -6,6 +6,8 @@ Run source commands only on trusted code. They import the rules and
 Ruff can edit them. Search for an existing rule first. Agree what the
 rule should say before writing it. Keep limits in settings. Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
+For [nearly tied places](docs/nearest.md), measure to the drawing.
+Use `nearest_pin` only to choose where to point.
 
 ## Where to start
 

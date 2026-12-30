@@ -113,6 +113,12 @@ For a symmetric search guard `emit` with `if post.precedes(other)` only when bot
 
 For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
 
+To show the same end of a nearly symmetric drawing, import `nearest_pin`
+from the generated kinds (`nearestPin` in TypeScript). Use
+`nearest_pin(line, end)` or `nearest_pin(area, end)` for the border.
+The first edge within 0.32 mm of the true minimum wins this pin.
+Keep measuring to the drawing directly. See [equal distances](docs/nearest.md).
+
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.

@@ -708,6 +708,7 @@ macro_rules! each_word {
       turn_deg(before: f64, after: f64) -> f64;
       left_of(begin: i32, towards: i32, spot: i32) -> f64;
       border_distance(area: i32, spot: i32) -> f64;
+      nearest_pin(drawing: i32, spot: i32) -> i32;
       border_nearest(area: i32, spot: i32) -> i32;
       crossings(one: i32, other: i32) -> i32;
       own_crossings(one: i32) -> i32;

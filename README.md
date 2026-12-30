@@ -92,7 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
-- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
+- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short. See how to [pin a finding at equal distances](docs/nearest.md).
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.
 - [Compile once to WebAssembly](page/README.md). The same map, settings and module give the same verdicts across [hosts](docs/wiki/Three-hosts.md).

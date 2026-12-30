@@ -184,6 +184,17 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
+/// Display pin on a drawing or closed border. Returns −1 if unavailable.
+/// See [`crate::measure::nearest_pin`].
+pub fn nearest_pin(drawing: i32, spot: i32) -> i32 {
+  handle(with(|session| {
+    let pin = session.at(drawing, spot, |map, home, line, place| {
+      crate::measure::nearest_pin(map, home, line, place).ok_or(geometry::TooShort(line))
+    })?;
+    Some(session.places.put(pin))
+  }))
+}
+
 /// Nearest place on the closed border. Ties favour the first edge.
 /// Returns −1 when no projection is available.
 pub fn border_nearest(area: i32, place: i32) -> i32 {

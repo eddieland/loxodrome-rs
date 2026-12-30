@@ -52,6 +52,12 @@ about = "How far a place lies from the border of an area, even inside it. Use bo
 takes = { area = "Area", spot = "Place" }
 gives = "Length"
 
+[measure.nearest_pin]
+about = """For display, the first edge within 0.32 mm of the minimum, projected at its closest place.
+Includes the closing edge of an area. Measure to the drawing or border separately."""
+takes = { drawing = "Thing", spot = "Place" }
+gives = "Place"
+
 [measure.border_nearest]
 about = "The place of the border of an area that is nearest to a place, inside or outside."
 takes = { area = "Area", spot = "Place" }

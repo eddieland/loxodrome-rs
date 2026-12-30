@@ -34,6 +34,35 @@ fn a_pin_is_not_a_measurement() {
 }
 
 #[test]
+fn a_display_tie_never_changes_search_order_membership_or_height() {
+  use crate::session::{nearest_pin, place_height};
+
+  let mut map = open();
+  // A is about 0.22 mm farther than B. The first edge of C is
+  // that far above its last edge too, with a different survey.
+  let rows = json!({"crs":"OGC:CRS84","left":[{"id":"P","plan":[0,0]}],
+  "line":[
+    {"id":"A","plan":[[-10000,9002,null],[10000,9002,null]]},
+    {"id":"C","plan":[[-10000,9002,1000],[10000,9002,1000],[10000,9000,0],[-10000,9000,0]]},
+    {"id":"B","plan":[[-10000,9000,null],[10000,9000,null]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  let [post, a, b, c] = ["P", "A", "B", "C"].map(|id| map.ids.find(id).unwrap() as i32);
+  judge(map);
+  begin(post, -1);
+  may_look(2.);
+  let p = place_on(post, 0);
+  let d = distance_to_thing(p, c);
+  assert_eq!(place_height(line_nearest(c, p)), 0.);
+  let pin = nearest_pin(c, p);
+  assert!(place_height(pin) > 0.);
+  assert!(place_distance(p, pin) > d + 100.);
+  assert_eq!(distance_to_thing(p, c), d);
+  assert_eq!(all(near_place(p, kinds(&[0]), d)), [b, c]);
+  assert_eq!(all(near_thing(post, kinds(&[0]), d + 320.)), [b, c, a]);
+}
+
+#[test]
 fn interiors_borders_and_crossings() {
   drawn(&[
     ("ring", &[[0., 0.], [5., 0.], [5., 5.], [0., 5.]]),

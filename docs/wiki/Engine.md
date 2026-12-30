@@ -103,7 +103,7 @@ For a schema helper or measurement, see [[Schema]]. To add a **core word**, writ
 
 When a rule asks from each position of one line about another, [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs) keeps the last long line in the plane that projected it. An edit clears it. A different plane needs a new projection, including when a place is too far from home. Short lines and lines made by a rule use the direct search. A made line can still grow.
 
-A box surrounds each group of eight edges. The last winning edge gives a first distance from the new place. A box farther than that on either axis cannot win. Every edge still in question is measured as before. At equal distances the first edge drawn wins, even if the search began elsewhere. The test `boxes_choose_the_same_place_as_all_edges` compares the position, edge and exact fraction with a full search.
+A box surrounds each group of eight edges. The last winning edge gives a first distance from the new place. A box farther than that on either axis cannot win. Every edge still in question is measured as before. At equal unrounded distances in this plane the first edge drawn wins, even if the search began elsewhere. Turning an example can break that equality. For display, `nearest_pin` makes a second pass in drawing order up to the winning edge. It expands the box test by 320 µm and takes the first projection within that much of the minimum. Measure to the drawing separately. See [equal distances](https://github.com/eddieland/loxodrome-rs/blob/main/docs/nearest.md). The test `boxes_choose_the_same_place_as_all_edges` compares the position, edge and exact fraction with a full search.
 
 ## What is near
 

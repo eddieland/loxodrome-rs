@@ -443,6 +443,8 @@ mod tests {
       let frame = home.plane_from(&start);
       let right = frame.project_all(map.ecef(kerb));
       let distances = [0, 1].map(|i| nearest_on_segment(frame.project(start.ecef), &right[i..]).0);
+      let display = crate::measure::nearest_pin(&map, &home, kerb, &start).unwrap();
+      assert!(home.distance_um(&display, &draw([0., 0.])) < 200.);
       let pin = nearest(&map, &home, kerb, &start).unwrap();
       let end = usize::from(distances[1] < distances[0]);
       assert!(home.distance_um(&pin, &draw([10. * end as f64, 0.])) < 200.);
