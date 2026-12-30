@@ -29,20 +29,20 @@ holds = "number"
 about = "Horizontal length in micrometres, including fractions."
 """
 
-RULE = '''from loxodrome.rules import AtMost, Example, Result, Slope, check, draw, fails, limit, mm_per_m, rule, slope, um
-from ramps.kinds import Ramp
+RULE = '''from loxodrome.rules import AtMost, Example, Length, Result, Slope, check, draw, fails, limit, mm_per_m, rule, slope, um
+from {folder}.kinds import Ramp
 
 
 @rule("ramp.grade", version=1, severity="error")
 def grade(ramp: Ramp,
-          max_mm_per_m: AtMost[Slope] = limit(mm_per_m(-1000000000000), exact=True, why="Record every grade")) -> Result:
+          max_{unit}: AtMost[{kind}] = limit({unit}(-1000000000000), exact=True, why="Record every reading")) -> Result:
     """Keep even the smallest signed fall."""
-    return check(slope(um(1) * ramp.fall, um(1) * ramp.run) <= max_mm_per_m)
+    return check(slope(um(1) * ramp.fall, um(1) * ramp.run){operation} <= max_{unit})
 
 
 EXAMPLES = [
     Example("rising", [draw(Ramp, "R", fall=-1e12, run=1000.0)]),
-    Example("falling", [draw(Ramp, "R", fall=1.0, run=1000.0)], fails("R", mm_per_m(1))),
+    Example("falling", [draw(Ramp, "R", fall=1.0, run=1000.0)], fails("R", {unit}(1))),
 ]
 '''
 
@@ -67,16 +67,16 @@ console.log(JSON.stringify(pairs.map((_, row) => {
 """
 
 
-@pytest.mark.parametrize("rounded", [False, True])
-def test_bits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rounded: bool) -> None:
+@pytest.mark.parametrize("reading", ["grade", "rounded", "fall"])
+def test_bits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reading: str) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
-    folder = Path("rounded_ramps" if rounded else "ramps")
+    folder = Path(f"{reading}_ramps")
     (folder / "rules").mkdir(parents=True)
     (folder / "schema.toml").write_text(SCHEMA)
-    source = RULE.replace("from ramps.", f"from {folder}.")
-    if rounded:
-        source = source.replace("ramp.run)", "ramp.run).rounded(mm_per_m)")
+    operation = {"grade": "", "rounded": ".rounded(mm_per_m)", "fall": ".over(um(1) * ramp.run)"}
+    kind, unit = ("Length", "um") if reading == "fall" else ("Slope", "mm_per_m")
+    source = RULE.format(folder=folder, operation=operation[reading], kind=kind, unit=unit)
     (folder / "rules/grade.py").write_text(source)
     use = Use(folder)
     modules = build(use, tmp_path)
@@ -96,11 +96,16 @@ def test_bits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rounded: bool) ->
             continue
         value = (a * 1000.0) / b
         grade = slope(um(1) * a, um(1) * b)
-        if rounded:
+        if reading == "rounded":
             rest, integer = math.modf(value)
             value = integer + (rest >= 0.5) - (rest <= -0.5)
             grade = grade.rounded(mm_per_m)
-        assert grade.count(mm_per_m).hex() == value.hex()
+        if reading == "fall":
+            value = (value * b) / 1000.0
+            result = grade.over(um(1) * b).count(um)
+        else:
+            result = grade.count(mm_per_m)
+        assert result.hex() == value.hex()
         bits.append(struct.pack(">d", value).hex())
         expected[f"ramp.grade/R{i}"] = value
     raw = subprocess.check_output(["node", "-e", PROBE], input=json.dumps(pairs), text=True)
