@@ -40,8 +40,9 @@ bytes. It always runs the examples and map again when asked. The cache is
 local to a trusted checkout. Use a separate checkout for concurrent builds.
 
 `try` closes the map after each rule. It also finishes that rule's thread
-to free the slots kept for earlier drawings. In text it prints one result at a time,
-in file order. On a first run in one shared session the process grew from
+to free the slots kept for earlier drawings. Text and the original local
+`--json` stream one result at a time. The new envelope collects the reports
+in file order before paging them. On a first run in one shared session the process grew from
 34 to 74 MiB. Smaller type checks alone made no difference to that growth.
 
 ## Measurements
