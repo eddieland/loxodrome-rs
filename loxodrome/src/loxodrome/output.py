@@ -12,7 +12,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stdout
 from functools import cache
-from tempfile import TemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
 from typing import Any
 
 from .console import COMMANDS
@@ -69,6 +69,11 @@ def emit(
     print(json.dumps({"cli": cli, **data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False), flush=True)
 
 
+def _path_option(option: str, file: str, args: argparse.Namespace) -> list[str]:
+    name = os.path.relpath(file, args.caller)
+    return [f"{option}={name}"] if name.startswith("-") else [option, name]
+
+
 def _metadata(command: str, status: int, data: Record, issues: list[Record], args: argparse.Namespace | None) -> Record:
     next_step = "lox " + COMMANDS[command][-1] if command in COMMANDS else "lox help"
     if command == "lox":
@@ -85,9 +90,9 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
             elif findings and not args.packed:
                 parts = ["lox", "explain", findings[0]["key"], os.path.relpath(args.use, args.caller)]
                 if args.map:
-                    parts.extend(["--map", os.path.relpath(args.map, args.caller)])
+                    parts.extend(_path_option("--map", args.map, args))
                 if args.profile:
-                    parts.extend(["--profile", os.path.relpath(args.profile, args.caller)])
+                    parts.extend(_path_option("--profile", args.profile, args))
                 next_step = shlex.join(parts)
             else:
                 next_step = "lox help explain"
@@ -175,6 +180,7 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
             "pass_readings",
             "gaps",
             "rules",
+            "measurements",
             "unused",
             "builds",
             "stopped",
@@ -191,23 +197,35 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
                     if isinstance(value, dict)
                     else value[start : start + limit]
                 )
+    page: Record = dict(offset=start, limit=limit, totals=totals)
+    if args.command == "find" and data.get("rules"):
+        for hit in data["rules"]:
+            hit.pop("uses", None)
+        page["omitted"] = ["rules[].uses"]
     if args.command == "try":
         entries = data.get("rules", [data])
-        for entry in entries:
+        for index, entry in enumerate(entries):
             rows = entry.get("map", {})
             if rows and "fail" in rows:
                 key = entry["rule"]["id"] + ".map.fail"
                 totals[key] = len(rows["fail"])
                 # Folder pages advance through rules. Open a single rule for its later failures.
+                if "rules" in data and totals[key] > limit:
+                    file = os.path.relpath(args.rule_files[start + index], args.caller)
+                    cmd = ["lox", "--json", "try", file, "--limit", str(limit), "--offset", str(limit)]
+                    if args.map:
+                        cmd += _path_option("--map", args.map, args)
+                    page.setdefault("failures", {})[key] = shlex.join(cmd)
                 offset = 0 if "rules" in data else start
                 rows["fail"] = rows["fail"][offset : offset + limit]
     problems = cli["problems"]
     totals["cli.problems"] = len(problems)
     cli["problems"] = problems[start : start + limit]
-    page: Record = dict(offset=start, limit=limit, totals=totals)
     if any(n > start + limit for key, n in totals.items() if "rules" not in data or not key.endswith(".map.fail")):
         page["more"] = f"--limit {limit} --offset {start + limit}"
-    if start or any(n > limit for n in totals.values()):
+    elif "failures" in page:
+        page["more"] = "--full"
+    if start or "omitted" in page or any(n > limit for n in totals.values()):
         page["full"] = "--json --full"
         cli["page"] = page
 
@@ -266,14 +284,21 @@ def native(args: argparse.Namespace) -> Iterator[None]:
     if not args.structured:
         yield
         return
-    with TemporaryFile() as result:
+    with NamedTemporaryFile() as result:
         with redirected(1, result.fileno()):
             yield
-        size = result.seek(0, os.SEEK_END)
-        if getattr(args, "spill", None) and size > 1024 * 1024:
+        if not result.seek(0, os.SEEK_END):
+            return
+        result.seek(0)
+        if getattr(args, "spill", None):
+            from .rules import core
+
+            # Check the entire document before publishing a single byte.
+            if result.read(1) != b"{":
+                raise ValueError("Expected a JSON report from judge.")
+            args.result = json.loads(core.spill_summary(result.name))
             args.spilled = os.fdopen(os.dup(result.fileno()), "rb")
-        elif size:
-            result.seek(0)
+        else:
             args.result = json.load(result)
 
 
@@ -281,8 +306,8 @@ def finish(args: argparse.Namespace) -> None:
     """Write the result after restoring stdout."""
     if getattr(args, "spilled", None) is not None:
         with args.spilled as stream:
-            cli = _metadata(args.command, args.status, {}, args.issues, args)
-            print('{"cli":' + json.dumps(cli) + ",", end="", flush=True)
+            cli = _metadata(args.command, args.status, args.result, args.issues, args)
+            print('{"cli":' + json.dumps(cli, allow_nan=False, separators=(",", ":")) + ",", end="", flush=True)
             stream.seek(1)
             shutil.copyfileobj(stream, sys.stdout.buffer)
     else:

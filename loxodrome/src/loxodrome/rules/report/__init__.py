@@ -130,7 +130,10 @@ def _read(file: Path) -> Record:
     try:
         saved = json.loads(file.read_bytes())
         if isinstance(saved, dict) and isinstance(saved.get("builds"), dict):
-            if saved.get("cli", {}).get("page"):
+            cli = saved.get("cli", {})
+            if not isinstance(cli, dict):
+                raise SchemaError("Invalid report metadata. Save lox --json judge again.")
+            if cli.get("page"):
                 raise SchemaError("This report is a page. Save lox judge with --json --full first.")
             saved.pop("cli", None)
             saved.pop("unmeasured", None)

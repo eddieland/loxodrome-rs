@@ -54,6 +54,8 @@ def run(args: argparse.Namespace) -> int:
                     core.drop_map(watch.opened)
                 core.select(before)
     except KeyboardInterrupt:
+        if args.structured and args.once:
+            raise
         return 130
 
 

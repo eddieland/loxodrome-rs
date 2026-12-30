@@ -75,6 +75,15 @@ complete response, put `--json` before the command. Selecting JSON with
 `LOX_OUTPUT` also returns the entire result. A pseudo-terminal needs
 an explicit override to enable JSON.
 
+## Scripts
+
+Always name the output format in a script that reads lox. An agent may start the
+script, and child commands inherit its environment. Use `lox --text types .`
+for source text, `lox --json check .` for CLI diagnostics and
+`lox judge . --map map.json --json` for the portable report. Check the
+exit status separately. Judge returns 4 for findings even with `--make`.
+The Make recipe accepts 4 as a completed judgement.
+
 ## Explicit formats
 
 Put `--json` **before the command** for a single result with CLI metadata.
@@ -99,7 +108,7 @@ JSON mode, either position works. Ordinary said, layout and judge with
 `--record-passes` keep their original JSON. The enhanced guide is
 `lox help COMMAND`. A bare `--help` keeps the original usage page.
 
-Each new response is one JSON object, one per save for watch. The results stay at
+Each JSON response is one object, one per line for watch. The results stay at
 the root where existing clients read them. Added `cli` contains `command`,
 package `version`, `exit`, `ok` (exit zero), `next`, and `problems` with
 `message`, `action`, `file`, `line` and `rule` (null when unknown).
@@ -110,11 +119,12 @@ messages go to stderr. Use `--once` for a single watch result. Use `--text` for 
 
 Use `--limit N` to bound each collection in check, try, judge, explain,
 find, schema-change or fuzz. `cli.page.totals` gives counts before slicing,
-including trials. Append `cli.page.more` to repeat for the next page.
+including trials. Use `cli.page.more` in place of the current paging options for the next page.
 The entire run determines status. Pages rerun the command, so keep inputs
-fixed. For a folder try, page through rules and run try on one file for
-its later failures. Nested evidence can be large. Use full JSON for disk
-batches with `--spill` and for comparisons.
+fixed. For a folder try, `cli.page.failures` gives commands for the next
+failures of each truncated rule. Paged find keeps `matches` and omits the
+full inventory in `uses`. Use `--full` for that inventory and comparisons.
+Judge validates the complete `--spill` report on disk before writing stdout.
 
 `unmeasured` names rules that completed with no calls or only empty returns
 and no emitted candidates. Inspect their scope, switches and data. A gap has

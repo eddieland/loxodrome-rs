@@ -1,4 +1,4 @@
-"""Compare a released lox with this interpreter's lox, including whitespace."""
+"""Compare a reference lox with this interpreter's lox, including whitespace."""
 
 import os
 import shlex
@@ -37,8 +37,8 @@ watch rules/bin_fill.py --map map.json --once --json"""
 
 
 def main() -> None:
-    """Supply the 0.1.0 console executable as the only argument."""
-    released, candidate = Path(sys.argv[1]).absolute(), Path(sys.executable).with_name("lox")
+    """Supply the reference executable. Report every difference before failing."""
+    reference, candidate = Path(sys.argv[1]).absolute(), Path(sys.executable).with_name("lox")
     env = dict(os.environ, COLUMNS="80")
     for key in ("LOX_OUTPUT", "OPENCODE", "CLAUDECODE", "GEMINI_CLI", "CODEX_THREAD_ID"):
         env.pop(key, None)
@@ -47,12 +47,15 @@ def main() -> None:
         old.mkdir()
         new.mkdir()
 
+        differences = []
+
         def compare(cmd: str) -> None:
             args = shlex.split(cmd)
-            a = subprocess.run([released, *args], cwd=old, env=env, capture_output=True)
+            a = subprocess.run([reference, *args], cwd=old, env=env, capture_output=True)
             b = subprocess.run([candidate, *args], cwd=new, env=env, capture_output=True)
             for key in ("returncode", "stdout", "stderr"):
-                assert getattr(a, key) == getattr(b, key), (cmd, key)
+                if getattr(a, key) != getattr(b, key):
+                    differences.append((cmd, key))
             print(a.returncode, cmd)
 
         compare("--help")
@@ -68,6 +71,7 @@ def main() -> None:
             file = folder / "rules/bin_fill.py"
             file.write_text(file.read_text().replace('fails("B", mm(801)', 'fails("B", mm(802)'))
         compare("check .")
+        assert not differences, differences
 
 
 if __name__ == "__main__":

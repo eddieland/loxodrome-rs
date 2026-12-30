@@ -90,7 +90,7 @@ def commands(folder: Path) -> None:
     for pre in blocks("commands"):
         heading = pre.find_previous("h2")
         command = heading.get_text().rstrip("¶") if heading else "lox"
-        help_text = subprocess.check_output(["uv", "run", *command.split(), "--help"], cwd=folder, text=True)
+        help_text = subprocess.check_output(["uv", "run", *command.split(), "--text", "--help"], cwd=folder, text=True)
         assert pre.get_text().strip() == help_text.strip(), command
 
 
@@ -120,7 +120,7 @@ def kept_run(folder: Path, name: str) -> None:
     with TemporaryDirectory() as tmp:
         shutil.copy(folder / name, tmp)
         binary = folder / ".venv/bin"
-        line = subprocess.check_output([binary / "lox", "replay", name], cwd=tmp, text=True)
+        line = subprocess.check_output([binary / "lox", "replay", name, "--text"], cwd=tmp, text=True)
         assert "Same answer" in line, line
         subprocess.run(
             [
@@ -243,7 +243,7 @@ def main() -> None:
         shell(tables, extras.get_text())
         page("tables", tables)
         kept_run(tables, "run.lox")
-        shell(tables, "uv run lox check .")
+        shell(tables, "uv run lox check . --text")
         coverage(tables)
         reference(tables)
     for name, document in PAGES.items():
