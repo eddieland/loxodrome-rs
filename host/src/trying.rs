@@ -213,7 +213,11 @@ impl Told {
 
   fn look_at_limits(&mut self, tried: &Tried<'_>) {
     let (limit, unit) = (tried.limit(), &tried.unit);
-    let step = |limit: f64| (limit.abs() * 0.1 / unit.factor).round().max(1.0) * unit.factor;
+    let size = unit.factor
+      * tried.section["rule"]["limit"]["round_to"]["count"]
+        .as_f64()
+        .unwrap_or(1.);
+    let step = |limit: f64| (limit.abs() * 0.1 / size).round().max(1.0) * size;
     let over = if tried.is_largest() { step(limit) } else { -step(limit) };
     for (by, what) in [
       (over, "fails just beyond it"),
@@ -405,17 +409,19 @@ impl Told {
     }
     let declared = &tried.section["rule"];
     let decision = declared.get("limit").is_none();
-    let exact = std::iter::once(&declared["limit"])
+    let use_readings = std::iter::once(&declared["limit"])
       .chain(declared["numbers"].as_array().into_iter().flatten())
       .any(|n| {
         (n["of"].is_string() || n["value"]["of"].is_string())
-          && (n["exact"] == true || declared["comparison"][text(&n["name"])] == "exact")
+          && (n["exact"] == true
+            || declared["comparison"][text(&n["name"])] == "exact"
+            || n["round_to"]["count"].as_u64().is_some_and(|v| v > 1))
       });
     let missing = loxodrome_engine::session::missing_tables(vec![(rule.id().to_owned(), rule.first_kinds())]);
     for table in missing.keys() {
       self.look(crate::judging::absent_table(table));
     }
-    let said = rule.all_recording(exact || decision)?;
+    let said = rule.all_recording(use_readings || decision)?;
     if let Some(file) = source {
       crate::diagnostics::advise(file, &left_out, &said);
     }
@@ -446,9 +452,10 @@ impl Told {
     // With those that the engine settled before the rule was asked.
     let judged = asked.judged + (unknown as usize).saturating_sub(asked.no_verdict);
 
-    // The probe below changes the unit. For exact limits use the real
-    // verdicts, including bands, additional limits and both ends of a link.
-    let measured = if exact || decision {
+    // The probe below changes the unit. For exact limits and custom steps use
+    // the real verdicts, including bands, additional limits and both ends of a
+    // link.
+    let measured = if use_readings || decision {
       Vec::new()
     } else {
       tried.measured()?
@@ -504,7 +511,7 @@ impl Told {
       if decision {
         return Vec::new();
       }
-      if exact {
+      if use_readings {
         return near_passes(&passes, most);
       }
       let some = measured
@@ -533,7 +540,7 @@ impl Told {
       if incomplete || decision {
         return None;
       }
-      if exact {
+      if use_readings {
         // A finding on a different limit omits the primary reading.
         if findings.iter().any(|f| f["limit"]["name"] != declared["limit"]["name"]) {
           return None;
@@ -579,12 +586,12 @@ impl Told {
       self.0["cost"] = json!({ "steps": each(asked.own_steps()), "questions": each(asked.words) });
     }
 
-    if !decision && !exact && tried.section["rule"]["limit"]["upper"].is_null() {
+    if !decision && !use_readings && tried.section["rule"]["limit"]["upper"].is_null() {
       self.look_at_unit(tried, &measured, &fails);
     }
     let count = if decision {
       list(&said, "passed").len() + findings.len()
-    } else if exact {
+    } else if use_readings {
       passes.len() + findings.len()
     } else {
       measured.len()
@@ -828,6 +835,8 @@ impl Tried<'_> {
     if let Some(choices) = rule.get_mut("comparison").and_then(Value::as_object_mut) {
       choices.remove(&old_name);
     }
+    // Probe in the smallest unit, independently of the declared step.
+    rule["limit"].as_object_mut().unwrap().remove("round_to");
     rule["limit"]["name"] = json!(self.smallest());
     rule["limit"]["shared"] = Value::Null;
     // This probe forces a failure on every reading. A real upper end

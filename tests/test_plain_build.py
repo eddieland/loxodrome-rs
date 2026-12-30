@@ -97,6 +97,49 @@ DUAL = SOURCE.replace("PAIRS", f"{TOP} <= top_mm, {BOTTOM} > bottom_mm")
 PROFILE = '["chute.dual"]\nversion=1\nwhy="refit"\n'
 
 
+def test_rounding_steps_survive_the_profile_and_replay(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from loxodrome.rules.run import Judge, Map
+
+    source = (
+        DUAL.replace("round_to=mm(1)", "round_to=mm(5)")
+        .replace("exact=True", "round_to=mm(10)")
+        .replace("mm(-1)", "mm(-10)")
+        .replace("mm(2001)", "mm(2005)")
+        .replace("mm(1)", "mm(10)")
+    )
+    rule, wasm = compile_rule(tmp_path, source)
+    section = core.rule_section(wasm)
+    declared = json.loads(section)["rule"]
+    assert declared["limit"]["round_to"] == {"count": 5, "unit": "mm", "ties": "away_from_zero"}
+    assert declared["numbers"][0]["round_to"] == {"count": 10, "unit": "mm", "ties": "away_from_zero"}
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
+    for setting in ("top_mm=2001", "bottom_mm=11", "except=[{where={staffed=true},top_mm=2001}]"):
+        with pytest.raises(ValueError, match="multiple"):
+            host.lay(SCHEMA.layout, "", PROFILE + setting)
+    rows = {
+        "crs": "OGC:CRS84",
+        "chute": [
+            {"id": "A", "geometry": [[0, 0, 2007], [20000, 0, 5]]},
+            {"id": "B", "geometry": [[0, 0, 2008], [20000, 0, 5]]},
+            {"id": "C", "geometry": [[0, 0, 2000], [20000, 0, -5]]},
+        ],
+    }
+    profile = PROFILE + "top_mm=2005"
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule, profile)) as judge:
+        answer = judge.all(record_passes=True)
+    run = core.Kept.capture(SCHEMA.layout, profile, "", True, [("dual", wasm, None, "")], json.dumps(rows))
+    report = json.loads(run.output(False)[1])
+    assert report["passed"] == answer.passed == ["chute.dual/A"]
+    assert report["findings"] == answer.findings
+    assert [f["measured"] for f in report["findings"]] == [2010, -10]
+    assert core.Kept(*run.pack()).replay()[0]
+
+
 def test_settings_reach_the_profile_and_the_host(tmp_path: Path) -> None:
     from loxodrome.rules.run import Judge
 
@@ -162,7 +205,7 @@ run_mm = {value=500, range=[300,700], why="skip steps"}
         ("exact=False, ", "say how it compares"),
         ("exact=True, round_to=mm(1), ", "say how it compares"),
         ("round_to=mm(0), ", "takes a step with a unit"),
-        ("round_to=mm(10), ", "format 4 can round only to one mm"),
+        ("round_to=mm(7), ", "no multiple of its step"),
         ("round_to=mm(1.00000000000000001), ", "whole units"),
         ("round_to=meters(1), ", "quantity and unit of the limit"),
     ],

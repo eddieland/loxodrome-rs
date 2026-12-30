@@ -1584,6 +1584,7 @@ impl Rule {
       limit.stricter,
       limit.break_at,
       own.exact,
+      crate::rule::Step::size(limit.round_to.as_ref()),
       own.limit.ok_or("missing limit")?,
       own.end(&own.upper),
       value,
@@ -1600,13 +1601,16 @@ impl Rule {
           n.stricter,
           n.break_at,
           n.exact.unwrap_or_default(),
+          crate::rule::Step::size(n.round_to.as_ref()),
           n.value.unwrap_or_default() as f64,
           own.end(&n.upper),
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
 
-    for (name, unit, direction, break_at, exact, default, upper, reading) in std::iter::once(primary).chain(others) {
+    for (name, unit, direction, break_at, exact, step, default, upper, reading) in
+      std::iter::once(primary).chain(others)
+    {
       let raw = if value.is_none() {
         0.
       } else {
@@ -1616,7 +1620,7 @@ impl Rule {
       let value = if exact {
         raw
       } else {
-        crate::rows::whole(raw / unit.factor)
+        crate::rows::whole(raw / (unit.factor * step)) * step
       };
       if !value.is_finite() || (value / scale).abs() >= crate::rows::TOO_LARGE {
         return Err(format!("it measured {raw}, which is no number that one can compare"));
@@ -1629,6 +1633,7 @@ impl Rule {
         upper: upper.map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64)),
         default,
         exact,
+        step,
         scale,
         value,
       });
@@ -1722,8 +1727,8 @@ impl Rule {
             // one named unit, and always require the actual verdict.
             pass && (-1.0..=0.0).contains(&distance) || fail && (0.0..=1.0).contains(&distance)
           } else {
-            let first_failure = if reading.break_at { 0. } else { 1. };
-            pass && distance == first_failure - 1. || fail && distance == first_failure
+            let first_failure = if reading.break_at { 0. } else { reading.step };
+            pass && distance == first_failure - reading.step || fail && distance == first_failure
           };
           if at_edge {
             self.edges.entry(name.to_owned()).or_default()[usize::from(fail)] = true;

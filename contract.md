@@ -251,6 +251,17 @@ When the primary count is itself called `comparison`, the file key
 holds that count instead. Set comparisons on other limits in code.
 Refuse conflicting declarations, unknown names, inputs and separate
 choices on upper ends. An unmarked quantity rounds to the named unit.
+Format 4 can give a rounded quantity limit an explicit `round_to`,
+for example `{"count":5,"unit":"mm","ties":"away_from_zero"}`. The count
+is a positive whole number of the limit's named unit. Divide the reading
+by the step in base units, round once to the nearest integer with halves
+away from zero, then multiply by the count. Omission keeps the one-unit
+step. Format 3 has no such field. Reject other tie policies and steps on
+counts, inputs, exact comparisons or upper ends. Defaults, range endpoints,
+exceptions and profile values must be multiples of the step, including
+both ends of a band. In edge examples for a rounded reading, one unit
+below or above means one rounding step.
+
 A table with only rounded choices may be omitted after validation.
 When applying a file to a compiled module, keep the stored choice for
 each limit the file leaves unmarked. Do the same on replay.
@@ -278,7 +289,7 @@ no reading slots. Both ends use the same measurement and comparison. Fail only
 when it exceeds the lower end and falls below the upper end in the same
 selector assignment. For exact quantities the lower value must be strictly
 below the upper value. Counts and rounded quantities must leave at least
-one whole value inside. Check both defaults and overrides. For rounded
+one representable reading inside. Check both defaults and overrides. For rounded
 quantities and counts examples must pass at each default end and fail
 one unit inside each. Name the band by its lower end. A finding adds
 `limit.upper` with its own `name`, `value` and `where` from the same

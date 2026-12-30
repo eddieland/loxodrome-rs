@@ -213,8 +213,6 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         for one in [value, *(number.range or ())]:
             if one is not None and base(one) % number.round_to.count:
                 no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
-        if step.count != 1:
-            no(arg, f"{key}: format 4 can round only to one {step.unit}. Use exact=True or a step of one unit")
     return number
 
 

@@ -18,6 +18,7 @@ pub(super) struct Reading<'a> {
   pub value: f64,
   pub scale: f64,
   pub exact: bool,
+  pub step: f64,
 }
 
 pub(super) struct Breach {
@@ -92,6 +93,9 @@ impl Reading<'_> {
     let mut v = json!({"name":self.name,"unit":self.unit,"sense":sense});
     if measured {
       v["measured"] = number(self.count());
+    }
+    if self.step != 1. {
+      v["round_to"] = number(self.step);
     }
     if show_mode {
       v["comparison"] = self.comparison().into();

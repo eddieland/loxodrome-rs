@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Unit, check_names};
+use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Step, Unit, check_names};
 use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
@@ -280,7 +280,11 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
       return Err(format!("{name} = {beyond} lies outside of its own range"));
     }
     let exact = rule["limit"].get("exact").cloned();
+    let step = rule["limit"].get("round_to").cloned();
     rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
+    if let Some(step) = step {
+      rule["limit"]["round_to"] = step;
+    }
     if let Some(exact) = exact {
       if !exact.is_boolean() {
         return Err(format!("Give exact as true or false for {name}"));
@@ -321,7 +325,12 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     }
   }
   rule["comparison"] = json!(comparison);
-  if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
+  if !comparison.is_empty()
+    || slots != numbers.len()
+    || rule.get("horizon").is_some()
+    || rule["limit"].get("round_to").is_some()
+    || numbers.iter().any(|n| n.round_to.is_some())
+  {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
@@ -461,7 +470,7 @@ impl Settings {
       )?;
     }
     all.order(schema, kinds)?;
-    all.check_bands(schema, kinds, rule.primary())?;
+    all.check_steps_and_bands(schema, kinds, rule, unit)?;
     Ok(all)
   }
 
@@ -544,20 +553,79 @@ impl Settings {
     }
   }
 
+  /// A rounded reading must be able to equal every permitted setting.
+  fn check_multiples(&self, primary: &str, name: &str, upper: &Option<String>, step: f64) -> Result<(), String> {
+    let check = |key: &str, value: f64| {
+      if value % step == 0. {
+        Ok(())
+      } else {
+        Err(format!("{key} = {value} is no multiple of its rounding step {step}"))
+      }
+    };
+    if name == primary {
+      for value in self
+        .limit
+        .into_iter()
+        .chain(self.range.into_iter().flatten())
+        .chain(self.exceptions.iter().filter_map(|e| e.limit))
+      {
+        check(name, value)?;
+      }
+    }
+    for n in &self.numbers {
+      if n.name == name || Some(&n.name) == upper.as_ref() {
+        for value in n
+          .value
+          .into_iter()
+          .chain(n.range.into_iter().flatten())
+          .chain(self.exceptions.iter().filter_map(|e| e.numbers.get(&n.name).copied()))
+        {
+          check(&n.name, value as f64)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
   /// A pair can come from two different exceptions. Check their intersection
   /// with the same precedence as the judge, including a more specific repair.
-  fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
-    let bands = self.limit.into_iter().map(|v| (primary, v, &self.upper)).chain(
-      self
-        .slots()
-        .iter()
-        .map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64, &n.upper)),
-    );
-    for (name, low, upper) in bands {
+  fn check_steps_and_bands(&self, schema: &Schema, kinds: &[u8], rule: &Declared, unit: &Unit) -> Result<(), String> {
+    let primary = rule.primary();
+    let limits = self
+      .limit
+      .into_iter()
+      .map(|v| {
+        (
+          primary,
+          v,
+          &self.upper,
+          unit,
+          rule.limit.as_ref().and_then(|l| l.round_to.as_ref()),
+        )
+      })
+      .chain(self.slots().iter().map(|n| {
+        (
+          n.name.as_str(),
+          n.value.unwrap_or_default() as f64,
+          &n.upper,
+          &n.unit,
+          n.round_to.as_ref(),
+        )
+      }));
+    for (name, low, upper, unit, step) in limits {
+      let exact = self.is_exact(primary, name);
+      let size = Step::size(step);
+      if let Some(step) = step {
+        if exact || unit.of.is_empty() || step.unit != unit.name || size * unit.factor >= crate::rows::TOO_LARGE {
+          return Err(format!(
+            "Give {name} a positive rounding step in its own unit without exact comparison"
+          ));
+        }
+        self.check_multiples(primary, name, upper, size)?;
+      }
       let Some(end) = self.end(upper) else { continue };
       let high = end.value.unwrap_or_default() as f64;
-      let exact = self.is_exact(primary, name);
-      let width = if exact { 1.0 } else { 2.0 };
+      let width = if exact { 1.0 } else { 2.0 * size };
       let lower = |one: &Exception| {
         if name == primary {
           one.limit
@@ -775,7 +843,7 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
-    self.check_bands(schema, kinds, rule.primary())?;
+    self.check_steps_and_bands(schema, kinds, rule, unit)?;
     let everywhere = Exception {
       place: Place::new(),
       limit: lines.limit.map(|v| v as f64),

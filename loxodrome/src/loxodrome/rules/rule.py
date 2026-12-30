@@ -46,6 +46,7 @@ class Limit(_Threshold):
     stricter = 1
     upper: str | None = None
     break_at = False
+    _round_to: dict[str, str | int] | None = None
     __settings: dict[str, object] | None = None
 
     def __init__(
@@ -221,7 +222,8 @@ def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
     The parameter type chooses the comparison. For a count, write
     `max_posts: AtMost[int] = limit(3, why="Room for three posts")`.
     For a quantity, give the value its unit and choose `exact=True` to
-    compare the full reading or `round_to=mm(1)` to round to millimetres.
+    compare the full reading or `round_to=mm(5)` to round to the nearest
+    five millimetres. Half steps round away from zero.
 
     Write literal values. Use `range` to bound the values a profile can
     choose. If the numbers live in TOML, leave out the value, range and
@@ -527,7 +529,10 @@ class _Signature:
                     raise SchemaError(f"{key}: {number.of} must be a quantity")
             kind = directions[number.kind] if number.kind else Input
             exact = number.exact if number.kind and of else None
-            declarations.append(kind(key, of, exact=exact))
+            declared = kind(key, of, exact=exact)
+            if step := number.round_to:
+                declared._round_to = {"count": int(step.count), "unit": step.unit, "ties": "away_from_zero"}
+            declarations.append(declared)
         first = declarations.pop(0) if declarations and not isinstance(declarations[0], Input) else None
         assert first is None or isinstance(first, (AtMost, AtLeast))
         made = Rule(
@@ -1097,6 +1102,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
         )
         if n.exact is not None:
             data["exact"] = n.exact
+        if n._round_to is not None:
+            data["round_to"] = n._round_to
         return data
 
     said: dict[str, Any] = {

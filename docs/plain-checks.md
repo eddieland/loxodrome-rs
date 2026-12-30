@@ -120,7 +120,10 @@ Old format 3 modules remain readable and have no recorded skip reasons.
 Write literals so the build can read them before importing the examples.
 Keep the unit suffix for bare numbers in profiles and reports. With
 `round_to=mm(1)`, a reading of 300.4 mm passes a maximum of 300 mm.
-With `exact=True` it fails. The engine can round only to one named unit.
+With `exact=True` it fails. With `round_to=mm(5)`, 302 mm rounds to 300 mm
+and 302.5 mm to 305 mm. Half steps round away from zero. Use a positive
+whole step in the named unit. Give the limit, range endpoints, exceptions
+and profile values in multiples of that step.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 

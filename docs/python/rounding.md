@@ -6,6 +6,11 @@ By default the engine rounds a measured length to the limit’s unit
 **before** comparing it. You can [compare the full reading](#exact-comparison)
 and keep the same unit in settings and reports.
 
+In a plain check, `round_to=mm(5)` rounds directly to the nearest 5 mm.
+A reading of 12.5 mm becomes 15 mm and −12.5 mm becomes −15 mm.
+Choose a positive whole number of the named unit. Use multiples of the
+step for the limit and its range endpoints, exceptions and profile values.
+
 ```{include} ../wiki/Exact-positions.md
 :start-after: "## Two grids and a limit"
 :end-before: "![Side view"

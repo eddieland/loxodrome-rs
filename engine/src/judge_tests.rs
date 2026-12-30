@@ -86,6 +86,48 @@ fn width(thing: i32, _: i32) -> Option<f64> {
 }
 
 #[test]
+fn round_a_reading_once_to_a_positive_step_in_the_limits_unit() {
+  let mut s = section();
+  let step = json!({"count":5,"unit":"mm","ties":"away_from_zero"});
+  s["rule"]["limit"]["round_to"] = step.clone();
+  assert!(open(&s).unwrap_err().contains("format 4"));
+  s["format"] = json!(4);
+  let rule = open(&s).unwrap();
+  map(
+    &json!({"thing":[{"id":"a","sort":null,"likes":[]},{"id":"b","sort":null,"likes":[]},
+                        {"id":"c","sort":null,"likes":[]}]}),
+  );
+  for (id, raw, status) in [(0, 97500., 0), (1, 97499., 1), (2, -97500., 1)] {
+    assert_eq!(judge_begin(rule, id), 1);
+    judge_at(rule, id, 0);
+    assert_eq!(judge_measured(rule, raw, -1), status);
+  }
+  let answer = judge_said(rule).unwrap();
+  assert_eq!(answer["findings"][0]["measured"], 95);
+  assert_eq!(answer["findings"][1]["measured"], -100);
+  for (key, value) in [
+    ("count", json!(0)),
+    ("count", json!(-5)),
+    ("count", json!(0.5)),
+    ("unit", json!("m")),
+    ("ties", json!("to_even")),
+    ("other", json!(false)),
+  ] {
+    let mut invalid = s.clone();
+    invalid["rule"]["limit"]["round_to"][key] = value;
+    assert!(open(&invalid).is_err());
+  }
+  let mut invalid = s.clone();
+  invalid["rule"]["limit"]["round_to"] = Value::Null;
+  assert!(open(&invalid).is_err());
+  s["rule"]["limit"]["exact"] = json!(true);
+  assert!(open(&s).unwrap_err().contains("step"));
+  s["rule"]["limit"]["exact"] = json!(false);
+  s["rule"]["exceptions"][0]["limit"]["count"] = json!(51);
+  assert!(open(&s).unwrap_err().contains("multiple"));
+}
+
+#[test]
 fn the_limit_is_the_one_of_the_innermost_place() {
   let rule = open(&section()).unwrap();
   // An explicit pin on a line is valid even for things with no drawing.

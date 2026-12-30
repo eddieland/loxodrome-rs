@@ -142,6 +142,32 @@ pub(crate) enum Comparison {
   Rounded,
 }
 
+/// Format 4 records the size in whole units of the named limit.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Step {
+  count: std::num::NonZeroU64,
+  pub unit: String,
+  ties: Ties,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Ties {
+  AwayFromZero,
+}
+
+impl Step {
+  // Absence selects the default. An explicit null is not a step.
+  fn read<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
+    Self::deserialize(input).map(Some)
+  }
+
+  pub fn size(step: Option<&Self>) -> f64 {
+    step.map_or(1., |s| s.count.get() as f64)
+  }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Limit {
@@ -155,6 +181,8 @@ pub(crate) struct Limit {
   #[serde(default)]
   pub break_at: bool,
   pub exact: Option<bool>,
+  #[serde(default, deserialize_with = "Step::read", skip_serializing_if = "Option::is_none")]
+  pub round_to: Option<Step>,
   why: String,
 }
 
@@ -171,6 +199,8 @@ pub(crate) struct Number {
   pub break_at: bool,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub exact: Option<bool>,
+  #[serde(default, deserialize_with = "Step::read", skip_serializing_if = "Option::is_none")]
+  pub round_to: Option<Step>,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -184,6 +214,9 @@ impl Number {
     self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
     if self.exact.is_some() && self.stricter == 0 {
       return Err(format!("Choose exact on a limit, not input {name}"));
+    }
+    if self.round_to.is_some() && self.stricter == 0 {
+      return Err(format!("Choose round_to on a limit, not input {name}"));
     }
     if self.break_at && (self.stricter == 0 || self.upper.is_some()) {
       return Err(format!("Use break_at on a single limit, not {name}"));
@@ -455,6 +488,17 @@ impl Section {
     if format == 3 && section.rule.limit.is_none() {
       return Err("A format 3 rule needs a limit".into());
     }
+    if format == 3
+      && (section.rule.limit.as_ref().is_some_and(|l| l.round_to.is_some())
+        || section
+          .rule
+          .numbers
+          .iter()
+          .chain(&section.rule.ends)
+          .any(|n| n.round_to.is_some()))
+    {
+      return Err("A rounding step needs rule format 4".into());
+    }
     let id = &section.rule.id;
     if id == "shared" {
       return Err("Choose another rule id because [shared] holds folder settings".into());
@@ -581,6 +625,7 @@ impl Declared {
           || end.stricter != -1
           || end.break_at
           || end.exact.is_some()
+          || end.round_to.is_some()
           || end.upper.is_some()
           || end.name != *upper
           || unit.name != end.unit.name

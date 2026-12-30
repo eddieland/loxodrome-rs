@@ -203,6 +203,13 @@ pub fn rule(world: &World) -> Done<Rule> {
       };
       limit["exact"] = json!(exact);
     }
+    if let (Some(step), Some(unit)) = (argument(call, " step", usize::MAX), argument(call, " unit", usize::MAX)) {
+      let count = read.number(step)?;
+      if count <= 0. || count.fract() != 0. {
+        return Err(Problem::new(step.at, "round_to takes a positive whole number of units"));
+      }
+      limit["round_to"] = json!({"count":count as u64, "unit":read.text(unit)?, "ties":"away_from_zero"});
+    }
     Ok(())
   };
   let limit_type = if world.plain && argument(rule, "limit", 9).is_none() {

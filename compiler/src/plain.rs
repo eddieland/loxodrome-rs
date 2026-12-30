@@ -117,12 +117,17 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
           _ => return Err(wrong()),
         };
         let suffix = format!("_{}", unit.replace('/', "_per_").to_lowercase());
-        if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&suffix) {
-          return Err(Problem::new(
-            at,
-            "format 4 can round only to one unit of the limit's name",
-          ));
+        if !arg.name.ends_with(&suffix) {
+          return Err(Problem::new(at, "round_to must use the unit of the limit"));
         }
+        named.push((" step".into(), values[0].clone()));
+        named.push((
+          " unit".into(),
+          Expr {
+            at,
+            kind: Kind::Text(unit.into()),
+          },
+        ));
         false
       }
       _ => {

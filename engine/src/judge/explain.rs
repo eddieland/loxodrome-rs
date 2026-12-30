@@ -337,7 +337,7 @@ impl Rule {
           let at = edge * r.scale;
           // A band can have adjacent whole ends. Stay inside even when
           // the setting uses the smallest unit.
-          let step = if r.exact { (r.scale / 2.).min(1.) } else { 1. };
+          let step = if r.exact { (r.scale / 2.).min(1.) } else { r.step };
           candidates.extend([at - step, at, at + step]);
         }
       }
