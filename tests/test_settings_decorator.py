@@ -139,7 +139,7 @@ def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) 
                 ("mm(3000)", "mm(3000.0)"),
                 ("mm(1500)", "mm(1.5e3)"),
                 ("mm(1200)", "mm(1200.0)"),
-                ("2800", "2800.0"),
+                ('"room_mm": 2800', '"room_mm": 2800.0'),
             ],
         ),
     ],
@@ -157,7 +157,7 @@ def test_whole_decimal_settings(tmp_path: Path, name: str, edits: list[tuple[str
 
     original = built(text)
     for old, new in edits:
-        assert old in text
+        assert text.count(old) == 1
         text = text.replace(old, new)
     assert built(text) == original
 
