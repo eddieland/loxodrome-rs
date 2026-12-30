@@ -9,7 +9,7 @@ def post_passage(post: Post) -> Measured:
     frames = post.carries
     if len(frames) != 2:
         return Measured.nothing()
-    least = nearest_gap(frames[0], frames[1]).min_pin()
+    least = nearest_gap(frames[0], frames[1]).min()
     return Measured(least.value).at(least.at).show(beside=least.beside)
 
 
@@ -17,15 +17,6 @@ POST = draw(Post, "P", [(0, 0)])
 LEFT = draw(Slide, "A", [(0, 0), (4, 0)], posts=["P"])
 
 EXAMPLES = [
-    Example(
-        "Both arms are equally close",
-        [
-            POST,
-            draw(Slide, "A", [(0.5, 0.5), (0.5, 2)], posts=["P"]),
-            draw(Slide, "B", [(0, 0), (0.5, -0.5), (1, 0)], posts=["P"]),
-        ],
-        fails("P", mm(707), at=(0.5, 0.5), beside=(0, 0)),
-    ),
     Example("No frames", [POST]),
     Example("At the limit", [POST, LEFT, draw(Slide, "B", [(4, 1), (0, 1)], posts=["P"])]),
     Example(

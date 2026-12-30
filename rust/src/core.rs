@@ -68,7 +68,6 @@ imports! {
     along_open(field: i32, left: i32, right: i32) -> i32;
     along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32;
     along_read(profile: i32, how: i32, offset: f64) -> i32;
-    along_pin(profile: i32, how: i32, offset: f64) -> i32;
     along_stat(profile: i32, how: i32, value: f64) -> f64;
     along_walk(profile: i32) -> i32;
     reading_length(reading: i32, after: i32) -> f64;

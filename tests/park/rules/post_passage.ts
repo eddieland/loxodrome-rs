@@ -16,16 +16,11 @@ export default rule({
   judge(post) {
     const frames = post.carries;
     if (frames.length !== 2) return null;
-    const least = nearestGap(frames[0]!, frames[1]!).minPin();
+    const least = nearestGap(frames[0]!, frames[1]!).min();
     return { value: least.value, at: least.at, show: { beside: least.beside } };
   },
 
   examples: [
-    example("Both arms are equally close", [
-      post,
-      draw(Slide, "A", [[0.5, 0.5], [0.5, 2]], { posts: ["P"] }),
-      draw(Slide, "B", [[0, 0], [0.5, -0.5], [1, 0]], { posts: ["P"] }),
-    ], fails("P", mm(707), [0.5, 0.5], { beside: [0, 0] })),
     example("No frames", [post]),
     example("At the limit", [post, left, right(1, 1)]),
     example("A millimeter too little at the start", [post, left, right(0.999, 2)],

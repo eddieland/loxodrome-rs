@@ -1407,7 +1407,7 @@ class Body {
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
-    if (sort === "Profile" && ["min", "max", "at", "minPin", "maxPin", "pinAt", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
+    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
     const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || name === "knowsHeight" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);

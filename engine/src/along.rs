@@ -12,7 +12,7 @@ use self::curve::{Curve, between, minus};
 use crate::frame::{LocalFrame, chord_m, end_chord_m};
 use crate::grid::MAX_EXTENT_M;
 use crate::map::{Map, Thing};
-use crate::measure::{PIN_TIE_UM, Place};
+use crate::measure::Place;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Error {
@@ -67,8 +67,6 @@ pub(crate) enum Field {
 
 // An edge in walking order. The indices are in drawing order.
 struct Edge {
-  // Original list index, even if orienting the second chain reversed it.
-  drawing: usize,
   line: Thing,
   index: usize,
   backwards: bool,
@@ -146,7 +144,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
   let mut result = Vec::with_capacity(side.iter().map(|&(line, _)| map.ecef(line).len() - 1).sum());
   let mut before = 0.;
   let mut last_height = None;
-  for (drawing, &(line, backwards)) in side.iter().enumerate() {
+  for &(line, backwards) in side {
     let points = map.ecef(line);
     let at = |i| {
       if signed {
@@ -174,7 +172,6 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
       let length = chord_m(points[a], points[b]);
       if length > 0. {
         result.push(Edge {
-          drawing,
           line,
           index: a.min(b),
           backwards,
@@ -240,7 +237,6 @@ pub(crate) struct Reading {
   pub value: f64,
   pub after: f64,
   piece: usize,
-  target: Option<usize>,
 }
 
 struct Summary {
@@ -281,20 +277,13 @@ impl Profile {
       let reverse = end_chord_m(p, s) + end_chord_m(q, r);
       // At a tie pair the smaller ends, independent of drawing direction.
       let opposed = (origin.position < end.position) != (start.position < finish.position);
-      let turn = reverse < forward || (reverse == forward && opposed);
-      if turn {
+      if reverse < forward || (reverse == forward && opposed) {
         b.reverse();
         for (_, backwards) in &mut b {
           *backwards = !*backwards;
         }
       }
-      let mut edges = edges(map, &b, origin, signed)?;
-      if turn && field == Field::Nearest {
-        for edge in &mut edges {
-          edge.drawing = b.len() - 1 - edge.drawing;
-        }
-      }
-      edges
+      edges(map, &b, origin, signed)?
     };
     let length = left[left.len() - 1].end * 1e6;
     for edge in &mut left {
@@ -430,12 +419,7 @@ impl Profile {
       }
       Err(error) => return Err(error),
     };
-    Ok(Reading {
-      value,
-      after,
-      piece,
-      target: None,
-    })
+    Ok(Reading { value, after, piece })
   }
 
   pub fn rate_at(&self, offset: f64) -> Answer<f64> {
@@ -453,9 +437,7 @@ impl Profile {
     }
     // At a switch both targets are valid. Show the incoming one for
     // both an extremum and a spot at precisely the same station.
-    let target = if let Some(index) = reading.target {
-      index
-    } else if self.track.nearest && reading.piece > 0 && reading.after == p.start {
+    let target = if self.track.nearest && reading.piece > 0 && reading.after == p.start {
       self.track.pieces[reading.piece - 1].right
     } else {
       p.right
@@ -478,78 +460,11 @@ impl Profile {
     Ok(())
   }
 
-  // Additional work beyond the ordinary read. A nearest profile can
-  // omit runners-up altogether, so allow for every opposite edge.
-  pub fn pin_cost(&self, how: i32) -> i32 {
-    let walk = if how == 2 { 0 } else { 80 * self.count() as i32 };
-    walk
-      + if self.track.nearest {
-        96 * self.track.right.len() as i32
-      } else {
-        0
-      }
-  }
-
-  pub fn pin(&self, how: i32, offset: f64) -> Answer<Reading> {
-    let mut reading = match how {
-      0 => self.min()?,
-      1 => self.max()?,
-      _ => self.at(offset)?,
-    };
-    if !matches!(self.track.pieces[reading.piece].curve, Ok(Curve { signed: false, .. })) {
-      return Ok(reading);
-    }
-    // Keep the scalar from the exact search. Only change the witness.
-    let best = reading.value;
-    let mut station_gap = best;
-    if how != 2 {
-      for i in self.range() {
-        let p = &self.track.pieces[i];
-        let (lo, hi) = (self.start.max(p.start), self.end.min(p.end));
-        let c = p.clip(p.curve?, lo, hi);
-        let start = (lo, c.value(0.));
-        let end = (hi, c.value(1.));
-        let foot = c.foot().map(|(t, value)| (lo + (hi - lo) * t, value));
-        if let Some((after, gap)) = [Some(start), foot, Some(end)]
-          .into_iter()
-          .flatten()
-          .find(|&(_, value)| (value - best).abs() <= PIN_TIE_UM)
-        {
-          station_gap = gap;
-          reading.after = after;
-          reading.piece = i;
-          break;
-        }
-      }
-    }
-    if self.track.nearest {
-      let p = &self.track.pieces[reading.piece];
-      let left = &self.track.left[p.left];
-      let point = between(left.a, left.b, left.fraction(reading.after));
-      // An earlier station and an earlier target share one allowance.
-      // Project before pinning, including edges absent from the envelope.
-      reading.target = self
-        .track
-        .right
-        .iter()
-        .enumerate()
-        .filter(|(_, edge)| {
-          let foot = between(edge.a, edge.b, nearest::projection(point, edge));
-          let gap = curve::norm(minus(foot, point));
-          gap <= best.min(station_gap) + PIN_TIE_UM
-        })
-        .min_by_key(|(_, edge)| (edge.drawing, edge.index))
-        .map(|(i, _)| i);
-    }
-    Ok(reading)
-  }
-
   fn summarize(&self) -> Answer<Summary> {
     let mut min = Reading {
       value: f64::INFINITY,
       after: 0.,
       piece: 0,
-      target: None,
     };
     let mut max = Reading {
       value: f64::NEG_INFINITY,
@@ -561,20 +476,10 @@ impl Profile {
       let c = p.clip(curve, lo, hi);
       let mut see = |after, value| {
         if value < min.value {
-          min = Reading {
-            value,
-            after,
-            piece,
-            target: None,
-          };
+          min = Reading { value, after, piece };
         }
         if value > max.value {
-          max = Reading {
-            value,
-            after,
-            piece,
-            target: None,
-          };
+          max = Reading { value, after, piece };
         }
       };
       see(lo, c.value(0.));
@@ -626,7 +531,6 @@ impl Profile {
       let c = self.track.pieces[piece].clip(curve, lo, hi);
       if result.is_empty() {
         result.push(Reading {
-          target: None,
           value: c.value(0.),
           after: lo,
           piece,
@@ -634,14 +538,12 @@ impl Profile {
       }
       if let Some((t, value)) = c.foot() {
         result.push(Reading {
-          target: None,
           value,
           after: lo + (hi - lo) * t,
           piece,
         });
       }
       result.push(Reading {
-        target: None,
         value: c.value(1.),
         after: hi,
         piece,

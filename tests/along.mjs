@@ -23,8 +23,7 @@ for (const field of [0, 1, 2, 3]) {
   for (const [how, limit] of [0, 0, 1450000, 300000].entries()) actual.push(core.along_stat(part, how, limit));
   const all = core.along_walk(part);
   const readings = Array.from({ length: core.list_count(all) }, (_, i) => core.list_at(all, i));
-  for (const r of [core.along_read(part, 0, 0), core.along_read(part, 1, 0), core.along_read(part, 2, 300000),
-                   core.along_pin(part, 0, 0), core.along_pin(part, 1, 0), core.along_pin(part, 2, 300000), ...readings]) {
+  for (const r of [core.along_read(part, 0, 0), core.along_read(part, 1, 0), core.along_read(part, 2, 300000), ...readings]) {
     actual.push(core.reading_length(r, 0), core.reading_length(r, 1));
     for (const side of [0, 1]) {
       const place = core.reading_place(r, side);

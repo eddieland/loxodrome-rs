@@ -208,16 +208,6 @@ pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
 /// `offset` micrometres. A nonfinite offset fails even in modes 0 and 1.
 /// Returns a reading handle or −1.
 pub fn along_read(profile: i32, how: i32, offset: f64) -> i32 {
-  read(profile, how, offset, false)
-}
-
-/// As [`along_read`], choosing display pins for gap profiles within
-/// 320 µm of the strict reading. Heights keep their original witnesses.
-pub fn along_pin(profile: i32, how: i32, offset: f64) -> i32 {
-  read(profile, how, offset, true)
-}
-
-fn read(profile: i32, how: i32, offset: f64, pin: bool) -> i32 {
   handle(with(|s| {
     s.along.start();
     if !(0..=2).contains(&how) || !offset.is_finite() {
@@ -225,12 +215,7 @@ fn read(profile: i32, how: i32, offset: f64, pin: bool) -> i32 {
       return None;
     }
     let cost = if how == 2 { Cost::Fixed } else { Cost::Summary };
-    if pin {
-      let steps = s.along.profiles.get(profile)?.pin_cost(how);
-      s.along.work.charge(steps).ok()?;
-    }
     let reading = s.query(profile, cost, |p| match how {
-      _ if pin => p.pin(how, offset),
       0 => p.min(),
       1 => p.max(),
       _ => p.at(offset),
@@ -431,33 +416,6 @@ mod tests {
     assert!(reading_length(min, 0).is_nan());
     assert_eq!(along_read(profile, 0, 0.), -1);
     assert_eq!(why(), -1);
-  }
-
-  #[test]
-  fn pin_choices_do_not_move_the_scalar_or_poison_a_cached_summary() {
-    let mut map = open();
-    draw(&mut map, "line", "a", &[[0., 0.], [10., 0.]]);
-    draw(&mut map, "line", "b", &[[0., 1.0002], [10., 1.]]);
-    draw(&mut map, "line", "c", &[[0., 1.], [10., 1.0002]]);
-    with(|s| s.hold_map(map));
-    begin(0, -1);
-    for field in [0, 3] {
-      for (how, line) in [(0, 1), (1, 2)] {
-        let p = along_open(field, side(&[0]), side(&[line]));
-        let exact = along_read(p, how, 0.);
-        assert!(reading_length(exact, 1) > 9.99e6);
-        let pin = along_pin(p, how, 0.);
-        assert_eq!(reading_length(pin, 0), reading_length(exact, 0));
-        assert_eq!(reading_length(pin, 1), 0.);
-        let clip = along_slice(p, 2, 1e6, 8e6);
-        assert_eq!(reading_length(along_pin(clip, how, 0.), 1), 1e6);
-        assert_eq!(reading_length(along_read(p, how, 0.), 1), reading_length(exact, 1));
-        along_budget(1.);
-        assert_eq!(along_pin(p, how, 0.), -1);
-        assert_eq!(along_steps(), 2);
-        assert_eq!(why(), -1);
-      }
-    }
   }
 
   #[test]

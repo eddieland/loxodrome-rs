@@ -9,7 +9,7 @@ pub const RULE: Rule<Length> = Rule::new("post.passage", 2, AtLeast("min_gap_mm"
 pub fn judge(post: Post) -> Judged<Length> {
   let frames = post.carries()?;
   let &[left, right] = frames.as_slice() else { return nothing() };
-  let least = nearest_gap(left, right)?.min_pin()?;
+  let least = nearest_gap(left, right)?.min()?;
   Ok(measured(least.value).at(least.at).show("beside", least.beside))
 }
 
@@ -18,11 +18,6 @@ pub fn examples() -> Vec<Example> {
   let left = || Slide::draw("A", &[(0., 0.), (4., 0.)]).with(Frame::POSTS, "P");
   let right = |start, end| Slide::draw("B", &[(4., end), (0., start)]).with(Frame::POSTS, "P");
   vec![
-    example("Both arms are equally close", [
-      post(),
-      Slide::draw("A", &[(0.5, 0.5), (0.5, 2.)]).with(Frame::POSTS, "P"),
-      Slide::draw("B", &[(0., 0.), (0.5, -0.5), (1., 0.)]).with(Frame::POSTS, "P"),
-    ]).fails("P", mm(707.), (0.5, 0.5)).showing("beside", (0., 0.)),
     example("No frames", [post()]),
     example("At the limit", [post(), left(), right(1., 1.)]),
     example("A millimeter too little at the start", [post(), left(), right(0.999, 2.)])

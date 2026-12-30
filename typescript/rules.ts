@@ -882,12 +882,6 @@ export class Profile {
   max(): Reading { return new Reading(knownProfile(core.along_read(this.number, 1, 0))); }
   /** So far from the start of this stretch. */
   at(after: Length): Reading { return new Reading(knownProfile(core.along_read(this.number, 2, distance(after)))); }
-  /** Strict minimum with the first display pins within 0.32 mm for gaps. */
-  minPin(): Reading { return new Reading(knownProfile(core.along_pin(this.number, 0, 0))); }
-  /** Strict maximum with the first display pins within 0.32 mm for gaps. */
-  maxPin(): Reading { return new Reading(knownProfile(core.along_pin(this.number, 1, 0))); }
-  /** Strict reading, preferring the first nearly tied target of a nearest gap. */
-  pinAt(after: Length): Reading { return new Reading(knownProfile(core.along_pin(this.number, 2, distance(after)))); }
   /** Mean weighted by length. */
   mean(): Length { return new Length(knownProfile(core.along_stat(this.number, 0, 0), true)); }
   /** Greatest absolute change per unit of length. */

@@ -7,7 +7,7 @@ pub(super) fn dot(a: Vector, b: Vector) -> f64 {
   a[0] * b[0] + a[1] * b[1]
 }
 
-pub(super) fn norm(a: Vector) -> f64 {
+fn norm(a: Vector) -> f64 {
   dot(a, a).sqrt()
 }
 

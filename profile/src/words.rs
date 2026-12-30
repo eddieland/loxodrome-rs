@@ -119,7 +119,6 @@ const ALL: &[Word] = &[
     &[Other, Other, Other, Other],
   ),
   word("along_read", "finds a reading along a line", &[Other, Other, Other]),
-  word("along_pin", "chooses display pins along a line", &[Other, Other, Other]),
   word("along_stat", "summarizes a stretch", &[Other, Other, Other]),
   word("along_walk", "lists the readings along a line", &[Other]),
   word("along_budget", "limits the steps to measure along lines", &[Other]),

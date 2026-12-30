@@ -1,4 +1,15 @@
-// Pass the root of a built v0.1.0 checkout. See docs/nearest.md.
+// From this checkout, with v0.1.0 in ../old and the same tools in both.
+// Use the last Makefile before the park gained Walk and Kerb.
+//   (cd ../old && uv sync --locked && make measures types)
+//   git show 954d37f:Makefile | make -C ../old -f - park-sources park-rust test-frozen page/engine.wasm
+//   make test-native
+//   node bench/nearest.mjs ../old
+//
+// Compare the same tagged modules and rows in both page engines. Include
+// the seven deliberate faults in the example checks only. For a native
+// comparison load each tagged Python park module alone in core.Fuzzer
+// with its layout and measures in both checkouts. Compare map(71071, i,
+// False) and run(rows, "whole", "", [[], []]) for i = 0 through 31.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -42,26 +53,12 @@ function probe(core, layout, rows, display) {
   const p = core.place_on(a, 0);
   const pin = (display ? core.nearest_pin : core.line_nearest)(b, p);
   const point = place => [core.place_lon_ndeg(place), core.place_lat_ndeg(place)];
-  const values = [core.distance_to_thing(p, b), core.thing_distance(a, b)];
-  const pins = [point(pin)];
-  const side = n => {
-    const list = core.list_new();
-    core.list_add(list, n);
-    return list;
-  };
-  for (const field of [0, 3]) {
-    const profile = core.along_open(field, side(a), side(b));
-    for (const how of [0, 1, 2]) {
-      const r = (display ? core.along_pin : core.along_read)(profile, how, 0);
-      assert(r >= 0);
-      values.push(core.reading_length(r, 0));
-      pins.push(point(core.reading_place(r, 0)), point(core.reading_place(r, 1)));
-    }
-  }
-  assert(values.every(Number.isFinite));
+  const distance = core.distance_to_thing(p, b);
+  assert(Number.isFinite(distance) && pin >= 0);
+  const at = point(pin);
   const between = core.place_distance(p, pin);
   core.drop_map(map);
-  return {values, pins, between};
+  return {distance, at, between};
 }
 
 let tenth = 0, rounded = 0;
@@ -70,7 +67,7 @@ for (const rows of random) {
   const strict = probe(engines[0], layout, rows, false);
   assert.deepEqual(probe(engines[1], layout, rows, false), strict);
   const display = probe(engines[1], layout, rows, true);
-  assert.deepEqual(display.values, strict.values);
+  assert.equal(display.distance, strict.distance);
   if (Math.abs(display.between - strict.between) >= 100) tenth++;
   if (Math.round(display.between / 1000) !== Math.round(strict.between / 1000)) rounded++;
 }
@@ -132,38 +129,37 @@ for (const frozen of [true, false]) {
   }
 }
 
-// Separately compare the two park rules that explicitly adopted display pins.
-// Compare all fields but the build identities and the chosen positions.
+// Compare post.near with and without nearest_pin. Each build needs its
+// own park layout. Only the shown pin and build identity may change.
 const core = engines[1];
-const schema = readFileSync(join(old, "target/park.json"), "utf8");
 for (const lang of ["py", "ts", "rs"]) {
-  const rules = [old, "."].map(root => ["post_near", "post_passage"].map(name => {
-    const rule = new Rule(core, schema, readFileSync(join(root, "target", name + "." + lang + ".wasm")));
+  const runs = [old, "."].map(root => {
+    const schema = readFileSync(join(root, "target/park.json"), "utf8");
+    const rule = new Rule(core, schema, readFileSync(join(root, "target", `post_near.${lang}.wasm`)));
     assert.deepEqual(rule.check(), []);
-    return rule;
-  }));
+    return rows => {
+      const map = openMap(core, schema, rows);
+      const result = report(core, [rule], "", [], {recordPasses: true});
+      core.drop_map(map);
+      delete result.builds;
+      const pins = [result, result.tried].flatMap(part => {
+        assert.deepEqual(part.stopped, []);
+        return part.findings.map(f => {
+          const pin = f.shown.near;
+          delete f.shown.near;
+          return pin;
+        });
+      });
+      return {result, pins};
+    };
+  });
   for (const batch of [jsonFiles(join(old, "tests/park")), random]) {
     let moved = 0, findings = 0;
     for (const rows of batch) {
-      const map = openMap(core, schema, rows);
-      const [a, b] = rules.map(pair => report(core, pair, "", [], {recordPasses: true}));
-      core.drop_map(map);
-      const pins = result => {
-        delete result.builds;
-        return [result, result.tried].flatMap(part => {
-          assert.deepEqual(part.stopped, []);
-          return part.findings.map(f => {
-            const positions = [f.at, f.shown];
-            delete f.at;
-            delete f.shown;
-            return positions;
-          });
-        });
-      };
-      const before = pins(a), after = pins(b);
-      assert.deepEqual(a, b);
-      findings += before.length;
-      moved += before.filter((p, i) => JSON.stringify(p) !== JSON.stringify(after[i])).length;
+      const [before, after] = runs.map(run => run(rows));
+      assert.deepEqual(after.result, before.result);
+      findings += before.pins.length;
+      moved += before.pins.filter((p, i) => JSON.stringify(p) !== JSON.stringify(after.pins[i])).length;
     }
     console.log("opt in", lang, batch.length, {findings, moved});
   }
