@@ -5,7 +5,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { resolve } from "node:path";
 import { judge } from "../page/index.mjs";
 
-const cwd = mkdtempSync("target/survey_");
+// The checkout's types target discovers every */*/schema.toml.
+mkdirSync("target/verdicts", { recursive: true });
+const cwd = mkdtempSync("target/verdicts/survey_");
 try {
   copyFileSync("tests/park/schema.toml", `${cwd}/schema.toml`);
   mkdirSync(`${cwd}/rules`);
