@@ -1,13 +1,19 @@
 """The neighbours of one layer can discover the next in any order."""
 
 import json
+import signal
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules import reachable
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.limit import within
+from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
+from tests.park.kinds import Walk
 from tests.test_order import PROBE, SCHEMA, joined, probe
 
 
@@ -78,3 +84,14 @@ def test_only_the_start(tmp_path: Path, limit: int) -> None:
     assert report["passed"] == answer.passed == (["walk.probe/D"] if limit == 0 else [])
     assert len(answer.gaps) == len(rows["walk"]) - len(answer.passed)
     assert all(gap["reason"] == "cannot_measure" for gap in answer.gaps)
+
+
+@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="No alarm on this system")
+def test_timeout_during_reachable_identifies_repeated_searches() -> None:
+    def neighbours(walk: Walk) -> list[Walk]:
+        signal.raise_signal(signal.SIGALRM)
+        return []
+
+    rule = Use(Path("tests/park")).rule("walk.sideways")
+    with pytest.raises(SchemaError, match="reachable.*starts.*component"), within(60, rule):
+        reachable(Walk(0), neighbours)

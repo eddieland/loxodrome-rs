@@ -45,8 +45,15 @@ two reusable frontiers and the returned list. Guest allocations for intermediate
 link lists, concatenations and merge buffers live until the end of a judgement.
 The interpreter and Rust library use sets. Every call starts afresh.
 
-Running from all V members of one cycle still takes quadratic work. Cutting can
-replicate an entire component across workers. A future engine word could stream
+Running from all V members of one cycle still takes quadratic work. A two-way
+star of 10,000 walks needs 100 million visits to count from every walk, even
+with a two-step guard. If only those counts are needed, compute component
+sizes once on the complete undirected map and supply the size minus one for
+each walk. Recompute after edits and leave an uncertain count unknown.
+Directed links can give different counts from different starts.
+
+Cutting can replicate an entire component across workers. A future engine
+word could stream
 adjacency and share an index for a fixed set of columns. It would need an ABI and
 dependency description, memory and fuel charges, precise invalidation on edits
 and the same checks for coverage, gaps and piece completeness. A component size

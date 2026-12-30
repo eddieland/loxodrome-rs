@@ -59,7 +59,7 @@ pub fn fault(number: u32, file: &str) -> String {
     (Zero, "division by zero. Check the divisor"),
     (
       Steps,
-      "the rule ran out of steps. Check the size of its loops and searches",
+      "the rule ran out of steps. Check the size of searches and loops. With reachable, check how many neighbours each step visits",
     ),
     (Memory, "the rule ran out of memory. Keep smaller lists"),
     (Empty, "the list is empty. Check its length before taking a value"),

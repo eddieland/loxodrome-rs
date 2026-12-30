@@ -13,6 +13,11 @@ use wasmtime::{
 use crate::watch::Watch;
 use crate::{Part, STEPS, STEPS_EACH, WithTexts, address, names, said, whole_numbers};
 
+/// Applies to a single expensive judgement and to many repeated searches.
+/// A module can use any language, so the hint is conditional.
+pub(super) const STEP_HINT: &str = "Check for repeated work. With reachable, each start searches afresh. \
+  Use fewer starts if the rule allows, or compute component sizes once for a complete two-way network";
+
 /// Most memory of a module, in bytes.
 const MEMORY: usize = 32 << 20;
 /// Steps that a word of the core counts for. It works outside of the module,
@@ -287,7 +292,7 @@ impl Running {
     let used = (STEPS + STEPS_EACH * self.things as u64) * times - self.left;
     format!(
       "it takes more than {} steps for each thing, on average: {} steps in {} calls, on a map with {} things. \
-       Look for a loop in a loop, or for one that does not end",
+       {STEP_HINT}",
       STEPS_EACH * times,
       used,
       self.calls,
@@ -330,7 +335,7 @@ impl Running {
 fn trapped(error: wasmtime::Error, times: u32) -> String {
   match error.downcast_ref() {
     Some(Trap::OutOfFuel) => format!(
-      "it takes more than {} steps for one thing. Look for a loop that does not end, such as one along links that lead back",
+      "it takes more than {} steps for one thing. {STEP_HINT}",
       STEPS * u64::from(times)
     ),
     Some(Trap::UnreachableCodeReached) => format!(

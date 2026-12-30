@@ -279,4 +279,6 @@ cannot bound a branching count. The piece planner follows the compiled link
 properties to closure even for a guarded rule. A missing delivery, missing
 table or insufficient survey leaves a gap. For reverse reads a window may
 need a justified `covers.incoming_m` for each forward column.
-See [costs and limits](docs/links.md) before running from every member of a large component.
+Use `reachable` for small components or a few starts, since starting at every
+walk in a two-way star of 10,000 walks can [exhaust the budget](docs/links.md#cost-per-start)
+even though the farthest walk is only two steps away.

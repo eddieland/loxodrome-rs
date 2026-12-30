@@ -209,6 +209,7 @@ fn a_rule_that_is_slow_everywhere() {
   let (report, ended_well) = judged("slow", 40, &[rule("post.slow", body, 1), rule("post.sound", "", 1)]);
   let why = report["stopped"][0]["why"].as_str().unwrap_or_default();
   assert!(why.contains("steps for each thing, on average"), "{report:#}");
+  assert!(why.contains("reachable") && why.contains("fewer starts"), "{why}");
   assert_eq!(report["findings"].as_array().map(Vec::len), Some(40));
   assert!(!ended_well);
 }
@@ -393,7 +394,8 @@ fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
       json!([{"rule":"post.bad","key":"post.bad","subjects":[],"reason":"budget","about":null}])
     );
     assert_eq!(result["stopped"][0]["rule"], "post.bad");
-    assert!(result["stopped"][0]["why"].as_str().unwrap().contains("3 calls"));
+    let why = result["stopped"][0]["why"].as_str().unwrap();
+    assert!(why.contains("3 calls") && why.contains("reachable"), "{why}");
     let findings = result["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 5);
     assert!(findings.iter().all(|f| f["rule"] == "post.sound"));
