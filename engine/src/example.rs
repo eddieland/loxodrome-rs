@@ -424,7 +424,32 @@ fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option
 
 #[cfg(test)]
 mod tests {
-  use super::Example;
+  use super::{Example, HOMES};
+  use crate::frame::nearest_on_segment;
+  use crate::measure::{Home, drawn_at, nearest};
+  use crate::tests::open;
+
+  #[test]
+  fn the_strict_nearest_kerb_end_changes_when_the_example_turns() {
+    let ends = HOMES.map(|[lon, lat, turn]| {
+      let draw = |xy| drawn_at(lat, lon, turn, xy).unwrap();
+      let start = draw([5., 5.]);
+      let home = Home::at(&start);
+      let mut map = open();
+      let kerb = map.make_line();
+      for xy in [[0., 0.], [5., -5.], [10., 0.]] {
+        map.lengthen(kerb, &draw(xy)).unwrap().unwrap();
+      }
+      let frame = home.plane_from(&start);
+      let right = frame.project_all(map.ecef(kerb));
+      let distances = [0, 1].map(|i| nearest_on_segment(frame.project(start.ecef), &right[i..]).0);
+      let pin = nearest(&map, &home, kerb, &start).unwrap();
+      let end = usize::from(distances[1] < distances[0]);
+      assert!(home.distance_um(&pin, &draw([10. * end as f64, 0.])) < 200.);
+      end
+    });
+    assert_eq!(ends, [0, 1, 0, 1]);
+  }
 
   #[test]
   fn an_example_reports_longitude_first_and_the_actual_turn() {
