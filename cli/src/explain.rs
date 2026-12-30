@@ -151,7 +151,7 @@ impl Call<'_> {
         return Err(format!("there is no rule {rule}").into());
       }
       if !rule.ends_with(".wasm") {
-        return Err(format!("{rule}: lox-rs explains compiled rules. Run lox explain").into());
+        return Err(Failure::source(rule, folder));
       }
     }
     let folder = Folder::inspect(folder, chosen.is_some())?;

@@ -300,14 +300,24 @@ streams and environment, for
 - a command that it does not have, and its help,
 - `judge`, `explain`, `report`, `find` or `schema-change` on a folder with a
   source that has no module, for `judge` and `report` any source,
-- `find --like RULE.py`, and `report --to`.
+- `find --like RULE.py`, `explain --rule RULE.py` and `report --to`.
 
 The process is replaced, so Ctrl-C, exit codes and a terminal work as before
-(on Windows it waits for the other one). A test compares 17 calls byte for
-byte. It takes the program from `LOX_PYTHON`, a full path, or the first `lox`
-on `PATH`. It never looks into the folder of a project, since a `lox` that
+(on Windows it waits for the other one). A test compares each kind byte for
+byte.
+
+**Which `lox` it starts.** The one that `LOX_PYTHON` names by its full path, or
+else the first `lox` on `PATH`. It never looks into the folder of a project, since a `lox` that
 comes with a download would run then. An activated environment and `uv run`
 put theirs on `PATH`. Without one the call exits 2 and says what is missing.
+**Its version is not compared**, since to ask costs another start of Python.
+An older `lox` can answer otherwise than this page says, so install both from
+the same release. `lox --version` and `lox-rs --version` tell.
+
+A `lox` on `PATH` can also be a script that starts `lox-rs`. The hand-over sets
+`LOX_HANDED_OVER`, and `lox-rs` exits 2 if it would hand over with that set.
+So a program that was started this way cannot use `lox-rs` for a rule in
+Python either.
 
 **This runs the rules as Python code**, as `lox` does. `lox-rs` on compiled
 rules runs them in the sandbox only. Set `LOX_PYTHON=off` where a folder is

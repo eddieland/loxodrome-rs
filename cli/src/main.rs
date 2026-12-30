@@ -325,6 +325,13 @@ fn hand_over(name: &str, format: &Format, message: &str) -> io::Result<u8> {
   let Some(program) = python::program() else {
     return refuse(name, format, &format!("{message} {}", python::HINT), None);
   };
+  if python::is_back() {
+    let message = format!(
+      "{} starts lox-rs again, so it is not the Python lox.",
+      program.display()
+    );
+    return refuse(name, format, &message, None);
+  }
   python::run(&program).or_else(|error| {
     let message = format!("cannot start {}: {error}", program.display());
     refuse(name, format, &message, None)

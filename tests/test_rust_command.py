@@ -932,6 +932,12 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         ("judge . --map map.json --text", 4),
         ("--json judge . --map map.json --limit 1", 4),
         ("explain bin.fill/B . --map map.json", 0),
+        ("explain bin.fill/B --rule rules/bin_fill.py --map map.json", 0),
+        ("--json explain bin.fill/B . --rule rules/bin_fill.py --map map.json", 0),
+        ("explain bin.fill/B rules/bin_fill.py --map map.json", 0),
+        ("explain bin.fill/B --rule rules/none.py --map map.json", 2),
+        ("report . --map map.json --time now --out page.html", 4),
+        ("report . --map map.json --out schema.toml", 2),
         ("find . Bin.level", 0),
         ("find . --like rules/bin_fill.py", 0),
         ("schema-change . schema.toml", 0),
@@ -966,6 +972,22 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
     for env, code in ways:
         done = rust("check", ".", cwd=here, code=code, **env)
         assert "planted" not in done.stdout and ("LOX_PYTHON" in done.stderr) == (code == 2), done
+
+
+@pytest.mark.parametrize("start", ["exec ", ""])
+def test_a_lox_that_starts_this_one_again(start: str, tmp_path: Path) -> None:
+    """It ran for ever, and without exec it took a new process each time."""
+    script = tmp_path / "bin/lox"
+    script.parent.mkdir()
+    script.write_text(f'#!/bin/sh\necho start >> {tmp_path}/log\n{start}{RUST} "$@"\n')
+    script.chmod(0o755)
+    for env in ({"LOX_PYTHON": "", "PATH": f"{script.parent}:{os.environ['PATH']}"}, {"LOX_PYTHON": str(script)}):
+        for line in (["check", "."], ["--json", "check", "."]):
+            (tmp_path / "log").unlink(missing_ok=True)
+            done = subprocess.run([RUST, *line], env={**os.environ, **env}, capture_output=True, text=True, timeout=20)
+            assert done.returncode == 2 and (tmp_path / "log").read_text() == "start\n"
+            assert done.stderr == f"lox: {script} starts lox-rs again, so it is not the Python lox.\n"
+            assert bool(done.stdout) == (line[0] == "--json")
 
 
 def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
