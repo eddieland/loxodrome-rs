@@ -16,7 +16,7 @@ def scratch(work: Path) -> None:
     """Keep generated rules, Ruff edits and Cargo registration out of the checkout."""
     subprocess.run(["git", "checkout-index", "--all", f"--prefix={work.absolute()}/"], check=True)
     shutil.copytree("node_modules", work / "node_modules", symlinks=True)
-    shutil.copystat("package-lock.json", work / "package-lock.json")
+    shutil.copystat("pnpm-lock.yaml", work / "pnpm-lock.yaml")
 
 
 # Each test still calls room from words. A pair gives a declaration and an expression.
