@@ -116,6 +116,20 @@ impl Body<'_, '_> {
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
       Some(Item::Known("in_order")) => return self.in_order(values, named, at, out),
       Some(Item::Known("reachable")) => return self.reachable(values, named, at, out),
+      Some(Item::Known(word @ "is_drawn")) => {
+        let ([thing], []) = (values, named) else {
+          return Err(Problem::new(at, "write is_drawn(thing)"));
+        };
+        if !matches!(self.value(thing, out)?, Type::Thing(_)) {
+          return Err(Problem::new(at, "is_drawn takes a thing"));
+        }
+        self.shared.used.calls.insert(word.to_owned());
+        self.shared.used.asks_known = true;
+        out.push(Op::W(W::I32Const(-1)));
+        Self::word("drawing_state", out);
+        out.extend([Op::W(W::I32Const(1)), Op::W(W::I32Eq)]);
+        return Ok(Type::Bool);
+      }
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
@@ -224,8 +238,8 @@ impl Body<'_, '_> {
         };
         return self.incoming(thing, link, out);
       }
-      Some(Item::Known(word @ ("near" | "near_if_covered"))) => {
-        return self.near(word == "near_if_covered", values, named, at, out);
+      Some(Item::Known(word @ ("near" | "near_drawn" | "near_if_covered"))) => {
+        return self.near(word, values, named, at, out);
       }
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),

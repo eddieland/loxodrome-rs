@@ -4,7 +4,15 @@ from loxodrome.rules.along import Profile, Reading, height_above, heights, neare
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, position
-from loxodrome.rules.measurement import engine_word, incoming, line_through, measurement, near, near_if_covered
+from loxodrome.rules.measurement import (
+    engine_word,
+    incoming,
+    line_through,
+    measurement,
+    near,
+    near_drawn,
+    near_if_covered,
+)
 from loxodrome.rules.order import in_order, reachable
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
@@ -27,7 +35,7 @@ from loxodrome.rules.rule import (
     setting,
     square_root,
 )
-from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, reverse, value
+from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, is_drawn, link, reverse, value
 from loxodrome.rules.settings import When
 
 __all__ = [
@@ -71,6 +79,7 @@ __all__ = [
     "height_above",
     "heights",
     "in_order",
+    "is_drawn",
     "link",
     "logarithm",
     "incoming",
@@ -79,6 +88,7 @@ __all__ = [
     "meters",
     "mm",
     "near",
+    "near_drawn",
     "near_if_covered",
     "nearest_gap",
     "no_verdict",

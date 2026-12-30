@@ -335,7 +335,8 @@ def test_geoparquet_requires_an_explicit_crs() -> None:
 
 @pytest.mark.parametrize("bad", [None, b"", point[:-1], point + b"!", struct.pack("<BIddd", 1, 2001, 1, 2, 3)])
 def test_invalid_wkb(bad: bytes | None) -> None:
-    with pytest.raises(SchemaError, match="post.geometry row 1.*WKB"):
+    reason = "schema.geometry/2@geometry" if bad is None else "WKB"
+    with pytest.raises(SchemaError, match=f"post.geometry row 1.*{reason}"):
         open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs="OGC:CRS84"))
 
 

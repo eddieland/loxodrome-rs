@@ -193,6 +193,41 @@ Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use t
 
 Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
 
+## When a drawing is missing
+
+For an unsurveyed bench, give Python `None` or Arrow null for the whole
+drawing. A scalar NaN in a Python geometry column also means missing,
+as in a GeoSeries. For a whole unsurveyed table leave out the geometry
+column. Give a CRS whenever you supply the column, even for all nulls.
+In JSON omit the field or write `null`. JSON has no NaN.
+
+In tables a null drawing means the location is unknown. You can state it explicitly with
+`nulls={"geometry": "unknown"}`, using the source name if it differs.
+Omit the policy when you omit the column. A policy of `"none"` would
+claim a known absence that a packed table cannot express. A JSON row
+can express that distinction on the named property. See
+[optional drawings](geometry.md#optional-drawings). An unlocated neighbour
+can be inside any search. A finding still stands, but a pass becomes a
+gap naming one unlocated id. Use `near_drawn` for the drawn subset.
+
+| Input | Strict tables | With `recover=True` |
+| --- | --- | --- |
+| Missing optional drawing | Keep the row | Keep the row |
+| Missing required drawing | Refuse the map | `schema.geometry` and linked rule gaps |
+| Empty or malformed drawing, even if optional | Refuse the map | `schema.geometry` and linked rule gaps |
+| Unmeasured Z on `line_maybe_z` | Keep the plan | Keep the plan |
+| Unmeasured Z on `line_z` | Refuse the map | Keep the plan with `schema.height` |
+
+A rule can judge whether a bench is broken without knowing its position.
+A rule that needs the position can call `bench.place()` directly. A missing
+drawing gives a gap. Use `is_drawn(bench)` when another fact can answer.
+Use `.at(spot)` to give a finding an explicit pin. Without one, a missing
+optional drawing on the judged thing gives a gap naming that drawing.
+When no kind in the key declares geometry, the finding has `no_place: true`.
+Both answers keep named witnesses in `shown`. Never substitute the origin. `POINT EMPTY` supplies a point with no usable position.
+Treating it as missing would hide a faulty drawing. The same holds for
+an empty line or polygon, a null vertex or a nonfinite X or Y.
+
 ## When the first height is unknown
 
 On `line_maybe_z`, NaN means the height was not measured. It can come first,
@@ -308,7 +343,7 @@ The same choices apply to Python columns and Arrow fields. Give Python columns i
 | A height was not measured | On `line_maybe_z` use NaN in the Z slot, as in `LineString([(0, 0, 900), (0.00002, 0, math.nan)])` with `z="mm"`. This means the same as `null` in a row. Zero is a measurement. |
 | No heights were measured | Use NaN at every vertex, or supply XY and omit `z` for the whole table. A request for a missing height gives a gap. |
 
-A present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
+Except for geometry, a present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
 
 * **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A wrong-kind target or a target missing from a complete map fails strict import. With [recovery](#keep-the-other-rows) a wrong kind rejects the source. A missing target leaves the source available. A target missing from a complete map gives a schema finding on the property. In both modes an absent target gives `missing_table` if a possible destination table was omitted. With all tables supplied, an absent target that could be outside the survey gives `outside_coverage` on a dependent read and no schema finding. Both modes apply table prefixes to ids and links. An absent id takes the target table's prefix when unambiguous. Several possible prefixes with no matching row stop import.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. Use the current property name. The schema's display unit is no default for input. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.

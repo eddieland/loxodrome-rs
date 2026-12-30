@@ -128,13 +128,15 @@ def test_invalid_native_and_broken_wkb_reserve_source_rows() -> None:
     coords = pa.array([(120, 4), None, (120, 4)], type=pa.struct([("x", pa.float64()), ("y", pa.float64())]))
     native = _native("point", coords)
     wkb = Table(pa.table({"id": [0, 1, 2], "geometry": [point, b"bad", point]}), crs=crs)
-    rows = {
-        "post": [
-            {"id": str(i), "geometry": position}
-            for i, position in enumerate([[120000000000, 4000000000], [], [120000000000, 4000000000]])
-        ]
-    }
+    point_row = [120000000000, 4000000000]
     for table in (native, wkb):
+        rows = {
+            "post": [
+                {"id": "0", "geometry": point_row},
+                {"id": "1", "geometry": None if table is native else []},
+                {"id": "2", "geometry": point_row},
+            ]
+        }
         [problem] = compare(rows, ["post.clear"], post=table)
         assert problem["row"] == 2 and problem["rule"] == "schema.geometry"
 

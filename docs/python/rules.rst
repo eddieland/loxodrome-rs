@@ -86,7 +86,11 @@ Find neighbours
 
 .. autofunction:: reachable
 
+.. autofunction:: is_drawn
+
 .. autofunction:: near
+
+.. autofunction:: near_drawn
 
 .. autofunction:: near_if_covered
 

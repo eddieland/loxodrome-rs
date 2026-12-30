@@ -109,6 +109,9 @@ pub struct Tree {
   things: Vec<Item>,
   high: Vec<Ecef>,
   parts: Vec<Part>,
+  // One witness per table suffices to disprove completeness. Stable
+  // across load order, edits and different numbering on workers.
+  pub(crate) unknown: std::collections::BTreeMap<u8, Thing>,
 }
 
 impl Tree {
@@ -117,15 +120,26 @@ impl Tree {
   pub fn new(map: &Map) -> Self {
     let mut high = Vec::new();
     let mut things = Vec::new();
+    let mut unknown = std::collections::BTreeMap::new();
     for thing in 0..map.ids.count() as Thing {
       let positions = map.ecef(thing);
       if map.kind(thing) != crate::map::NOT_HERE && !positions.is_empty() {
         things.push(Item::new(thing, Extent::of(positions), &mut high));
+      } else if map.drawing_property(thing).is_some() {
+        let first = unknown.entry(map.kind(thing)).or_insert(thing);
+        if map.id(thing) < map.id(*first) {
+          *first = thing;
+        }
       }
     }
     let mut parts = Vec::new();
     halve(&mut things, &high, &mut parts);
-    Self { things, high, parts }
+    Self {
+      things,
+      high,
+      parts,
+      unknown,
+    }
   }
   #[doc = include_str!("docs/nearby-around.md")]
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {

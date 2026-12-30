@@ -20,6 +20,8 @@ use crate::schema::Schema;
 struct Section {
   format: u32,
   words_of_core: u32,
+  #[serde(default)]
+  pub(crate) requires_optional_drawings: bool,
   #[serde(rename = "schema")]
   _schema: Option<String>,
   #[serde(default)]
@@ -116,6 +118,7 @@ pub fn measures_facts(number: i32) -> Result<Value, String> {
       let (properties, covers) = globals(schema, &section.properties, &section.kinds)?;
       Ok(json!({
         "measures": section.measures.keys().map(|name| (name.clone(), json!(edition))).collect::<serde_json::Map<_, _>>(),
+        "optional_drawings": section.requires_optional_drawings,
         "properties": properties,
         "covers": covers,
         "texts": section.texts.len(),

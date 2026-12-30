@@ -705,11 +705,43 @@ fn missing_inherited_geometry_is_not_a_kind_without_geometry() {
   section["rule"]["exceptions"] = json!([]);
   let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
   let mut data = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
-  edit(&mut data, r#"{"crs":"OGC:CRS84","left":[{"id":"L"}]}"#).unwrap();
+  edit(
+    &mut data,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"L"},{"id":"N","plan":null}],
+    "right":[{"id":"R","plan":[23,27]}],"thing":[{"id":"T"}]}"#,
+  )
+  .unwrap();
+  let [left, none, right, thing] = ["L", "N", "R", "T"].map(|id| data.ids.find(id).unwrap() as i32);
   with(|s| s.hold_map(data));
-  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  assert_eq!((judge_begin(rule, left), judge_at(rule, left, 0)), (1, -1));
   assert_eq!(judge_measured(rule, 1000., -1), -1);
   assert!(judge_said(rule).unwrap_err().contains("say where"));
+  drop_rule(rule);
+
+  // The same witness on a new rule. Only the key decides the default pin.
+  section["requires_optional_drawings"] = json!(true);
+  for (kind, row) in [("both", left), ("both", none), ("thing", thing)] {
+    section["rule"]["kind"] = json!(kind);
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    assert_eq!((judge_begin(rule, row), judge_at(rule, row, 0)), (1, -1));
+    assert_eq!(judge_shows(rule, 0, place_on(right, 0)), 0);
+    assert_eq!(judge_measured(rule, 1000., -1), if row == thing { 1 } else { 2 });
+    let answer = judge_said(rule).unwrap();
+    let record = if row == thing {
+      let finding = &answer["findings"][0];
+      assert_eq!(finding["no_place"], true);
+      assert_eq!(finding.get("at"), Some(&Value::Null));
+      finding
+    } else {
+      let gap = &answer["gaps"][0];
+      assert_eq!(gap["reason"], "missing_value");
+      assert_eq!(gap["about"], "plan");
+      assert!(gap.get("at").is_none() && gap.get("no_place").is_none());
+      gap
+    };
+    assert_eq!(record["shown"]["here"], json!({"lon_ndeg":23,"lat_ndeg":27}));
+    drop_rule(rule);
+  }
 }
 
 /// A module can come from anywhere, so its text can say anything.
@@ -2532,4 +2564,70 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
   );
   let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
   assert!(rounded["rule"].get("comparison").is_none());
+}
+
+#[test]
+fn revision_three_keeps_old_reads_and_pins() {
+  use crate::session::{
+    begin, drop_map, geometry_of, near_error, near_place, near_place_drawn, near_place_if_covered, place_at,
+    position_count, read_status, set_optional_drawings,
+  };
+
+  let mut layout = schema();
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let mut section = json!({"format":3,"words_of_core":3,"schema":layout["digest"],
+    "rule":{"numbers":[],"id":"right.count","version":1,"kind":"right","text":"Count seats.",
+      "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep clear"}}});
+  let mut map = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","right":[{"id":"Z"},{"id":"A","plan":null}]}"#,
+  )
+  .unwrap();
+  let handle = with(|s| s.hold_map(map));
+  for marked in [false, true] {
+    for search in [near_place, near_place_drawn, near_place_if_covered] {
+      begin(0, -1);
+      let old = place_at(0., 0., 0., 0., 0.);
+      assert!(old >= 0);
+      begin(0, -1);
+      set_optional_drawings(i32::from(marked));
+      let centre = place_on(1, 0);
+      assert_eq!(search(centre, list_new(), 1e6), -1);
+      assert!(near_error().is_none() && why() >= 0);
+      assert_eq!(search(old, list_new(), 1e6), -1);
+      assert!(near_error().unwrap().contains("outside this judgement"));
+    }
+    if marked {
+      section["requires_optional_drawings"] = json!(true);
+    }
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    judge(rule, &[4], |thing, _| {
+      assert_eq!(geometry_of(thing, 9, 3), -1);
+      assert_eq!(
+        read_status(),
+        i32::from(marked && with(|s| s.map().unwrap().id(thing as u32) == "Z"))
+      );
+      if !marked {
+        assert_eq!(place_on(thing, 0), -1);
+      }
+      assert_eq!(position_count(thing), 0);
+      assert_eq!(read_status(), i32::from(marked));
+      Some(0.)
+    });
+    judge_said(rule).unwrap();
+    judge(rule, &[4], |_, _| {
+      judge_measured(rule, 1., -1);
+      None
+    });
+    let result = judge_said(rule);
+    if marked {
+      assert_eq!(result.unwrap()["gaps"][0]["reason"], "missing_value");
+    } else {
+      assert!(result.unwrap_err().contains("has no place"));
+    }
+    drop_rule(rule);
+  }
+  drop_map(handle);
 }

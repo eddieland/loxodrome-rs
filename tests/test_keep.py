@@ -82,6 +82,13 @@ def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
     assert len(walk["points"]) == 6
 
 
+def test_explain_the_strip_matches_0_1_0_bytes() -> None:
+    # The released CLI wrote the fixture with this relative path in "map".
+    file = Path("tests/post-strip-0.1.0.lox")
+    actual = subprocess.check_output([LOX, "explain", "post.strip/P", file, "--json"])
+    assert actual == file.with_suffix(".explain.json").read_bytes()
+
+
 def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     # At 9811564 a Rust WithSurvey wrapper read the mean height of
     # AnyLine::through([a.end(), b.start()]). B lacks its first sample.
@@ -569,3 +576,39 @@ def test_a_refused_binary_input_cannot_replace_a_kept_run(tmp_path: Path) -> Non
     message = invoke("judge", PLAY, "--map", packed, "--packed", "--keep", kept, code=2)
     assert "Cannot keep a refused packed map" in message
     assert kept.read_bytes() == b"unchanged"
+
+
+def test_explain_each_emission_with_one_shared_search_gap(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_bytes(Path("tests/survey/schema.toml").read_bytes())
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "shared.toml").write_text('severity="error"\nmax_nearby=0\nwhy="Keep some room."')
+    (rules / "shared.py").write_text('''from kinds import Bench
+from loxodrome.rules import AtMost, Example, Measured, draw, emit, fails, meters, near, rule
+
+@rule("bench.shared", version=1, limit=AtMost("max_nearby"), reach=meters(1))
+def shared(bench: Bench) -> Measured:
+    """Leave the earlier seats clear."""
+    found = near(Bench, bench, meters(1))
+    for other in found:
+        emit(other, Measured(1 if other.precedes(bench) else 0))
+    return Measured.nothing()
+
+P = draw(Bench, "P", [(0, 0)])
+EXAMPLES = [
+    Example("Alone", [P]),
+    Example("Two seats", [P, draw(Bench, "T", [(0, 0)])], fails("T@P", 1, at=(0, 0))),
+]
+''')
+    benches = [dict(id=name, geometry=[0, 0]) for name in ("P", "T", "U")]
+    (tmp_path / "rows.json").write_text(json.dumps(dict(crs=CRS, bench=[*benches, {"id": "Z"}])))
+    fresh = [".", "--map", "rows.json"]
+    saved = json.loads(invoke("judge", *fresh, "--keep", "run.lox", "--record-passes", cwd=tmp_path, code=4))
+    [gap] = [g for g in saved["gaps"] if g["key"] == "bench.shared/P"]
+    assert gap["about"] == "Z" and not saved["passed"]
+    for source in (fresh, ["run.lox"]):
+        for suffix in ("", "@T", "@U"):
+            result = json.loads(invoke("explain", "bench.shared/P" + suffix, *source, "--json", cwd=tmp_path))
+            [answer] = result["occurrences"]
+            assert result["status"] == "gap" and answer["gap"] == gap
+            assert answer["missing"]["id"] == "Z"

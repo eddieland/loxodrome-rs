@@ -106,6 +106,7 @@ def measurements() -> None:
         core.begin(ids["P"], -1)
         for a, x in ids.items():
             assert core.kind(x) == 3
+            assert core.drawing_state(x, -1) == core.drawing_state(x, 6) == 1
             for b, y in ids.items():
                 assert core.precedes(x, y) == (a.encode() < b.encode())
             label = core.text_of(x, 7)
@@ -161,9 +162,9 @@ def measurements() -> None:
             for by_place in [True, False]:
                 point = core.place_on(ids["P"], 0)
                 for search in (
-                    [core.near_place, core.near_place_if_covered]
+                    [core.near_place, core.near_place_if_covered, core.near_place_drawn]
                     if by_place
-                    else [core.near_thing, core.near_thing_if_covered]
+                    else [core.near_thing, core.near_thing_if_covered, core.near_thing_drawn]
                 ):
                     actual = entries(search(point if by_place else ids["P"], handles(3), radius))
                     wanted = p.nearby(None if by_place else "P", reference["P"], reference, Q(radius))

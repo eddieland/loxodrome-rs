@@ -155,12 +155,23 @@ def test_replay_a_passing_pin_after_the_line_expires() -> None:
         assert [p["lat_ndeg"] for p in finding["constructed"]] == [27132, 0]
 
 
-@pytest.mark.parametrize("pinned", [True, False])
+@pytest.mark.parametrize("optional", [True, False], ids=["missing-drawing", "no-geometry"])
+@pytest.mark.parametrize("pinned", [True, False], ids=["at", "show"])
 def test_a_join_on_a_walk_can_be_the_pin_or_a_witness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool, optional: bool
 ) -> None:
-    use = Path("pinned_walk" if pinned else "shown_walk")
-    rows = undrawn_walk.prepare(tmp_path / use, pinned)
+    # Same rows and witness. Only the declaration of a drawing changes.
+    use = Path(f"walk_{optional}_{pinned}")
+    folder = tmp_path / use
+    rows = undrawn_walk.prepare(folder, pinned)
+    if optional:
+        with (folder / "schema.toml").open("a") as schema:
+            schema.write('[kind.Walk.path]\nholds = "line"\nrequired = false\nabout = "The surveyed path."\n')
+        if not pinned:
+            # Give the examples a default pin. The real walks still lack one.
+            source = folder / "rules/walk_middle.py"
+            code = source.read_text().replace('draw(Walk, "W",', 'draw(Walk, "W", [(0, 0), (1, 0)],')
+            source.write_text(code.replace("middle=(", "at=(0, 0), middle=("))
     monkeypatch.chdir(tmp_path)
     park = Use(use)
     file = tmp_path / "join.lox"
@@ -172,32 +183,44 @@ def test_a_join_on_a_walk_can_be_the_pin_or_a_witness(
         judge.remember()
         assert "walk.middle/S" in (judge.all(record_passes=True).passed or [])
         judge.lay()
-        [finding] = judge.all().findings
+        compared = judge.all()
         saved = on.keep(file, [judge])
     assert replay(file) == saved
-    assert saved["findings"] == [finding]
+    missing = optional and not pinned
+    group = "gaps" if missing else "findings"
+    [outcome] = [one for one in saved[group] if one["key"] == "walk.middle/S"]
+    assert saved["findings"] == compared.findings and saved["gaps"] == compared.gaps
+    if missing:
+        assert not compared.findings and (outcome["reason"], outcome["about"]) == ("missing_value", "path")
+        assert "at" not in outcome and "no_place" not in outcome
+    else:
+        # Keep the 0.1.0 field order in native reports, including an explicit pin.
+        assert list(outcome)[3:6] == ["subjects", "at", "measured"]
     report = tmp_path / "report.html"
     result = subprocess.run(
         [Path(sys.executable).with_name("lox"), "report", file, "--out", report], capture_output=True, text=True
     )
-    assert result.returncode == 4, result.stdout + result.stderr
-    assert read_snapshot(report)["run"]["findings"] == [finding]
+    assert result.returncode == (0 if missing else 4), result.stdout + result.stderr
+    assert read_snapshot(report)["run"][group] == saved[group]
     trace = explain("walk.middle/S", use, rows)
     [answer] = trace["occurrences"]
     assert answer["explicit"] is pinned
-    for evidence in (finding, answer):
+    for evidence in (outcome, answer):
         assert evidence["subjects"] == ["S"]
         assert [(p["lon_ndeg"], p["lat_ndeg"]) for p in evidence["constructed"]] == [(8983, 27132), (8983, 0)]
         if pinned:
             assert "no_place" not in evidence and not evidence["shown"]
             point = evidence["at"]
         else:
-            assert evidence["at"] is None and evidence["no_place"] is True
+            if missing:
+                assert not evidence.get("no_place")
+            else:
+                assert evidence["at"] is None and evidence["no_place"] is True
             point = evidence["shown"]["middle"]
         assert (point["lon_ndeg"], point["lat_ndeg"]) == (8983, 13566)
     text = "\n".join(lines(trace))
     assert "constructed line · vertex 1" in text
-    assert ("No map pin" in text) is not pinned
+    assert ("No map pin" in text) == (not pinned and not optional)
     if not pinned:
         assert "middle " in text
     html = page(trace)
