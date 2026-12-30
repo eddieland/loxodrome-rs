@@ -1,8 +1,9 @@
 # What to measure
 
 - `AtMost` (≤) and `AtLeast` (≥) pass on equality. `Below` (<) and
-  `Above` (>) fail on equality. With `Above("min_gap_mm", Length, value=1500)`
-  and a limit of 1500, 1500.3 mm rounds to 1500 and fails.
+  `Above` (>) fail on equality. With
+  `Above("min_gap_mm", Length, value=1500, why="Leave room to pass.")`,
+  1500.3 mm rounds to 1500 and fails.
 - Counts stay whole in either mode. Use plain integers in `fails`.
   For a ban use `AtMost("max_bags", value=0, why="Keep the shelf clear.")`.
 - By default the engine rounds a quantity to the nearest unit in the
@@ -12,8 +13,17 @@
   the magnitude. Then use `abs(difference)`.
 - Comparing the full reading returned by the rule is **experimental**.
   Opt in per limit. Use `limit=AtMost("max_level_mm", Length, value=800, why="Keep water at or below the sill.", exact=True)`.
-  Or omit `exact` in Python and put `max_level_mm = "exact"` under
-  `[comparison]` at the end of the rule's TOML file.
+  For a separate file, keep `limit=AtMost("max_level_mm", Length)` on
+  `@rule`. Move all settings together, including severity, into the
+  rule's TOML file.
+
+      severity = "error"
+      max_level_mm = 800
+      why = "Keep water at or below the sill."
+
+      [comparison]
+      max_level_mm = "exact"
+
   At a maximum of 800 mm, 800.3 mm passes by default and fails with
   the full reading. Exactly 800 mm passes both ways. Test equality
   with a known value. A drawing can shift on the map grid.

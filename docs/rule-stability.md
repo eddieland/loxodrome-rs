@@ -110,6 +110,10 @@ tells hosts which behaviour to use. Both use core revision 3.
     nanodegrees. A map rejected at the boundary (exit 3) can now yield
     findings (exit 4), and gaps for invalid positions can disappear.
     Judge these maps again.
+  - **Whole decimals in settings and profiles.** A TOML limit of
+    `2000.0` now means the same as `2000` in a rule's settings or a
+    profile. Where 0.1.0 refused it (exit 1), `lox judge` now gives a
+    verdict. No edit is needed. Rerun any judgement that was refused.
   - **Fractional heights in Python examples.** A 0.1.0 module with
     `Length.of_base(2000000.25)` as a height still replays with the old
     rounding to 2000 mm. Rebuilding stops at the example because the
