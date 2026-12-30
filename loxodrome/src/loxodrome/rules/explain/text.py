@@ -458,7 +458,7 @@ def _read(r: Record, full: bool) -> str:
     if op in ("geometry_height", "vertex_height", "knows_height"):
         label = "height known" if op == "knows_height" else "height"
         return f"{label} at {at} = {value}"
-    label = op.replace("_", " ")
+    label = str(op).replace("_", " ")
     if op in ("line_length", "geometry_length"):
         label = "length along the line"
     if op == "reading_length":

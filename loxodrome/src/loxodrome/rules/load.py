@@ -17,6 +17,7 @@ from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
+from typing import override
 
 from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
@@ -441,6 +442,7 @@ class _Searches(ast.NodeTransformer):
         name = ast.Name(id="<text receiver>", ctx=ast.Load())
         return ast.copy_location(ast.Call(func=name, args=[value], keywords=[]), value)
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> ast.Compare:
         self.generic_visit(node)
         for at, op in enumerate(node.ops):
@@ -448,6 +450,7 @@ class _Searches(ast.NodeTransformer):
                 node.comparators[at] = self.receiver(node.comparators[at])
         return node
 
+    @override
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
         if isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith"):
@@ -501,6 +504,7 @@ class _ImportedRules(MetaPathFinder):
 
     checked: str
 
+    @override
     def find_spec(self, fullname: str, path: object, target: object = None) -> None:
         """Check local declarations, leaving module resolution to the normal finders."""
         if fullname != self.checked:

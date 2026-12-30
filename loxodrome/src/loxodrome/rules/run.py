@@ -258,12 +258,12 @@ def _no_number(rows: Rows) -> str:
     def bad(value: Any) -> bool:
         if isinstance(value, dict):
             return any(bad(v) for v in value.values())
-        if isinstance(value, list | tuple):
+        if isinstance(value, (list, tuple)):
             return any(bad(v) for v in value)
         return isinstance(value, float) and not math.isfinite(value)
 
     for kind, some in rows.items():
-        for row in some if isinstance(some, list | tuple) else (some,):
+        for row in some if isinstance(some, (list, tuple)) else (some,):
             if not isinstance(row, dict):
                 if bad(row):
                     return ""

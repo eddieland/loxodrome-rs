@@ -194,7 +194,7 @@ lint-python: types measures
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
-	uv run mypy
+	uv run pyrefly check
 
 .PHONY: test test-rust test-python
 test: check measures check-docs test-rust test-python ## Test distances, the engine, the compiler, and the example in Python
@@ -215,7 +215,7 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 	cargo clippy -q --locked --all-targets --all-features --manifest-path loxodrome-rs/Cargo.toml -- -D warnings
 	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	cd loxodrome && uv sync -q --locked --all-extras --reinstall-package loxodrome && uv run codespell src tests README.md && uv run ruff check src tests \
-	  && uv run ruff format --check src tests && uv run mypy && uv run --all-extras pytest -q
+	  && uv run ruff format --check src tests && uv run pyrefly check && uv run --all-extras pytest -q
 	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py tests/test_keep.py
 
 .PHONY: test-try

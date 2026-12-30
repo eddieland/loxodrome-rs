@@ -82,7 +82,7 @@ def test_only_the_start(tmp_path: Path, limit: int) -> None:
     report = joined(worker, rows)
     assert report["gaps"] == answer.gaps
     assert report["passed"] == answer.passed == (["walk.probe/D"] if limit == 0 else [])
-    assert len(answer.gaps) == len(rows["walk"]) - len(answer.passed)
+    assert len(answer.gaps) == len(rows["walk"]) - len(report["passed"])
     assert all(gap["reason"] == "cannot_measure" for gap in answer.gaps)
 
 

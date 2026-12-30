@@ -8,7 +8,7 @@ dependencies = ["loxodrome"]
 
 [dependency-groups]
 dev = [
-    "mypy==2.5.0",
+    "pyrefly==1.5.3",
     "pytest==9.2.0",
     "pytest-xdist==3.9.0",
     "ruff==0.17.8",
@@ -23,11 +23,22 @@ loxodrome = { workspace = true }
 [tool.uv.workspace]
 members = ["loxodrome"]
 
-[tool.mypy]
-strict = true
-files = ["example", "tests"]
-namespace_packages = true
-explicit_package_bases = true
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["example", "tests"]
+search-path = ["."]
+# Git ignores the printed `kinds.py`, and the rules need their types.
+use-ignore-files = false
+
+[tool.pyrefly.errors]
+# An empty list or a lambda gets its type from its use often enough. mypy asked for no more.
+implicit-any-empty-container = "ignore"
+implicit-any-lambda = "ignore"
+# mypy --strict has these. The preset leaves them off.
+incompatible-comparison = "error"
+no-any-return = "error"
+unannotated-return = "error"
+unused-type-ignore = "error"
 
 [tool.pytest.ini_options]
 # The tests load the playground and `tests/park` from here.

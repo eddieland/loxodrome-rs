@@ -10,12 +10,12 @@ import shlex
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import TextIO
+from typing import Any, TextIO
 
 from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
@@ -160,7 +160,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 @contextmanager
-def _adopt_descendants() -> Iterator[None]:
+def _adopt_descendants() -> Generator[None]:
     """Reap orphaned commands here even in Linux containers whose init never waits."""
     if sys.platform != "linux":
         yield
@@ -197,6 +197,7 @@ def _worker(file: Path, options: Record) -> tuple[Record, float]:
         start_new_session=os.name == "posix",
     ) as process:
         start = None
+        ready: dict[str, Any] = {}
         try:
             assert process.stdin and process.stdout
             process.stdin.write(json.dumps(options) + "\n")
