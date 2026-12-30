@@ -51,10 +51,12 @@ The engine saved 36 ms on the row but added 9 ms on solo and 1.5 s on
 differences are inconclusive. Peak RSS includes loading, which can mask
 the cost of retaining answers.
 
-Reports matched. In Node 24 the compiled rule took 95 → 29 ms on the row
-and 192 → 80 ms on the park. Raw means and fuel matched too. Tests cover
-reversal, selection, coverage, edits, replay and a threaded cut. Other
-schedules and real maps remain unproven.
+The compiled rule in Node 24 took 95 → 29 ms on the row and 192 → 80 ms
+on the park. At 100,000 walks, median main-thread CPU time went from
+5.03 to 2.56 s for 16 edges and 1.52 to 1.58 s for one edge. Reports,
+raw means and fuel matched. Tests cover reversal, selection, coverage,
+edits, replay and a threaded cut. Other schedules and real maps remain
+unproven.
 
 ## What a hit means
 
