@@ -284,6 +284,25 @@ measures zero. The first largest bend gets the pin. See the examples in
 [TypeScript](../tests/park/rules/chute_bend.ts) and
 [Rust](../tests/park/rules/chute_bend.rs).
 
+**Leave room at 90° if the rule allows it.** A drawn right angle can
+measure 90.004308°. Even a right angle on the grid can give
+90.00000000000006°. Both fail an exact limit of 90°. For
+[grid error alone](#how-short-is-too-short), allow 0.019° when both
+legs are at least 1 m, or 0.002° when both are at least 10 m.
+If the limit must stay at 90°, give a gap when the uncertainty could
+change the verdict. Example tolerances apply only to examples.
+
+To allow that room, use `AtMost("max_bend_mdeg", Angle)` and change
+the corresponding settings together.
+
+```toml
+max_bend_mdeg = 90019  # 90002 for legs of at least 10 m
+range = [0, 180000]
+
+[comparison]
+max_bend_mdeg = "exact"
+```
+
 **Bearings** run clockwise from local north in [0°, 360°). For A–B–C,
 `turns` looks from B towards both neighbours in B's plane, then reverses
 the first ray to follow the walk. The signed change lies in (−180°, 180°].

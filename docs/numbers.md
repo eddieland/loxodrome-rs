@@ -72,7 +72,12 @@ Use [the Angle table and helpers](geometry.md#turns-at-corners).
 As with lengths, construction with a unit rounds to whole base units.
 The helpers scale one degree by the measured number and retain fractional
 millidegrees. With `max_bend_deg = "exact"` under `[comparison]`, 90°
-passes and 90.286° fails. The [example](../tests/park/rules/chute_bend.py)
+passes and 90.286° fails. Even 90.00000000000006° fails. If the rule
+allows for [grid error](geometry.md#how-short-is-too-short), use an
+exact `max_bend_mdeg` of 90019 for legs of at least 1 m or 90002 for
+legs of at least 10 m.
+
+The [example](../tests/park/rules/chute_bend.py)
 uses `fails("C", Angle(90.286, "deg"), at=(10, 0)).within(Angle(5, "mdeg"))`.
 That tolerance checks the example reading only.
 

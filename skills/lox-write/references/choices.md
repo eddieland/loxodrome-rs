@@ -42,10 +42,15 @@
 Add `[quantity.Angle]` to the schema. Import `Angle`, `turns` and
 `angle_between` from `kinds`. Use `AtMost("max_bend_deg", Angle)`.
 Start with `worst = Angle(0, "deg")`. In `for _, turn in turns(line):`
-take `worst = max(worst, abs(turn))`. Repeated points count once.
+take `worst = max(worst, abs(turn))`. Right is positive, left negative,
+a reversal +180°. Repeated points count once. A distinct leg without
+a bearing gives a gap.
 For two outgoing bearings use `angle_between(a, b)`. Expect
 `Angle(2, "deg")` for 359° and 1°. A very short leg can reverse the
-sign. Give a gap if the grid leaves the verdict open.
+sign. Give a gap if the grid leaves the verdict open. For a right
+angle, an exact limit of 90° leaves no room for grid error. If the
+rule allows it, budget 19 mdeg when both legs are at least 1 m or
+2 mdeg when both are at least 10 m.
 
 ## Exceptions
 
