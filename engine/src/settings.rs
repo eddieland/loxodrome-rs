@@ -1063,9 +1063,15 @@ impl Lines {
           );
         }
         "range" => {
+          // Integer range endpoints have always used the full i64 range.
+          // Decimal endpoints must pass the same exactness check as limits.
+          let endpoint = |one: &DeValue<'_>| match one {
+            DeValue::Integer(n) if n.radix() == 10 => n.as_str().parse::<i64>().ok(),
+            _ => whole(one),
+          };
           let ends = value
             .as_array()
-            .map(|all| all.iter().map(|one| whole(one.get_ref())).collect::<Vec<_>>());
+            .map(|all| all.iter().map(|one| endpoint(one.get_ref())).collect::<Vec<_>>());
           all.range = match ends.as_deref() {
             Some(&[Some(least), Some(most)]) if least < most => Some([least, most]),
             _ => {
@@ -1252,6 +1258,7 @@ pub fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation,
         | "invalid_unit"
         | "reverse_property"
         | "invalid_link"
+        | "required_link"
         | "invalid_choice"
         | "invalid_text"
         | "invalid_boolean"

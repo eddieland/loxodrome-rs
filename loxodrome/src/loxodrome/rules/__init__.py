@@ -27,8 +27,10 @@ from loxodrome.rules.rule import (
     square_root,
 )
 from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, reverse, value
+from loxodrome.rules.settings import When
 
 __all__ = [
+    "When",
     "Area",
     "AtLeast",
     "AtMost",

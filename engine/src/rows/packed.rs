@@ -52,6 +52,7 @@ pub fn open<F: FnOnce()>(
   }
   let mut map = Map::new(schema)?;
   let mut frame = Vec::new();
+  let mut offsets = vec![0; map.schema.tables().count()];
   for number in 1.. {
     let reading = |error| read_error(error, number);
     let mut size = [0; 4];
@@ -72,7 +73,12 @@ pub fn open<F: FnOnce()>(
     frame.resize(length, 0);
     input.read_exact(&mut frame).map_err(reading)?;
     batch(&map, &frame)
-      .and_then(|batch| map.append(&batch))
+      .and_then(|batch| {
+        let offset = &mut offsets[usize::from(batch.kind)];
+        map.append(&batch, *offset)?;
+        *offset += batch.ids.len();
+        Ok(())
+      })
       .map_err(|why| {
         let why = why.trim_end_matches('.');
         format!("Packed frame {number}: {why}. Rebuild the frame after correcting the source.")
@@ -124,7 +130,7 @@ impl<'a> Bytes<'a> {
 
   fn cell(&mut self, p: &Property, cells: &mut Cells<'a>) -> Result<(), String> {
     let [tag] = self.take()?;
-    if tag > 2 || (tag == 1 && !p.optional && p.link != "several") || (tag == 0 && p.required) {
+    if tag > 2 || (tag == 1 && !p.optional && p.link != "several") || (tag == 0 && p.required && p.link.is_empty()) {
       return Err(format!("invalid presence tag for {}", p.column()));
     }
     match cells {

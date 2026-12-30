@@ -564,7 +564,7 @@ impl Body<'_, '_> {
     let gives = self.shared.world.quantity_type(number);
     let last = crate::code::last(out);
     let written = match last.map(|at| &out[at]) {
-      Some(Op::W(W::I64Const(count))) if count.abs() < 1 << 53 => Some(*count as f64),
+      Some(Op::W(W::I64Const(count))) if count.unsigned_abs() < 1 << 53 => Some(*count as f64),
       Some(Op::W(W::F64Const(count))) => Some(f64::from_bits(count.bits())),
       _ => None,
     };

@@ -164,7 +164,8 @@ pub struct Property {
   /// Stored type, including `point`, `polygon`, `line`, `line_z` and
   /// `line_maybe_z`. For a link, the target kind.
   pub holds: String,
-  /// Absence of this drawing or integer yields validation evidence.
+  /// Absence of this drawing, integer or forward link yields validation
+  /// evidence.
   pub required: bool,
   /// Shared vertical reference on surveyed lines. Heights are never shifted.
   pub datum: Option<String>,
@@ -189,6 +190,11 @@ pub struct Property {
 }
 
 impl Property {
+  // Keep the read-time minimum independent of the load-time check.
+  pub(crate) fn minimum(&self) -> u32 {
+    self.at_least.max(u32::from(self.required && self.link == "several"))
+  }
+
   pub(crate) fn link_comment(&self) -> &'static str {
     if self.reverse_of.is_some() {
       "Each source once, in ascending map ID byte order."
@@ -721,8 +727,13 @@ impl Layout {
           _ => Err("needs a height unit of m, mm or um".into()),
         };
       }
-      if !one.required || !one.link.is_empty() || one.holds != "int" {
-        return Err("required and severity apply to a line or a required whole number".into());
+      if one.reverse_of.is_some() {
+        return Err("follows from incoming links, so require the forward link instead".into());
+      }
+      if !one.required || (one.link.is_empty() && one.holds != "int") {
+        return Err(
+          "required and severity apply to a drawing, a required whole number or a required forward link".into(),
+        );
       }
     }
     if one.at_least > 0 && one.reverse_of.is_some() {

@@ -1,6 +1,7 @@
 # Review the numbers beside a rule
 
-Each pair shows the whole settings file before and after a park review.
+For new Python rules put [settings on the decorator](numbers.md#write-the-code).
+The park shares these files across languages. Each pair shows the whole settings file before and after a park review.
 The rule declares what each number
 measures and which way it decides. All defaults and reasons live here.
 
