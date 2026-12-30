@@ -1,0 +1,535 @@
+//! Lower checked numeric signatures to the same declarations and operations
+//! as a Measured rule. Keep source spans, including for faults inside a check.
+
+use std::collections::BTreeMap;
+
+use crate::Problem;
+use crate::ast::{Do, Expr, File, Kind, Parameter, Span, Statement};
+
+type Done<T> = Result<T, Problem>;
+
+fn name(value: &Expr) -> &str {
+  if let Kind::Name(key) = &value.kind { key } else { "" }
+}
+
+fn id(key: &str, at: Span) -> Expr {
+  Expr {
+    at,
+    kind: Kind::Name(key.into()),
+  }
+}
+
+fn call(word: &str, args: Vec<Expr>, at: Span) -> Expr {
+  Expr {
+    at,
+    kind: Kind::Call(Box::new(id(word, at)), args, vec![]),
+  }
+}
+
+fn method(owner: Expr, word: &str, args: Vec<Expr>, named: Vec<(String, Expr)>, at: Span) -> Expr {
+  let function = Expr {
+    at,
+    kind: Kind::Attribute(Box::new(owner), word.into()),
+  };
+  Expr {
+    at,
+    kind: Kind::Call(Box::new(function), args, named),
+  }
+}
+
+fn assign(key: &str, value: Expr) -> Statement {
+  let at = value.at;
+  Statement {
+    at,
+    kind: Do::Assign(id(key, at), None, value),
+  }
+}
+
+fn annotation(arg: &Parameter) -> (&str, &str) {
+  match &arg.kind.kind {
+    Kind::Index(direction, of) => (name(direction), name(of)),
+    _ => ("Input", name(&arg.kind)),
+  }
+}
+
+fn declaration(arg: &Parameter) -> Done<Expr> {
+  let (direction, of) = annotation(arg);
+  let at = arg.at;
+  let wrong = || Problem::new(at, format!("write the type and default of {}", arg.name));
+  let Some(Expr {
+    kind: Kind::Call(word, _, options),
+    ..
+  }) = &arg.default
+  else {
+    return Err(wrong());
+  };
+  let input = direction == "Input";
+  if name(word) != if input { "setting" } else { "limit" } || of.is_empty() {
+    return Err(wrong());
+  }
+  let mut args = vec![Expr {
+    at,
+    kind: Kind::Text(arg.name.clone()),
+  }];
+  let mut named = vec![];
+  let exact = options.iter().find(|(k, _)| k == "exact");
+  let step = options.iter().find(|(k, _)| k == "round_to");
+  if of != "int" {
+    args.push(id(of, at));
+  }
+  if input || of == "int" {
+    if exact.is_some() || step.is_some() {
+      return Err(Problem::new(at, "only a limit on a quantity takes exact or round_to"));
+    }
+  } else {
+    let full = match (exact, step) {
+      (
+        Some((
+          _,
+          Expr {
+            kind: Kind::Bool(true), ..
+          },
+        )),
+        None,
+      ) => true,
+      (
+        None,
+        Some((
+          _,
+          Expr {
+            kind: Kind::Call(unit, values, keys),
+            ..
+          },
+        )),
+      ) if keys.is_empty() => {
+        let unit = match (name(unit), values.as_slice()) {
+          ("mm", [_]) if of == "Length" => "mm",
+          ("meters", [_]) if of == "Length" => "m",
+          (
+            q,
+            [
+              _,
+              Expr {
+                kind: Kind::Text(u), ..
+              },
+            ],
+          ) if q == of => u.as_str(),
+          _ => return Err(wrong()),
+        };
+        if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&format!("_{unit}")) {
+          return Err(Problem::new(
+            at,
+            "format 3 can round only to one unit of the limit's name",
+          ));
+        }
+        false
+      }
+      _ => {
+        return Err(Problem::new(
+          at,
+          format!("{}: say how it compares: exact=True, or round_to=mm(1)", arg.name),
+        ));
+      }
+    };
+    named.push((
+      "exact".into(),
+      Expr {
+        at,
+        kind: Kind::Bool(full),
+      },
+    ));
+  }
+  let word = if input { " Input" } else { direction };
+  Ok(Expr {
+    at,
+    kind: Kind::Call(Box::new(id(word, at)), args, named),
+  })
+}
+
+#[derive(Clone, PartialEq)]
+struct Limit {
+  key: String,
+  direction: String,
+  of: String,
+}
+
+type Limits = BTreeMap<String, Limit>;
+
+struct Checks {
+  primary: String,
+  required: Vec<String>,
+  // A helper receives the same named limits at each call. This lets
+  // compilation erase the handles without passing any threshold values.
+  helpers: BTreeMap<String, Vec<Parameter>>,
+  scopes: BTreeMap<String, Limits>,
+}
+
+pub(super) fn lower(file: &mut File) -> Done<()> {
+  let functions = &mut file.inside.functions;
+  let Some(main) = functions
+    .iter_mut()
+    .find(|f| f.decorator.is_some() && f.returns.as_ref().is_some_and(|e| name(e) == "Result"))
+  else {
+    return Ok(());
+  };
+  let Some(Expr {
+    kind: Kind::Call(word, _, options),
+    ..
+  }) = &mut main.decorator
+  else {
+    return Ok(());
+  };
+  if name(word) != "rule" {
+    return Ok(());
+  }
+  if options
+    .iter()
+    .any(|(key, _)| matches!(key.as_str(), "limit" | "numbers"))
+  {
+    return Err(Problem::new(main.at, "keep all numbers in the signature"));
+  }
+  let at = main.at;
+  let mut limits = Limits::new();
+  let mut numbers = vec![];
+  let mut inputs = vec![];
+  let mut first = None;
+  let mut body = vec![];
+  let count = main.parameters.iter().take_while(|arg| arg.default.is_none()).count();
+  for arg in main.parameters.drain(count..) {
+    let declared = declaration(&arg)?;
+    let (direction, of) = annotation(&arg);
+    if direction == "Input" {
+      let Kind::Call(_, args, _) = &declared.kind else {
+        unreachable!()
+      };
+      body.push(assign(&arg.name, call(" setting", args.clone(), arg.at)));
+      inputs.push(declared);
+    } else {
+      limits.insert(
+        arg.name.clone(),
+        Limit {
+          key: arg.name.clone(),
+          direction: direction.into(),
+          of: of.into(),
+        },
+      );
+      if first.is_none() {
+        first = Some(arg.name);
+        options.push(("limit".into(), declared));
+      } else {
+        numbers.push(declared);
+      }
+    }
+  }
+  let primary = first.ok_or_else(|| Problem::new(at, "format 3 needs a limit in the signature"))?;
+  numbers.extend(inputs);
+  options.push((
+    "numbers".into(),
+    Expr {
+      at,
+      kind: Kind::List(numbers),
+    },
+  ));
+  body.append(&mut main.body);
+  main.body = body;
+  let mut next = vec![main.name.clone()];
+  let required = limits.keys().cloned().collect();
+  let scopes = BTreeMap::from([(main.name.clone(), limits)]);
+  let helpers = functions
+    .iter()
+    .filter(|f| f.decorator.is_none())
+    .map(|f| (f.name.clone(), f.parameters.clone()))
+    .collect();
+  let mut checks = Checks {
+    primary,
+    helpers,
+    scopes,
+    required,
+  };
+  while let Some(key) = next.pop() {
+    let function = functions.iter_mut().find(|f| f.name == key).unwrap();
+    let limits = checks.scopes[&key].clone();
+    function.parameters.retain(|arg| !limits.contains_key(&arg.name));
+    function.returns = Some(id(" Measured", function.at));
+    checks.body(&mut function.body, &limits, &mut next)?;
+  }
+  for word in ["Input", "setting", "Measured", "also", "NoVerdict"] {
+    file
+      .imports
+      .push(("loxodrome.rules".into(), word.into(), at, format!(" {word}")));
+  }
+  file
+    .imports
+    .push(("loxodrome.rules".into(), " point".into(), at, " point".into()));
+  Ok(())
+}
+
+impl Checks {
+  fn body(&mut self, body: &mut Vec<Statement>, limits: &Limits, next: &mut Vec<String>) -> Done<()> {
+    for mut statement in std::mem::take(body) {
+      match &mut statement.kind {
+        Do::If(arms, other) => {
+          for (_, arm) in arms {
+            self.body(arm, limits, next)?;
+          }
+          if let Some(arm) = other {
+            self.body(arm, limits, next)?;
+          }
+        }
+        Do::While(_, inner) | Do::For(_, _, inner) => self.body(inner, limits, next)?,
+        Do::Return(Some(value)) => {
+          let at = value.at;
+          let Kind::Call(word, args, named) = &mut value.kind else {
+            return Err(Problem::new(at, "return a check, a gap, a skip or Done()"));
+          };
+          match name(word) {
+            "Skip"
+              if matches!(&args[..], [Expr {kind: Kind::Text(s), ..}] if !s.trim().is_empty()) && named.is_empty() =>
+            {
+              *value = method(id(" Measured", at), "nothing", vec![], vec![], at);
+            }
+            "Done" if args.is_empty() && named.is_empty() => {
+              *value = method(id(" Measured", at), "nothing", vec![], vec![], at);
+            }
+            "Gap" if args.len() == 2 && named.is_empty() => {
+              statement.kind = Do::Raise(call(" NoVerdict", std::mem::take(args), at));
+            }
+            _ => self.answer(value, limits, next, Some(body))?,
+          }
+        }
+        Do::Expr(Expr {
+          kind: Kind::Call(word, args, named),
+          at,
+        }) if name(word) == "emit" => {
+          if let [(key, place)] = named.as_slice()
+            && key == "along"
+            && args.len() == 2
+          {
+            args.push(place.clone());
+            named.clear();
+          }
+          let Some(answer) = args.get_mut(1) else {
+            return Err(Problem::new(*at, "emit needs an answer"));
+          };
+          let answer = match &mut answer.kind {
+            Kind::Lambda(_, inner) => inner.as_mut(),
+            _ => answer,
+          };
+          self.answer(answer, limits, next, None)?;
+        }
+        _ => {}
+      }
+      body.push(statement);
+    }
+    Ok(())
+  }
+
+  fn answer(
+    &mut self,
+    value: &mut Expr,
+    limits: &Limits,
+    next: &mut Vec<String>,
+    mut before: Option<&mut Vec<Statement>>,
+  ) -> Done<()> {
+    let at = value.at;
+    let Kind::Call(word, args, named) = &mut value.kind else {
+      return Err(Problem::new(at, "give a check or a call to a helper"));
+    };
+    let word = name(word);
+    if let Some(params) = self.helpers.get(word) {
+      if args.len() != params.len() || !named.is_empty() {
+        return Err(Problem::new(
+          at,
+          "pass each helper argument once in order, including its limits",
+        ));
+      }
+      let mut scope = Limits::new();
+      for (arg, param) in std::mem::take(args).into_iter().zip(params) {
+        if let Some(limit) = limits.get(name(&arg)) {
+          if annotation(param) != (&limit.direction, &limit.of) {
+            return Err(Problem::new(
+              arg.at,
+              format!(
+                "{} is {}[{}]. Give {} in {word}(…) that type to pass it on",
+                name(&arg),
+                limit.direction,
+                limit.of,
+                param.name
+              ),
+            ));
+          }
+          scope.insert(param.name.clone(), limit.clone());
+        } else {
+          args.push(arg);
+        }
+      }
+      if let Some(old) = self.scopes.get(word) {
+        if old != &scope {
+          return Err(Problem::new(at, "use a separate helper for each set of limits"));
+        }
+      } else {
+        self.scopes.insert(word.into(), scope);
+        next.push(word.into());
+      }
+      return Ok(());
+    }
+    if word != "check" {
+      return Err(Problem::new(at, "format 3 needs a numeric check"));
+    }
+    let mut readings = BTreeMap::new();
+    let count = args.len();
+    for arg in args {
+      let (limit, reading) = pair(arg, limits)?;
+      // Evaluate once in source order, even if the leading limit is last.
+      let reading = if count == 1 {
+        reading.clone()
+      } else {
+        let statements = before.as_mut().ok_or_else(|| {
+          Problem::new(
+            at,
+            "return a check with several readings from a helper before emitting it",
+          )
+        })?;
+        let local = format!(" reading {}", limit.key);
+        statements.push(assign(&local, reading.clone()));
+        id(&local, reading.at)
+      };
+      if readings.insert(&limit.key, reading).is_some() {
+        return Err(Problem::new(
+          at,
+          format!("this check compares with {} twice", limit.key),
+        ));
+      }
+    }
+    let primary = readings
+      .remove(&self.primary)
+      .ok_or_else(|| Problem::new(at, format!("this check leaves out {}", self.primary)))?;
+    for key in &self.required {
+      if *key != self.primary && !readings.contains_key(key) {
+        return Err(Problem::new(at, format!("this check leaves out {key}")));
+      }
+    }
+    if let Some(before) = before {
+      for (key, reading) in readings {
+        let at = reading.at;
+        let args = vec![
+          Expr {
+            at,
+            kind: Kind::Text(key.clone()),
+          },
+          reading,
+        ];
+        before.push(Statement {
+          at,
+          kind: Do::Expr(call(" also", args, at)),
+        });
+      }
+    }
+    let mut result = call(" Measured", vec![primary], at);
+    for (label, place) in named {
+      if label == "could_grow" {
+        let Kind::Call(gap, args, named) = &place.kind else {
+          return Err(Problem::new(place.at, "could_grow takes a gap"));
+        };
+        if count != 1 || name(gap) != "Gap" || !named.is_empty() || args.len() != 2 {
+          return Err(Problem::new(place.at, "could_grow needs one comparison and a gap"));
+        }
+        result = method(result, "lower_bound", args.clone(), vec![], at);
+      } else {
+        let spot = call(" point", vec![place.clone()], place.at);
+        result = if label == "at" {
+          method(result, "at", vec![spot], vec![], at)
+        } else {
+          method(result, "show", vec![], vec![(label.clone(), spot)], at)
+        };
+      }
+    }
+    *value = result;
+    Ok(())
+  }
+}
+
+fn pair<'a>(arg: &'a Expr, limits: &'a Limits) -> Done<(&'a Limit, &'a Expr)> {
+  let bad = |text| Problem::new(arg.at, text);
+  let wrong = || bad("give a comparison with one limit");
+  let (left, sign, right, word) = match &arg.kind {
+    Kind::Compare(first, rest) => {
+      let [(sign, right)] = rest.as_slice() else {
+        return Err(bad(
+          "two signs in a row. Give check(…) two comparisons: check(low <= x, x <= high)",
+        ));
+      };
+      (first.as_ref(), *sign, right, false)
+    }
+    Kind::Call(function, values, named) if values.len() == 2 && named.is_empty() => {
+      (&values[0], name(function), &values[1], true)
+    }
+    Kind::All(_) => return Err(bad("`and` would drop a comparison. Give check(…) both, with a comma")),
+    Kind::Any(_) => {
+      return Err(bad(
+        "`or` would drop a comparison, and check(…) needs every comparison to hold",
+      ));
+    }
+    _ => return Err(wrong()),
+  };
+  let (limit, reading, mirror) = match (limits.get(name(left)), limits.get(name(right))) {
+    (None, Some(limit)) => (limit, left, false),
+    (Some(limit), None) if !word => (limit, right, true),
+    _ => return Err(wrong()),
+  };
+  let (usual, reversed, spelling) = match limit.direction.as_str() {
+    "AtMost" => ("<=", ">=", "at_most"),
+    "AtLeast" => (">=", "<=", "at_least"),
+    "Below" => ("<", ">", "below"),
+    "Above" => (">", "<", "above"),
+    _ => return Err(wrong()),
+  };
+  let want = if word {
+    spelling
+  } else if mirror {
+    reversed
+  } else {
+    usual
+  };
+  if sign != want {
+    return Err(Problem::new(
+      arg.at,
+      format!(
+        "{} is {}, so compare with {want}, not {sign}",
+        limit.key, limit.direction
+      ),
+    ));
+  }
+  Ok((limit, reading))
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use crate::{compile, declare, read};
+
+  #[test]
+  fn plain_checks_keep_the_first_limit_and_refuse_a_boolean() {
+    let source = r#"from loxodrome.rules import AtMost, Below, Result, check, below, limit, rule
+from kinds import Post
+
+@rule("post.load", version=1, severity="error")
+def load(post: Post, most: AtMost[int] = limit(3, why="steps"), stop: Below[int] = limit(4, why="posts")) -> Result:
+    return check(below(4, stop), 3 <= most)
+"#;
+    let kinds = "from loxodrome.rules import Point\nclass Post(Point):\n    pass\n";
+    let mut files = [("rules.load".into(), source.into()), ("kinds".into(), kinds.into())];
+    let declared = declare::rule(&read(&files, None).unwrap()).unwrap().said;
+    assert_eq!(declared["limit"]["name"], "most");
+    assert_eq!(declared["numbers"][0]["break_at"], true);
+    let said = json!({"rule":declared, "examples":[]});
+    wasmparser::validate(&compile(&files, &said, 1).unwrap()).unwrap();
+    for op in ["and", "or"] {
+      files[0].1 = source.replace("stop), 3", &format!("stop) {op} 3"));
+      let error = compile(&files, &said, 1).unwrap_err();
+      assert_eq!(error.at.line, 6);
+      assert!(error.text.contains("would drop a comparison"));
+    }
+  }
+}

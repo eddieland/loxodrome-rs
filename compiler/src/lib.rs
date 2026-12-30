@@ -37,6 +37,7 @@ mod lex;
 mod lines;
 mod module;
 mod parse;
+mod plain;
 mod tree;
 mod types;
 mod words;
@@ -136,6 +137,7 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
+  plain::lower(&mut trees[0].1)?;
   let mut world = World::read(&trees, false, generated)?;
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");

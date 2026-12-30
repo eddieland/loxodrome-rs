@@ -37,7 +37,10 @@ class Loaded:
         #: Digest of the source bytes if the file exists.
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
-        found = rules_in(module)
+        self._settings = author or settings.read(file, source)
+        if self._settings.digest is not None and self._settings.digest != self.source:
+            raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+        found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
@@ -60,7 +63,6 @@ class Loaded:
                 _limit_searches(helper, path)
         #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
-        self._settings = author or settings.read(file, source)
         #: Author settings, empty if absent.
         self.settings = self._settings.text
         if self._settings.lines:

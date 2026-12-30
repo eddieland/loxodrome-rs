@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
 
-from loxodrome.rules import core
+from loxodrome.rules import core, plain
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Length
 
@@ -82,6 +82,8 @@ class Settings:
     expected: dict[str, Any] = field(default_factory=dict)
     locations: dict[str, int] = field(default_factory=dict)
     lines: list[int] = field(default_factory=list)
+    signature: dict[str, plain.Number] = field(default_factory=dict)
+    digest: str | None = None
 
     def compare(self, received: dict[str, str]) -> None:
         """Require the same settings before publishing or reusing a module."""
@@ -190,10 +192,11 @@ def read(file: Path, source: bytes | None = None) -> Settings:
     """Use a file or an inline declaration, never both, even for an empty file."""
     beside = file.with_suffix(".toml")
     # Only the actual decorator knows whether a custom limit's value= belongs to us.
-    if beside.is_file():
-        return Settings(beside, beside.read_text(encoding="utf-8"))
+    side = Settings(beside, beside.read_text(encoding="utf-8")) if beside.is_file() else None
     if file.suffix == ".py" and file.is_file():
         source = file.read_bytes() if source is None else source
+        if side and b"Result" not in source and b"limit(" not in source:
+            return side
         try:
             tree = ast.parse(source)
         except SyntaxError as error:
@@ -205,6 +208,27 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             for item in stmt.names
         }
         if call := _decorator(tree, imports):
+            judge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and call in n.decorator_list)
+            if plain.name(judge.returns) == "Result" or any(plain.is_call(v, "limit") for v in judge.args.defaults):
+                try:
+                    signature = plain.read(tree, judge, call, None if side is None else bool(side.text.strip()))
+                except plain.Refused as error:
+                    raise SchemaError(f"{file}:{str(error).removeprefix('line ')}") from None
+                if side:
+                    if any(item.arg in (*OPTIONS, "exceptions") for item in call.keywords):
+                        raise SchemaError(f"{file}:{call.lineno} and {beside} both supply settings. Keep one.")
+                    result = side
+                else:
+                    _check_imports(file, tree, call, imports)
+                    result = _inline(file, source, call, plain.declarations(signature))
+                    # Numeric arguments come only from this source pass. Compare
+                    # separately what Python received on the decorator.
+                    result.expected = {k: v for k, v in result.expected.items() if k in (*OPTIONS, "exceptions")}
+                result.signature = signature
+                result.digest = core.digest(source)
+                return result
+            if side:
+                return side
             numbers = _limits(call)
             args = [k for k in call.keywords if k.arg in (*OPTIONS, "exceptions")]
             args += [k for n in numbers for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
@@ -213,7 +237,7 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 _check_imports(file, tree, call, imports)
                 return _inline(file, source, call, numbers)
-    return Settings(beside)
+    return side or Settings(beside)
 
 
 def _inline(file: Path, source: bytes, call: ast.Call, numbers: list[ast.Call]) -> Settings:

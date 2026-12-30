@@ -21,7 +21,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity, _Threshold
 from loxodrome.rules.schema import Area, Line, Point, Property, Schema, Thing
-from loxodrome.rules.settings import Severity, Timing, When, snapshot
+from loxodrome.rules.settings import Settings, Severity, Timing, When, snapshot
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -330,7 +330,9 @@ class Rule:
         each: Any = None,
         reach: Length | None = None,
         horizon: Value | None = None,
+        plain: bool = False,
     ) -> None:
+        self.plain = plain
         self.id = id
         self.judge = judge
         self.version = version
@@ -343,7 +345,7 @@ class Rule:
         #: The kind that is judged, or the one that a link begins at.
         self.kind: type[Thing]
         self.link: Property | None
-        self.kind, self.link = _judged(judge, each)
+        self.kind, self.link = _judged(judge, each, plain)
         self.text = inspect.getdoc(judge) or ""
         if not self.text:
             raise SchemaError(f"`{judge.__name__}` does not say what it measures: write a text below its first line")
@@ -420,12 +422,19 @@ def rule(
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
-    if limit is None:
-        raise SchemaError("A plain check needs a checked source signature")
     # Capture values at the call, before a later statement can mutate a condition or a range.
     numbers = tuple(numbers)
     options = dict(severity=severity, trial=trial, when=when, exceptions=exceptions)
     values: dict[str, Any] = {k: v for k, v in options.items() if v is not None}
+    if limit is None:
+
+        def pending(judge: _Plain) -> _Plain:
+            if hasattr(judge, _NOTE):
+                raise SchemaError(f"{id} is a rule already")
+            setattr(judge, _NOTE, _Signature(id, version, each, reach, horizon, snapshot(values), judge))
+            return judge
+
+        return pending
     limits = (limit, *numbers)
     if values or any(isinstance(n, Limit) and Limit._defaults(n) for n in limits):
         for i, number in enumerate(limits):
@@ -476,12 +485,57 @@ def rule(
     return note
 
 
-def rules_in(module: types.ModuleType) -> list[Rule]:
+@dataclass
+class _Signature:
+    id: str
+    version: int
+    each: Any
+    reach: Length | None
+    horizon: Value | None
+    received: dict[str, str]
+    judge: Callable[..., Result]
+
+    def bind(self, module: types.ModuleType, author: Settings | None) -> Rule:
+        if not author or not author.signature:
+            raise SchemaError(f"{self.id}: a plain check needs a checked source signature")
+        directions = {"AtMost": AtMost, "AtLeast": AtLeast, "Below": Below, "Above": Above}
+        declarations: list[Limit] = []
+        for key, number in author.signature.items():
+            of = None
+            if number.of != "int":
+                of = vars(module).get(number.of)
+                if not isinstance(of, type) or not issubclass(of, Quantity) or of.__name__ != number.of:
+                    raise SchemaError(f"{key}: {number.of} must be a quantity")
+            kind = directions[number.kind] if number.kind else Input
+            exact = number.exact if number.kind and of else None
+            declarations.append(kind(key, of, exact=exact))
+        first, *extra = declarations
+        assert isinstance(first, (AtMost, AtLeast, Above, Below))
+        made = Rule(
+            self.id,
+            typing.cast(Judge, self.judge),
+            version=self.version,
+            each=self.each,
+            reach=self.reach,
+            horizon=self.horizon,
+            limit=first,
+            numbers=extra,
+            plain=True,
+        )
+        made._received = self.received
+        return made
+
+
+def rules_in(module: types.ModuleType, author: Settings | None = None) -> list[Rule]:
     """The rules that stand in a file, and not those that it imports."""
     found: dict[int, Rule] = {}
     for one in vars(module).values():
         note = getattr(one, _NOTE, None)
-        if getattr(one, "__module__", "") != module.__name__ or not isinstance(note, Rule):
+        if getattr(one, "__module__", "") != module.__name__:
+            continue
+        if isinstance(note, _Signature):
+            note = note.bind(module, author)
+        if not isinstance(note, Rule):
             continue
         if note.judge is not one:
             # Something took the function, and gave another one that has its note.
@@ -495,7 +549,7 @@ def rules_in(module: types.ModuleType) -> list[Rule]:
 _NOTE = "__rule__"
 
 
-def _judged(judge: Judge, each: Any) -> tuple[type[Thing], Property | None]:
+def _judged(judge: Judge, each: Any, plain: bool = False) -> tuple[type[Thing], Property | None]:
     """A kind, and the link of it if both ends are judged."""
     named = f"`{judge.__name__}`"
     try:
@@ -505,7 +559,7 @@ def _judged(judge: Judge, each: Any) -> tuple[type[Thing], Property | None]:
     taken = inspect.signature(judge).parameters
     if any(one.kind is one.KEYWORD_ONLY for one in taken.values()):
         raise SchemaError(f"{named} gets what it judges without a name: leave out the `*`")
-    kinds = [hints.get(name) for name in taken]
+    kinds = [hints.get(name) for name, arg in taken.items() if not plain or arg.default is inspect.Parameter.empty]
     if len(kinds) not in (1, 2) or not all(isinstance(kind, type) and issubclass(kind, Thing) for kind in kinds):
         raise SchemaError(
             f"{named} takes what it judges, with its type, such as `slide: Slide`, or both ends of a link"
