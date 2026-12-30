@@ -54,8 +54,10 @@ impl Generator {
         let step = limit.map_or(0.001, |e| e.factor / 1e6);
         let height = if edge.role == Role::Reach {
           limit.map_or(0.0, |e| (e.count - 1.0) * step)
-        } else {
+        } else if edge.quantity == "Length" {
           distance
+        } else {
+          0.0
         };
         return Scenario::Crossings {
           kind,
