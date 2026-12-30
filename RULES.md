@@ -13,6 +13,10 @@ make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
 
+For new Python rules put `severity` on `@rule` and `value` and `why` on
+each limit, as in the [tree example](docs/tree-example.md).
+The playground shares [one settings file](docs/settings-decorator.md) across languages.
+
 For Rust and TypeScript use the corresponding source file. To judge
 one of each stem, the build prefers Python, then Rust, then TypeScript.
 The judge target treats exit 4 as success. Use the installed command
@@ -125,9 +129,23 @@ case and normalization in the data if needed. Use one literal or field,
 without offsets, slicing or regular expressions. Within the limit an empty
 pattern always matches, even in empty text. Over 4096 UTF-8 bytes on
 either side gives `cannot_measure` for that comparison. Nothing is truncated.
+The limit applies to all compiled code and, in interpreted Python, only
+to code in the rule’s own folder, so `lox judge` decides.
 [Fuel and host compatibility](contract.md#text-tests).
 
 ## Links and searches
+
+When every walk must name a kerb, put `links = "Kerb"` and `required = true`
+under `[kind.Walk.kerb]` with its `about`. In [walk.pace](tests/park/rules/walk_pace.py)
+use `return Measured(walk.pace).at(walk.kerb[0].start())`. The same pin is
+`walk.kerb[0].start()` in [TypeScript](tests/park/rules/walk_pace.ts) and
+`walk.kerb()?[0].start()` in [Rust](tests/park/rules/walk_pace.rs).
+Draw `draw(Walk, "W", pace=100, kerb=["K"])` and `draw(Kerb, "K", [(2, 0), (3, 0)])`.
+For an omitted or empty list expect `no_verdict("W", "schema")`.
+The loader rejects W with `schema.required_link`. An omitted list can
+block a reverse lookup with the same cause. A known empty list contributes
+no incoming links. A written id can still
+lead outside the survey. Only a successful read guarantees the first kerb.
 
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
@@ -172,7 +190,7 @@ In `post.clear`, a missing support list on a nearer frame gives a gap naming tha
 | What the rule needs | Reason |
 | --- | --- |
 | A value the row omits | `missing_value` |
-| An unknown link or too few links | `missing_link` |
+| An unknown link or too few links on an admitted row | `missing_link` |
 | A reverse read when a source omits its forward list, such as `post.carries` when slide S omits `posts` | `unknown_incoming` about S. Give `"posts": []` for a known empty list. |
 | A missing id | `missing_table` about an omitted destination table, or `schema` with `cause` pointing to `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |

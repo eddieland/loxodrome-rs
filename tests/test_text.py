@@ -18,7 +18,6 @@ def test_literal_searches_check_both_texts(tmp_path: Path, monkeypatch: pytest.M
     rules = project / "rules"
     rules.mkdir(parents=True)
     copy("tests/notices/schema.toml", project)
-    copy("tests/notices/rules/notice_slow.toml", rules)
     (project / "words.py").write_text('def within(part: str) -> bool:\n    return part in "SLOW"\n')
     (project / "helpers.py").write_text(
         "from park_notices.nested import prefix\n"
@@ -34,7 +33,12 @@ from park_notices.words import within
 
 LABEL = "SLOW"
 
-@rule("notice.slow", version=1, limit=AtMost("maximum"))
+@rule(
+    "notice.slow",
+    version=1,
+    severity="warning",
+    limit=AtMost("maximum", value=0, why="Review every match."),
+)
 def notice_slow(notice: Notice) -> Measured:
     """Check each spelling with a literal or a named constant."""
     words = notice.words

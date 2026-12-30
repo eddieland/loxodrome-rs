@@ -3,7 +3,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, no_verdict, 
 from tests.notices.kinds import Notice
 
 
-@rule("notice.match", version=1, limit=AtMost("maximum"))
+@rule(
+    "notice.match",
+    version=1,
+    severity="warning",
+    limit=AtMost("maximum", value=0, why="Review every match."),
+)
 def notice_match(notice: Notice) -> Measured:
     """Score a match with 1 anywhere, 2 more at the start and 4 more at the end."""
     text = notice.words

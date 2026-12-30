@@ -9,7 +9,8 @@ A finite sample cannot certify a maximum.
   [park's measurements](../tests/park/schema.toml). Language spellings and
   [checked arithmetic](../docs/languages.md#when-porting) differ.
   [The contract](../contract.md) governs the result. An absent required drawing
-  rejects its row. An optional drawing can be absent. A malformed survey blocks
+  rejects its row. So does a required forward link without a written id.
+  An optional drawing can be absent. A malformed survey blocks
   height reads with its schema cause and leaves the plan usable. An unanswered
   required read gives a gap or an absent-column count. A probe may instead
   answer false. An invalid call stops the rule. A result counts as a pass only if
@@ -315,7 +316,17 @@ omitting the range give different results. An unfinished count of
 five bare marks gives a gap and six prove a breach. The reference
 does not certify long-arc tangencies.
 
-[data.py](../tests/hunt/data.py) checks all seven length units, including
+[The park checks](../tests/hunt/maps.py) pair an unsigned permit with
+a walk whose required kerb list is omitted or empty. Neither kind has
+geometry. Only the permit gets a rule finding. The walk gets a schema
+finding and a gap for each rule, including those reading other links.
+
+[data.py](../tests/hunt/data.py) checks substring, prefix and suffix tests
+against Python byte strings. It tries each pair of notice texts both as
+map values and with a byte list for the pattern. It checks that a pass
+cannot replace a gap above 4096 bytes, even with an empty pattern.
+
+It also checks all seven length units, including
 values on each side of a half base unit. It checks the ten park
 measurements, including equal drops and equidistant posts. It checks
 the four searches, height probes, empty lists and missing fields.

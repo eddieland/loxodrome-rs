@@ -1118,6 +1118,10 @@ class Body {
         if (table) return this.lookup(node, table, node.argumentExpression);
         const { list, at } = this.position(node);
         if (this.isTuple(node.expression)) return this.make(node, "index", list, at);
+        // A required forward list declares index zero on its array type.
+        if (this.typeAt(node.argumentExpression).value === 0 && this.typeAt(node.expression).getProperty("0")) {
+          return this.script(node, "at", list, at);
+        }
         return this.script(node, "maybe_at", list, at);
       }
       case Is.NewExpression: {

@@ -89,7 +89,7 @@ pub struct Property {
   pub unit: Option<String>,
   #[doc = "Allows known absence for a choice or single link. A missing value can\nstill be unknown."]
   pub optional: bool,
-  #[doc = "An absent required drawing or integer gives schema evidence before rules\nrun."]
+  #[doc = "An absent required drawing, integer or forward link gives schema evidence before rules\nrun."]
   #[serde(default)]
   pub required: bool,
   /// Common nonempty height reference for surveyed lines. No datum conversion.
@@ -223,9 +223,15 @@ impl Schema {
     for p in &self.properties {
       let z = p.geometry() && p.survey() != 0;
       if p.geometry() || p.required || p.datum.is_some() || p.severity.is_some() || p.height_severity.is_some() {
+        let value = match p.link.as_str() {
+          "" => p.holds == "int",
+          "one" => p.reverse_of.is_none() && p.at_least == 0,
+          "several" => p.reverse_of.is_none() && i32::try_from(p.at_least).is_ok(),
+          _ => false,
+        };
         if p.optional
           || p.severity.is_none()
-          || (!p.geometry() && !(p.required && p.holds == "int" && p.link.is_empty()))
+          || !(p.geometry() || (p.required && value))
           || z != p.datum.is_some()
           || z != p.height_severity.is_some()
           || if z {

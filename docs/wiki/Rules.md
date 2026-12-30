@@ -58,7 +58,7 @@ Once the rule has finished, `judge_said` sorts the findings and gaps and hands t
 
 ## The limit
 
-The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
+The rule declares the name, type and direction of each limit. Python supplies the numbers in the decorator by default. A separate settings file works for all three languages. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
@@ -98,7 +98,7 @@ A drawing need not hit equality for an exact limit. The expected verdict must ho
 
 A rule can read inputs such as a search distance. A host can keep readings on an unchanged map with `remember`, then `lay` new settings on the rule. Changing an input discards the readings. Changing a limit repeats the comparisons. See [the park example and when to run again](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-to-run-again).
 
-[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) is the only code that reads the TOML beside a rule, and a profile. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
+[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) interprets settings and profiles. Python translates decorator settings into the same TOML. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
 
 - **`fill`** puts the file into what a rule says about itself, when a module is built. So a module is a whole rule and needs no other file.
 - **`open_rule`** takes a newer file and a profile on top, when a map is judged.

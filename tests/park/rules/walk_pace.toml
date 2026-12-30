@@ -1,0 +1,3 @@
+severity = "warning"
+max_pace = 100
+why = "The park plans its walks for at most 100 steps per minute."

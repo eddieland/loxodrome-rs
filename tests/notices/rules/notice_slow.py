@@ -3,7 +3,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, no_verdict, 
 from tests.notices.kinds import Notice
 
 
-@rule("notice.slow", version=1, limit=AtMost("maximum"))
+@rule(
+    "notice.slow",
+    version=1,
+    severity="warning",
+    limit=AtMost("maximum", value=0, why="Review every match."),
+)
 def notice_slow(notice: Notice) -> Measured:
     """Mark notice boards that say SLOW."""
     return Measured(1 if "SLOW" in notice.words else 0).at(notice.place())

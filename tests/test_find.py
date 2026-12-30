@@ -39,6 +39,33 @@ def test_find_text_tests_by_compiled_operation() -> None:
     assert not hits(PLAY, "text:contains")
 
 
+def test_text_catalogue_before_and_after_compilation(tmp_path: Path) -> None:
+    notices = Path("tests/notices")
+    shutil.copy(notices / "schema.toml", tmp_path)
+    for question, operation, expression in (
+        ("contains a substring", "contains", "part in text"),
+        ("starts with a prefix", "starts_with", "text.startswith(part)"),
+        ("ends with a suffix", "ends_with", "text.endswith(part)"),
+    ):
+        [word] = json.loads(find(tmp_path, "--words", *question.split(), "--json"))["measurements"]
+        assert word["name"] == "text_" + operation
+        assert word["signature"] == expression + " -> bool"
+        assert word["rule"] is None and word["kinds"] == ["Notice"]
+        answer = json.loads(find(notices, "text:" + operation, "--json"))
+        [example] = answer["measurements"]
+        assert example["rule"] in {r["id"] for r in answer["rules"]}
+        assert example == word | {"rule": example["rule"]}
+
+    # The park has only choices, including the one inherited by Net and Slide.
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    [prefix] = json.loads(find(tmp_path, "--words", "startswith", "--json"))["measurements"]
+    assert prefix["kinds"] == ["Frame", "Net", "Post", "Property", "Slide"]
+    (tmp_path / "schema.toml").write_text(
+        'name = "bare"\nversion = 1\ncrs = "OGC:CRS84"\n[kind.Post]\nabout = "A post."\n'
+    )
+    assert not json.loads(find(tmp_path, "--words", "substring", "--json"))["measurements"]
+
+
 def test_first_search_distinguishes_an_empty_folder(tmp_path: Path) -> None:
     shutil.copy(PLAY / "schema.toml", tmp_path)
     (tmp_path / "rules").mkdir()
@@ -392,6 +419,18 @@ def test_compiled_helper_needs_no_source_but_checks_one_if_present(tmp_path: Pat
     assert "other words" in find(tmp_path, "Swing.seats", status=2)
 
 
+def test_required_links_come_from_the_layout_and_compiled_reads(compiled: Path) -> None:
+    # The existing frame lists have a read minimum, but allow empty rows.
+    assert not hits(compiled, "required:link")
+    (compiled / "rules/pace.wasm").write_bytes(_module(PARK / "rules/walk_pace.py"))
+    for term in ("required:link", "required:Walk.kerb"):
+        matches = hits(compiled, term)
+        assert list(matches) == ["walk.pace"]
+        [link] = matches["walk.pace"]["matches"]
+        assert link["direction"] == "forward" and link["path"] == ["Walk", "kerb"]
+    assert not hits(compiled, "required:Frame.posts")
+
+
 def test_only_counts_a_reverse_link_once(compiled: Path) -> None:
     fields = ["Frame.age_group", "Post.geometry", "Frame.geometry"]
     assert "post.load" not in hits(compiled, "--only", *fields)
@@ -575,13 +614,13 @@ def test_guide_and_generated_signatures(tmp_path: Path) -> None:
         ast.unparse(node).splitlines()[1][4:-1] for node in generated.body if isinstance(node, ast.FunctionDef)
     }
     found = measurements.search(schema, "", {})
-    assert signatures == {m.signature for m in found if m.source != "loxodrome.rules"}
+    assert signatures == {m.signature for m in found if m.source in {"kinds.py", "measures/"}}
     own = next(m for m in found if m.name == "own_crossings")
     assert own.kinds == ["Chute", "Frame", "Kerb", "Net", "Pit", "Slide"]
     assert next(m for m in found if m.name == "heights").kinds == ["Chute", "Kerb"]
     assert all(m.kinds == ["Chute", "Kerb"] for m in measurements.search(schema, "slope", {}))
     assert "Kerb" not in next(m for m in found if m.name == "knows").kinds
-    assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide"]
+    assert next(m for m in found if m.name == "written").kinds == ["Frame", "Net", "Property", "Slide", "Walk"]
 
 
 def test_unused_custom_and_override(tmp_path: Path) -> None:

@@ -10,6 +10,7 @@ from random import Random
 from typing import Any
 
 from loxodrome.rules import Length, core, incoming, mm
+from loxodrome.rules.load import Use
 from loxodrome.rules.measurement import Asked
 from loxodrome.rules.run import Judge, Map
 
@@ -170,6 +171,65 @@ def measurements() -> None:
                     assert actual == [ids[k] for k in wanted], (radius, actual, wanted)
 
 
+def text_tests() -> None:
+    """Compare both pattern encodings with Python on plain UTF-8 bytes."""
+    notices = Use(Path("tests/notices"))
+    edge = "🦆" * 1023 + "SLOW"
+    texts = [
+        "",
+        "SLOW",
+        "slow",
+        "SLOWER",
+        "GO SLOW",
+        "GO SLOW HERE",
+        "é",
+        "e\u0301",
+        "🦆",
+        "é🦆é",
+        ".*",
+        "a\0b",
+        edge,
+        edge + "!",
+        "a" * 4095 + "b",
+        "a" * 2047 + "b",
+    ]
+    rows = [dict(id=str(i), geometry=[i, 0], words=text) for i, text in enumerate(texts)]
+    cases = gaps = 0
+    with (
+        closing(Map.of_rows(notices.schema, dict(crs=CRS, notice=rows))) as on,
+        closing(Judge(notices.schema, notices.rule("notice.match"))) as judge,
+    ):
+        assert not on.findings
+        core.rule_texts(judge.number)
+        labels = dict(zip(core.things(0), (s.encode() for s in texts), strict=True))
+        for subject, text in labels.items():
+            for other, part in labels.items():
+                over = max(len(text), len(part)) > 4096
+                for test, expected in (
+                    (core.text_contains, part in text),
+                    (core.text_starts_with, text.startswith(part)),
+                    (core.text_ends_with, text.endswith(part)),
+                ):
+                    for literal in (False, True):
+                        assert core.judge_begin(judge.number, subject) == 1
+                        assert core.judge_at(judge.number, subject, 0) == -1
+                        pattern = (0, handles(*part)) if literal else (core.text_of(other, 1), -1)
+                        try:
+                            got = test(core.text_of(subject, 1), *pattern)
+                        except ValueError as blocked:
+                            assert over and str(blocked) == "blocked map read"
+                            gaps += 1
+                        else:
+                            assert not over and got == expected, (test, subject, other, literal)
+                        assert core.read_status() == int(over)
+                        # Even an attempted pass after a blocked read must leave a gap.
+                        assert core.judge_measured(judge.number, 0, -1) == (2 if over else 0)
+                        cases += 1
+        result, _ = judge.said()
+        assert len(result.gaps) == gaps and all(g["reason"] == "cannot_measure" for g in result.gaps)
+    print(f"Checked {cases} substring, prefix and suffix tests against UTF-8 bytes")
+
+
 def incoming_links() -> None:
     dice = Random(481)
     posts = "PQR"
@@ -296,6 +356,7 @@ def check() -> None:
     inventory()
     quantities()
     measurements()
+    text_tests()
     incoming_links()
     incomplete()
     charges()

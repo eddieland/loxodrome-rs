@@ -27,7 +27,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         description=__doc__,
         allow_abbrev=False,
         epilog=(
-            "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, "
+            "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, required:Walk.kerb, "
             "judge:Post, report:Slide, measure:sand, text:contains, search:near, search:Frame, geometry:point, "
             "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
         ),
@@ -95,7 +95,9 @@ def run(args: argparse.Namespace) -> int:
         args.any or args.without or args.only or args.unused or reference or text or args.measurements
     ):
         prefix, _, name = args.terms[0].rpartition(":")
-        if prefix in ("", "measure", "search"):
+        if prefix == "text":
+            exact = "text_" + name
+        elif prefix in ("", "measure", "search"):
             exact = name
     used: set[str] = set()
     for file, section in entries:
@@ -290,6 +292,11 @@ class _Query:
             for k, props in schema.fields.items()
             for n, p in props.items()
         }
+        self.required_links = {
+            schema.kinds[p["owner"]]["class"] + "." + p["name"]
+            for p in schema.slots.values()
+            if p["link"] and p.get("required")
+        }
         for term in [*args.terms, *args.any, *args.without, *(args.only or [])]:
             prefix, colon, key = term.partition(":")
             if colon and (
@@ -302,6 +309,7 @@ class _Query:
                     "field",
                     "link",
                     "forward",
+                    "required",
                     "reverse",
                     "direct",
                     "via",
@@ -328,7 +336,12 @@ class _Query:
                 cat = "link" if u.direction else "field"
             elif one in self.related:
                 cat = "kind"
-        if cat in {"forward", "reverse"}:
+        if cat == "required":
+            if u.type != "link" or u.name not in self.required_links:
+                return False
+            if name == "link":
+                return True
+        elif cat in {"forward", "reverse"}:
             if u.direction != cat:
                 return False
         elif cat in {"direct", "via"}:
