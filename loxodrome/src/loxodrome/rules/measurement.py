@@ -269,7 +269,7 @@ def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> 
 
 
 def _near(
-    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False
+    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False, pair: bool = False
 ) -> Sequence[_Near] | None:
     try:
         kinds: list[type[Thing]] = _now.kinds if hasattr(_now, "kinds") else []
@@ -284,7 +284,10 @@ def _near(
             if issubclass(one, kind):
                 core.list_add(numbers, number)
         core.why()
-        if drawn:
+        find: Callable[[int, int, float], int]
+        if pair:
+            find = core.near_pair
+        elif drawn:
             find = core.near_place_drawn if isinstance(to, Place) else core.near_thing_drawn
         elif if_covered:
             find = core.near_place_if_covered if isinstance(to, Place) else core.near_thing_if_covered

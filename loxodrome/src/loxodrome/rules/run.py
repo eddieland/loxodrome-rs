@@ -14,7 +14,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
-from loxodrome.rules.measurement import Asked, Unknown, edited, near, raise_fault
+from loxodrome.rules.measurement import Asked, Unknown, _near, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.rule import Done, Gap, Input, Measured, Skip, _emitted_type, _numbers, emit, setting
 from loxodrome.rules.schema import Schema, Thing, _judged
@@ -505,12 +505,11 @@ class Judge:
         if pair is None:
             return answer(*things)
         (first,) = things
-        partners = (
-            near(pair.second, first, pair.within, once_per_pair=True)
-            if pair.first is pair.second
-            else near(pair.second, first, pair.within)
-        )
+        partners = _near(pair.second, first, pair.within, False, pair=True)
+        assert partners is not None
         for other in partners:
+            if pair.first is pair.second and not first.precedes(other):
+                continue
             result = answer(first, other)
             if not isinstance(result, Skip):
                 emit(other, result)

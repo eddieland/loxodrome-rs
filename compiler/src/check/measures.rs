@@ -282,7 +282,7 @@ impl Body<'_, '_> {
     let [kind, to, within] = values else { return Err(bad()) };
     let once = match named {
       [] => false,
-      [(key, option)] if mode == "near" && key == "once_per_pair" => {
+      [(key, option)] if matches!(mode, "near" | "near_pair") && key == "once_per_pair" => {
         let Kind::Bool(once) = option.kind else {
           return Err(Problem::new(option.at, "write once_per_pair=True or leave it out"));
         };
@@ -312,6 +312,7 @@ impl Body<'_, '_> {
       Type::Place if mode == "near_drawn" => "near_place_drawn",
       Type::Thing(_) if mode == "near_drawn" => "near_thing_drawn",
       Type::Place => "near_place",
+      Type::Thing(_) if mode == "near_pair" => "near_pair",
       Type::Thing(_) => "near_thing",
       other => {
         let text = format!("`near` takes a place or a thing, and this is {}", other.shown());

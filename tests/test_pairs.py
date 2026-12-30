@@ -317,6 +317,32 @@ def test_explain(tmp_path: Path) -> None:
     assert evidence(LOOP) == evidence(PAIR)
 
 
+@pytest.mark.parametrize("source", [LOOP, ONCE, PAIR], ids=["explicit", "once", "pairs"])
+def test_renaming_an_exact_boundary_pair(tmp_path: Path, source: str) -> None:
+    rule, wasm = compile_rule(
+        tmp_path,
+        source.replace("meters(2)", "meters(1)").replace("m(2)", "m(1)").replace("round_to=mm(1)", "exact=True"),
+    )
+    engine = core.Fuzzer(SCHEMA.layout, [wasm], [], {})
+    positions = [[0, 45000000000], [11547, 45000003722]]
+    for reverse in (False, True):
+        a, b = reversed(positions) if reverse else positions
+        rows = {"crs": "OGC:CRS84", "post": [{"id": "A", "geometry": a}, {"id": "B", "geometry": b}]}
+        with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+            out = judge.all(record_passes=True)
+        assert not out.gaps and not out.passed
+        # Ordinary near still measures from the subject's local plane.
+        if source == PAIR or reverse:
+            [hit] = out.findings
+            assert hit["key"] == "post.pair/A@B"
+            assert hit["measured"] == pytest.approx(999.99985428, abs=1e-8)
+        else:
+            assert not out.findings
+        for mode in ("whole", "pieces"):
+            result = json.loads(engine.run(json.dumps(rows), mode, "", [[6000], []]))
+            assert not result.get("stopped") and result["findings"] == out.findings
+
+
 def test_inclusive_search_before_rounding(tmp_path: Path) -> None:
     # 9064 nanodegrees east on the equator projects to 1,009,000 micrometres.
     # The next nanodegree is outside, though both readings round to 1009 mm.

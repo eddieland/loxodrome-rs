@@ -1143,6 +1143,9 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
+    # The compiler records the same operation in the module's reads.
+    if rule.pair is not None:
+        said["reads"] = ["near_pair"]
     if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):
         said["requires_optional_drawings"] = True
     if called := editions(schema, measures):

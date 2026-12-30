@@ -82,6 +82,7 @@ impl Body<'_, '_> {
       && !self.hides(name)
       && let Some(crate::world::Item::Known(mode @ ("near" | "near_drawn"))) = self.item(name)
     {
+      let mode = if name == " near" { "near_pair" } else { mode };
       self.search(mode, values, named, list.at, out).map(|(list, of, from)| {
         owner = from;
         Source::Nearby(list, self.local(ValType::F64), of)
