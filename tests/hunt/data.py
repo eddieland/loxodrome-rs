@@ -6,9 +6,10 @@ from contextlib import closing
 from fractions import Fraction as Q
 from itertools import pairwise
 from pathlib import Path
+from random import Random
 from typing import Any
 
-from loxodrome.rules import Length, core, mm
+from loxodrome.rules import Length, core, incoming, mm
 from loxodrome.rules.measurement import Asked
 from loxodrome.rules.run import Judge, Map
 
@@ -169,6 +170,36 @@ def measurements() -> None:
                     assert actual == [ids[k] for k in wanted], (radius, actual, wanted)
 
 
+def incoming_links() -> None:
+    dice = Random(481)
+    posts = "PQR"
+    cases = 256
+    for case in range(cases):
+        names = list("ABCDEFGHIJKL")
+        dice.shuffle(names)
+        rows: dict[str, Any] = dict(crs=CRS, post=[dict(id=k, geometry=(i, 0)) for i, k in enumerate(posts)])
+        # Supply tables in the opposite order to their concrete kind numbers.
+        for table in ("slide", "net"):
+            rows[table] = [
+                dict(id=names.pop(), geometry=[(i, 0), (i, 100)], posts=dice.choices(posts, k=dice.randint(1, 6)))
+                for i in range(dice.randrange(7))
+            ]
+
+        wanted: dict[str, list[str]] = {k: [] for k in posts}
+        for frame in rows["net"] + rows["slide"]:
+            for key in frame["posts"]:
+                wanted[key].append(frame["id"])
+        with closing(Map.of_rows(PARK.schema, rows)) as on:
+            assert not on.findings, on.findings
+            for key, number in zip(posts, core.things(3), strict=True):
+                core.begin(number, -1)
+                post = Post(number)
+                actual = [frame.id for frame in incoming(post, Post.carries)]
+                assert actual == wanted[key], (case, key, rows, actual, wanted[key])
+                assert [frame.id for frame in post.carries] == sorted(set(wanted[key])), (case, key, rows)
+    print(f"Incoming links and distinct sources agree with plain lists on {cases} random parks")
+
+
 def incomplete() -> None:
     for heights in ([0, 0], [None, 77], [77, None], [None, None]):
         rows = dict(crs=CRS, chute=[dict(id="C", geometry=[[i * 100, 0, z] for i, z in enumerate(heights)])])
@@ -265,6 +296,7 @@ def check() -> None:
     inventory()
     quantities()
     measurements()
+    incoming_links()
     incomplete()
     charges()
     print("Links, ties, lists, missing samples and park measurements agree")
