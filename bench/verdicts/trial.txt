@@ -82,3 +82,72 @@ def pit_check(
         reading(width).at_most(max_width_mm),
         reading(depth).at_most(max_depth_mm),
     ).at(pit.start())
+
+Separate probes after the trial
+
+The signature below measures the cost of inline settings. It uses invented
+exceptions for the exercise. The park itself keeps its TOML. To try the
+reader at 82c98b8 I separated each final Setting node, translated the
+remaining annotations to limit constructors and copied its literal
+keywords to the corresponding constructor. The reader produced settings
+that the engine opened. The adapter was a scratch experiment.
+
+@rule(
+    "chute.run",
+    version=1,
+    severity="error",
+    exceptions=[
+        When({"staffed": True}, limits={"max_end_mm": 450}),
+        When({"staffed": True, "has_rail": True}, severity="warning"),
+        When({"staffed": True, "has_rail": True, "is_wet": True}, off=True),
+    ],
+)
+def chute_run(
+    chute: Chute,
+    max_start_mm: Annotated[
+        AtMost[Length], Nearest(mm(1)), Setting(value=2000, range=(1500, 2500), why="Height of the platform")
+    ],
+    min_run_mm: Annotated[Length, Input, Setting(value=1000, why="Exclude short steps")],
+    max_end_mm: Annotated[AtMost[Length], Nearest(mm(1)), Setting(value=300, why="One step down")],
+) -> Result:
+    raise RuntimeError("never run this")
+
+TypeScript and Rust function excerpts from the type checks
+
+export const limits = {
+  max_start_mm: atMost(nearest(mm(1))),
+  min_run_mm: Length,
+  max_end_mm: atMost(nearest(mm(1))),
+};
+type Settings = { [K in keyof typeof limits]:
+  (typeof limits)[K] extends typeof Length ? Length : (typeof limits)[K] };
+export function judge(chute: Chute, {max_start_mm, min_run_mm, max_end_mm}: Settings) {
+  if (mm(Math.round(chute.geometry.length().count("mm"))) < min_run_mm) return skip("short ride");
+  const end = chute.geometry.heightAt(chute.end());
+  const start = chute.geometry.heightAt(chute.start());
+  return together(reading(start).atMost(max_start_mm), reading(end).atMost(max_end_mm));
+}
+
+pub fn judge(chute: Chute, s: Settings) -> Known<Answer<Length>> {
+    if mm(chute.geometry().length().count("mm").round()) < s.min_run_mm {
+        return skip("short ride");
+    }
+    let end = chute.geometry().height_at(chute.end())?;
+    let start = chute.geometry().height_at(chute.start())?;
+    together(reading(start).at_most(s.max_start_mm), reading(end).at_most(s.max_end_mm))
+}
+
+Survey probe inside a Python map judgement, before running the numeric rule
+
+def survey(chute,place):
+    if chute.geometry.knows_height(place):
+        return Pass()
+    return Fail("survey missing").at(place)
+
+For C crossing S at vertices 1 and 2, the numeric run recorded
+chute.surveys/C@S#1 as passed and one finding on chute.surveys/C@S#2.
+The engine rejected a declaration with limit deleted. For a projection
+with detail="survey missing" and no limit, measured or unit, watch._diff
+matched the severity change by key, watch._text raised KeyError("limit")
+and fuzz.compare.findings required a finite measured number. Only the
+numeric versions went through capture, pack, open and replay.
