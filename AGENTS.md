@@ -45,3 +45,7 @@ The skills are linked in this checkout. For other projects see
 
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
+
+For repeated widths use the ordinary profile operations. The engine can
+reuse work on the same ordered lines. Never keep state in a rule between
+judgements. See [the measurements](docs/measure-once.md).

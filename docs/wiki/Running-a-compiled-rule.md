@@ -37,3 +37,8 @@ The compiler for Python and TypeScript accepts a subset and inserts its own chec
 Fuel does not bound compilation time or the duration of every engine call. The ordinary page cannot pre-empt a running module. Keep unfamiliar modules in a process you can stop. The module interface also says nothing about the safety of executing source files at build time. How to check independence of arbitrary code remains open.
 
 Follow `a_rule_may_ask_only_what_the_contract_names`, `each_example_gets_a_start_and_is_judged_twice` and `what_does_not_end_is_stopped` in [modules.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/modules.rs). For a rule that used its row number as data, see [[Judging in pieces]].
+
+For [[profiles along lines|Along a line]], the engine can keep geometry
+work across calls. This changes neither the life of a handle nor the
+step count. Never store a reading or a handle in the module for later
+judgements.

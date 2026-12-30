@@ -118,3 +118,7 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
 | Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |
+
+When several subjects need the same width, use
+`paired_gap(left, right).mean()` as usual. The engine can [reuse that
+work](docs/measure-once.md) across judgements. Keep rule modules stateless.

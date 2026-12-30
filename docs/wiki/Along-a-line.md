@@ -86,3 +86,14 @@ A profile belongs to one judgement. All input lines count as reads for edits. Se
 A repeat of the last whole profile on unchanged map lines reuses it when the field and both lists match. Keep the profile to reuse it across other calls. A line made by a measurement can grow, so asking anew always rebuilds it.
 
 Run `make bench-along` for [the comparison with the vertex loop](https://github.com/eddieland/loxodrome-rs/tree/main/bench/along).
+
+## When the next subject reads the same lines
+
+Keep using `paired_gap(left, right).mean()`. The engine can reuse the
+track and its summary for the same field and ordered map lines in later
+judgements. This also works for heights and height differences. Every
+reader still asks for its links and gets its own handles, dependencies,
+gaps and fuel charges. A new threshold still needs a pass over the pieces.
+
+Reuse is local to the worker and bounded. Nearest profiles and lines
+made by the rule are excluded. See the [experiment](https://github.com/eddieland/loxodrome-rs/blob/main/docs/measure-once.md).
