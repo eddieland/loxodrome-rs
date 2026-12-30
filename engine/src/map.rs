@@ -140,7 +140,11 @@ enum Column {
   Numbers(Vec<f64>),
   Texts(Vec<u32>),
   Links(Links),
-  Reverse { sources: Links, entries: Links },
+  Reverse {
+    sources: Links,
+    entries: Links,
+    source_kinds: Vec<u8>,
+  },
 }
 
 /// Columns of one kind, by number of the property.
@@ -1155,6 +1159,7 @@ impl Map {
 
   fn turn_around(&mut self, kind: u8, property: usize, of: usize, layout: &[Kind]) -> Vec<Thing> {
     let mut pairs: Vec<(Thing, Thing)> = Vec::new();
+    let mut source_kinds = Vec::new();
     let mut missing = None;
     let mut unknown: Option<&str> = None;
     let mut doubt = |id| unknown = Some(unknown.map_or(id, |old| old.min(id)));
@@ -1162,6 +1167,9 @@ impl Map {
       if !source.properties.iter().any(|p| p.number == of) {
         continue;
       }
+      // A narrower declaration can resolve an inherited column. Coverage
+      // needs every table scanned here, including ones with no local links.
+      source_kinds.push(from as u8);
       if !self.tables[from].is_told {
         missing.get_or_insert(&source.name);
         continue;
@@ -1217,7 +1225,12 @@ impl Map {
     let Some(Column::Reverse {
       sources: old,
       entries: previous,
-    }) = columns[property].replace(Column::Reverse { sources, entries })
+      ..
+    }) = columns[property].replace(Column::Reverse {
+      sources,
+      entries,
+      source_kinds,
+    })
     else {
       return Vec::new();
     };

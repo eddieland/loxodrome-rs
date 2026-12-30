@@ -9,6 +9,11 @@ and frame A names it once, P carries two distinct frames. The reverse list
 gives A then Z in ascending map ID byte order, even if Z came first.
 Renaming a frame can change which one a rule sees first.
 
+Declare `links = "Frame"` when Net and Slide inherit `Frame.posts`.
+Naming Net alone still resolves the shared forward column in 0.1.x.
+The engine includes slides and needs coverage for both tables. A generated
+accessor expecting only nets can reject a slide as `missing_thing`.
+
 Use `incoming(post, Post.carries)` in Python or TypeScript and
 `incoming(post, Post::CARRIES)?` in Rust to get Z, Z, A if both frames
 are in that order in the same table. See [which row came first](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#which-row-came-first).

@@ -575,6 +575,11 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 Forward lists preserve written order and repetitions. A reverse property
 gives each distinct source once in ascending byte order of its map id,
 including any prefix. This applies to both `link_count` and `link_at`.
+In 0.1.x the named source kind resolves the forward property. Both the
+reverse scan and its coverage check use every concrete table with that
+property number, including siblings that inherit it. For example, naming
+Net to reverse `Frame.posts` also requires coverage for Slide. Declare
+Frame to let generated accessors accept both kinds.
 
 `incoming(thing, property) -> i32` takes two i32 arguments and returns a
 judgement-local list handle for `list_count` and `list_at`. Require a reverse

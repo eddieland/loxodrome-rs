@@ -199,6 +199,25 @@ The result contains things, with no separate edge ID or list index.
 | [TypeScript](../tests/park/rules/post_entries.ts) | `incoming(walk, Walk.after)` | `walk.after` |
 | [Rust](../tests/park/rules/post_entries.rs) | `incoming(walk, Walk::AFTER)?` | `walk.after()?` |
 
+### When siblings share a forward field
+
+Suppose Net and Slide inherit `Frame.posts`. In 0.1.x, writing
+`links = "Net"` and `reverse = "posts"` on `Post.carries` finds
+`Frame.posts` through Net. The engine reads **every table with that
+same field**, including Slide. An unrelated field also called `posts`
+has a different property number and contributes nothing.
+
+If net N names P once and slide S names P twice, the engine's distinct
+list holds `[N, S]` and `incoming` holds `[N, S, S]` with Net first in the
+layout. Use `links = "Frame"` so the generated type accepts both. With
+`links = "Net"`, the plain accessor can give `missing_thing` for S and
+a compiled `incoming` call can stop on the kind check.
+
+Both reads need coverage for Net **and** Slide. Even with worldwide Net
+coverage and an empty local Slide table, an unseen slide could name P.
+Without enough coverage for `frame.posts` the result is `outside_coverage`
+about `slide`, even for a count.
+
 ### Which row came first?
 
 `incoming` scans concrete source tables by increasing kind number in
