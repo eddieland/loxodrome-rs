@@ -300,11 +300,30 @@ fn unrounded(schema: &Schema, value: &Value) -> Result<Option<(f64, String)>, St
   if !value.is_object() {
     return Ok(None);
   }
+  let (one, factor) = reading(schema, value)?;
+  Ok(Some((one.count * factor, one.of)))
+}
+
+fn reading(schema: &Schema, value: &Value) -> Result<(Quantity, f64), String> {
   let one: Quantity = serde_json::from_value(value.clone())
     .map_err(|_| format!("a quantity has a `count`, a `unit` and the name that it is `of`, and this is {value}"))?;
   let factor = schema.quantities.get(&one.of).and_then(|units| units.get(&one.unit));
   let factor = factor.ok_or_else(|| format!("the schema has no {} in {:?}", one.of, one.unit))?;
-  Ok(Some((one.count * factor, one.of)))
+  Ok((one, *factor))
+}
+
+/// An example height has to name an exact survey sample. A candidate
+/// is valid only if converting back gives the original count.
+pub(crate) fn height(schema: &Schema, value: &Value, unit: &str) -> Result<i64, String> {
+  let (one, factor) = reading(schema, value)?;
+  if one.of != "Length" {
+    return Err("expected a Length".into());
+  }
+  let survey = schema.quantities["Length"][unit];
+  let candidate = (one.count * factor / survey).round();
+  crate::rows::exact(candidate)
+    .filter(|_| candidate * survey / factor == one.count)
+    .ok_or_else(|| crate::rows::height_advice(unit))
 }
 
 /// Display a reading without changing its side of a whole threshold.

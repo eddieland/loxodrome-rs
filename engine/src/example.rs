@@ -228,7 +228,7 @@ impl Example {
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
         if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.name == *name) {
-          let vertex = |v: &Value| -> Result<Value, String> {
+          let vertex = |(i, v): (usize, &Value)| -> Result<Value, String> {
             let mut point = v
               .as_array()
               .filter(|v| v.len() >= 2)
@@ -239,22 +239,22 @@ impl Example {
             point[0] = pos.lon_ndeg.into();
             point[1] = pos.lat_ndeg.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
-              let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
-              if what != "Length" {
-                return Err("expected a Length".into());
-              }
               let unit = p.unit.as_deref().ok_or("unexpected height")?;
-              let h = um / schema.quantities["Length"][unit];
-              *z = json!(crate::rows::exact(h).ok_or_else(|| crate::rows::height_advice(unit))?);
+              *z = json!(crate::rule::height(schema, z, unit).map_err(|why| format!("vertex {i}: {why}"))?);
             }
             Ok(Value::Array(point))
           };
           let path = |v: &Value| -> Result<Value, String> {
-            v.as_array().ok_or("expected vertices")?.iter().map(vertex).collect()
+            v.as_array()
+              .ok_or("expected vertices")?
+              .iter()
+              .enumerate()
+              .map(vertex)
+              .collect()
           };
           let grid = match p.holds.as_str() {
             _ if value.is_null() => Value::Null,
-            "point" => vertex(value)?,
+            "point" => vertex((0, value))?,
             "polygon" => json!({"shell":path(&value["shell"])?}),
             _ => path(value)?,
           };

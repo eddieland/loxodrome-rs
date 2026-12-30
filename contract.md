@@ -280,7 +280,10 @@ TOML also checks the original decimal places in the token.
 
 Heights in a millimetre survey must be whole millimetres. For `2000.5`
 choose a finer unit in the schema and convert the data, or round before
-writing it. Ordinary quantities retain their base-unit conversion.
+writing it. A height drawn with a `Length` in an example must convert
+back to the supplied count in its original unit, so `mm(2000.0000001)`
+fails even though ordinary quantity arithmetic rounds it to 2,000,000
+micrometres.
 The [table adapter](docs/tables.md) rounds measured coordinates in
 degrees to the grid. Both strict import and recovery require heights
 to convert exactly from the source unit to the survey unit.

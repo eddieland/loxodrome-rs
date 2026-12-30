@@ -678,6 +678,9 @@ def _expected(one: Expected) -> dict[str, Any]:
 def _plain(value: Any) -> Any:
     """A quantity in its smallest unit, with its name. Everything else is JSON already."""
     if isinstance(value, (list, tuple)):
+        if len(value) == 3 and isinstance(value[2], Length) and hasattr(value[2], "_given"):
+            count, unit = value[2]._given
+            return [_plain(value[0]), _plain(value[1]), {"count": count, "unit": unit, "of": "Length"}]
         return [_plain(one) for one in value]
     if not isinstance(value, Quantity):
         return value

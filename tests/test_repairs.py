@@ -89,10 +89,11 @@ def test_whole_heights_in_the_map_and_the_example(garden: Path) -> None:
         message = run(garden, *cmd, status=status)
         assert "whole millimetres" in message and "round" in message, message
 
-    rule.write_text(source.replace("1400.0", "2000.5"))
-    done = subprocess.run([LOX, "try", RULE], cwd=garden.parent, capture_output=True, text=True)
-    why = done.stdout + done.stderr
-    assert done.returncode and "vertex 0" in why and "whole millimetres" in why and "round" in why, why
+    for bad in ("2000.5", "2000.0000001", "mm(2000.0000001)", "Length.of_base(2000000.0001)"):
+        rule.write_text(source.replace("1400.0", bad))
+        done = subprocess.run([LOX, "try", RULE], cwd=garden.parent, capture_output=True, text=True)
+        why = done.stdout + done.stderr
+        assert done.returncode and "vertex 0" in why and "whole millimetres" in why and "round" in why, why
 
 
 def test_nan_in_a_height_keeps_its_place(garden: Path) -> None:

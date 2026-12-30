@@ -150,7 +150,14 @@ class Length(Quantity):
 
     units = {"um": 1, "mm": 1e3, "cm": 1e4, "m": 1e6, "km": 1e9, "in": 25_400, "ft": 304_800}
 
-    __slots__ = ()
+    __slots__ = ("_given",)
+    _given: tuple[float, str]
+
+    def __init__(self, count: float, unit: str) -> None:
+        super().__init__(count, unit)
+        # Preserve a fraction lost at construction for survey examples.
+        if self.count(unit) != count:
+            self._given = (count, unit)
 
 
 def mm(count: float) -> Length:

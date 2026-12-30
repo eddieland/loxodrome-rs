@@ -2448,7 +2448,20 @@ fn whole_decimals_in_examples_and_settings() {
   let line = json!({"kind":"line","id":"L","values":{"plan":[[0,0,0.0],[10,0,2000.0]]}});
   said["examples"][0]["things"].as_array_mut().unwrap().push(line);
   example_open(open(&said).unwrap(), 0).unwrap();
-  for height in [json!(2000.5), json!({"count":2000.5,"unit":"mm","of":"Length"})] {
+  let mut layout = on();
+  layout["quantities"]["Length"]["m"] = json!(1_000_000);
+  let layout = signed(layout);
+  said["schema"] = layout["digest"].clone();
+  let open = |said: &Value| open_rule(&layout.to_string(), &said.to_string(), "", "");
+  said["examples"][0]["things"][1]["values"]["plan"][1][2] = json!({"count":1.001,"unit":"m","of":"Length"});
+  example_open(open(&said).unwrap(), 0).unwrap();
+  for height in [
+    json!(2000.5),
+    json!(2000.0000001),
+    json!({"count":2000.5,"unit":"mm","of":"Length"}),
+    json!({"count":2000.0000001,"unit":"mm","of":"Length"}),
+    json!({"count":2000000.0001,"unit":"um","of":"Length"}),
+  ] {
     said["examples"][0]["things"][1]["values"]["plan"][1][2] = height;
     let why = example_open(open(&said).unwrap(), 0).unwrap_err();
     assert!(why.contains("whole millimetres") && why.contains("round"), "{why}");
