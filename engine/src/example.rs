@@ -30,6 +30,14 @@ const HOMES: [[f64; 3]; 4] = [
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
+// Follow the actual .nearest result, not every pin from a rule that used it.
+// Place handles increase within a judgement. Only examples keep this list.
+#[derive(Default)]
+pub(crate) struct Pins {
+  pub nearest: Vec<i32>,
+  pub shown: BTreeMap<String, i32>,
+}
+
 /// A small map and its expected findings and gaps. An empty list can
 /// mean a pass or a skipped comparison.
 #[derive(Debug, Clone, Deserialize)]
@@ -384,8 +392,13 @@ impl Example {
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
             if apart > NEAR_UM {
               let what = if name.is_empty() { "the finding" } else { name };
+              let hint = if found["nearest"][name] == true {
+                "\n  two places may be equally near, use nearest_pin"
+              } else {
+                ""
+              };
               return Err(format!(
-                "{on}: {what} points {:.0} mm away from ({}, {})",
+                "{on}: {what} points {:.0} mm away from ({}, {}){hint}",
                 apart / 1e3,
                 at[0],
                 at[1]

@@ -48,13 +48,13 @@ gives = "Length"
 may_be_none = true
 
 [measure.border_distance]
-about = "How far a place lies from the border of an area, even inside it. Use border_nearest for the pin."
+about = "How far a place lies from the border of an area, even inside it. Use nearest_pin for the pin."
 takes = { area = "Area", spot = "Place" }
 gives = "Length"
 
 [measure.nearest_pin]
-about = """For display, the first edge within 0.32 mm of the minimum, projected at its closest place.
-Includes the closing edge of an area. Measure to the drawing or border separately."""
+about = """For the pin, not for measuring. The closest place on the first edge within 0.32 mm of the minimum.
+Includes the closing edge of an area."""
 takes = { drawing = "Thing", spot = "Place" }
 gives = "Place"
 

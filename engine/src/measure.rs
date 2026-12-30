@@ -232,7 +232,7 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
 
 /// Allow for four vertex displacements of 80 µm when comparing two
 /// distances for display. This is never an allowance on a measurement.
-pub(crate) const PIN_TIE_UM: f64 = 320.;
+const PIN_TIE_UM: f64 = 320.;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Choice {
@@ -240,8 +240,9 @@ enum Choice {
   FirstInBand,
 }
 
-/// Prefer the first edge within 320 µm of the minimum for a display pin.
-/// Includes the closing edge of an area. Same range and failure as [`nearest`].
+/// For the pin, not for measuring. Prefer the first edge within 320 µm of the
+/// minimum. Includes the closing edge of an area. Same range and failure as
+/// [`nearest`].
 pub fn nearest_pin(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
   project_place(map, home, line, from, Choice::FirstInBand)
 }
@@ -455,6 +456,21 @@ mod tests {
     let foot = line.nearest([0, 10]);
     assert_eq!((foot.index, foot.distance_um), (0, 10.0));
     assert_eq!(foot.along * 2, foot.whole);
+  }
+
+  #[test]
+  fn a_repeated_edge_counts_at_the_inclusive_limit() {
+    let frame = LocalFrame::at(GridPosition {
+      lat_ndeg: 0,
+      lon_ndeg: 0,
+    });
+    let first = [0, 995488];
+    let points = vec![first, first, [20000, 995168], [-20000, 995168]];
+    let mut line = Projected::new(0, frame, points);
+    let closest = line.nearest([0, 0]);
+    assert_eq!(closest.distance_um, 995168.);
+    let pin = choose([0, 0], closest, Choice::FirstInBand, &line.points, &line.boxes);
+    assert_eq!((pin.index, pin.along, pin.distance_um), (0, 0, 995488.));
   }
 
   #[test]

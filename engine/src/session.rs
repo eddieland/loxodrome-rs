@@ -126,6 +126,7 @@ impl BadAnswer {
 /// caller must never bring back a view that has expired.
 #[derive(Default)]
 pub(crate) struct Judgement {
+  pub(crate) example_pins: Option<Box<crate::example::Pins>>,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -490,6 +491,7 @@ impl Session {
   }
 
   pub(crate) fn clear(&mut self) {
+    self.call.example_pins = None;
     self.call.invalid = false;
     self.call.cause = None;
     self.call.numbers.clear();
@@ -1363,7 +1365,13 @@ pub fn line_nearest(line: i32, place: i32) -> i32 {
     let place = session.place(place)?;
     let home = session.home(&place);
     let near = nearest(session.map()?, &home, line, &place);
-    Some(session.hold_place(near))
+    let pin = session.hold_place(near);
+    if pin >= 0
+      && let Some(pins) = &mut session.call.example_pins
+    {
+      pins.nearest.push(pin);
+    }
+    Some(pin)
   }))
 }
 

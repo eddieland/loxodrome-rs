@@ -184,7 +184,7 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
-/// Display pin on a drawing or closed border. Returns −1 if unavailable.
+/// For the pin, not for measuring. Returns −1 if unavailable.
 /// See [`crate::measure::nearest_pin`].
 pub fn nearest_pin(drawing: i32, spot: i32) -> i32 {
   handle(with(|session| {

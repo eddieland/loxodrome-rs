@@ -139,6 +139,18 @@ def _offset(tmp_path: Path) -> str:
     return name
 
 
+def test_check_suggests_nearest_pin_for_an_emitted_finding(tmp_path: Path) -> None:
+    file = tmp_path / _offset(tmp_path)
+    measurement = "Measured(slide.distance_to(post.place()))"
+    file.write_text(file.read_text().replace(measurement, measurement + ".at(slide.nearest(post.place()))"))
+    result = subprocess.run(
+        [Path(".venv/bin/lox").resolve(), "check", "."], cwd=tmp_path, capture_output=True, text=True
+    )
+    message = result.stdout + result.stderr
+    assert result.returncode and "the finding points 1000 mm away" in message
+    assert "two places may be equally near, use nearest_pin" in message
+
+
 def test_nearest_names_the_line_and_the_point(tmp_path: Path) -> None:
     lox = Path(".venv/bin/lox").resolve()
     name = _offset(tmp_path)

@@ -211,7 +211,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 
 ## What the engine measures
 
-Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. Keep `frame.nearest(place)` for the pin. Measuring to that pin can change a verdict because it lies on a 0.1 mm grid.
+Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. For a pin use `nearest_pin(frame, place)` from `kinds` (`nearestPin` in TypeScript). It favours the [first edge within 0.32 mm of the minimum](nearest.md). Measuring to that pin can change a verdict.
 
 A Python rule can join places from different drawings with
 `line_through([a, b])` from `loxodrome.rules`. Use the line in this
@@ -220,7 +220,7 @@ stays unknown and a gap identifies the source drawing. See the
 [walk outline and middle](python/write.md#join-places).
 TypeScript has `lineThrough` and Rust has `loxodrome_rules::line_through`.
 
-The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `nearest_pin`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
@@ -242,7 +242,7 @@ def post_clear(post: Post) -> Measured:
         if frame.links_to(Frame.posts, post):
             continue
         frame.name_in_finding()
-        return Measured(post.distance_to(frame)).at(frame.nearest(place))
+        return Measured(post.distance_to(frame)).at(nearest_pin(frame, place))
     return Measured.nothing()
 ```
 
