@@ -80,6 +80,18 @@ fn incoming_order_survives_delivery_and_a_cut() {
     session::drop_map(work.map);
     cut.rows[0].reverse();
   }
+  // Losing Z removes both occurrences from the worker's local index.
+  // The reverse evidence still blocks a count, but not an unrelated read.
+  let piece = &cut.plan.pieces[0];
+  cut.rows[0].retain(|row| !row.contains("\"Z\""));
+  let work = prepare(&layout, &rules, piece, &cut.rows[0]).unwrap();
+  let first = work.todo[0].1;
+  session::begin(first, -1);
+  assert_eq!(session::link_count(first, 2), 0);
+  assert_eq!(incoming(first, 3), -1);
+  session::drop_map(work.map);
+  cut.plan.pieces[0].reverse.clear();
+  assert!(prepare(&layout, &rules, &cut.plan.pieces[0], &cut.rows[0]).is_err());
 }
 
 #[test]

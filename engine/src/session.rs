@@ -573,6 +573,15 @@ impl Session {
   fn read_links(&mut self, thing: i32, property: i32, ids_only: bool) -> Option<&[Thing]> {
     let thing = self.touch(thing)?;
     let map = self.map()?;
+    // Membership can be decided from the supplied pair alone. Resolving
+    // the list (including its length) needs every source and target.
+    if !ids_only
+      && let Some(delivery) = &map.delivery
+      && let Some(id) = delivery.missing(thing, property as usize)
+    {
+      self.block_read("missing_thing", id);
+      return None;
+    }
     let gap = if ids_only {
       map.blocked_incoming(thing, property as usize)
     } else {

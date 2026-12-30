@@ -254,6 +254,7 @@ pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
+  pub(crate) delivery: Option<Box<crate::pieces::Delivery>>,
 }
 /// Shared map storage. Row numbers must match the id and kind indices.
 #[derive(Clone, Debug, Default)]
@@ -333,6 +334,7 @@ impl Map {
       data: Arc::clone(&shared.0),
       projected: RefCell::default(),
       made: Made::default(),
+      delivery: None,
     }
   }
 
@@ -348,6 +350,7 @@ impl Map {
       }),
       projected: RefCell::default(),
       made: Made::default(),
+      delivery: None,
     })
   }
 

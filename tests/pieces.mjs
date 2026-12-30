@@ -418,6 +418,58 @@ await recording(["net_tested"], {
   })),
 }, ["net.tested/A", "net.tested/Z"]);
 
+// A sees X across L. D shares R on the same side and would only appear
+// in R.right_of. B's own neighbours matter to sideways but never to first.
+for (const lang of ["py", "ts", "rs"]) {
+  const modules = ["first", "sideways"].map(name => `target/walk_${name}.${lang}.wasm`).concat(measure);
+  const worker = new Pieces(core, schema, modules.map(f => readFileSync(f)), { recordPasses: true });
+  const walk = (id, beside = [], left = "L", right = "R") => ({
+    id, geometry: [[0,0],[100,0]], pace: 3, beside, left, right, kerb: [left, right],
+  });
+  const data = JSON.stringify({
+    crs: "OGC:CRS84",
+    walk: [walk("A", ["B"]), walk("B", ["C"]), walk("C"), walk("D", [], "K", "R"), walk("X", [], "Q", "L")],
+    kerb: ["L", "R", "Q", "K"].map(id => ({ id, geometry: [[0,0,null],[100,0,null]] })),
+  });
+  const cuts = [[], []];
+  const { plan, rows } = worker.cut(data, cuts);
+  const [piece] = plan.pieces;
+  const replies = [worker.work(piece, rows[0])];
+  const whole = worker.join(plan, replies);
+  const start = jobs => jobs.filter(j => j.first === "A");
+  assert.deepEqual(start(whole.jobs).map(j => j.status), ["passed", "findings"]);
+  const losses = [];
+  for (const [lost, missing] of [
+    [["D"], [[], []]],
+    [["L"], [[], ["L"]]],
+    [["C"], [[], ["C"]]],
+    [["B"], [["B"], ["B"]]],
+    [["X"], [[], ["X"]]],
+    // Losing X on the first step blocks the second step to C.
+    [["C", "D", "X"], [[], ["X"]]],
+  ]) {
+    const left = rows[0].filter(r => !lost.includes(JSON.parse(r)[1].id));
+    const receipt = worker.work(piece, left);
+    const { jobs, report } = worker.join(plan, [receipt]);
+    for (const job of start(jobs)) {
+      assert.deepEqual(job.missing, missing[job.rule]);
+      if (job.missing.length) {
+        assert.equal(job.reason, "missing_rows");
+      } else {
+        const expected = whole.jobs[job.ordinal];
+        assert.equal(job.status, expected.status);
+        assert.deepEqual(job.said, expected.said);
+      }
+    }
+    losses.push({ lost, receipt, report });
+  }
+  const changed = structuredClone(replies);
+  delete changed[0].have.X;
+  assert.throws(() => worker.join(plan, changed), /changed answer/);
+  cases.push({ data, cuts, plan, rows, replies, modules, profile: "", report: whole.report, losses });
+  worker.close();
+}
+
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
 const responses = replies.trim().split("\n");
 assert.equal(responses.length, cases.length);

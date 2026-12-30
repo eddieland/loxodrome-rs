@@ -273,9 +273,9 @@ This guard never returns a truncated list. Keep configurable limits in settings.
 
 No spatial `reach` or reading `horizon` is needed for links. A step count
 cannot bound a branching count. The piece planner follows the compiled link
-properties to closure even for a guarded rule. A missing delivery, missing
-table or insufficient survey leaves a gap. For reverse reads a window may
-need a justified `covers.incoming_m` for each forward column.
+properties to closure even for a guarded rule. A missing row on a link the
+rule follows, a missing table or an insufficient survey leaves a gap.
+For reverse reads a window may need a justified `covers.incoming_m` for each forward column.
 Use `reachable` for small components or a few starts. In one run from every
 walk in a two-way star of 10,000 walks, the native host [exhausted the
 budget](docs/links.md#cost-per-start) on call 1,519 after 336 s.
