@@ -1,4 +1,4 @@
-"""The rules engine keeps ordered vertices, one ring per area and whole millimetres."""
+"""Keep ordered vertices, one ring per area and whole heights in the survey unit."""
 
 from __future__ import annotations
 
@@ -53,7 +53,14 @@ def _shape(g: Any, kind: type[Thing], at: str) -> Any:
             raise SchemaError(f"{at}: expected one point")
         if coords.ndim != 2 or coords.shape[1] not in (2, 3) or coords.dtype.kind not in "iuf":
             raise SchemaError(f"{at}: expected numeric XY or XYZ positions")
-        return coords.astype(np.float64, copy=False)
+        coords = coords.astype(np.float64, copy=False)
+        if kind.shape == "line" and coords.shape[1] == 3 and isinstance(g, (list, tuple)):
+            # NumPy promotes a mixed row's True to 1. Keep a bad sample
+            # distinct from NaN, which means an unmeasured vertex.
+            for i, vertex in enumerate(g):
+                if isinstance(vertex[2], (bool, np.bool_)):
+                    coords[i, 2] = np.inf
+        return coords
 
     from .shapely import _coordinates
 
@@ -129,6 +136,18 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
     return positions(np.asarray(starts), list(coords.T), kind, table)
 
 
+_UM = {"m": 1_000_000, "mm": 1000, "um": 1}
+
+
+def _survey(z: Any, source: str, unit: str) -> Any:
+    # Only accept a grid point if it reproduces the source exactly.
+    # For instance 1.001 m is 1001 mm even when the product falls just short.
+    scale = _UM[source] / _UM[unit]
+    with np.errstate(over="ignore"):
+        candidate = np.rint(z * scale)
+        return np.where(np.isnan(z) | (candidate / scale == z), candidate, np.inf)
+
+
 def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
     """Check every vertex, including the closing one. Keep missing Z until the native conversion."""
     where = f"{kind.table}.{table.geometry}"
@@ -149,11 +168,18 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table)
     check(~np.isfinite(y) | (np.abs(y) > 90), "latitude outside [-90, 90] or missing")
     heights = None
     if len(axes) == 3:
-        z = axes[2] * (1000 if table.z == "m" else 1)
-        optional = any(p.type is GeoLineMaybeZ for p in kind.schema.of(kind))
-        invalid = (z <= -2147483648.5) | (z >= 2147483647.5)
-        check(invalid if optional else invalid | np.isnan(z), "missing or invalid height")
-        heights = z
+        prop = next((p for p in kind.schema.of(kind) if p.height_unit), None)
+        if prop is None or not prop.height_unit or not table.z:
+            raise SchemaError(f"{where}: unexpected height")
+        unit = prop.height_unit
+        z = _survey(axes[2], table.z, unit)
+        if prop.type is not GeoLineMaybeZ:
+            check(np.isnan(z), "missing height")
+        name = {"m": "metres", "mm": "millimetres", "um": "micrometres"}[unit]
+        repair = "Round before importing." if unit == "um" else "Choose a finer unit or round before importing."
+        check(np.isinf(z), f"invalid height. Heights here must be whole {name} ({unit}). {repair}")
+        heights = z * _UM[unit] / 1000
+        check((heights < -2147483648) | (heights > 2147483647), "height outside the survey range")
     lat = _whole(y * 1e9, np.int64)
     lon = _whole(x * 1e9, np.int64)
     lon[lon == 180_000_000_000] = -180_000_000_000
@@ -226,6 +252,9 @@ def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
         if len(coords) < 4 or not np.array_equal(coords[0], coords[-1]):
             return []
         coords = coords[:-1]
+    if coords.shape[1] == 3 and table.z and prop.height_unit:
+        coords = coords.copy()
+        coords[:, 2] = _survey(coords[:, 2], table.z, prop.height_unit)
     vertices = []
     for x, y, *z in coords.tolist():
         if not math.isfinite(x * 1e9) or not math.isfinite(y * 1e9):
@@ -242,9 +271,7 @@ def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
         if prop.type is GeoLineMaybeZ and (not table.z or (z and math.isnan(z[0]))):
             vertex.append(None)
         elif z:
-            scale = {"m": 1, "mm": 1000, "um": 1000000}
-            height = z[0] * (scale[prop.height_unit or "mm"] / scale[table.z or "mm"])
-            vertex.append(whole(height) if math.isfinite(height) else "invalid")
+            vertex.append(int(z[0]) if math.isfinite(z[0]) else "invalid")
         vertices.append(vertex)
     if shape == "point":
         return vertices[0]

@@ -281,8 +281,9 @@ TOML also checks the original decimal places in the token.
 Heights in a millimetre survey must be whole millimetres. For `2000.5`
 choose a finer unit in the schema and convert the data, or round before
 writing it. Ordinary quantities retain their base-unit conversion.
-The [table adapter](docs/tables.md) also converts measured
-coordinates in degrees and Z values to its grid.
+The [table adapter](docs/tables.md) rounds measured coordinates in
+degrees to the grid. Both strict import and recovery require heights
+to convert exactly from the source unit to the survey unit.
 
 JSON ids and links are text. A table can also supply integer ids and
 links, including large integers, since it preserves their decimal digits.

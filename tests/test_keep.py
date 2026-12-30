@@ -201,7 +201,9 @@ def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Pa
     assert data["covers"] == covers
     assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
     assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
-    assert data["rows"]["chute"][0]["geometry"][0][2] == 2000000
+    assert data["rows"]["chute"][0]["geometry"][0][2] is None
+    [height] = [f for f in saved["findings"] if f["rule"] == "schema.height"]
+    assert height["detail"] == "vertex 0 has an invalid height in mm"
     assert "net" not in data["rows"]
 
 
