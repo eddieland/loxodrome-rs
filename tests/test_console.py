@@ -230,7 +230,13 @@ def test_judge_text() -> None:
 def test_diagnostics() -> None:
     invoke("init")
     path = Path("rules/bin_fill.py")
-    path.write_text('print("source noise")\n' + path.read_text().replace('fails("B", mm(801)', 'fails("B", mm(802)'))
+    original = path.read_text()
+    path.write_text(original.replace('severity="warning"', 'severity="urgent"'))
+    issue = machine("--json check .", 1)["cli"]["problems"][0]
+    assert issue["rule"] == "bin.fill" and issue["file"] == str(path)
+    assert "urgent" in path.read_text().splitlines()[issue["line"] - 1]
+    assert "reported line" in issue["action"]
+    path.write_text('print("source noise")\n' + original.replace('fails("B", mm(801)', 'fails("B", mm(802)'))
     result = invoke("check . --json", 1)
     assert "source noise" in result.stderr and "source noise" not in result.stdout
     issue = json.loads(result.stdout)["cli"]["problems"][0]
