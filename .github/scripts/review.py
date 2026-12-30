@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 REPO = "eddieland/loxodrome-rs"
+# The owner of the repository is an organisation, and only a person can approve.
+REVIEWER = ("eddie-on-gh", 3201057)
 
 
 def live_release() -> None:
@@ -74,7 +76,7 @@ def check_ci(sha: str) -> None:
 
 
 def check_reviewer(name: str) -> None:
-    """GitHub enforces approval. Make sure the environment still requires the owner."""
+    """GitHub enforces approval. Make sure the environment still requires this person alone."""
     environment = _api(f"environments/{name}")
     reviewers = [
         entry
@@ -86,9 +88,9 @@ def check_reviewer(name: str) -> None:
         environment.get("name") != name
         or len(reviewers) != 1
         or reviewers[0].get("type") != "User"
-        or (reviewers[0].get("reviewer") or {}).get("id") != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])
+        or (reviewers[0].get("reviewer") or {}).get("id") != REVIEWER[1]
     ):
-        sys.exit(f"Set eddieland as the sole required reviewer of {name}.")
+        sys.exit(f"Set {REVIEWER[0]} as the sole required reviewer of {name}.")
 
 
 def _passed(record: dict[str, Any], sha: str) -> bool:
@@ -106,12 +108,17 @@ if __name__ == "__main__":
     from version import main as check_version
 
     match sys.argv[1:]:
+        case ["reviewers"]:
+            # Also in a rehearsal, so that a wrong setting shows before a release exists.
+            check_reviewer("pypi")
+            check_reviewer("npm")
+            sys.exit()
         case ["ci"]:
             check_ci(os.environ["GITHUB_SHA"])
         case [("pypi" | "npm" | "crates-io") as name]:
             check_reviewer(name)
         case _:
-            sys.exit("Choose ci, pypi, npm or crates-io")
+            sys.exit("Choose reviewers, ci, pypi, npm or crates-io")
     tag = os.environ["GITHUB_REF_NAME"]
     check_version("check", tag)
     check_order(tag.removeprefix("v"))
