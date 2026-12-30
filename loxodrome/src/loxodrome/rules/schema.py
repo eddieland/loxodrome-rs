@@ -37,7 +37,7 @@ from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NEAREST, NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, _distance, area_holds
-from loxodrome.rules.quantities import Length, Quantity
+from loxodrome.rules.quantities import AreaSize, Length, Quantity
 
 _T = TypeVar("_T")
 
@@ -409,6 +409,10 @@ class Area(_Located):
     def holds(self, place: Place) -> bool:
         """Whether a place lies in it. Its border belongs to it."""
         return area_holds(self, place)
+
+    def size(self) -> AreaSize:
+        """Return the plan area without rounding the measurement."""
+        return AreaSize.of_base(self.square_meters() * 100.0)
 
     def square_meters(self) -> float:
         """Its size in square meters, with the same even-odd interior as holds."""

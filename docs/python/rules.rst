@@ -117,15 +117,102 @@ Quantities and units
 See :doc:`rounding` for how arithmetic on lengths and decoding floats
 can lose a fraction before a survey height is checked.
 
-.. autofunction:: mm
+Call a unit or multiply a number by it. For example, ``3 * m`` and
+``m(3)`` both give a length. Use ``length.count(mm)`` for millimetres.
 
-.. autofunction:: meters
+.. autoclass:: Unit
+   :members:
+
+.. autofunction:: slope
 
 .. autoclass:: Length
    :members:
 
+.. autoclass:: Duration
+   :members:
+
+.. autoclass:: AreaSize
+   :members:
+
+.. autoclass:: Speed
+   :members:
+
+.. autoclass:: Slope
+   :members:
+
+.. autoclass:: Angle
+   :members:
+
 .. autoclass:: Quantity
    :members:
+
+.. py:data:: um
+
+   Micrometres.
+
+.. py:data:: mm
+
+   Millimetres.
+
+.. py:data:: cm
+
+   Centimetres.
+
+.. py:data:: m
+
+   Metres.
+
+.. py:data:: meters
+
+   Metres, also called ``m``.
+
+.. py:data:: km
+
+   Kilometres.
+
+.. py:data:: ms
+
+   Milliseconds.
+
+.. py:data:: s
+
+   Seconds.
+
+.. py:data:: seconds
+
+   Seconds, also called ``s``.
+
+.. py:data:: dm2
+
+   Square decimetres.
+
+.. py:data:: m2
+
+   Square metres.
+
+.. py:data:: mm_per_s
+
+   Millimetres per second.
+
+.. py:data:: m_per_s
+
+   Metres per second.
+
+.. py:data:: mm_per_m
+
+   Millimetres of fall per horizontal metre.
+
+.. py:data:: pct
+
+   Slope in percent.
+
+.. py:data:: mdeg
+
+   Millidegrees.
+
+.. py:data:: deg
+
+   Degrees.
 
 Find neighbours
 ---------------

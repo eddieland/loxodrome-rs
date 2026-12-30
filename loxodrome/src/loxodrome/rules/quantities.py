@@ -11,11 +11,30 @@ not mix. A schema adds its own kind in three lines:
 
 from __future__ import annotations
 
-from typing import ClassVar, TypeVar
+from dataclasses import dataclass
+from math import floor
+from typing import ClassVar, Generic, TypeVar, overload
+
+from typing_extensions import Self
 
 from loxodrome.rules.errors import SchemaError
 
 _Own = TypeVar("_Own", bound="Quantity")
+
+
+@dataclass(frozen=True)
+class Unit(Generic[_Own]):
+    """A unit of one kind of quantity. Call it or multiply a number by it."""
+
+    kind: type[_Own]
+    symbol: str
+
+    def __call__(self, count: float) -> _Own:
+        """Make a quantity, rounding once to whole base units."""
+        return self.kind(count, self.symbol)
+
+    def __rmul__(self, count: float) -> _Own:
+        return self(count)
 
 
 class _Threshold:
@@ -62,22 +81,35 @@ class Quantity:
             known = ", ".join(cls.units)
             raise SchemaError(f"{cls.__name__} has no unit {unit!r}. It has: {known}") from None
 
-    def count(self, unit: str) -> float:
-        """Return the count in this unit without rounding. Unknown units raise SchemaError."""
-        return self._base / self.factor(unit)
+    @classmethod
+    def zero(cls) -> Self:
+        """Return a typed zero, including for the seed of an empty sum."""
+        return cls.of_base(0.0)
 
-    def rounded(self: _Own, unit: str) -> _Own:
+    def _symbol(self, unit: str | Unit[Self]) -> str:
+        if isinstance(unit, str):
+            return unit
+        if type(self) is not unit.kind:
+            raise TypeError(f"{unit.symbol} measures {unit.kind.__name__}, not {type(self).__name__}")
+        return unit.symbol
+
+    def count(self, unit: str | Unit[Self]) -> float:
+        """Return the count in this unit without rounding. Unknown units raise SchemaError."""
+        return self._base / self.factor(self._symbol(unit))
+
+    def rounded(self, unit: str | Unit[Self]) -> Self:
         """Return a new quantity rounded to whole units, with halves away from zero.
 
         For example, `mm(2.5).rounded("mm")` gives 3 mm. An unknown unit
         raises SchemaError.
         """
-        return self.of_base(whole(self.count(unit)) * self.factor(unit))
+        factor = self.factor(self._symbol(unit))
+        return self.of_base(whole(self._base / factor) * factor)
 
     def _need(self, other: object, doing: str) -> None:
         if type(other) is not type(self):
             plain = isinstance(other, (int, float)) and other == 0
-            hint = f"write `sum(values, {type(self).__name__}(0, …))`" if plain else "both need the same kind of unit"
+            hint = f"use {type(self).__name__}.zero() for zero" if plain else "both need the same kind of unit"
             raise TypeError(f"cannot {doing} {self!r} and {other!r}: {hint}")
 
     def __add__(self: _Own, other: _Own) -> _Own:
@@ -93,9 +125,14 @@ class Quantity:
         return self.of_base(self._base - other._base)
 
     def __mul__(self: _Own, times: float) -> _Own:
+        if not isinstance(times, (int, float)):
+            return NotImplemented
         return self.of_base(self._base * times)
 
-    __rmul__ = __mul__
+    def __rmul__(self: _Own, times: float) -> _Own:
+        if not isinstance(times, (int, float)):
+            return NotImplemented
+        return self.of_base(self._base * times)
 
     def __truediv__(self: _Own, parts: float) -> _Own:
         return self.of_base(self._base / parts)
@@ -144,7 +181,7 @@ class Quantity:
         return hash(self._base)
 
     def __bool__(self) -> bool:
-        raise TypeError(f"{self!r} is neither true nor false: compare it with another {type(self).__name__}")
+        raise TypeError(f"{self!r} is neither true nor false: compare it with {type(self).__name__}.zero()")
 
     def __repr__(self) -> str:
         # The unit in which it is shortest to read, and of equally short ones the largest.
@@ -171,15 +208,111 @@ class Length(Quantity):
         if self.count(unit) != count:
             self._given = (count, unit)
 
+    # Mypy forbids widening an inherited operator, even when its scalar
+    # overload is unchanged. Keep the extra products on Length alone.
+    @overload  # type: ignore[override]
+    def __mul__(self, times: float) -> Self: ...
+    @overload
+    def __mul__(self, times: Length) -> AreaSize: ...
 
-def mm(count: float) -> Length:
-    """Convert millimetres to a Length, rounding to the nearest micrometre."""
-    return Length(count, "mm")
+    def __mul__(self, times: float | Length) -> Self | AreaSize:
+        if isinstance(times, Length):
+            return AreaSize.of_base((self._base * times._base) / 1e10)
+        return super().__mul__(times)
+
+    @overload  # type: ignore[override]
+    def __truediv__(self, parts: float) -> Self: ...
+    @overload
+    def __truediv__(self, parts: Length) -> float: ...
+    @overload
+    def __truediv__(self, parts: Duration) -> Speed: ...
+
+    def __truediv__(self, parts: float | Length | Duration) -> Self | float | Speed:
+        if isinstance(parts, Length):
+            return self._base / parts._base
+        if isinstance(parts, Duration):
+            return Speed.of_base(self._base / parts._base)
+        return super().__truediv__(parts)
 
 
-def meters(count: float) -> Length:
-    """Convert metres to a Length, rounding to the nearest micrometre."""
-    return Length(count, "m")
+class Duration(Quantity):
+    """Elapsed time in milliseconds."""
+
+    units = {"ms": 1, "s": 1000}
+
+
+class AreaSize(Quantity):
+    """Plan area in square decimetres. A drawing is an Area."""
+
+    units = {"dm2": 1, "m2": 100}
+
+
+class Speed(Quantity):
+    """Distance per time, in millimetres per second."""
+
+    units = {"mm/s": 1, "m/s": 1000}
+
+
+class Slope(Quantity):
+    """Signed fall per horizontal distance in millimetres per metre."""
+
+    units = {"mm/m": 1, "pct": 10}
+
+    def show(self, unit: Unit[Slope]) -> str:
+        """Format a reading for display after judging."""
+        count = self.count(unit)
+        label = "%" if unit.symbol == "pct" else "mm per m"
+        return f"{count:g} {label}"
+
+    def __repr__(self) -> str:
+        return self.show(mm_per_m)
+
+
+class Angle(Quantity):
+    """An angle in millidegrees. Clockwise turns are positive."""
+
+    units = {"mdeg": 1, "deg": 1000}
+
+    def bearing(self) -> Angle:
+        """Wrap a clockwise direction to [0, 360) degrees."""
+        value = self._base - floor(self._base / 360000.0) * 360000.0
+        return Angle.of_base(0.0 if value == 360000.0 else value)
+
+    def turn_to(self, after: Angle) -> Angle:
+        """Return the shortest turn to another direction in (−180, 180] degrees."""
+        self._need(after, "turn between")
+        change = after.bearing()._base - self.bearing()._base
+        if change > 180000.0:
+            change -= 360000.0
+        if change <= -180000.0:
+            change += 360000.0
+        return Angle.of_base(change)
+
+
+def slope(fall: Length, run: Length) -> Slope:
+    """Return the signed slope. A zero run gives an arithmetic gap in a rule."""
+    if type(fall) is not Length or type(run) is not Length:
+        raise TypeError("slope takes two lengths")
+    return Slope.of_base((fall._base * 1000.0) / run._base)
+
+
+um = Unit(Length, "um")
+mm = Unit(Length, "mm")
+cm = Unit(Length, "cm")
+m = Unit(Length, "m")
+meters = m
+km = Unit(Length, "km")
+ms = Unit(Duration, "ms")
+s = Unit(Duration, "s")
+seconds = s
+dm2 = Unit(AreaSize, "dm2")
+m2 = Unit(AreaSize, "m2")
+mm_per_s = Unit(Speed, "mm/s")
+m_per_s = Unit(Speed, "m/s")
+mm_per_m = Unit(Slope, "mm/m")
+pct = Unit(Slope, "pct")
+mdeg = Unit(Angle, "mdeg")
+deg = Unit(Angle, "deg")
 
 
 def whole(count: float) -> int:
