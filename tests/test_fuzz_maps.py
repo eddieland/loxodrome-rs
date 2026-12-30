@@ -241,11 +241,7 @@ def test_default_covers_many_zones_without_dropping_maps(walk: Path) -> None:
         assert report["refused"] == 0
 
 
-def test_exception_sweep_keeps_the_original_indices_and_literal_probes(walk: Path) -> None:
-    zones(walk, [f"Z{i}" for i in range(24)])
-    walk.write_text(walk.read_text().replace("Measured(walk.pace)", "Measured(walk.pace + 100)"))
-    with patch.dict("sys.modules"):
-        module = _module(walk)
+def automatic_search(walk: Path, modules: list[bytes]) -> Search:
     options = {
         "seed": 1,
         "cases": 64,
@@ -254,19 +250,67 @@ def test_exception_sweep_keeps_the_original_indices_and_literal_probes(walk: Pat
         "skip": [],
         "allowed": [],
         "faulty": False,
+        "tolerance_mm": 0,
     }
-    layout = schema_at(Path(".")).layout
-    search = Search(layout, [module], [], {}, walk.name, options)
+    return Search(schema_at(Path(".")).layout, modules, [], {}, walk.name, options)
+
+
+def test_exception_sweep_keeps_the_original_indices_and_literal_probes(walk: Path) -> None:
+    zones(walk, [f"Z{i}" for i in range(24)])
+    walk.write_text(walk.read_text().replace("Measured(walk.pace)", "Measured(walk.pace + 100)"))
+    with patch.dict("sys.modules"):
+        module = _module(walk)
+    search = automatic_search(walk, [module])
     search.engine = Mock(wraps=search.engine)
     report = search.run()
     indices = [call.args[1] for call in search.engine.map.call_args_list]
     # Cases 3 to 7 belong to the literal 100. The second exception starts at 11.
-    assert indices[:24] == list(range(8, 78, 3))
-    assert len(indices) == len(set(indices))
-    assert set(range(64)) <= set(indices)
+    assert indices == [*range(64), *range(65, 78, 3)]
+    assert search.probe_end == 64
     assert not report["exceptions"]["missing"]
-    [literal] = numbers.coverage(search, layout, module, [], {}, walk, {})["numbers"]
+    [literal] = numbers.coverage(search, schema_at(Path(".")).layout, module, [], {}, walk, {})["numbers"]
     assert literal["drawings"] == 5
+
+
+def test_many_zones_leave_time_for_an_early_difference(walk: Path) -> None:
+    zones(walk, [f"Z{i:03}" for i in range(100)])
+    walk.write_text(
+        walk.read_text().replace(
+            "return Measured(walk.pace)",
+            'if walk.kerb.length().count("mm") < 900:\n        return Measured(11)\n    return Measured(0)',
+        )
+    )
+    with patch.dict("sys.modules"):
+        reference = _module(walk)
+    walk.write_text(walk.read_text().replace("< 900", "< 901"))
+    with patch.dict("sys.modules"):
+        module = _module(walk)
+    search = automatic_search(walk, [module, reference])
+    # Charge 10 ms per drawing so a sweep of 100 zones would use the whole
+    # second, regardless of machine speed.
+    search.engine = Mock(wraps=search.engine)
+    search.deadline = 1.0
+    with patch("loxodrome.rules.fuzz.search.monotonic", side_effect=lambda: search.engine.map.call_count / 100):
+        report = search.run()
+    assert "incomplete" not in report
+    assert report["cases"] == 5
+    assert report["failure"]["check"] == "against"
+    assert report["failure"]["index"] == 4
+
+
+def test_text_limits_missed_selectors_but_json_keeps_every_one(walk: Path) -> None:
+    names = [f"Z{i:03}" for i in range(1, 201)]
+    zones(walk, names)
+    args = ["fuzz", str(walk), "--cases", "64"]
+    text = subprocess.run([LOX, "--text", *args], capture_output=True, text=True)
+    data = subprocess.run([LOX, "--json", *args], capture_output=True, text=True)
+    assert text.returncode == data.returncode == 2
+    [report] = json.loads(data.stdout)["rules"]
+    assert report["exceptions"]["missing"] == [{"zone": name} for name in names[21:]]
+    assert all(name in text.stdout for name in names[21:26])
+    assert all(name not in text.stdout for name in names[26:])
+    assert "174 more missed exceptions" in text.stdout
+    assert "--cases" in text.stdout
 
 
 def test_refused_zone_leaves_an_exception_unreached(walk: Path) -> None:
@@ -313,6 +357,15 @@ def refuse(search: Search, indices: set[int]) -> None:
     wrapped = Mock(wraps=engine)
     wrapped.map.side_effect = draw
     search.engine = wrapped
+
+
+def test_checkpoint_counts_finished_maps_before_the_current_one(search: Search) -> None:
+    refuse(search, {3})
+    report = search.run()
+    saved = json.loads(search.progress.read_bytes())
+    assert saved["last"]["index"] == 7
+    assert saved["refused"] == report["refused"] == 1
+    assert saved["cases"] == 6 and report["cases"] == 7
 
 
 @pytest.mark.parametrize("indices", [{3}, set(range(7)), set(range(8))])

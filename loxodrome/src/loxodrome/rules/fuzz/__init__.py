@@ -140,7 +140,9 @@ def run(args: argparse.Namespace) -> int:
             if "incomplete" in report or "timed out" in report.get("error", ""):
                 report["seed"] = args.seed
                 if progress.is_file() and "action" not in report:
-                    report["last"] = json.loads(progress.read_bytes())
+                    # A hard timeout has only the last checkpoint. Prefer the
+                    # worker's final counts whenever it returned a report.
+                    report = json.loads(progress.read_bytes()) | report
             remaining -= min(share, spent)
             report.update(file=str(file), seconds=share)
             if len(files) > 1:
@@ -233,8 +235,10 @@ def _worker(file: Path, options: Record) -> tuple[Record, float]:
 
 def _print(report: Record) -> None:
     share = f"   folder share {report['seconds']:.3f} s" if report.get("folder_share") else ""
-    if "error" in report or "cases" not in report:
+    if "error" in report or "checks" not in report:
         print(report["file"], report.get("error", report.get("incomplete")), share, file=sys.stderr)
+        if "cases" in report:
+            print(f"  {report['cases']} maps   {report['refused']} refused", file=sys.stderr)
         if last := report.get("last"):
             _replay(report, last, sys.stderr)
         elif "seed" in report:
@@ -321,8 +325,6 @@ def _print(report: Record) -> None:
             print("  time ran out while shrinking")
     _numbers(report["literals"])
     for kind in ("exceptions", "branches"):
-        if kind == "exceptions" and "action" in report:
-            continue  # The incomplete message lists the selectors.
         missed = report[kind]["missing"]
         for missing in missed[:5]:
             print("    missed", missing)
@@ -330,7 +332,8 @@ def _print(report: Record) -> None:
             label = "branch sides" if kind == "branches" else kind
             print(f"    {len(missed) - 5} more missed {label}, use --json for the full list")
     if "incomplete" in report:
-        print("  incomplete", report["incomplete"])
+        # The JSON reason includes every selector. The list above is bounded.
+        print("  incomplete", "unreached exceptions" if "action" in report else report["incomplete"])
         if action := report.get("action"):
             print(" ", action)
         elif failure and failure["example"] == "":
