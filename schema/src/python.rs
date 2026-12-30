@@ -161,7 +161,7 @@ fn said(layout: &Layout, one: &Property) -> (String, String) {
   let kind = &layout.kinds[&one.holds].class;
   let made = match &one.reverse_of {
     Some(turned) => format!("reverse(lambda: {kind}.{turned})"),
-    None if one.at_least > 0 => format!("link(at_least={})", one.at_least),
+    None if one.minimum() > 0 => format!("link(at_least={})", one.minimum()),
     None => "link()".to_owned(),
   };
   let holds = if one.link == "several" {

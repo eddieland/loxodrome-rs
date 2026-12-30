@@ -1215,6 +1215,7 @@ pub fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation,
         | "invalid_unit"
         | "reverse_property"
         | "invalid_link"
+        | "required_link"
         | "invalid_choice"
         | "invalid_text"
         | "invalid_boolean"

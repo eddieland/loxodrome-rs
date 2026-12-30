@@ -184,10 +184,10 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row, base: bo
       continue;
     }
     let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
-    let cells = if one.required {
-      named::required(&mut batch, one, &values)
-    } else if !one.link.is_empty() {
+    let cells = if !one.link.is_empty() {
       links(one, &values, &mut bad)
+    } else if one.required {
+      named::required(&mut batch, one, &values)
     } else if one.holds == "str" {
       texts(one, &values, &mut bad)
     } else {

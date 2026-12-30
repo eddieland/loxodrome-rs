@@ -41,6 +41,8 @@ Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
+Use `required = true` on forward links when a missing or empty list
+invalidates the row. See [the first kerb](RULES.md#links-and-searches).
 Use `fails("P", 1)` for a finding without a pin only when no kind in
 the key declares geometry. A missing drawing still needs attention.
 

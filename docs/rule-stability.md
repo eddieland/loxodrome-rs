@@ -58,6 +58,13 @@ Zero means success. Read diagnostics on failure.
   Module bytes, imports, budgets and the host protocol can change on any build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
+  - **Repairs on an edited map.** In 0.1.0, replacing an invalid choice
+    or an out-of-range coordinate with a valid row using Rust’s `Map::add`
+    could leave the old finding and list the repaired subject twice.
+    Replacing a target of the wrong kind could leave its source refused.
+    Finish the typed edits with `Map::connect`. The engine now drops the
+    old rejection and checks the links again. `Map::subjects` lists each
+    repaired row once. Recheck maps judged after such edits with 0.1.0.
   - **[Repaired wrong pass](geometry.md#when-siblings-share-a-forward-field).**
     With `links = "Net"` and `reverse = "posts"` on `Post.carries`, 0.1.0
     scanned both Net and Slide for `Frame.posts` but checked only Net's

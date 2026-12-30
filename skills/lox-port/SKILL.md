@@ -31,6 +31,12 @@ description: Move an existing check from another system to loxodrome. Match its 
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.
 
+If the old check guards an empty list, decide whether it invalidates
+the row for every rule. If so, add `required = true` to the forward
+`links` declaration. Compare `schema.required_link` and the dependent
+gaps for omitted and empty lists. Use the search term `required:link`
+to find rules that use a required link.
+
 ## Which links did the old checker count?
 
 Forward lists keep written order and repeats. A reverse list gives each

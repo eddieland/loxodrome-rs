@@ -58,6 +58,11 @@ Returning early for the shelf would skip the book too.
 
 ## Links and searches
 
+When a walk without a kerb is a broken record, give `[kind.Walk.kerb]`
+an `about`, `links = "Kerb"` and `required = true`. Use `walk.kerb[0].start()`.
+Draw both ends. For `draw(Walk, "W", kerb=[])` or an omitted list expect
+`no_verdict("W", "schema")`. A written id may still be outside the survey.
+
 Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
 Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.
 `shelf.written(Shelf.books)` counts entries, including repeats and

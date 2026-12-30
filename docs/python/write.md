@@ -34,6 +34,16 @@ you need one implementation shared across rule languages.
 Building it needs a checkout, as shown in
 [Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
 
+## Require a link
+
+If every walk needs a kerb, put `links = "Kerb"` and `required = true`
+under `[kind.Walk.kerb]` with its `about`. Then
+[walk.pace](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_pace.py)
+can return `Measured(walk.pace).at(walk.kerb[0].start())`.
+A successful read has a first kerb. A written id alone meets the schema
+requirement, even when following it leads outside the survey.
+Use `lox find . required:link` to find rules that read required links.
+
 ## Choose the comparison
 
 | Allowed answers | Limit |
