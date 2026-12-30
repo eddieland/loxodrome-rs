@@ -1,0 +1,183 @@
+"""Exercise rule declarations, measurements and arithmetic as Python and Wasm."""
+
+import json
+from pathlib import Path
+
+import pytest
+from loxodrome.rules import SchemaError, core, settings
+from loxodrome.rules.check import check
+
+from tests.test_plain_build import SCHEMA, compile_rule
+
+RULE = '''
+from loxodrome.rules import (AtMost, Result, check, limit, rule, setting, Example, draw, fails, no_verdict,
+    Length, Duration, AreaSize, Slope, Speed, Angle, mm, m, seconds, s, mm_per_m, m_per_s, dm2, deg, slope, um)
+from tests.park.kinds import Chute
+
+@rule("chute.measure", version=1, severity="error")
+def measure(
+    chute: Chute,
+    max_UNIT: AtMost[KIND] = limit(5 * UNIT, PRECISION, range=(1 * UNIT, UNIT(10)), why="Top end"),
+    extra_UNIT: KIND = setting(UNIT(2), range=(0 * UNIT, 3 * UNIT), why="Allowance"),
+) -> Result:
+    """Check a park measurement with an allowance."""
+    value = READING
+    if chute.is_wet:
+        value = value - UNIT(1)
+    return check(value + extra_UNIT <= max_UNIT)
+
+EXAMPLES = [
+    Example("high", [draw(Chute, "C", [(0,0), (1,0)], is_wet=False)], fails("C", 6 * UNIT, at=(0,0))),
+    Example("at the limit", [draw(Chute, "C", [(0,0), (1,0)], is_wet=True)]),
+]
+'''
+
+
+def both(tmp_path: Path, source: str) -> None:
+    rule, wasm = compile_rule(tmp_path, source)
+    assert not check(SCHEMA, rule)
+    section = core.rule_section(wasm)
+    assert json.loads(section)["format"] == 3
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, section) == [(example.name, []) for example in rule.examples]
+
+
+@pytest.mark.parametrize(
+    ("kind", "symbol", "expression"),
+    [
+        ("Length", "mm", "4 * mm"),
+        ("Duration", "s", "seconds(4)"),
+        ("AreaSize", "dm2", "m(1) * mm(40)"),
+        ("Speed", "m_per_s", "m(8) / seconds(2)"),
+        ("Slope", "mm_per_m", "slope(mm(4), 1 * m)"),
+        ("Angle", "deg", "deg(359).turn_to(deg(3))"),
+    ],
+)
+@pytest.mark.parametrize("precision", ["exact=True", "round_to=1 * UNIT"])
+def test_types(tmp_path: Path, kind: str, symbol: str, expression: str, precision: str) -> None:
+    source = RULE.replace("PRECISION", precision).replace("KIND", kind).replace("UNIT", symbol)
+    both(tmp_path, source.replace("READING", expression))
+
+
+GRADE = '''
+from loxodrome.rules import (AtMost, Result, check, limit, rule, Example, draw, fails, no_verdict,
+    Length, Slope, mm, mm_per_m, slope, um, seconds, m_per_s)
+from tests.park.kinds import Chute
+
+@rule("chute.edge", version=1, severity="error")
+def edge(chute: Chute, max_mm_per_m: AtMost[Slope] = limit(
+    mm_per_m(500), round_to=mm_per_m(1), why="A gentle slope"
+)) -> Result:
+    """Check the fall on a measured stretch."""
+    if chute.is_wet:
+        return check(mm_per_m(501) <= max_mm_per_m)
+    return check(READING <= max_mm_per_m)
+
+EXAMPLES = [
+    Example("edge", [draw(Chute, "C", [(0, 0), (1, 0)], is_wet=False)], EXPECT),
+    Example("high", [draw(Chute, "W", [(0, 0), (1, 0)], is_wet=True)], fails("W", mm_per_m(501), at=(0, 0))),
+]
+'''
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "slope(mm(1), Length.zero())",
+        "mm_per_m(mm(1) / Length.zero())",
+        "mm_per_m((mm(1) / seconds(0)).count(m_per_s))",
+    ],
+)
+def test_zero_run(tmp_path: Path, expression: str) -> None:
+    both(tmp_path, GRADE.replace("READING", expression).replace("EXPECT", 'no_verdict("C", "arithmetic")'))
+
+
+def test_constants_and_reach(tmp_path: Path) -> None:
+    source = GRADE.replace("@rule", "FLAT = Length.zero()\n@rule").replace("version=1", "version=1, reach=500 * mm")
+    both(tmp_path, source.replace("READING", "slope(FLAT, mm(1))").replace("EXPECT", ""))
+
+
+@pytest.mark.parametrize(("fall", "run"), [(506506, 1012000), (500500, 1000000)])
+def test_scale_first(tmp_path: Path, fall: int, run: int) -> None:
+    new = GRADE.replace("READING", f"slope(um({fall}), um({run}))")
+    both(tmp_path, new.replace("EXPECT", 'fails("C", mm_per_m(501), at=(0, 0))'))
+    old = GRADE.replace("READING", f'mm_per_m(round(um({fall}).count("mm") / um({run}).count("m")))')
+    both(tmp_path, old.replace("EXPECT", ""))
+
+
+@pytest.mark.parametrize("step", ["mm_per_m(2)", "7 * mm_per_m", "0.5 * mm_per_m"])
+def test_step(tmp_path: Path, step: str) -> None:
+    file = tmp_path / "step.py"
+    file.write_text(GRADE.replace("round_to=mm_per_m(1)", "round_to=" + step))
+    with pytest.raises(SchemaError, match=r"format 4 in 0\.2\.0"):
+        settings.read(file)
+
+
+def test_guide(tmp_path: Path) -> None:
+    import re
+
+    examples, ride = re.findall(r"^```python\n(.*?)^```", Path("docs/units.md").read_text(), re.M | re.S)
+    exec(examples, {})
+    both(tmp_path, ride)
+
+
+def test_schema_keeps_its_own_slope(tmp_path: Path) -> None:
+    from tests.test_settings_decorator import command
+
+    (tmp_path / "schema.toml").write_text("""name = "park"
+version = 1
+crs = "OGC:CRS84"
+[quantity.Slope]
+units = {pct = 1}
+[kind.Ramp]
+about = "An invented ramp."
+[kind.Ramp.grade]
+about = "Its surveyed grade."
+holds = "Slope"
+unit = "pct"
+""")
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    rule = rules / "grade.py"
+    own = '''from loxodrome.rules import AtMost, Example, Result, check, draw, fails, limit, rule
+from kinds import Ramp, Slope
+
+
+@rule("ramp.grade", version=1, severity="error")
+def grade(ramp: Ramp, max_pct: AtMost[Slope] = limit(Slope(5, "pct"), exact=True, why="Gentle")) -> Result:
+    """A ramp must have a gentle slope."""
+    return check(ramp.grade <= max_pct)
+
+
+EXAMPLES = [
+    Example("gentle", [draw(Ramp, "A", grade=Slope(5, "pct"))]),
+    Example("steep", [draw(Ramp, "A", grade=Slope(6, "pct"))], fails("A", Slope(6, "pct"))),
+]
+'''
+    rule.write_text(own)
+    command(tmp_path, "compile", str(rule.relative_to(tmp_path)), "--out", "own.wasm")
+    mixed = own.replace("limit, rule", "limit, pct, rule").replace('Slope(5, "pct")', "pct(5)")
+    rule.write_text(mixed)
+    assert "cannot mix" in command(tmp_path, "check", ".", "--text", status=1)
+
+
+def test_schema_columns(tmp_path: Path) -> None:
+    from loxodrome.rules import Angle, AreaSize, Duration, Length, Slope, Speed
+
+    from tests.test_schema import _loaded
+
+    schema = """name = "park"
+version = 1
+crs = "OGC:CRS84"
+[kind.Ramp]
+about = "An invented ramp."
+"""
+    kinds = [Length, AreaSize, Duration, Speed, Slope, Angle]
+    for kind in kinds:
+        name = kind.__name__
+        schema += (
+            f'[kind.Ramp.reading_{name.lower()}]\nabout="Survey."\nholds="{name}"\nunit="{next(iter(kind.units))}"\n'
+        )
+    loaded = _loaded(schema, tmp_path)
+    assert [one.type for one in loaded.properties] == kinds

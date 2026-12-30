@@ -1,5 +1,5 @@
 # a number, or an end of the range, that is no multiple of the step
-# line 14: max_tether_mm: mm(1500) is no multiple of its step mm(7), so the rounded reading could never equal it
+# line 14: max_tether_mm: mm(1500) is no multiple of its step mm(7), so the rounded reading could never equal it. This step also needs format 4 in 0.2.0
 # seen by mypy: no
 from loxodrome.rules import Length, mm
 
