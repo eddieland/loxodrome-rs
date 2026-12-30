@@ -95,6 +95,7 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
 
+- [Use units in Python](docs/units.md) to check a slope, area or speed. Write `m(5)` or `5 * m` and read millimetres with `d.count(mm)`.
 - [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
 - [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.

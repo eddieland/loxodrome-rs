@@ -84,6 +84,8 @@ Write literals so the build can read them before importing the examples.
 Keep the unit suffix for bare numbers in profiles and reports. With
 `round_to=mm(1)`, a reading of 300.4 mm passes a maximum of 300 mm.
 With `exact=True` it fails. Format 3 can round only to one named unit.
+Other positive steps need format 4 in 0.2.0. See [units](units.md) for
+slope, area and speed limits.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 

@@ -44,7 +44,12 @@ Keep the measurement separate, as in
 `Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
 Measuring again to the pin can change the verdict.
 
-For angles, add `[quantity.Angle]` to the schema and import `Angle`,
+For bearings and shortest turns, import `deg` from `loxodrome.rules`.
+Use `deg(-1).bearing()` for 359° or `deg(359).turn_to(deg(1))` for +2°.
+For [a chute rule with units](https://github.com/eddieland/loxodrome-rs/blob/main/docs/units.md),
+use `slope(fall, run)` and compare it with a `Slope` limit.
+
+For the generated corner helpers, add `[quantity.Angle]` to the schema and import `Angle`,
 `turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
 right is positive, left negative and a reversal +180°. Compare `abs(turn)`
 for a limit on either side. For two bearings in degrees,

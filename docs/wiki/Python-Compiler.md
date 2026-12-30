@@ -20,7 +20,13 @@ The compiler aims to match Python for the constructs it accepts. It rejects `sum
 
 Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 
-The compiler has no kind of the playground in it, and no quantity but the length. It reads `kinds.py` like any other file. A schema of your own needs no change here.
+The compiler reads `kinds.py` like any other file. Each schema quantity has
+its own identity, even if it shares a name with a built-in type.
+[Unit names](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/units.rs)
+resolve through the import scope. Both `5 * m` and `m(5)` construct the
+same whole base count. A measurement or a product of two lengths keeps
+its fractional part. Slope scales the numerator before the checked divide.
+See the [operation order and park comparisons](https://github.com/eddieland/loxodrome-rs/blob/main/docs/units-park.md).
 
 **The compiler never runs Python.** A separate step, `lox said`, loads the file as Python and records what the rule says about itself. The compiler reads id, version, kind, link, limit and reach again from the source. If the six fields disagree, it refuses the rule. That check cannot detect old examples. Use the `make try` command in [[A tour]] to run both steps in order.
 
