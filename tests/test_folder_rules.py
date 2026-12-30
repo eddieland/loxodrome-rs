@@ -171,32 +171,41 @@ def judge_both(garden: Path, code: int = 1) -> dict[str, Any]:
     return report
 
 
-@pytest.mark.parametrize("failure", ["mypy", "ruff", "config"])
-def test_validation_setup_failure(garden: Path, failure: str) -> None:
-    # The tool launched by python -m finds this local module. Use an isolated
-    # interpreter to hide site packages or run real Ruff with a broken config.
-    tool = "ruff" if failure == "config" else failure
-    if failure == "config":
-        (garden / "bad.toml").write_text('line-length = "bad"\n')
-        args = ["-I", "-m", "ruff", "--config", "bad.toml", "format", "rules"]
-        diagnostic = "bad.toml"
-    else:
-        args = ["-I", "-S", "-m", tool]
-        diagnostic = f"No module named {tool}"
-    (garden / f"{tool}.py").write_text(
-        "import subprocess, sys\n"
-        f'with open({str(garden / "calls")!r}, "a") as log: print("call", file=log)\n'
-        f"raise SystemExit(subprocess.call([sys.executable, *{args!r}]))\n"
-    )
+@pytest.mark.parametrize("failure", ["mypy", "ruff", "config", "silent mypy", "silent format", "silent lint"])
+def test_validation_setup_failure(
+    garden: Path, failure: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from loxodrome.rules import command
+
+    monkeypatch.chdir(garden)
+    tool = "mypy" if "mypy" in failure else "ruff"
+    bad = garden / "bad.toml"
+    bad.write_text('line-length = "bad"\n')
+    run_tool = subprocess.run
+    calls = []
+
+    def fail(args: list[str | Path], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if (tool == "mypy") != ("mypy" in args) or failure == "silent lint" and "check" not in args:
+            return run_tool(args, **kwargs)
+        calls.append(tool)
+        if failure.startswith("silent"):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        if failure == "config":
+            args[args.index("--config") + 1] = bad
+            return run_tool(args, **kwargs)
+        return run_tool([sys.executable, "-I", "-S", "-m", tool], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", fail)
     (garden / "spill").mkdir()
-    for flags in ([], ["--spill", "spill"]):
-        calls = garden / "calls"
-        calls.write_text("")
-        result = invoke(garden, "judge", ".", "--map", "map.json", "--json", *flags)
-        assert result.returncode == 2, result.stderr
-        assert not result.stdout and diagnostic in result.stderr
-        assert "set aside" not in result.stderr
-        assert calls.read_text().splitlines() == ["call"]
+    judge = ["judge", ".", "--map", "map.json", "--json"]
+    for args in (["check", "."], judge, [*judge, "--spill", "spill"]):
+        calls.clear()
+        assert command.run(args, "legacy", "") == 2
+        assert calls == [tool]
+        out, err = capsys.readouterr()
+        assert not out and "set aside" not in err
+        assert ("bad.toml" if failure == "config" else tool) in err
+        assert not Path("target/try/.checked").exists()
 
 
 @pytest.mark.parametrize("problem", ["helper", "formatter", "lint"])
@@ -207,8 +216,6 @@ def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
         path.write_text("import helper\n" + path.read_text())
         diagnostic = "helper.py"
     elif problem == "formatter":
-        # Let Ruff report the parse error before mypy can catch it.
-        (garden / "mypy.py").write_text("")
         path.write_text("def incomplete(\n")
         diagnostic = "rules/b.py:"
     else:
@@ -747,21 +754,30 @@ def test_only_imported_files(garden: Path) -> None:
     assert run(garden, "check", ".").count("ok   ") == 3
 
 
-def test_same_second_edit_two_imports_down(garden: Path) -> None:
+def test_same_second_edit_two_imports_down(
+    garden: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from loxodrome.rules import command
+
+    monkeypatch.chdir(garden)
     rule = garden / "rules/a.py"
     rule.write_text("from seats import N\n" + rule.read_text() + "\nTOTAL = N\n")
     (garden / "seats.py").write_text("from values import N as N\n")
     values = garden / "values.py"
     values.write_text("N: int = 124\n")
     # Give both temporary copies the same whole-second timestamp, even on slow CI.
-    (garden / "mypy.py").write_text(
-        "import os, subprocess, sys\n"
-        "os.utime('values.py', (1700000000, 1700000000))\n"
-        "raise SystemExit(subprocess.call([sys.executable, '-I', '-m', 'mypy', *sys.argv[1:]]))\n"
-    )
-    run(garden, "check", ".")
+    run_tool = subprocess.run
+
+    def same_second(args: list[str | Path], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "mypy" in args:
+            os.utime(Path(kwargs["cwd"]) / "values.py", (1700000000, 1700000000))
+        return run_tool(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", same_second)
+    assert command.run(["check", "."], "legacy", "") == 0
     values.write_text('N: int = "x"\n')
-    assert "values.py:1: error:" in run(garden, "check", ".", code=1)
+    assert command.run(["check", "."], "legacy", "") == 1
+    assert "values.py:1: error:" in capsys.readouterr().out
     [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
     assert stop["rule"] == "swing.a" and "assignment" in stop["why"]
 
@@ -850,3 +866,47 @@ def test_ruff_only_sees_the_edit(garden: Path, monkeypatch: pytest.MonkeyPatch) 
     _, batch = build.checking(Path("."), [], {})
     assert not batch.errors and calls == [["c.py"], ["c.py"]]
     assert "import os" not in file.read_text()
+
+
+@pytest.mark.parametrize("tool", ["mypy", "ruff"])
+def test_local_module_cannot_replace_checker(garden: Path, tool: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    rule = garden / "rules/a.py"
+    fake = garden / f"{tool}.py"
+    fake.touch()
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(garden), str(garden / "rules")]))
+    bad = '\nN: int = "x"\n' if tool == "mypy" else "\ndef undocumented() -> None:\n    pass\n"
+    rule.write_text(rule.read_text() + bad)
+    expected = "assignment" if tool == "mypy" else "D103"
+    assert expected in run(garden, "check", ".", code=1)
+    assert not (garden / "target/try/.checked").exists()
+    # A real import places the namesake in the checker's working directory too.
+    fake.write_text("SEATS = 2\n")
+    rule.write_text(f"from {tool} import SEATS\n" + rule.read_text().replace("mm(2_400), 2", "mm(2_400), SEATS"))
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert expected in stop["why"]
+
+
+def test_example_constants_do_not_pull_in_python_only_imports(garden: Path) -> None:
+    (garden / "shared").mkdir()
+    (garden / "shared/__init__.py").write_text('try:\n    LEVEL = int("2400")\nexcept ValueError:\n    LEVEL = 0\n')
+    rule = garden / "rules/a.py"
+    source = rule.read_text().replace("mm(2_400)", "LID")
+    rule.write_text("from shared import LEVEL\n" + source.replace("EXAMPLES =", "LID = mm(LEVEL)\nEXAMPLES ="))
+    assert "ok    swing.a" in run(garden, "check", ".")
+    assert not judge_both(garden, code=4)["stopped"]
+    for args in PRIVATE:
+        run(garden, *args)
+    # Once the measurement reads the same constant, its source must be checked.
+    rule.write_text(rule.read_text().replace("Measured(room(swing))", "Measured(room(swing) + LID - LID)"))
+    assert "shared/__init__.py" in run(garden, "check", ".", code=1)
+
+
+def test_checker_note_follows_compiler_error(garden: Path) -> None:
+    file = garden / "rules/a.py"
+    source = file.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0")
+    for n in (1, 2):
+        file.write_text("from typing import reveal_type\n" + source + f"\ndef _note() -> None:\n    reveal_type({n})\n")
+        result = invoke(garden, "check", ".")
+        assert result.returncode == 1
+        assert result.stderr.index("lox-compile:") < result.stderr.index("note: Revealed type")
+        assert "Success:" not in result.stderr

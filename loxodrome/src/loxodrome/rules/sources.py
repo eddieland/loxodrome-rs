@@ -78,18 +78,28 @@ class Source:
         code = compile(self.tree, str(self.path), "exec", dont_inherit=True)
         return {op.argval for op in get_instructions(code) if op.opname in ("STORE_NAME", "STORE_GLOBAL")}
 
-    def compiled_imports(self, rule: bool) -> list[ast.ImportFrom]:
-        """Only top-level from-imports can supply compiled names, including re-exports."""
-        imports = [node for node in self.tree.body if isinstance(node, ast.ImportFrom)]
-        if not rule:
-            return imports
-        used = set[str]()
+    def referenced(self, member: str | None) -> set[str]:
+        """Follow local definitions from the rule or an imported name, never from EXAMPLES."""
+        pending = [member] if member else []
+        definitions: dict[str, ast.stmt] = {}
         for node in self.tree.body:
-            match node:
-                case ast.Assign(targets=[ast.Name(id="EXAMPLES")]) | ast.AnnAssign(target=ast.Name(id="EXAMPLES")):
-                    continue
-            used.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name))
-        return [node for node in imports if any((item.asname or item.name) in used for item in node.names)]
+            if isinstance(node, ast.FunctionDef):
+                definitions[node.name] = node
+                if member is None and node.decorator_list:
+                    pending.append(node.name)
+            elif isinstance(node, ast.Assign | ast.AnnAssign):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                definitions.update((t.id, node) for t in targets if isinstance(t, ast.Name))
+        used = set[str]()
+        for name in pending:
+            if name in used:
+                continue
+            used.add(name)
+            if name in definitions:
+                pending.extend(
+                    n.id for n in ast.walk(definitions[name]) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+                )
+        return used
 
     @cached_property
     def inputs(self) -> list[tuple[str, str]]:
@@ -175,17 +185,18 @@ class Sources:
         root = name_of(rule)
         if rule.is_symlink() and not rule.is_file():
             raise SchemaError(f"{rule} must link to an existing .py file.")
-        pending, seen = [root], set[str]()
-        files = []
-        for name in pending:
-            if name in seen:
+        pending: list[tuple[str, str | None]] = [(root, None)]
+        seen = set[tuple[str, str | None]]()
+        files: dict[Path, Source] = {}
+        for name, member in pending:
+            if (name, member) in seen:
                 continue
-            seen.add(name)
+            seen.add((name, member))
             parent = name.rpartition(".")[0]
             # Python executes parent initializers. Only an explicit import
             # from a package makes its initializer a compiler input.
             if parent and before_fixes:
-                pending.append(parent)
+                pending.append((parent, None))
             if before_fixes and name == self.kinds:
                 continue
             file = rule if name == root and rule.is_absolute() else self.path(name)
@@ -197,23 +208,30 @@ class Sources:
             if file.is_dir():
                 continue
             source = self.source(file)
-            files.append(source)
+            files[file] = source
             if name == self.kinds:
                 continue
             source.author  # Parse imports and settings before executing the decorator.
             package = name if file.name == "__init__.py" else parent
-            imports = source.imports if before_fixes else source.compiled_imports(name == root)
-            for node in imports:
+            used = None if before_fixes else source.referenced(member)
+            for node in source.imports:
                 if isinstance(node, ast.Import):
-                    pending.extend(item.name.removeprefix(prefix) for item in node.names)
+                    if before_fixes:
+                        pending.extend((item.name.removeprefix(prefix), None) for item in node.names)
                     continue
                 origin = resolve_name("." * node.level + (node.module or ""), package).removeprefix(prefix)
-                pending.append(origin)
-                if before_fixes and origin != self.kinds and (path := self.path(origin)):
+                if used is not None:
+                    if node in source.tree.body:
+                        pending.extend((origin, item.name) for item in node.names if (item.asname or item.name) in used)
+                    continue
+                pending.append((origin, None))
+                if origin != self.kinds and (path := self.path(origin)):
                     if path.is_dir() or path.name == "__init__.py":
                         defined = set() if path.is_dir() or path == file else self.source(path).exports
-                        pending.extend(f"{origin}.{item.name}" for item in node.names if item.name not in defined)
-        return files
+                        pending.extend(
+                            (f"{origin}.{item.name}", None) for item in node.names if item.name not in defined
+                        )
+        return list(files.values())
 
     def load(self, file: Path) -> ModuleType:
         """Import a local file, retaining the original Python diagnostic."""

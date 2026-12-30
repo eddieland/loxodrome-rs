@@ -6,11 +6,13 @@ import argparse
 import json
 import os
 import shutil
+import site
 import subprocess
 import sys
+import sysconfig
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stdout, suppress
-from importlib.util import find_spec
+from importlib.machinery import PathFinder
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -373,7 +375,14 @@ def _prepare(
         )
     config = Path(__file__).with_name("rule.toml")
     stamp = Path("target/try", use, ".checked")
-    tools = [Path(spec.origin) for name in ("ruff", "mypy") if (spec := find_spec(name)) and spec.origin]
+    installed = site.getsitepackages()
+    if site.ENABLE_USER_SITE:
+        installed.insert(0, site.getusersitepackages())
+    tools = [
+        Path(spec.origin)
+        for name in ("ruff", "mypy")
+        if (spec := PathFinder.find_spec(name, installed)) and spec.origin
+    ]
     kinds = use / "kinds.py"
     watched = [*tools, config, Path(__file__), use / "schema.toml", kinds]
 
@@ -409,7 +418,7 @@ def _prepare(
             dest.write_bytes(sources.source(path).data)
         ruff = ["ruff", "--config", str(config)]
         _validate(sorted(changed), diagnostics, tree, *ruff, "format")
-        _validate(sorted(changed), diagnostics, tree, *ruff, "check", "-q", "--fix", "--output-format", "concise")
+        _validate(sorted(changed), diagnostics, tree, *ruff, "check", "--fix", "--output-format", "concise")
         for path in changed:
             data = (Path(tree) / path).read_bytes()
             if data != sources.source(path).data:
@@ -420,47 +429,52 @@ def _prepare(
         # The layout includes a digest of words.py, which Ruff may have edited.
         schema = schema_at(use)
         shutil.copyfile(kinds, Path(tree) / kinds)
-        flags = "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"
+        flags = "--config-file=", "--strict", "--explicit-package-bases", "--no-color-output"
         links = {str(p): sources.source(p).data.decode() for p in sources.edited if p.absolute() != p.resolve()}
         checked = json.dumps(dict(key=key(), files=current, links=links))
 
-        def validate() -> dict[Path, str]:
-            _validate(paths, diagnostics, tree, "mypy", *flags)
+        def validate() -> str:
+            notes = _validate(paths, diagnostics, tree, "mypy", *flags)
             if not diagnostics:
                 with suppress(PermissionError):
                     stamp.parent.mkdir(parents=True, exist_ok=True)
                     folder.write_text(stamp, checked)
-            return {
-                rule: why
-                for rule, group in inputs.items()
-                if (why := next((diagnostics[path] for path in group if path in diagnostics), None))
-            }
+            return notes
+
+        def finish(notes: str) -> None:
+            # Only the main thread writes diagnostics, after any compiler errors.
+            print(notes, end="", file=sys.stderr)
+            for rule, group in inputs.items():
+                if why := next((diagnostics[path] for path in group if path in diagnostics), None):
+                    errors[rule] = why
 
         if pending is None:
-            errors.update(validate())
+            finish(validate())
         else:
             # Check can run examples while mypy reads its private tree.
             # Join before reporting any result, including on an early exit.
             pending.enter_context(staged.pop_all())
             future = pending.enter_context(ThreadPoolExecutor(1)).submit(validate)
-            pending.callback(lambda: errors.update(future.result()))
+            pending.callback(lambda: finish(future.result()))
     return schema, errors, sources
 
 
-def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: str) -> None:
+def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: str) -> str:
     """Attribute diagnostics to sources, including helpers shared across batches."""
     env = os.environ.copy()
-    run = [sys.executable, "-m", *command]
-    env["PYTHONPATH"] = os.pathsep.join(sys.path)
+    # Neither the caller's import path nor the staged sources supply tools.
+    env.pop("PYTHONPATH", None)
+    run = [sys.executable, "-P", "-m", *command]
     if command[0] == "mypy":
         env.pop("MYPYPATH", None)
         env.pop("MYPY_NUM_WORKERS", None)
         env["MYPY_CACHE_DIR"] = os.path.abspath(env.get("MYPY_CACHE_DIR", ".mypy_cache"))
-    elif (spec := find_spec("ruff")) and spec.submodule_search_locations:
-        # Use the installed package's own launcher without starting Python twice.
-        from ruff import find_ruff_bin
-
-        run = [find_ruff_bin(), *command[1:]]
+    else:
+        # Avoid two Python startups when Ruff is installed beside this interpreter.
+        ruff = Path(sysconfig.get_path("scripts")) / ("ruff.exe" if os.name == "nt" else "ruff")
+        if ruff.is_file():
+            run = [str(ruff), *command[1:]]
+    notes = []
     known = {str(path): path for path in paths}
     # Bound mypy's working set. Source syntax was already checked during discovery.
     batch = 320
@@ -472,8 +486,15 @@ def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: s
             continue
         result = subprocess.run([*run, *files], cwd=tree, env=env, capture_output=True, text=True)
         if not result.returncode:
+            if not result.stdout.strip():
+                raise SchemaError(f"{command[0]} returned no check result")
             if command[0] == "mypy":
-                print(result.stdout + result.stderr, end="", file=sys.stderr)
+                text, _, summary = result.stdout.rstrip().rpartition("\n")
+                if summary.removesuffix("s") != f"Success: no issues found in {len(files)} source file":
+                    raise SchemaError(f"mypy did not confirm checking {len(files)} files")
+                if text:
+                    notes.append(text + "\n")
+                notes.append(result.stderr)
             continue
         output = (result.stdout + result.stderr).replace(tree + os.sep, "").removeprefix("error: Failed to parse ")
         found = False
@@ -485,9 +506,10 @@ def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: s
             if ('has no attribute "nearest"' in line and "GeoLine" in line) or (
                 '"Ground"' in line and 'expected "Place"' in line
             ):
-                print(NEAREST, file=sys.stderr)
+                notes.append(NEAREST + "\n")
         if not found:
             raise SchemaError(output.strip() or f"{command[0]} failed with exit {result.returncode}")
+    return "".join(notes)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:

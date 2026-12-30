@@ -46,7 +46,9 @@ blocks imports below `shared`. A namespace such as `shared/` needs no initialize
 
 Each load gives Python and the compiler the same sources. After Ruff finishes,
 strict mypy checks those files independently of your mypy settings and `MYPYPATH`.
-Helpers used only to draw examples can use ordinary Python. Rules outside the
+Local files named `mypy.py` or `ruff.py` cannot replace the installed tools.
+Helpers used only by examples can use ordinary Python, even when an example
+reads a constant computed by a helper. Rules outside the
 [compiled subset](python/subset.md) fail even if their examples pass in Python.
 The judge checks settings, budgets, measurements and WebAssembly examples,
 including trials, without opening a map.
