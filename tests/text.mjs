@@ -74,3 +74,27 @@ for (const lang of ["py", "ts", "rs"]) {
   assert.equal(result.gaps[0].reason, "budget");
   assert.deepEqual(result.findings, []);
 }
+
+// The page has no native fuel meter. Even a short search must debit the
+// compiled rule's own 200 million steps. Keep the examples cheap.
+const slow = readFileSync("tests/signs/rules/sign_slow.py", "utf8");
+const loop = slow.replace("    return Measured(", `    words = sign.words
+    if words == "repeat":
+        for _ in range(25000):
+            if "repeat" not in words:
+                return Measured(0).at(sign.place())
+    return Measured(`);
+const built = new WebAssembly.Module(readFileSync("target/sign_slow.py.wasm"));
+const [declaration] = WebAssembly.Module.customSections(built, "rule");
+const fuel = "target/sign_fuel";
+writeFileSync(fuel + ".py", loop);
+writeFileSync(fuel + ".json", new Uint8Array(declaration));
+execFileSync("target/debug/lox-compile", [fuel + ".py", fuel + ".json", fuel + ".wasm"]);
+const rows = JSON.stringify({ crs: "OGC:CRS84", sign: [sign("A", "repeat", "")] });
+writeFileSync(fuel + ".map.json", rows);
+const native = spawnSync("target/debug/lox-judge", [schema, fuel + ".map.json", fuel + ".wasm"]);
+const page = await judge(layout, rows, [readFileSync(fuel + ".wasm")]);
+for (const result of [JSON.parse(native.stdout), page]) {
+  assert.match(result.stopped[0].why, /ran out of steps/);
+  assert.deepEqual(result.findings, []);
+}
