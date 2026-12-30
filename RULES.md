@@ -165,9 +165,17 @@ For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs
 
 When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
-For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. With an undrawn start, the planner covers every possible search origin, so Rust’s broader link declarations can give `missing_rows` for an unused row where Python or TypeScript gives a verdict, but never a false pass. The native host checks aggregate fuel on each piece.
 
-For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
+
+To show the same end of a nearly symmetric drawing, import `nearest_pin`
+from the generated kinds (`nearestPin` in TypeScript). Use
+`nearest_pin(line, end)` or `nearest_pin(area, end)` for the border.
+Choose the first edge within about a third of a millimetre of the minimum.
+At the cutoff, rounding can tip the choice either way. All languages
+agree on the native host and the page.
+Keep measuring to the drawing directly. See [equal distances](docs/nearest.md).
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
@@ -235,3 +243,85 @@ Keep the result as `p` for [more than one question](docs/geometry.md#a-value-all
 - **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **It takes too many steps, or too much memory.** Mostly that is a loop in a loop, or one that does not end: mend it. If the rule has a real reason, write what the message says into `budgets.toml` beside `schema.toml`, with a `why` that a reviewer can judge, and tell whoever asked.
+
+## First by id
+
+In [walk.first](tests/park/rules/walk_first.py) take a copy and skip the comparison on a known empty list.
+
+```python
+side = in_order(walk.beside)
+if not side:
+    return Measured.nothing()
+return Measured(side[0].pace)
+```
+
+Import `in_order` from `loxodrome.rules`. Every occurrence stays, including repeats.
+The whole list must resolve. Only B needs a pace for `["C", "B"]`.
+Order is ascending UTF-8 id order, even after an edit or a cut.
+Use a separate helper because `precedes` on the judged end also assigns ownership
+of symmetric pairs. Ordinary Python sorting would keep input order on equal readings.
+
+| Order | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Id | `in_order(side)` | `inOrder(side)` | `in_order(&side)` |
+| Nearest | `in_order(side, lambda w: walk.distance_to(w))` | `inOrder(side, w => walk.distanceTo(w))` | `in_order_by(&side, \|w\| walk.distance_to(w))?` |
+| Highest pace first | `in_order(side, lambda w: -w.pace)` | `inOrder(side, w => -w.pace)` | `in_order_by(&side, \|w\| Ok(-w.pace()?))?` |
+
+Use a pure expression giving a finite number or quantity. Keys are read once per occurrence
+in input order, including a singleton. A missing key keeps its gap. NaN or infinity
+gives an `arithmetic` gap on the thing whose key failed. Ties always use ascending id.
+Rust accepts `i64`, `f64` and schema quantities as [`OrderKey`](rust/src/order.rs).
+Negate only a reading that fits after negation. For a quantity use its count in a suitable unit.
+
+## Connected walks
+
+In [walk.sideways](tests/park/rules/walk_sideways.py) one step follows a direct link
+or crosses a kerb to the walks on its other side. `Kerb.left_of` and
+`Kerb.right_of` reverse `Walk.left` and `Walk.right`. Use the ordinary properties
+so the compiler can check the kinds and record all five reads.
+
+```python
+others = reachable(walk, lambda w: w.beside + w.left.right_of + w.right.left_of)
+return Measured(len(others))
+```
+
+```ts
+const others = reachable(walk, w => w.beside.concat(w.left.rightOf, w.right.leftOf));
+return others.length;
+```
+
+```rust
+let others = reachable(walk, |w| {
+    let mut next = w.beside()?;
+    next.extend(w.left()?.right_of()?);
+    next.extend(w.right()?.left_of()?);
+    Ok(next)
+})?;
+Ok(measured(others.len() as i64))
+```
+
+Import `reachable` alongside `in_order`. Use a pure function of one thing
+returning a list of the same kind. Follow the direction given. To go downstream
+only, use `reachable(one, lambda stage: stage.ahead)`. The start is excluded
+even on a cycle. Add one to count it. Each other thing appears once, fewest
+steps first and then by id across the entire layer. Every visited thing,
+including the start, needs a complete answer from the function.
+An omitted list, missing target or uncertain reverse read gives its ordinary gap.
+Give an explicit empty list at a dead end.
+
+An optional third argument guards the **whole** traversal. For example,
+`reachable(one, lambda w: w.beside, steps=2)` checks the outgoing links at
+depth two. A new neighbour there gives `cannot_measure` about that frontier
+thing. A loop back to a known thing is fine. Zero permits only the start,
+a negative limit gives a gap. TypeScript takes a positional whole count.
+Rust uses `reachable_with_limit(one, |w| w.beside(), 2)?`.
+This guard never returns a truncated list. Keep configurable limits in settings.
+
+No spatial `reach` or reading `horizon` is needed for links. A step count
+cannot bound a branching count. The piece planner follows the compiled link
+properties to closure even for a guarded rule. A missing row on a link the
+rule follows, a missing table or an insufficient survey leaves a gap.
+For reverse reads a window may need a justified `covers.incoming_m` for each forward column.
+Use `reachable` for small components or a few starts. In one run from every
+walk in a two-way star of 10,000 walks, the native host [exhausted the
+budget](docs/links.md#cost-per-start) on call 1,519 after 336 s.

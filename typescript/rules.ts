@@ -729,12 +729,14 @@ export function rule(said: unknown): Rule {
   const declaration = said as Rule;
 
   return { ...declaration, judge(...things: Thing[]) {
+    judged.push(things[0]!);
     active.push(declaration.numbers ?? []);
     try {
       const result = (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
       if (result && typeof result === "object" && "value" in result) sendBound(result);
       return result;
     } finally {
+      judged.pop();
       active.pop();
     }
   } };
@@ -976,4 +978,49 @@ export class Reading {
   get after(): Length { return new Length(core.reading_length(this.number, 1)); }
   get at(): Place { return new Place(knownProfile(core.reading_place(this.number, 0))); }
   get beside(): Place { return new Place(knownProfile(core.reading_place(this.number, 1))); }
+}
+
+
+const judged: Thing[] = [];
+
+/** Copy in ascending reading then id order, keeping repeats and reading each key once.
+ * A non-finite key gives an arithmetic gap on that thing. */
+export function inOrder<T extends Thing>(things: readonly T[], key?: (one: T) => Value): T[] {
+  const keyed = things.map(one => {
+    const value = key ? key(one).valueOf() : 0;
+    if (!Number.isFinite(value)) throw noVerdictOn("arithmetic", one);
+    return { one, value };
+  });
+  keyed.sort(({ one: a, value: x }, { one: b, value: y }) => {
+    if (x !== y) return x < y ? -1 : 1;
+    if (a.equals(b)) return 0;
+    // Only an explicit pair guard should record a skipped owner.
+    if (a._number === judged.at(-1)?._number) return b.precedes(a) ? 1 : -1;
+    return a.precedes(b) ? -1 : 1;
+  });
+  return keyed.map(item => item.one);
+}
+
+/** All other reachable things once, by hop count then id. Propagate gaps.
+ * A new thing beyond steps gives cannot_measure at the frontier. */
+export function reachable<T extends Thing>(start: T, neighbours: (here: T) => readonly T[], steps?: number): T[] {
+  if (steps !== undefined && (!Number.isSafeInteger(steps) || steps < 0)) throw noVerdictOn("cannot_measure", start);
+  const result: T[] = [];
+  const seen = new Set([start._number]);
+  let layer = [start];
+  while (layer.length) {
+    const following: T[] = [];
+    for (const here of layer) {
+      for (const other of neighbours(here)) {
+        if (seen.has(other._number)) continue;
+        if (steps === 0) throw noVerdictOn("cannot_measure", here);
+        seen.add(other._number);
+        following.push(other);
+      }
+    }
+    layer = following.length > 1 ? inOrder(following) : following;
+    for (const one of layer) result.push(one);
+    if (steps !== undefined) steps--;
+  }
+  return result;
 }

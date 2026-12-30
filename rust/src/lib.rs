@@ -151,6 +151,7 @@ mod declare;
 mod drawing;
 mod map;
 mod measure;
+mod order;
 mod quantity;
 mod rule;
 
@@ -162,6 +163,7 @@ pub use map::{
   Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Text, TextPattern, Thing, incoming, is_drawn,
 };
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, line_through, near, near_drawn, near_if_covered};
+pub use order::{OrderKey, in_order, in_order_by, reachable, reachable_with_limit};
 pub use quantity::{Length, Value, meters, mm};
 pub use rule::{Above, AtLeast, AtMost, Band, Below, Limit, Number, Rule, input};
 pub use serde_json::Value as Json;

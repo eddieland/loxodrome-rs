@@ -204,6 +204,19 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
+/// For the pin, not for measuring. Prefer the first edge within about a third
+/// of a millimetre of the minimum. Rounding can tip the choice either way at
+/// the cutoff. All languages agree on the native host and the page.
+/// Returns −1 if unavailable. See [`crate::measure::nearest_pin`].
+pub fn nearest_pin(drawing: i32, spot: i32) -> i32 {
+  handle(with(|session| {
+    let pin = session.at(drawing, spot, |map, home, line, place| {
+      crate::measure::nearest_pin(map, home, line, place).ok_or(geometry::TooShort(line))
+    })?;
+    Some(session.places.put(Ok(pin)))
+  }))
+}
+
 /// Nearest place on the closed border. Ties favour the first edge.
 /// Returns −1 when no projection is available.
 pub fn border_nearest(area: i32, place: i32) -> i32 {

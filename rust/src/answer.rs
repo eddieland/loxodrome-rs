@@ -314,6 +314,7 @@ pub fn run<T: Value, Taken>(
   second: i32,
 ) -> i32 {
   watch(file);
+  crate::order::FIRST.set(first);
   #[cfg(feature = "explain")]
   FILE.set(file);
   let said = match judge.judge(first, second) {

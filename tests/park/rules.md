@@ -36,6 +36,8 @@
 | [`post_tether`](rules::post_tether::judge) | [`AtMost(max_tether_mm).exact()`](rules::post_tether::RULE) | Measure from the start of a frame to each linked post. Compare the full distance with 1500 mm. [Cases](rules::post_tether::examples) |
 | [`slide_offset`](rules::slide_offset::judge) | [`AtMost(max_offset_mm)`](rules::slide_offset::RULE) | Compare the distance to each distinct linked post once. Checking for repeats can take quadratic time. [Cases](rules::slide_offset::examples) |
 | [`slide_total`](rules::slide_total::judge) | [`AtMost(max_total_mm)`](rules::slide_total::RULE) | Four links deliberately send a negative repeat count. No links leave no post to pin. [Cases](rules::slide_total::examples) |
+| [`walk_first`](rules::walk_first::judge) | [`AtMost(max_paces)`](rules::walk_first::RULE) | Take the first by id, skipping an empty list. [Cases](rules::walk_first::examples) |
 | [`walk_middle`](rules::walk_middle::judge) | [`AtLeast(min_length_mm)`](rules::walk_middle::RULE) | Mark the middle of the join between kerb midpoints. [Cases](rules::walk_middle::examples) |
 | [`walk_outline`](rules::walk_outline::judge) | [`AtMost(max_crossings)`](rules::walk_outline::RULE) | Count self contacts on the closed walk. [Cases](rules::walk_outline::examples) |
 | [`walk_pace`](rules::walk_pace::judge) | [`AtMost(max_pace)`](rules::walk_pace::RULE) | Pin the pace at the start of the first required kerb. [Cases](rules::walk_pace::examples) |
+| [`walk_sideways`](rules::walk_sideways::judge) | [`AtMost(max_others)`](rules::walk_sideways::RULE) | Count reachable walks once, excluding the start. [Cases](rules::walk_sideways::examples) |

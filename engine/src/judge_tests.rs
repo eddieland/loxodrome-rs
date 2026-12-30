@@ -632,7 +632,7 @@ fn examples_are_judged_like_any_map() {
 #[test]
 fn an_example_says_where_a_finding_points_and_what_it_shows() {
   let mut section = section();
-  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [3, 0,null]]}});
+  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [1, 0,null], [3, 0,null]]}});
   let mut thing = section["examples"][0]["things"][0].clone();
   thing["values"]["width"]["count"] = json!(1);
   let mut said = |at: Value, shown: Value| {
@@ -643,14 +643,20 @@ fn an_example_says_where_a_finding_points_and_what_it_shows() {
     example_open(rule, 1).unwrap();
     // Kinds are read in the order of their names: the line is 0.
     assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
-    judge_shows(rule, 0, place_on(0, 0));
-    judge_measured(rule, 1000.0, place_on(0, -1));
+    let start = place_on(0, 0);
+    let end = place_on(0, -1);
+    judge_shows(rule, 0, crate::session::line_nearest(0, start));
+    judge_measured(rule, 1000.0, crate::session::nearest_pin(0, end));
     example_differs(rule, 1).unwrap()
   };
   assert!(said(Value::Null, json!({})).contains("expected no place"));
   assert_eq!(said(json!([3, 0]), json!({"here": [0, 0]})), "");
-  assert!(said(json!([0, 0]), json!({})).contains("the finding points 3000 mm away from (0, 0)"));
-  assert!(said(json!([3, 0]), json!({"here": [0, 1]})).contains("here points 1000 mm away"));
+  let wrong = said(json!([0, 0]), json!({}));
+  assert!(wrong.contains("the finding points 3000 mm away from (0, 0)"));
+  assert!(!wrong.contains("nearest_pin"));
+  let shown = said(json!([3, 0]), json!({"here": [0, 1]}));
+  assert!(shown.contains("here points 1000 mm away"));
+  assert!(!shown.contains("nearest_pin"));
   assert!(said(json!([3, 0]), json!({"there": [0, 0]})).contains("does not show there"));
 }
 

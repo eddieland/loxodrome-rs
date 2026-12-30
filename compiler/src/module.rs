@@ -358,8 +358,17 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
     W::GlobalSet(STEPS_LEFT),
     W::I32Const(START),
     W::GlobalSet(HEAP),
-    W::LocalGet(0),
   ];
+  if code.used.calls.contains("in_order") || code.used.calls.contains("reachable") {
+    ops.extend([
+      // Keep the judged handle for comparisons inside helpers, even after
+      // reassignment.
+      W::I32Const(0),
+      W::LocalGet(0),
+      W::I32Store(at(crate::code::FIRST, 2)),
+    ]);
+  }
+  ops.push(W::LocalGet(0));
   if code.judges.len() > 1 {
     ops.push(W::LocalGet(1));
   }

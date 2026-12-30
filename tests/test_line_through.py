@@ -19,6 +19,7 @@ from loxodrome.rules.measurement import Asked
 from loxodrome.rules.report import read_snapshot
 from loxodrome.rules.run import Judge, Map
 
+from tests import undrawn_walk
 from tests.park.kinds import Kerb, crossings, own_crossings, place_along
 
 PARK = Use(Path("tests/park"))
@@ -111,6 +112,34 @@ def test_the_pin_and_the_line_in_every_answer(name: str, who: str, other: str, s
     assert 'class="route"' in html and 'class="pin"' in html
 
 
+def test_explain_a_pin_shown_on_a_join(tmp_path: Path) -> None:
+    builds = Builds(tmp_path)
+    builds.stage(WALKS.parent)
+    file = builds.root / WALKS.parent / "rules/walk_pin.py"
+    file.with_suffix(".toml").write_text((WALKS.parent / "rules/walk_outline.toml").read_text())
+    file.write_text('''from loxodrome.rules import AtMost, Example, Measured, draw, fails, line_through, rule
+from tests.park.kinds import Kerb, Walk, nearest_pin
+
+@rule("walk.pin", version=1, limit=AtMost("max_crossings"))
+def walk_pin(walk: Walk) -> Measured:
+    """Show a pin between kerbs."""
+    join = line_through([walk.left.start(), walk.right.start()])
+    place = walk.left.end()
+    return Measured(1).at(place).show(near=nearest_pin(join, place))
+
+EXAMPLES = [Example("Join", [draw(Walk, "W", left="L", right="R", kerb=["L", "R"]),
+    draw(Kerb, "L", [(0, 2), (1, 1)]), draw(Kerb, "R", [(0, 0), (1, 0)])],
+    fails("W", 1, at=(1, 1), near=(0, 1)))]
+''')
+    builds.module(file, use=WALKS.parent, explain=True)
+    trace = explain("walk.pin/W", WALKS.parent, WALKS, rule=builds.out / "walk_pin.py.wasm")
+    [answer] = trace["occurrences"]
+    [pin] = [r for r in answer["reads"] if r["op"] == "nearest_pin"]
+    assert [(p["lon_ndeg"], p["lat_ndeg"]) for p in pin["points"]] == [(89832, 27132), (0, 0)]
+    assert "route of a constructed line is unknown" not in "\n".join(lines(trace))
+    assert 'class="route"' in page(trace)
+
+
 def test_explain_the_vertex_that_failed_inside_a_batch() -> None:
     [answer] = explain("walk.middle/F", Path("tests/park"), WALKS)["occurrences"]
     inputs = [r for r in answer["reads"] if r["op"] == "line_extend"]
@@ -123,7 +152,7 @@ def test_keep_the_route_across_batches_and_reversed_places(tmp_path: Path) -> No
     right[-1][0] = -10000
     rows = {
         "crs": "OGC:CRS84",
-        "walk": [{"id": "W", "left": "L", "right": "R", "kerb": ["L", "R"]}],
+        "walk": [{"id": "W", "geometry": [[5000, 0], [5000, 512000]], "left": "L", "right": "R", "kerb": ["L", "R"]}],
         "kerb": [{"id": "L", "geometry": left}, {"id": "R", "geometry": right}],
     }
     file = tmp_path / "outline.lox"
@@ -160,25 +189,17 @@ def test_a_join_on_a_walk_can_be_the_pin_or_a_witness(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool, optional: bool
 ) -> None:
     # Same rows and witness. Only the declaration of a drawing changes.
-    rows = WALKS.resolve()
     use = Path(f"walk_{optional}_{pinned}")
     folder = tmp_path / use
-    rules = folder / "rules"
-    rules.mkdir(parents=True)
-    schema = (rows.parent / "schema.toml").read_text().split("[measure.")[0]
+    rows = undrawn_walk.prepare(folder, pinned)
     if optional:
-        schema += '[kind.Walk.path]\nholds = "line"\nrequired = false\nabout = "The surveyed path."\n'
-    (folder / "schema.toml").write_text(schema)
-    source = rows.parent / "rules/walk_middle.py"
-    code = source.read_text().replace("tests.park.kinds", f"{use}.kinds")
-    if not pinned:
-        code = code.replace(".at(_half(across))", ".show(middle=_half(across))").replace("at=(", "middle=(")
-        if optional:
+        with (folder / "schema.toml").open("a") as schema:
+            schema.write('[kind.Walk.path]\nholds = "line"\nrequired = false\nabout = "The surveyed path."\n')
+        if not pinned:
             # Give the examples a default pin. The real walks still lack one.
-            code = code.replace('draw(Walk, "W",', 'draw(Walk, "W", [(0, 0), (1, 0)],')
-            code = code.replace("middle=(", "at=(0, 0), middle=(")
-    (rules / source.name).write_text(code)
-    (rules / "walk_middle.toml").write_text(source.with_suffix(".toml").read_text())
+            source = folder / "rules/walk_middle.py"
+            code = source.read_text().replace('draw(Walk, "W",', 'draw(Walk, "W", [(0, 0), (1, 0)],')
+            source.write_text(code.replace("middle=(", "at=(0, 0), middle=("))
     monkeypatch.chdir(tmp_path)
     park = Use(use)
     file = tmp_path / "join.lox"

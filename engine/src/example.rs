@@ -30,6 +30,14 @@ const HOMES: [[f64; 3]; 4] = [
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
+// Follow the actual .nearest result, not every pin from a rule that used it.
+// Place handles increase within a judgement. Only examples keep this list.
+#[derive(Default)]
+pub(crate) struct Pins {
+  pub nearest: Vec<i32>,
+  pub shown: BTreeMap<String, i32>,
+}
+
 /// A small map and its expected findings and gaps. An empty list can
 /// mean a pass or a skipped comparison.
 #[derive(Debug, Clone, Deserialize)]
@@ -478,8 +486,13 @@ impl Example {
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
             if apart > NEAR_UM {
               let what = if name.is_empty() { "the finding" } else { name };
+              let hint = if found["nearest"][name] == true {
+                "\n  two places may be equally near, use nearest_pin"
+              } else {
+                ""
+              };
               return Err(format!(
-                "{on}: {what} points {:.0} mm away from ({}, {})",
+                "{on}: {what} points {:.0} mm away from ({}, {}){hint}",
                 apart / 1e3,
                 at[0],
                 at[1]
@@ -518,7 +531,34 @@ fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option
 
 #[cfg(test)]
 mod tests {
-  use super::Example;
+  use super::{Example, HOMES};
+  use crate::frame::nearest_on_segment;
+  use crate::measure::{Home, drawn_at, nearest};
+  use crate::tests::open;
+
+  #[test]
+  fn the_strict_nearest_kerb_end_changes_when_the_example_turns() {
+    let ends = HOMES.map(|[lon, lat, turn]| {
+      let draw = |xy| drawn_at(lat, lon, turn, xy).unwrap();
+      let start = draw([5., 5.]);
+      let home = Home::at(&start);
+      let mut map = open();
+      let kerb = map.make_line();
+      for xy in [[0., 0.], [5., -5.], [10., 0.]] {
+        map.lengthen(kerb, &draw(xy)).unwrap().unwrap();
+      }
+      let frame = home.plane_from(&start);
+      let right = frame.project_all(map.ecef(kerb));
+      let distances = [0, 1].map(|i| nearest_on_segment(frame.project(start.ecef), &right[i..]).0);
+      let display = crate::measure::nearest_pin(&map, &home, kerb, &start).unwrap();
+      assert!(home.distance_um(&display, &draw([0., 0.])) < 200.);
+      let pin = nearest(&map, &home, kerb, &start).unwrap();
+      let end = usize::from(distances[1] < distances[0]);
+      assert!(home.distance_um(&pin, &draw([10. * end as f64, 0.])) < 200.);
+      end
+    });
+    assert_eq!(ends, [0, 1, 0, 1]);
+  }
 
   #[test]
   fn an_example_reports_longitude_first_and_the_actual_turn() {

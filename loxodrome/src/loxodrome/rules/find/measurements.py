@@ -20,6 +20,8 @@ _ALIASES = {
     "text_contains": "substring includes anywhere string phrase",
     "text_starts_with": "prefix startswith begins beginning string",
     "text_ends_with": "suffix endswith ending string",
+    "in_order": "first by id stable sort",
+    "reachable": "connected downstream breadth first",
     "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
     "crossings": "intersect intersection touch overlap crossing border",
     "distance_to": "how far apart distance clearance separation",
@@ -37,6 +39,7 @@ _ALIASES = {
     "near_drawn": "neighbours neighbors nearby surveyed only radius",
     "is_drawn": "drawing geometry plan surveyed has missing optional",
     "nearest": "closest projection",
+    "nearest_pin": "display show stable closest equal equally near tie first drawn edge",
     "holds": "contains inside containment",
     "square_meters": "area size",
     "nearest_gap": "width wide clearance narrowest pinch gap sides",
@@ -122,6 +125,7 @@ _SUBJECTS = {
     "Line.places": "line",
     "Area.places": "polygon",
     "nearest": "point",
+    "nearest_pin": "place line border area drawing kerb distance finding",
     "border_nearest": "point",
     "height_at": "point",
     "holds": "pin place point polygon fence area",
@@ -187,7 +191,11 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
         score = _score(word, text, query, groups) if text else 1
         if score:
             if word.source != "loxodrome.rules":
-                word.about = word.about.partition(". ")[0].rstrip(".") + "."
+                if word.source == "kinds.py" and word.name == "nearest_pin":
+                    # Keep the warning and the size of the tie on the same line.
+                    word.about = " ".join(word.about.split())
+                else:
+                    word.about = word.about.partition(". ")[0].rstrip(".") + "."
                 if word.source == "kinds.py" and word.name == "crossings":
                     word.about += " An overlap includes each drawn position on the shared stretch."
                 if word.source == "measures/":
@@ -296,7 +304,11 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
             if not types <= groups.keys():
                 continue
             # Report the main arguments, not every source of an auxiliary pin.
-            kinds = _kinds(groups, types - {"Place"} or types or {"Thing"})
+            if not own and name == "nearest_pin":
+                # A point gives itself. A thing without geometry has no pin.
+                kinds = _kinds(groups, ["located"])
+            else:
+                kinds = _kinds(groups, types - {"Place"} or types or {"Thing"})
         if not kinds:
             continue
         units = schema.layout["quantities"].get(_scalar(gives), {})
@@ -341,6 +353,8 @@ _METHODS = {
     "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
+    "in_order": "Thing",
+    "reachable": "Thing",
     "line_through": "Place",
     "near": "located",
     "near_drawn": "optional_drawing",
@@ -384,9 +398,11 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 sig = inspect.signature(obj)
                 if owner:
                     sig = sig.replace(parameters=list(sig.parameters.values())[1:])
-                signature = spelling + str(sig).replace("'", "")
+                signature = spelling + str(sig).replace("'", "").replace("collections.abc.", "")
                 signature = re.sub(r"loxodrome\.rules\.\w+\.", "", signature)
-                signature = signature.replace("_Side", "Line | Sequence[Line]").replace("_Near", "T")
+                signature = (
+                    signature.replace("_Side", "Line | Sequence[Line]").replace("_Near", "T").replace("~_T", "T")
+                )
             about = (inspect.getdoc(obj) or "").splitlines()[0]
             if owner == "GeoLineZ":
                 signature = signature.replace("GeoLineZ.", "survey.")

@@ -26,7 +26,7 @@ fn half(line: impl Line) -> Known<Place> {
 pub fn examples() -> Vec<Example> {
   let walk = |length, width| {
     [
-      Walk::draw("W", &[])
+      Walk::draw("W", &[(0., width / 2.), (length, width / 2.)])
         .with(Walk::LEFT, "WL")
         .with(Walk::RIGHT, "WR")
         .with(Walk::KERB, ["WL", "WR"]),

@@ -4,6 +4,13 @@
 /** On these things each of them is judged. Some values are not known, and some are none. */
 export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
+  kerb: [{ id: "K", geometry: [[0, 0, null], [100, 0, null]] }],
+  walk: [
+    { id: "A", geometry: [[0, 0], [100, 0]], kerb: ["K"], beside: ["C", "B", "A", "C"], pace: 4 },
+    { id: "C", geometry: [[0, 0], [300, 0]], kerb: ["K"], beside: ["B"], pace: 8 },
+    { id: "B", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["A"], pace: 8 },
+    { id: "D", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["D"] },
+  ],
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [
     { id: "P1", geometry: [0, 0], age_group: "all" },
@@ -39,6 +46,12 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 /** The module says the same as Node, or both stop. */
 export const SAME = [
   count("Slide", 'const _textReceiver = "SLOW"; const _textReceiver_ = "LOW"; return _textReceiver.includes(_textReceiver_) ? 1 : 0;'),
+  count("Walk", "for (const w of inOrder(it.beside, w => -w.pace)) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "for (const w of inOrder(it.beside, w => it.distanceTo(w))) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "return inOrder(it.beside, w => w.pace * 1e308 * 0.0).length;"),
+  count("Walk", "return inOrder(it.beside, w => w.length().times(1e308)).length;"),
+  count("Walk", "for (const w of reachable(it, w => w.beside)) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "return reachable(it, w => w.beside, 1).length;"),
   count("Slide", 'return Math.round(angleBetween(359, 1).count("mdeg"));'),
   count("Slide", 'for (const [at, turn] of turns(it)) return { value: Math.round(turn.count("mdeg")), at }; return 0;'),
   size("Slide", "const path = lineThrough(it.places()); return { value: path.length(), at: path.end() };"),
