@@ -224,6 +224,21 @@ def _limits(call: ast.Call) -> list[ast.Call]:
     return []
 
 
+def _whole(file: Path, code: list[bytes], arg: ast.Constant) -> float:
+    assert isinstance(arg.value, float)
+    # The AST may already have lost a fraction. Check the token before
+    # serialising its value into TOML or accepting it inside mm(...).
+    digits = code[arg.lineno - 1][arg.col_offset : arg.end_col_offset].decode("ascii")
+    try:
+        if abs(arg.value) < 2**53 and arg.value.is_integer() and Decimal(digits) == int(arg.value):
+            return arg.value
+    except InvalidOperation:
+        pass
+    raise SchemaError(
+        f"{file}:{arg.lineno}: got {digits}. Give a whole number or a quantity in whole units with magnitude below 2^53"
+    )
+
+
 def read(file: Path, source: bytes | None = None) -> Settings:
     """Use a file or an inline declaration, never both, even for an empty file."""
     beside = file.with_suffix(".toml")
@@ -250,6 +265,13 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     signature = plain.read(tree, judge, call, None if side is None else bool(side.text.strip()))
                 except plain.Refused as error:
                     raise SchemaError(f"{file}:{str(error).removeprefix('line ')}") from None
+                # Settings stores the comparison mode as a bit. Verify the raw
+                # step token before it disappears, also for TOML-backed limits.
+                code = source.splitlines(True)
+                for number in signature.values():
+                    for node in ast.walk(number.default):
+                        if isinstance(node, ast.Constant) and isinstance(node.value, float):
+                            _whole(file, code, node)
                 if side:
                     try:
                         fields = tomllib.loads(side.text)
@@ -318,18 +340,7 @@ def _inline(
             if type(arg.operand.value) in (int, float):
                 return -literal(arg.operand)
         if isinstance(arg, ast.Constant) and isinstance(arg.value, float):
-            # The AST may already have lost a fraction. Check the token before
-            # serialising its value into TOML or accepting it inside mm(...).
-            digits = code[arg.lineno - 1][arg.col_offset : arg.end_col_offset].decode("ascii")
-            try:
-                if abs(arg.value) < 2**53 and arg.value.is_integer() and Decimal(digits) == int(arg.value):
-                    return arg.value
-            except InvalidOperation:
-                pass
-            raise SchemaError(
-                f"{file}:{arg.lineno}: got {digits}. Give a whole number or a quantity in whole units"
-                " with magnitude below 2^53"
-            )
+            return _whole(file, code, arg)
         if isinstance(arg, (ast.Tuple, ast.List)):
             parts = [literal(item, name, f"{path}[{i}]") for i, item in enumerate(arg.elts)]
             return tuple(parts) if isinstance(arg, ast.Tuple) else parts

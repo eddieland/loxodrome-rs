@@ -154,3 +154,58 @@ run_mm = {value=500, range=[300,700], why="skip steps"}
         compile_rule(tmp_path, source, "# comment only")
     with pytest.raises(SchemaError, match="Keep the numbers in one place"):
         compile_rule(tmp_path, DUAL, side)
+
+
+@pytest.mark.parametrize(
+    ("option", "message"),
+    [
+        ("", "say how it compares"),
+        ("exact=False, ", "say how it compares"),
+        ("exact=True, round_to=mm(1), ", "say how it compares"),
+        ("round_to=mm(0), ", "takes a step with a unit"),
+        ("round_to=mm(10), ", "format 3 can round only to one mm"),
+        ("round_to=mm(1.00000000000000001), ", "whole units"),
+        ("round_to=meters(1), ", "quantity and unit of the limit"),
+    ],
+)
+def test_no_implicit_or_approximate_step(tmp_path: Path, option: str, message: str) -> None:
+    file = tmp_path / "dual.py"
+    file.write_text(DUAL.replace("round_to=mm(1), ", option))
+    with pytest.raises(SchemaError, match=message):
+        settings.read(file)
+
+
+WEIGHT = '''
+from loxodrome.rules import AtLeast, Example, Result, When, check, draw, fails, limit, rule
+from tests.park.kinds import Net, Weight
+
+@rule("net.load", version=1, severity="error",
+      exceptions=[When({"age_group":"toddlers"}, limits={"min_weight_kg": Weight(50, "kg")})])
+def load(
+    net: Net,
+    min_weight_kg: AtLeast[Weight] = limit(
+        Weight(200, "kg"), PRECISION, range=(Weight(50, "kg"), Weight(300, "kg")), why="Proof load"
+    ),
+) -> Result:
+    """A net was tested with enough."""
+    return check(net.tested_with >= min_weight_kg)
+
+EXAMPLES = [
+    Example("edge", [draw(Net, "N", [(0, 0),(4,0)], age_group="all", tested_with=Weight(200, "kg"))]),
+    Example("low", [draw(Net, "N", [(0, 0),(4,0)], age_group="all", tested_with=Weight(199, "kg"))],
+            fails("N", Weight(199, "kg"), at=(0,0))),
+    Example("half", [draw(Net, "N", [(0, 0),(4,0)], age_group="all", tested_with=Weight(199500, "g"))]HALF),
+    Example("small", [draw(Net, "N", [(0, 0),(4,0)], age_group="toddlers", tested_with=Weight(50, "kg"))]),
+]
+'''
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_half_a_unit_on_a_schema_quantity(tmp_path: Path, exact: bool) -> None:
+    precision = "exact=True" if exact else 'round_to=Weight(1, "kg")'
+    half = ', fails("N", Weight(199500, "g"), at=(0,0))' if exact else ""
+    rule, wasm = compile_rule(tmp_path, WEIGHT.replace("PRECISION", precision).replace("HALF", half))
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]

@@ -116,7 +116,8 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
           ) if q == of => u.as_str(),
           _ => return Err(wrong()),
         };
-        if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&format!("_{unit}")) {
+        let suffix = format!("_{}", unit.replace('/', "_per_").to_lowercase());
+        if !matches!(values[0].kind, Kind::Int(1) | Kind::Float(1.0)) || !arg.name.ends_with(&suffix) {
           return Err(Problem::new(
             at,
             "format 3 can round only to one unit of the limit's name",

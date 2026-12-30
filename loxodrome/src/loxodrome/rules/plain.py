@@ -189,6 +189,11 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None) -> 
     return number
 
 
+def suffix(unit: str) -> str:
+    """Use the same name as a profile or report, including compound units."""
+    return "_" + unit.replace("/", "_per_").lower()
+
+
 def matches(key: str, number: Number, value: Any) -> bool:
     """Does the value have the declared type and the unit shown in reports?"""
     if number.of == "int":
@@ -196,7 +201,7 @@ def matches(key: str, number: Number, value: Any) -> bool:
     if not isinstance(value, Amount):
         return False
     of = "Length" if value.word in UNITS else value.word
-    return number.of == of and key.endswith("_" + value.unit)
+    return number.of == of and key.endswith(suffix(value.unit))
 
 
 def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
@@ -213,9 +218,9 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
             no(arg, f"{key} is a count, so write a whole number")
     elif not isinstance(value, Amount):
         no(arg, f"{key} is a {number.of}, so give the number its unit, such as mm({value})")
-    elif not key.endswith("_" + (unit := value.unit)):
+    elif not key.endswith(suffix(unit := value.unit)):
         why = "profiles and reports show the bare number under that name"
-        no(arg, f"{key} is given in {unit}, so its name must end in _{unit}: {why}")
+        no(arg, f"{key} is given in {unit}, so its name must end in {suffix(unit)}: {why}")
     elif not matches(key, number, value):
         no(arg, f"{key}: give a {number.of} in the unit of its name")
     if not isinstance(number.why, str) or not number.why.strip():
