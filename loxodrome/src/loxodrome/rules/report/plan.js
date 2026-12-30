@@ -87,6 +87,10 @@ function scaleBar(k,w,h) {
 
 function evidence(f) {
   const things = [...new Set(f.subjects.map(id=>byId.get(id)).filter(t=>t?.points))];
+  if (f.constructed?.length) {
+    const coords = f.constructed.map(ll);
+    things.push({id:"Constructed line",shape:"constructed",coords,points:coords.map(xy)});
+  }
   const at = f.at ? ll(f.at) : things[0]?.coords[0];
   if (!at) return null;
   const places = [[f.at?"Pin":"Subject start",at],...Object.entries(f.shown||{}).map(([s,p])=>[s,ll(p)])];

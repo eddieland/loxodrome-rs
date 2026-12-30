@@ -18,6 +18,8 @@ export interface Result {
 export interface Finding extends Result {
   version: number;
   at: Place | null;
+  /** Ordered vertices when the pin lies on a temporary line made by the rule. */
+  constructed?: Place[];
   /** One-based source row for a schema finding. */
   row?: number;
   kind?: string;
