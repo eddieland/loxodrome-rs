@@ -55,6 +55,14 @@ Zero means success. Read diagnostics on failure.
   Module bytes, imports, budgets and the host protocol can change on any build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
+  - **[Repaired wrong pass](geometry.md#when-siblings-share-a-forward-field).**
+    With `links = "Net"` and `reverse = "posts"` on `Post.carries`, 0.1.0
+    scanned both Net and Slide for `Frame.posts` but checked only Net's
+    coverage. Replaying a saved pass can now give `outside_coverage` about
+    `slide`. An empty window cannot rule out slides beyond it. If you have
+    the complete `slide` table, send it (even if empty) and set
+    `covers.kinds.slide` to `"world"`. To accept both kinds, declare
+    `links = "Frame"`. Both tables still need coverage.
 - Ignore extra JSON fields. Wording, order, text output, timings and digests
   can change. Private names, names beginning with an underscore, implementation
   modules and Rust `printed` items can change. This includes `engine_word`,
