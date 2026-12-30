@@ -101,7 +101,7 @@ cache-keys = [
 ]
 
 [tool.codespell]
-ignore-words-list = "atleast,atmost"
+ignore-words-list = "atleast,atmost,notin"
 
 [tool.mypy]
 python_version = "3.10"

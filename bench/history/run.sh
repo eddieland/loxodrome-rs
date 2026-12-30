@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# From the checkout after npm ci. Only run with trusted commits.
+# From the checkout after pnpm install. Only run with trusted commits.
 set -euo pipefail
 root=$PWD
 here=$root/bench/history
