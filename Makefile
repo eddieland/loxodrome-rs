@@ -5,12 +5,10 @@ module = uv run -q --locked lox compile $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
-# Emit only the guest. Asking for an rlib as well makes Cargo omit fat LTO.
 # A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all PATH="$(CURDIR)/rust:$$PATH" RUSTC_WORKSPACE_WRAPPER=guest-rustc.sh \
-	  cargo rustc -q --locked --lib --crate-type cdylib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
@@ -126,11 +124,8 @@ profile: ## Where a rule spends its time: make profile rule=FILE [map=FILE] [aga
 # In a folder of its own, because other flags mean that everything is built anew. The folders of this computer stay out.
 cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
 lines_target = target/lines
-# A private profiling target appears in the line table of generated kinds.
-# Its random directory must not become part of the Wasm digest.
-private_lines = $(if $(filter /%,$(lines_target)), --remap-path-prefix=$(lines_target)=./target/lines)
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
-	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo$(private_lines)" \
+	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
 	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm

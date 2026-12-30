@@ -23,7 +23,6 @@ from typing import Any
 
 from loxodrome.rules import core, watch_process
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import printed
 
 # The two shipped schema generators differ only in watching words.rs.
 # A custom build script can have arbitrary, unreported dependencies.
@@ -126,12 +125,6 @@ def _files(folder: Path) -> tuple[dict[Path, bytes], dict[Path, bytes]]:
     members = [Path(name) for name in manifest["workspace"]["members"]]
     _check(folder in members, "not a workspace member")
     fixed = {p: p.read_bytes() for p in map(Path, ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))}
-    wrapper = Path("rust/guest-rustc.sh")
-    _check(
-        wrapper.is_file() and not wrapper.is_symlink() and os.access(wrapper, os.X_OK),
-        "missing, linked or non-executable guest compiler wrapper",
-    )
-    fixed[wrapper] = wrapper.read_bytes()
     sources = {}
     for member in (folder, Path("rust"), Path("engine"), Path("schema"), Path("digest")):
         _check(
@@ -195,9 +188,8 @@ def _write(root: Path, files: dict[Path, bytes]) -> None:
         target.write_bytes(data)
 
 
-# Bind the shortcut for the stock generator to its implementation, SDK,
-# profiles and lockfile. A locally modified generator must execute normally.
-_SDK = "5027dbb92a13a7e7dde829f3ae81b6ab8f67e72016f924b860b0b8ae7a93877c"
+# A modified SDK or generator might read files the watch cannot see.
+_SDK = "f617dfc3dc2a730646f334409d4a022613506182a8ad3133ba15f5486e2d1b19"
 
 
 def _sdk(fixed: dict[Path, bytes]) -> bytes:
@@ -207,27 +199,13 @@ def _sdk(fixed: dict[Path, bytes]) -> bytes:
 
 
 def _vendor(root: Path) -> None:
-    # Only the rule SDK and serde_json remain in the build. Supply Cargo
-    # with the locked archives instead of executable code in a mutable
-    # registry/src directory or a network resolver.
-    crates = {
-        "equivalent",
-        "foldhash",
-        "hashbrown",
-        "indexmap",
-        "itoa",
-        "memchr",
-        "proc-macro2",
-        "quote",
-        "serde",
-        "serde_core",
-        "serde_derive",
-        "serde_json",
-        "syn",
-        "unicode-ident",
-        "zmij",
-    }
-    # Only one of the locked versions is in the SDK declaration tree.
+    # The SDK and schema compiler use this subset of the pinned lockfile.
+    # Verify archives before unpacking. Never run mutable registry sources.
+    crates = """
+    autocfg equivalent foldhash hashbrown indexmap itoa libm memchr num-bigint num-integer num-rational
+    num-traits proc-macro2 quote serde serde_core serde_derive serde_json serde_spanned syn toml toml_datetime
+    toml_parser toml_writer unicode-ident winnow zmij
+    """.split()
     selected = {"syn": "3.", "hashbrown": "0.17."}
     for package in _manifest(root / "Cargo.lock")["package"]:
         name, version = package["name"], package["version"]
@@ -256,41 +234,16 @@ def _vendor(root: Path) -> None:
 
 def _workspace(root: Path, folder: Path, fixed: dict[Path, bytes]) -> None:
     _check(_sdk(fixed).hex() == _SDK, "changed generator, SDK, profile or dependency lock")
-    files = {
-        p: b for p, b in fixed.items() if p.is_relative_to("rust") or p.is_relative_to(folder) or len(p.parts) == 1
-    }
-    manifest = folder / "Cargo.toml"
-    _check(b"[build-dependencies]" in files[manifest], "nonstandard generator")
-    files[manifest] = files[manifest].split(b"[build-dependencies]")[0]
-    # Only the guest needs a dynamic library. Its rustc command below
-    # sets the crate type explicitly, leaving one native rlib to link.
-    files[manifest] = re.sub(rb"(?m)^[ \t]*crate-type[ \t]*=.*$", b'crate-type = ["rlib"]', files[manifest], count=1)
-    # Cargo unifies these serde_json features for the workspace's native
-    # declaration. In particular, preserve_order determines the exact bytes
-    # of the rule section. The ordinary Wasm build selects only this crate.
-    files[Path("rust/Cargo.toml")] += b"""
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.serde_json]
-version = "1"
-features = ["preserve_order", "float_roundtrip", "raw_value"]
-"""
-    members = json.dumps(["rust", str(folder)])
+    # Preserve the build graph, including the generator. Cargo puts its
+    # hash in the paths of panic locations that survive in the guest.
+    files = fixed.copy()
+    members = json.dumps(["rust", "digest", "engine", "schema", str(folder)])
     files[Path("Cargo.toml")] = re.sub(
         rb"(?m)^members = .*", f"members = {members}".encode(), files[Path("Cargo.toml")]
     )
-    # Run the installed schema compiler directly. The only build script
-    # copies its exact output into Cargo's generated-source directory.
-    files[folder / "build.rs"] = b"""fn main() {
-    let out = std::env::var("OUT_DIR").unwrap();
-    std::fs::copy("generated", std::path::Path::new(&out).join("kinds.rs")).unwrap();
-}
-"""
+    engine = Path("engine/Cargo.toml")
+    files[engine] = files[engine].split(b"[dev-dependencies]")[0]
     _write(root, files)
-    (root / "rust/guest-rustc.sh").chmod(0o700)
-    expected = _manifest(manifest)
-    del expected["build-dependencies"]
-    expected["lib"]["crate-type"] = ["rlib"]
-    _check(_manifest(root / manifest) == expected, "nonstandard crate configuration")
-    (root / folder / "generated").write_text(printed("rust", root / folder / "schema.toml"), encoding="utf-8")
     _vendor(root)
 
 
@@ -426,33 +379,12 @@ class Rust:
             _check(setup.wait() == 0, "locked packages unavailable")
             self.children.clear()
         native = dict(env, CARGO_INCREMENTAL="1", RUSTFLAGS="-Zincremental-verify-ich=yes")
-        self._start([*command, "build", "-q", "--frozen", "--bin", f"{name}-says"], root, native)
-        # Cargo hashes the workspace wrapper name. Use the same bare name
-        # here and in Make so no private absolute path affects the guest.
+        build = [*command, "build", "-q", "--frozen"]
+        self._start([*build, "--bin", f"{name}-says"], root, native)
         self._start(
-            [
-                *command,
-                "rustc",
-                "-q",
-                "--frozen",
-                "--lib",
-                "--crate-type",
-                "cdylib",
-                "--profile",
-                "rule",
-                "--target",
-                "wasm32-unknown-unknown",
-                "-p",
-                name,
-            ],
+            [*build, "--lib", "--profile", "rule", "--target", "wasm32-unknown-unknown", "-p", name],
             root,
-            dict(
-                env,
-                RULE=file.stem,
-                CARGO_PROFILE_RULE_TRIM_PATHS="all",
-                PATH=os.pathsep.join((str(root / "rust"), env["PATH"])),
-                RUSTC_WORKSPACE_WRAPPER="guest-rustc.sh",
-            ),
+            dict(env, RULE=file.stem, CARGO_PROFILE_RULE_TRIM_PATHS="all"),
         )
         for child in self.children:
             _check(child.wait() == 0, "isolated Cargo build failed")
@@ -501,14 +433,13 @@ class Rust:
                     continue
                 if path.is_relative_to(target) and path.name == "kinds.rs":
                     local = folder / "generated"
-                    _check(path.read_bytes() == (root / local).read_bytes(), "different generated kinds")
                 else:
                     _check(path.is_relative_to(root), "outside compiler read")
                     local = path.relative_to(root)
                     _check(local in sources or local in fixed, "unstaged compiler read")
                 if report in reports:
                     data = (
-                        (root / local).read_bytes()
+                        path.read_bytes()
                         if local.name == "generated"
                         else (sources[local] if local in sources else fixed[local])
                     )

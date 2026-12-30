@@ -243,15 +243,6 @@ impl Reads {
                 // Other lists can only widen our estimate of its targets.
                 "list_add" => {
                   list.insert(match (&before, &last) {
-                    // With LTO the widening call can fold into its f64 result.
-                    (_, Operator::F64Const { value }) => {
-                      let number = f64::from_bits(value.bits());
-                      if number >= 0. && f64::from(number as i32) == number {
-                        number as i64
-                      } else {
-                        -1
-                      }
-                    }
                     (Operator::I64Const { value }, Operator::Call { .. }) => *value,
                     _ => -1,
                   });
@@ -398,30 +389,6 @@ mod tests {
           .sites
           .contains(&json!({"property":number,"via":"judge","when":when}))
       );
-    }
-  }
-
-  #[test]
-  fn folded_search_targets_must_still_be_kind_numbers() {
-    for target in ["2", "2.5", "-2", "nan", "inf", "2147483648"] {
-      let wasm = wat::parse_str(format!(
-        r#"(module
-        (import "core" "list_add" (func $add (param i32 f64)))
-        (import "core" "near_thing" (func $near (param i32 i32 f64)))
-        (func (export "judge")
-          i32.const 4 f64.const 1 call $add
-          i32.const 4 f64.const {target} call $add
-          i32.const 0 i32.const 4 f64.const 50 call $near))"#
-      ))
-      .unwrap();
-      let mut reads = Reads::default();
-      reads.follow(&wasm, "judge", false, None).unwrap();
-      if target == "2" {
-        assert_eq!(reads.search, BTreeSet::from([1, 2]));
-        assert!(reads.uncertain.is_empty());
-      } else {
-        assert!(reads.uncertain.contains("near"), "{target}");
-      }
     }
   }
 

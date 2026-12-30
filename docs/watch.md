@@ -54,7 +54,7 @@ the ordinary build, the watcher prints the reason on standard error.
   can run arbitrary code. Without installed packages the private build
   runs `npm ci` each time. Both cases read the checkout's configuration.
 * **Rust** can keep one private Cargo target for a stock locked crate.
-  Watch generates kinds with the installed schema compiler and supplies
+  Watch keeps the ordinary kinds generator and supplies
   Cargo with verified packages offline. A body edit rebuilds both the
   native declaration and the Wasm guest, including on edits to nested
   Rust sources. Only the native compilation is incremental. Its library
