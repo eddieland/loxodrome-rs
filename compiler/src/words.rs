@@ -35,6 +35,7 @@ pub const WORDS: &[Word] = &[
   word("search_bound", &[], I),
   word("rule_bound", &[I, I, I], I),
   word("emit", &[I, F, I], I),
+  word("emit_decided",&[I,I,I,I],I),
   word("emit_show", &[I, I], I),
   word("natural_log", &[F], F),
   word("name", &[I], I),

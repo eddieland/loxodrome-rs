@@ -181,11 +181,13 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 70] = [
+const LOX: [&str; 72] = [
   "distance",
   "height_at",
   "knows_height",
   " point",
+  " decision",
+  " gap",
   "is_drawn",
   "GeoLine",
   "GeoLineZ",

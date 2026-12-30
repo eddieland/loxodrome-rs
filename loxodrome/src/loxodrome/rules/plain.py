@@ -1,4 +1,4 @@
-"""Read numeric rule signatures and check every use before loading trusted examples."""
+"""Read plain rule signatures and check every use before loading trusted examples."""
 
 from __future__ import annotations
 
@@ -420,12 +420,16 @@ class Checker:
     def placement(self, node: ast.Call) -> None:
         """Require a result to go directly to return or to the answer position of emit."""
         parent = self.up[node]
+        answer: ast.AST = node
+        while isinstance(parent, ast.IfExp) and parent.test is not answer:
+            answer, parent = parent, self.up[parent]
         if isinstance(parent, ast.Return):
             return
-        answer: ast.AST = node
         if isinstance(parent, ast.Lambda):
             answer, parent = parent, self.up[parent]
         if isinstance(parent, ast.Call) and name(parent.func) == "emit" and parent.args[1:2] == [answer]:
+            if name(node.func) == "Gap" and not isinstance(answer, ast.Lambda):
+                no(node, "keep this gap on the other thing with emit(other, lambda: Gap(…))")
             if name(node.func) == "check" and len(node.args) > 1:
                 no(node, "return a check with several readings from a helper before emitting it")
             return
@@ -436,6 +440,10 @@ class Checker:
         """Require a nonempty literal reason."""
         match node.args:
             case [ast.Constant(str() as why)] if why.strip():
+                if len(why.encode("utf-8", "surrogatepass")) > 512 or any(
+                    ord(c) < 32 or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF for c in why
+                ):
+                    no(node, "give a literal reason of at most 512 UTF-8 bytes without control characters")
                 return
         no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
 
@@ -449,15 +457,24 @@ class Checker:
         if word in ("Pass", "Fail"):
             # Still diagnose a misplaced comparison or an unchecked limit first.
             self.unnumbered = self.unnumbered or node
-            return
+            if word == "Pass" and (node.args or node.keywords):
+                no(node, "Pass takes no arguments. Write Pass()")
+            if word == "Fail" and any(k.arg in (None, "could_grow", "self") for k in node.keywords):
+                no(node, "give Fail a reason and named places")
+        if word == "Skip" and node.keywords:
+            no(node, "Skip takes only a literal reason")
         parent = self.up[node]
-        if word == "Gap" and isinstance(parent, ast.keyword) and parent.arg == "could_grow":
-            return
+        if word == "Gap":
+            if len(node.args) != 2 or node.keywords:
+                no(node, "give Gap a literal reason and the thing it is about")
+            reason = node.args[0]
+            if not isinstance(reason, ast.Constant) or not isinstance(reason.value, str) or not reason.value.strip():
+                no(node, 'give Gap a literal reason, such as Gap("cannot_measure", chute)')
+            if isinstance(parent, ast.keyword) and parent.arg == "could_grow":
+                return
         if word == "emit":
             if not isinstance(parent, ast.Expr) or len(node.args) < 2:
                 no(node, "write emit(other, answer) on its own line")
-            if any(is_call(part, "Pass", "Fail") for part in ast.walk(node.args[1])):
-                return
             if (node.keywords or len(node.args) > 2) and not isinstance(node.args[1], ast.Lambda):
                 no(node, "format 4 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
         if word in ANSWERS:
@@ -516,17 +533,25 @@ def read(
     numbers = read_numbers(judge, beside, literal)
     checker = Checker(tree, judge, numbers)
     checker.run()
-    if checker.unnumbered:
-        no(checker.unnumbered, "format 4 needs a number. Pass and Fail without a number are not supported")
-    if not any(one.kind for one in numbers.values()):
-        no(judge, "format 4 needs a limit in the signature")
+    if checker.unnumbered and checker.limits:
+        no(checker.unnumbered, "a rule with limits must return check(…). Pass or Fail would bypass a comparison")
+    if not checker.limits and not checker.unnumbered:
+        no(judge, "give a decision with Pass() or Fail(…) or declare a limit for check(…)")
+    if not checker.limits and any(k.arg == "horizon" for k in decorator.keywords):
+        no(decorator, "a decision has no limit for a horizon")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
     _imports(tree, judge, numbers, checker.up)
+
+    def valid(value: ast.expr | None) -> bool:
+        if isinstance(value, ast.IfExp):
+            return valid(value.body) and valid(value.orelse)
+        return is_call(value, *ANSWERS, *checker.scopes)
+
     for answer in checker.returns:
-        if not is_call(answer.value, *ANSWERS, *checker.scopes):
-            no(answer, "return a check, a gap, a skip, Done() or a helper that checks the limits")
-    # Format 3 puts the primary first, then additional limits, then inputs.
+        if not valid(answer.value):
+            no(answer, "return a check, a decision, a gap, a skip, Done() or a helper that checks the limits")
+    # Format 4 puts the primary first, then additional limits, then inputs.
     return dict(sorted(numbers.items(), key=lambda item: item[1].kind is None))
 
 

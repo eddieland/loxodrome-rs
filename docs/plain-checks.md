@@ -74,16 +74,50 @@ if depth is None:
 return check(depth <= depth_mm)
 ```
 
-Use `Skip("short ride")` when the rule doesn't apply. Give every `Skip` a reason.
-Format 3 omits that reason from reports and needs a numeric verdict. Use
-`emit(other, lambda: check(…), along=place)` at a station and finish with `Done()`.
+## Decide without a number
+
+When the question is whether a survey exists, the absence of a survey
+can itself be the fault. Give the rule no limits and return a decision.
+
+```python
+from loxodrome.rules import Fail, Pass, Result, Skip, knows_height, mm, rule
+from tests.park.kinds import Chute
+
+
+@rule("chute.survey", version=1, severity="error")
+def survey(chute: Chute) -> Result:
+    """Check the survey at the start of a ride."""
+    if chute.length() < mm(1000):
+        return Skip("short ride")
+    known = knows_height(chute, chute.start())
+    return Pass() if known else Fail("survey missing", at=chute)
+```
+
+Expect `fails("C", "survey missing", at=(0, 0))` for an unsurveyed ride
+starting at the origin. A line pins its start. Use a place to pin another
+point or add witnesses such as `end=chute.end()`. A failure names the reason
+in the report. It has no reading, unit, limit or difference.
+
+Give `Fail` and `Skip` literal text, one line of at most 512 UTF-8 bytes,
+with some visible text and no control characters. This keeps reasons in the
+rule and lets changing map details stay in the subjects and pins.
+Use `Skip("short ride")` when the rule doesn't apply. Request `--record-skips`
+to keep these reasons and `--record-passes` for successful checks. A `Gap`
+means there was too little evidence to decide. Gaps are always reported.
+
+A rule with limits must use `check` on every path that decides. Even a
+single `Pass()` there could silently bypass a comparison. Both kinds may
+use settings, severity exceptions, trial, off, gaps and skips. For separate
+answers use `emit(other, lambda: Fail("survey missing", at=place), along=place)`
+at each station and finish with `Done()`. Rebuild all rules for format 4.
+Old format 3 modules remain readable and have no recorded skip reasons.
 
 ## Choose the numbers
 
 Write literals so the build can read them before importing the examples.
 Keep the unit suffix for bare numbers in profiles and reports. With
 `round_to=mm(1)`, a reading of 300.4 mm passes a maximum of 300 mm.
-With `exact=True` it fails. Format 3 can round only to one named unit.
+With `exact=True` it fails. The engine can round only to one named unit.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 

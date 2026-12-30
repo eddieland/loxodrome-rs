@@ -232,7 +232,7 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     except tomllib.TOMLDecodeError as wrong:
                         raise SchemaError(f"{beside}: {wrong}") from None
                     for i, (key, number) in enumerate(signature.items()):
-                        table = fields.get("numbers", {}) if i else fields
+                        table = fields.get("numbers", {}) if i or not number.kind else fields
                         if isinstance(table, dict) and key not in table:
                             raise SchemaError(
                                 f"{file}:{number.arg.lineno}: {key} has no number, here or in a .toml file"
@@ -281,7 +281,7 @@ def _inline(
             # The AST stores 0x1 and 1 alike. The guest compiler takes decimal integers.
             if code[node.lineno - 1][node.col_offset : node.col_offset + 2].lower() in (b"0x", b"0o", b"0b"):
                 raise refused(node.lineno)
-    if (not signature and not numbers) or any(
+    if (signature is None and not numbers) or any(
         not isinstance(n.func, ast.Name) or n.func.id not in CONSTRUCTORS for n in numbers
     ):
         raise refused(call.lineno)
@@ -294,7 +294,7 @@ def _inline(
         result.locations[name] = entry.arg.lineno
         fields = {"value": entry.default.args[0], **{k.arg: k.value for k in entry.default.keywords if k.arg in FIELDS}}
         defaults = {k: getattr(entry, k) for k in fields}
-        if i:
+        if i or not entry.kind:
             emit(fields["value"].lineno, f"numbers.{_toml(name)} = {_toml(defaults)}")
         else:
             for k, arg in fields.items():
@@ -374,7 +374,7 @@ def _inline(
                     if "any_of" in override:
                         override["any"] = override.pop("any_of")
                     for option in item.keywords:
-                        if signature and option.arg == "limits":
+                        if signature is not None and option.arg == "limits":
                             plain.check_changes(change.limits, signature, f"{file}:{option.value.lineno}")
                         if option.arg == "severity":
                             result.locations.setdefault(_toml(change.severity), option.lineno)

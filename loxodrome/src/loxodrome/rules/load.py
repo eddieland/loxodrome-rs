@@ -41,7 +41,7 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.signature:
+        if self._settings.subjects:
             try:
                 checked = core.check_plain(str(file), kinds)
             except ValueError as wrong:

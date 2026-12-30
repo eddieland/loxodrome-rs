@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import inspect
 import json
 import types
@@ -321,13 +322,14 @@ class Rule:
         judge: Judge,
         *,
         version: int,
-        limit: AtMost | AtLeast | Band,
+        limit: AtMost | AtLeast | Band | None,
         numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
         horizon: Value | None = None,
         subjects: list[Any] | None = None,
     ) -> None:
+        self.reasons: tuple[str, ...] = ()
         self.plain = subjects is not None
         self.id = id
         self.judge = judge
@@ -497,7 +499,7 @@ class _Signature:
     digest: str | None
 
     def bind(self, module: types.ModuleType, author: Settings | None) -> Rule:
-        if not author or not author.signature:
+        if not author or not author.subjects or author.tree is None:
             raise SchemaError(f"{self.id}: a plain check needs a checked source signature")
         if self.digest != author.digest:
             raise SchemaError(f"{self.id}: the source changed after import. Reload the rule")
@@ -512,8 +514,8 @@ class _Signature:
             kind = directions[number.kind] if number.kind else Input
             exact = number.exact if number.kind and of else None
             declarations.append(kind(key, of, exact=exact))
-        first, *extra = declarations
-        assert isinstance(first, (AtMost, AtLeast))
+        first = declarations.pop(0) if declarations and not isinstance(declarations[0], Input) else None
+        assert first is None or isinstance(first, (AtMost, AtLeast))
         made = Rule(
             self.id,
             typing.cast(Judge, self.judge),
@@ -522,8 +524,20 @@ class _Signature:
             reach=self.reach,
             horizon=self.horizon,
             limit=first,
-            numbers=extra,
+            numbers=declarations,
             subjects=[vars(module).get(key) for key in author.subjects],
+        )
+        made.reasons = tuple(
+            dict.fromkeys(
+                call.args[0].value
+                for call in ast.walk(author.tree)
+                if isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id in ("Skip", "Fail")
+                and call.args
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[0].value, str)
+            )
         )
         made._received = self.received
         return made
@@ -685,8 +699,26 @@ class Checked(Measured):
     """The measurements in one check."""
 
 
+class Pass(Measured):
+    """Decide that this subject passes, without a reading."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+
+
+class Fail(Measured):
+    """Report a literal reason, optionally with a pin and witnesses."""
+
+    def __init__(self, reason: str, *, at: Ground | Point | Line | None = None, **shown: Ground | Point | Line) -> None:
+        super().__init__(None)
+        self.why = reason
+        if at is not None:
+            self.at(_point(at))
+        self.show(**{label: _point(place) for label, place in shown.items()})
+
+
 class Skip(Measured):
-    """Leave this subject out. Format 3 keeps the reason in the source."""
+    """Leave this subject out and give the reason when requested."""
 
     def __init__(self, why: str) -> None:
         if not why.strip():
@@ -710,10 +742,24 @@ class Gap:
     about: Thing
 
 
-Result = Checked | Skip | Done | Gap
+Result = Checked | Pass | Fail | Skip | Done | Gap
+
+_reasons: ContextVar[tuple[str, ...]] = ContextVar("reasons")
 
 
-def _point(place: Ground | Point) -> Ground:
+def _decision(answer: Pass | Fail | Skip) -> tuple[int, int, int]:
+    if isinstance(answer, Pass):
+        return 3, -1, -1
+    return (
+        5 if isinstance(answer, Skip) else 4,
+        _reasons.get().index(answer.why),
+        -1 if answer.place is None else answer.place._n,
+    )
+
+
+def _point(place: Ground | Point | Line) -> Ground:
+    if isinstance(place, Line):
+        return place.start()
     return place.place() if isinstance(place, Point) else place
 
 
@@ -790,7 +836,7 @@ def square_root(value: float, thing: Thing) -> float:
     return sqrt(value)
 
 
-_emitted_type: ContextVar[type[Quantity] | type[int]] = ContextVar("emitted_type")
+_emitted_type: ContextVar[type[Quantity] | type[int] | type[Pass]] = ContextVar("emitted_type")
 
 
 def _check_emission(status: int) -> None:
@@ -799,8 +845,8 @@ def _check_emission(status: int) -> None:
         raise ValueError(core.rule_error() or "invalid measurement in emit")
 
 
-def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Ground | None = None) -> None:
-    """Give a separate measurement for this other thing. Finish with Measured.nothing().
+def emit(other: Thing, measured: Measured | Callable[[], Measured | Gap], along: Ground | None = None) -> None:
+    """Give a separate answer for this other thing. In a plain rule finish with Done().
 
     Give a zero-argument lambda to keep an unanswered read on this partner.
     For repeated visits give a distinct place along the first judged thing.
@@ -814,7 +860,10 @@ def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Groun
         _check_emission(core.emit_begin(target, -1 if along is None else _place(along)._n))
         target = -1
         try:
-            measured = measured()
+            answer = measured()
+            if isinstance(answer, Gap):
+                raise NoVerdict(answer.reason, answer.about)
+            measured = answer
         except Unknown as gap:
             _check_emission(core.emit_gap(gap.AS_SAID, 0, gap.said, -1))
             return
@@ -829,6 +878,11 @@ def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Groun
             return
     elif along is not None:
         raise SchemaError("for a station use emit(other, lambda: Measured(value), place)")
+    if isinstance(measured, (Pass, Fail, Skip)):
+        _check_emission(core.emit_decided(target, *_decision(measured)))
+        for name, place in measured.shown.items():
+            _check_emission(core.emit_show_said(name, place._n))
+        return
     if not isinstance(measured, Measured):
         raise SchemaError("emit needs a measurement")
     value = measured.value
@@ -917,7 +971,7 @@ class Expected:
     def __init__(
         self,
         on: str,
-        value: Quantity | float | None,
+        value: Quantity | float | str | None,
         at: tuple[float, float] | None,
         reason: str,
         shown: dict[str, tuple[float, float]] | None = None,
@@ -942,12 +996,13 @@ class Expected:
 
 
 def fails(
-    on: str, value: Quantity | float, *, at: tuple[float, float] | None = None, **shown: tuple[float, float]
+    on: str, value: Quantity | float | str, *, at: tuple[float, float] | None = None, **shown: tuple[float, float]
 ) -> Expected:
     """Expect a finding on a subject, link or emitted key.
 
     Use `"A"` or `"A/B"` without the rule prefix. Give a whole count or a
-    quantity such as `mm(299)`. Omit `at` to require a finding without
+    quantity such as `mm(299)`, or the literal failure reason for a decision.
+    Omit `at` to require a finding without
     a pin when no kind in the key declares geometry. The pin `at` and any named places from
     `show` are local (east, north) pairs in metres. Use `.breaking(name)`
     to check which of several limits broke. An exact limit can expect
@@ -987,8 +1042,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "text": rule.text,
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
-            "verdict": "numeric",
-            "limit": declaration(rule.limit),
+            **({"verdict": "numeric", "limit": declaration(rule.limit)} if rule.limit else {"verdict": "decision"}),
             "numbers": [declaration(n) for n in rule.numbers],
             **({} if rule.horizon is None else {"horizon": _plain(rule.horizon)}),
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
@@ -1010,6 +1064,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
+    if rule.reasons:
+        said["texts"] = rule.reasons
     if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):
         said["requires_optional_drawings"] = True
     if called := editions(schema, measures):
@@ -1028,7 +1084,7 @@ def _expected(one: Expected) -> dict[str, Any]:
         **({"limit": one.limit} if one.limit else {}),
         **({"tolerance": _plain(one.tolerance)} if one.tolerance is not None else {}),
         "on": one.on,
-        "value": _plain(one.value),
+        **({"reason": one.value} if isinstance(one.value, str) else {"value": _plain(one.value)}),
         "at": one.at,
         "shown": one.shown,
     }
@@ -1051,6 +1107,8 @@ __all__ = [
     "Checked",
     "Comparison",
     "Done",
+    "Fail",
+    "Pass",
     "Gap",
     "Result",
     "Skip",

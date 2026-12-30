@@ -182,38 +182,6 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     _ => (vec![kind_of(each)?], None),
   };
-  let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
-  let Kind::Call(function, ..) = &limit.kind else {
-    return Err(wants("limit"));
-  };
-  let stricter = match read.known(function) {
-    "AtMost" | "Band" | "Below" => 1,
-    "AtLeast" | "Above" => -1,
-    _ => return Err(wants("limit")),
-  };
-  let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
-  // The number is in the file beside the rule. The code says what it counts.
-  let band = read.known(function) == "Band";
-  let of = argument(limit, "of", 1 + usize::from(band)).filter(|value| !matches!(value.kind, Kind::Nothing));
-  let of = match of.map(|value| (value.at, &value.kind)) {
-    None => None,
-    Some((at, Kind::Name(name))) => match world.item(0, name) {
-      Some(Item::Quantity(number)) => Some(*number),
-      _ => {
-        return Err(Problem::new(
-          at,
-          "a limit is a quantity, such as `Length`, or a whole number: then leave it out",
-        ));
-      }
-    },
-    Some((at, _)) => {
-      return Err(Problem::new(
-        at,
-        "write what the limit is, such as `Length`. The number stands in the file beside the rule",
-      ));
-    }
-  };
-  let limit_type = of.map_or(Type::Int, |number| world.quantity_type(number));
   let plain = |amount: &Amount| match &amount.kind {
     Type::Quantity(one) => {
       let quantity = &world.quantities[one.number];
@@ -227,11 +195,6 @@ pub fn rule(world: &World) -> Done<Rule> {
     "version": version,
     "kind": world.kinds[kinds[0]].table,
     "link": link.map(|link| world.properties[link].name.clone()),
-    "limit": {
-      "name": name,
-      "stricter": stricter,
-      "break_at":matches!(read.known(function), "Above" | "Below"),
-    },
   });
   let comparison = |call: &Expr, limit: &mut Value| -> Done<()> {
     if let Some(value) = argument(call, "exact", usize::MAX) {
@@ -242,13 +205,54 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     Ok(())
   };
-  comparison(limit, &mut said["limit"])?;
-  if band {
-    said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
-  }
-  if let Some(number) = of {
-    said["limit"]["value"] = json!({ "of": world.quantities[number].name });
-  }
+  let limit_type = if world.plain && argument(rule, "limit", 9).is_none() {
+    said["verdict"] = json!("decision");
+    Type::Nothing
+  } else {
+    let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
+    let Kind::Call(function, ..) = &limit.kind else {
+      return Err(wants("limit"));
+    };
+    let stricter = match read.known(function) {
+      "AtMost" | "Band" | "Below" => 1,
+      "AtLeast" | "Above" => -1,
+      _ => return Err(wants("limit")),
+    };
+    let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
+    // The number is in the file beside the rule. The code says what it counts.
+    let band = read.known(function) == "Band";
+    let of = argument(limit, "of", 1 + usize::from(band)).filter(|value| !matches!(value.kind, Kind::Nothing));
+    let of = match of.map(|value| (value.at, &value.kind)) {
+      None => None,
+      Some((at, Kind::Name(name))) => match world.item(0, name) {
+        Some(Item::Quantity(number)) => Some(*number),
+        _ => {
+          return Err(Problem::new(
+            at,
+            "a limit is a quantity, such as `Length`, or a whole number: then leave it out",
+          ));
+        }
+      },
+      Some((at, _)) => {
+        return Err(Problem::new(
+          at,
+          "write what the limit is, such as `Length`. The number stands in the file beside the rule",
+        ));
+      }
+    };
+    let limit_type = of.map_or(Type::Int, |number| world.quantity_type(number));
+    said["limit"] = json!({
+        "name":name,"stricter":stricter,"break_at":matches!(read.known(function),"Above"|"Below")
+    });
+    comparison(limit, &mut said["limit"])?;
+    if band {
+      said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
+    }
+    if let Some(number) = of {
+      said["limit"]["value"] = json!({ "of": world.quantities[number].name });
+    }
+    limit_type
+  };
   let mut numbers = Vec::new();
   let mut declarations = Vec::new();
   if let Some(extra) = argument(rule, "numbers", 9) {

@@ -240,8 +240,8 @@ def test_checked_source_matches_the_loaded_function(tmp_path: Path) -> None:
     [
         ('Skip("")', "Skip needs its reason"),
         ("Fail()", "Fail needs its reason"),
-        ('Fail("survey missing")', "format 4 needs a number"),
-        ("Pass()", "format 4 needs a number"),
+        ('Fail("survey missing")', "a rule with limits must return check"),
+        ("Pass()", "a rule with limits must return check"),
     ],
 )
 def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error: str) -> None:

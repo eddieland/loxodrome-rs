@@ -230,7 +230,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
       }
     }
   }
-  let primary = first.ok_or_else(|| Problem::new(at, "format 4 needs a limit in the signature"))?;
+  let primary = first.unwrap_or_default();
   numbers.extend(inputs);
   options.push((
     "numbers".into(),
@@ -262,10 +262,17 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
     function.returns = Some(id(" Measured", function.at));
     checks.body(&mut function.body, &limits, &mut next)?;
   }
-  for word in ["Input", "setting", "Measured", "also", "NoVerdict"] {
-    file
-      .imports
-      .push(("loxodrome.rules".into(), word.into(), at, format!(" {word}")));
+  for word in [" decision", " gap", "Input", "setting", "Measured", "also", "NoVerdict"] {
+    file.imports.push((
+      "loxodrome.rules".into(),
+      word.into(),
+      at,
+      if word.starts_with(' ') {
+        word.to_owned()
+      } else {
+        format!(" {word}")
+      },
+    ));
   }
   file
     .imports
@@ -287,23 +294,12 @@ impl Checks {
         }
         Do::While(_, inner) | Do::For(_, _, inner) => self.body(inner, limits, next)?,
         Do::Return(Some(value)) => {
-          let at = value.at;
-          let Kind::Call(word, args, named) = &mut value.kind else {
-            return Err(Problem::new(at, "return a check, a gap, a skip or Done()"));
-          };
-          match name(word) {
-            "Skip"
-              if matches!(&args[..], [Expr {kind: Kind::Text(s), ..}] if !s.trim().is_empty()) && named.is_empty() =>
-            {
-              *value = method(id(" Measured", at), "nothing", vec![], vec![], at);
-            }
-            "Done" if args.is_empty() && named.is_empty() => {
-              *value = method(id(" Measured", at), "nothing", vec![], vec![], at);
-            }
-            "Gap" if args.len() == 2 && named.is_empty() => {
-              statement.kind = Do::Raise(call(" NoVerdict", std::mem::take(args), at));
-            }
-            _ => self.answer(value, limits, next, Some(body))?,
+          if matches!(&value.kind, Kind::Call(word,args,named) if name(word)=="Done" && args.is_empty() && named.is_empty())
+          {
+            let at = value.at;
+            *value = method(id(" Measured", at), "nothing", vec![], vec![], at);
+          } else {
+            self.answer(value, limits, next, Some(body))?;
           }
         }
         Do::Expr(Expr {
@@ -341,6 +337,10 @@ impl Checks {
     mut before: Option<&mut Vec<Statement>>,
   ) -> Done<()> {
     let at = value.at;
+    if let Kind::Choice(_, one, other) = &mut value.kind {
+      self.answer(one, limits, next, None)?;
+      return self.answer(other, limits, next, None);
+    }
     let Kind::Call(word, args, named) = &mut value.kind else {
       return Err(Problem::new(at, "give a check or a call to a helper"));
     };
@@ -382,8 +382,37 @@ impl Checks {
       }
       return Ok(());
     }
+    if word == "Gap" && args.len() == 2 && named.is_empty() {
+      *value = call(" gap", vec![call(" NoVerdict", std::mem::take(args), at)], at);
+      return Ok(());
+    }
+    if matches!(word, "Pass" | "Fail" | "Skip") {
+      if word != "Skip" && !self.required.is_empty() {
+        return Err(Problem::new(at, "a rule with limits must return check(…)"));
+      }
+      let status = match word {
+        "Pass" => 3,
+        "Fail" => 4,
+        _ => 5,
+      };
+      if (word == "Pass" && !args.is_empty())
+        || (word != "Fail" && !named.is_empty())
+        || (word != "Pass"
+          && !matches!(&args[..], [Expr{kind:Kind::Text(s),..}] if !s.trim().is_empty() && s.len()<=512 && !s.chars().any(char::is_control)))
+      {
+        return Err(Problem::new(at, format!("give {word} its literal arguments")));
+      }
+      let mut fields = vec![Expr {
+        at,
+        kind: Kind::Int(status),
+      }];
+      fields.append(args);
+      let result = call(" decision", fields, at);
+      *value = places(result, named, 0, at)?;
+      return Ok(());
+    }
     if word != "check" {
-      return Err(Problem::new(at, "format 4 needs a numeric check"));
+      return Err(Problem::new(at, "return check(…), Pass(), Fail(…), Skip(…) or Gap(…)"));
     }
     let mut readings = BTreeMap::new();
     let count = args.len();
@@ -434,34 +463,37 @@ impl Checks {
         });
       }
     }
-    let mut result = call(" Measured", vec![primary], at);
-    for (label, place) in named {
-      if label == "self" {
-        return Err(Problem::new(
-          place.at,
-          "self is reserved in check(…). Use another name for this place, such as beside",
-        ));
-      }
-      if label == "could_grow" {
-        let Kind::Call(gap, args, named) = &place.kind else {
-          return Err(Problem::new(place.at, "could_grow takes a gap"));
-        };
-        if count != 1 || name(gap) != "Gap" || !named.is_empty() || args.len() != 2 {
-          return Err(Problem::new(place.at, "could_grow needs one comparison and a gap"));
-        }
-        result = method(result, "lower_bound", args.clone(), vec![], at);
-      } else {
-        let spot = call(" point", vec![place.clone()], place.at);
-        result = if label == "at" {
-          method(result, "at", vec![spot], vec![], at)
-        } else {
-          method(result, "show", vec![], vec![(label.clone(), spot)], at)
-        };
-      }
-    }
-    *value = result;
+    *value = places(call(" Measured", vec![primary], at), named, count, at)?;
     Ok(())
   }
+}
+
+fn places(mut result: Expr, named: &[(String, Expr)], count: usize, at: Span) -> Done<Expr> {
+  for (label, place) in named {
+    if label == "self" {
+      return Err(Problem::new(
+        place.at,
+        "self is reserved in check(…). Use another name for this place, such as beside",
+      ));
+    }
+    if label == "could_grow" {
+      let Kind::Call(gap, args, named) = &place.kind else {
+        return Err(Problem::new(place.at, "could_grow takes a gap"));
+      };
+      if count != 1 || name(gap) != "Gap" || !named.is_empty() || args.len() != 2 {
+        return Err(Problem::new(place.at, "could_grow needs one comparison and a gap"));
+      }
+      result = method(result, "lower_bound", args.clone(), vec![], at);
+    } else {
+      let spot = call(" point", vec![place.clone()], place.at);
+      result = if label == "at" {
+        method(result, "at", vec![spot], vec![], at)
+      } else {
+        method(result, "show", vec![], vec![(label.clone(), spot)], at)
+      };
+    }
+  }
+  Ok(result)
 }
 
 fn pair<'a>(arg: &'a Expr, limits: &'a Limits) -> Done<(&'a Limit, &'a Expr)> {

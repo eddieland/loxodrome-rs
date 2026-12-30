@@ -18,7 +18,19 @@ from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, tol
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
-from loxodrome.rules.rule import Gap, Input, Measured, _emitted_type, _numbers, setting
+from loxodrome.rules.rule import (
+    Fail,
+    Gap,
+    Input,
+    Measured,
+    Pass,
+    Skip,
+    _decision,
+    _emitted_type,
+    _numbers,
+    _reasons,
+    setting,
+)
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 #: A report entry. Use its key to match a comparison across runs.
@@ -451,7 +463,9 @@ class Judge:
                     core.judge_passes(self.number, 1)
                 self._selected_passes = record_passes
             with self.asked.here():
-                token = _emitted_type.set(self.rule.rule.limit.of or int)
+                limit = self.rule.rule.limit
+                token = _emitted_type.set((limit.of or int) if limit else Pass)
+                reasons = _reasons.set(self.rule.rule.reasons)
                 numbers = _numbers.set(self.rule.rule.numbers)
                 subject = _judged.set(-1)
                 try:
@@ -459,6 +473,7 @@ class Judge:
                 finally:
                     _judged.reset(subject)
                     _numbers.reset(numbers)
+                    _reasons.reset(reasons)
                     _emitted_type.reset(token)
         finally:
             core.judge_leave(self.number)
@@ -505,7 +520,9 @@ class Judge:
             try:
                 declaration = self.rule.rule
                 if declaration.plain:
-                    arguments: dict[str, object] = {declaration.limit.name: declaration.limit}
+                    arguments: dict[str, object] = {}
+                    if declaration.limit:
+                        arguments[declaration.limit.name] = declaration.limit
                     for number in declaration.numbers:
                         if isinstance(number, Input):
                             arguments[number.name] = (
@@ -528,6 +545,12 @@ class Judge:
             if not isinstance(measured, Measured):
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
+            if isinstance(measured, (Pass, Fail, Skip)):
+                for name, place in measured.shown.items():
+                    self._take(core.judge_shows_said, name, place._n)
+                if core.judge_decided(self.number, *_decision(measured)) < 0:
+                    self._collect()
+                return
             if measured.value is None:
                 done = core.judge_emitted(self.number)
                 if done < 0:
@@ -536,6 +559,8 @@ class Judge:
                     core.judge_nothing(self.number)
                 return
             value, limit = measured.value, self.rule.rule.limit
+            if limit is None:
+                raise self._wrong("a decision cannot give a reading")
             if type(value) is not (limit.of or int):
                 raise self._wrong(f"it measured {value!r}, and {limit.name} is a {(limit.of or int).__name__}")
         except Unknown as gap:
