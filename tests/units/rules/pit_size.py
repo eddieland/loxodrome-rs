@@ -1,4 +1,4 @@
-from loxodrome.rules import AreaSize, AtLeast, Drawn, Example, Result, check, dm2, draw, fails, limit, rule
+from loxodrome.rules import AreaSize, AtLeast, Drawn, Example, Result, area, check, dm2, draw, fails, limit, rule
 
 from tests.park.kinds import Pit
 
@@ -9,7 +9,7 @@ def pit_size(
     min_size_dm2: AtLeast[AreaSize] = limit(dm2(400), round_to=dm2(1), why="One child lands while another one gets up"),
 ) -> Result:
     """A pit has room, seen from above."""
-    return check(pit.geometry.size() >= min_size_dm2)
+    return check(area(pit) >= min_size_dm2)
 
 
 def _pit(north: float) -> Drawn:

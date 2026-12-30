@@ -5,7 +5,7 @@ from typing import override
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict
 from loxodrome.rules.measure import Ground
-from loxodrome.rules.quantities import AreaSize, Length
+from loxodrome.rules.quantities import Length
 
 
 class Surveyed(Ground):
@@ -118,10 +118,6 @@ class GeoPolygon(Geometry):
     def holds(self, place: Ground) -> bool:
         """Including all rims."""
         return core.geometry_holds(self._n, place._n) == 1
-
-    def size(self) -> AreaSize:
-        """Return the plan area without rounding the measurement."""
-        return AreaSize.of_base(self.square_meters() * 100.0)
 
     def square_meters(self) -> float:
         """The area in plan."""

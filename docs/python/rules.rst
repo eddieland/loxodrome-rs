@@ -122,6 +122,8 @@ Write ``d = m(5)`` for five metres and ``d.count(mm)`` for millimetres.
 .. autoclass:: Unit
    :members:
 
+.. autofunction:: area
+
 .. autofunction:: slope
 
 .. autoclass:: Length

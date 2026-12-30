@@ -44,7 +44,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
       for (base, words) in [
         (POINT, &["place"][..]),
         (LINE, &["start", "end", "places", "length", "nearest"][..]),
-        (AREA, &["places", "holds", "square_meters", "size"][..]),
+        (AREA, &["places", "holds", "square_meters"][..]),
       ] {
         if kinds.is(base) {
           add(crate::types::BASES[base], words);
@@ -85,7 +85,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         add("GeoLineZ", &["height_at", "knows_height"]);
       }
     }
-    Type::Geometry("GeoPolygon") => add("GeoPolygon", &["holds", "square_meters", "size"]),
+    Type::Geometry("GeoPolygon") => add("GeoPolygon", &["holds", "square_meters"]),
     Type::Surveyed | Type::MaybeSurveyed => {
       add("Ground", &["distance_to"]);
       add(
@@ -253,6 +253,15 @@ impl Body<'_, '_> {
         self.bearing(out);
         self.shared.used.calls.insert("bearing".to_owned());
         return Ok(Type::Bearing);
+      }
+      Some(Item::Known("area")) => {
+        let ([polygon], []) = (values, named) else {
+          return Err(Problem::new(at, "write area(pit) for the plan area of a polygon"));
+        };
+        self.method(polygon, "square_meters", &[], named, at, out)?;
+        out.extend([float(100.), Op::W(W::F64Mul)]);
+        self.exact(at, out);
+        return Ok(self.shared.world.quantity_type(AREA_SIZE));
       }
       Some(Item::Known("slope")) => {
         let ([fall, run], []) = (values, named) else {
@@ -1447,7 +1456,7 @@ impl Body<'_, '_> {
         out.extend([number(1), Op::W(W::I32Eq)]);
         return Ok(Type::Bool);
       }
-      (Type::Thing(_) | Type::Geometry(_), "square_meters" | "size") => {
+      (Type::Thing(_) | Type::Geometry(_), "square_meters") => {
         Self::word(
           if matches!(kind, Type::Geometry(_)) {
             "geometry_size"
@@ -1456,10 +1465,6 @@ impl Body<'_, '_> {
           },
           out,
         );
-        if name == "size" {
-          out.extend([float(100.), Op::W(W::F64Mul)]);
-          return Ok(self.shared.world.quantity_type(AREA_SIZE));
-        }
         return Ok(Type::Float);
       }
       (Type::Geometry(_), "knows_height") => {

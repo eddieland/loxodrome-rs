@@ -186,6 +186,7 @@ const TAKEN: [&str; 24] = [
 
 const LOX: &[&str] = &[
   "Bearing",
+  "area",
   "bearing",
   "slope",
   "distance",

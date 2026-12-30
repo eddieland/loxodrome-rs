@@ -32,7 +32,7 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 | --- | --- | --- |
 | Length | `um`, `mm`, `cm`, `m`, `km`, `meters` | A line’s length |
 | Duration | `ms`, `s`, `seconds` | Elapsed time |
-| AreaSize | `dm2`, `m2` | Multiply two lengths or call `pit.geometry.size()` on a polygon |
+| AreaSize | `dm2`, `m2` | Multiply two lengths or call `area(pit)` on a polygon |
 | Speed | `mm_per_s`, `m_per_s` | Divide a length by a duration |
 | Slope | `mm_per_m`, `pct` | Call `slope(fall, run)` with two lengths |
 | Angle | `mdeg`, `deg` | A clockwise turn is positive. The shortest turn is in (−180°, 180°]. |

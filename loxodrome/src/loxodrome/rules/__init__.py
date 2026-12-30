@@ -4,7 +4,7 @@ from loxodrome.rules.along import Profile, Reading, height_above, heights, neare
 from loxodrome.rules.check import check as _check_examples  # noqa: F401
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Ground, Place, position
+from loxodrome.rules.measure import Ground, Place, area, position
 from loxodrome.rules.measurement import (
     engine_word,
     incoming,
@@ -86,6 +86,7 @@ from loxodrome.rules.settings import When
 __all__ = [
     "Angle",
     "AreaSize",
+    "area",
     "Bearing",
     "bearing",
     "Duration",

@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.quantities import Length
+from loxodrome.rules.quantities import AreaSize, Length
 
 if TYPE_CHECKING:
+    from loxodrome.rules.drawing import GeoPolygon
     from loxodrome.rules.schema import Area, Thing
 
 
@@ -83,6 +84,11 @@ def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tup
     found = int(core.place_lon_ndeg(place)), int(core.place_lat_ndeg(place))
     core.begin(-1, -1)
     return found
+
+
+def area(polygon: Area | GeoPolygon) -> AreaSize:
+    """Return the plan area of a polygon, accounting for holes, without rounding."""
+    return AreaSize.of_base(polygon.square_meters() * 100.0)
 
 
 def area_holds(area: Area, place: Place) -> bool:
