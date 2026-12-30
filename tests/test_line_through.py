@@ -114,13 +114,13 @@ def test_the_pin_and_the_line_in_every_answer(name: str, who: str, other: str, s
 def test_explain_a_pin_shown_on_a_join(tmp_path: Path) -> None:
     builds = Builds(tmp_path)
     builds.stage(WALKS.parent)
-    file = builds.root / WALKS.parent / "rules/walk_probe.py"
+    file = builds.root / WALKS.parent / "rules/walk_pin.py"
     file.with_suffix(".toml").write_text((WALKS.parent / "rules/walk_outline.toml").read_text())
     file.write_text('''from loxodrome.rules import AtMost, Example, Measured, draw, fails, line_through, rule
 from tests.park.kinds import Kerb, Walk, nearest_pin
 
-@rule("walk.probe", version=1, limit=AtMost("max_crossings"))
-def walk_probe(walk: Walk) -> Measured:
+@rule("walk.pin", version=1, limit=AtMost("max_crossings"))
+def walk_pin(walk: Walk) -> Measured:
     """Show a pin between kerbs."""
     join = line_through([walk.left.start(), walk.right.start()])
     place = walk.left.end()
@@ -131,7 +131,7 @@ EXAMPLES = [Example("Join", [draw(Walk, "W", left="L", right="R"),
     fails("W", 1, at=(1, 1), near=(0, 1)))]
 ''')
     builds.module(file, use=WALKS.parent, explain=True)
-    trace = explain("walk.probe/W", WALKS.parent, WALKS, rule=builds.out / "walk_probe.py.wasm")
+    trace = explain("walk.pin/W", WALKS.parent, WALKS, rule=builds.out / "walk_pin.py.wasm")
     [answer] = trace["occurrences"]
     [pin] = [r for r in answer["reads"] if r["op"] == "nearest_pin"]
     assert [(p["lon_ndeg"], p["lat_ndeg"]) for p in pin["points"]] == [(89832, 27132), (0, 0)]
