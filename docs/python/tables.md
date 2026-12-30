@@ -1,7 +1,7 @@
 # Load from tables
 
 Use the [wheel with the Arrow and Shapely extras](install.md).
-Follow the [first three commands](tutorial.md#install-the-wheel) in a fresh
+Follow the [installation steps](tutorial.md#install-the-wheel) in a fresh
 folder. Add the extras. Save these three files.
 
 The example shows how to move rows into a report. Its rule flags pairs

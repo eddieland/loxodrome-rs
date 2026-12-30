@@ -23,9 +23,10 @@ I wrote an orchard schema, a Python rule with its limit in TOML and three exampl
 - The viewer and Rust and TypeScript builds needed the source tree, a WebAssembly toolchain and, for TypeScript,
   Node and its compiler. Custom measurements in Rust also needed a build outside the package.
 
-## 0.1.0
+## The 0.1 series
 
-The [wheel README](../loxodrome/README.md#rules-on-a-map-of-your-own) is the complete example.
+The [wheel README](../loxodrome/README.md#rules-on-a-map-of-your-own) shows a rule with a separate settings file.
+Since 0.1.1, [`lox init`](command.md) creates a starter project with settings on the Python decorator.
 The command loads Python source and can rewrite it with Ruff. Use only trusted source.
 The compiler, rule checks, Wasmtime host and profiler live in the same extension as distances.
 The Rust binaries and the extension share the command functions. Make calls `lox` and opts into checkout
@@ -36,7 +37,7 @@ from a judgement. Building Rust rules would require Cargo, the WebAssembly targe
 the schema build scripts. TypeScript would add Node, the TypeScript compiler and the build scripts that
 translate its syntax. Both can still be distributed as compiled modules to the JavaScript host.
 
-Two independent first runs used only the wheel and its README. One checked spare beds, including a missing
+Two independent first runs used only the 0.1.0 wheel and its README. One checked spare beds, including a missing
 count. One checked runway lengths at a minimum. Both ran all four commands. These trials led to the notes
 on wheel tags, units, where to expect a finding on a line and how to test the smallest violation.
 
