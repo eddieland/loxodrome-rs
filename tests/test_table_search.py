@@ -1,6 +1,7 @@
 """A required point asks about an optional neighbour. Works with the original rule API."""
 
 import json
+import re
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -110,6 +111,53 @@ def test_unlocated_seat_cannot_prove_clearance(tmp_path: Path, reader: str) -> N
         assert [(g["key"], g["reason"], g["about"]) for g in report["gaps"]] == [
             ("post.room/A", "missing_value", "Z")
         ], (host, report)
+
+
+@pytest.fixture(scope="module")
+def seat_guide(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    tmp_path = tmp_path_factory.mktemp("guide")
+    guide = Path("docs/python/write.md").read_text()
+    for name, text in re.findall(r"^`(seats/[^`]+)`\n\n```\w+\n(.*?)```", guide, re.MULTILINE | re.DOTALL):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return tmp_path
+
+
+@pytest.mark.parametrize("table", [False, True])
+def test_missing_support_and_missing_position(seat_guide: Path, monkeypatch: pytest.MonkeyPatch, table: bool) -> None:
+    from loxodrome.rules.keep import replay
+
+    monkeypatch.chdir(seat_guide)
+    monkeypatch.syspath_prepend(seat_guide)
+    park = Use(seat_guide / "seats")
+    if table:
+        pytest.importorskip("numpy")
+        data = open_map(
+            park.schema,
+            recover=True,
+            post=Table({"id": ["P"]}),
+            seat=Table(
+                {"id": ["A", "B"], "geometry": [(0, 0), None], "posts": [["P"], None]},
+                crs=CRS,
+                nulls={"posts": "unknown"},
+            ),
+        )
+    else:
+        seats = [dict(id="A", geometry=[0, 0], posts=["P"]), dict(id="B")]
+        data = Map.of_rows(park.schema, dict(crs=CRS, post=[dict(id="P")], seat=seats))
+    saved = seat_guide / f"{table}.lox"
+    with closing(data) as on, closing(Judge(park.schema, park.rule("seat.room"))) as judge:
+        answer = on.keep(saved, [judge], record_passes=True)
+        assert answer["gaps"] == judge.all(record_passes=True).gaps
+    assert replay(saved) == answer
+    assert not answer["passed"] and not answer["stopped"]
+    [issue] = answer["findings"]
+    assert issue["key"] == "schema.required_link/B@posts"
+    assert [(g["key"], g["reason"], g["about"], g.get("cause")) for g in answer["gaps"]] == [
+        ("seat.room/A", "missing_value", "B", None),
+        ("seat.room/B", "schema", "B", issue["key"]),
+    ]
 
 
 def _seats(root: Path, search: str, before: bool) -> dict[str, Any]:

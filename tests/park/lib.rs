@@ -86,6 +86,7 @@ pub mod rules {
     slide_total,
     post_stops,
     walk_outline,
-    walk_middle
+    walk_middle,
+    walk_pace
   );
 }

@@ -64,7 +64,12 @@ from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
 from park.kinds import Chute
 
 
-@rule("chute.drop", version=1, limit=AtMost("max_drop_um"))
+@rule(
+    "chute.drop",
+    version=1,
+    severity="error",
+    limit=AtMost("max_drop_um", value=800000, why="One platform step"),
+)
 def chute_drop(chute: Chute) -> Measured:
     """The fall down a park slide stays small."""
     run = chute.run
@@ -90,14 +95,6 @@ known. A rejected survey still has its schema finding. The probe alone
 adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
-
-Put the limit in `park/rules/chute_drop.toml`.
-
-```toml
-severity = "error"
-max_drop_um = 800000
-why = "One platform step"
-```
 
 Run `lox check park`, then `lox try park/rules/chute_drop.py --map park/data/park.json`.
 For the map here, expect one failure on west at 850000 um against a limit of
@@ -201,7 +198,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
-- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. Use `required = true` to reject rows without a written id. A list's `at_least = 1` alone gives a gap only on a read. See [the first kerb](../RULES.md#links-and-searches). `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
 - Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.

@@ -56,7 +56,13 @@ from kinds import Post
 from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, near, rule
 
 
-@rule("post.clear", version=1, limit=AtLeast("min_room_mm", Length), reach=mm(300))
+@rule(
+    "post.clear",
+    version=1,
+    severity="error",
+    limit=AtLeast("min_room_mm", Length, value=1500, why="Leave room to run past a post."),
+    reach=mm(300),
+)
 def post_clear(post: Post) -> Measured:
     """Flag a neighbour within 300 mm. Zero marks a close pair."""
     place = post.place()
@@ -75,14 +81,6 @@ EXAMPLES = [
 ]
 ```
 
-`rules/post_clear.toml`
-
-```toml
-severity = "error"
-min_room_mm = 1500
-why = "Leave room to run past a post."
-```
-
 `rules/chute_steep.py`
 
 ```python
@@ -90,7 +88,12 @@ from kinds import Chute
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, rule
 
 
-@rule("chute.steep", version=1, limit=AtMost("max_fall_mm_for_each_m"))
+@rule(
+    "chute.steep",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_fall_mm_for_each_m", value=700, why="Children reach the end sitting."),
+)
 def chute_steep(chute: Chute) -> Measured:
     """Measure the steepest stretch from one drawn place to the next."""
     places = chute.places()
@@ -111,14 +114,6 @@ EXAMPLES = [
         fails("C", 1000, at=(0, 0), to=(2, 0)),
     )
 ]
-```
-
-`rules/chute_steep.toml`
-
-```toml
-severity = "warning"
-max_fall_mm_for_each_m = 700
-why = "Children reach the end sitting."
 ```
 
 ## When each table starts at 1
@@ -419,8 +414,9 @@ rules. Use this order.
 4. Every other field has a u8 tag. Zero is unknown. One means explicitly
    empty for an optional value or a list. Two introduces a value. A link
    is a u32 count followed by that many id strings (one for a single
-   link). A text is a string. All numbers use f64, including flags
-   (0 or 1), whole numbers and quantities (whole base units). Apply the
+   link). A required forward link with tag zero, or a required list with
+   no ids, gives `schema.required_link` on that row. A text is a string.
+   All numbers use f64, including flags (0 or 1), whole numbers and quantities (whole base units). Apply the
    [contract's rounding](../contract.md) at export.
 5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
 

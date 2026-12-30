@@ -154,7 +154,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let to = &layout.kinds[&one.holds].class;
     let (number, _) = layout.number(name, one);
     let minimum = if one.link == "several" && one.reverse_of.is_none() {
-      format!(", minimum: {}", one.at_least)
+      format!(", minimum: {}", one.minimum())
     } else {
       String::new()
     };
@@ -250,10 +250,14 @@ fn read(layout: &Layout, name: &str, one: &Property) -> (String, String) {
   if !one.link.is_empty() {
     let kind = &layout.kinds[&one.holds].class;
     if one.link == "several" {
-      return (
-        format!("readonly {kind}[]"),
-        format!("lox._several(this, {number}, {kind}, {})", one.at_least),
-      );
+      let read = format!("lox._several(this, {number}, {kind}, {})", one.minimum());
+      if one.required {
+        // _several checks the minimum before returning. Keep array
+        // semantics (including possibly missing later indices).
+        let list = format!("{kind}[] & {{ readonly 0: {kind} }}");
+        return (format!("readonly {list}"), format!("{read} as {list}"));
+      }
+      return (format!("readonly {kind}[]"), read);
     }
     let read = format!("lox._one(this, {number}, {kind})");
     return (format!("{kind}{or_none}"), known(read, "missing_link"));

@@ -302,13 +302,14 @@ impl Session {
     // Cache just one id per table. Real matches can prove a breach,
     // but a search cannot prove a pass without the unlocated rows.
     let tree = map.tree();
-    let unlocated = if tree.unknown.is_empty() || self.call.legacy_example || matches!(mode, Search::Drawn) {
+    let needs_all = !self.call.legacy_example && !matches!(mode, Search::Drawn);
+    let mut unlocated = if tree.unknown.is_empty() || !needs_all {
       None
     } else {
       tree
         .unknown
         .iter()
-        .find_map(|(kind, &thing)| kinds.contains(&f64::from(*kind)).then_some(thing))
+        .find_map(|(&kind, &thing)| kinds.contains(&f64::from(kind)).then_some((kind, map.id(thing), thing)))
     };
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
     // A usable outline can rule out a distant omission. An unlocated
@@ -318,6 +319,18 @@ impl Session {
       .iter()
       .filter(|o| kinds.contains(&o.kind.into()))
       .filter_map(|o| {
+        // A missing link rejects the owner. Its absent optional drawing
+        // affects a neighbour's search just like any other undrawn row.
+        if o.plan.is_empty()
+          && o.finding["rule"] == "schema.required_link"
+          && map.schema.of(o.kind).any(|p| p.geometry() && !p.required)
+        {
+          if needs_all {
+            let witness = (o.kind, o.id.as_str(), map.ids.find(&o.id)?);
+            unlocated = Some(unlocated.map_or(witness, |old| old.min(witness)));
+          }
+          return None;
+        }
         let distance = if o.plan.is_empty() {
           // Even the first item could be wrong, including a tie at zero.
           f64::NEG_INFINITY
@@ -362,7 +375,7 @@ impl Session {
         return None;
       }
     }
-    if let Some(missing) = unlocated {
+    if let Some((_, _, missing)) = unlocated {
       self.touch(missing as i32);
       if self.call.scope.is_some() {
         self.call.local_search.get_or_insert(missing);

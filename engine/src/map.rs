@@ -640,7 +640,18 @@ impl Map {
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
   /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
-    self.fits(batch)?;
+    let replaced = self.checked_ids(batch)?;
+    // As in a JSON edit, recheck wrong-kind links against the new targets.
+    // Retire all earlier claims on each replaced id only after validation.
+    if !self.omitted.is_empty() {
+      self.restore_sources();
+      self.omitted.retain(|row| {
+        row.finding["subjects"][0]
+          .as_str()
+          .is_none_or(|id| !replaced.contains(&id))
+      });
+    }
+    drop(replaced);
     Ok(self.add_checked(batch, 0))
   }
 
@@ -694,15 +705,20 @@ impl Map {
   // A batch in a fresh snapshot. Keep the table's original row numbers.
   // On error the reader must discard the entire unfinished map.
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
+  pub(crate) fn append(&mut self, batch: &Batch<'_>, offset: usize) -> Result<(), String> {
     self.fits(batch)?;
     self.check_new_ids(batch)?;
     if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
       return Err("too many positions".into());
     }
-    let offset = self.tables[usize::from(batch.kind)].things.len();
+    let before = self.omitted.len();
     self.insert_rows(batch, Defects::default(), offset);
-    if let Some(row) = self.omitted.first() {
+    // An unknown or empty link is a well-formed cell. Keep the schema
+    // evidence, but still refuse malformed drawings in strict snapshots.
+    if let Some(row) = self.omitted[before..]
+      .iter()
+      .find(|row| row.finding["rule"] != "schema.required_link")
+    {
       let key = row.finding["key"].as_str().unwrap_or_default();
       let detail = row.finding["detail"].as_str().unwrap_or("invalid packed row");
       return Err(format!("{key} {}", detail.trim_end_matches('.')));
@@ -722,6 +738,19 @@ impl Columns {
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
+    // Require written ids before admitting a row, even on a typed import
+    // that leaves out the entire column. Resolve targets only after loading.
+    let required_links: Vec<_> = schema
+      .of(batch.kind)
+      .filter(|p| p.required && !p.link.is_empty())
+      .map(|p| {
+        let ranges = batch.cells.iter().find_map(|(number, cells)| match cells {
+          Cells::Links(ranges, _) if *number == p.number => Some(ranges),
+          _ => None,
+        });
+        (&p.name, ranges)
+      })
+      .collect();
     let line = schema.of(batch.kind).find(|p| p.geometry());
     // Project sound batches together. Only retry row by row when the grid
     // is invalid, so a bad drawing cannot discard a sound neighbour.
@@ -776,7 +805,17 @@ impl Columns {
             Defect::new("invalid_position", "at", serde_json::json!(points), why)
           })
         })
-        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
+        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)))
+        .or_else(|| {
+          required_links.iter().find_map(|(name, ranges)| {
+            let found = match ranges.and_then(|all| all[row]) {
+              Some((_, 0)) => serde_json::json!([]),
+              Some(_) => return None,
+              None => serde_json::Value::Null,
+            };
+            Some(Defect::new("required_link", name, found, "at least one written id"))
+          })
+        });
       if let Some(defect) = defect {
         let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
         if located {
@@ -871,8 +910,14 @@ impl Map {
   #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
+    self.checked_ids(batch).map(drop)
+  }
+
+  fn checked_ids<'a>(&self, batch: &'a Batch<'a>) -> Result<HashSet<&'a &'a str>, String> {
     self.check_positions(batch)?;
-    self.check_columns::<false>(batch, 0, &mut HashSet::with_capacity(batch.ids.len()))
+    let mut ids = HashSet::with_capacity(batch.ids.len());
+    self.check_columns::<false>(batch, 0, &mut ids)?;
+    Ok(ids)
   }
 
   #[cfg(not(target_arch = "wasm32"))]
@@ -998,6 +1043,7 @@ impl Map {
       let name = &p.name;
       if !p.geometry()
         && p.required
+        && p.link.is_empty()
         && count != 0
         && !batch.cells.iter().any(|(index, values)| {
           *index == p.number

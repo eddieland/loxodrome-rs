@@ -3,7 +3,15 @@ from loxodrome.rules import AtMost, Length, Measured, meters, mm, rule
 from bench.along.kinds import Stream
 
 
-@rule("loop.five", version=1, limit=AtMost("max_total_mm", Length))
+@rule(
+    "loop.five",
+    version=1,
+    limit=AtMost(
+        "max_total_mm", Length, value=0, why="Keep the answer in the report so that the two hosts can compare it."
+    ),
+    severity="info",
+    trial=True,
+)
 def loop_five(stream: Stream) -> Measured:
     """Least, greatest, mean, share below two meters and fastest change."""
     left, right = stream.left, stream.right

@@ -41,6 +41,10 @@ The wheel builds Python. Use a checkout for Rust, TypeScript and building custom
 rule elsewhere takes `--schema path/to/schema.toml`. Only run trusted sources and commands. Fuzz can run
 even when an example fails.
 
+Ordinary generated rows supply a real target for every required forward link,
+even on a branch the rule skips. Shrinking keeps the last required entry.
+Deliberately faulty cases can still omit it or give an absent id.
+
 By default each rule gets **64 maps, seed 1**. The command divides the remaining time equally among the
 remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
 map count for each rule. A single slow map can exhaust a share before a count is available. Other rules

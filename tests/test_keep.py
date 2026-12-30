@@ -190,6 +190,30 @@ def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
     assert replay(file) == report
 
 
+def test_table_replay_preserves_a_missing_required_link(tmp_path: Path) -> None:
+    from loxodrome.ext.tables import Table, open_map
+
+    park = Use(PARK)
+    walks = Table({"id": [7], "pace": [100]}, prefix="W/")
+    with pytest.raises(SchemaError, match="at least one written id"):
+        open_map(park.schema, walk=walks)
+
+    file = tmp_path / "walk.lox"
+    with (
+        closing(open_map(park.schema, recover=True, walk=walks)) as on,
+        closing(Judge(park.schema, park.rule("walk.pace"))) as judge,
+    ):
+        saved = on.keep(file, [judge], record_passes=True)
+    assert replay(file) == saved
+    assert not saved["stopped"] and not saved["passed"]
+    [issue], [gap] = saved["findings"], saved["gaps"]
+    assert issue["row"] == 1 and issue["found"] is None
+    assert issue["key"] == gap["cause"] == "schema.required_link/W%2F7@kerb"
+    assert gap["key"] == "walk.pace/W%2F7" and gap["reason"] == "schema"
+    assert gap["subjects"] == issue["subjects"] == ["W/7"]
+    assert gap["sources"] == issue["sources"] == [{"kind": "walk", "id": 7}]
+
+
 @pytest.mark.parametrize("recover", [False, True])
 def test_incoming_follows_supplied_parquet_rows_and_survives_replay(tmp_path: Path, recover: bool) -> None:
     pa = pytest.importorskip("pyarrow")

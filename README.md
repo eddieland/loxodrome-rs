@@ -92,6 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 ## How it works
 
+- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
 - [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - [Check a partly surveyed map](docs/geometry.md#optional-drawings). An unlocated post could be the closest one. A missing optional drawing gives a gap if the rule needs it for a pin. See how to [import drawings from tables](docs/tables.md#when-a-drawing-is-missing).

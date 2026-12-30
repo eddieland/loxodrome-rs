@@ -18,6 +18,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
+from loxodrome.rules.settings import Severity, Timing, When, snapshot
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -31,8 +32,8 @@ _Judge = TypeVar("_Judge", bound=Judge)
 class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
-    The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
+    Set value, range and why here or keep settings in the file beside the rule.
+    Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
     If omitted, the settings file can choose per limit. The default is rounding.
     """
 
@@ -40,27 +41,48 @@ class Limit:
     stricter = 1
     upper: str | None = None
     break_at = False
+    __settings: dict[str, object] | None = None
 
-    def __init__(self, name: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        of: type[Quantity] | None = None,
+        *,
+        exact: bool | None = None,
+        value: int | Length | None = None,
+        range: tuple[int | Length, int | Length] | None = None,
+        why: str | None = None,
+    ) -> None:
+        Limit._record(self, value=value, range=range, why=why)
         if exact is not None and (type(exact) is not bool or not self.stricter):
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
             raise SchemaError(
-                f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
+                f"{name} is {of!r}: write what it is, such as `Length`. Give the number with value= or in TOML"
             )
         self.name = name
         #: Nothing for a whole number.
         self.of = of
 
+    def _record(self, **values: object) -> None:
+        # A custom subclass can have its own value= without supplying a default.
+        for key, value in values.items():
+            if value is not None:
+                if self.__settings is None:
+                    self.__settings = {}
+                self.__settings[key] = value
+
+    def _defaults(self) -> dict[str, object]:
+        return self.__settings or {}
+
 
 class AtMost(Limit):
     """Allow the named maximum and everything below it.
 
-    Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
-    for millimetres. Add `exact=True` to compare the full reading.
-    Set the number in the matching TOML file. Passing a
-    number instead of a quantity type raises SchemaError.
+    For a count use `AtMost("max_apples", value=3, why="Protect young branches.")`.
+    Give `Length` as the second argument for millimetres. Passing a number
+    instead of a quantity type raises SchemaError.
     """
 
 
@@ -101,8 +123,22 @@ class Band(Limit):
     both ends. Omit `of` for whole counts.
     """
 
-    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
-        super().__init__(name, of, exact=exact)
+    def __init__(
+        self,
+        name: str,
+        upper: str,
+        of: type[Quantity] | None = None,
+        *,
+        exact: bool | None = None,
+        value: int | Length | None = None,
+        range: tuple[int | Length, int | Length] | None = None,
+        why: str | None = None,
+        upper_value: int | Length | None = None,
+        upper_range: tuple[int | Length, int | Length] | None = None,
+        upper_why: str | None = None,
+    ) -> None:
+        super().__init__(name, of, exact=exact, value=value, range=range, why=why)
+        Limit._record(self, upper_value=upper_value, upper_range=upper_range, upper_why=upper_why)
         self.upper = upper
 
 
@@ -207,6 +243,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
+        self._received: dict[str, str] = {}
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -228,24 +265,59 @@ def rule(
     each: Any = None,
     reach: Length | None = None,
     horizon: Value | None = None,
+    severity: Severity | None = None,
+    trial: bool | None = None,
+    when: Timing | None = None,
+    exceptions: list[When] | None = None,
 ) -> Callable[[_Judge], _Judge]:
     """Declare which things a Python function measures and how to compare its result.
 
     The first annotated parameter selects the kind. For a link, give both
     ends as parameters and name the forward property in `each`. Keep one
-    decorated function per file and put the numeric settings in a TOML file
-    with the same stem. The decorator returns the original function.
+    decorated function per file. Set severity here and value and why on each limit
+    or put all settings in a TOML file with the same stem. The loader reads
+    literal settings directly from source. The decorator returns the original function.
 
     :param id: Unique name used in reports, for example `"tree.load"`.
     :param version: Rule revision. Change it when the meaning changes.
     :param limit: Comparison for the main measurement.
     :param numbers: Additional limits and inputs for `also` and `setting`.
+    :param severity: Default severity of a finding.
+    :param trial: Report results separately during review.
+    :param when: Tell the host when to run the rule.
+    :param exceptions: Places where other limits or severity apply.
     :param each: Link to judge once per occurrence, such as `Slide.posts`.
     :param reach: Maximum search extent from the judged subject, as a Length.
     :param horizon: Declared stopping distance or number of steps for a bounded search.
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
+    # Capture values at the call, before a later statement can mutate a condition or a range.
+    numbers = tuple(numbers)
+    options = dict(severity=severity, trial=trial, when=when, exceptions=exceptions)
+    values: dict[str, Any] = {k: v for k, v in options.items() if v is not None}
+    limits = (limit, *numbers)
+    if values or any(isinstance(n, Limit) and Limit._defaults(n) for n in limits):
+        for i, number in enumerate(limits):
+            path = "limit" if i == 0 else f"numbers[{i - 1}]"
+            cls = type(number)
+            if cls not in (AtMost, AtLeast, Above, Below, Input, Band):
+                values[path] = f"{cls.__module__}.{cls.__qualname__}"
+                continue
+            values[path] = cls.__name__
+            values[path + ".name"] = number.name
+            if number.upper is not None:
+                values[path + ".upper"] = number.upper
+            if number.of is not None:
+                unit = number.of
+                values[path + ".of"] = (
+                    unit.__name__ if unit is Length or unit.__name__ != "Length" else f"{unit.__module__}.Length"
+                )
+            if number.exact is not None:
+                values[path + ".exact"] = number.exact
+            for key, value in Limit._defaults(number).items():
+                values[f"{path}.{key}"] = value
+    received = snapshot(values)
 
     def note(judge: _Judge) -> _Judge:
         if not isinstance(judge, types.FunctionType):
@@ -267,6 +339,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
+        made._received = received
         setattr(judge, _NOTE, made)
         return judge
 

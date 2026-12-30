@@ -225,12 +225,18 @@ class Layout:
             elif positions:
                 for point in positions:
                     point[1] += 1000
-            elif fields := list(changed.keys() - {"id"}):
+            elif fields := [n for n in changed if n != "id" and not self.fields[table][n]["link"]]:
                 name = min(fields)
                 changed[name] = 0 if changed[name] else 1
             else:
-                # A kind with no fields can only be inserted or removed.
+                # Removing a required target can invalidate another row.
                 before[table].pop(i)
+                for t, _, other in self.rows(before):
+                    for name, p in self.fields[t].items():
+                        if p.get("required") and p["link"]:
+                            targets = other.get(name)
+                            if row["id"] == targets or isinstance(targets, list) and row["id"] in targets:
+                                return None
         return before, {"crs": data["crs"], "units": data["units"], table: [row]}
 
     def smaller(self, data: Record) -> Iterator[Record]:
@@ -245,6 +251,7 @@ class Layout:
                 smaller[table].pop(i)
                 replacement = smaller[table][0]["id"] if merge else None
                 used = False
+                broken = False
                 for t, _, other in self.rows(smaller):
                     for name, p in self.fields[t].items():
                         ids = other.get(name)
@@ -252,12 +259,14 @@ class Layout:
                             if merge:
                                 other[name] = replacement
                             else:
+                                broken |= bool(p.get("required"))
                                 del other[name]
                             used = True
                         elif p["link"] == "several" and isinstance(ids, list) and row["id"] in ids:
                             other[name] = [replacement if v == row["id"] else v for v in ids if merge or v != row["id"]]
                             used = True
-                if not merge or used:
+                            broken |= bool(p.get("required") and not other[name])
+                if not broken and (not merge or used):
                     yield smaller
         for table, i, row in self.rows(data):
             for name in sorted(row.keys() - {"id"}):
@@ -274,6 +283,8 @@ class Layout:
                         smaller[table][i][name] = n
                         yield smaller
                 vertices = value.get("shell", []) if isinstance(value, dict) else value
+                if p["link"] and p.get("required") and isinstance(vertices, list) and len(vertices) <= 1:
+                    continue
                 if isinstance(vertices, list) and p["type"] != "point":
                     for j in range(len(vertices)):
                         if p["link"] or len(vertices) > (3 if p["type"] == "polygon" else 2):

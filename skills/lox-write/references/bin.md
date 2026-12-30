@@ -36,12 +36,18 @@ flag matters. At 801 mm either limit fails.
 `rules/bin_fill.py`
 
 ```python
-from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule
 
 from kinds import Bin
 
 
-@rule("bin.fill", version=1, limit=AtMost("max_level_mm", Length))
+@rule(
+    "bin.fill",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_level_mm", Length, value=800, range=(700, 900), why="Leave room to shut the lid."),
+    exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+)
 def bin_fill(bin: Bin) -> Measured:
     """Is the bin too full?"""
     return Measured(bin.level)
@@ -57,19 +63,9 @@ EXAMPLES = [
 ]
 ```
 
-`rules/bin_fill.toml`
-
-```toml
-severity = "warning"
-max_level_mm = 800
-range = [700, 900]
-why = "Leave room to shut the lid."
-except = [{ where = { open_top = true }, max_level_mm = 700 }]
-```
-
-Choose `error`, `warning` or `info`. Add `trial = true` to keep results
-under `tried` during review. A range permits local overrides. Give settings
-before any table header. Bump the rule version when its answers change.
+Choose `error`, `warning` or `info`. Add `trial=True` to keep results
+under `tried` during review. A range permits local overrides.
+Bump the rule version when its answers change.
 
 `map.json`
 
