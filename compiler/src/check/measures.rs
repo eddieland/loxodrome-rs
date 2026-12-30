@@ -257,7 +257,10 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let (answer, of) = self.search(mode, values, named, at, out)?;
+    let (answer, of, owner) = self.search(mode, values, named, at, out)?;
+    if owner.is_some() {
+      return Err(Problem::new(at, "use once_per_pair=True directly in a for loop"));
+    }
     let list = Type::List(Box::new(of));
     let gives = if mode == "near_if_covered" { list.maybe() } else { list };
     self.back(&gives, answer, at, out)?;
@@ -271,14 +274,21 @@ impl Body<'_, '_> {
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
-  ) -> Done<(u32, Type)> {
-    // A for loop can compile a search directly, without making a list.
+  ) -> Done<(u32, Type, Option<u32>)> {
+    // A direct loop keeps the origin to test pair ownership without evaluating
+    // it again.
     self.shared.used.calls.insert(mode.to_owned());
-    let ([kind, to, within], []) = (values, named) else {
-      return Err(Problem::new(
-        at,
-        "write `near(…, …, …)`: a kind, a place or a thing, and a length",
-      ));
+    let bad = || Problem::new(at, "write `near(…, …, …)`: a kind, a place or a thing, and a length");
+    let [kind, to, within] = values else { return Err(bad()) };
+    let once = match named {
+      [] => false,
+      [(key, option)] if mode == "near" && key == "once_per_pair" => {
+        let Kind::Bool(once) = option.kind else {
+          return Err(Problem::new(option.at, "write once_per_pair=True or leave it out"));
+        };
+        once
+      }
+      _ => return Err(bad()),
     };
     let number = match &kind.kind {
       Kind::Name(name) if !self.hides(name) => match self.item(name) {
@@ -289,7 +299,14 @@ impl Body<'_, '_> {
     };
     let number = number.ok_or_else(|| Problem::new(kind.at, "`near` takes a kind of the schema first"))?;
     let of = Type::Thing(self.shared.world.kinds[number].kinds.clone());
-    let word = match self.value(to, out)? {
+    let origin = self.value(to, out)?;
+    if once && origin != of {
+      return Err(Problem::new(
+        to.at,
+        "once_per_pair needs a thing of the kind being searched",
+      ));
+    }
+    let word = match origin {
       Type::Place if mode == "near_if_covered" => "near_place_if_covered",
       Type::Thing(_) if mode == "near_if_covered" => "near_thing_if_covered",
       Type::Place if mode == "near_drawn" => "near_place_drawn",
@@ -314,7 +331,7 @@ impl Body<'_, '_> {
     Self::word(word, out);
     out.push(set(answer));
     self.unless_known(answer, &Type::List(Box::new(of.clone())), Fault::Reach, at, out);
-    Ok((answer, of))
+    Ok((answer, of, once.then_some(from)))
   }
 
   /// Make a list of the engine with the numbers of all kinds that one covers.
