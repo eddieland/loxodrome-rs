@@ -14,7 +14,7 @@ use crate::session::Bound;
 
 #[derive(Default)]
 pub(super) struct Trace {
-  key: String,
+  pub(super) key: String,
   sources: origin::Sources,
   active: bool,
   ends: RefCell<Vec<Value>>,

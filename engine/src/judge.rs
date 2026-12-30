@@ -1390,6 +1390,14 @@ impl Rule {
       gap["cause"] = cause.into();
       gap["reason"] = "schema".into();
     }
+    // A shared search records one gap under the parent key. An explanation
+    // for any affected target needs that gap too, even after deduplication.
+    if let Some(trace) = self.focus()
+      && trace.pending.is_some()
+      && trace.key != key
+    {
+      self.explain_gap(emitted, Some(gap.clone()));
+    }
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
     if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {
