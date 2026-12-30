@@ -1,7 +1,8 @@
 # Six lox commands for a person and an agent
 
-Bare `lox` used to exit 2. It now shows how to start. The other five
-commands below give a person the same output as the released wheel.
+Bare `lox` now welcomes a person at a terminal. A pipe still gets
+the 0.1.0 usage error, including when an agent starts the command.
+The other five commands give a person the same output as the wheel.
 For an agent, a failed check now names the file and line, and a finding
 comes with the exact command to explain it.
 
@@ -10,13 +11,13 @@ newlines. The released wheel gave both readers the same answers.
 
 | Command | 0.1.0, both | Now, terminal | Now, agent |
 | --- | ---: | ---: | ---: |
-| `lox` | 2 / 221 | 0 / 480 | 0 / 607 |
+| `lox` | 2 / 221 | 0 / 480 | 2 / 221 |
 | `lox check .` | 1 / 109 | 1 / 109 | 1 / 413 |
 | `lox find . Bin.level` | 0 / 109 | 0 / 109 | 0 / 783 |
 | `lox try rules/bin_fill.py --map map.json` | 0 / 975 | 0 / 975 | 0 / 870 |
 | `lox judge . --map map.json` | 4 / 422 | 4 / 422 | 4 / 871 |
 | `lox explain bin.fill/B --map map.json` | 0 / 703 | 0 / 703 | 0 / 1,493 |
-| **Total characters** | **2,539** | **2,798** | **5,037** |
+| **Total characters** | **2,539** | **2,798** | **4,651** |
 
 On this small map the agent reads more characters to get structured
 evidence. The saving comes on large runs. The first ten of 500 findings
@@ -28,19 +29,21 @@ took 3,188 characters on stdout, compared with 128,195 for all 500.
 These are actual runs of the released 0.1.0 wheel and the review build
 based on `1f73d2a`. Both report package version 0.1.0. Each run started
 in a fresh copy of the [bin example](../skills/lox-write/references/bin.md).
-The terminal had a pseudo-terminal on stdout. The agent run simulated OpenCode with captured
-streams and `OPENCODE=1`. Neither supplied a format flag. The inputs
+The terminal had a pseudo-terminal on stdout. The agent run simulated
+OpenCode with captured streams and `OPENCODE=1`. Neither supplied a format flag. The inputs
 are the same in all four runs, including the deliberate mistake in step 2.
 
 The blocks preserve each stream separately. Identical captures share one
-block. Expand an agent response to see the exact JSON line and any stderr.
+block. For steps 2–6, expand the agent response to see the exact JSON line
+and any stderr.
 See [the command guide](command.md) for the explicit formats.
 
 ## 1. `lox`
 
-The old usage error goes to stderr. The new opening tells each reader which format won and why.
+Use `lox help` to request the welcome in a pipe. The usage error below
+goes to stderr. The terminal welcome goes to stdout.
 
-**Before, both readers · exit 2**
+**Before, both readers · After, agent · exit 2**
 
 `stdout` was empty.
 
@@ -73,19 +76,6 @@ lox help COMMAND for examples and exits. Override with --text, --json or LOX_OUT
 ```
 
 `stderr` was empty.
-
-<details>
-<summary>After, agent · exit 0 · 607 characters</summary>
-
-`stdout`
-
-```json
-{"cli":{"command":"lox","version":"0.1.0","ok":true,"exit":0,"problems":[],"next":"lox init"},"output":"Output: json (OPENCODE=1)","help":"Run map checks with lox COMMAND [OPTIONS].\nEmpty folder? lox init   Then lox check .   Then lox judge . --map map.json\nUse trusted sources. Builds import rules and may edit them.\n\n  Start    init describe find said\n  Write    check try watch fuzz profile\n  Inspect  judge explain report replay\n  Build    compile types layout schema-change upgrade\n  Shell    completion\n\nlox help COMMAND for examples and exits. Override with --text, --json or LOX_OUTPUT."}
-```
-
-`stderr` was empty.
-
-</details>
 
 ## 2. `lox check .`
 
