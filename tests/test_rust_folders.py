@@ -10,7 +10,7 @@ import random
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -49,6 +49,14 @@ def _run(program: Path, folder: Path, line: list[str]) -> subprocess.CompletedPr
     hidden = ("CLAUDECODE", "CODEX_THREAD_ID", "GEMINI_CLI", "LOX_OUTPUT", "OPENCODE", "PYTHONUNBUFFERED")
     env = {name: value for name, value in os.environ.items() if name not in hidden}
     return subprocess.run([program, *line], cwd=folder, env=env, capture_output=True, timeout=100)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Both commands share the cache of compiled modules."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
 
 
 @pytest.fixture(scope="module")
