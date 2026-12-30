@@ -139,6 +139,13 @@ about = "No rule reads it."
 links = "Property"
 about = "No rule reads it."
 
+[kind.Permit]
+about = "Permission to open a ride."
+
+[kind.Permit.signed]
+holds = "yes or no"
+about = "Has the inspector signed it?"
+
 [kind.Kerb]
 about = "One edge of a walk, drawn in the direction of travel."
 

@@ -18,7 +18,9 @@ export interface Result {
 export interface Finding extends Result {
   version: number;
   at: Place | null;
-  /** Ordered vertices when the pin lies on a temporary line made by the rule. */
+  /** No kind in the finding key has geometry. A null pin alone does not imply this. */
+  no_place?: true;
+  /** Vertices of the pin's joined line, or the first joined witness by label for no_place. */
   constructed?: Place[];
   /** One-based source row for a schema finding. */
   row?: number;
