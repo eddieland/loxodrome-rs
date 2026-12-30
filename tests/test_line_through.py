@@ -200,6 +200,9 @@ def test_a_join_on_a_walk_can_be_the_pin_or_a_witness(
     if missing:
         assert not compared.findings and (outcome["reason"], outcome["about"]) == ("missing_value", "path")
         assert "at" not in outcome and "no_place" not in outcome
+    else:
+        # Keep the 0.1.0 field order in native reports, including an explicit pin.
+        assert list(outcome)[3:6] == ["subjects", "at", "measured"]
     report = tmp_path / "report.html"
     result = subprocess.run(
         [Path(sys.executable).with_name("lox"), "report", file, "--out", report], capture_output=True, text=True

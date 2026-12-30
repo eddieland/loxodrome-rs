@@ -1691,11 +1691,13 @@ impl Rule {
     }
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
+    // Reserve the 0.1.0 slot for "at" before Pin::attach fills it.
     let mut finding = json!({
       "key": key,
       "rule": rule.id,
       "version": rule.version,
       "subjects": subjects,
+      "at": null,
       "measured": count,
       "unit": unit,
       "severity": held.severity.name(),
