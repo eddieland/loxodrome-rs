@@ -1,0 +1,75 @@
+# Quantity probes at 954d37f
+
+Run from the checkout root. No change to a package or compiler. `sites.txt`
+uses line numbers from this revision. The [study](../../docs/study-quantities.md)
+separates edition choices from what works today.
+
+## Does the spelling change the bits?
+
+On x86-64 Linux with the repository nightly and wasm32-unknown-unknown,
+Node 24.22.3, tsc 7.1.2 and Python 3.12.14 run `sh bench/quantities/probe.sh`.
+Uses a scratch directory under target. Expected output includes
+
+```text
+expected `Length`, found `Slope`
+expected `Length`, found `Option<Length>`
+163 target/quantities/typed.wasm
+1487 different raw grades using the old operation order
+4124 pairs agree in Python, native Rust, TS and Wasm
+```
+
+The first two errors are deliberate. TypeScript must also reject both
+calls (`@ts-expect-error`). The little classes stand in for generated
+kinds. Production TypeScript already brands [quantities](../../typescript/rules.ts)
+by name. Keep that brand even where two kinds have identical fields.
+Use methods for arithmetic, `a.equals(b)`, `a.compare(b)` and a typed
+comparator for sorting. Rust can implement checked division returning
+`Result` or use a function taking the subject for an arithmetic gap.
+
+Compare big-endian f64 hex for slope in mm/m, then its nearest whole
+mm/m (ties away, integer zero becomes +0). Compare gap status for both
+signed zero divisors. The NaN marker belongs only to this harness. A
+real rule needs the arithmetic reason, subject and usual control flow.
+4,096 seeded integral pairs, eight triples around ties or signed zero,
+two zero runs and two order witnesses. Python supplies the reference,
+Rust the shared object and Wasm, Node runs TS output and WebAssembly.
+A byte comparison covers the **entire** stripped raw versus typed Rust
+micro-module including both exports. Equal bytes give identical guest
+instructions here. No inference about full module size or host time.
+
+| Fall µm | Run µm | Today (mm / m) | (fall / run) × 1000 | (fall × 1000) / run |
+| ---: | ---: | ---: | ---: | ---: |
+| 500500 | 1000000 | 500.5 | 500.49999999999994 | 500.5 |
+| 506506 | 1012000 | 500.49999999999994 | 500.49999999999994 | 500.5 |
+
+The last row passes a 500 maximum today and fails in the last column
+with the very same nearest step. In the first row Python also passes
+today because `round` goes to even. The new operation could scale first
+for **Slope** and keep ordinary `a / b` for a ratio. Do not rewrite one
+into the other. These cases stay in the finite, small range. Require
+finite intermediates and check overflow before conversion. The test
+does not cover out-of-range casts, report encoding, geometry, compiled
+Python or TS, browser integration or the engine's replay logic.
+
+## What the existing compiler can do
+
+* [Operations](../../compiler/src/check/values.rs) refuse quantity by
+  quantity division and products. [Calls](../../compiler/src/check/calls.rs)
+  select zero on a zero divisor for part_of. A safe ratio needs a checked
+  divide. Preserve operand evaluation order and pending gaps.
+* [Sum](../../compiler/src/check/loops.rs) takes a quantity seed. Lower a
+  kind zero to the same constant. Keep its left fold even on Python versions
+  with a compensated float sum. Keep stable full-value comparisons. Avoid
+  comparator subtraction, unit conversions and pairwise tolerances.
+* [The unit table](../../schema/src/layout.rs) allows scale factors from
+  one up to but excluding 2⁵³ with at least one 1. Symbols begin with
+  an ASCII letter, then letters, digits, underscore or slash. Use
+  `[quantity.Slope]` with `units = { "mm/m" = 1, pct = 10 }`.
+  A percent sign belongs in a label. Reject ambiguous generated aliases and
+  [limit suffixes](../../engine/src/rule.rs). No affine units or automatic
+  product inference from text. Additional tables change the layout digest.
+* Keep counts integral. The primary count has an i64 slot. Where counts
+  cross f64 or JS, use at most ±(2⁵³−1) for interoperable whole arithmetic,
+  including intermediates. Distinguish TS whole and fractional expressions
+  in the compiler. Leave fractional readings as f64. No fast math,
+  reassociation or implicit snaps. Use the shared comparator for steps.
