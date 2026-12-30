@@ -8,16 +8,19 @@ import types
 import typing
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from math import isfinite, log, sqrt
-from typing import Any, TypeVar
+from typing import Any, Generic, Literal, NoReturn, Protocol
+
+from typing_extensions import TypeVar
 
 from loxodrome.rules import core
-from loxodrome.rules.drawing import Geometry
+from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
-from loxodrome.rules.quantities import Length, Quantity
-from loxodrome.rules.schema import Property, Schema, Thing
+from loxodrome.rules.quantities import Length, Quantity, _Threshold
+from loxodrome.rules.schema import Area, Line, Point, Property, Schema, Thing
 from loxodrome.rules.settings import Severity, Timing, When, snapshot
 
 #: What a rule can measure.
@@ -29,7 +32,7 @@ Judge = Callable[..., "Measured"]
 _Judge = TypeVar("_Judge", bound=Judge)
 
 
-class Limit:
+class Limit(_Threshold):
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
     Set value, range and why here or keep settings in the file beside the rule.
@@ -77,7 +80,23 @@ class Limit:
         return self.__settings or {}
 
 
-class AtMost(Limit):
+_T = TypeVar("_T", bound=Value, default=Any)
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """A reading and the declared limit for the engine to compare."""
+
+    reading: Value
+    limit: Limit
+
+    def __bool__(self) -> NoReturn:
+        raise TypeError(
+            f"a comparison with {self.limit.name} is no yes or no. Return check(…) and let the engine decide"
+        )
+
+
+class AtMost(Limit, Generic[_T]):
     """Allow the named maximum and everything below it.
 
     For a count use `AtMost("max_apples", value=3, why="Protect young branches.")`.
@@ -85,8 +104,11 @@ class AtMost(Limit):
     instead of a quantity type raises SchemaError.
     """
 
+    def __ge__(self, reading: _T) -> Comparison:
+        return Comparison(reading, self)
 
-class AtLeast(Limit):
+
+class AtLeast(Limit, Generic[_T]):
     """Allow the named minimum and everything above it.
 
     Omit `of` for a whole count. By default, `AtLeast("min_room_mm", Length)`
@@ -96,8 +118,20 @@ class AtLeast(Limit):
 
     stricter = -1
 
+    def __le__(self, reading: _T) -> Comparison:
+        return Comparison(reading, self)
 
-class Below(AtMost):
+
+# Preserve legacy isinstance checks. Strict limits expose only their own
+# comparison operator to a type checker.
+if typing.TYPE_CHECKING:
+    _Upper = Limit
+    _Lower = Limit
+else:
+    _Upper, _Lower = AtMost, AtLeast
+
+
+class Below(_Upper, Generic[_T]):
     """Require less than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
@@ -105,14 +139,22 @@ class Below(AtMost):
 
     break_at = True
 
+    def __gt__(self, reading: _T) -> Comparison:
+        return Comparison(reading, self)
 
-class Above(AtLeast):
+
+class Above(_Lower, Generic[_T]):
     """Require more than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
     """
 
     break_at = True
+
+    stricter = -1
+
+    def __lt__(self, reading: _T) -> Comparison:
+        return Comparison(reading, self)
 
 
 class Band(Limit):
@@ -156,6 +198,47 @@ _numbers: ContextVar[tuple[Limit, ...]] = ContextVar("numbers", default=())
 _Q = TypeVar("_Q", bound=Quantity)
 
 
+class _Fits(Above[_T], Below[_T], AtMost[_T], AtLeast[_T]):
+    """The signature supplies the direction when the rule is bound."""
+
+
+@typing.overload
+def limit(value: int, *, range: tuple[int, int] | None = None, why: str) -> _Fits[int]: ...
+@typing.overload
+def limit(value: _Q, *, exact: Literal[True], range: tuple[_Q, _Q] | None = None, why: str) -> _Fits[_Q]: ...
+@typing.overload
+def limit(value: _Q, *, round_to: _Q, range: tuple[_Q, _Q] | None = None, why: str) -> _Fits[_Q]: ...
+@typing.overload
+def limit(*, exact: Literal[True]) -> _Fits[Any]: ...
+@typing.overload
+def limit(*, round_to: _Q) -> _Fits[_Q]: ...
+@typing.overload
+def limit() -> _Fits[int]: ...
+def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
+    """Declare a threshold in a rule signature. Omit the value for a separate settings file."""
+    return _Fits(f"limit({value!r})")
+
+
+def at_most(reading: _T, limit: AtMost[_T]) -> Comparison:
+    """Allow equality at a maximum."""
+    return limit >= reading
+
+
+def at_least(reading: _T, limit: AtLeast[_T]) -> Comparison:
+    """Allow equality at a minimum."""
+    return limit <= reading
+
+
+def below(reading: _T, limit: Below[_T]) -> Comparison:
+    """Require strictly less than the limit."""
+    return limit > reading
+
+
+def above(reading: _T, limit: Above[_T]) -> Comparison:
+    """Require strictly more than the limit."""
+    return limit < reading
+
+
 def _one_edit(a: str, b: str) -> bool:
     if len(a) > len(b):
         a, b = b, a
@@ -196,13 +279,23 @@ def setting(name: str) -> int: ...
 def setting(name: str, of: type[_Q]) -> _Q: ...
 
 
-def setting(name: str, of: type[_Q] | None = None) -> _Q | int:
+@typing.overload
+def setting(value: _T, /, *, range: tuple[_T, _T] | None = None, why: str) -> _T: ...
+
+
+@typing.overload
+def setting() -> Any: ...
+
+
+def setting(name: str | Value | None = None, of: type[_Q] | None = None, **options: object) -> Quantity | int | None:
     """Read a named Input during a judgement.
 
     Omit `of` to get a count or give the declared quantity type, for
     example `setting("min_run_mm", Length)`. An undeclared name, a limit
     or a mismatched type raises SchemaError.
     """
+    if not isinstance(name, str):
+        return name
     value = core.rule_input(_slot(name, of, False))
     return of.of_base(value) if of else int(value)
 
@@ -232,7 +325,7 @@ class Rule:
         judge: Judge,
         *,
         version: int,
-        limit: AtMost | AtLeast | Band,
+        limit: AtMost | AtLeast | Below | Above | Band,
         numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
@@ -256,11 +349,15 @@ class Rule:
             raise SchemaError(f"`{judge.__name__}` does not say what it measures: write a text below its first line")
 
 
+_Plain = TypeVar("_Plain", bound=Callable[..., "Result"])
+
+
+@typing.overload
 def rule(
     id: str,
     *,
     version: int,
-    limit: AtMost | AtLeast | Band,
+    limit: AtMost | AtLeast | Below | Above | Band,
     numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
@@ -269,7 +366,38 @@ def rule(
     trial: bool | None = None,
     when: Timing | None = None,
     exceptions: list[When] | None = None,
-) -> Callable[[_Judge], _Judge]:
+) -> Callable[[_Judge], _Judge]: ...
+
+
+@typing.overload
+def rule(
+    id: str,
+    *,
+    version: int,
+    each: Any = None,
+    reach: Length | None = None,
+    horizon: Value | None = None,
+    severity: Severity | None = None,
+    trial: bool | None = None,
+    when: Timing | None = None,
+    exceptions: list[When] | None = None,
+) -> Callable[[_Plain], _Plain]: ...
+
+
+def rule(
+    id: str,
+    *,
+    version: int,
+    limit: AtMost | AtLeast | Below | Above | Band | None = None,
+    numbers: Iterable[Limit] = (),
+    each: Any = None,
+    reach: Length | None = None,
+    horizon: Value | None = None,
+    severity: Severity | None = None,
+    trial: bool | None = None,
+    when: Timing | None = None,
+    exceptions: list[When] | None = None,
+) -> Callable[..., Any]:
     """Declare which things a Python function measures and how to compare its result.
 
     The first annotated parameter selects the kind. For a link, give both
@@ -292,6 +420,8 @@ def rule(
     :raises SchemaError: For an invalid declaration, including missing rule text
         or a function whose annotations do not identify the subjects.
     """
+    if limit is None:
+        raise SchemaError("A plain check needs a checked source signature")
     # Capture values at the call, before a later statement can mutate a condition or a range.
     numbers = tuple(numbers)
     options = dict(severity=severity, trial=trial, when=when, exceptions=exceptions)
@@ -491,6 +621,92 @@ class Measured:
         for name, place in places.items():
             self.shown[name] = _place(place)
         return self
+
+
+class Checked(Measured):
+    """The measurements in one check."""
+
+
+class Skip(Measured):
+    """Leave this subject out. Format 3 keeps the reason in the source."""
+
+    def __init__(self, why: str) -> None:
+        if not why.strip():
+            raise SchemaError('Skip needs its reason as a text: Skip("…")')
+        super().__init__(None)
+        self.why = why
+
+
+class Done(Measured):
+    """Finish a rule that sends its answers with emit."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+
+
+@dataclass(frozen=True)
+class Gap:
+    """The map lacks evidence about this thing."""
+
+    reason: str
+    about: Thing
+
+
+Result = Checked | Skip | Done | Gap
+
+
+def _point(place: Ground | Point) -> Ground:
+    return place.place() if isinstance(place, Point) else place
+
+
+def check(
+    first: Comparison,
+    /,
+    *others: Comparison,
+    at: Ground | Point | None = None,
+    could_grow: Gap | None = None,
+    **places: Ground | Point,
+) -> Checked:
+    """Give all readings together. The first declared limit leads the finding."""
+    additional = [number.name for number in _numbers.get() if not isinstance(number, Input)]
+    values: dict[str, Value] = {}
+    for pair in (first, *others):
+        if not isinstance(pair, Comparison) or pair.limit.name in values:
+            raise SchemaError("give check(…) one comparison per limit")
+        values[pair.limit.name] = pair.reading
+    for key in additional:
+        if key not in values:
+            raise SchemaError(f"this check leaves out {key}")
+        also(key, values.pop(key))
+    if len(values) != 1:
+        raise SchemaError("give check(…) one comparison per limit")
+    result = Checked(next(iter(values.values())))
+    if could_grow is not None:
+        result.lower_bound(could_grow.reason, could_grow.about)
+    if at is not None:
+        result.at(_point(at))
+    result.show(**{key: _point(place) for key, place in places.items()})
+    return result
+
+
+def distance(a: Ground | Point | Line | Area, b: Ground | Thing) -> Length:
+    """Measure the minimum plan distance between places or drawings."""
+    return a.distance_to(b)
+
+
+class _SurveyedLine(Protocol):
+    @property
+    def geometry(self) -> GeoLineZ | GeoLineMaybeZ: ...
+
+
+def height_at(line: _SurveyedLine, place: Ground) -> Length:
+    """Interpolate height at a place on the line, raising NoVerdict for a missing sample."""
+    return line.geometry.height_at(place)
+
+
+def knows_height(line: _SurveyedLine, place: Ground) -> bool:
+    """Whether the survey has a height at this place."""
+    return line.geometry.knows_height(place)
 
 
 def logarithm(value: float, thing: Thing) -> float:
@@ -771,6 +987,21 @@ def _plain(value: Any) -> Any:
 
 
 __all__ = [
+    "Checked",
+    "Comparison",
+    "Done",
+    "Gap",
+    "Result",
+    "Skip",
+    "above",
+    "at_least",
+    "at_most",
+    "below",
+    "check",
+    "distance",
+    "height_at",
+    "knows_height",
+    "limit",
     "AtLeast",
     "AtMost",
     "Above",
