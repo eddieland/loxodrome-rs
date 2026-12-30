@@ -402,11 +402,19 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 
 With `[quantity.Angle]` the schema writer supplies the ordinary quantity
 `"Angle": {"mdeg": 1, "deg": 1000}` unless units are explicit. The
-[corner and angle helpers](docs/geometry.md#turns-at-corners) compile
-to existing words including `direction_deg` and `turn_deg`. Their readings
-are f64 millidegrees. There is no new import, format or core revision.
-Existing 0.1.0 modules run with their original layouts and measurements.
-Adding a quantity to an existing layout changes its digest as usual.
+[corner and angle helpers](docs/geometry.md#turns-at-corners) retain
+f64 millidegrees. `angle_between` uses `turn_deg`. Adding a quantity
+to an existing layout changes its digest as usual.
+
+`turns` imports one additional word,
+`vertex_turn_deg(line: i32, spot: i32) -> f64`. Supply a vertex of the
+line. It returns a signed turn in degrees in (−180, 180], right positive.
+Consecutive equal longitude and latitude count once at the first copy.
+Endpoints and later copies give positive infinity. A distinct leg with
+no bearing, or a line with no direction, gives NaN with reason `too_short`.
+Modules importing this word need an updated host. Core revision and
+format both stay at 3. Existing 0.1.0 modules run unchanged with their
+original layouts and measurements.
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 

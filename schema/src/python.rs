@@ -80,7 +80,7 @@ pub fn print(layout: &Layout) -> String {
     measure(&mut body, &mut names, &one);
   }
   if layout.angles() {
-    names.extend(["Line", "Place", "NoVerdict"]);
+    names.extend(["Line", "Place"]);
     body.push_str(crate::angles::PYTHON);
   }
   let abc = if body.contains(": Iterable[") {

@@ -97,6 +97,42 @@ pub fn direction_deg(place: &Place, towards: &Place) -> Known<Option<f64>> {
   Ok(degrees([place, towards].map(|one| north.project(one.ecef))))
 }
 
+// Only the first copy of a vertex looks ahead. Over a complete walk each
+// repeated position is visited at most twice. Never infer a repeat from a
+// missing bearing: different nanodegrees can project to the same micrometre.
+pub(crate) fn vertex_turn_deg(map: &Map, line: Thing, at: &Place) -> Known<Option<f64>> {
+  let short = TooShort(map.owner(at).unwrap_or(line));
+  let i = at.index;
+  let count = map.ecef(line).len();
+  if at.thing != line || at.part != 0.0 || i >= count {
+    return Err(short);
+  }
+  if i > 0 && map.vertex(line, i - 1) == at.position {
+    return Ok(None);
+  }
+  let Some(next) = (i + 1..count).find(|&j| map.vertex(line, j) != at.position) else {
+    return if i == 0 { Err(short) } else { Ok(None) };
+  };
+  let frame = LocalFrame::at(at.position);
+  let origin = frame.project(at.ecef);
+  let bearing = |j: usize| {
+    let other = map.ecef(line)[j];
+    if chord_m(at.ecef, other) > MAX_EXTENT_M {
+      return Err(short);
+    }
+    degrees([origin, frame.project(other)]).ok_or(short)
+  };
+  // Check the first leg even on a line with no interior vertex.
+  let forward = bearing(next)?;
+  if i == 0 {
+    return Ok(None);
+  }
+  // Both rays use north at the vertex. Shift their difference by half
+  // a turn so even an oblique exact reversal gives precisely +180.
+  let back = bearing(i - 1)?;
+  Ok(Some(turn_deg(180., turn_deg(back, forward))))
+}
+
 #[doc = include_str!("docs/geometry-line_direction_deg.md")]
 pub fn line_direction_deg(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<f64> {
   let place = on_line(map, home, line, place)?;

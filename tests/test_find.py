@@ -158,7 +158,9 @@ def test_angles_are_compiled_uses(compiled: Path) -> None:
     assert set(hits(compiled, "angle")) == {"chute.bend", "chute.shade"}
     assert list(hits(compiled, "measure:turns")) == ["chute.bend"]
     assert list(hits(compiled, "angle:max_bend_deg")) == ["chute.bend"]
-    assert set(hits(compiled, "angle:turn_deg")) == {"chute.bend", "chute.shade"}
+    assert list(hits(compiled, "angle:vertex_turn_deg")) == ["chute.bend"]
+    assert list(hits(compiled, "angle:turn_deg")) == ["chute.shade"]
+    assert list(hits(compiled, "measure:angle_between")) == ["chute.shade"]
     assert list(hits(compiled, "angle", "--without", "measure:line_direction_deg")) == ["chute.bend"]
 
 

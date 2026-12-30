@@ -94,7 +94,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 `place.distance_to(area)` is zero inside the area and on its edge. Use `border_distance(area, place)` to measure how far away the outline is from either side. Two drawings have distance zero when they touch, overlap or lie one inside the other. A drawing has distance zero to itself. A search around a drawing skips the drawing itself.
 
-Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
+Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `vertex_turn_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
 For [angles](docs/geometry.md#turns-at-corners) put `[quantity.Angle]` in the schema.
 Import `Angle`, `turns` and `angle_between` from `kinds`. Use

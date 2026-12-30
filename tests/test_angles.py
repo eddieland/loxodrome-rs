@@ -6,7 +6,7 @@ from copy import copy
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import AtMost, NoVerdict, SchemaError, core
+from loxodrome.rules import AtMost, NoVerdict, SchemaError, core, line_through
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
@@ -35,9 +35,11 @@ def test_signed_turns() -> None:
         for i in core.things(schema.kinds.index(Chute)):
             core.begin(i, -1)
             line = Chute(i)
-            if line.id == "flat":
-                with pytest.raises(NoVerdict, match="too_short"):
+            if line.id in {"flat", "hidden"}:
+                with pytest.raises(NoVerdict):
                     turns(line)
+                with pytest.raises(NoVerdict):
+                    turns(line_through(line.places()))
                 continue
             corners = turns(line)
             found[line.id] = [a.count("deg") for _, a in corners]
@@ -51,7 +53,7 @@ def test_signed_turns() -> None:
         assert found["left"] == [-90]
         assert found["right"] == [90]
         assert found["swing"] == [-90, 90]
-        assert found["back"] == [180]
+        assert found["back"] == found["tail"] == [180]
         assert found["pole"] == [90]
         assert found["tiny"] == [-90]
         assert -90.3 < found["over"][0] < -90.2
@@ -60,8 +62,12 @@ def test_signed_turns() -> None:
 def test_keep_the_full_turn_until_comparison() -> None:
     report = judge(USE, BENDS, record_passes=True)
     assert not report["stopped"]
-    assert [(g["key"], g["reason"]) for g in report["gaps"]] == [("chute.bend/flat", "too_short")]
-    back, over = report["findings"]
+    assert [(g["key"], g["reason"]) for g in report["gaps"]] == [
+        ("chute.bend/flat", "too_short"),
+        ("chute.bend/hidden", "too_short"),
+    ]
+    back, over, tail = report["findings"]
+    assert (tail["key"], tail["measured"]) == ("chute.bend/tail", 180)
     assert back["measured"] == 180
     assert over["key"] == "chute.bend/over"
     assert over["unit"] == "deg" and 90.2 < over["measured"] < 90.3

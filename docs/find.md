@@ -42,9 +42,10 @@ for missing data. **Possible** includes computed operands and inferred routes.
 Several routes can fit one field. The table gives a sample path for cycles.
 Profiles like `heights` and `height_above` share a call and can match together.
 The `angle` query uses declared Angle settings and compiled calls to
-`direction_deg`, `line_direction_deg` or `turn_deg`. For example,
-`lox find tests/park measure:turns` looks for a vertex walk with
-directions and turns. This and `measure:angle_between` are possible
+`direction_deg`, `line_direction_deg`, `vertex_turn_deg` or `turn_deg`.
+For example, `lox find tests/park measure:turns` looks for
+`vertex_turn_deg` or the earlier walk with directions and turns.
+This and `measure:angle_between` are possible
 matches because hand-written code can call the same engine words.
 Older and Rust modules can leave the type of an extra subject uncertain.
 The analysis uses built settings. It cannot prove a route feasible, apply

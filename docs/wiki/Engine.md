@@ -41,11 +41,13 @@ For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/
 ## Turns
 
 The [generated helpers](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/angles.rs)
-use the existing direction and turn words. For each interior vertex,
-take two bearings from that vertex and shift their signed difference
-by a half turn. Both use the same local north. The engine already
-uses pinned `libm::atan2` on whole micrometre components. The walk
-takes linear time and stores the results in the rule.
+use `turn_deg` for two bearings and one `vertex_turn_deg` call per
+drawn vertex for a line. At a corner the engine takes both bearings
+in one local frame and shifts their signed difference by a half turn.
+It uses pinned `libm::atan2` on whole micrometre components. Only the
+first copy of a repeated vertex looks ahead. If distinct coordinates
+lose their direction on the grid, the line gives a gap. The walk takes
+linear time and stores the results in the rule.
 See [the sign convention and grid estimates](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
 
 ## Does a strip enclose one area?

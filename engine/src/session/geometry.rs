@@ -139,6 +139,17 @@ pub fn direction_deg(place: i32, towards: i32) -> f64 {
   }))
 }
 
+/// Signed turn at a drawn vertex of this line. Positive infinity for an
+/// endpoint or repeated copy. Distinct positions without a bearing give
+/// a `too_short` gap, including on a line with only one leg.
+pub fn vertex_turn_deg(line: i32, spot: i32) -> f64 {
+  or_none(with(|session| {
+    let (line, at) = (session.touch(line)?, session.place(spot)?);
+    let answer = geometry::vertex_turn_deg(session.map()?, line, &at);
+    session.known(answer)
+  }))
+}
+
 /// Clockwise degrees in [0, 360) on the outgoing edge, or the last
 /// distinct edge at the end. NaN if no direction can be read.
 pub fn line_direction_deg(line: i32, place: i32) -> f64 {

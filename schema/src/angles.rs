@@ -13,14 +13,12 @@ impl Layout {
       && !self.measures.keys().any(|name| {
         matches!(
           camel(name).as_str(),
-          "DirectionDeg" | "TurnDeg" | "Turns" | "AngleBetween"
+          "VertexTurnDeg" | "TurnDeg" | "Turns" | "AngleBetween"
         )
       })
   }
 }
 
-// Both rays must start at the corner. Shift their difference by half a
-// turn, so even an oblique exact reversal goes through zero to +180.
 // Scale a unit *after* construction to keep fractional millidegrees.
 pub(crate) const PYTHON: &str = r#"
 
@@ -32,24 +30,10 @@ def angle_between(before: float, after: float) -> Angle:
 def turns(line: Line) -> list[tuple[Place, Angle]]:
     """Interior vertices and signed turns in order. Skip repeated positions. Right is positive."""
     result: list[tuple[Place, Angle]] = []
-    previous = line.start()
-    at = previous
-    started = False
-    for following in line.places():
-        forward = direction_deg(at, following)
-        if forward is None:
-            continue
-        if started:
-            back = direction_deg(at, previous)
-            if back is None:
-                raise NoVerdict("too_short", line)
-            change = turn_deg(180.0, turn_deg(back, forward))
+    for at in line.places():
+        change = vertex_turn_deg(line, at)
+        if change is not None:
             result.append((at, Angle(1, "deg") * change))
-        previous = at
-        at = following
-        started = True
-    if not started:
-        raise NoVerdict("too_short", line)
     return result
 "#;
 
@@ -62,23 +46,10 @@ export function angleBetween(before: number, after: number): Angle {
 /** Interior vertices and signed turns in order. Skip repeated positions. Right is positive. */
 export function turns(line: lox.Line): [lox.Place, Angle][] {
   const result: [lox.Place, Angle][] = [];
-  let previous = line.start();
-  let at = previous;
-  let started = false;
-  for (const following of line.places()) {
-    const forward = directionDeg(at, following);
-    if (forward === null) continue;
-    if (started) {
-      const back = directionDeg(at, previous);
-      if (back === null) throw lox.noVerdictOn("too_short", line);
-      const change = turnDeg(180, turnDeg(back, forward));
-      result.push([at, new Angle(1, "deg").times(change)]);
-    }
-    previous = at;
-    at = following;
-    started = true;
+  for (const at of line.places()) {
+    const change = vertexTurnDeg(line, at);
+    if (change !== null) result.push([at, new Angle(1, "deg").times(change)]);
   }
-  if (!started) throw lox.noVerdictOn("too_short", line);
   return result;
 }
 "#;
@@ -97,22 +68,11 @@ pub fn angle_between(before: f64, after: f64) -> loxodrome_rules::Known<Angle> {
 /// # Errors
 /// A missing direction or a line without any plan extent leaves a gap.
 pub fn turns(line: impl loxodrome_rules::Line) -> loxodrome_rules::Known<Vec<(loxodrome_rules::Place, Angle)>> {
-  use loxodrome_rules::{NoVerdict, Reason};
   let mut result = Vec::new();
-  let mut previous = None;
-  let mut at = line.start();
-  for following in line.places() {
-    let Some(forward) = direction_deg(at, following)? else { continue };
-    if let Some(place) = previous {
-      let back = direction_deg(at, place)?.ok_or_else(|| NoVerdict::on(Reason::TooShort, line))?;
-      let change = turn_deg(180., turn_deg(back, forward)?)?;
+  for at in line.places() {
+    if let Some(change) = vertex_turn_deg(line, at)? {
       result.push((at, Angle::new(1., "deg") * change));
     }
-    previous = Some(at);
-    at = following;
-  }
-  if previous.is_none() {
-    return Err(NoVerdict::on(Reason::TooShort, line));
   }
   Ok(result)
 }
@@ -134,7 +94,7 @@ mod tests {
     assert!(short.angles());
     assert!(read("test", &format!("{source}units='deg'")).is_err());
     assert!(!read("test", &format!("{source}units={{deg=1}}")).unwrap().angles());
-    for name in ["turns", "angle_between", "turn_deg", "direction_deg"] {
+    for name in ["turns", "angle_between", "turn_deg", "vertex_turn_deg"] {
       let custom = format!("{source}[measure.{name}]\nabout='Custom'\ntakes={{x='number'}}\ngives='number'");
       let layout = read("test", &custom).unwrap();
       assert!(!layout.angles());

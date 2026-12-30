@@ -221,7 +221,7 @@ stays unknown and a gap identifies the source drawing. See the
 [walk outline and middle](python/write.md#join-places).
 TypeScript has `lineThrough` and Rust has `loxodrome_rules::line_through`.
 
-The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg`, `vertex_turn_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](../schema/src/engine.toml) says what each gives. In Python:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
@@ -255,7 +255,7 @@ Add a table heading `[quantity.Angle]` on its own in `schema.toml`. This
 supplies `units = { mdeg = 1, deg = 1000 }`. Keep that line if you already
 have it. Rebuild after adding a quantity. The generated `kinds` now
 includes `Angle`, `turns` and `angle_between`. An existing nonstandard
-scale or a custom measurement shadowing either helper, `direction_deg`
+scale or a custom measurement shadowing either helper, `vertex_turn_deg`
 or `turn_deg`, keeps its own meaning and disables the pair of helpers.
 
 For a maximum in either direction, take the **absolute value before
@@ -294,12 +294,17 @@ To detect a swing keep the signs in order. Choose a minimum meaningful
 change before counting sign changes near zero or a reversal.
 
 Each pair is a place and an Angle. Visit interior vertices in drawing
-order, including straight continuations. Consecutive coincident positions
-on the projected micrometre grid count once, at the first copy. A–B–B–C
-still has the bend at B. A–B–A has one reversal. Endpoints never form
-an extra corner. A single leg gives an empty list. If no leg resolves,
-expect `too_short` or a schema gap for an invalid drawing. Heights play
-no part. A direction beyond the 20 km chord limit gives a gap.
+order, including straight continuations. Consecutive positions with
+the same longitude and latitude in nanodegrees count once, at the first
+copy. Heights play no part. A–B–B–C still has the bend at B. A–B–A has
+one reversal. Endpoints never form an extra corner. A single resolved
+leg gives an empty list.
+
+If two distinct positions project to the same micrometre, skipping that
+leg could hide a reversal. In that case `turns` gives a `too_short` gap
+for the line, even if other corners have bearings. The same applies
+if the whole line has no direction or a leg exceeds the 20 km chord
+limit. An invalid drawing can give a schema gap earlier.
 
 **Two kerbs meeting at B.** Take `a = direction_deg(B, A)` and
 `b = direction_deg(B, C)` pointing out from the junction. If either
