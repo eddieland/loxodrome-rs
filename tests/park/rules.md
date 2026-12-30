@@ -38,4 +38,5 @@
 | [`walk_first`](rules::walk_first::judge) | [`AtMost(max_paces)`](rules::walk_first::RULE) | Take the first by id, skipping an empty list. [Cases](rules::walk_first::examples) |
 | [`walk_middle`](rules::walk_middle::judge) | [`AtLeast(min_length_mm)`](rules::walk_middle::RULE) | Mark the middle of the join between kerb midpoints. [Cases](rules::walk_middle::examples) |
 | [`walk_outline`](rules::walk_outline::judge) | [`AtMost(max_crossings)`](rules::walk_outline::RULE) | Count self contacts on the closed walk. [Cases](rules::walk_outline::examples) |
+| [`walk_pace`](rules::walk_pace::judge) | [`AtMost(max_pace)`](rules::walk_pace::RULE) | Pin the pace at the start of the first required kerb. [Cases](rules::walk_pace::examples) |
 | [`walk_sideways`](rules::walk_sideways::judge) | [`AtMost(max_others)`](rules::walk_sideways::RULE) | Count reachable walks once, excluding the start. [Cases](rules::walk_sideways::examples) |

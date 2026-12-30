@@ -13,10 +13,10 @@ def walk_sideways(walk: Walk) -> Measured:
 def route(*beside: str) -> list[Drawn]:
     """Join B and C across K and choose the direct links from A."""
     return [
-        draw(Walk, "A", [(0, 0), (1, 0)], beside=list(beside), left="L", right="R"),
-        draw(Walk, "B", [(0, 1), (1, 1)], beside=[], left="K", right="R"),
-        draw(Walk, "C", [(0, 2), (1, 2)], beside=[], left="L", right="K"),
-        draw(Walk, "D", [(0, 3), (1, 3)], beside=[], left="L", right="R"),
+        draw(Walk, "A", [(0, 0), (1, 0)], beside=list(beside), left="L", right="R", kerb=["L", "R"]),
+        draw(Walk, "B", [(0, 1), (1, 1)], beside=[], left="K", right="R", kerb=["K", "R"]),
+        draw(Walk, "C", [(0, 2), (1, 2)], beside=[], left="L", right="K", kerb=["L", "K"]),
+        draw(Walk, "D", [(0, 3), (1, 3)], beside=[], left="L", right="R", kerb=["L", "R"]),
         draw(Kerb, "K", [(0, 1.5), (1, 1.5)]),
         draw(Kerb, "L", [(0, 4), (1, 4)]),
         draw(Kerb, "R", [(0, -1), (1, -1)]),

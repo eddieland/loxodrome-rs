@@ -22,6 +22,7 @@ pub fn examples() -> Vec<Example> {
       Walk::draw(id, &[(0., y), (1., y)])
         .with(Walk::LEFT, left)
         .with(Walk::RIGHT, right)
+        .with(Walk::KERB, [left, right])
     };
     let kerb = |id, y| Kerb::draw(id, &[(0., y), (1., y)]);
     [
@@ -38,6 +39,7 @@ pub fn examples() -> Vec<Example> {
     Walk::draw("A", &[(0., 0.), (1., 0.)])
       .with(Walk::LEFT, "L")
       .with(Walk::RIGHT, "R")
+      .with(Walk::KERB, ["L", "R"])
   };
   vec![
     example(

@@ -2,7 +2,7 @@
 
 use loxodrome_rules::{AtMost, Example, Judged, Rule, example, in_order, measured, nothing};
 
-use crate::kinds::Walk;
+use crate::kinds::{Kerb, Walk};
 
 pub const RULE: Rule<i64> = Rule::new("walk.first", 1, AtMost("max_paces"));
 
@@ -13,14 +13,18 @@ pub fn judge(walk: Walk) -> Judged<i64> {
 }
 
 pub fn examples() -> Vec<Example> {
-  let a = || Walk::draw("A", &[(0., 0.), (1., 0.)]);
+  let edge = || Kerb::draw("K", &[(0., 3.), (1., 3.)]);
+  let a = || Walk::draw("A", &[(0., 0.), (1., 0.)]).with(Walk::KERB, ["K"]);
   let pair = |b: i64, c: i64| {
     [
+      edge(),
       a().with(Walk::BESIDE, ["C", "B"]),
       Walk::draw("C", &[(0., 2.), (1., 2.)])
+        .with(Walk::KERB, ["K"])
         .with(Walk::PACE, c)
         .with(Walk::BESIDE, []),
       Walk::draw("B", &[(0., 1.), (1., 1.)])
+        .with(Walk::KERB, ["K"])
         .with(Walk::PACE, b)
         .with(Walk::BESIDE, []),
     ]
@@ -30,6 +34,6 @@ pub fn examples() -> Vec<Example> {
     example("Swap the paces", pair(9, 3)).fails("A", 9, (0., 0.)),
     example("At the limit", pair(5, 9)),
     example("One over", pair(6, 3)).fails("A", 6, (0., 0.)),
-    example("Unknown list", [a()]).no_verdict("A", "missing_link"),
+    example("Unknown list", [a(), edge()]).no_verdict("A", "missing_link"),
   ]
 }

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from loxodrome.rules.fuzz.maps import Record
+from loxodrome.rules.settings import read
 
 _WEIGHT = {"id": 3, "title": 4, "message": 3, "operation": 3, "why": 2, "comment": 2, "example": 1}
 _COMMON = frozenset(
@@ -67,7 +68,7 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
         add("message", rule["when"], file)
     for example in section.get("examples", []):
         add("example", example["name"], file)
-    settings = file.with_suffix(".toml")
+    settings = read(file).path
     for item in [rule["limit"], *rule["numbers"], *rule.get("ends", []), *rule.get("exceptions", [])]:
         if why := item.get("why"):
             add("why", why, schema if item.get("shared") else settings)

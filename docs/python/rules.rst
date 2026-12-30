@@ -11,6 +11,8 @@ Declare a rule
 
 .. autofunction:: rule
 
+.. autoclass:: When
+
 .. autoclass:: AtMost
    :members:
 

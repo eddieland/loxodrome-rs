@@ -1,7 +1,0 @@
-severity = "error"
-min_visits = 1
-why = "Shallow sand needs a recent inspection."
-
-[numbers]
-max_reply_s = { value = 86400, why = "Trust the register for one day." }
-max_visit_s = { value = 2592000, why = "Count inspections in the last 30 days." }

@@ -15,30 +15,38 @@ fn layout() -> String {
 
 /// A rule on frames whose `judge` has this body, after which it measured 1 mm.
 fn module(version: i32, body: &str) -> Vec<u8> {
-  module_with(version, body, "", None)
+  module_with(version, body, "", None, None)
 }
 
 /// The same with more parts, and built for another schema.
-fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> Vec<u8> {
+fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>, link: Option<&str>) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let section = json!({
     "format": 3, "words_of_core": 3, "schema": schema.unwrap_or(&layout.digest()), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"], "examples": [],
     "rule": {"numbers": [],
-      "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": null, "exceptions": [],
+      "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": link, "exceptions": [],
       "limit": {"name": "min_mm", "value": {"count": 5, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "So"},
     },
   });
   let section = section.to_string().replace('\\', "\\\\").replace('"', "\\\"");
   let all = format!(
     r#"(module
+      (import "core" "line_new" (func $line (result i32)))
+      (import "core" "line_extend" (func $extend (param i32 i32 i32) (result i32)))
+      (import "core" "line_add" (func $append (param i32 i32) (result i32)))
       (import "core" "line_length" (func $line_length (param i32) (result f64)))
       (import "core" "position_count" (func $position_count (param i32) (result i32)))
       (import "core" "place_on" (func $place_on (param i32 i32) (result i32)))
       (import "core" "place_distance" (func $place_distance (param i32 i32) (result f64)))
+      (import "core" "list_new" (func $new (result i32)))
+      (import "core" "list_add" (func $add (param i32 f64) (result i32)))
+      (import "core" "along_open" (func $open (param i32 i32 i32) (result i32)))
+      (import "core" "along_slice" (func $slice (param i32 i32 f64 f64) (result i32)))
+      (import "core" "along_stat" (func $stat (param i32 i32 f64) (result f64)))
       (memory (export "memory") 1)
       (global $calls (mut i32) (i32.const 0))
-      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32)
+      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32) (local $p i32) (local $before f64)
         (f64.store (i32.const 16) (f64.const 1000)) (i32.store (i32.const 24) (i32.const -1)) {body} (i32.const 0))
       {parts}
       (@custom "rule" "{section}"))"#
@@ -191,7 +199,7 @@ fn a_rule_that_stops_is_compared_with_nothing() {
 
 #[test]
 fn an_older_module_for_another_schema_is_left_out() {
-  let older = module_with(1, "", "", Some("0000000000000000"));
+  let older = module_with(1, "", "", Some("0000000000000000"), None);
   let rule = look(&module(2, ""), Some(&older));
   let why = rule["compared"][0]["why_not"].as_str();
   assert!(
@@ -248,7 +256,7 @@ fn odd_modules_stop_nobody() {
   let script = r#"(func (export "frames") (result i32) (i32.const -2))
     (func (export "function") (param i32 i32) (result i32) (i32.const -2))"#;
   for parts in [asks, script] {
-    let rule = look(&module_with(1, &times(100_000, ""), parts, None), None);
+    let rule = look(&module_with(1, &times(100_000, ""), parts, None, None), None);
     assert_eq!((&rule["stopped"], &rule["judged"]), (&Value::Null, &json!(3)), "{rule}");
   }
 }
@@ -342,4 +350,157 @@ fn a_cost_says_if_it_grows_faster_than_a_thing() {
   );
   let twice = twice(&each).expect("it is steep");
   assert!((3.5..4.5).contains(&twice), "{twice}");
+}
+
+#[test]
+fn repeated_profiles_depend_on_the_lines_and_arguments_not_the_handles() {
+  let body = r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $n (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 2) (f64.convert_i32_s (local.get $one))))"#;
+  let bytes = module(1, body);
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  for map in ["first", "second"] {
+    profile.look_at(map, ROWS, 2, Duration::ZERO).unwrap();
+  }
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  let across = rule["across"].as_array().unwrap();
+  let find = |name: &str| across.iter().find(|one| one["word"] == name).unwrap();
+  assert_eq!(find("along_open")["repeats"], 4);
+  assert_eq!(find("along_stat")["repeats"], 4);
+  assert_eq!(find("along_stat")["calls"], 18);
+  assert_eq!(word(rule, "along_stat")["again"], 6);
+  assert_eq!(find("along_stat")["lines"][0]["repeats"], 4);
+  assert!(find("along_stat")["ms"].is_number());
+  assert!(table(&report).contains("across judgements"));
+}
+
+#[test]
+fn equal_means_repeat_within_one_judgement_even_on_fresh_slices() {
+  let body = r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (local.set $n (call $slice (local.get $p) (i32.const 0) (f64.const 10) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (local.set $n (call $slice (local.get $p) (i32.const 0) (f64.const 10) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))"#;
+  let rule = look(&module(1, body), None);
+  assert_eq!(rule["repeats_lower_bound"], false);
+  assert!(table(&json!({"rules": [rule]})).contains("50 %  along_stat"));
+  for name in ["along_slice", "along_stat"] {
+    let one = word(&rule, name);
+    assert_eq!(one["calls"], 6);
+    assert_eq!(one["again"], 3);
+    let across = rule["across"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|one| one["word"] == name)
+      .unwrap();
+    assert_eq!(across["repeats"], 2);
+    let again = rule["again"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|one| one["word"] == name)
+      .unwrap();
+    assert_eq!(again["times"], 2);
+    assert_eq!(again["of"], "");
+  }
+}
+
+#[test]
+fn keep_counting_calls_and_known_repeats_after_the_limit() {
+  // A common question before and after a different run of 12,000 per thing.
+  let common = "(drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))";
+  let distinct = times(
+    12_000,
+    r#"(drop (call $stat (local.get $p) (i32.const 2)
+    (f64.convert_i32_u (i32.add (i32.mul (local.get $one) (i32.const 12000)) (local.get $n)))))"#,
+  );
+  let body = format!(
+    r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    {common} {distinct} {common}"#
+  );
+  let bytes = module(1, &body);
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  profile.look_at("some", ROWS, 1, Duration::ZERO).unwrap();
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  assert_eq!(word(rule, "along_stat")["calls"], 36_006);
+  assert_eq!(word(rule, "along_stat")["again"], 3);
+  let stats = rule["across"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|one| one["word"] == "along_stat")
+    .unwrap();
+  assert_eq!(stats["calls"], 36_006);
+  assert_eq!(stats["repeats"], 2);
+  // One list prefix, one profile and one common mean also need entries.
+  assert_eq!(rule["repeat_limit"], 32_768);
+  assert_eq!(stats["untracked"], 36_000 + 3 - 32_768);
+  assert_eq!(stats["lines"][0]["untracked"], stats["untracked"]);
+  assert_eq!(rule["repeats_lower_bound"], true);
+  assert!(table(&report).contains("lower bound"));
+}
+
+#[test]
+fn a_joined_line_can_grow_between_two_calls() {
+  let body = r#"
+    (local.set $p (call $line))
+    (local.set $n (call $place_on (local.get $one) (i32.const 0)))
+    (drop (call $extend (local.get $p) (local.get $n) (call $place_on (local.get $one) (i32.const 1))))
+    (local.set $before (call $line_length (local.get $p)))
+    (drop (call $place_distance (local.get $n) (call $place_on (local.get $p) (i32.const -1))))
+    (drop (call $append (local.get $p) (local.get $n)))
+    (if (f64.le (call $line_length (local.get $p)) (local.get $before)) (then unreachable))
+    (drop (call $place_distance (local.get $n) (call $place_on (local.get $p) (i32.const -1))))
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.convert_i32_u (local.get $p))))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))"#;
+  let rule = look(&module(1, body), None);
+  assert_eq!(rule["stopped"], Value::Null);
+  assert_eq!(word(&rule, "line_length")["calls"], 6);
+  assert_eq!(word(&rule, "along_stat")["calls"], 6);
+  for name in ["line_length", "place_on", "place_distance", "along_stat"] {
+    assert_eq!(word(&rule, name)["again"], 0, "{name}");
+  }
+  assert_eq!(rule["across"], json!([]));
+  assert!(table(&json!({"rules": [rule]})).contains("temporary lines"));
+}
+
+#[test]
+fn each_occurrence_of_a_written_link_is_a_judgement() {
+  let rows = r#"{"crs":"OGC:CRS84",
+    "net":[{"id":"N","geometry":[[0,0],[0,1000]],"posts":["P","P"]}],
+    "post":[{"id":"P","geometry":[0,0]}]}"#;
+  let body = times(3, "(drop (call $line_length (local.get $one)))");
+  let bytes = module_with(1, &body, "", None, Some("posts"));
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  profile.look_at("links", rows, 1, Duration::ZERO).unwrap();
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  assert_eq!(rule["judged"], 2);
+  let length = word(rule, "line_length");
+  assert_eq!(length["calls"], 6);
+  assert_eq!(length["again"], 4);
+  assert_eq!(length["each"], 3.0);
+  assert_eq!(rule["across"][0]["calls"], 6);
+  assert_eq!(rule["across"][0]["repeats"], 1);
+  assert_eq!(rule["each"]["count"], 2);
+  for link in rule["each"]["worst"].as_array().unwrap() {
+    assert_eq!(link["ids"], json!(["N", "P"]));
+    assert_eq!(link["calls"], 3);
+  }
 }

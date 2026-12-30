@@ -59,10 +59,15 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A kind, including inherited uses | `Swing` |
 | A field anywhere, on the judged thing, or reached from it | `Swing.seats`, `direct:Swing.seats`, `via:Pit.depth` |
 | A link in either direction, outwards or back | `Frame.posts`, `forward:Frame.posts`, `reverse:Frame.posts` (also `Post.carries`) |
+| A use of any required forward link or a particular one, including a reverse traversal | `required:link`, `required:Walk.kerb` |
 | A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
+
+`lox find tests/park required:Walk.kerb` finds `walk.pace` by the link
+declaration and compiled use. A read minimum alone does not match.
+Rules that never use the link can still get a gap on a rejected row.
 
 `--unused` lists kinds, fields and links with no candidate rule.
 `--only Chute` allows only map fields and links of chutes. Give individual

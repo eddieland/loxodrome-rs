@@ -37,7 +37,7 @@ def _side(kerb: Kerb) -> list[Place]:
 
 def _walk(*left: tuple[float, float]) -> list[Drawn]:
     return [
-        draw(Walk, "W", [(0, 1.5), (10, 1.5)], left="WL", right="WR"),
+        draw(Walk, "W", [(0, 1.5), (10, 1.5)], left="WL", right="WR", kerb=["WL", "WR"]),
         draw(Kerb, "WL", list(left)),
         draw(Kerb, "WR", [(0, 0), (10, 0)]),
     ]

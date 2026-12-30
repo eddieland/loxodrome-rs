@@ -4,11 +4,12 @@
 /** On these things each of them is judged. Some values are not known, and some are none. */
 export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
+  kerb: [{ id: "K", geometry: [[0, 0, null], [100, 0, null]] }],
   walk: [
-    { id: "A", geometry: [[0, 0], [100, 0]], beside: ["C", "B", "A", "C"], pace: 4 },
-    { id: "C", geometry: [[0, 0], [300, 0]], beside: ["B"], pace: 8 },
-    { id: "B", geometry: [[0, 0], [200, 0]], beside: ["A"], pace: 8 },
-    { id: "D", geometry: [[0, 0], [200, 0]], beside: ["D"] },
+    { id: "A", geometry: [[0, 0], [100, 0]], kerb: ["K"], beside: ["C", "B", "A", "C"], pace: 4 },
+    { id: "C", geometry: [[0, 0], [300, 0]], kerb: ["K"], beside: ["B"], pace: 8 },
+    { id: "B", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["A"], pace: 8 },
+    { id: "D", geometry: [[0, 0], [200, 0]], kerb: ["K"], beside: ["D"] },
   ],
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [

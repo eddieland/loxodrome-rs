@@ -164,6 +164,7 @@ checked(park, "target/walk_sideways", 3);
 checked(park, "target/frame_posts", 3);
 checked(park, "target/permit_signed", 3);
 checked(park, "target/frame_sheet", 3);
+checked(park, "target/walk_pace", 5);
 checked(park, "target/post_pair", 2);
 // B ends within 2 m, but starts beyond the local plane for a pin.
 const aprons = checked(park, "target/post_apron", 2);

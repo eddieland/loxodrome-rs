@@ -124,7 +124,7 @@ def test_keep_the_route_across_batches_and_reversed_places(tmp_path: Path) -> No
     right[-1][0] = -10000
     rows = {
         "crs": "OGC:CRS84",
-        "walk": [{"id": "W", "geometry": [[5000, 0], [5000, 512000]], "left": "L", "right": "R"}],
+        "walk": [{"id": "W", "geometry": [[5000, 0], [5000, 512000]], "left": "L", "right": "R", "kerb": ["L", "R"]}],
         "kerb": [{"id": "L", "geometry": left}, {"id": "R", "geometry": right}],
     }
     file = tmp_path / "outline.lox"

@@ -265,7 +265,7 @@ class Judge:
     """
 
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
-        """`profile` is the text of a file that lies on top of the one beside the rule."""
+        """`profile` is the text of a file that lies on top of the author settings."""
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None

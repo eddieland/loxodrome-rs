@@ -22,7 +22,7 @@ def network() -> dict[str, Any]:
     return dict(
         crs="OGC:CRS84",
         walk=[
-            dict(id=t, geometry=[[i * 1000, 0], [i * 1000, 500]], beside=list(ids))
+            dict(id=t, geometry=[[i * 1000, 0], [i * 1000, 500]], kerb=["K"], beside=list(ids))
             for i, (t, ids) in enumerate(links.items())
         ],
     )

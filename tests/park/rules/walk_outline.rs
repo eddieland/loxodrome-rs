@@ -27,7 +27,8 @@ pub fn examples() -> Vec<Example> {
     vec![
       Walk::draw("W", &[(0., 1.5), (10., 1.5)])
         .with(Walk::LEFT, "WL")
-        .with(Walk::RIGHT, "WR"),
+        .with(Walk::RIGHT, "WR")
+        .with(Walk::KERB, ["WL", "WR"]),
       Kerb::draw("WL", left),
       Kerb::draw("WR", &[(0., 0.), (10., 0.)]),
     ]

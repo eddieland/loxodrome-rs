@@ -113,14 +113,14 @@ const ALL: &[Word] = &[
   all(asks("crossings", "where two lines cross", &[Thing, Thing])),
   all(asks("own_crossings", "where a line crosses itself", &[Thing])),
   word("along_open", "starts measuring along lines", &[Other, Other, Other]),
-  word(
+  asks(
     "along_slice",
     "selects a stretch of a profile",
     &[Other, Other, Other, Other],
   ),
-  word("along_read", "finds a reading along a line", &[Other, Other, Other]),
-  word("along_stat", "summarizes a stretch", &[Other, Other, Other]),
-  word("along_walk", "lists the readings along a line", &[Other]),
+  asks("along_read", "finds a reading along a line", &[Other, Other, Other]),
+  asks("along_stat", "summarizes a stretch", &[Other, Other, Other]),
+  asks("along_walk", "lists the readings along a line", &[Other]),
   word("along_budget", "limits the steps to measure along lines", &[Other]),
   word("along_steps", "counts the steps to measure along lines", &[]),
   word(

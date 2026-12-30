@@ -166,7 +166,7 @@ about = "Direction of travel."
 
 [kind.Walk.pace]
 holds = "whole number"
-about = "Paces per mark."
+about = "Steps per minute."
 
 [kind.Walk.beside]
 links = "Walk"
@@ -179,6 +179,11 @@ about = "The kerb on the left."
 [kind.Walk.right]
 link = "Kerb"
 about = "The kerb on the right."
+
+[kind.Walk.kerb]
+links = "Kerb"
+required = true
+about = "Kerbs in walking order."
 
 [kind.Kerb.left_of]
 links = "Walk"

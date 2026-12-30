@@ -16,7 +16,7 @@ Properties and kinds have numbers. The [shared compiler](https://github.com/eddi
 
 The Rust compiler produces a module without the rule description. `lox-schema finish` ([`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/module.rs)) adds it. The [[Python Compiler]] writes the section itself for Python and TypeScript. For Rust, `finish` does the following.
 
-1. It combines the rule's declaration with the limit, severity and exceptions from the adjacent settings file.
+1. It combines the rule's declaration with the limit, severity and exceptions from the Python decorator or adjacent settings file.
 2. It checks the schema and helper digests against the current files.
 3. It writes the `rule` section and removes function names and debug information.
 

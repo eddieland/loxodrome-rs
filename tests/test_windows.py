@@ -78,6 +78,7 @@ def test_a_table_still_has_to_be_present_and_a_link_list_has_to_be_known() -> No
 
 def test_the_generated_header_names_concrete_tables_and_the_forward_property() -> None:
     types = typescript(PARK.schema)
+    assert "kerb: [string, ...string[]];" in types
     assert "covers?:" in types
     assert 'incoming_m?: Partial<Record<"frame.posts" | "walk.left" | "walk.right", number>>' in types
     kinds = next(line for line in types.splitlines() if "kinds?: Partial" in line)
@@ -110,12 +111,15 @@ def timeline(names: list[str], initial: Rows, *edits: Rows) -> Rows:
 
 
 def ordered() -> Rows:
-    a = dict(id="A", geometry=[[0, 0], [1000, 0]])
-    b = dict(id="B", geometry=[[20000, 0], [21000, 0]], beside=[])
+    a = dict(id="A", geometry=[[0, 0], [1000, 0]], kerb=["K"])
+    b = dict(id="B", geometry=[[20000, 0], [21000, 0]], kerb=["K"], beside=[])
     c = dict(b, id="C", pace=9)
     return timeline(
         ["walk.first"],
-        dict(walk=[dict(a, beside=["C", "B"]), c, dict(b, pace=3)]),
+        dict(
+            walk=[dict(a, beside=["C", "B"]), c, dict(b, pace=3)],
+            kerb=[dict(id="K", geometry=[[0, 0, None], [1000, 0, None]])],
+        ),
         dict(walk=[dict(b, pace=9), dict(c, pace=3)]),
         dict(walk=[dict(a, beside=["B", "C", "B"]), b]),
         dict(walk=[dict(b, pace=5)], removed=["C"]),
@@ -141,9 +145,9 @@ def test_first_needs_all_targets_but_only_one_pace() -> None:
 
 def sideways() -> Rows:
     line = [[0, 0], [1000, 0]]
-    a = dict(id="A", geometry=line, left="L", right="R", beside=["D", "B", "A", "B"])
-    b = dict(a, id="B", geometry=[[20000, 0], [21000, 0]], left="K", beside=[])
-    c = dict(a, id="C", geometry=[[30000, 0], [31000, 0]], right="K", beside=[])
+    a = dict(id="A", geometry=line, left="L", right="R", kerb=["L", "R"], beside=["D", "B", "A", "B"])
+    b = dict(a, id="B", geometry=[[20000, 0], [21000, 0]], left="K", kerb=["K", "R"], beside=[])
+    c = dict(a, id="C", geometry=[[30000, 0], [31000, 0]], right="K", kerb=["L", "K"], beside=[])
     d = dict(a, id="D", beside=[])
     kerbs = [dict(id=k, geometry=[[x, y, None] for x, y in line]) for k in "KLR"]
     return timeline(
@@ -190,6 +194,74 @@ def installations() -> Rows:
         dict(post=[]),
         dict(post=[dict(id="P", geometry=[98000, 0], age_group=None)]),
     )
+
+
+def kerbs() -> Rows:
+    walk = dict(id="W", geometry=[[0, 0], [1000, 0]], pace=100)
+    edge = dict(id="K", geometry=[[120000, 0, None], [130000, 0, None]])
+    return timeline(
+        ["walk.pace"],
+        dict(walk=[walk]),
+        dict(walk=[dict(walk, kerb=[])]),
+        dict(walk=[dict(walk, kerb=["K"])]),
+        dict(kerb=[]),
+        dict(covers=dict(shell=SHELL)),
+        dict(kerb=[edge]),
+        dict(walk=[dict(walk, pace=101, kerb=["K", "K"])]),
+        dict(walk=[walk]),
+    )
+
+
+def test_require_a_written_id_then_follow_it() -> None:
+    omitted, empty, absent, missing, cut, linked, fast, broken = replay(kerbs())
+    assert omitted["findings"][0]["found"] is None
+    assert empty["findings"][0]["found"] == []
+    assert broken["findings"][0]["found"] is None
+    for answer in (omitted, empty, broken):
+        [issue] = answer["findings"]
+        assert issue["severity"] == "error" and issue["row"] == 1
+        [gap] = answer["gaps"]
+        assert gap["reason"] == "schema" and gap["key"] == "walk.pace/W"
+        assert gap["cause"] == issue["key"] == "schema.required_link/W@kerb"
+        assert answer["passed"] == []
+    for answer, reason in [(absent, "missing_table"), (cut, "outside_coverage")]:
+        assert not answer["findings"] and not answer["passed"]
+        [gap] = answer["gaps"]
+        assert gap["reason"] == reason and gap["about"] == "kerb" and "cause" not in gap
+    assert missing["findings"][0]["key"] == missing["gaps"][0]["cause"] == "schema.missing_target/W@kerb"
+    assert linked["passed"] == ["walk.pace/W"]
+    [finding] = fast["findings"]
+    assert finding["key"] == "walk.pace/W" and finding["at"] == {"lon_ndeg": 120000, "lat_ndeg": 0}
+
+
+def test_bad_walk_does_not_hide_a_good_one_or_forge_a_pass() -> None:
+    use = copy(PARK)
+    use.rules = [PARK.rule("walk.pace")]
+    rows = dict(
+        crs=CRS,
+        walk=[
+            dict(id="A/B", kerb=None),
+            dict(id="B", pace=101, kerb=["Y", "X"]),
+            dict(id="C", pace=100, kerb=["X", "gone"]),
+            dict(id="D", pace=100, kerb=["B"]),
+            dict(id="E", pace=100, kerb=["X"]),
+        ],
+        kerb=[
+            dict(id="X", geometry=[[0, 0, None], [10, 0, None]]),
+            dict(id="Y", geometry=[[20, 0, None], [30, 0, None]]),
+        ],
+    )
+    for walk in rows["walk"]:
+        walk["geometry"] = [[0, 0], [1000, 0]]
+    result = judge(use, rows, record_passes=True)
+    assert not result["stopped"] and result["passed"] == ["walk.pace/E"]
+    assert [(gap["key"], gap["cause"]) for gap in result["gaps"]] == [
+        ("walk.pace/A%2FB", "schema.required_link/A%2FB@kerb"),
+        ("walk.pace/C", "schema.missing_target/C@kerb"),
+        ("walk.pace/D", "schema.wrong_link_kind/D@kerb"),
+    ]
+    [fast] = [finding for finding in result["findings"] if finding["rule"] == "walk.pace"]
+    assert fast["key"] == "walk.pace/B" and fast["at"]["lon_ndeg"] == 20
 
 
 def mountings() -> Rows:
@@ -474,6 +546,17 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 if __name__ == "__main__":
     print(
         json.dumps(
-            [ordered(), sideways(), installations(), walks(), aprons(), pairs(), bare_marks(), sheets(), mountings()]
+            [
+                ordered(),
+                sideways(),
+                installations(),
+                walks(),
+                aprons(),
+                pairs(),
+                bare_marks(),
+                sheets(),
+                kerbs(),
+                mountings(),
+            ]
         )
     )

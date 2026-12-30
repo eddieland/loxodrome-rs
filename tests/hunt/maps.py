@@ -373,6 +373,15 @@ def transformations(h: Hosts) -> None:
 
 
 def unresolved(h: Hosts) -> None:
+    # Only the valid permit gets a rule finding.
+    for walk in [dict(id="W", pace=101), dict(id="W", pace=101, kerb=[])]:
+        walk["geometry"] = [[0, 0], [1000, 0]]
+        answers = h.compare(dict(crs=CRS, permit=[dict(id="U", signed=False)], walk=[walk]))
+        park.expect(answers, "permit.signed/U", True, 1)
+        park.expect(answers, "schema.required_link/W@kerb", True)
+        for rule in ("walk.first", "walk.middle", "walk.outline", "walk.pace", "walk.sideways"):
+            assert answers["gap", f"{rule}/W", "schema", "W"] == 1
+
     # One absent target must not erase either occurrence of P. With a
     # partial survey the same id can instead be outside the window.
     for source in ("global", "partial", "absent", "rejected", "wrong kind"):

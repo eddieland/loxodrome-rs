@@ -15,7 +15,7 @@ from loxodrome.rules.run import Judge, Map
 SCHEMA = Use(Path("tests/park")).schema
 PROBE = '''
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, in_order, rule
-from tests.park.kinds import Walk
+from tests.park.kinds import Kerb, Walk
 
 @rule("walk.probe", version=1, limit=AtMost("max_count"))
 def probe(walk: Walk) -> Measured:
@@ -28,12 +28,13 @@ def probe(walk: Walk) -> Measured:
         return Measured(-1)
     return Measured(len(result))
 
+edge = draw(Kerb, "K", [(0, 3), (1, 3)])
 EXAMPLES = [
-    Example("Two", [draw(Walk, "A", [(0, 0), (1, 0)], beside=["C", "B"]),
-                    draw(Walk, "B", [(0, 1), (1, 1)], beside=[], pace=1),
-                    draw(Walk, "C", [(0, 2), (1, 2)], beside=[], pace=2)], fails("A", 2, at=(0, 0))),
-    Example("One", [draw(Walk, "A", [(0, 0), (1, 0)], beside=["B"]),
-                    draw(Walk, "B", [(0, 1), (1, 1)], beside=[], pace=1)]),
+    Example("Two", [edge, draw(Walk, "A", [(0, 0), (1, 0)], kerb=["K"], beside=["C", "B"]),
+                    draw(Walk, "B", [(0, 1), (1, 1)], kerb=["K"], beside=[], pace=1),
+                    draw(Walk, "C", [(0, 2), (1, 2)], kerb=["K"], beside=[], pace=2)], fails("A", 2, at=(0, 0))),
+    Example("One", [edge, draw(Walk, "A", [(0, 0), (1, 0)], kerb=["K"], beside=["B"]),
+                    draw(Walk, "B", [(0, 1), (1, 1)], kerb=["K"], beside=[], pace=1)]),
 ]
 '''
 
@@ -72,8 +73,8 @@ def test_order_and_input(tmp_path: Path, expression: str, expected: str) -> None
     rule, worker = probe(tmp_path, PROBE.format(expression=expression))
     ids = "zQBaBCz"
     line = [[0, 0], [1000, 0]]
-    a = dict(id="A", geometry=line, beside=list(ids))
-    others = [dict(id=t, geometry=line, beside=[], pace=1 if t in "Ba" else 2) for t in dict.fromkeys(ids)]
+    a = dict(id="A", geometry=line, kerb=["K"], beside=list(ids))
+    others = [dict(id=t, geometry=line, kerb=["K"], beside=[], pace=1 if t in "Ba" else 2) for t in dict.fromkeys(ids)]
     rows = dict(crs="OGC:CRS84", walk=[a, *others])
     with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
         [finding] = judge.all().findings
@@ -97,9 +98,9 @@ def test_nonfinite_key_names_the_first_bad_reading(tmp_path: Path, key: str) -> 
         rows = dict(
             crs="OGC:CRS84",
             walk=[
-                dict(id="A", geometry=line, beside=list(links)),
-                dict(id="B", geometry=line, beside=[], pace=1),
-                dict(id="C", geometry=line, beside=[], pace=2),
+                dict(id="A", geometry=line, kerb=["K"], beside=list(links)),
+                dict(id="B", geometry=line, kerb=["K"], beside=[], pace=1),
+                dict(id="C", geometry=line, kerb=["K"], beside=[], pace=2),
             ],
         )
         with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
@@ -115,8 +116,8 @@ def test_nonfinite_key_names_the_first_bad_reading(tmp_path: Path, key: str) -> 
 def test_sorting_self_does_not_assign_symmetric_pairs() -> None:
     use = Use(Path("tests/park"))
     line = [[0, 0], [1000, 0]]
-    a = dict(id="A", geometry=line, beside=[], pace=3)
-    z = dict(id="Z", geometry=line, beside=["A", "Z"], pace=9)
+    a = dict(id="A", geometry=line, kerb=["K"], beside=[], pace=3)
+    z = dict(id="Z", geometry=line, kerb=["K"], beside=["A", "Z"], pace=9)
     with (
         closing(Map.of_rows(use.schema, dict(crs="OGC:CRS84", walk=[z, a]))) as on,
         closing(Judge(use.schema, use.rule("walk.first"))) as judge,
