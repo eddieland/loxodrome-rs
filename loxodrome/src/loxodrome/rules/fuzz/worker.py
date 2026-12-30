@@ -53,7 +53,10 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
     if failure := report.get("failure"):
         name = f"Fuzz {failure['check']} seed {options['seed']} case {failure['index']}"
         expected = failure["expected"]
-        if undo := failure.get("undo"):
+        # Only the original map is a valid Example when the transformation
+        # itself broke validity. Keep the changed map in the report.
+        invalid_change = failure.get("change", {}).get("part") == "validity"
+        if not invalid_change and (undo := failure.get("undo")):
             expected = compare.answers(expected, {old: new for new, old in undo.items()})
             if "change" in failure and expected["passed"] != sorted(failure["actual"].get("passed", [])):
                 failure["hint"] = (
@@ -63,7 +66,7 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
                     "A bad example stops judge even with --record-passes."
                 )
         final = failure.get("changed", failure["map"])
-        if failure["check"] == "window":
+        if failure["check"] == "window" or invalid_change:
             # Example syntax describes a complete map. The accompanying
             # window and its retained ids reproduce the second judgement.
             final = failure["map"]
