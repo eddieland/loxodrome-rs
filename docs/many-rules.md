@@ -93,7 +93,7 @@ Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
 **To write or review a rule**, [choose a guide](../AGENTS.md)
 or [install the skills in your project](skills.md).
 
-[Find rules by what they use or ask](find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
+[Find rules by what they use or ask](find.md) with `lox find FOLDER Swing.seats`. [Find a measurement](find.md#find-a-measurement) with `lox find FOLDER --words crosses itself`, even before the first rule. Compare a draft with `lox find --like rules/name.py`.
 
 A rule can measure once, [once for each neighbour](../tests/park/rules/post_room.py), or give [a reason for no verdict](../tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](numbers.md#when-equality-fails) fail at equality. A [band](numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 
