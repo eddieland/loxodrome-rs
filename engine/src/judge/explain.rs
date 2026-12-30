@@ -8,7 +8,7 @@ use std::cell::RefCell;
 
 use serde_json::{Value, json};
 
-use super::verdict::{Breach, Reading};
+use super::verdict::Reading;
 use super::{Answer, Gap, Rule, Target, id, on};
 use crate::session::Bound;
 
@@ -263,7 +263,7 @@ impl Rule {
     &self,
     readings: &[Reading<'_>],
     bound: Option<&Bound>,
-    verdict: &Result<Option<Breach>, Gap>,
+    verdict: &Result<Option<super::Violation>, Gap>,
     place: i32,
     emitted: Option<Target<'_>>,
   ) -> Option<Value> {
