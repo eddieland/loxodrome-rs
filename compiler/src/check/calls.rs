@@ -412,7 +412,7 @@ impl Body<'_, '_> {
     }
     // Helpers in the generated schema share imports with hand-written
     // calls. Record the resolved function separately for the catalogue.
-    if self.shared.world.schema == Some(word.file) && word.owner.is_none() {
+    if self.shared.world.generated == Some(word.file) && word.owner.is_none() {
       self.shared.used.calls.insert(format!("kinds.{name}"));
     }
     self.shared.calls.entry(self.number).or_default().insert(number);

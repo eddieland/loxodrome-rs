@@ -179,6 +179,28 @@ def test_angles_are_compiled_uses(compiled: Path) -> None:
     assert examples["turns"] is None and examples["angle_between"] is None
 
 
+def test_local_turns_is_not_a_schema_helper(tmp_path: Path) -> None:
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/chute_local.py").write_text('''from loxodrome.rules import AtMost, Measured, rule
+from kinds import Chute
+
+SCHEMA = 1
+
+def turns() -> int:
+    """Return the count for this scheme."""
+    return SCHEMA
+
+@rule("chute.local", version=1, severity="warning", limit=AtMost("max_turns", value=1, why="Allow one turn"))
+def local(chute: Chute) -> Measured:
+    """Count turns."""
+    return Measured(turns()).at(chute.start())
+''')
+    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+    [turns] = [word for word in words if word["name"] == "turns"]
+    assert turns["rule"] is None
+
+
 def test_playground() -> None:
     assert "Swing -> seats (always)" in find(PLAY, "Swing.seats")
     assert "swing_room.py:18" in find(PLAY, "Swing.seats")
