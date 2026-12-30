@@ -254,8 +254,11 @@ def test_tables(park: Use, recover: bool, route: str) -> None:
         table = _table(shape, case, route)
         if not recover and _failure(park, case):
             reason = "schema.geometry/B@geometry" if case in ("null", "omitted") else "bench.geometry"
-            with pytest.raises(SchemaError, match=reason):
+            with pytest.raises(SchemaError, match=reason) as error:
                 open_map(park.schema, recover=recover, bench=table)
+            if case in ("null", "omitted"):
+                assert "has null for geometry" in str(error)
+                assert "[]" not in str(error)
         else:
             with closing(open_map(park.schema, recover=recover, bench=table)) as on:
                 _check(park, case, on)

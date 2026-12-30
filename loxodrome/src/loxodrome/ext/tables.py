@@ -432,7 +432,10 @@ def _recover(
         if len(shapes) != len(output):
             raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
         for row, shape in zip(output, shapes):
-            row[drawing.name] = shape
+            # A table null denotes an unknown survey, just as it does
+            # in the packed reader. Preserve malformed shapes for diagnosis.
+            if shape is not None:
+                row[drawing.name] = shape
     for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
         batch.names[prop.name] = key

@@ -714,6 +714,11 @@ impl Columns {
         .or_else(|| {
           geometry.err().map(|why| {
             if let Some(p) = line {
+              // A zero count in a packed column encodes absence. The row
+              // reader already supplied its own defect for an empty array.
+              if shape.0.is_empty() {
+                return Defect::new("geometry", &p.name, serde_json::Value::Null, "a required drawing");
+              }
               let points: Vec<_> = shape.1.iter().zip(shape.0).map(|(x, y)| [x, y]).collect();
               return Defect::new("geometry", &p.name, serde_json::json!(points), why);
             }

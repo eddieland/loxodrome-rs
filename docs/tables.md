@@ -206,10 +206,12 @@ as in a GeoSeries. For a whole unsurveyed table leave out the geometry
 column. Give a CRS whenever you supply the column, even for all nulls.
 In JSON omit the field or write `null`. JSON has no NaN.
 
-Geometry has just one null meaning. You can state it explicitly with
+In tables a null drawing means the location is unknown. You can state it explicitly with
 `nulls={"geometry": "unknown"}`, using the source name if it differs.
 Omit the policy when you omit the column. A policy of `"none"` would
-claim a known absence that a drawing cannot express.
+claim a known absence that a packed table cannot express. A JSON row
+can express that distinction on the named property. See
+[optional drawings](geometry.md#optional-drawings).
 
 | Input | Strict tables | With `recover=True` |
 | --- | --- | --- |
@@ -220,9 +222,12 @@ claim a known absence that a drawing cannot express.
 | Unmeasured Z on `line_z` | Refuse the map | Keep the plan with `schema.height` |
 
 A rule can judge whether a bench is broken without knowing its position.
-A rule that needs the position must check for `None` and give a gap,
-for example `raise NoVerdict("missing_value", bench)`. Never substitute
-the origin. `POINT EMPTY` supplies a point with no usable position.
+A rule that needs the position can call `bench.place()` directly. A missing
+drawing gives a gap. Use `is_drawn(bench)` when another fact can answer.
+Give an unlocated finding an explicit pin with `.at(spot)`. A finding on
+a kind without a place stops the rule if it has no explicit pin. For an
+absent optional drawing, the missing default pin gives a gap naming that
+drawing. Never substitute the origin. `POINT EMPTY` supplies a point with no usable position.
 Treating it as missing would hide a faulty drawing. The same holds for
 an empty line or polygon, a null vertex or a nonfinite X or Y.
 
