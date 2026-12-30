@@ -12,12 +12,16 @@ import { checkedPath, scripts, toldOf, written } from "./scripts-in-node.mjs";
 // An example has to be the same tomorrow.
 delete Math.random;
 delete globalThis.Date;
-if (process.env.LOX_DECLARATION_ROOT) {
+if (process.env.LOX_WATCH_INPUTS) {
   const { observe } = await import("./resources.mjs");
-  observe(process.env.LOX_DECLARATION_ROOT, process.env.LOX_WATCH_INPUTS);
+  observe(process.env.LOX_WATCH_INPUTS);
 }
 const [folder, rule] = process.argv.slice(2).map((path) => resolve(path));
 const read = (file) => readFileSync(file, "utf8");
+
+// Prepare Node's TypeScript support before the checker supplies the constants.
+stripTypeScriptTypes("");
+for (const [path, places] of JSON.parse(readFileSync(0, "utf8"))) written.set(path, places);
 
 // Any number of a measurement could be a sound one, and would go into an example.
 const lox = scripts(`export const measure = (name) => {
@@ -25,10 +29,6 @@ const lox = scripts(`export const measure = (name) => {
   throw new Error(\`\${own} measures only while the rule judges. Write out what its examples need\`);
 };
 export const why = () => -1, list_new = () => -1, list_add = () => -1;`);
-
-// Prepare Node's TypeScript support before the checker supplies the constants.
-stripTypeScriptTypes("");
-for (const [path, places] of JSON.parse(readFileSync(0, "utf8"))) written.set(path, places);
 
 // The digest that `lox-schema layout` prints: whoever changes the words has to build the rule again.
 const digest = (bytes) =>
