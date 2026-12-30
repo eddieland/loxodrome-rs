@@ -49,7 +49,7 @@ comparing one with a length gives this advice.
 For a ceiling above the datum, use `max_site_m: AtMost[Height] = limit(m(250), exact=True, why="Survey ceiling")`.
 The settings file still gives `max_site_m = 250`. To keep an existing length
 limit, add `.above_datum()` to the reading. Python wraps the survey reading
-once. The [ceiling test](../tests/test_heights.py) compiled to the same 493
-bytes of Wasm instructions with either spelling or the old geometry method.
+once. For a direct check of the exit against that ceiling, both spellings
+and the old geometry method gave identical Wasm code (493 bytes).
 Old `Measured` rules, geometry methods and columns such as `post.height`
 keep their meaning.

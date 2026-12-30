@@ -53,6 +53,15 @@ def test_repairs(tmp_path: Path, expression: str) -> None:
     assert str(python.value) in str(compiler.value)
 
 
+def test_build_explains_mypy_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.rules.build import _validate
+
+    file = tmp_path / "double.py"
+    file.write_text(IMPORTS + RULE.replace("READING", "h * 2"))
+    assert _validate([file]) == 1
+    assert "height.above_datum()" in capsys.readouterr().err
+
+
 def test_type_checkers(tmp_path: Path) -> None:
     file = tmp_path / "level.py"
     source = IMPORTS + RULE.replace("READING", "(h + mm(2)) - mm(2)")
