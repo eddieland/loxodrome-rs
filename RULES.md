@@ -1,7 +1,7 @@
 # Rules in this checkout
 
 For work on a rule see [the six skills](AGENTS.md). This page covers the
-build tools, the example folders and differences between languages.
+build tools and the example folders. [Choose a language](docs/languages.md) before copying a rule.
 For setup and checks see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Install make, uv and rustup. For TypeScript add Node 22.15 or later and npm. Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
@@ -93,7 +93,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
-**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
+See [what compiles](docs/languages.md#what-compiles) before using a library or writing a helper.
 
 ## Links and searches
 
@@ -189,12 +189,6 @@ Check intermediate results too. A count can overflow or lose precision before th
 | A place that a list has not | Stops the rule | `list[0]` is `undefined`. An empty lookup with `!` stops the rule. Use `!` only after an index, `at` or `find` | Stops the rule, `.first()` gives an `Option` |
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
 | The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
-
-**In TypeScript `judge` and what it calls have a part of the language**, and the examples have all of it. There are `const` and `let`, `if`, `for (const one of list)`, `for (let i = 0; …)`, `while`, functions at the top of the file, lists with `map`, `filter`, `find`, `some`, `every`, `reduce`, `entries`, `at`, `includes`, `indexOf`, `slice` and `[...a, ...b]`, `push` to a list that is made in the same function, a fixed table of numbers, texts or quantities at the top, `new Set([…]).has(…)`, and of `Math` `abs`, `ceil`, `floor`, `max`, `min`, `round`, `sqrt` and `trunc`. There is no `try`, `switch`, `class`, `Map`, object of your own, text that is put together, function in a function, or function that calls itself. The message has the place and what to write instead.
-
-- **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
-- **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
-- Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
 
 ## Pitfalls in the examples
 

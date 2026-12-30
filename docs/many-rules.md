@@ -144,9 +144,7 @@ except = [
 
 A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule. See [the park settings and profiles](limits.md) for limits and exceptions.
 
-A rule in Rust belongs to a crate like [`example/playground`](../example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](../Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](../Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
-
-A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`RULES.md`](../RULES.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](../Makefile) has the steps.
+See [what compiles and what to install](languages.md) for Python, TypeScript and Rust.
 
 ## Work on one rule
 
