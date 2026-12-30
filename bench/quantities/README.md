@@ -105,3 +105,31 @@ widening inherited operator overloads on Quantity. The probe puts them
 on the concrete kind. Generating leaf signatures would need a compatibility
 test for old Quantity subclasses. No general unit algebra, settings parser
 or geometry wrappers are implemented. See [both drafts](trial.txt).
+
+## A real format 3 rule
+
+With the same virtual environment active, `sh bench/quantities/guest.sh`
+copies chute.grade into a temporary folder under target and builds both
+versions with 0.1.0 and a minimal schema. The script spells out what
+a compiler could emit for the new slope. Multiplication by a single
+unit **after** construction keeps the fraction. Calling the constructor
+on the result instead would snap it to a whole base unit.
+
+```python
+grade = (fall.count("um") * 1000) / chute.length().count("um")
+return Measured(Slope(1, "mm/m") * grade)
+```
+
+| Native host, compiled Python | Module bytes | Own steps per thing | Engine questions |
+| --- | ---: | ---: | ---: |
+| Count, original formula | 2891 | 96.7 | 4.7 |
+| Slope, explicit nearest suffix unit | 3237 | 95.7 | 4.7 |
+
+Sizes include metadata. Costs are the estimates from `lox try` on
+this fixture. Both passed three examples. On the map the dry low
+chute passed (90) and high failed (898 at the origin). Wet gave
+cannot_measure and missing gave missing_height. The new finding
+also said mm/m. Watch agreed. Fuzz seed 17 finished 64 maps without
+a reported discrepancy, covering 11/20 branch sides and no survey-edge
+failure. This checks the lowering on one rule. The new syntax itself
+does not compile today.
