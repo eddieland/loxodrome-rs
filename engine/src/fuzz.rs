@@ -671,11 +671,13 @@ impl Case<'_> {
       (i + j) % 10
     };
     let count = self.count();
-    // Counts guide cells, populations and link lists. Give them a small
-    // independent plan, even when the count is very large or negative.
+    // A rule may compare a measured length as a plain number of
+    // millimetres. Keep those boundaries and bound the shape below.
     let meters = match self.edge.quantity.as_str() {
       "Length" => count * self.edge.factor / 1e6,
-      _ => [0.001, 0.5, 2.0][(i + j) % 3],
+      "share" => count,
+      _ if self.edge.name.ends_with("_um") => count / 1e6,
+      _ => count / 1000.0,
     };
     let d = if self.edge.role == Role::Literal {
       meters.abs().min(MAX_EXTENT_M)
@@ -746,7 +748,7 @@ impl Case<'_> {
           vec![[0.0, start], [100.0, start + rise]]
         }
       }
-      _ if self.guided() && !self.edge.quantity.is_empty() && self.edge.name.ends_with("_deg") => {
+      _ if self.guided() && self.edge.name.ends_with("_deg") => {
         let (east, north) = crate::frame::sin_cos_deg(count);
         vec![[0.0, 0.0], [east * 2.0, north * 2.0]]
       }
@@ -790,12 +792,7 @@ impl Case<'_> {
             .map(|e| (e.count + 1.0) * e.factor / 1e6)
             .fold(0.0, f64::max)
         } else if at == if end_edge { 1 } else { j % 2 } {
-          // A height in micrometres or a fall over a one-metre run.
-          match self.edge.quantity.as_str() {
-            "" if self.edge.name.ends_with("_um") => count / 1e6,
-            "" if self.edge.name.ends_with("_mm_for_each_m") => count / 1000.0,
-            _ => meters,
-          }
+          meters
         } else if mode == 9 {
           2.5
         } else {

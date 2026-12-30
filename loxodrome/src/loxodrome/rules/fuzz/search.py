@@ -100,6 +100,11 @@ class Search:
             last = monotonic() - start
         result["refused"] = len(self.refused)
         result["refused_checks"] = self.refused_checks
+        exceptions = self.rule.get("exceptions", [])
+        result["exceptions"] = {
+            "total": len(exceptions),
+            "missing": [e["where"] for i, e in enumerate(exceptions) if i not in self.met],
+        }
         if self.witness:
             self.index, data, failure = self.witness
             result["failure"] = self._shrink(data, failure) | {"index": self.index}
@@ -109,11 +114,8 @@ class Search:
             result.setdefault("incomplete", "the schema refused more than half the generated maps")
         elif any(n > self.counts[check] for check, n in self.refused_checks.items()):
             result.setdefault("incomplete", "the schema refused more than half the maps for a check")
-        exceptions = self.rule.get("exceptions", [])
-        result["exceptions"] = {
-            "total": len(exceptions),
-            "missing": [e["where"] for i, e in enumerate(exceptions) if i not in self.met],
-        }
+        elif not self.options["faulty"] and result["exceptions"]["missing"]:
+            result.setdefault("incomplete", "at least one exception was never reached")
         result["branches"] = json.loads(self.branches.report())
         result["intended"] = len(self.used)
         result["skipped"] = self.skipped
@@ -209,12 +211,21 @@ class Search:
                 continue
             else:
                 after = self._judge(data, check)
-            if check in ("rows", "ids") and self._refused_change(after, check, not only):
-                continue
             if not only:
                 self.counts[check] += 1
             if after.get("stopped"):
                 return {"check": check, "actual": after, "expected": before, **detail}
+            # A permutation or a consistent rename preserves the whole map.
+            # A refusal here is itself the contradiction, even if the rule
+            # gave exactly the same answers.
+            if check in ("rows", "ids") and after["invalid"]:
+                return {
+                    "check": check,
+                    "actual": after,
+                    "expected": before,
+                    "change": {"part": "validity", "key": after["invalid"][0]["rule"]},
+                    **detail,
+                }
             if check == "against":
                 differences = compare.differences(
                     before, after, self.layout.units["Length"], self.options["tolerance_mm"], bool(self.command)

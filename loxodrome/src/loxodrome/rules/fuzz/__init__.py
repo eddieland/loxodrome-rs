@@ -306,7 +306,7 @@ def _print(report: Record) -> None:
                         or {
                             k: v
                             for k, v in value.items()
-                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes")
+                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes", "invalid")
                         }
                     ),
                 )

@@ -92,15 +92,17 @@ Each location gave the same alternatives on all six seeds.
 
 Four short map runs finished on replay. These were `chute.crossings` at seed 61, `chute.shade`
 at 61 and 29, and `chute.drops` at 103. Three further replays completed number checks for
-`chute.steep` at 17, `chute.enters` at 103 and `post.clear` at 4099. Branches and exceptions reported as unreached are coverage information. A missing
-branch can be compiler-generated. The three Rust sources selected in the park supply no literal sites.
+`chute.steep` at 17, `chute.enters` at 103 and `post.clear` at 4099. These runs treated unreached exceptions as coverage information. The current search marks them incomplete.
+A missing branch can be compiler-generated. The three Rust sources selected in the park supply no literal sites.
 
 For a separate check, the same six seeds ran on `example/playground` and `example/nightly`.
 All **1,536 maps** completed without failures, advisories or example notices. These maps are outside the totals above.
 
-## Generated maps before and after the count fix
+## First attempt at bounding generated maps
 
-This comparison uses the 100 park sources at `954d37f` and the generator at `4f01e1e`.
+These historical results compare `954d37f` with `4f01e1e` on the same 100 park sources.
+That first fix used three fixed distances for plain numbers. The comparison below missed a
+regression in rules that compare a length after converting it to a number.
 Each source got its own 64-case search with each of seeds 17, 61 and 103. I ran the 32 Python
 files directly and used the built modules with the park schema for Rust and TypeScript.
 Each run had 40 seconds except the deliberate loop in `post_counts.ts`, which had 1.5 seconds.
@@ -127,4 +129,28 @@ reached the other four, changing the zero to −1 in Python and TypeScript at se
 For `walk.pace`, each pair of examples used the limit and one above it. The limits were
 0, 1, ±37,998,400 and ±2⁵¹. I tried a point, a line, a polygon and lines with required
 or optional heights using the same three seeds. Previously 48 of 90 searches stopped
-at schema validation. All 90 now finish with 64 maps each and no refusals.
+at schema validation. All 90 finished with 64 maps each and no refusals at `4f01e1e`.
+
+## Plain numbers used as distances
+
+[Four regression tests](../tests/test_fuzz_maps.py) compare a rule using `.count("mm") < n`
+with the same rule using `n + 1`. Each comparison had 64 cases and seeds 1, 17 and 61.
+After merging `6ce8c17`, the fixed distances missed all 12 differences despite completing
+every map. Using plain numbers as millimetre probes again found all 12, with zero refusals.
+
+| Measurement | Thresholds in mm | First differing case on each seed |
+| --- | --- | ---: |
+| Gap between points | 300 and 301 | 11 |
+| Gap between points | 1200 and 1201 | 11 |
+| Line length | 900 and 901 | 3 |
+| Fall along a surveyed line | 4000 and 4001 | 3 |
+
+The whole shape still scales to fit the schema. Repeating the 90 `walk.pace` searches
+exercised all 5,760 maps without a refusal. A plain `max_turn_deg` of 30 now gives the
+30° bearing on case 0. For the Python `post.strip` rule the ID check again gave advice
+at cases 16, 17 and 10 for seeds 17, 61 and 103 respectively. All three searches completed
+64 cases and reached the source edit on line 14.
+
+An exception naming the forbidden zone ID `bad id` left 33 usable maps and 31 refused.
+The search now reports the missing selector and exits 2. A refusal caused by reversing
+rows or renaming IDs instead fails that check, with the original and changed maps in the report.

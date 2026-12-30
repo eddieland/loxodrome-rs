@@ -62,13 +62,16 @@ values. It repeats until no such step keeps the failure or time runs out. Repeat
 `--cases` sets the number of original maps to try. A schema finding on an ordinary generated map
 skips that index. The next map keeps its original index and seed. Read `cases` for the number exercised,
 `refused` for the number skipped and `first_refusal` for the first skipped index and schema finding.
-Skipped maps contribute no checks, branch coverage or source-number probes. A refused change to a
-map skips just that comparison and counts under `refused_checks`. Reduction keeps the last valid witness
-when a smaller drawing is invalid.
+Skipped maps contribute no checks, branch coverage or source-number probes. A refused window or
+omission skips just that comparison and counts under `refused_checks`. Reversing rows or renaming
+IDs must preserve validity. A schema finding after either change **fails** the check.
+Reduction keeps the last valid witness when a smaller drawing is invalid.
 
-If more than half the original maps or more than half the attempts at any one check are refused,
-a search without a failure is **incomplete**. A rule stop still fails, and a loader error still ends
-the search for that rule. With `--faulty` the expected schema findings are part of the test.
+A search without a failure is **incomplete** if more than half the original maps or more than half
+the attempts at any one check are refused. An ordinary search is also incomplete if any exception
+went unreached, even when most maps were accepted. Read `exceptions.missing` for its selectors.
+A rule stop still fails, and a loader error still ends the search for that rule. With `--faulty`
+the expected schema findings are part of the test.
 
 * **Exit 0** means the search completed without a failure. Read advice and missed coverage too.
 * **Exit 1** means a failure. The first one per rule comes with both answers and a proposed Example.
@@ -104,9 +107,11 @@ unknown heights, repeated and empty links, touching and crossing shapes, endpoin
 For a band it tries equality and both neighbours of **each** end, including shared values and local exceptions.
 A selector written as `false` on an optional link or choice gets an explicit `null`. A missing field stays unknown.
 
-A whole number such as a step count guides numeric fields and small populations. Its magnitude
-does not set a line's length. Lengths keep their units. Fuzz scales a large drawing as a whole
-to leave room for projection and rounding inside the 20 km limit from its first vertex.
+Plain numbers guide numeric fields and small populations. They also guide distances in millimetres
+because a rule can compare `distance.count("mm") < 300` with a plain number. Fuzz tries the boundary
+and its neighbours. Lengths keep their units, shares guide slopes and names ending in `_um` or
+`_deg` guide micrometres or directions in degrees. To fit a large drawing, fuzz scales the whole
+shape together, leaving room for projection and rounding inside the 20 km limit from its first vertex.
 
 In the park, the first `chute.crossings` map has a gap for one partner and two bad crossings of another.
 The first three `post.depth` maps walk past the horizon, leave an unresolved branch and prove a finding despite
