@@ -55,3 +55,25 @@ def test_build_reports_elapsed_time(tmp_path: Path) -> None:
         finally:
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=10) == 130
+
+
+def test_terminal_listener_finishes_before_exit(tmp_path: Path) -> None:
+    """An interpreter exiting inside poll can abort an otherwise successful --once."""
+    import threading
+    from unittest.mock import patch
+
+    from loxodrome.rules import watch
+
+    entered, finished = threading.Event(), threading.Event()
+
+    def polling(timeout: int) -> list[int]:
+        entered.set()
+        time.sleep(0.15)
+        finished.set()
+        return []
+
+    with patch.object(select, "poll") as poll:
+        poll.return_value.poll.side_effect = polling
+        with watch._terminal(watch._Watch(tmp_path, RULE, MAP, None), True):
+            assert entered.wait(3)
+        assert finished.is_set()

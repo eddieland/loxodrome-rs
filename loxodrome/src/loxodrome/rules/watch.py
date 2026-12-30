@@ -101,12 +101,16 @@ def _terminal(watch: _Watch, machine: bool) -> Iterator[None]:
     previous = {
         sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT)
     }
-    thread = threading.Thread(target=listen, daemon=True)
+    thread = threading.Thread(target=listen)
     try:
         thread.start()
         yield
     finally:
         done.set()
+        # A final poll must finish before restoring signals or tearing
+        # down the interpreter, including after a short --once command.
+        if thread.ident is not None:
+            thread.join()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 

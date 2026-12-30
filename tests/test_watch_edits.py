@@ -71,7 +71,7 @@ def _compare(root: Path, proc: subprocess.Popen[bytes], turn: str) -> tuple[Reco
     # the live one. A new process must build, open, index and judge afresh.
     assert isinstance(proc.args, list)
     fresh = subprocess.run([*proc.args, "--once"], cwd=root, env=_environment(root), capture_output=True, timeout=30)
-    assert fresh.returncode in (0, 1, 2, 3) and fresh.stdout, fresh.stderr
+    assert fresh.returncode in (0, 1, 2, 3) and fresh.stdout, (turn, fresh.stderr)
     a, b = _verdict(live), _verdict(fresh.stdout)
     if a != b:
         i = len(os.path.commonprefix([a, b]))
@@ -341,6 +341,8 @@ def _run(source: Path, turns: int, seed: int, dependencies: bool) -> Counter[str
                 change = next(saves)
                 result, calls = _compare(root, proc, f"{source} {seed=} save {i + 1} ({change})")
                 counts[change] += 1
+                if (i + 1) % 100 == 0:
+                    print(f"{source} matched {i + 1} saves", flush=True)
                 if dependencies and "calls" in result:
                     assert result["calls"] == calls
                 if change.startswith("move") and 0 < result["calls"] < calls:
