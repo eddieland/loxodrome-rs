@@ -45,7 +45,7 @@ def main() -> None:
         measure(root, "check", [str(lox), "check", "."])
         if "--tab" not in sys.argv:
             return
-        measure(root, "start", [str(lox)])
+        measure(root, "lox help", [str(lox), "help"])
         source = (root / "rules/bin_fill.py").read_text()
         for i in range(299):
             (root / f"rules/r{i}.py").write_text(source.replace("bin.fill", f"bin.r{i}"))

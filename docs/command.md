@@ -21,10 +21,16 @@ no verdict. Try changing the expected 801 to 802 in the Over example and run
 `lox check .` again. Restore the expectation before judging.
 
 Only use trusted sources. Building can execute Python, generate kinds and
-apply Ruff fixes. From inside `rules/`, try `lox check ..` and
-`lox try bin_fill.py --map ../map.json`. Explicit output paths are relative
-to the caller. The nearest enclosing schema sets the project root.
-For unusual imports, start where Python imports start and give explicit paths.
+apply Ruff fixes. Run from the directory where the imports start. For the
+starter, run `lox check .` beside `schema.toml` and choose a folder name
+without hyphens. For `from example.playground.kinds import Swing`, run
+`lox check example/playground` from the checkout root. Paths are relative
+to the working directory. Commands never search parent folders for a project.
+
+Bare `lox` welcomes a terminal user. With stdout redirected it retains the
+0.1.0 usage error on stderr and exits 2. Use `lox help` for the welcome in
+a pipe or `lox --help` for the command list and starting point. This bare
+invocation stays a usage error even under a harness or with `LOX_OUTPUT`.
 
 ## Completion for the current shell
 
@@ -58,7 +64,7 @@ Explicit flags win. The last format flag wins if they conflict. Next,
 `LOX_OUTPUT=text` or `LOX_OUTPUT=json` selects the enhanced format.
 Otherwise terminal output and ordinary pipes retain 0.1.0 behaviour.
 Only the following non-terminal harness signals enable automatic JSON.
-A generic AGENT flag, CI and TERM alone have no effect. Use `lox` or
+A generic AGENT flag, CI and TERM alone have no effect. Use `lox help` or
 `lox help COMMAND` to read the current mode and reason. A child process
 can inherit a signal. Use the explicit format in scripts that source code,
 write generated types or save a report.
@@ -106,7 +112,7 @@ profile, fuzz and schema-change keeps its original format and error streams.
 A new paging option opts into the envelope. For commands without a previous
 JSON mode, either position works. Ordinary said, layout and judge with
 `--record-passes` keep their original JSON. The enhanced guide is
-`lox help COMMAND`. A bare `--help` keeps the original usage page.
+`lox help COMMAND`. `--help` also points to `lox init`.
 
 Each JSON response is one object, one per line for watch. The results stay at
 the root where existing clients read them. Added `cli` contains `command`,

@@ -49,15 +49,17 @@ def main() -> None:
 
         differences = []
 
-        def compare(cmd: str) -> None:
+        def compare(cmd: str, cwd: str = ".") -> None:
             args = shlex.split(cmd)
-            a = subprocess.run([reference, *args], cwd=old, env=env, capture_output=True)
-            b = subprocess.run([candidate, *args], cwd=new, env=env, capture_output=True)
+            a = subprocess.run([reference, *args], cwd=old / cwd, env=env, capture_output=True)
+            b = subprocess.run([candidate, *args], cwd=new / cwd, env=env, capture_output=True)
             for key in ("returncode", "stdout", "stderr"):
                 if getattr(a, key) != getattr(b, key):
-                    differences.append((cmd, key))
-            print(a.returncode, cmd)
+                    differences.append((cwd, cmd, key))
+            print(a.returncode, cwd, cmd or "(bare)")
 
+        for call in ("", "jduge", "--unknown", "check", "check . --bad", "judge --mapp file", "report --token hidden"):
+            compare(call)
         compare("--help")
         for name in COMMANDS:
             if name not in ("init", "completion"):
@@ -71,6 +73,11 @@ def main() -> None:
             file = folder / "rules/bin_fill.py"
             file.write_text(file.read_text().replace('fails("B", mm(801)', 'fails("B", mm(802)'))
         compare("check .")
+        compare("check .", "rules")
+        compare("upgrade .", "rules")
+        for folder in (old, new):
+            subprocess.run([candidate, "init", "grain-bins"], cwd=folder, env=env, capture_output=True, check=True)
+        compare("check .", "grain-bins")
         assert not differences, differences
 
 

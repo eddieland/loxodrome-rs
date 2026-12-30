@@ -28,28 +28,59 @@ def invoke(args: str, code: int = 0, /, **env: str) -> subprocess.CompletedProce
 
 
 def test_first_steps() -> None:
-    assert invoke("").stdout == invoke("help").stdout
-    assert "lox init" in invoke("").stdout
-    assert invoke("--help").stdout.startswith("usage: lox [-h]")
+    bare = invoke("", 2)
+    assert bare.stdout == "" and bare.stderr.startswith("usage: lox [-h]")
+    assert bare.stderr.endswith("lox: error: the following arguments are required: command\n")
+    assert "lox init" in invoke("help").stdout
+    assert "lox init" in invoke("--help").stdout
     assert invoke("judge --help").stdout.startswith("usage: lox judge")
     for name in COMMANDS:
         help_text = invoke("help " + name).stdout
         assert help_text.startswith("Output: raw JSON" if name in ("said", "layout") else "Output: text")
         assert help_text.count("\n  lox ") >= 2
         assert "Exit 0" in help_text and "Next  lox " in help_text
-    assert "judge" in invoke("jduge", 2).stderr
-    assert "--map" in invoke("judge --mapp bad", 2).stderr
+    assert "invalid choice" in invoke("jduge", 2).stderr
+    assert "unrecognized arguments: --mapp" in invoke("judge --mapp bad", 2).stderr
+    assert invoke("check", 2).stderr.startswith("usage: lox check [-h] use [rule ...]")
     refused = invoke("report --token secret", 2)
     assert "secret" not in refused.stdout + refused.stderr
 
 
-def test_named_starter() -> None:
-    assert "cd 'grain-bins sample' && lox check ." in invoke("init 'grain-bins sample'").stdout
-    os.chdir("grain-bins sample")
+def test_terminal_welcome_and_suggestions() -> None:
+    import pty
+
+    master, slave = pty.openpty()
+    try:
+        subprocess.run([LOX], stdout=slave, check=True)
+        assert b"lox init" in os.read(master, 4096)
+        for args, target in [(["jduge"], "judge"), (["judge", "--mapp", "file"], "--map")]:
+            result = subprocess.run([LOX, *args], stdout=slave, stderr=subprocess.PIPE, text=True)
+            assert result.returncode == 2 and f"Did you mean {target}?" in result.stderr
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_explicit_folders() -> None:
+    assert "cd 'grain bins' && lox check ." in invoke("init 'grain bins'").stdout
+    os.chdir("grain bins")
     invoke("check .")
     assert "not empty" in invoke("init", 2).stderr
     os.chdir("rules")
-    assert "ok    bin.fill" in invoke("check . bin.fill").stdout
+    assert "has no schema.toml" in invoke("check .", 2).stderr
+    assert "containing rules/" in invoke("upgrade .", 2).stderr
+    os.chdir("../..")
+    Path("grain bins").rename("grain-bins")
+    os.chdir("grain-bins")
+    assert "Rename grain-bins" in invoke("check .", 2).stderr
+
+
+def test_schema_examples() -> None:
+    invoke("init")
+    for command in ("describe", "types", "layout"):
+        guide = invoke(f"help {command}").stdout
+        for example in [line.strip() for line in guide.splitlines() if line.startswith("  lox ")]:
+            subprocess.run(example, shell=True, check=True, capture_output=True)
 
 
 def machine(args: str, code: int = 0, /, **env: str) -> dict[str, Any]:
@@ -97,12 +128,8 @@ def test_results() -> None:
     assert machine("--json explain bin.fill/B run.lox")["version"] == 1
     assert invoke("init", 2).stderr
     os.chdir("rules")
-    judged = machine("--json judge .. --map ../map.json", 4)
-    assert judged["cli"]["status"] == "findings"
-    assert judged["findings"][0]["key"] == "bin.fill/B"
-    invoke(judged["cli"]["next"].removeprefix("lox "))
-    assert machine("check . bin.fill --json")["rules"][0]["ok"]
-    assert machine("--json try bin_fill.py")["rule"]["id"] == "bin.fill"
+    assert machine("--json check .", 2)["cli"]["problems"]
+    assert machine("--json upgrade .", 2)["cli"]["problems"]
 
 
 def test_help_and_errors() -> None:
@@ -278,7 +305,12 @@ def test_readers_choose_their_format() -> None:
 
 
 def test_format(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert invoke("", CI="1", TERM="dumb", OPENCODE="true", AGENT="1").stdout.startswith("Output: text (default)")
+    assert invoke("help", CI="1", TERM="dumb", OPENCODE="true", AGENT="1").stdout.startswith("Output: text (default)")
+    bare = invoke("", 2)
+    for env in (dict(OPENCODE="1"), dict(LOX_OUTPUT="json"), dict(LOX_OUTPUT="text")):
+        result = invoke("", 2, **env)
+        assert not result.stdout and result.stderr == bare.stderr
+    assert machine("help", OPENCODE="1")["cli"]["next"] == "lox init"
     assert "CODEX_THREAD_ID" in machine("--help", CODEX_THREAD_ID="test-thread")["output"]
     for key in ("OPENCODE", "GEMINI_CLI", "CLAUDECODE"):
         assert key in machine("--help", **{key: "1"})["output"]

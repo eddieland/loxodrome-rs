@@ -69,8 +69,8 @@ def emit(
     print(json.dumps({"cli": cli, **data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False), flush=True)
 
 
-def _path_option(option: str, file: str, args: argparse.Namespace) -> list[str]:
-    name = os.path.relpath(file, args.caller)
+def _path_option(option: str, file: os.PathLike[str]) -> list[str]:
+    name = str(file)
     return [f"{option}={name}"] if name.startswith("-") else [option, name]
 
 
@@ -86,13 +86,13 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
         if command == "judge":
             findings = data.get("findings") or data.get("gaps") or data.get("tried", {}).get("findings")
             if findings and args.keep:
-                next_step = shlex.join(["lox", "explain", findings[0]["key"], os.path.relpath(args.keep, args.caller)])
+                next_step = shlex.join(["lox", "explain", findings[0]["key"], str(args.keep)])
             elif findings and not args.packed:
-                parts = ["lox", "explain", findings[0]["key"], os.path.relpath(args.use, args.caller)]
+                parts = ["lox", "explain", findings[0]["key"], str(args.use)]
                 if args.map:
-                    parts.extend(_path_option("--map", args.map, args))
+                    parts.extend(_path_option("--map", args.map))
                 if args.profile:
-                    parts.extend(_path_option("--profile", args.profile, args))
+                    parts.extend(_path_option("--profile", args.profile))
                 next_step = shlex.join(parts)
             else:
                 next_step = "lox help explain"
@@ -211,10 +211,10 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
                 totals[key] = len(rows["fail"])
                 # Folder pages advance through rules. Open a single rule for its later failures.
                 if "rules" in data and totals[key] > limit:
-                    file = os.path.relpath(args.rule_files[start + index], args.caller)
+                    file = str(args.rule_files[start + index])
                     cmd = ["lox", "--json", "try", file, "--limit", str(limit), "--offset", str(limit)]
                     if args.map:
-                        cmd += _path_option("--map", args.map, args)
+                        cmd += _path_option("--map", args.map)
                     page.setdefault("failures", {})[key] = shlex.join(cmd)
                 offset = 0 if "rules" in data else start
                 rows["fail"] = rows["fail"][offset : offset + limit]
