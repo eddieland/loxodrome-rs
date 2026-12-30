@@ -110,12 +110,19 @@ impl Reader<'_> {
 
   fn amount(&self, value: &Expr) -> Done<Amount> {
     let value = self.named(value);
-    let Kind::Call(function, values, _) = &value.kind else {
-      let whole = !matches!(value.kind, Kind::Float(_));
-      return Ok(Amount {
-        kind: if whole { Type::Int } else { Type::Float },
-        base: self.number(value)?,
-      });
+    let (function, values) = match &value.kind {
+      Kind::Call(function, values, _) => (function, values.as_slice()),
+      Kind::Math("*", count, unit) => (unit, std::slice::from_ref(count.as_ref())),
+      _ => {
+        return Ok(Amount {
+          kind: if matches!(value.kind, Kind::Float(_)) {
+            Type::Float
+          } else {
+            Type::Int
+          },
+          base: self.number(value)?,
+        });
+      }
     };
     let wrong = || Problem::new(value.at, "a compiled rule needs a length such as `mm(300)`");
     let Kind::Name(name) = &function.kind else {

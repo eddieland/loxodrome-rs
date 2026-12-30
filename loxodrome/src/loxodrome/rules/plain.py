@@ -214,7 +214,11 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
             no(arg, f"{key}: round_to must use the quantity and unit of the limit")
         for one in [value, *(number.range or ())]:
             if one is not None and isinstance(step.count, int) and base(one) % step.count:
-                no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
+                no(
+                    arg,
+                    f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it. "
+                    "This step also needs format 4 in 0.2.0",
+                )
         if step.count != 1:
             no(arg, f"{key}: format 3 can round only to one {step.unit}. This step needs format 4 in 0.2.0")
     return number

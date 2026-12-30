@@ -258,6 +258,9 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
         None => ["abs", "bool", "float", "int", "max", "min", "round"].contains(&name.as_str()),
         _ => false,
       },
+      Kind::Attribute(class, word) if word == "zero" => {
+        matches!(&class.kind, Kind::Name(q) if matches!(world.item(file, q), Some(Item::Quantity(_))))
+      }
       _ => false,
     };
     if fails(part) && wrong.is_none() {
