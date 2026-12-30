@@ -146,6 +146,7 @@ every other case the Python code is right.
 | Path of a module in `stopped` | `target/try/FOLDER/x.wasm`, or `FOLDER/rules/x.py` for two rules with one id | `FOLDER/rules/x.wasm` | It is judged where it lies |
 | Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
 | Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
+| On Python 3.12.3, `find . --words crosses itself` and an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept both, and then nothing differs |
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
 | A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
