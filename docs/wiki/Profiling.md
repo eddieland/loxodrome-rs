@@ -31,7 +31,7 @@ Timing every call would slow the rule down. Instead, [`measure.rs`](https://gith
 1. **How long for the whole map?** At least five runs without instrumentation provide the baseline.
 2. **How long is each thing?** A clock around each judgement, in both orders, because whatever comes first pays for the start. The shortest time counts.
 3. **Which function runs?** A clock ticks about every 200 microseconds, and at each tick the calls are written down. Its steps are uneven, so that they do not fall in with a loop of the rule.
-4. **What is asked how often?** Each word is counted. The profiler records the source of comparable questions across judgements and looks for loops in the ten slowest things.
+4. **What is asked how often?** Each word is counted. The profiler looks for repeated questions and records the source line when it can. It looks more closely at the ten slowest judgements.
 
 Multiply a line's share of samples by the baseline time. This estimates what the line costs in an ordinary run.
 
@@ -54,9 +54,62 @@ Use a normal build for deployment. For Python and TypeScript the code is the sam
 
 ## The same question again
 
-The most common mistake is to ask the engine in a loop for something that does not change. So the profiler finds questions that were asked before in the same judgement. Two places can be the same and have two numbers, since each word that gives a place gives a new one. So [`look.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/look.rs) compares a place by how it was asked for, and not by its number. The test is `a_place_is_the_same_whatever_its_number`.
+A loop sometimes asks the engine for the same thing on every turn.
+The `again` count for a word includes the second and later calls with
+matching inputs in one judgement. Two places can have different handles
+even when both were made by asking for the same vertex. The profiler
+can recognise that case by following the calls that made the places.
+See `a_place_is_the_same_whatever_its_number` in [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs).
+
+**A zero can miss work.** In [`chute.steep`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_steep.py)
+the height at the middle of three positions is read for both stretches.
+The two reads can use different geometry tickets. The local count then
+misses the repeated height. Inspect the code on a busy line even when
+the profiler found no repeats.
 
 [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/words.rs) says of each word whether it is a question, what it takes, and whether it goes through every position of a line. A new word of the engine has to be added there. The test `each_word_of_the_engine_is_explained` fails until it is.
+
+## Repeated across judgements
+
+Suppose a rule asks for the same mean twice while judging A and twice
+while judging B. The second call for each counts in `again` (two of
+four calls). The first call for B counts in `across` (one of four).
+Two occurrences of the same written link are also two judgements.
+A new map starts at zero.
+
+The profiler matches selected engine calls, including calls inside
+schema measurements. It compares profiles by field, ordered lists of
+map lines, slices and arguments, down to the bits of each floating
+point value. Both counts omit temporary lines, places made on them
+and their profiles. A joined line can grow between calls. The profiler
+also skips places from readings whose origin it cannot follow. Across
+judgements it leaves out searches and operations that can depend on
+the judgement plane. Use `words[].calls` for all calls to a word.
+The denominator in `across` covers only calls considered for matching.
+
+Each `ms` in `across` estimates time spent in recognised repeats.
+The profiler splits the word's sampled time in proportion to timings
+of the engine calls in the counting pass. It times each call before
+looking up its source. Short calls are noisy and a word with no samples
+gets zero. A repeat may be necessary and using a saved answer takes time.
+
+### Limits
+
+The history holds up to 32,768 questions per rule and map, including
+prefixes of line lists. The same limit applies to each table of handles
+and local questions within a judgement. When a table fills the profiler
+still counts calls and checks entries it kept. It marks repeat counts
+as lower bounds with `repeats_lower_bound` and gives the limit in
+`repeat_limit`. Under `across`, `untracked` counts calls it could not
+check after hitting the limit, by word and line.
+
+For repeat counts the profiler keeps the innermost source line it can
+find. It keeps up to 32,768 instruction offsets and 32,768 totals by
+word and line per rule, including space for calls without a line.
+If a location does not fit, `repeat_sites_limited` is true and its
+calls still count without a line. These limits apply to repeat tracking.
+The map, judgement records and stacks sampled by the clock have their
+own memory costs.
 
 ## Growth
 
@@ -87,35 +140,3 @@ The profiler charges the same extra steps as the native host for the positions a
 ## If you change it
 
 `make test-profile` checks function names and source lines for `post.near` in all three languages. It also profiles a Python rule that calls a shared measurement. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.
-
-## Repeated across judgements
-
-Suppose a rule asks for the same mean twice while judging A and twice
-while judging B. The second call for each is a repeat within a judgement
-(`again`, two of four calls). The first call for B repeats a question
-from A (`across`, one of four). Each call can count as a repeat only
-once. A new map starts at zero. Counts and lines come from the counting
-pass, including quick judgements.
-
-For profiles the question includes the field, ordered line lists, slices
-and arguments (including the bits of floating point values). For places
-and geometry tickets follow the operations that made them. Omit unknown
-origins, temporary lines, searches and operations whose plane depends on
-who is being judged. The count covers comparable core calls, including
-calls inside schema measurements. It cannot identify arbitrary repeated
-expressions in a rule.
-
-The profiler times the engine operation in the counting pass, before
-looking up its stack. It divides that word's sampled time in proportion
-to these timings. Each `ms` in `across` estimates time in repeats alone.
-Short calls are noisy and a word with no samples gets zero. This is no
-promise of a saving. Reading the answer still takes time.
-
-The profiler remembers up to 32,768 distinct questions per rule and map,
-including prefixes of ordered line lists. Each table for handles and
-questions within one judgement has the same limit. Once a table fills,
-the profiler still counts every call and checks the entries it kept.
-It skips new entries and reports repeat counts as lower bounds. In JSON
-look for `repeats_lower_bound` and `repeat_limit` on the rule. Under
-`across`, `untracked` counts calls the profiler could not check for
-that word or source line after reaching the limit.

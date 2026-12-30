@@ -477,6 +477,7 @@ fn a_joined_line_can_grow_between_two_calls() {
     assert_eq!(word(&rule, name)["again"], 0, "{name}");
   }
   assert_eq!(rule["across"], json!([]));
+  assert!(table(&json!({"rules": [rule]})).contains("temporary lines"));
 }
 
 #[test]

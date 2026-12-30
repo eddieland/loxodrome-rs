@@ -117,6 +117,13 @@ pub fn table(report: &Value) -> String {
      around: the engine finds limits and writes findings. to ready: making machine code, once for each process.\n",
   );
   for rule in &rules {
+    if list(&rule["words"]).any(|one| one["word"] == "line_new") {
+      let _ = writeln!(
+        out,
+        "\nFor {} repeat counts omit temporary lines and their profiles. These lines can grow.",
+        text(&rule["id"])
+      );
+    }
     if rule["repeat_sites_limited"] == true {
       let _ = writeln!(
         out,
@@ -209,7 +216,7 @@ fn one(out: &mut String, rule: &Value) {
   let words: Vec<_> = words.take(SHOWN).collect();
   if !words.is_empty() {
     out.push_str(
-      "\nWhat it asks the engine: share of the time, times for each thing, and how many repeat within a judgement:\n",
+      "\nWhat it asks the engine: share of the time, times for each thing, and repeats found within a judgement:\n",
     );
     for one in words {
       let again = number(&one["again"]) / number(&one["calls"]).max(1.0);
@@ -234,7 +241,7 @@ fn one(out: &mut String, rule: &Value) {
     );
   }
   if list(&rule["across"]).next().is_some() {
-    out.push_str("\nRepeated across judgements (estimated time in repeated calls):\n");
+    out.push_str("\nRepeats found across judgements (estimated time in repeated calls):\n");
     for one in list(&rule["across"]).take(SHOWN) {
       let _ = writeln!(
         out,
