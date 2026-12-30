@@ -153,6 +153,14 @@ and no emitted candidates. Inspect their scope, switches and data. A gap has
 its own explanation. Neither a gap nor an empty return establishes a pass.
 This field belongs to the command. Kept evidence and host comparisons omit it.
 
+## Compiled modules
+
+`judge`, `replay`, `explain` and `report` keep the native code of each module
+in `~/.cache/loxodrome/modules` (macOS: `~/Library/Caches`), at most 64 MB.
+Set `LOX_MODULE_CACHE=off` to do without it, or give the full path of another
+folder. You can delete the folder at any time. Verdicts are never kept. See
+[what is checked and what a bad entry could do](rust-command.md#the-cache-of-compiled-modules).
+
 ## Exit codes
 
 | Exit | Meaning |

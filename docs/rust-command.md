@@ -61,11 +61,13 @@ The interpreter on examples is a deliberate second opinion. It stays.
    `types`. There is no `lox schema`, so the last three stand for it.
 3. **`report` and `explain`** of compiled rules and kept runs, then
    `schema-change` and `find` on compiled rules, which read the same modules.
-4. **A prototype that starts Python** for a rule in Python, measured. It
+4. **A cache of compiled modules** in `host/`, for both commands.
+5. **Completion** of rule ids, columns and finding keys.
+6. **A prototype that starts Python** for a rule in Python, measured. It
    changes nothing that a person sees.
 
 `check`, `said`, `compile`, `try`, `watch`, `profile`, `fuzz` and `upgrade`
-wait for step 4. Until then `lox-rs` names the Python command and exits 2.
+wait for step 6. Until then `lox-rs` names the Python command and exits 2.
 
 ## What works now
 
@@ -183,8 +185,19 @@ is the start of Python. `find` in Python has its cache there.
 warm cache of mypy here, and reuses the modules that it built. Nearly all of
 the 530 ms is the setup in the host: Wasmtime compiles 40 modules and each
 rule runs its examples. The map itself takes 4 ms, so more workers do not
-help. A cache of compiled modules or a parallel setup would help both
-commands, and belongs in `host/`.
+help. With the [cache](#the-cache-of-compiled-modules) the second run is
+faster:
+
+| Off → full | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| `judge` the park | 1,327 → 885 | 573 → 197 |
+| `replay` | 667 → 320 | 753 → 208 |
+| `explain` a key of the map | 291 → 165 | 177 → 24 |
+| `explain` a key of the kept run | 373 → 130 | 180 → 26 |
+| `report` of the kept run | 688 → 311 | 566 → 223 |
+
+These were measured later, on the same machine with more noise.
+What is left in `lox-rs` is to start the modules and run their examples.
 
 | Build | Size | With gzip |
 | --- | ---: | ---: |
@@ -198,6 +211,75 @@ Before `explain`, `report`, `find` and `schema-change` the three were 23.1,
 with Wasmtime is the rest. The native part of the wheel is 30.1 MB here. clap
 has only the features `std`, `help`, `usage`, `error-context` and
 `suggestions`.
+
+## The cache of compiled modules
+
+`judge`, `replay`, `explain` and `report` of both commands keep the native
+code that Wasmtime makes of each module. The code is in
+[`host/src/cache.rs`](../host/src/cache.rs). The 40 rules and the
+measurements of the park are 41 entries with 1.3 MB.
+
+| | |
+| --- | --- |
+| Folder | `~/.cache/loxodrome/modules`, or under `XDG_CACHE_HOME`, or `~/Library/Caches/loxodrome/modules` on macOS |
+| Another folder | `LOX_MODULE_CACHE=/full/path`. A relative path counts as off, since a project could supply such a folder |
+| Off | `LOX_MODULE_CACHE=off` |
+| Clear | Delete the folder at any time |
+| Size | 64 MB at most. Then the entries that were not used for longest go |
+| Windows | No cache yet. The check of the owner is written for Unix |
+
+**No stale module.** An entry holds the whole WebAssembly module, and that
+must equal the module to be judged byte for byte. A digest only names the
+file. The key covers the exact version of Wasmtime, the settings of the
+engine, the target and the features of the processor. Wasmtime checks the
+same again on loading, but compares only the major version. The key also has
+the identity of the folder, so entries copied or restored from elsewhere are
+foreign. Verdicts are never kept. The examples of each rule run every time.
+
+**No damaged or half-written entry.** An entry is written under another name
+and then renamed. It ends in a checksum over all of it, and it is read whole
+into memory before the first check. If anything is wrong the module is
+compiled as before, and the entry written again. Two processes at once can
+only do the same work twice. An error of the cache never reaches a report.
+
+**What a bad entry could do.** Everything the user can. It is native code
+outside of the sandbox that WebAssembly gives a rule, so it could read files
+or make a rule pass. The checksum finds accidents, not intent: whoever can
+write an entry can also write its checksum. The protection is that nobody
+else can write one. The folder must belong to the user, be closed to all
+others (`0700`) and be no link, and each entry must be a private file
+(`0600`) with one name. Otherwise there is no cache. If you name another
+folder, the ones above it should be yours as well. A process that runs as
+the same user passes these checks, but it can already change the shell
+profile or the rules. So turn the cache off where something less trusted
+may write to the cache folder of the user and nowhere else, and do not
+restore the folder from a shared CI cache.
+
+Wasmtime has a cache of its own. It keeps a digest in place of the module,
+does not look at the owner of its folder, and brings zstd and more along.
+
+## When a compiled folder is older than its sources
+
+`lox-rs` cannot tell today. A module names its source files but not their
+content, and the key that `lox` keeps in `target/try/*.cache` needs the
+declaration as Python evaluates it. Dates prove nothing after a copy or a
+checkout. What it does notice is another schema, by its digest, and a source
+in `rules/`, which it refuses.
+
+The proposal is a file `build.json` from `lox compile --out`, written last:
+
+- for each source in `rules/` the digests of all files that the compiler
+  read for it, which `compiler_sources` already lists, and of its settings,
+- the digest of the module, or why there is none,
+- the digests of the schema, the measurements and the compiler.
+
+Then `lox-rs` can always say that a module is missing, was replaced or did
+not build, which today is the way in which an old module hides a finding.
+Where the sources are at hand, such as in CI, `--sources FOLDER` could
+compare them without Python and refuse if one differs, is new or is gone.
+On a machine without the sources it can only show which commit or date the
+build names. This needs a change to `lox compile` in the Python package, so
+nothing of it is built here.
 
 ## Defaults chosen here
 
@@ -237,5 +319,5 @@ has only the features `std`, `help`, `usage`, `error-context` and
   above.
 - **Help and usage errors come from clap** and read differently. Scripts
   should rely on exit codes and on the JSON.
-- **Step 4 has the hard part.** The type check, Ruff and the import have to
+- **Step 6 has the hard part.** The type check, Ruff and the import have to
   run in the interpreter of the project, and most of the waiting is there.

@@ -36,6 +36,8 @@
   rustdoc::invalid_codeblock_attributes
 )]
 
+#[cfg(unix)]
+mod cache;
 mod diagnostics;
 pub mod fuzz;
 pub mod judging;
@@ -268,7 +270,12 @@ impl Asked {
 }
 
 /// Compiles modules, once for as many rules as you like.
-pub struct Host(Engine, Option<Watch>);
+pub struct Host {
+  engine: Engine,
+  watch: Option<Watch>,
+  #[cfg(unix)]
+  cache: Option<cache::Cache>,
+}
 
 impl Host {
   /// Create a Wasmtime engine with fuel accounting and no guest backtrace.
@@ -279,7 +286,7 @@ impl Host {
   pub fn new() -> Result<Self, String> {
     let mut config = Config::new();
     config.consume_fuel(true).wasm_backtrace_max_frames(None);
-    Engine::new(&config).map(|engine| Self(engine, None)).map_err(said)
+    Self::of(&config, None)
   }
 
   /// One whose rules somebody looks at while they run. `config` is up to
@@ -290,14 +297,44 @@ impl Host {
   pub fn watched(mut config: Config, watch: Watch) -> Result<Self, String> {
     let frames = watch.replay.and_then(|_| std::num::NonZeroUsize::new(128));
     config.consume_fuel(true).wasm_backtrace_max_frames(frames);
-    Engine::new(&config)
-      .map(|engine| Self(engine, Some(watch)))
-      .map_err(said)
+    Self::of(&config, Some(watch))
+  }
+
+  fn of(config: &Config, watch: Option<Watch>) -> Result<Self, String> {
+    let engine = Engine::new(config).map_err(said)?;
+    Ok(Self {
+      engine,
+      watch,
+      #[cfg(unix)]
+      cache: None,
+    })
+  }
+
+  /// Keep the native code of each module for the next process, in the cache
+  /// folder of the user. For commands: a library that is embedded elsewhere
+  /// should not write there unasked. `LOX_MODULE_CACHE` is `off` or the full
+  /// path of another folder. Without a folder that belongs to the user alone,
+  /// and on Windows, this changes nothing.
+  #[must_use]
+  pub fn cached(mut self) -> Self {
+    #[cfg(unix)]
+    {
+      self.cache = cache::Cache::of_user(&self.engine);
+    }
+    self
+  }
+
+  fn module(&self, bytes: &[u8]) -> Result<Module, String> {
+    #[cfg(unix)]
+    if let Some(cache) = &self.cache {
+      return cache.module(&self.engine, bytes).map_err(said);
+    }
+    Module::new(&self.engine, bytes).map_err(said)
   }
 
   /// Borrow the configured Wasmtime engine for compatible linkers and stores.
   pub const fn engine(&self) -> &Engine {
-    &self.0
+    &self.engine
   }
 }
 
@@ -359,7 +396,7 @@ impl Measures {
   pub fn new(host: &Host, schema: &str, bytes: &[u8]) -> Result<Self, String> {
     short_enough(bytes)?;
     let number = measures::open_measures(schema, bytes)?;
-    let part = Module::new(&host.0, bytes).map_err(said).and_then(|module| {
+    let part = host.module(bytes).and_then(|module| {
       let facts = measures::measures_facts(number)?;
       as_declared(&module, bytes)?;
       Ok(Part { module, facts })
@@ -495,12 +532,12 @@ impl Rule {
   pub fn new(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, String> {
     let section = rule_section(bytes)?;
     Self::saying(
-      Module::new(&host.0, bytes).map_err(said)?,
+      host.module(bytes)?,
       json!({"module":loxodrome_digest::digest(bytes)}),
       schema,
       section,
       measures,
-      host.1,
+      host.watch,
     )
   }
 

@@ -858,6 +858,7 @@ dependencies = [
  "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-schema",
+ "rustix",
  "serde",
  "serde_json",
  "wasmtime",

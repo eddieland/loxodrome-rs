@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from struct import pack
 from typing import Any
@@ -110,8 +111,11 @@ def _built(text: bytes) -> bytes:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def binary() -> None:
+def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     assert RUST.is_file(), "Run make cli-bin first"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -239,6 +243,41 @@ def test_schemas(mill: Pair, park: Pair) -> None:
             mill.same(f"{form} bare", 2)
         for folder in (".", *SCHEMAS):
             mill.same(f"{command} {folder}", 0)
+
+
+def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:
+    """Both commands use it, and no state of it changes a byte of the answer."""
+    pair = _mill(tmp_path / "mill")
+    folder = tmp_path / "code/modules"
+    judge = "judge . --map map.json --json"
+
+    def entries() -> dict[str, bytes]:
+        return {file.name: file.read_bytes() for file in folder.iterdir()}
+
+    without = pair.same(judge, 4, LOX_MODULE_CACHE="off")
+    assert not folder.parent.exists()
+    assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+    whole = entries()
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert whole and all((folder / name).stat().st_mode & 0o777 == 0o600 for name in whole)
+    assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+    assert entries() == whole
+    for change in (lambda data: data[:-1] + bytes([data[-1] ^ 1]), lambda data: data[:99], lambda data: b""):
+        for name, data in whole.items():
+            (folder / name).write_bytes(change(data))
+        assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+        assert entries().keys() == whole.keys() and all(map(len, entries().values()))
+    # Another limit is another module, so the old one is not asked.
+    rule = pair.python / "rules/bin_fill.py"
+    rule.write_text(rule.read_text().replace("value=800", "value=801").replace("mm(801)", "mm(802)"))
+    pair.build()
+    assert json.loads(pair.same(judge, 0, LOX_MODULE_CACHE=str(folder)))["findings"] == []
+    # Somebody else could write there.
+    shutil.rmtree(folder)
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    pair.same(judge, 0, LOX_MODULE_CACHE=str(folder))
+    assert not list(folder.iterdir())
 
 
 @pytest.mark.xdist_group("mill")
