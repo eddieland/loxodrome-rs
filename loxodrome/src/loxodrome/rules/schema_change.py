@@ -265,7 +265,7 @@ class _Rule:
             for name in sorted(set(after) - set(before)):
                 if name in fields:
                     self.note(new.at("limits_by", "", f"limits_by now allows {kind}.{name}. Check local limits."))
-        for limit in [rule["limit"], *rule["numbers"], *rule.get("ends", [])]:
+        for limit in [*([rule["limit"]] if "limit" in rule else []), *rule["numbers"], *rule.get("ends", [])]:
             value = limit["value"]
             if isinstance(value, dict):
                 self.units.add((value["of"], value["unit"]))

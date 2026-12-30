@@ -167,7 +167,7 @@ impl Told {
         for text in tried.once_each(&differs) {
           self.wrong(format!("example {text}"));
         }
-        if differs.iter().any(|text| tried.almost(text)) {
+        if tried.section["rule"]["limit"].is_object() && differs.iter().any(|text| tried.almost(text)) {
           self.look(
             "a value is off by very little. If it comes from a size or a ratio, that is why: a position lies on \
              0.1 mm, and an example is drawn at four places. Count in a unit that is large enough, and round to the \
@@ -204,6 +204,14 @@ impl Told {
 
   /// Small changes that the examples have to notice.
   fn look_at_examples(&mut self, tried: &Tried<'_>) {
+    if tried.section["rule"]["limit"].is_object() {
+      self.look_at_limits(tried);
+    }
+    self.look_at_unknown(tried);
+    self.look_at_unknown_found(tried);
+  }
+
+  fn look_at_limits(&mut self, tried: &Tried<'_>) {
     let (limit, unit) = (tried.limit(), &tried.unit);
     let step = |limit: f64| (limit.abs() * 0.1 / unit.factor).round().max(1.0) * unit.factor;
     let over = if tried.is_largest() { step(limit) } else { -step(limit) };
@@ -263,8 +271,6 @@ impl Told {
         }
       }
     }
-    self.look_at_unknown(tried);
-    self.look_at_unknown_found(tried);
   }
 
   /// What nobody knows may not turn a finding into a pass.
@@ -273,7 +279,7 @@ impl Told {
     let examples = tried.section["examples"].as_array().into_iter().flatten();
     for example in examples {
       let expect = list(example, "expect");
-      let is_finding = |one: &Value| !one["value"].is_null();
+      let is_finding = |one: &Value| !one["value"].is_null() || one.get("at").is_some();
       if !expect.iter().any(is_finding) {
         continue;
       }
@@ -347,7 +353,7 @@ impl Told {
   fn look_at_unknown_found(&mut self, tried: &Tried<'_>) {
     let examples = list(&tried.section, "examples");
     let id = text(&tried.section["rule"]["id"]);
-    let is_finding = |one: &Value| !one["value"].is_null();
+    let is_finding = |one: &Value| !one["value"].is_null() || one.get("at").is_some();
     let Some(fails) = examples.iter().find(|one| list(one, "expect").iter().any(is_finding)) else {
       return;
     };
@@ -398,6 +404,7 @@ impl Told {
       }
     }
     let declared = &tried.section["rule"];
+    let decision = declared["verdict"] == "decision";
     let exact = std::iter::once(&declared["limit"])
       .chain(declared["numbers"].as_array().into_iter().flatten())
       .any(|n| {
@@ -408,7 +415,7 @@ impl Told {
     for table in missing.keys() {
       self.look(crate::judging::absent_table(table));
     }
-    let said = rule.all_recording(exact)?;
+    let said = rule.all_recording(exact || decision)?;
     if let Some(file) = source {
       crate::diagnostics::advise(file, &left_out, &said);
     }
@@ -441,7 +448,11 @@ impl Told {
 
     // The probe below changes the unit. For exact limits use the real
     // verdicts, including bands, additional limits and both ends of a link.
-    let measured = if exact { Vec::new() } else { tried.measured()? };
+    let measured = if exact || decision {
+      Vec::new()
+    } else {
+      tried.measured()?
+    };
     let passes = list(&said, "pass_readings");
     let mut fails: Vec<String> = findings.iter().map(subject).collect();
     fails.sort_unstable();
@@ -468,6 +479,9 @@ impl Told {
           .iter()
           .map(|finding| {
             let on = subject(finding);
+            if decision {
+              return json!([on, finding["reason"]]);
+            }
             let unit = text(&finding["unit"]);
             let in_unit = |value: &Value| format!("{value} {unit}").trim_end().to_owned();
             let limit = &finding["limit"];
@@ -486,6 +500,9 @@ impl Told {
             Value::Array(line)
           })
           .collect();
+      }
+      if decision {
+        return Vec::new();
       }
       if exact {
         return near_passes(&passes, most);
@@ -513,7 +530,7 @@ impl Told {
         .iter()
         .any(|word| word == "rule_bound" || word == "search_bound");
     let ends = |all: fn(f64, f64) -> f64| {
-      if incomplete {
+      if incomplete || decision {
         return None;
       }
       if exact {
@@ -547,6 +564,12 @@ impl Told {
       "why_no_verdict": reasons, "not_in_data": absent,
       "steps_each": each,
     });
+    if decision {
+      let map = self.0["map"].as_object_mut().unwrap();
+      map.remove("lowest");
+      map.remove("highest");
+      map.remove("nearly_fail");
+    }
     if !missing.is_empty() {
       self.0["map"]["missing_tables"] = json!(missing);
     }
@@ -556,10 +579,12 @@ impl Told {
       self.0["cost"] = json!({ "steps": each(asked.own_steps()), "questions": each(asked.words) });
     }
 
-    if !exact && tried.section["rule"]["limit"]["upper"].is_null() {
+    if !decision && !exact && tried.section["rule"]["limit"]["upper"].is_null() {
       self.look_at_unit(tried, &measured, &fails);
     }
-    let count = if exact {
+    let count = if decision {
+      list(&said, "passed").len() + findings.len()
+    } else if exact {
       passes.len() + findings.len()
     } else {
       measured.len()
@@ -676,6 +701,10 @@ impl Told {
         let all = map[name].as_array().into_iter().flatten();
         let more = all.clone().count().saturating_sub(LISTED);
         for one in all.take(LISTED) {
+          if one.get(2).is_none() {
+            println!("  {says}: {}: {}", text(&one[0]), text(&one[1]));
+            continue;
+          }
           let names = one.get(3).map(|names| format!(". It also names {}", text(names)));
           println!(
             "  {says}: {} with {}, the limit is {}{}",

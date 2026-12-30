@@ -170,7 +170,7 @@ class _Rule:
             site = dict(when="possible", via="settings")
             return dict(site, file=str(file), line=line) if line else site
 
-        for limit in [rule["limit"], *rule["numbers"], *rule.get("ends", [])]:
+        for limit in [*([rule["limit"]] if "limit" in rule else []), *rule["numbers"], *rule.get("ends", [])]:
             self.add("setting", limit["name"], at(limit["name"]))
             value = limit.get("value")
             if limit.get("of") == "Angle" or (isinstance(value, dict) and value.get("of") == "Angle"):

@@ -198,7 +198,13 @@ impl Rule {
     self.trace.as_mut().unwrap().fallback = note;
   }
 
-  pub(super) fn explain_decision(&mut self, emitted: Option<Target<'_>>, status: &str, reason: Option<usize>) {
+  pub(super) fn explain_decision(
+    &mut self,
+    emitted: Option<Target<'_>>,
+    status: &str,
+    reason: Option<usize>,
+    pin: Option<(&super::Pin, bool)>,
+  ) {
     let Some(trace) = self.focus() else { return };
     let Some((first, second)) = self.now else { return };
     let (key, subjects) = self.identity(first, second, emitted);
@@ -206,6 +212,11 @@ impl Rule {
       return;
     }
     let mut note = json!({"status":status,"subjects":subjects,"ends":trace.ends.borrow().clone()});
+    if let Some((pin, explicit)) = pin {
+      pin.clone().attach(&mut note);
+      note["explicit"] = explicit.into();
+      note["shown"] = json!(self.shown);
+    }
     if let Some(index) = reason {
       note["reason"] = self.section.texts[index].clone().into();
     }

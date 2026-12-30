@@ -364,6 +364,15 @@ pub(crate) fn lines(report: &Value) -> String {
         _ if one["no_place"] == true => "no place".to_owned(),
         _ => "place unknown".to_owned(),
       };
+      if let Some(reason) = one["reason"].as_str() {
+        out += &format!(
+          "{}{on_trial}: {}: {}: {place}: {reason}\n",
+          text(&one["severity"]),
+          text(&one["rule"]),
+          subjects.join(", ")
+        );
+        continue;
+      }
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       let bound = bound(one);
@@ -743,12 +752,13 @@ pub(crate) fn judge(
   };
   let mut said = match input() {
     Err(problem) => {
-      let mut report = crate::refused(problem, record_passes);
-      if record_skips {
-        report["skipped"] = json!([]);
-        report["tried"]["skipped"] = json!([]);
-      }
-      return Ok(report);
+      return Ok(crate::refused(
+        problem,
+        crate::Recording {
+          passes: record_passes,
+          skips: record_skips,
+        },
+      ));
     }
     Ok(Some(map)) => on(map, evaluate)?,
     Ok(None) => evaluate()?,

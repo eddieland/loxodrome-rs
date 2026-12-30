@@ -110,11 +110,11 @@ impl Rule {
         return Err(format!("{} has no place, so say where the finding points", id(first)));
       }
       let (key, subjects) = self.identity(first, second, emitted);
+      self.explain_decision(emitted, "finding", Some(index), Some((&pin, place >= 0)));
       let rule = &self.section.rule;
       let mut finding = json!({"key":key,"rule":rule.id,"version":rule.version,"subjects":subjects,
         "at":null,"reason":self.section.texts[index],"severity":severity.name(),"shown":std::mem::take(&mut self.shown)});
       pin.attach(&mut finding);
-      self.explain_decision(emitted, "finding", Some(index));
       self.findings.push(finding);
       return Ok(1);
     }
@@ -128,7 +128,7 @@ impl Rule {
       return Ok(2);
     }
     if let Outcome::Skip(index) = outcome {
-      self.explain_decision(emitted, "skip", Some(index));
+      self.explain_decision(emitted, "skip", Some(index), None);
       if !self.is_drawn() && self.skipped.is_some() {
         let (key, subjects) = self.identity(first, second, emitted);
         if let Some(rows) = &mut self.skipped {
@@ -139,7 +139,7 @@ impl Rule {
       }
       return Ok(0);
     }
-    self.explain_decision(emitted, "pass", None);
+    self.explain_decision(emitted, "pass", None, None);
     if !self.is_drawn()
       && let Some(keys) = &mut self.passed
     {

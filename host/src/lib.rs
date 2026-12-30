@@ -1121,18 +1121,22 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
   report_recording(schema, rows, rules, profile, false)
 }
 
-fn refused(mut report: Value, record_passes: bool) -> Value {
-  if record_passes {
+fn refused(mut report: Value, recording: Recording) -> Value {
+  if recording.skips {
+    report["skipped"] = json!([]);
+    report["tried"]["skipped"] = json!([]);
+  }
+  if recording.passes {
     report["passed"] = json!([]);
     report["tried"]["passed"] = json!([]);
   }
   report
 }
 
-/// Open JSON rows and release their map on return. With `record_passes`,
-/// keep each passing key under `passed`, including a separate trial list.
-/// Storage grows with the number of passes. A skipped comparison has no
-/// key. An older map stays allocated but must be selected again.
+/// Open JSON rows and release their map on return. Give a [Recording]
+/// for passing keys or explicit skips, including separate trial lists.
+/// Passing true still records only passes. Storage grows with the lists.
+/// An older map stays allocated but must be selected again.
 ///
 /// In a project beside the `loxodrome-rs` checkout, put these entries
 /// under `[dependencies]` in `Cargo.toml`. Use the checkout's Rust toolchain.
@@ -1214,13 +1218,14 @@ pub fn report_recording(
   rows: &str,
   rules: &mut [Rule],
   profile: &str,
-  record_passes: bool,
+  recording: impl Into<Recording>,
 ) -> Result<Value, String> {
+  let recording = recording.into();
   let map = match open_map(schema, rows) {
     Ok(map) => map,
-    Err(error) => return Ok(refused(rows::refused(schema, rows, &error), record_passes)),
+    Err(error) => return Ok(refused(rows::refused(schema, rows, &error), recording)),
   };
-  let said = report_open_recording(rules, profile, record_passes);
+  let said = report_open_recording(rules, profile, recording);
   session::drop_map(map);
   said
 }
@@ -1235,12 +1240,17 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   report_open_recording(rules, profile, false)
 }
 
-/// As [report_open], optionally including `passed` for active and trial rules.
+/// As [report_open], optionally including `passed` and `skipped` for active and
+/// trial rules.
 ///
 /// # Errors
 /// As [report_open].
-pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
-  timed_report(rules, profile, record_passes.into(), false, None, None, None)
+pub fn report_open_recording(
+  rules: &mut [Rule],
+  profile: &str,
+  recording: impl Into<Recording>,
+) -> Result<Value, String> {
+  timed_report(rules, profile, recording.into(), false, None, None, None)
 }
 
 fn timed_report(

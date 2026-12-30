@@ -79,6 +79,7 @@ class Outcome:
         self.passed: list[str] | None = None
         #: Readings for recorded passes when at least one limit uses exact comparison.
         self.pass_readings: list[Said] = []
+        #: Explicit skips with their reasons. None unless recording skips.
         self.skipped: list[Said] | None = None
         #: One entry per failed comparison. Keep repeated keys for repeated links.
         self.findings: list[Said] = []
@@ -290,6 +291,7 @@ class Judge:
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None
+        self._selected_skips = False
         self._running = False
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
@@ -344,6 +346,7 @@ class Judge:
     def all(self, *, record_passes: bool = False, record_skips: bool = False) -> Outcome:
         """Run this rule on every starting subject of the selected map.
 
+        Set `record_skips=True` to include explicit skips and their reasons.
         Set `record_passes=True` to retain sorted comparison keys, including
         repeated occurrences. For a rule with an exact limit, this also
         records the values and comparison modes in `pass_readings`.
@@ -400,11 +403,12 @@ class Judge:
         self._batch([thing], selected=True)
         return self.said()
 
-    def some(self, things: Iterable[int], *, record_passes: bool = False) -> None:
+    def some(self, things: Iterable[int], *, record_passes: bool = False, record_skips: bool = False) -> None:
         """Judge selected internal thing numbers. Collect the result with `said()`.
 
         Skip numbers outside this rule's current subjects. Named rejected
         rows still contribute gaps. Repeated numbers are judged repeatedly.
+        Set `record_skips=True` to include explicit skips and their reasons.
         Set `record_passes=True` to retain passing comparisons as in `all`.
         Repeated calls accumulate until `said()`. Even after `some([])`,
         call `said()` before changing recording mode or calling `all`,
@@ -412,13 +416,15 @@ class Judge:
         Pass recording leaves dependency recording unchanged.
         Selection can leave a symmetric pair without its owning end.
         """
-        self._check_selection_mode(record_passes)
+        self._check_selection_mode(record_passes, record_skips)
         # Iteration may fail before we start, or run another selection on this judge.
         selected = list(map(operator.index, things))
-        self._check_selection_mode(record_passes)
-        self._batch(selected, selected=True, record_passes=record_passes)
+        self._check_selection_mode(record_passes, record_skips)
+        self._batch(selected, selected=True, record_passes=record_passes, record_skips=record_skips)
 
-    def _check_selection_mode(self, record_passes: bool) -> None:
+    def _check_selection_mode(self, record_passes: bool, record_skips: bool) -> None:
+        if self._selected_passes is not None and self._selected_skips != record_skips:
+            raise SchemaError("Call said() before changing skip recording")
         if self._selected_passes is not None and self._selected_passes != record_passes:
             raise SchemaError("Call said() before changing pass recording")
 
@@ -436,8 +442,13 @@ class Judge:
         if self._selected_passes:
             core.judge_passes(self.number, 0)
         self._selected_passes = None
+        if self._selected_skips:
+            core.judge_skips(self.number, 0)
+            self._selected_skips = False
 
-    def _batch(self, things: list[int], *, selected: bool = False, record_passes: bool = False) -> None:
+    def _batch(
+        self, things: list[int], *, selected: bool = False, record_passes: bool = False, record_skips: bool = False
+    ) -> None:
         # A rejected selection has not started and must leave pending answers intact.
         if selected:
             filtered = core.judge_select(self.number, self._subject_kinds, things)
@@ -447,7 +458,7 @@ class Judge:
             core.judge_enter(self.number)
         self._running = True
         try:
-            self._run_entered(things, selected, record_passes)
+            self._run_entered(things, selected, record_passes, record_skips)
         except BaseException:
             if selected:
                 self._forget()
@@ -456,11 +467,14 @@ class Judge:
         finally:
             self._running = False
 
-    def _run_entered(self, things: list[int], selected: bool, record_passes: bool) -> None:
+    def _run_entered(self, things: list[int], selected: bool, record_passes: bool, record_skips: bool) -> None:
         try:
             if selected:
                 if record_passes and self._selected_passes is None:
                     core.judge_passes(self.number, 1)
+                if record_skips and self._selected_passes is None:
+                    core.judge_skips(self.number, 1)
+                self._selected_skips = record_skips
                 self._selected_passes = record_passes
             with self.asked.here():
                 limit = self.rule.rule.limit
@@ -620,10 +634,13 @@ class Live:
     Close the judges in `judges` and the map when finished.
     """
 
-    def __init__(self, on: Map, rules: list[Loaded], *, record_passes: bool = False) -> None:
+    def __init__(
+        self, on: Map, rules: list[Loaded], *, record_passes: bool = False, record_skips: bool = False
+    ) -> None:
         """With record_passes, keep the current comparison keys across edits."""
         self.on = on
         self._record_passes = record_passes
+        self._record_skips = record_skips
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
@@ -664,6 +681,8 @@ class Live:
         out = Outcome()
         if self._record_passes:
             out.passed = []
+        if self._record_skips:
+            out.skipped = []
         out.findings.extend(self.on.findings)
         out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
         for said in self.said.values():
@@ -686,12 +705,16 @@ class Live:
             return
         # The other jobs of this whole-map sweep may already be up to date.
         core.judge_reads(judge.number, 1)
+        if self._record_skips:
+            core.judge_skips(judge.number, 1)
         if self._record_passes:
             core.judge_passes(judge.number, 1)
         try:
             judge._batch([thing])
             out, reads = judge.said()
         finally:
+            if self._record_skips:
+                core.judge_skips(judge.number, 0)
             if self._record_passes:
                 core.judge_passes(judge.number, 0)
         self.said[key], self.reads[key] = out, reads

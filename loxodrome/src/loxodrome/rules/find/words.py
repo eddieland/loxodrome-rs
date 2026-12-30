@@ -76,10 +76,18 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
         add("message" if i else "title", part, file)
     if rule.get("when"):
         add("message", rule["when"], file)
+    if rule.get("verdict") == "decision":
+        for literal in section.get("texts", []):
+            add("message", literal, file)
     for example in section.get("examples", []):
         add("example", example["name"], file)
     settings = read(file).path
-    for item in [rule["limit"], *rule["numbers"], *rule.get("ends", []), *rule.get("exceptions", [])]:
+    for item in [
+        *([rule["limit"]] if "limit" in rule else []),
+        *rule["numbers"],
+        *rule.get("ends", []),
+        *rule.get("exceptions", []),
+    ]:
         if why := item.get("why"):
             add("why", why, schema if item.get("shared") else settings)
     for n, raw in enumerate(source(settings), 1):

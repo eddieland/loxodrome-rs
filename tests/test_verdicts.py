@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from loxodrome.rules import SchemaError, core, settings
 from loxodrome.rules.check import check
-from loxodrome.rules.run import Judge, Map
+from loxodrome.rules.run import Judge, Live, Map
 
 from tests.test_plain_build import SCHEMA, compile_rule
 
@@ -104,7 +104,7 @@ EXAMPLES = [
         fails("C@S#1", "survey missing", at=(1, 0)),
         fails("C@S#2", "survey missing", at=(3, 0)),
     ),
-    Example("Even zero is known", [draw(Chute, "C", geometry=[(0, 0, mm(0)), (4, 0, mm(0))]), BEND]),
+    Example("Even zero is known", [draw(Chute, "C", geometry=[(0, 0, mm(0)), (1, 0, mm(0)), (3, 0, mm(0)), (4, 0, mm(0))]), BEND]),
 ]
 '''
 
@@ -115,3 +115,106 @@ def test_visits(tmp_path: Path) -> None:
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
+
+
+def test_skip_selection_and_edits(tmp_path: Path) -> None:
+    rule, _ = compile_rule(tmp_path, SURVEY)
+    with closing(Map.of_rows(SCHEMA, ROWS)) as on, closing(Judge(SCHEMA, rule)) as judge:
+        judge.some([2], record_skips=True)
+        judge.some([2], record_skips=True)
+        with pytest.raises(SchemaError, match="skip recording"):
+            judge.some([])
+        selected, _ = judge.said()
+        assert [s["reason"] for s in selected.skipped or []] == ["short ride"] * 2
+        assert judge.all().skipped is None
+        live = Live(on, [rule], record_skips=True)
+        assert live.outcome().skipped == judge.all(record_skips=True).skipped
+        live.change({"crs": "OGC:CRS84", "chute": [{"id": "S", "geometry": [[0, 0, None], [20000, 0, None]]}]})
+        assert live.outcome().skipped == []
+        assert [f["key"] for f in live.outcome().findings] == ["chute.survey/C", "chute.survey/S"]
+
+
+def test_reason_is_part_of_each_repeated_answer() -> None:
+    from loxodrome.rules.fuzz import compare
+
+    first = {"key": "chute.survey/C", "reason": "survey missing"}
+    second = dict(first, reason="survey expired")
+    a = compare.findings([first, second], "")
+    b = compare.findings([second, first], "")
+    assert not compare.differences(a, b, {}, 0, True)
+    changed = compare.differences(a, compare.findings([first, first], ""), {}, 1e6, True)
+    assert compare.allowed(changed) and changed[0]["key"] == first["key"]
+    assert ["fail", "survey expired"] in changed[0]["actual"]
+    with pytest.raises(SchemaError):
+        compare.findings([dict(first, measured=0)], "")
+
+
+def test_decision_commands(tmp_path: Path) -> None:
+    from loxodrome.rules.report import read_snapshot
+
+    from tests.test_plain_review import project
+    from tests.test_settings_decorator import PARK, command
+
+    source = project(tmp_path) / "chute_survey.py"
+    source.write_text(SURVEY)
+    (tmp_path / "map.json").write_text(json.dumps(ROWS))
+    inputs = (PARK, "--map", "map.json")
+    text = command(tmp_path, "--text", "judge", *inputs, "--record-skips", "--keep", "survey.lox", status=4)
+    assert "latitude 0.000000000°: survey missing" in text and "skipped: chute.survey/S: short ride" in text
+    assert "null" not in text and "limit" not in text
+    assert "Same answer" in command(tmp_path, "--text", "replay", "survey.lox")
+    for owner, message in [("C", "survey missing"), ("D", "Pass"), ("S", "short ride")]:
+        text = command(tmp_path, "--text", "explain", "chute.survey/" + owner, "survey.lox")
+        assert message in text and "delta" not in text
+    command(tmp_path, "--text", "report", "survey.lox", "--out", "sheet.html", status=4)
+    saved = read_snapshot(tmp_path / "sheet.html")["run"]
+    assert saved["skipped"][0]["reason"] == "short ride"
+    assert saved["findings"][0]["reason"] == "survey missing"
+    assert "survey missing" in command(tmp_path, "--text", "find", PARK, "--words", "survey missing")
+    assert "fails: C: survey missing" in command(
+        tmp_path, "--text", "try", source.relative_to(tmp_path), "--map", "map.json"
+    )
+
+
+@pytest.mark.parametrize("answer", ["Pass()", 'Skip("short ride")', 'Gap("cannot_measure", frame)'])
+def test_two_stations(tmp_path: Path, answer: str) -> None:
+    rows = json.loads(Path("tests/park/say-more.json").read_text())
+    rows["chute"] = [{"id": "C", "geometry": [[100000, 0, 0], [120000, 0, 0], [140000, 0, None]]}]
+    rows["slide"][0]["id"] = "S"
+    source = CROSSINGS.replace("Pass, Result", "Pass, Skip, Gap, Result").replace(
+        "Pass() if knows", answer + " if knows"
+    )
+    # Draw vertices at both crossings so each expected gap has a stable station key.
+    if answer.startswith("Gap"):
+        source = source.replace("Pass, Skip, Gap,", "Pass, Skip, Gap, no_verdict,").replace(
+            "mm(0))]), BEND]),",
+            'mm(0))]), BEND], no_verdict("C@S#1", "cannot_measure"), no_verdict("C@S#2", "cannot_measure")),',
+        )
+    rule, wasm = compile_rule(tmp_path, source)
+    assert not check(SCHEMA, rule)
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+        result = judge.all(record_passes=True, record_skips=True)
+    run = core.Kept.capture(SCHEMA.layout, "", "", True, [("visits", wasm, None, "")], json.dumps(rows), skips=True)
+    report = json.loads(run.output(False)[1])
+    assert not report["stopped"]
+    assert report["findings"] == result.findings
+    [failure] = result.findings
+    assert failure["key"] == "chute.visits/C@S#1:130000:0" and failure["reason"] == "survey missing"
+    assert report["passed"] == result.passed
+    assert report["skipped"] == result.skipped
+    assert report["gaps"] == result.gaps
+    first = "chute.visits/C@S#0:110000:0"
+    if answer.startswith("Pass"):
+        assert result.passed == [first]
+    else:
+        entry = report["skipped" if answer.startswith("Skip") else "gaps"][0]
+        assert entry["key"] == first and entry["reason"] in answer
+    assert run.replay()[0]
+
+
+@pytest.mark.parametrize("answer", ["Skip()", 'Skip("")', "Skip(chute.id)", "Gap(chute.id, chute)"])
+def test_skip_and_gap_need_literal_text(tmp_path: Path, answer: str) -> None:
+    file = tmp_path / "bad.py"
+    file.write_text(SURVEY.replace('Skip("short ride")', answer))
+    with pytest.raises(SchemaError, match="reason"):
+        settings.read(file)
