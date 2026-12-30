@@ -9,7 +9,7 @@ import re
 import shlex
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, redirect_stdout
 from functools import cache
 from tempfile import NamedTemporaryFile, TemporaryFile
@@ -241,7 +241,7 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
 
 
 @contextmanager
-def redirected(fd: int, to: int) -> Iterator[int]:
+def redirected(fd: int, to: int) -> Generator[int]:
     """Native commands and children write descriptors, not Python streams."""
     sys.stdout.flush()
     sys.stderr.flush()
@@ -259,7 +259,7 @@ def redirected(fd: int, to: int) -> Iterator[int]:
 
 
 @contextmanager
-def machine(args: argparse.Namespace) -> Iterator[None]:
+def machine(args: argparse.Namespace) -> Generator[None]:
     """Reserve stdout for the final result, even when imported code prints."""
     with TemporaryFile() as errors:
         try:
@@ -289,7 +289,7 @@ def machine(args: argparse.Namespace) -> Iterator[None]:
 
 
 @contextmanager
-def native(args: argparse.Namespace) -> Iterator[None]:
+def native(args: argparse.Namespace) -> Generator[None]:
     """Read a native command's JSON, keeping spill reports on disk."""
     if not args.structured:
         yield

@@ -6,11 +6,11 @@ import random
 import struct
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, override
 
 import pytest
 from loxodrome.ext.tables import Table, _read, open_map
@@ -104,6 +104,7 @@ def test_repeated_unit_in_a_mapping(recover: bool) -> None:
     pytest.importorskip("numpy")
 
     class Units(dict[str, str]):
+        @override
         def items(self) -> Any:
             return [("tested_with", "kg"), ("tested_with", "g")]
 
@@ -720,7 +721,7 @@ def test_refuse_table_headers_before_reading_any_coordinates() -> None:
 
 
 @contextmanager
-def _unchanged_map() -> Iterator[None]:
+def _unchanged_map() -> Generator[None]:
     profile = """
 ["post.load"]
 version = 1
