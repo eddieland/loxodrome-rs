@@ -69,7 +69,9 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     break
             continue
         if state is None:
-            time.sleep(POLL)
+            # A writer can pause after truncating the file. Give empty settings a full helper interval.
+            stamp = current["settings"]
+            time.sleep(5 * POLL if stamp and stamp[-1] == 0 else POLL)
             if current != watch.inputs() or Path(".git/index.lock").exists():
                 continue
         try:

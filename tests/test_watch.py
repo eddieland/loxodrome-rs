@@ -261,6 +261,19 @@ EXAMPLES = [
         core.select(before)
 
 
+def test_save_paused_after_truncation(tmp_path: Path) -> None:
+    park(tmp_path)
+    path = tmp_path / SETTINGS
+    with watching(tmp_path) as answer:
+        assert answer()["calls"] == 4
+        with path.open("w") as out:
+            time.sleep(3 * watch.POLL)
+            out.write(limit(1250))
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
+        path.write_text("")
+        assert "min_room_mm" in answer()["build"]["error"]
+
+
 def test_burst_replace_and_branch(tmp_path: Path) -> None:
     park(tmp_path)
 
