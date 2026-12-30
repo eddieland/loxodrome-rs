@@ -33,15 +33,16 @@ def test_make_and_lox_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     use = "example/playground"
     profile = "example/data/busy.toml"
     for direct, via_make in [
-        (["try", rule], ["try", f"rule={rule}"]),
+        (["try", rule, "--text"], ["try", f"rule={rule}"]),
         (["try", rule, "--json"], ["try", f"rule={rule}", "json=1"]),
-        (["judge", use], ["judge", f"use={use}"]),
+        (["judge", use, "--text"], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
     ]:
         cmd = subprocess.run([lox, *direct], capture_output=True)
-        assert cmd.returncode == (4 if direct == ["judge", use] else 0), cmd.stderr
-        expected = cmd.stdout
-        assert subprocess.check_output(["make", "-s", *via_make]) == expected
+        assert cmd.returncode == (4 if direct == ["judge", use, "--text"] else 0), cmd.stderr
+        for setting in ({}, {"OPENCODE": "1"}, {"LOX_OUTPUT": "text"}, {"LOX_OUTPUT": "json"}):
+            output = subprocess.check_output(["make", "-s", *via_make], env={**os.environ, **setting})
+            assert output == cmd.stdout, setting
 
 
 def test_build_in_the_schema_directory(tmp_path: Path) -> None:
