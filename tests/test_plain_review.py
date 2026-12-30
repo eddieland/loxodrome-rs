@@ -141,3 +141,13 @@ def {name}(post: Post, cap: AtMost[int] = limit({value}, why="Only one")) -> Res
     else:
         line = source[: source.index('@rule("post.second"')].count("\n") + 1
         assert f"shared.py:{line}: move this @rule to its own file" in result, result
+
+
+def test_guide_examples(tmp_path: Path) -> None:
+    guide = Path("docs/plain-checks.md").read_text()
+    source = guide.split("```python\n")[1].split("```")[0]
+    rule, wasm = compile_rule(tmp_path, source)
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]

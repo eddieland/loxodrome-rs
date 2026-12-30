@@ -6,6 +6,7 @@ Python. These are the checks for the [park chute](../tests/plain/rules/chute_run
 
 ```python
 from loxodrome.rules import AtMost, Length, Result, Skip, check, height_at, limit, mm, rule, setting
+from loxodrome.rules import Example, draw, fails, no_verdict
 from tests.park.kinds import Chute
 
 
@@ -24,7 +25,26 @@ def chute_run(
     start = height_at(chute, chute.start())
     end = height_at(chute, chute.end())
     return check(start <= max_start_mm, end <= max_end_mm)
+
+
+EXAMPLES = [
+    Example("At both limits", [draw(Chute, "C", geometry=[(0, 0, mm(2000)), (2, 0, mm(300))])]),
+    Example(
+        "Platform one millimetre too high",
+        [draw(Chute, "C", geometry=[(0, 0, mm(2001)), (2, 0, mm(300))])],
+        fails("C", mm(2001), at=(0, 0)).breaking("max_start_mm"),
+    ),
+    Example(
+        "High exit",
+        [draw(Chute, "C", geometry=[(0, 0, mm(2000)), (2, 0, mm(301))])],
+        fails("C", mm(301), at=(0, 0)).breaking("max_end_mm"),
+    ),
+    Example("No heights", [draw(Chute, "C", [(0, 0), (2, 0)])], no_verdict("C", "missing_height")),
+]
 ```
+
+The high platform example expects a finding on chute C at its start.
+`fails` gives the measured height, and `breaking` names the limit it exceeds.
 
 Give `check` every comparison once, separated by commas. Python's `and` and
 `or` can discard a reading. A comparison with a limit raises if used as a
@@ -42,8 +62,19 @@ fails, and one where both fail. Types alone cannot catch swapped readings.
 Import the words you use directly from `loxodrome.rules`. For a point,
 `distance(a, b)` uses its place. Pin a finding with `at=post` and show a
 second place with `beside=place`. A [local helper](../tests/plain/rules/post_apron.py)
-can take a limit of the same type. Use [a gap](../tests/plain/rules/post_depth.py)
-when missing data could change the answer. Give every `Skip` a reason.
+can take a limit of the same type.
+
+If a reading can be `None`, assign it to a local variable and test it before
+comparing it. Import `Gap` from `loxodrome.rules` to report missing evidence.
+
+```python
+depth = pit.depth
+if depth is None:
+    return Gap("cannot_measure", pit)
+return check(depth <= depth_mm)
+```
+
+Use `Skip("short ride")` when the rule doesn't apply. Give every `Skip` a reason.
 Format 3 omits that reason from reports and needs a numeric verdict. Use
 `emit(other, lambda: check(…), along=place)` at a station and finish with `Done()`.
 
