@@ -15,17 +15,17 @@ fn layout() -> String {
 
 /// A rule on frames whose `judge` has this body, after which it measured 1 mm.
 fn module(version: i32, body: &str) -> Vec<u8> {
-  module_with(version, body, "", None)
+  module_with(version, body, "", None, None)
 }
 
 /// The same with more parts, and built for another schema.
-fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> Vec<u8> {
+fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>, link: Option<&str>) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let section = json!({
     "format": 3, "words_of_core": 3, "schema": schema.unwrap_or(&layout.digest()), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"], "examples": [],
     "rule": {"numbers": [],
-      "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": null, "exceptions": [],
+      "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": link, "exceptions": [],
       "limit": {"name": "min_mm", "value": {"count": 5, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "So"},
     },
   });
@@ -199,7 +199,7 @@ fn a_rule_that_stops_is_compared_with_nothing() {
 
 #[test]
 fn an_older_module_for_another_schema_is_left_out() {
-  let older = module_with(1, "", "", Some("0000000000000000"));
+  let older = module_with(1, "", "", Some("0000000000000000"), None);
   let rule = look(&module(2, ""), Some(&older));
   let why = rule["compared"][0]["why_not"].as_str();
   assert!(
@@ -256,7 +256,7 @@ fn odd_modules_stop_nobody() {
   let script = r#"(func (export "frames") (result i32) (i32.const -2))
     (func (export "function") (param i32 i32) (result i32) (i32.const -2))"#;
   for parts in [asks, script] {
-    let rule = look(&module_with(1, &times(100_000, ""), parts, None), None);
+    let rule = look(&module_with(1, &times(100_000, ""), parts, None, None), None);
     assert_eq!((&rule["stopped"], &rule["judged"]), (&Value::Null, &json!(3)), "{rule}");
   }
 }
@@ -477,4 +477,29 @@ fn a_joined_line_can_grow_between_two_calls() {
     assert_eq!(word(&rule, name)["again"], 0, "{name}");
   }
   assert_eq!(rule["across"], json!([]));
+}
+
+#[test]
+fn each_occurrence_of_a_written_link_is_a_judgement() {
+  let rows = r#"{"crs":"OGC:CRS84",
+    "net":[{"id":"N","geometry":[[0,0],[0,1000]],"posts":["P","P"]}],
+    "post":[{"id":"P","geometry":[0,0]}]}"#;
+  let body = times(3, "(drop (call $line_length (local.get $one)))");
+  let bytes = module_with(1, &body, "", None, Some("posts"));
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  profile.look_at("links", rows, 1, Duration::ZERO).unwrap();
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  assert_eq!(rule["judged"], 2);
+  let length = word(rule, "line_length");
+  assert_eq!(length["calls"], 6);
+  assert_eq!(length["again"], 4);
+  assert_eq!(length["each"], 3.0);
+  assert_eq!(rule["across"][0]["calls"], 6);
+  assert_eq!(rule["across"][0]["repeats"], 1);
+  assert_eq!(rule["each"]["count"], 2);
+  for link in rule["each"]["worst"].as_array().unwrap() {
+    assert_eq!(link["ids"], json!(["N", "P"]));
+    assert_eq!(link["calls"], 3);
+  }
 }

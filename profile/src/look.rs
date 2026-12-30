@@ -46,8 +46,22 @@ enum Mode {
   Counts,
 }
 
-/// A judgement of a thing, or of a link with both ends.
-pub type Judged = [i32; 2];
+/// A link may be written twice. The host reverses the order of subjects
+/// in a timing pass, but visits each subject's links in their written order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Judged {
+  pub ids: [i32; 2],
+  index: usize,
+}
+
+impl Judged {
+  fn next(ids: [i32; 2], previous: Option<Self>) -> Self {
+    let index = previous
+      .filter(|one| one.ids[0] == ids[0])
+      .map_or(0, |one| one.index + 1);
+    Self { ids, index }
+  }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Took {
@@ -235,7 +249,7 @@ pub fn counts<T>(
   (given, asked, again, stacks)
 }
 
-fn begin(judged: Judged) {
+fn begin(ids: [i32; 2]) {
   look(|look| match look.mode {
     Mode::Nothing => {}
     Mode::Times => {
@@ -253,6 +267,7 @@ fn begin(judged: Judged) {
       look.across.begin();
       look.questions.clear();
       look.places.clear();
+      let judged = Judged::next(ids, look.asked.last().map(|one| one.judged));
       look.is_close = look.closely.contains(&judged);
       look.now = Asked {
         judged,
@@ -264,13 +279,14 @@ fn begin(judged: Judged) {
   });
 }
 
-fn end(judged: Judged, code: Option<i32>, _: &[u8]) {
+fn end(ids: [i32; 2], code: Option<i32>, _: &[u8]) {
   look(|look| {
     match look.mode {
       Mode::Nothing => return,
       Mode::Times => {
         let time = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
         let emitted = with(|s| s.has_emissions());
+        let judged = Judged::next(ids, look.times.all.last().map(|one| one.judged));
         look.times.all.push(Took {
           judged,
           time,

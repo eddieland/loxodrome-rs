@@ -343,7 +343,7 @@ impl Rules {
       }
     }
     let again = again.into_iter().map(|one| {
-      let ids = one.judged.iter().filter_map(|&thing| name(thing));
+      let ids = one.judged.ids.iter().filter_map(|&thing| name(thing));
       let ids = ids.collect();
       let of = name(one.of).unwrap_or_default();
       (one, ids, of)
@@ -424,9 +424,9 @@ impl Differs {
 fn thing(judged: Judged, map: usize) -> Thing {
   with(|session| {
     let open = session.map();
-    let first = judged[0].cast_unsigned();
+    let first = judged.ids[0].cast_unsigned();
     Thing {
-      ids: judged.iter().filter_map(|&one| named(open, one)).collect(),
+      ids: judged.ids.iter().filter_map(|&one| named(open, one)).collect(),
       at: open
         .and_then(|open| open.position(first, 0).ok())
         .map(|at| [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9]),
