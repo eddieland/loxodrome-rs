@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { judge } from "../page/index.mjs";
+import { loadCore } from "../page/core.mjs";
+import { openMap, report } from "../page/rules.mjs";
+import { reference as inNode } from "./reference.mjs";
 import { compiled, nativeReport } from "./same.mjs";
 
 const schema = "target/signs.json";
@@ -32,6 +35,7 @@ const data = JSON.stringify({
     sign("limit", "é".repeat(2046) + "SLOW", "OW"),
     sign("over", "é".repeat(2046) + "SLOW!", "OW"),
     sign("huge-part", "aa", "a".repeat(100000)),
+    sign("over-part", "", "🦆".repeat(1024) + "!"),
     sign("last", "GO SLOW!", "GO SLOW!"),
   ],
 });
@@ -48,6 +52,7 @@ assert.deepEqual(reference.gaps.map(g => [g.key, g.reason]), [
   ["sign.match/huge", "cannot_measure"],
   ["sign.match/huge-part", "cannot_measure"],
   ["sign.match/over", "cannot_measure"],
+  ["sign.match/over-part", "cannot_measure"],
   ["sign.match/unknown", "missing_value"],
   ["sign.match/unknown-part", "missing_value"],
   ["sign.slow/huge", "cannot_measure"],
@@ -63,6 +68,28 @@ assert.deepEqual(reference.findings.map(f => [f.key, f.measured]), [
 for (const key of ["sign.match/different", "sign.match/longer", "sign.match/not-regex", "sign.match/null", "sign.slow/case"]) {
   assert.ok(reference.passed.includes(key));
 }
+const core = await loadCore(readFileSync("page/engine.wasm"));
+const opened = openMap(core, layout, data);
+const rules = [];
+for (const name of ["slow", "match"]) {
+  const said = JSON.parse(readFileSync(`target/sign_${name}.ts.json`));
+  rules.push(await inNode(core, JSON.parse(layout), said, `tests/signs/rules/sign_${name}.ts`, []));
+}
+const actual = report(core, rules, "", [], { recordPasses: true });
+assert.deepEqual({ ...actual, builds: reference.builds }, reference);
+for (const rule of rules) rule.close();
+// A literal receiver must check its argument too, even if a match is impossible.
+const source = readFileSync("tests/signs/rules/sign_slow.ts", "utf8").replace("../kinds.ts", "../tests/signs/kinds.ts");
+for (const method of ["includes", "startsWith", "endsWith"]) {
+  const file = `target/sign_${method}.ts`;
+  writeFileSync(file, source.replace('sign.words.includes("SLOW")', `"SLOW".${method}(sign.words)`));
+  const said = JSON.parse(readFileSync("target/sign_slow.ts.json"));
+  const reversed = await inNode(core, JSON.parse(layout), said, file, []);
+  assert.deepEqual(reversed.all().gaps, reference.gaps.filter(gap => gap.rule === "sign.slow"));
+  reversed.close();
+}
+core.drop_map(opened);
+
 for (const lang of ["py", "ts", "rs"]) {
   const files = ["slow", "match"].map(name => `target/sign_${name}.${lang}.wasm`);
   const expected = compiled(reference, ...files);

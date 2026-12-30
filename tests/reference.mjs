@@ -3,6 +3,8 @@
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { SyntaxKind as Is } from "typescript/ast";
+import { API } from "typescript/sync";
 
 import { ask, Rule, start } from "../page/rules.mjs";
 import { scripts } from "../typescript/scripts-in-node.mjs";
@@ -16,7 +18,40 @@ function onlySaid(said) {
 }
 
 const names = [...readFileSync("typescript/core.d.ts", "utf8").matchAll(/export function (\w+)/g)].map(([, name]) => name);
-const lox = scripts(names.map((name) => `export const ${name} = (...given) => globalThis.core.${name}(...given);`).join("\n"));
+const lox = scripts(names.map((name) => `export const ${name} = (...given) => globalThis.core.${name}(...given);`).join("\n"), prepare);
+
+// Keep equality and array membership as they are. Only wrap receivers of
+// searches, including literal receivers, without changing String.prototype.
+const tests = ["includes", "startsWith", "endsWith"];
+function prepare(path, source) {
+  if (!tests.some(name => source.includes(name))) return source;
+  const insert = [];
+  function visit(node) {
+    const call = node.expression;
+    if (node.kind === Is.CallExpression && call.kind === Is.PropertyAccessExpression && tests.includes(call.name.text)) {
+      insert.push([call.expression.getStart(), "_textReceiver("], [call.expression.end, ")"]);
+    }
+    node.forEachChild(visit);
+  }
+  const api = new API();
+  try {
+    visit(api.createSourceFile(path, source).sourceFile);
+  } finally {
+    api.close();
+  }
+  for (const [at, piece] of insert.sort(([a], [b]) => b - a)) source = source.slice(0, at) + piece + source.slice(at);
+  return source;
+}
+
+const tooLong = (text) => text.length > 4096 || Buffer.byteLength(text) > 4096;
+globalThis._textReceiver = (text) => {
+  if (typeof text !== "string") return text;
+  const test = (name) => (part) => {
+    if (tooLong(text) || tooLong(part)) throw globalThis.core.textGap;
+    return text[name](part);
+  };
+  return { includes: test("includes"), startsWith: test("startsWith"), endsWith: test("endsWith") };
+};
 
 /** Make it from the file of the rule and from what `lox-schema fill` says about it. `layout` is the schema as data. */
 export async function reference(core, layout, said, file, measures, arithmetic) {
@@ -28,8 +63,12 @@ export async function reference(core, layout, said, file, measures, arithmetic) 
     properties: layout.kinds.flatMap((kind) => kind.properties.map((one) => [kind.name, one.name])),
     texts: layout.kinds.flatMap((kind) => kind.properties.flatMap((one) => one.choices ?? [])),
   };
+  // A gap about a rule literal uses -3 minus its index in the text table.
+  const textGap = new _Unknown("cannot_measure", -3 - every.texts.length, "text");
+  every.texts.push("text over 4096 UTF-8 bytes");
   const ref = new (inNode((...given) => judge(rule, _Unknown, arithmetic, ...given)))(core, JSON.stringify(layout), onlySaid(every), measures);
   ref.labels = labels;
+  ref.textGap = textGap;
   return ref;
 }
 
@@ -83,6 +122,7 @@ const inNode = (run) => class extends Rule {
     const view = new DataView(memory.buffer);
     globalThis.core = {
       ...core,
+      textGap: this.textGap,
       number_of: (thing, at) => core.number_of(thing, facts.properties[at]),
       text_of: (thing, at) => core.text_of(thing, facts.properties[at]),
       written: (thing, at) => core.written(thing, facts.properties[at]),

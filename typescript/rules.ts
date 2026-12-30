@@ -86,9 +86,10 @@ export type Reason = Exclude<(typeof REASONS)[number], "as_said">;
 export class _Unknown extends Error {
   readonly numbers: readonly [reason: number, about: number, subject: number, property: number];
 
-  constructor(reason: Reason | "as_said", subject: number, property?: number) {
+  constructor(reason: Reason | "as_said", subject: number, property?: number | "text") {
     super(reason);
-    this.numbers = [REASONS.indexOf(reason), property === undefined ? 1 : 2, subject, property ?? 0];
+    const about = property === "text" ? 0 : property === undefined ? 1 : 2;
+    this.numbers = [REASONS.indexOf(reason), about, subject, typeof property === "number" ? property : 0];
   }
 }
 

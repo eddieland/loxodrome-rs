@@ -300,7 +300,7 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
   no("Slide", 'return "snow".includes("s", 1) ? 1 : 0;', "one text without offsets"),
-  no("Slide", 'return "snow".slice(1) === "now" ? 1 : 0;', "text.startsWith.*for a prefix"),
+  no("Slide", 'return "snow".slice(1) === "now" ? 1 : 0;', "text.startsWith(part) for a prefix"),
   no("Slide", 'return "snow".toUpperCase() === "SNOW" ? 1 : 0;', "Fold both texts in the data"),
   no("Slide", `let widest: Post | null = it.posts[0] ?? null;
     if (widest === null) return null;
