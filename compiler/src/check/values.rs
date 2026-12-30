@@ -1166,6 +1166,7 @@ impl Body<'_, '_> {
         let text = "knows needs a value, single link or forward list of this kind";
         return Err(Problem::new(value.at, text));
       }
+      let geometry = matches!(holds, Holds::Value(Type::Geometry(_)));
       let text = matches!(holds, Holds::Value(kind) if kind.is_text());
       let link = if let Holds::Links(to, false) = holds {
         Some((*to, own.optional))
@@ -1175,7 +1176,10 @@ impl Body<'_, '_> {
       let place = self.used(found);
       self.shared.used.known_properties.insert(place);
       out.extend([get(thing), Op::Property(place)]);
-      if list {
+      if geometry {
+        Self::word("drawing_state", out);
+        out.extend([Op::W(W::I32Const(0)), Op::W(W::I32GeS)]);
+      } else if list {
         // An empty list is supplied even if it falls short of the minimum.
         Self::word("written", out);
         out.extend([Op::W(W::I32Const(0)), Op::W(W::I32GeS)]);

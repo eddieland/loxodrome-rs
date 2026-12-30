@@ -435,6 +435,7 @@ def _compile(
     loaded = Use(use, file)
     one = loaded.rule(str(file))
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
+    flags.extend(["--kinds", loaded.schema.module.__name__])
     return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
 
 

@@ -13,3 +13,42 @@ unit = "mm"
 datum = "park-bench-1"
 severity = "error"
 height_severity = "warning"
+
+[kind.Edging]
+about = "A strip around a bed."
+
+[kind.Edging.geometry]
+about = "The plan when surveyed."
+holds = "line"
+required = false
+
+[kind.Lawn]
+about = "Grass kept clear of furniture."
+
+[kind.Lawn.outline]
+about = "The plan when surveyed."
+holds = "polygon"
+required = false
+
+[kind.Bench]
+about = "A seat in the park."
+
+[kind.Bench.geometry]
+about = "The plan when surveyed."
+holds = "point"
+required = false
+
+[kind.Walk]
+about = "A boardwalk over water."
+
+[kind.Walk.path]
+about = "The plan when surveyed."
+holds = "line_maybe_z"
+required = false
+unit = "mm"
+datum = "park-bench-1"
+
+[kind.Walk.recorded_peak]
+about = "Highest level from a separate survey."
+holds = "Length"
+unit = "mm"

@@ -12,7 +12,7 @@ const PROFILE = "example/data/busy.toml";
 const LANGUAGES = ["py", "rs", "ts"];
 const PARK = [
   "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_turns",
-  "chute_shade", "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
+  "chute_bend", "chute_shade", "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
 ];
 const judge = (...given) => nativeReport(given, { encoding: "utf8" });
 const wrong = [];

@@ -130,6 +130,47 @@ def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) 
     assert f"{file.name}:{line}:" in command(tmp_path, "check", PARK, status=1)
 
 
+@pytest.mark.parametrize(
+    ("name", "edits"),
+    [
+        ("frame_posts", [("value=2, range=(-1, 10)", "value=2.0, range=(-1.0, 1e1)")]),
+        (
+            "chute_band",
+            [
+                ("value=1000", "value=1000.0"),
+                ("mm(3000)", "mm(3000.0)"),
+                ("mm(1500)", "mm(1.5e3)"),
+                ("mm(1200)", "mm(1200.0)"),
+                ('"room_mm": 2800', '"room_mm": 2800.0'),
+            ],
+        ),
+    ],
+)
+def test_whole_decimal_settings(tmp_path: Path, name: str, edits: list[tuple[str, str]]) -> None:
+    file = inline(park(tmp_path, name))
+    text = file.read_text()
+    if name == "frame_posts":
+        text = text.replace("value=2", "value=2, range=(-1, 10)")
+
+    def built(source: str) -> object:
+        file.write_text(source)
+        command(tmp_path, "compile", file.relative_to(tmp_path), "--out", "rule.wasm")
+        return json.loads(core.rule_section((tmp_path / "rule.wasm").read_bytes()))["rule"]
+
+    original = built(text)
+    for old, new in edits:
+        assert text.count(old) == 1
+        text = text.replace(old, new)
+    assert built(text) == original
+
+
+@pytest.mark.parametrize("bad", ["2.0000000000000001", "-2.5", "1e-400", "9007199254740992.0", "-9007199254740992.0"])
+def test_decorator_checks_the_original_decimal(tmp_path: Path, bad: str) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    with pytest.raises(SchemaError, match="whole number"):
+        settings.read(file, file.read_bytes().replace(b"value=2", f"value={bad}".encode()))
+
+
 def test_fractional_limit_is_a_literal_of_the_wrong_type(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "frame_posts"))
     file.write_text(file.read_text().replace("value=2", "value=2.5"))

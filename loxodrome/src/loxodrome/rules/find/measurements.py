@@ -31,6 +31,8 @@ _ALIASES = {
     "border_nearest": "closest edge boundary",
     "near": "closest nearest neighbours neighbors nearby radius",
     "near_if_covered": "neighbours neighbors nearby coverage",
+    "near_drawn": "neighbours neighbors nearby surveyed only radius",
+    "is_drawn": "drawing geometry plan surveyed has missing optional",
     "nearest": "closest projection",
     "holds": "contains inside containment",
     "square_meters": "area size",
@@ -44,6 +46,9 @@ _ALIASES = {
     "direction_deg": "bearing heading angle",
     "line_direction_deg": "bearing heading bend tangent change",
     "turn_deg": "bend angle corner direction change",
+    "vertex_turn_deg": "bend corner angle signed",
+    "turns": "bend corner angle signed right left heading change swing sharp sharply sharpest",
+    "angle_between": "bearing direction heading opening unsigned smaller meet",
     "left_of": "side lateral offset",
     "between": "section stretch offsets slice",
 }
@@ -63,7 +68,7 @@ class Measurement:
 
 
 def _property_words(field: Record) -> list[str]:
-    # A drawing is a geometry view. Do not suggest testing it with knows.
+    # For the presence of a plan recommend is_drawn. A known null has no plan.
     if not field["link"] and field["type"] in GEOMETRY:
         return []
     return core.property_words(field["link"], field["reverse_of"] is not None)
@@ -120,6 +125,9 @@ _SUBJECTS = {
     "distance_to": "pin place point line path polygon area drawing",
     "own_crossings": "path kerb",
     "crossings": "path kerb",
+    "turns": "each vertex vertices line path kerb",
+    "vertex_turn_deg": "one line path kerb",
+    "angle_between": "line kerb",
     "max_rate": "surveyed line",
     "rate_at": "surveyed line",
 }
@@ -179,7 +187,10 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
                 word.about = word.about.partition(". ")[0].rstrip(".") + "."
                 if word.source == "kinds.py" and word.name == "crossings":
                     word.about += " An overlap includes each drawn position on the shared stretch."
-                word.rule = examples.get(("measure:" if word.source == "measures/" else "word:") + word.name)
+                if word.source == "measures/":
+                    word.rule = examples.get("measure:" + word.name)
+                else:
+                    word.rule = examples.get("kinds." + word.name) or examples.get("word:" + word.name)
             hits.append((score, word))
     # A custom description alone is a fallback. For "every drawn position"
     # prefer places() to a measurement of the drop between positions.
@@ -204,13 +215,11 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
                 continue
             groups.setdefault(shape, set()).add(name)
             groups.setdefault("located", set()).add(name)
+            if not field["required"]:
+                groups.setdefault("optional_drawing", set()).add(name)
             # Python subclasses inherit the spatial base of their root.
             root = kind["is"][-1] if kind["is"] else key
-            if (
-                field["required"]
-                and field["owner"] == root
-                and schema.fields[root].keys().isdisjoint(core.PLAN_METHODS)
-            ):
+            if field["owner"] == root and schema.fields[root].keys().isdisjoint(core.PLAN_METHODS):
                 groups.setdefault(shapes.get(shape, "Line"), set()).add(name)
                 groups.setdefault("Place", set()).add(name)
                 if field.get("datum"):
@@ -238,6 +247,30 @@ def _generated(schema: Schema, groups: dict[str, set[str]]) -> Iterator[Measurem
     engine = json.loads(printed("engine", schema.file))["measures"]
     custom = schema.layout["measures"]
     overrides = {name.title().replace("_", "") for name in custom}
+    # Match Layout::angles even in a flat build with no kinds.py or schema.toml.
+    units = schema.layout["quantities"].get("Angle", {})
+    if (
+        units.get("deg") == 1000
+        and units.get("mdeg") == 1
+        and overrides.isdisjoint({"Turns", "AngleBetween", "VertexTurnDeg", "TurnDeg"})
+    ):
+        if lines := _kinds(groups, ["Line"]):
+            yield Measurement(
+                "turns",
+                "turns(line: Line) -> list[tuple[Place, Angle]]",
+                "Signed turn at each corner of a line, positive to the right.",
+                ", ".join(units),
+                lines,
+                "kinds.py",
+            )
+        yield Measurement(
+            "angle_between",
+            "angle_between(before: float, after: float) -> Angle",
+            "Smaller unsigned angle between two directions given as bearings in degrees.",
+            ", ".join(units),
+            _kinds(groups, ["Thing"]),
+            "kinds.py",
+        )
     scalars = {"number", "whole number", "yes or no", *schema.layout["quantities"]}
     for name, declaration in (engine | custom).items():
         own = name in custom
@@ -292,6 +325,8 @@ _METHODS = {
 _FUNCTIONS = {
     "line_through": "Place",
     "near": "located",
+    "near_drawn": "optional_drawing",
+    "is_drawn": "optional_drawing",
     "near_if_covered": "located",
     "nearest_gap": "Line",
     "paired_gap": "Line",
@@ -340,7 +375,9 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 surveys = {"line_z": "GeoLineZ", "line_maybe_z": "GeoLineMaybeZ"}
                 about += " Use a " + " or ".join(label for shape, label in surveys.items() if shape in groups) + "."
             if name == "knows":
-                about += " Skip drawings and reverse links."
+                about += " Skip reverse links."
+                if "optional_drawing" in groups:
+                    about += " Use is_drawn to check for a plan."
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
             unit = "none"

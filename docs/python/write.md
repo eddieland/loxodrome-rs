@@ -22,12 +22,27 @@ Import generated functions from `kinds.py`, for example
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
+| Signed turn at each corner of a line | `turns` |
+| Signed turn at one vertex | `vertex_turn_deg` |
+| Angle between two directions | `angle_between` |
 | Steepest slope along a surveyed line | `heights`, `max_rate` |
 | A stretch between two offsets | `between` |
 
 Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 `near`, `nearest_gap`, `paired_gap` and `heights` from `loxodrome.rules`. On a profile, try
 `heights(line).between(start, end).max_rate()` for the greatest absolute slope.
+
+For angles, add `[quantity.Angle]` to the schema and import `Angle`,
+`turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
+right is positive, left negative and a reversal +180°. Compare `abs(turn)`
+for a limit on either side. For two bearings in degrees,
+`angle_between(359, 1)` gives `Angle(2, "deg")`.
+
+For a single vertex from `line.places()`, `vertex_turn_deg(line, corner)`
+gives signed degrees as a number. It needs no Angle table. Endpoints
+and later copies of a repeated position give `None`. A distinct leg
+that loses its bearing on the grid gives a gap. See
+[how much room a right angle needs](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#turns-at-corners).
 
 Write a custom measurement in Rust when the available words fall short and
 you need one implementation shared across rule languages.
@@ -60,6 +75,86 @@ For a count, return `Measured(tree.apples)` as in the
 in the limit name. The engine [rounds](rounding.md) by default.
 Use `AtMost("max_gap_mm", Length, value=300, exact=True)` to compare the full
 reading and keep the setting in millimetres.
+
+## Use a partly surveyed map
+
+Pass the thing to `near` or `nearest_gap` even with `required = false`.
+A missing plan gives a gap. Use `is_drawn(thing)` from `loxodrome.rules`
+to choose another survey. An unlocated neighbour, even
+one with a null plan, turns a pass or empty return into a gap. Breaches stand.
+Use `near_drawn` only for a rule about the drawn subset. Try
+`lox find . --words only surveyed neighbours` or `lox find . --words has a drawing`.
+See [gaps](gaps.md) for how to read the result.
+
+Here each seat needs a support, but the park can survey its position later.
+After [installing the wheel](tutorial.md#install-the-wheel), make a folder
+for the example.
+
+```bash
+mkdir -p seats/rules
+```
+
+`seats/schema.toml`
+
+```toml
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Post]
+about = "A support."
+
+[kind.Seat]
+about = "A seat."
+
+[kind.Seat.posts]
+links = "Post"
+required = true
+about = "Its supports."
+
+[kind.Seat.geometry]
+holds = "point"
+required = false
+about = "Its position when surveyed."
+```
+
+`seats/rules/seat_room.py`
+
+```python
+from seats.kinds import Post, Seat
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, near, no_verdict, rule
+
+
+@rule(
+    "seat.room",
+    version=1,
+    severity="warning",
+    reach=meters(1),
+    limit=AtMost("max_nearby", value=0, why="Keep seats more than a metre apart."),
+)
+def seat_room(seat: Seat) -> Measured:
+    """Count other seats within a metre."""
+    return Measured(len(near(Seat, seat, meters(1))))
+
+
+P = draw(Post, "P")
+A = draw(Seat, "A", [(0, 0)], posts=["P"])
+B = draw(Seat, "B", [(0, 0)], posts=["P"])
+EXAMPLES = [
+    Example("Alone", [P, A]),
+    Example("Together", [P, A, B], fails("A", 1, at=(0, 0)), fails("B", 1, at=(0, 0))),
+    Example("Missing both", [P, A, draw(Seat, "B")], no_verdict("A", "missing_value"), no_verdict("B", "schema")),
+]
+```
+
+```bash
+uv run lox check seats
+```
+
+In the last example B has no list of supports, so its gap cites
+`schema.required_link/B@posts`. A's search also needs to know where B is.
+Its gap says `missing_value` about B. Supplying the link alone still
+leaves B unlocated.
 
 ## Give a landing a depth
 

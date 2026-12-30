@@ -133,6 +133,8 @@ pub struct World {
   blocked: HashSet<(usize, String)>,
   /// The file with the schema.
   pub schema: Option<usize>,
+  /// Only the build can identify the generated file for the catalogue.
+  pub generated: Option<usize>,
   unclear: Vec<Problem>,
   /// Names of the functions with `@rule(…)` in the first file.
   pub rules: Vec<String>,
@@ -177,7 +179,8 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 62] = [
+const LOX: [&str; 64] = [
+  "is_drawn",
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -225,6 +228,7 @@ const LOX: [&str; 62] = [
   "meters",
   "mm",
   "near",
+  "near_drawn",
   "near_if_covered",
   "incoming",
   "no_verdict",
@@ -326,9 +330,10 @@ impl World {
   ///
   /// # Errors
   /// Returns the first [`Problem`] of a file that cannot be read at all.
-  pub fn read(files: &[(String, File)], is_script: bool) -> Done<Self> {
+  pub fn read(files: &[(String, File)], is_script: bool, generated: Option<usize>) -> Done<Self> {
     let mut world = Self {
       is_script,
+      generated,
       ..Self::default()
     };
     for (number, name) in BASES.iter().enumerate() {
@@ -375,10 +380,12 @@ impl World {
         inside.push((number, at));
       }
     }
-    // The schema is the file that has one, and its kinds come first.
-    let schema = files.iter().position(|(_, file)| {
-      let all = &file.inside.constants;
-      all.iter().any(|one| one.name == "SCHEMA")
+    // Older callers supply only source texts. Keep their numbering and
+    // measurement checks, but SCHEMA alone cannot identify generated code.
+    let schema = generated.or_else(|| {
+      files
+        .iter()
+        .position(|(_, file)| file.inside.constants.iter().any(|one| one.name == "SCHEMA"))
     });
     world.schema = schema;
     if let Some(schema) = schema {

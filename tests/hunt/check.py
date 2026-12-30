@@ -123,6 +123,11 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
             assert position(here) == v and core.knows_height(view, here) == 1
             assert core.vertex_height(here, 2) == rows["chute"][0]["geometry"][i][2] * 1000
             close("length_before", core.length_before(a, here), marks[i], 0.01)
+            if 0 < i < len(x) - 1:
+                back, ahead = e.bearing(v, x[i - 1]), e.bearing(v, x[i + 1])
+                if back is not None and ahead is not None:
+                    bend = e.turn(D(180), e.turn(back, ahead))
+                    close("vertex turn", core.vertex_turn_deg(a, here), bend, 1e-10)
         for h in (core.geometry_length(view), core.line_length(a)):
             close("length", h, marks[-1], 0.01)
         assert position(core.place_along(a, core.line_length(a))) == x[-1]

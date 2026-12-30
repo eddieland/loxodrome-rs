@@ -69,6 +69,9 @@ Test an example
 Quantities and units
 --------------------
 
+See :doc:`rounding` for how arithmetic on lengths and decoding floats
+can lose a fraction before a survey height is checked.
+
 .. autofunction:: mm
 
 .. autofunction:: meters
@@ -82,7 +85,11 @@ Quantities and units
 Find neighbours
 ---------------
 
+.. autofunction:: is_drawn
+
 .. autofunction:: near
+
+.. autofunction:: near_drawn
 
 .. autofunction:: near_if_covered
 

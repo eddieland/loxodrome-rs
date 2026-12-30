@@ -82,6 +82,13 @@ def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
     assert len(walk["points"]) == 6
 
 
+def test_explain_the_strip_matches_0_1_0_bytes() -> None:
+    # The released CLI wrote the fixture with this relative path in "map".
+    file = Path("tests/post-strip-0.1.0.lox")
+    actual = subprocess.check_output([LOX, "explain", "post.strip/P", file, "--json"])
+    assert actual == file.with_suffix(".explain.json").read_bytes()
+
+
 def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     # At 9811564 a Rust WithSurvey wrapper read the mean height of
     # AnyLine::through([a.end(), b.start()]). B lacks its first sample.
@@ -91,6 +98,40 @@ def test_replay_the_survey_kept_by_0_1_0(tmp_path: Path) -> None:
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
     invoke("report", file, "--out", "join.html", cwd=tmp_path)
     assert (tmp_path / "join.html").is_file()
+
+
+def test_replay_fractional_micrometres_kept_by_0_1_0(tmp_path: Path) -> None:
+    # Kept with lox judge at 9811564. The last sample of "Up is as steep
+    # as down" was Length.of_base(2000000.25), rounded to 2000 mm.
+    file = Path(__file__).with_name("chute-height-0.1.0.lox").resolve()
+    run = open_run(file)
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert height == {"count": 2000000.25, "unit": "um", "of": "Length"}
+    [finding] = json.loads(run.output(False)[1])["findings"]
+    assert (finding["key"], finding["measured"]) == ("chute.steep/C", 1797)
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_replay_explains_a_whole_height_that_used_to_leave_a_gap(tmp_path: Path) -> None:
+    # Kept by 0.1.0 (9811564) with a raw height and no_verdict("C", "schema").
+    file = Path(__file__).with_name("chute-gap-0.1.0.lox").resolve()
+    run = open_run(file)
+    assert not json.loads(run.output(False)[1])["stopped"]
+    [module] = run.modules
+    example = json.loads(core.rule_section(module))["examples"][3]
+    height = example["things"][0]["values"]["geometry"][1][2]
+    assert type(height) is float and height == 2000.0
+    assert example["expect"] == [{"on": "C", "reason": "schema"}]
+
+    line = invoke("replay", file, cwd=tmp_path, code=1)
+    assert len(line.splitlines()) == 1
+    assert "Different answer" in line and "stopped" in line
+    assert "Decimal summit" in line and "2000.0 mm" in line
+    assert "schema gap" in line and "valid" in line and "Update" in line
+    [stop] = replay(file)["stopped"]
+    assert "Decimal summit" in stop["why"] and "2000.0 mm" in stop["why"]
 
 
 def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
@@ -172,6 +213,18 @@ def test_refusal(tmp_path: Path, raw: str) -> None:
     assert replay(file) == json.loads(original)
     assert json.loads(original)["problems"][0]["fatal"]
     assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_kept_fractional_height_matches_the_010_snapshot(tmp_path: Path) -> None:
+    rows = dict(crs=CRS, chute=[dict(id="E", geometry=[[0, 0, 0], [90000, 0, 2000.5]])])
+    file = tmp_path / "height.lox"
+    with closing(Map.of_rows(Use(PARK).schema, rows)) as on:
+        report = on.keep(file, [])
+    [finding] = report["findings"]
+    assert finding["detail"] == "vertex 1 has an invalid height in mm"
+    # v0.1.0 with the Python host's serde_json/preserve_order feature.
+    assert report["map_digest"] == "64066cdfd286629b"
+    assert replay(file) == report
 
 
 def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
@@ -294,7 +347,9 @@ def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Pa
     assert data["covers"] == covers
     assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
     assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
-    assert data["rows"]["chute"][0]["geometry"][0][2] == 2000000
+    assert data["rows"]["chute"][0]["geometry"][0][2] is None
+    [height] = [f for f in saved["findings"] if f["rule"] == "schema.height"]
+    assert height["detail"] == "vertex 0 has an invalid height in mm"
     assert "net" not in data["rows"]
 
 
@@ -564,3 +619,39 @@ def test_a_refused_binary_input_cannot_replace_a_kept_run(tmp_path: Path) -> Non
     message = invoke("judge", PLAY, "--map", packed, "--packed", "--keep", kept, code=2)
     assert "Cannot keep a refused packed map" in message
     assert kept.read_bytes() == b"unchanged"
+
+
+def test_explain_each_emission_with_one_shared_search_gap(tmp_path: Path) -> None:
+    (tmp_path / "schema.toml").write_bytes(Path("tests/survey/schema.toml").read_bytes())
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "shared.toml").write_text('severity="error"\nmax_nearby=0\nwhy="Keep some room."')
+    (rules / "shared.py").write_text('''from kinds import Bench
+from loxodrome.rules import AtMost, Example, Measured, draw, emit, fails, meters, near, rule
+
+@rule("bench.shared", version=1, limit=AtMost("max_nearby"), reach=meters(1))
+def shared(bench: Bench) -> Measured:
+    """Leave the earlier seats clear."""
+    found = near(Bench, bench, meters(1))
+    for other in found:
+        emit(other, Measured(1 if other.precedes(bench) else 0))
+    return Measured.nothing()
+
+P = draw(Bench, "P", [(0, 0)])
+EXAMPLES = [
+    Example("Alone", [P]),
+    Example("Two seats", [P, draw(Bench, "T", [(0, 0)])], fails("T@P", 1, at=(0, 0))),
+]
+''')
+    benches = [dict(id=name, geometry=[0, 0]) for name in ("P", "T", "U")]
+    (tmp_path / "rows.json").write_text(json.dumps(dict(crs=CRS, bench=[*benches, {"id": "Z"}])))
+    fresh = [".", "--map", "rows.json"]
+    saved = json.loads(invoke("judge", *fresh, "--keep", "run.lox", "--record-passes", cwd=tmp_path, code=4))
+    [gap] = [g for g in saved["gaps"] if g["key"] == "bench.shared/P"]
+    assert gap["about"] == "Z" and not saved["passed"]
+    for source in (fresh, ["run.lox"]):
+        for suffix in ("", "@T", "@U"):
+            result = json.loads(invoke("explain", "bench.shared/P" + suffix, *source, "--json", cwd=tmp_path))
+            [answer] = result["occurrences"]
+            assert result["status"] == "gap" and answer["gap"] == gap
+            assert answer["missing"]["id"] == "Z"
