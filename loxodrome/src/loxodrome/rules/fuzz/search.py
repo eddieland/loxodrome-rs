@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
+from itertools import chain
 from pathlib import Path
 from time import monotonic
 
@@ -33,6 +34,8 @@ class Search:
         sections = json.loads(self.engine.sections())
         self.layout = Layout(json.loads(layout), sections)
         self.literals = sections[0].get("literals")
+        self.exception_cases: list[int] = sections[0]["exception_cases"]
+        self.probe_end = 0
         self.advice: dict[str, Record] = {}
         self.rule = sections[0]["rule"]
         self.id = self.rule["id"]
@@ -71,12 +74,22 @@ class Search:
         """Stop at the first witness for this rule, then shrink only that failure."""
         result: Record = {"rule": self.id, "checks": self.counts, "cases": 0, "seed": self.options["seed"]}
         last = 0.0
-        for i in range(self.options["cases"]):
+        # When the ordinary stream would miss a selector, try one boundary
+        # per exception first. Keep every original index and draw each once.
+        cases = self.options["cases"]
+        sweep = (
+            dict.fromkeys(self.exception_cases)
+            if self.options.get("automatic") and self.exception_cases and self.exception_cases[-1] >= cases
+            else {}
+        )
+        for i in chain(sweep, (j for j in range(cases) if j not in sweep)):
             start = monotonic()
             if start + last >= self.deadline:
                 result["incomplete"] = "time budget exhausted"
                 break
             self.index = i
+            if i not in sweep:
+                self.probe_end = i + 1
             raw = self.engine.map(self.options["seed"], i, self.options["faulty"])
             data = json.loads(raw)
             before = self._judge(data)
@@ -110,12 +123,17 @@ class Search:
             result["failure"] = self._shrink(data, failure) | {"index": self.index}
             if error := result["failure"].get("error"):
                 result["incomplete"] = error
+        elif not self.options["faulty"] and result["exceptions"]["missing"] and "incomplete" not in result:
+            missed = ", ".join(json.dumps(where, ensure_ascii=False) for where in result["exceptions"]["missing"])
+            result["incomplete"] = f"unreached exceptions: {missed}"
+            retry = min(2**32, max(2 * cases, max(self.exception_cases, default=0) + 1))
+            result["action"] = f"Try again with --cases {retry}."
+            if self.refused:
+                result["action"] += " Check the missed selectors against the schema as well."
         elif len(self.refused) > result["cases"]:
             result.setdefault("incomplete", "the schema refused more than half the generated maps")
         elif any(n > self.counts[check] for check, n in self.refused_checks.items()):
             result.setdefault("incomplete", "the schema refused more than half the maps for a check")
-        elif not self.options["faulty"] and result["exceptions"]["missing"]:
-            result.setdefault("incomplete", "at least one exception was never reached")
         result["branches"] = json.loads(self.branches.report())
         result["intended"] = len(self.used)
         result["skipped"] = self.skipped

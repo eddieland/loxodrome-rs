@@ -45,8 +45,14 @@ Ordinary generated rows supply a real target for every required forward link,
 even on a branch the rule skips. Shrinking keeps the last required entry.
 Deliberately faulty cases can still omit it or give an absent id.
 
-By default each rule gets **64 maps, seed 1**. The command divides the remaining time equally among the
-remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
+By default each rule starts with **64 maps, seed 1**. If an exception's first targeted case lies
+beyond those maps, fuzz tries one case per exception first, then finishes the original 64 without
+repeating a case. Each map keeps its original index. For example, a rule with 24 zone exceptions
+can reach all 24 in 67 maps, including the three extra cases for the last three zones.
+An explicit `--cases` keeps the original order and sets a hard limit. The `--faulty` stream also
+keeps its original order.
+
+The command divides the remaining time equally among the remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
 map count for each rule. A single slow map can exhaust a share before a count is available. Other rules
 still run. To finish a short run, give that file alone with the same seed and raise `--seconds`.
 If time expires judging a map, copy the printed shell line to save the exact rows, even for a cycle of
@@ -69,7 +75,9 @@ Reduction keeps the last valid witness when a smaller drawing is invalid.
 
 A search without a failure is **incomplete** if more than half the original maps or more than half
 the attempts at any one check are refused. An ordinary search is also incomplete if any exception
-went unreached, even when most maps were accepted. Read `exceptions.missing` for its selectors.
+went unreached, even when most maps were accepted. The report names the missing selectors in
+`exceptions.missing` and suggests a larger `--cases` value. If the schema refused maps, check
+`first_refusal` too. Extra cases cannot make a forbidden zone ID valid.
 A rule stop still fails, and a loader error still ends the search for that rule. With `--faulty`
 the expected schema findings are part of the test.
 

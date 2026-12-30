@@ -89,7 +89,7 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
         else:
             if file.suffix in (".py", ".ts"):
                 failure["imports"] = drawing.imports(file.read_text(encoding="utf-8"), failure["example"])
-    report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, report["cases"], variants)
+    report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, variants)
     return report
 
 

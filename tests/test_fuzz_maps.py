@@ -191,7 +191,7 @@ def test_one_valid_map_can_still_miss_an_exception() -> None:
     assert result.returncode == 2
 
 
-def test_refused_zone_leaves_an_exception_unreached(walk: Path) -> None:
+def zones(walk: Path, names: list[str]) -> None:
     schema = Path("schema.toml")
     schema.write_text(
         'limits_by = ["zone"]\n'
@@ -204,10 +204,11 @@ may_be_none = true
 about = "Where the walk lies"
 """
     )
-    walk.with_suffix(".toml").write_text("""max_pace = 10
+    exceptions = ", ".join(f'{{ where = {{ zone = "{name}" }}, max_pace = 5 }}' for name in names)
+    walk.with_suffix(".toml").write_text(f"""max_pace = 10
 why = "Steps"
 severity = "warning"
-except = [{ where = { zone = "bad id" }, max_pace = 5 }]
+except = [{exceptions}]
 """)
     walk.write_text('''from kinds import Walk
 from loxodrome.rules import AtMost, Measured, rule
@@ -219,6 +220,57 @@ def pace(walk: Walk) -> Measured:
 
 EXAMPLES = []
 ''')
+
+
+def test_default_covers_many_zones_without_dropping_maps(walk: Path) -> None:
+    zones(walk, [f"Z{i:02}" for i in range(1, 25)])
+    short = subprocess.run([LOX, "--json", "fuzz", walk, "--cases", "64"], capture_output=True, text=True)
+    assert short.returncode == 2
+    data = json.loads(short.stdout)
+    [issue] = data["cli"]["problems"]
+    assert all(zone in issue["message"] for zone in ("Z22", "Z23", "Z24"))
+    assert "--cases 128" in issue["action"] and "example" not in issue["action"]
+    [report] = data["rules"]
+    assert report["cases"] == 64 and "last" not in report
+    for args in ([], ["--cases", "128"]):
+        result = subprocess.run([LOX, "--json", "fuzz", walk, *args], capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        [report] = json.loads(result.stdout)["rules"]
+        assert report["exceptions"] == {"total": 24, "missing": []}
+        assert report["cases"] == (128 if args else 67)
+        assert report["refused"] == 0
+
+
+def test_exception_sweep_keeps_the_original_indices_and_literal_probes(walk: Path) -> None:
+    zones(walk, [f"Z{i}" for i in range(24)])
+    walk.write_text(walk.read_text().replace("Measured(walk.pace)", "Measured(walk.pace + 100)"))
+    with patch.dict("sys.modules"):
+        module = _module(walk)
+    options = {
+        "seed": 1,
+        "cases": 64,
+        "automatic": True,
+        "progress": Path("last"),
+        "skip": [],
+        "allowed": [],
+        "faulty": False,
+    }
+    layout = schema_at(Path(".")).layout
+    search = Search(layout, [module], [], {}, walk.name, options)
+    search.engine = Mock(wraps=search.engine)
+    report = search.run()
+    indices = [call.args[1] for call in search.engine.map.call_args_list]
+    # Cases 3 to 7 belong to the literal 100. The second exception starts at 11.
+    assert indices[:24] == list(range(8, 78, 3))
+    assert len(indices) == len(set(indices))
+    assert set(range(64)) <= set(indices)
+    assert not report["exceptions"]["missing"]
+    [literal] = numbers.coverage(search, layout, module, [], {}, walk, {})["numbers"]
+    assert literal["drawings"] == 5
+
+
+def test_refused_zone_leaves_an_exception_unreached(walk: Path) -> None:
+    zones(walk, ["bad id"])
     result = subprocess.run([LOX, "fuzz", walk, "--json"], capture_output=True, text=True)
     [report] = json.loads(result.stdout)["rules"]
     assert "error" not in report, report.get("error")
@@ -271,9 +323,7 @@ def test_count_only_usable_drawings(search: Search, indices: set[int], capsys: p
     assert report["cases"] == report["checks"]["repeat"] == 8 - len(indices)
     assert ("incomplete" in report) == (len(indices) > 4)
     file = PARK / "rules/post_clear.py"
-    report["literals"] = numbers.coverage(
-        search, schema_at(PARK).layout, _module(file), [], {}, file, report["cases"], {}
-    )
+    report["literals"] = numbers.coverage(search, schema_at(PARK).layout, _module(file), [], {}, file, {})
     assert report["literals"]["numbers"][0]["drawings"] == len(set(range(3, 8)) - indices)
     _print(report)
     assert f"{len(indices)} refused" in capsys.readouterr().out
