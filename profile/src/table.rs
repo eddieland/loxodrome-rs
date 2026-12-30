@@ -116,6 +116,16 @@ pub fn table(report: &Value) -> String {
     "\nengine: words of the engine that it asks. measures: measurements of the schema. start: once for each map.\n\
      around: the engine finds limits and writes findings. to ready: making machine code, once for each process.\n",
   );
+  for rule in &rules {
+    if rule["repeats_lower_bound"] == true {
+      let _ = writeln!(
+        out,
+        "\nFor {} the profiler reached its limit of {} entries per table. Repeat counts are lower bounds. All calls still count.",
+        text(&rule["id"]),
+        rule["repeat_limit"]
+      );
+    }
+  }
   if let [rule] = rules[..] {
     one(&mut out, rule);
   } else {
@@ -187,7 +197,8 @@ fn one(out: &mut String, rule: &Value) {
       );
     }
   }
-  let words = list(&rule["words"]).filter(|one| number(&one["share"]) >= 0.02 || number(&one["each"]) >= 10.0);
+  let words = list(&rule["words"])
+    .filter(|one| number(&one["share"]) >= 0.02 || number(&one["each"]) >= 10.0 || number(&one["again"]) > 0.0);
   let words: Vec<_> = words.take(SHOWN).collect();
   if !words.is_empty() {
     out.push_str(
@@ -249,7 +260,7 @@ fn one(out: &mut String, rule: &Value) {
     for hint in hints.take(2) {
       let _ = writeln!(out, "Also: {}.", text(&hint["text"]));
     }
-  } else {
+  } else if rule["repeats_lower_bound"] != true {
     out.push_str("\nNothing stands out that a change would clearly help.\n");
   }
   if number(&rule["noise"]) > 0.1 {

@@ -39,10 +39,11 @@ fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> V
       (import "core" "list_new" (func $new (result i32)))
       (import "core" "list_add" (func $add (param i32 f64) (result i32)))
       (import "core" "along_open" (func $open (param i32 i32 i32) (result i32)))
+      (import "core" "along_slice" (func $slice (param i32 i32 f64 f64) (result i32)))
       (import "core" "along_stat" (func $stat (param i32 i32 f64) (result f64)))
       (memory (export "memory") 1)
       (global $calls (mut i32) (i32.const 0))
-      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32)
+      (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32) (local $p i32)
         (f64.store (i32.const 16) (f64.const 1000)) (i32.store (i32.const 24) (i32.const -1)) {body} (i32.const 0))
       {parts}
       (@custom "rule" "{section}"))"#
@@ -369,7 +370,82 @@ fn repeated_profiles_depend_on_the_lines_and_arguments_not_the_handles() {
   assert_eq!(find("along_open")["repeats"], 4);
   assert_eq!(find("along_stat")["repeats"], 4);
   assert_eq!(find("along_stat")["calls"], 18);
+  assert_eq!(word(rule, "along_stat")["again"], 6);
   assert_eq!(find("along_stat")["lines"][0]["repeats"], 4);
   assert!(find("along_stat")["ms"].is_number());
   assert!(table(&report).contains("across judgements"));
+}
+
+#[test]
+fn equal_means_repeat_within_one_judgement_even_on_fresh_slices() {
+  let body = r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (local.set $n (call $slice (local.get $p) (i32.const 0) (f64.const 10) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (local.set $n (call $slice (local.get $p) (i32.const 0) (f64.const 10) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))"#;
+  let rule = look(&module(1, body), None);
+  assert_eq!(rule["repeats_lower_bound"], false);
+  assert!(table(&json!({"rules": [rule]})).contains("50 %  along_stat"));
+  for name in ["along_slice", "along_stat"] {
+    let one = word(&rule, name);
+    assert_eq!(one["calls"], 6);
+    assert_eq!(one["again"], 3);
+    let across = rule["across"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|one| one["word"] == name)
+      .unwrap();
+    assert_eq!(across["repeats"], 2);
+    let again = rule["again"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|one| one["word"] == name)
+      .unwrap();
+    assert_eq!(again["times"], 2);
+    assert_eq!(again["of"], "");
+  }
+}
+
+#[test]
+fn keep_counting_calls_and_known_repeats_after_the_limit() {
+  // A common question before and after a different run of 12,000 per thing.
+  let common = "(drop (call $stat (local.get $p) (i32.const 0) (f64.const 0)))";
+  let distinct = times(
+    12_000,
+    r#"(drop (call $stat (local.get $p) (i32.const 2)
+    (f64.convert_i32_u (i32.add (i32.mul (local.get $one) (i32.const 12000)) (local.get $n)))))"#,
+  );
+  let body = format!(
+    r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $p (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    {common} {distinct} {common}"#
+  );
+  let bytes = module(1, &body);
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  profile.look_at("some", ROWS, 1, Duration::ZERO).unwrap();
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  assert_eq!(word(rule, "along_stat")["calls"], 36_006);
+  assert_eq!(word(rule, "along_stat")["again"], 3);
+  let stats = rule["across"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|one| one["word"] == "along_stat")
+    .unwrap();
+  assert_eq!(stats["calls"], 36_006);
+  assert_eq!(stats["repeats"], 2);
+  // One list prefix, one profile and one common mean also need entries.
+  assert_eq!(rule["repeat_limit"], 32_768);
+  assert_eq!(stats["untracked"], 36_000 + 3 - 32_768);
+  assert_eq!(stats["lines"][0]["untracked"], stats["untracked"]);
+  assert_eq!(rule["repeats_lower_bound"], true);
+  assert!(table(&report).contains("lower bound"));
 }

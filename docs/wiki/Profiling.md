@@ -90,10 +90,12 @@ The profiler charges the same extra steps as the native host for the positions a
 
 ## Repeated across judgements
 
-Read `across` separately from `again`. For each identical question count
-the first call in each later judgement on this map. Further copies in the
-same judgement do not add to this count. A new map starts at zero. Counts
-and lines come from the counting pass, including quick judgements.
+Suppose a rule asks for the same mean twice while judging A and twice
+while judging B. The second call for each is a repeat within a judgement
+(`again`, two of four calls). The first call for B repeats a question
+from A (`across`, one of four). Each call can count as a repeat only
+once. A new map starts at zero. Counts and lines come from the counting
+pass, including quick judgements.
 
 For profiles the question includes the field, ordered line lists, slices
 and arguments (including the bits of floating point values). For places
@@ -108,3 +110,12 @@ looking up its stack. It divides that word's sampled time in proportion
 to these timings. Each `ms` in `across` estimates time in repeats alone.
 Short calls are noisy and a word with no samples gets zero. This is no
 promise of a saving. Reading the answer still takes time.
+
+The profiler remembers up to 32,768 distinct questions per rule and map,
+including prefixes of ordered line lists. Each table for handles and
+questions within one judgement has the same limit. Once a table fills,
+the profiler still counts every call and checks the entries it kept.
+It skips new entries and reports repeat counts as lower bounds. In JSON
+look for `repeats_lower_bound` and `repeat_limit` on the rule. Under
+`across`, `untracked` counts calls the profiler could not check for
+that word or source line after reaching the limit.

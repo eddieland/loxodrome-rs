@@ -95,6 +95,32 @@ pub struct Again {
 
 type Quick<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
 
+// The history lives for a map. Handles and local loop counts live for
+// one judgement. Bound each table, even for one very large judgement.
+pub(crate) const QUESTION_LIMIT: usize = 32_768;
+
+fn bounded<'a, K: Hash + Eq, V>(
+  table: &'a mut Quick<K, V>,
+  key: K,
+  initial: V,
+  limited: &mut bool,
+) -> Option<&'a mut V> {
+  if table.len() < QUESTION_LIMIT {
+    return Some(table.entry(key).or_insert(initial));
+  }
+  // Keep recognising old questions. Never recycle a number that another
+  // key may still use, e.g. a slice referring to a whole profile.
+  let known = table.get_mut(&key);
+  *limited |= known.is_none();
+  known
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum Key {
+  Profile(usize),
+  Local(u64),
+}
+
 #[derive(Default)]
 struct Look {
   mode: Mode,
@@ -110,7 +136,7 @@ struct Look {
   across: across::Across,
   /// Each question of this judgement: how often, its word, the thing, and from
   /// where it was asked the second time.
-  questions: Quick<u64, (u32, usize, i32, usize)>,
+  questions: Quick<Key, (u32, usize, i32, usize)>,
   /// What stands for a place, by its number.
   places: Quick<i32, u64>,
   /// Things for which it is noted from where each question comes.
@@ -197,6 +223,7 @@ pub fn counts<T>(
   let given = judge();
   let (asked, again, stacks) = look(|look| {
     look.mode = Mode::Nothing;
+    look.stacks.repeats_lower_bound |= look.across.limited;
     look.across = across::Across::default();
     (
       std::mem::take(&mut look.asked),
@@ -395,19 +422,6 @@ impl Look {
     if self.now.words.is_empty() {
       return;
     }
-    if let Some(time) = elapsed {
-      *self.stacks.word_time.entry(word).or_default() += time;
-      if let Some(repeat) = self.across.observe(self.asked.len(), word, given, answer) {
-        let site = self.stacks.here(caller.as_context_mut(), word);
-        let count = self.stacks.across.entry((word, site)).or_default();
-        count.calls += 1;
-
-        if repeat {
-          count.repeats += 1;
-          count.repeated += time;
-        }
-      }
-    }
     let about = word_at(word);
     self.now.words[word] += 1;
     let first = match given.first() {
@@ -418,6 +432,30 @@ impl Look {
       let count = |map: &Map| map.ecef(thing).len() as u64;
       self.now.gone_through += with(|session| session.map().map_or(0, count));
     }
+    // A cost-only counter uses just the totals above.
+    let Some(time) = elapsed else { return };
+    *self.stacks.word_time.entry(word).or_default() += time;
+    if let Some(question) = self.across.observe(self.asked.len(), word, given, answer) {
+      let site = self.stacks.here(caller.as_context_mut(), word);
+      let count = self.stacks.across.entry((word, site)).or_default();
+      count.calls += 1;
+      if question.repeat {
+        count.repeats += 1;
+        count.repeated += time;
+      }
+      if question.id.is_none() {
+        count.untracked += 1;
+      }
+      // Compare profiles by the same recipe here and across judgements.
+      // A profile or list number is never the id of a thing on the map.
+      if about.name.starts_with("along_")
+        && let Some(id) = question.id
+      {
+        self.local(caller, Key::Profile(id), word, -1);
+        return;
+      }
+    }
+
     let mut key = DefaultHasher::new();
     word.hash(&mut key);
     for (at, value) in given.iter().enumerate() {
@@ -431,12 +469,28 @@ impl Look {
     }
     let key = key.finish();
     if let (true, Number::Whole(place)) = (about.gives_place, answer) {
-      self.places.insert(place, key);
+      bounded(&mut self.places, place, key, &mut self.across.limited);
     }
     if !about.is_question {
       return;
     }
-    let entry = self.questions.entry(key).or_insert((0, word, first, usize::MAX));
+    let of = if about.takes.first() == Some(&Takes::Thing) {
+      first
+    } else {
+      -1
+    };
+    self.local(caller, Key::Local(key), word, of);
+  }
+
+  fn local(&mut self, caller: &mut Caller<'_, State>, key: Key, word: usize, of: i32) {
+    let Some(entry) = bounded(
+      &mut self.questions,
+      key,
+      (0, word, of, usize::MAX),
+      &mut self.across.limited,
+    ) else {
+      return;
+    };
     entry.0 += 1;
     if entry.0 == 1 {
       return;

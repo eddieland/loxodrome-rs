@@ -200,6 +200,7 @@ pub fn report(rule: &Rules, ways: &[Way], source: &Path, maps: &[String]) -> Val
     "in_no_line": share(nowhere, ticks), "lines": lines, "functions": functions.collect::<Vec<_>>(),
     "language": inside.iter().take(5).map(|(name, part)| json!({ "name": name, "share": share(*part, ticks) })).collect::<Vec<_>>(),
     "words": asked, "measurements": costs.collect::<Vec<_>>(), "again": again, "across": across(stacks, ways, ticks, to_ms),
+    "repeats_lower_bound": stacks.repeats_lower_bound, "repeat_limit": crate::look::QUESTION_LIMIT,
     "each": each(&rule.each, maps),
   })
 }
@@ -334,12 +335,14 @@ fn across(stacks: &Stacks, ways: &[Way], ticks: f64, to_ms: f64) -> Vec<Value> {
         let line = ways[site].own.last().map(|at| (&at.file, at.line));
         let one = lines.entry(line).or_insert_with(Count::default);
         one.calls += count.calls;
+        one.untracked += count.untracked;
         one.repeats += count.repeats;
         one.repeated += count.repeated;
       }
     }
     let repeats = lines.values().map(|one| one.repeats).sum::<u64>();
-    if repeats == 0 {
+    let untracked = lines.values().map(|one| one.untracked).sum::<u64>();
+    if repeats == 0 && untracked == 0 {
       continue;
     }
     let calls = lines.values().map(|one| one.calls).sum::<u64>();
@@ -357,13 +360,13 @@ fn across(stacks: &Stacks, ways: &[Way], ticks: f64, to_ms: f64) -> Vec<Value> {
       .map(|(site, one)| {
         let (file, line) = site.unzip();
         json!({
-          "file": file, "line": line, "calls": one.calls, "repeats": one.repeats,
+          "file": file, "line": line, "calls": one.calls, "repeats": one.repeats, "untracked": one.untracked,
           "ms": round(one.repeated.as_secs_f64() * scale * to_ms),
         })
       })
       .collect::<Vec<_>>();
     all.push(json!({
-      "word": word_at(word).name, "calls": calls, "repeats": repeats,
+      "word": word_at(word).name, "calls": calls, "repeats": repeats, "untracked": untracked,
       "ms": round(cost * to_ms), "share": share(cost, ticks), "lines": lines,
     }));
   }

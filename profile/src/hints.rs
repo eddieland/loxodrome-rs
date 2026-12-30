@@ -111,13 +111,18 @@ fn again(rule: &Value) -> Option<Hint> {
 }
 
 fn across(rule: &Value) -> Option<Hint> {
-  let first = list(rule, "across").next()?;
+  let first = list(rule, "across").find(|one| number(&one["repeats"]) > 0.0)?;
+  let least = if rule["repeats_lower_bound"] == true {
+    "at least "
+  } else {
+    ""
+  };
   let share = list(rule, "across").map(|one| number(&one["share"])).sum();
   Some(Hint {
     what: "across judgements",
     share,
     text: format!(
-      "{} of the time goes to repeated questions across judgements. Check whether each neighbour needs measuring here ({} of {} calls to `{}` repeat). Keep modules stateless",
+      "{} of the time goes to repeated questions seen across judgements ({least}{} of {} calls to `{}` repeat). Check the reported lines for calls you can skip. Keep modules stateless",
       percent(share),
       first["repeats"],
       first["calls"],
@@ -260,6 +265,11 @@ mod tests {
     ]});
     let advice = hints(&report);
     assert_eq!(advice[0]["what"], "across judgements");
-    assert!(advice[0]["text"].as_str().unwrap().contains("1594 of 1994"));
+    let advice = advice[0]["text"].as_str().unwrap();
+    assert!(advice.contains("1594 of 1994"));
+    assert!(!advice.contains("neighbour"));
+    let mut limited = report;
+    limited["repeats_lower_bound"] = true.into();
+    assert!(text(&hints(&limited)[0]["text"]).contains("at least 1594"));
   }
 }

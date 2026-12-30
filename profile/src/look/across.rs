@@ -3,11 +3,12 @@
 
 use std::time::Duration;
 
-use super::{Number, Quick};
+use super::{Number, Quick, bounded};
 use crate::words::{Takes, word_at};
 
 #[derive(Default)]
 pub(super) struct Across {
+  pub limited: bool,
   seen: Quick<(usize, Vec<u64>), (usize, usize)>,
   lists: Quick<i32, usize>,
   profiles: Quick<i32, usize>,
@@ -16,7 +17,14 @@ pub(super) struct Across {
 }
 
 #[derive(Default)]
+pub(super) struct Question {
+  pub id: Option<usize>,
+  pub repeat: bool,
+}
+
+#[derive(Default)]
 pub(crate) struct Count {
+  pub untracked: u64,
   pub calls: u64,
   pub repeats: u64,
   pub repeated: Duration,
@@ -30,17 +38,19 @@ impl Across {
     self.views.clear();
   }
 
-  // Return whether this is the first such question here but not on
-  // this map. Count later copies separately in the usual loop analysis.
-  pub fn observe(&mut self, call: usize, word: usize, args: &[Number], answer: Number) -> Option<bool> {
+  // Only the first occurrence here can repeat an earlier judgement.
+  // When a recipe does not fit, count the call without guessing equality.
+  pub fn observe(&mut self, call: usize, word: usize, args: &[Number], answer: Number) -> Option<Question> {
     use Number::{Float, Whole};
     let about = word_at(word);
     let name = about.name;
     let mut key = Vec::new();
+    // A handle may be missing because its input was beyond the limit.
+    let unknown = self.limited.then(Question::default);
     match (name, args) {
       ("list_new", _) => {
         if let Whole(list) = answer {
-          self.lists.insert(list, 0);
+          bounded(&mut self.lists, list, 0, &mut self.limited);
         }
         return None;
       }
@@ -49,23 +59,26 @@ impl Across {
         if !matches!(answer, Whole(n) if n > 0) || !valid(*line as i32) || f64::from(*line as i32) != *line {
           return None;
         }
-        let next = self.seen.len() + 1;
-        let id = self
-          .seen
-          .entry((word, vec![prefix as u64, *line as u64]))
-          .or_insert((next, call))
-          .0;
-        self.lists.insert(*list, id);
+        if let Some(id) = self.intern(call, word, vec![prefix as u64, *line as u64]).id {
+          self.lists.insert(*list, id);
+        }
         return None;
       }
       ("along_open", [Whole(field), Whole(left), Whole(right)]) => {
-        key.extend([*field as u64, *self.lists.get(left)? as u64]);
+        let Some(&a) = self.lists.get(left) else { return unknown };
+        key.extend([*field as u64, a as u64]);
         if *field != 2 {
-          key.push(*self.lists.get(right)? as u64);
+          let Some(&b) = self.lists.get(right) else {
+            return unknown;
+          };
+          key.push(b as u64);
         }
       }
       ("along_slice" | "along_read" | "along_stat" | "along_walk", [Whole(profile), rest @ ..]) => {
-        key.push(*self.profiles.get(profile)? as u64);
+        let Some(&id) = self.profiles.get(profile) else {
+          return unknown;
+        };
+        key.push(id as u64);
         key.extend(rest.iter().map(bits));
       }
       // Searches depend on reach and coverage. A reading obtained from
@@ -81,9 +94,17 @@ impl Across {
         for (at, arg) in args.iter().enumerate() {
           key.push(match (arg, about.takes.get(at)) {
             (Whole(id), Some(Takes::Thing)) if !valid(*id) => return None,
-            (Whole(id), Some(Takes::Place)) => *self.places.get(id)? as u64,
+            (Whole(id), Some(Takes::Place)) => {
+              let Some(&place) = self.places.get(id) else {
+                return unknown;
+              };
+              place as u64
+            }
             (Whole(id), _) if at == 0 && name.starts_with("geometry_") && name != "geometry_of" => {
-              *self.views.get(id)? as u64
+              let Some(&view) = self.views.get(id) else {
+                return unknown;
+              };
+              view as u64
             }
             _ => bits(arg),
           });
@@ -91,27 +112,34 @@ impl Across {
       }
       _ => return None,
     }
-    let next = self.seen.len() + 1;
-    let (id, last) = self.seen.entry((word, key)).or_insert((next, call));
-    let repeated = *last != call;
-    *last = call;
-    if let Whole(handle) = answer
+    let question = self.intern(call, word, key);
+    if let (Some(id), Whole(handle)) = (question.id, answer)
       && (handle >= 0 || (name == "geometry_of" && handle <= -2))
     {
       match name {
         "along_open" | "along_slice" => {
-          self.profiles.insert(handle, *id);
+          bounded(&mut self.profiles, handle, id, &mut self.limited);
         }
         "geometry_of" => {
-          self.views.insert(handle, *id);
+          bounded(&mut self.views, handle, id, &mut self.limited);
         }
         _ if about.gives_place => {
-          self.places.insert(handle, *id);
+          bounded(&mut self.places, handle, id, &mut self.limited);
         }
         _ => {}
       }
     }
-    Some(repeated)
+    Some(question)
+  }
+
+  fn intern(&mut self, call: usize, word: usize, key: Vec<u64>) -> Question {
+    let next = self.seen.len() + 1;
+    let Some((id, last)) = bounded(&mut self.seen, (word, key), (next, call), &mut self.limited) else {
+      return Question::default();
+    };
+    let repeat = *last != call;
+    *last = call;
+    Question { id: Some(*id), repeat }
   }
 }
 

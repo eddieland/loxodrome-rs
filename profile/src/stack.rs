@@ -46,6 +46,7 @@ pub struct Stack {
 #[derive(Default)]
 pub struct Stacks {
   pub all: Vec<Stack>,
+  pub repeats_lower_bound: bool,
   pub word_time: HashMap<usize, std::time::Duration>,
   pub across: HashMap<(usize, usize), crate::look::across::Count>,
   pub named: Vec<Named>,

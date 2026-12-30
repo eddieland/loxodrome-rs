@@ -31,5 +31,9 @@ module for alternating timings or its JSON for a weaker comparison.
 Use an ordinary build for distribution.
 
 Read `across` for work repeated while judging different things on one
-map. The estimated milliseconds cover the repeated calls alone. Never
-keep a handle or a dictionary in a rule between judgements.
+map. Read `again` for repeats within one judgement. The estimated
+milliseconds in `across` cover the repeated calls alone. When
+`repeats_lower_bound` is true the profiler ran out of room for new
+questions. It still counts calls. Check `untracked` before drawing
+conclusions from a low repeat count. Never keep a handle or a dictionary
+in a rule between judgements.
