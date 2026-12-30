@@ -68,8 +68,8 @@ def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tup
     An invalid origin, latitude beyond 89 degrees or offset over 20 km
     raises SchemaError.
 
-    >>> from loxodrome.rules import meters, position
-    >>> position(1, 2, meters(0), meters(0))
+    >>> from loxodrome.rules import m, position
+    >>> position(1, 2, m(0), m(0))
     (1000000000, 2000000000)
     """
     x, y = east.count("m"), north.count("m")

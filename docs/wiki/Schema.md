@@ -88,7 +88,7 @@ def swing_room(swing: Swing) -> Measured:
 Add a gap case to the rule's examples when you add a property it reads. In this case `draw_swing` leaves the `seats` field out when its third argument is `None`.
 
 ```python
-Example("Nobody counted the seats", [draw_swing("A", meters(1), None)], no_verdict("A", "missing_value"))
+Example("Nobody counted the seats", [draw_swing("A", m(1), None)], no_verdict("A", "missing_value"))
 ```
 
 The playground already has this property, rule and example. From the repository root run the line for your language to see the result.
