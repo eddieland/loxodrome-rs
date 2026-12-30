@@ -16,7 +16,7 @@ assert.equal(layoutFormat, 3);
 // They cannot run a nested judgement or reset a failed read.
 const core = await loadCore(readFileSync("page/engine.wasm"));
 const words = ask(core, "words");
-for (const hostOnly of ["begin", "select", "judge_begin", "judge_at", "judge_said", "read_status"]) {
+for (const hostOnly of ["begin", "select", "judge_begin", "judge_at", "judge_said", "read_status", "set_optional_drawings"]) {
   assert.ok(!words.includes(hostOnly), hostOnly);
 }
 // A word must trap before returning a bad height, even when called
@@ -111,6 +111,8 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
         const [header] = WebAssembly.Module.customSections(wasm, "rule");
         const section = JSON.parse(new TextDecoder().decode(header));
         assert.equal(section.format, layoutFormat);
+        assert.equal(section.words_of_core, 3);
+        assert.equal(section.requires_optional_drawings, true);
         assert.equal(section.needs, undefined);
         if (section.rule.kind === "chute") assert.ok(section.reads.includes("vertex_height"));
       }

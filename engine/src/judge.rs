@@ -249,7 +249,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "kinds": rule.kinds,
       "whole": rule.unit.of.is_empty(),
       "optional_drawings": section.requires_optional_drawings,
-        "properties": properties,
+      "properties": properties,
       "reads": section.reads,
       "covers": covers,
       "texts": section.texts.len(),
@@ -1136,6 +1136,9 @@ impl Rule {
     self.map_epoch = with(|session| {
       session.start(first, second);
       session.call.optional_drawings = self.section.requires_optional_drawings;
+      // A 0.1.0 module may have a passing example with unlocated neighbours.
+      // Check it as built so it still loads. Repair every actual map.
+      session.call.legacy_example = !session.call.optional_drawings && self.drawn == Some(session.selected());
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.call.numbers.extend(numbers.iter().map(|n| {

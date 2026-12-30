@@ -127,6 +127,7 @@ impl BadAnswer {
 #[derive(Default)]
 pub(crate) struct Judgement {
   pub(crate) optional_drawings: bool,
+  pub(crate) legacy_example: bool,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -487,6 +488,7 @@ impl Session {
   pub(crate) fn start(&mut self, first: i32, second: i32) {
     self.clear();
     self.call.optional_drawings = true;
+    self.call.legacy_example = false;
     for thing in [first, second] {
       if let Some(thing) = self.touch(thing) {
         self.call.named.push(thing);

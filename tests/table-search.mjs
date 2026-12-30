@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { judge } from "../page/index.mjs";
 
 const dir = "target/search";
-for (const name of ["null", "omitted", "strict", "recover"]) {
+for (const name of ["null", "omitted", "strict", "recover", "legacy"]) {
   const { layout, rows, native } = JSON.parse(execFileSync("uv", [
     "run", "--locked", "--package", "loxodrome", "--all-extras", "python", "tests/test_table_search.py", dir, name,
   ]));

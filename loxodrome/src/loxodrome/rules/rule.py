@@ -519,7 +519,7 @@ def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None
     Omit unknown properties. Passing both a positional drawing and the
     same named geometry, or several positions for a point, raises SchemaError.
     """
-    from loxodrome.rules.drawing import GeoLineMaybeZ, Geometry, GeoPoint, GeoPolygon
+    from loxodrome.rules.drawing import GeoLineMaybeZ, GeoPoint, GeoPolygon
 
     if positions:
         column = next((p for p in kind.schema.of(kind) if issubclass(p.type, Geometry)), None)

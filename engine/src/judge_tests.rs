@@ -2442,4 +2442,66 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
   assert!(rounded["rule"].get("comparison").is_none());
 }
 
-mod search_cost;
+#[test]
+fn revision_three_keeps_old_reads_and_pins_but_repairs_old_searches() {
+  use crate::session::{drop_map, geometry_of, list_add, list_count, position_count, read_status};
+
+  let mut layout = schema();
+  layout["kinds"][8]["properties"][0]["required"] = json!(false);
+  let layout = signed(layout);
+  let mut section = json!({"format":3,"words_of_core":3,"schema":layout["digest"],
+    "rule":{"numbers":[],"id":"left.count","version":1,"kind":"left","text":"Count nearby seats.",
+      "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep clear"},
+      "reach":{"count":1000000,"unit":"um","of":"Length"}}});
+  let mut map = Map::new(Schema::read(&layout.to_string()).unwrap()).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"post","plan":[0,0]}],"right":[{"id":"Z"},{"id":"A","plan":null}]}"#,
+  )
+  .unwrap();
+  let handle = with(|s| s.hold_map(map));
+  for marked in [false, true] {
+    if marked {
+      section["requires_optional_drawings"] = json!(true);
+    }
+    let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+    crate::judge::judge_passes(rule, 1);
+    judge(rule, &[3], |post, _| {
+      let kinds = list_new();
+      list_add(kinds, 4.);
+      Some(list_count(near_thing(post, kinds, 1e6)).into())
+    });
+    let report = judge_said(rule).unwrap();
+    assert_eq!(report["passed"], json!([]));
+    assert_eq!(report["gaps"].as_array().unwrap().len(), 1);
+    assert_eq!(report["gaps"][0]["about"], "A");
+    drop_rule(rule);
+
+    let mut seat = section.clone();
+    seat["rule"]["kind"] = json!("right");
+    let rule = open_rule(&layout.to_string(), &seat.to_string(), "", "").unwrap();
+    judge(rule, &[4], |thing, _| {
+      assert_eq!(geometry_of(thing, 9, 3), -1);
+      assert_eq!(
+        read_status(),
+        i32::from(marked && with(|s| s.map().unwrap().id(thing as u32) == "Z"))
+      );
+      assert_eq!(position_count(thing), 0);
+      assert_eq!(read_status(), i32::from(marked));
+      Some(0.)
+    });
+    judge_said(rule).unwrap();
+    judge(rule, &[4], |_, _| {
+      judge_measured(rule, 1., -1);
+      None
+    });
+    let result = judge_said(rule);
+    if marked {
+      assert_eq!(result.unwrap()["gaps"][0]["reason"], "missing_value");
+    } else {
+      assert!(result.unwrap_err().contains("has no place"));
+    }
+    drop_rule(rule);
+  }
+  drop_map(handle);
+}

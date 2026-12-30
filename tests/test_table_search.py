@@ -59,7 +59,13 @@ EXAMPLES = [
         park = Use(folder)
         rule = park.rule("post.room")
         said = folder / "rule.json"
-        said.write_text(rule.said(park.schema))
+        declaration = json.loads(rule.said(park.schema))
+        if case == "legacy":
+            # A 0.1.0 example could expect a pass even with an unlocated seat.
+            declaration.pop("requires_optional_drawings", None)
+            post, seat = declaration["examples"][1]["things"]
+            declaration["examples"].append({"name": "No survey", "things": [post, dict(seat, values={})], "expect": []})
+        said.write_text(json.dumps(declaration))
         module = root / "post_room.wasm"
         assert core.command("compile", [str(source), str(said), str(module), "1"]) == 0
         layout = park.schema.layout
@@ -90,7 +96,7 @@ EXAMPLES = [
             }
 
 
-@pytest.mark.parametrize("reader", ["null", "omitted", "strict", "recover"])
+@pytest.mark.parametrize("reader", ["null", "omitted", "strict", "recover", "legacy"])
 def test_unlocated_seat_cannot_prove_clearance(tmp_path: Path, reader: str) -> None:
     if reader in ("strict", "recover"):
         pytest.importorskip("numpy")

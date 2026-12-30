@@ -299,7 +299,7 @@ impl Session {
     // Cache just one id per table. Real matches can prove a breach,
     // but a search cannot prove a pass without the unlocated rows.
     let tree = map.tree();
-    let unlocated = if tree.unknown.is_empty() || matches!(mode, Search::Drawn) {
+    let unlocated = if tree.unknown.is_empty() || self.call.legacy_example || matches!(mode, Search::Drawn) {
       None
     } else {
       tree
