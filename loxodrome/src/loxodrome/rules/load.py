@@ -425,6 +425,13 @@ def _limit_searches(module: types.ModuleType, file: Path, source: bytes | None =
     if "<text receiver>" in namespace:
         return
     tree = ast.parse(source if source is not None else file.read_bytes(), filename=str(file))
+    # Most rules look into no text. Without a search both compilations below would give the same code.
+    if not any(
+        isinstance(node, (ast.In, ast.NotIn))  # codespell:ignore notin
+        or (isinstance(node, ast.Attribute) and node.attr in ("startswith", "endswith"))
+        for node in ast.walk(tree)
+    ):
+        return
     # An editor or test running compile() can pass on its annotation mode.
     functions_here = (
         fn for fn in namespace.values() if isinstance(fn, types.FunctionType) and fn.__globals__ is namespace
