@@ -43,7 +43,8 @@ _T = TypeVar("_T")
 
 #: A tuple of zero or more links, exported as `loxodrome.rules.Links`.
 #:
-#: For example, `Links[Post]` gives the posts in the order written, including repeats.
+#: Forward lists keep written order and repeats. Reverse lists give each source
+#: once, in ascending map ID byte order.
 Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf

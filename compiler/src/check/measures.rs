@@ -272,6 +272,9 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<(u32, Type)> {
+    // A for loop can compile a search directly, without making a list.
+    let name = if if_covered { "near_if_covered" } else { "near" };
+    self.shared.used.calls.insert(name.to_owned());
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,
@@ -440,7 +443,7 @@ impl Body<'_, '_> {
   }
 
   /// Put the value for an answer that is known.
-  fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
+  pub(super) fn back(&mut self, kind: &Type, answer: u32, at: Span, out: &mut Vec<Op>) -> Done {
     match kind {
       Type::Maybe(of) => {
         let (is, slots) = (self.local(ValType::I32), self.slots(of));

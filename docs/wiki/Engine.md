@@ -141,7 +141,7 @@ The reader takes each position straight from JSON as a pair of integers, and eac
 
 The engine keeps each rejected row's kind, id, usable positions and known links apart from the live columns. `subjects` includes those ids so that a rule gets a gap even when its first row is missing. See [[Missing values]] and [[Judging in pieces]]. Invalid JSON, a malformed table or header, or an unknown kind refuses the map. [[Hosts]] describes the fatal report and exit statuses.
 
-**A link that is turned around** is not in the data. The engine works it out after each edit. If a frame omits its posts, a count at the posts can be too low. When the column exists on other rows, a reverse list can look complete while omitting the frame. [[Judging in pieces]] checks this evidence separately.
+**A link that is turned around** is not in the data. The engine works it out after each edit. The ordinary reverse list holds distinct sources in ascending map ID byte order. The engine also groups the original pairs by target before sorting and deduplicating. `incoming` reads that second index, one source per entry in concrete kind number, live row and list order. Changes to either index invalidate the target. Both reads need the same evidence. An omitted list can give `unknown_incoming` even in [[Judging in pieces]].
 
 ## Words
 

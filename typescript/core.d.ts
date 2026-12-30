@@ -27,6 +27,7 @@ declare module "core" {
   export function text_ends_with(text: number, part: number, bytes: number): number;
   export function text_starts_with(text: number, part: number, bytes: number): number;
   export function text_contains(text: number, part: number, bytes: number): number;
+  export function incoming(thing: number, property: number): number;
   export function link_count(thing: number, property: number): number;
   export function links_to(thing: number, property: number, other: number): number;
   export function link_at(thing: number, property: number, at: number): number;

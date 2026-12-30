@@ -445,6 +445,27 @@ pub fn linked<T: Thing>(thing: i32, property: i32) -> Known<T> {
   maybe_linked(thing, property)?.ok_or_else(|| missing(Reason::MissingLink, thing, property))
 }
 
+/// Follow a reverse list once per forward entry, including repeats.
+/// For `incoming(post, Post::CARRIES)?` sources come in concrete kind
+/// number order, then live table row order and forward list order.
+///
+/// # Errors
+/// Incomplete coverage or an unavailable source leaves the same gap as
+/// reading the ordinary reverse property.
+///
+/// # Panics
+/// Requires a WebAssembly host and a reverse list of this kind.
+pub fn incoming<T: Thing>(
+  thing: impl Thing,
+  link: crate::declare::Property<crate::declare::Several<T>>,
+) -> Known<Vec<T>> {
+  let list = core::incoming(thing.number(), link.number);
+  if list < 0 {
+    return Err(missing(Reason::MissingLink, thing.number(), link.number));
+  }
+  Ok(crate::measure::taken(list))
+}
+
 /// Allocate one handle per entry, preserving order and duplicates.
 /// Use zero for `at_least` when an empty list is valid.
 ///

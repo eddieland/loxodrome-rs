@@ -695,6 +695,7 @@ macro_rules! each_word {
       text_ends_with(text: i32, part: i32, bytes: i32) -> i32;
       text_starts_with(text: i32, part: i32, bytes: i32) -> i32;
       text_contains(text: i32, part: i32, bytes: i32) -> i32;
+      incoming(thing: i32, property: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
       link_at(thing: i32, property: i32, at: i32) -> i32;
       links_to(thing: i32, property: i32, other: i32) -> i32;
@@ -1217,6 +1218,35 @@ pub fn precedes(one: i32, other: i32) -> i32 {
       s.call.skipped.push(b);
     }
     Some(i32::from(earlier))
+  }))
+}
+
+/// List of source handles, one per forward occurrence in table and row
+/// order. Requires a reverse property. Check [`read_status`] as for
+/// [`link_count`].
+pub fn incoming(thing: i32, property: i32) -> i32 {
+  handle(with(|s| {
+    let map = s.map()?;
+    let p = property as usize;
+    let t = thing as Thing;
+    if !map
+      .schema
+      .of(map.kind(t))
+      .any(|one| one.number == p && one.reverse_of.is_some())
+    {
+      s.call.invalid = true;
+      return None;
+    }
+    // Use exactly the same evidence and gap cause as the distinct list.
+    s.read_links(thing, property, false)?;
+    let entries = s
+      .map()?
+      .incoming_entries(t, p)?
+      .iter()
+      .copied()
+      .map(f64::from)
+      .collect();
+    Some(s.lists.put(entries))
   }))
 }
 

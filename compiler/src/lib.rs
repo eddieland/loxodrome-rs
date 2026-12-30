@@ -47,6 +47,7 @@ use std::fmt;
 use ast::Span;
 use serde_json::{Value, json};
 use world::World;
+pub use world::property_words;
 
 /// First rejected construct. Display prints the line and column but leaves
 /// the file name to the caller.

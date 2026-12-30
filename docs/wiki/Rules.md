@@ -17,10 +17,12 @@ The rule can point anywhere it has a valid place. In `post.clear` it chooses the
 
 | Field | Source |
 | --- | --- |
-| `at` | The place returned with the measurement. Use `.at(place)` in Python or Rust, or `at: place` in TypeScript. With no explicit place, the engine uses the **first drawn position of the first thing judged**, also for a link. If that thing has no position, supply a place or the finding fails. |
+| `at` | The place returned with the measurement. Use `.at(place)` in Python or Rust, or `at: place` in TypeScript. With no explicit place, the engine uses the **first drawn position of the first thing judged**, also for a link. If any kind in the key declares a drawing and the first subject has no position, supply a place or the finding fails. |
 | `shown` | Extra labelled places from `show`. [post.near](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_near.py) points at a post and shows the near point on its frame. |
 | `subjects` | Judged ids and any other things the rule names. Adding a name leaves the pin alone. |
 | `limit.where` | The exception that supplied the limit. An empty object means the general limit. |
+
+For [an unsigned permit](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/permit_signed.py), the default gives `at: null` and `no_place: true`. Every concrete kind in the key must lack geometry, including the other end and any emitted target. Optional or inherited geometry counts. A null pin on a damaged drawing lacks this marker.
 
 [Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) turns a place into `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
 
