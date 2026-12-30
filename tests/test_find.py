@@ -797,3 +797,42 @@ def frame_check(frame: Frame) -> Measured:
     examples = {m["signature"].split("(")[0]: m["rule"] for m in result["measurements"]}
     assert examples[called] == "frame.check"
     assert examples[absent] is None
+
+
+def test_reverse_only_kind_has_no_property_for_knows(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    schema = tmp_path / "schema.toml"
+    schema.write_text("""
+name = "lots"
+crs = "OGC:CRS84"
+version = 1
+[kind.Bin]
+about = "A bin."
+[kind.Lot]
+about = "Where bins stand."
+[kind.Lot.bins]
+links = "Bin"
+about = "The bins on this lot."
+[kind.Bin.lots]
+links = "Lot"
+reverse = "bins"
+about = "Lots that name this bin."
+[kind.Park]
+is = "Lot"
+about = "A public lot."
+[kind.Pin]
+about = "A marker."
+[kind.Pin.bin]
+link = "Bin"
+about = "The bin it marks."
+""")
+    for compiled in (False, True):
+        if compiled:
+            (tmp_path / "schema.json").write_text(printed("layout", schema))
+            schema.unlink()
+        result = json.loads(find(tmp_path, "--measurements", "--json"))
+        kinds = {word["name"]: word["kinds"] for word in result["measurements"]}
+        assert kinds["knows"] == ["Lot", "Park", "Pin"]
+        assert kinds["links_to"] == ["Bin", "Lot", "Park", "Pin"]
+        assert kinds["written"] == ["Lot", "Park"]

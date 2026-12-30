@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from loxodrome import rules
+from loxodrome.rules import core
 from loxodrome.rules.expectations import Schema
 from loxodrome.rules.find import words
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
@@ -144,11 +145,6 @@ def search(schema: Schema, text: str, examples: dict[str, str]) -> list[Measurem
     return [word for _, word in sorted(hits, key=lambda hit: (-hit[0], hit[1].name))]
 
 
-# A field with a method's name keeps the named drawing but hides the
-# owner-level shortcuts, as in Kind::spatial_base.
-_PLAN_METHODS = {"place", "length", "start", "end", "places", "nearest", "distance_to", "holds", "square_meters"}
-
-
 def _groups(schema: Schema) -> dict[str, set[str]]:
     """Resolve parameter types, including inherited and named drawings."""
     groups: dict[str, set[str]] = {}
@@ -158,13 +154,10 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
         fields = schema.fields[key]
         for group in ("Thing", name, *(schema.kinds[parent]["class"] for parent in kind["is"])):
             groups.setdefault(group, set()).add(name)
-        if fields:
-            groups.setdefault("properties", set()).add(name)
+        # The compiler checks these arguments even for inherited fields.
         for field in fields.values():
-            if field["link"]:
-                groups.setdefault("links", set()).add(name)
-                if field["link"] == "several" and not field["reverse_of"]:
-                    groups.setdefault("forward lists", set()).add(name)
+            for method in core.property_words(field["link"], field["reverse_of"] is not None):
+                groups.setdefault("Thing." + method, set()).add(name)
             shape = field["type"]
             if shape not in GEOMETRY:
                 continue
@@ -172,7 +165,11 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
             groups.setdefault("located", set()).add(name)
             # Python subclasses inherit the spatial base of their root.
             root = kind["is"][-1] if kind["is"] else key
-            if field["required"] and field["owner"] == root and not schema.fields[root].keys() & _PLAN_METHODS:
+            if (
+                field["required"]
+                and field["owner"] == root
+                and schema.fields[root].keys().isdisjoint(core.PLAN_METHODS)
+            ):
                 groups.setdefault(shapes.get(shape, "Line"), set()).add(name)
                 groups.setdefault("Place", set()).add(name)
                 if field.get("datum"):
@@ -262,9 +259,6 @@ _FUNCTIONS = {
     "square_root": "Thing",
 }
 _RECEIVERS = {
-    "Thing.knows": ["properties"],
-    "Thing.written": ["forward lists"],
-    "Thing.links_to": ["links"],
     "Ground": ["located"],
     "GeoPoint": ["point"],
     "GeoLine": ["line", "line_z", "line_maybe_z"],
@@ -281,7 +275,9 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
     for owner, names in {"": tuple(_FUNCTIONS), **_METHODS}.items():
         for name in names:
             spelling = f"{owner}.{name}" if owner else name
-            types = _RECEIVERS.get(spelling, _RECEIVERS.get(owner, [owner])) if owner else [_FUNCTIONS[name]]
+            types = _RECEIVERS.get(owner, [owner]) if owner else [_FUNCTIONS[name]]
+            if owner == "Thing" and name != "precedes":
+                types = [spelling]
             kinds = _kinds(groups, types)
             if not kinds:
                 continue
