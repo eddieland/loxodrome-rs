@@ -9,7 +9,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-*.html"]
 version = "0.1.1"
-requires-python = ">=3.10,<4.0"
+requires-python = ">=3.12,<4.0"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -17,8 +17,6 @@ classifiers = [
     "Operating System :: MacOS :: MacOS X",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -26,8 +24,8 @@ classifiers = [
 ]
 
 dependencies = [
+    # A type variable has a default from Python 3.13 on.
     "typing-extensions>=4.12.2",
-    "tomli>=2; python_version < '3.11'",
     "mypy>=2.4,<3",
     "ruff>=0.17,<0.18",
 ]
@@ -48,7 +46,7 @@ vectorized = ["numpy>=1.24"]
 dev = [
     "codespell>=2.4.1",
     "maturin>=1.14,<1.17",
-    "mypy>=2.5.0",
+    "pyrefly>=1.5.3,<1.6",
     "numpy>=2,<3",
     "pytest-sugar>=1.0.0",
     "pytest>=8.3.5",
@@ -103,12 +101,20 @@ cache-keys = [
 [tool.codespell]
 ignore-words-list = "atleast,atmost,notin"
 
-[tool.mypy]
-python_version = "3.10"
-strict = true
-files = ["src", "tests"]
-color_output = true
-error_summary = true
-pretty = true
-show_error_codes = true
-warn_unused_configs = true
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["src", "tests"]
+search-path = ["src", "tests"]
+python-version = "3.12"
+
+[tool.pyrefly.errors]
+# An empty list or a lambda gets its type from its use often enough. mypy asked for no more.
+implicit-any-empty-container = "ignore"
+implicit-any-lambda = "ignore"
+# `int(…)` where a caller of the package may hand over a number of numpy.
+unnecessary-type-conversion = "ignore"
+# mypy --strict has these. The preset leaves them off.
+incompatible-comparison = "error"
+no-any-return = "error"
+unannotated-return = "error"
+unused-type-ignore = "error"

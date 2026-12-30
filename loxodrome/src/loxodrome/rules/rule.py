@@ -11,9 +11,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite, log, sqrt
 from pathlib import Path
-from typing import Any, Generic, Literal, NoReturn, Protocol
+from typing import Any, Generic, Literal, Never, NoReturn, Protocol
 
-from typing_extensions import Never, TypeVar
+from typing_extensions import TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
@@ -231,22 +231,22 @@ def limit(value: Value | None = None, **options: object) -> _Fits[Any]:
 
 def at_most(reading: _T, limit: AtMost[_T]) -> Comparison:
     """Use `at_most(reading, limit)` in `check` for `reading <= limit`. Equality passes."""
-    return limit >= reading
+    return limit >= reading  # pyrefly: ignore[unsupported-operation]
 
 
 def at_least(reading: _T, limit: AtLeast[_T]) -> Comparison:
     """Use `at_least(reading, limit)` in `check` for `reading >= limit`. Equality passes."""
-    return limit <= reading
+    return limit <= reading  # pyrefly: ignore[unsupported-operation]
 
 
 def below(reading: _T, limit: Below[_T]) -> Comparison:
     """Use `below(reading, limit)` in `check` for `reading < limit`. Equality fails."""
-    return limit > reading
+    return limit > reading  # pyrefly: ignore[unsupported-operation]
 
 
 def above(reading: _T, limit: Above[_T]) -> Comparison:
     """Use `above(reading, limit)` in `check` for `reading > limit`. Equality fails."""
-    return limit < reading
+    return limit < reading  # pyrefly: ignore[unsupported-operation]
 
 
 def _one_edit(a: str, b: str) -> bool:

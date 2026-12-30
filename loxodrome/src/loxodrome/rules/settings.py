@@ -5,18 +5,15 @@ from __future__ import annotations
 import ast
 import json
 import re
-import sys
+import tomllib
 from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
-from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
 
 from loxodrome.rules import core, plain
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Length, Quantity
-
-tomllib = import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 
 Severity = Literal["info", "warning", "error"]
 Timing = Literal["instant", "debounced", "on demand", "batch"]

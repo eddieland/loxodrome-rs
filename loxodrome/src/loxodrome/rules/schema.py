@@ -31,7 +31,7 @@ import typing
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Literal, TypeAlias, TypeVar, Union
+from typing import Any, Literal, TypeAlias, TypeVar, Union, override
 
 from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
@@ -60,17 +60,20 @@ class _MapText(str):
             if len(value) > 4096 or len(value.encode("utf-8")) > 4096:
                 raise NoVerdict("cannot_measure", "text over 4096 UTF-8 bytes")
 
+    @override
     def __contains__(self, part: object, /) -> bool:
         if not isinstance(part, str):
             raise TypeError("compare two texts with 'part in text'")
         self._check_size(part)
         return super().__contains__(part)
 
+    @override
     def startswith(self, prefix: str | tuple[str, ...], *args: Any) -> bool:
         if isinstance(prefix, str):
             self._check_size(prefix)
         return super().startswith(prefix, *args)
 
+    @override
     def endswith(self, suffix: str | tuple[str, ...], *args: Any) -> bool:
         if isinstance(suffix, str):
             self._check_size(suffix)
@@ -196,7 +199,8 @@ class Property:
             one = str
         if not isinstance(one, type) or not (issubclass(one, (Quantity, Geometry)) or one in (float, int, bool, str)):
             raise SchemaError(f"{where}: a value is a quantity, a float, an int, a bool, a str or a Literal, not {one}")
-        self.type = kind = one
+        self.type = one
+        kind = typing.cast(Any, one)
         if issubclass(one, Geometry):
 
             def view(thing: Thing) -> Geometry | None:

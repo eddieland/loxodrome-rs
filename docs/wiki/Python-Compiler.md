@@ -6,7 +6,7 @@ A Python rule can pass its examples in Python and still fail to build. The progr
 
 The same source file must work as plain Python for inspection and as a small [[module|Modules]] in a browser. Bundling a full Python runtime with a rule would make the second route expensive. The compiler reads the file directly. TypeScript has a separate reader and uses the same code generator. See [[Rust and TypeScript]].
 
-The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the rule.
+The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python's `sum` corrects for rounding and plain additions do not, so the last digits can differ. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the rule.
 
 ## The way of a file
 

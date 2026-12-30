@@ -32,7 +32,14 @@ KINDS = {
     "Above": Kind(ast.Gt, "above", ast.Lt),
 }
 WORDS = [kind.word for kind in KINDS.values()]
-SIGNS = {ast.LtE: "<=", ast.GtE: ">=", ast.Lt: "<", ast.Gt: ">", ast.Eq: "==", ast.NotEq: "!="}
+SIGNS: dict[type[ast.cmpop], str] = {
+    ast.LtE: "<=",
+    ast.GtE: ">=",
+    ast.Lt: "<",
+    ast.Gt: ">",
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+}
 ANSWERS = ("check", "Pass", "Fail", "Skip", "Gap", "Done")
 UNITS = {word: unit for word, unit in vars(quantities).items() if isinstance(unit, quantities.Unit)}
 

@@ -132,11 +132,13 @@ def test_time_expired_inside_a_cycle_keeps_the_exact_map(tmp_path: Path) -> None
     [report] = json.loads(result.stdout)["rules"]
     assert "time expired judging a map" in report["incomplete"]
     assert report["seed"] == 17 and report["last"]["index"] == 0
+    assert report["cases"] == report["refused"] == 0
     rows = report["last"]["map"]
     assert rows["corner"][-1]["part_of"] == rows["corner"][0]["id"]
     again = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, timeout=10)
     assert again.returncode == 2
     assert "seed 17" in again.stderr and "case 0" in again.stderr
+    assert "0 maps   0 refused" in again.stderr
     line = next(line for line in again.stderr.splitlines() if line.startswith("printf "))
     assert json.loads(shlex.split(line)[2]) == rows
     assert "lox try rules/post_depth.py --map fuzz-17-0.json" in line

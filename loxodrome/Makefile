@@ -26,7 +26,7 @@ lint: ## Run linters, formatters, and type checks
 	uv run codespell --write-changes $(SOURCE_DIRS) $(DOC_FILES)
 	uv run ruff check --fix $(SOURCE_DIRS)
 	uv run ruff format $(SOURCE_DIRS)
-	uv run mypy $(SOURCE_DIRS)
+	uv run pyrefly check
 
 .PHONY: test
 test: ## Run tests
@@ -51,7 +51,6 @@ clean: ## Clean up build artifacts and caches
 	-rm -rf dist/
 	-rm -rf *.egg-info/
 	-rm -rf .pytest_cache/
-	-rm -rf .mypy_cache/
 	-cargo clean --manifest-path ../loxodrome-rs/Cargo.toml --package loxodrome-rs
 	-find . -type d -name "__pycache__" -exec rm -rf {} +
 	-find src/loxodrome -maxdepth 1 -type f \

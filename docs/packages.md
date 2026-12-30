@@ -59,21 +59,20 @@ The [installation guide](python/install.md) explains wheel tags and local builds
 
 | Platform | Artifacts | Installation checks |
 | --- | --- | --- |
-| Linux x86-64, glibc 2.28+ | cp310 and cp311-abi3 | ubuntu-24.04, CPython 3.10–3.14 |
-| Linux arm64, glibc 2.28+ | cp310 and cp311-abi3 | ubuntu-24.04-arm, CPython 3.10–3.14 |
-| macOS arm64 | cp310 and cp311-abi3 | macos-15, CPython 3.10–3.14 |
+| Linux x86-64, glibc 2.28+ | cp312-abi3 | ubuntu-24.04, CPython 3.12–3.14 |
+| Linux arm64, glibc 2.28+ | cp312-abi3 | ubuntu-24.04-arm, CPython 3.12–3.14 |
+| macOS arm64 | cp312-abi3 | macos-15, CPython 3.12–3.14 |
 
-One shared wheel per platform starting at 3.10 fails to compile. Running
-`cargo check -p loxodrome-python --features pyo3/abi3-py310` fails with E0432 at
-`loxodrome-rs/src/python.rs`. The distance bindings use `PyBuffer` for contiguous numeric data.
-PyO3 only exports it in the limited API from 3.11. The full API keeps 3.10 working.
-Use ordinary GIL-enabled CPython. The release has six wheels and fifteen install checks, with no source
-fallback that could unexpectedly require a Rust compiler.
+This is the set from 0.2.0 on. One wheel per platform uses the stable ABI from CPython 3.12.
+The distance bindings use `PyBuffer` for contiguous numeric data, which that ABI has from 3.11.
+Use ordinary GIL-enabled CPython. The release has three wheels and nine install checks, with no source
+fallback that could unexpectedly require a Rust compiler. The 0.1.x releases have six wheels, a `cp310-cp310`
+and a `cp311-abi3` for each platform. On 3.10 or 3.11 [stay on 0.1.x](rule-stability.md#python-310-and-311).
 
-- Intel macOS would add two wheels, five installs and a native Intel Mac runner. The x86-64 backend already
+- Intel macOS would add a wheel, three installs and a native Intel Mac runner. The x86-64 backend already
   runs on Linux. Verify the deployment target, dependencies and executable memory for Wasmtime on Intel macOS.
   Cross-compilation alone cannot run those checks.
-- Windows x86-64 would add another two wheels and five installs. Use MSVC runners, port the POSIX install
+- Windows x86-64 would add another wheel and three installs. Use MSVC runners, port the POSIX install
   harness to Python or PowerShell and test the Windows launcher, `Scripts` directory, path separators and drive
   letters, source locations, long paths and Wasmtime. The compiler currently translates POSIX paths into
   Python module names. Windows arm64 would need its own runner and matrix again.
@@ -109,10 +108,9 @@ These checkers run under the installed interpreter without a development group o
 
 The release builds regenerate notices from the locked Cargo graph across targets and the pinned Rust distribution.
 For the same contents locally, run `python3 .github/scripts/notices.py` before building, then
-`cd loxodrome` and use `maturin build --release --locked --features abi3 -i python3.11 --out dist`.
-For 3.10 omit `--features abi3` and use `-i python3.10`. From the repository root,
-`bash .github/scripts/wheel.sh loxodrome/dist/*abi3*.whl 3.11 3.12 3.13 3.14` exercises the README
-outside the checkout. Run the same script with the other filename and `3.10`.
+`cd loxodrome` and use `maturin build --release --locked -i python3.12 --out dist`. From the repository root,
+`bash .github/scripts/wheel.sh loxodrome/dist/*abi3*.whl 3.12 3.13 3.14` exercises the README
+outside the checkout.
 
 ## When a rule runs
 

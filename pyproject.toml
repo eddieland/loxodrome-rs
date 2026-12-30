@@ -2,13 +2,13 @@
 [project]
 name = "loxodrome-examples"
 version = "0.0.0"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = ["loxodrome"]
 
 [dependency-groups]
 dev = [
-    "mypy==2.5.0",
+    "pyrefly==1.5.3",
     "pytest==9.2.0",
     "pytest-xdist==3.9.0",
     "ruff==0.17.8",
@@ -23,11 +23,22 @@ loxodrome = { workspace = true }
 [tool.uv.workspace]
 members = ["loxodrome"]
 
-[tool.mypy]
-strict = true
-files = ["example", "tests"]
-namespace_packages = true
-explicit_package_bases = true
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["example", "tests"]
+search-path = ["."]
+# Git ignores the printed `kinds.py`, and the rules need their types.
+use-ignore-files = false
+
+[tool.pyrefly.errors]
+# An empty list or a lambda gets its type from its use often enough. mypy asked for no more.
+implicit-any-empty-container = "ignore"
+implicit-any-lambda = "ignore"
+# mypy --strict has these. The preset leaves them off.
+incompatible-comparison = "error"
+no-any-return = "error"
+unannotated-return = "error"
+unused-type-ignore = "error"
 
 [tool.pytest.ini_options]
 # The tests load the playground and `tests/park` from here.
@@ -36,14 +47,15 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py312"
 # `kinds.py` is printed.
 extend-exclude = ["target", "kinds.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "ANN", "D1"]
 # B008: a quantity never changes, so it can be a default. B905: lengths are checked before.
-ignore = ["ANN401", "B008", "B905", "D105", "D107"]
+# UP0xx: spellings from Python 3.11 and 3.12, off while large branches that use the older ones are open.
+ignore = ["ANN401", "B008", "B905", "D105", "D107", "UP017", "UP040", "UP042", "UP044", "UP046", "UP047"]
 
 [tool.ruff.lint.isort]
 # It is installed. The folder of that name is where it comes from.
