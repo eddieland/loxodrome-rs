@@ -2,6 +2,7 @@
 | --- | --- | --- |
 | [`chute_band`](rules::chute_band::judge) | [`Band(level_mm, room_mm)`](rules::chute_band::RULE) | At the first crossing with each neighbour, test only the higher chute. Both ends of the forbidden band pass. [Cases](rules::chute_band::examples) |
 | [`chute_bare`](rules::chute_bare::judge) | [`AtMost(max_bare)`](rules::chute_bare::RULE) | From zero, count metre marks without a post within 1 m. Stop at the survey edge with a lower bound. Allow 0.1 mm at the end. [Cases](rules::chute_bare::examples) |
+| [`chute_bend`](rules::chute_bend::judge) | [`AtMost(max_bend_deg)`](rules::chute_bend::RULE) | Pin the largest absolute change of heading. [Cases](rules::chute_bend::examples) |
 | [`chute_crossings`](rules::chute_crossings::judge) | [`AtLeast(min_clearance_mm)`](rules::chute_crossings::RULE) | On a wet chute emit the absolute height difference per crossing. An unknown height affects that comparison. [Cases](rules::chute_crossings::examples) |
 | [`chute_drops`](rules::chute_drops::judge) | [`AtMost(max_drop_mm)`](rules::chute_drops::RULE) | Take the largest positive drop less the sand depth. Explicitly absent sand counts as zero. Skip a level chute. [Cases](rules::chute_drops::examples) |
 | [`chute_ends`](rules::chute_ends::judge) | [`AtMost(max_fall_mm)`](rules::chute_ends::RULE) | Skip an exit outside the pit or with no sand. Double a wet exit height before subtracting depth. Clamp at zero. [Cases](rules::chute_ends::examples) |

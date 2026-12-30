@@ -120,6 +120,7 @@ def check(rows: Rows, answers: Answers) -> None:
             bare += int(all(p.sq(loc, v) > 10**12 for v in posts_xy))
         want("chute.bare/" + name, bare > 5, bare)
         # These surveys have two vertices, hence no swing or return.
+        want("chute.bend/" + name, False)
         shell = list(map(tuple, rows["pit"][0]["geometry"]["shell"]))
         pit_xy = drawing(at, shell)
         enters = p.contacts(xy, pit_xy, False, True)

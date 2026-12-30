@@ -84,6 +84,10 @@ pub fn print(layout: &Layout) -> String {
   for one in layout.callable() {
     measure(&mut body, &mut names, &one);
   }
+  if layout.angles() {
+    names.extend(["Line", "Place"]);
+    body.push_str(crate::angles::PYTHON);
+  }
   let abc = if body.contains(": Iterable[") {
     "from collections.abc import Iterable\n"
   } else {

@@ -69,6 +69,9 @@ Test an example
 Quantities and units
 --------------------
 
+See :doc:`rounding` for how arithmetic on lengths and decoding floats
+can lose a fraction before a survey height is checked.
+
 .. autofunction:: mm
 
 .. autofunction:: meters

@@ -51,6 +51,8 @@ export const SAME = [
   count("Walk", "return inOrder(it.beside, w => w.length().times(1e308)).length;"),
   count("Walk", "for (const w of reachable(it, w => w.beside)) w.nameInFinding(); return it.beside.length;"),
   count("Walk", "return reachable(it, w => w.beside, 1).length;"),
+  count("Slide", 'return Math.round(angleBetween(359, 1).count("mdeg"));'),
+  count("Slide", 'for (const [at, turn] of turns(it)) return { value: Math.round(turn.count("mdeg")), at }; return 0;'),
   size("Slide", "const path = lineThrough(it.places()); return { value: path.length(), at: path.end() };"),
   size("Chute", "return heights(lineThrough(it.places())).mean();"),
   count("Slide", "return crossings(lineThrough([it.start(), it.end()]), it).length;"),
@@ -315,6 +317,8 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return turns(it).toReversed().length;", "toReversed` on turns"),
+  no("Slide", "const bends = turns(it); return bends.toReversed().length;", "toReversed` on turns"),
   no("Slide", "return incoming(it, Frame.posts).length;", "give a reverse list of this kind"),
   no("Slide", `let widest: Post | null = it.posts[0] ?? null;
     if (widest === null) return null;

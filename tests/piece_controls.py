@@ -58,6 +58,7 @@ def main() -> None:
         )
         remove(SOURCE, "!limit &&", "", "a_list_searches_around_each_member_and_follows_parents")
         remove(SOURCE, "search |= part.search;", "", "a_measurement_cannot_hide_a_search")
+        # Missing link targets are recorded before they can enter the row budget.
         remove(
             SOURCE,
             "if t != first && map.kind(t) == NOT_HERE",

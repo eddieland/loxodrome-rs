@@ -95,6 +95,12 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
       return Err(file.at(start, &format!("{quantity} is there already, with its units")));
     }
     file.known(said, &["units", "about"], "a quantity")?;
+    if quantity == "Angle" && said.get("units").is_none() {
+      layout
+        .quantities
+        .insert(quantity, [("mdeg".into(), 1.), ("deg".into(), 1000.)].into());
+      continue;
+    }
     let units = said.get("units").and_then(|units| units.get_ref().as_table());
     let units = units.ok_or_else(|| file.at(start, &format!("{quantity} has no `units = {{ … }}`")))?;
     let units: Option<Units> = units
@@ -343,8 +349,12 @@ impl File<'_> {
 
   fn whole(&self, table: &Table<'_>, key: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get(key) else { return Ok(None) };
-    let count = number(value).filter(|count| (0.0..=f64::from(u32::MAX)).contains(count) && count.fract() == 0.0);
-    count.map(|count| Some(count as u32)).ok_or_else(|| {
+    let count = match value.get_ref() {
+      DeValue::Integer(n) => i64::from_str_radix(&n.as_str().replace('_', ""), n.radix()).ok(),
+      other => loxodrome_engine::settings::whole(other),
+    }
+    .and_then(|n| u32::try_from(n).ok());
+    count.map(Some).ok_or_else(|| {
       self.at(
         value.span().start,
         &format!("{key} is a whole number, and not a very large one"),

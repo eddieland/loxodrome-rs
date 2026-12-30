@@ -191,6 +191,10 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
   function measureOf(name) {
     const symbol = symbolOf(name);
     if (fileNameOf(symbol) !== printed) return null;
+    // Generated helpers share their compiled bodies with kinds.py.
+    if (declaredAs(symbol).kind === Is.FunctionDeclaration && ["turns", "angleBetween"].includes(symbol.name)) {
+      return { name: snake(symbol.name), takes: [], gives: "" };
+    }
     const [, from, own] = /_measured\w*\("(\w+)\.(\w+)"/.exec(declaredAs(symbol).getText()) ?? [];
     if (!own) return null;
     const said = from === "measure" ? layout.measures[own] : { takes: [], gives: "" };
@@ -1605,6 +1609,15 @@ class Body {
     if (["indexOf", "includes"].includes(name) && given.length === 1) return this.finds(node, name, owner, given[0]);
     const isNew = this.isFresh(owner);
     if (name === "toSorted" || (name === "sort" && isNew)) return this.sorts(node, owner, given[0]);
+    if (name === "toReversed" && this.checker.isArrayType(this.typeAt(owner))) {
+      const [item] = this.checker.getTypeArguments(this.typeAt(owner));
+      if (this.checker.isTupleType(item)) {
+        const pair = this.checker.getTypeArguments(item);
+        if (pair.length === 2 && this.sort(pair[0]) === "Place" && this.sort(pair[1]) === "Angle") {
+          throw new Refused(node, "a compiled rule cannot use `toReversed` on turns. Visit the corners in drawing order");
+        }
+      }
+    }
     if (name === "toReversed" || (name === "reverse" && isNew)) return this.turned(node, this.fit(owner, this.holdsWhole(owner)));
     if (name === "reduce") return this.reduces(node, owner, given);
     if (name === "find" && given.length === 1) return this.search(node, owner, given[0], "first");
