@@ -32,7 +32,7 @@ fn place(handle: i32) -> Value {
     return Value::Null;
   };
   // A join need not lie on either original drawing.
-  if with(|s| Some(s.map()?.made.extended(s.place(handle)?.thing).is_some())).unwrap_or(false) {
+  if with(|s| Some(s.map()?.made.extended(s.peek_place(handle)?.thing).is_some())).unwrap_or(false) {
     point["constructed"] = true.into();
     return point;
   }

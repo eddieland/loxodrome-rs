@@ -2568,7 +2568,10 @@ fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
 
 #[test]
 fn revision_three_keeps_old_reads_and_pins() {
-  use crate::session::{drop_map, geometry_of, position_count, read_status};
+  use crate::session::{
+    begin, drop_map, geometry_of, near_error, near_place, near_place_drawn, near_place_if_covered, place_at,
+    position_count, read_status, set_optional_drawings,
+  };
 
   let mut layout = schema();
   layout["kinds"][8]["properties"][0]["required"] = json!(false);
@@ -2584,6 +2587,18 @@ fn revision_three_keeps_old_reads_and_pins() {
   .unwrap();
   let handle = with(|s| s.hold_map(map));
   for marked in [false, true] {
+    for search in [near_place, near_place_drawn, near_place_if_covered] {
+      begin(0, -1);
+      let old = place_at(0., 0., 0., 0., 0.);
+      assert!(old >= 0);
+      begin(0, -1);
+      set_optional_drawings(i32::from(marked));
+      let centre = place_on(1, 0);
+      assert_eq!(search(centre, list_new(), 1e6), -1);
+      assert!(near_error().is_none() && why() >= 0);
+      assert_eq!(search(old, list_new(), 1e6), -1);
+      assert!(near_error().unwrap().contains("outside this judgement"));
+    }
     if marked {
       section["requires_optional_drawings"] = json!(true);
     }
@@ -2594,6 +2609,9 @@ fn revision_three_keeps_old_reads_and_pins() {
         read_status(),
         i32::from(marked && with(|s| s.map().unwrap().id(thing as u32) == "Z"))
       );
+      if !marked {
+        assert_eq!(place_on(thing, 0), -1);
+      }
       assert_eq!(position_count(thing), 0);
       assert_eq!(read_status(), i32::from(marked));
       Some(0.)

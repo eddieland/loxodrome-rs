@@ -99,7 +99,10 @@ impl Session {
   }
 
   fn hold_all(&mut self, places: Vec<Place>) -> i32 {
-    let numbers = places.into_iter().map(|one| f64::from(self.places.put(one))).collect();
+    let numbers = places
+      .into_iter()
+      .map(|one| f64::from(self.places.put(Ok(one))))
+      .collect();
     self.lists.put(numbers)
   }
 
@@ -125,7 +128,7 @@ pub fn place_along(line: i32, after: f64) -> i32 {
     let line = session.drawn(line).filter(|_| after.is_finite())?;
     let answer = geometry::place_along(session.map()?, line, after);
     let place = session.known(answer)?;
-    Some(place.map_or(NONE, |place| session.places.put(place)))
+    Some(place.map_or(NONE, |place| session.places.put(Ok(place))))
   }))
 }
 
@@ -195,7 +198,7 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
 pub fn border_nearest(area: i32, place: i32) -> i32 {
   handle(with(|session| {
     let near = session.at(area, place, geometry::border_nearest)?;
-    Some(session.places.put(near))
+    Some(session.places.put(Ok(near)))
   }))
 }
 
@@ -399,7 +402,13 @@ pub fn near_place_drawn(place: i32, kinds: i32, within: f64) -> i32 {
 
 fn around_place(place: i32, kinds: i32, within: f64, mode: Search) -> i32 {
   handle(with(|session| {
-    let Some(place) = session.place(place) else {
+    if place == super::NOTHING
+      && let Some(owner) = session.legacy_place
+    {
+      session.need_place(place, owner);
+      return None;
+    }
+    let Some(&point) = session.places.get(place) else {
       let reach = session
         .call
         .reach
@@ -410,6 +419,8 @@ fn around_place(place: i32, kinds: i32, within: f64, mode: Search) -> i32 {
       ));
       return None;
     };
+    // Callers clear why() before searching, so resolve the place here.
+    let place = point.map_err(|owner| session.need_place(place, owner)).ok()?;
     let own = |_: &Map, home: &Home| {
       (
         (vec![home.plane_from(&place).project(place.ecef)], false),

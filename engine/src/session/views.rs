@@ -53,14 +53,17 @@ impl Session {
     Some(owner)
   }
 
-  fn missing_drawing(&mut self, owner: Thing, column: usize) {
+  pub(super) fn missing_about(&self, owner: Thing, column: usize) -> String {
     let map = self.map().expect("selected map");
-    let about = if self.call.named.first() == Some(&owner) {
+    if self.call.named.first() == Some(&owner) {
       map.schema.properties[column].name.clone()
     } else {
       map.id(owner).to_owned()
-    };
-    self.block_read("missing_value", about);
+    }
+  }
+
+  pub(super) fn missing_drawing(&mut self, owner: Thing, column: usize) {
+    self.block_read("missing_value", self.missing_about(owner, column));
     self.not_known(0, owner);
   }
 
@@ -246,7 +249,10 @@ pub fn knows_height(ticket: i32, place: i32) -> i32 {
 fn survey_height(ticket: i32, place: i32, require: bool) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;
-    let point = s.place(place)?;
+    if s.missing_place(place) {
+      return Some(f64::NAN);
+    }
+    let point = s.peek_place(place)?;
     if point.thing != v.owner || !matches!(v.survey, 1 | 2) {
       return None;
     }
@@ -278,6 +284,10 @@ pub fn geometry_holds(ticket: i32, place: i32) -> i32 {
   checked(NOTHING, |s| {
     let v = s.view(ticket)?;
     (v.shape == Shape::Area).then_some(())?;
-    Some(i32::from(holds(s.map()?, v.owner, &s.place(place)?)))
+    if s.missing_place(place) {
+      return Some(NOTHING);
+    }
+    let place = s.peek_place(place)?;
+    Some(i32::from(holds(s.map()?, v.owner, &place)))
   })
 }

@@ -80,7 +80,12 @@ pub struct Session {
   /// How many numbers of lines that were made are used up.
   made: Thing,
   along: along::Along,
-  places: Shelf<Place>,
+  // Keep the owner of an undrawn place until the operation that uses it.
+  // Only a ticket outside the shelf is expired.
+  places: Shelf<Result<Place, Thing>>,
+  // Old modules see −1 for an absent place. Keep its cause for a search
+  // without changing that value into a pin or a valid vertex.
+  legacy_place: Option<Thing>,
   lists: Shelf<Vec<f64>>,
   /// Incomplete searches and the first thing beyond the certain prefix.
   prefixes: Vec<(i32, Thing)>,
@@ -160,6 +165,9 @@ pub(crate) struct Judgement {
   // can settle it. Searches inside a callback belong to that target.
   pub(crate) unlocated: Option<Thing>,
   pub(crate) local_search: Option<Thing>,
+  // A place may be obtained before opening its emission. An unused
+  // request for a missing drawing still blocks the outer judgement.
+  pending_places: BTreeMap<i32, Thing>,
   // Only an explicit bound of the right kind can settle this read.
   unfinished: Option<Unfinished>,
   /// A word was used incorrectly, even if the caller ignored its return value.
@@ -458,7 +466,7 @@ impl Session {
     if let Some(rule) = self.active.replace(rule) {
       let mut call = std::mem::take(&mut self.call);
       // Save the judge's pins before retiring the rule's tickets.
-      let emission_places = call.emission_pins().map(|pin| self.place(*pin)).collect();
+      let emission_places = call.emission_pins().map(|pin| self.peek_place(*pin)).collect();
       self.parents.push(SuspendedJudgement {
         rule,
         call,
@@ -518,6 +526,7 @@ impl Session {
     self.call.blocked = None;
     self.call.unlocated = None;
     self.call.local_search = None;
+    self.call.pending_places.clear();
     self.call.unfinished = None;
     self.call.wrong_look = None;
     self.call.near_error = None;
@@ -528,6 +537,7 @@ impl Session {
     self.views.clear();
     self.along.clear();
     self.places.clear();
+    self.legacy_place = None;
     self.lists.clear();
     self.prefixes.clear();
     self.reasons.clear();
@@ -625,10 +635,37 @@ impl Session {
   }
   fn hold_place(&mut self, place: Option<Place>) -> i32 {
     let Some(place) = place else { return NOTHING };
-    self.places.put(place)
+    self.places.put(Ok(place))
   }
-  pub(crate) fn place(&self, number: i32) -> Option<Place> {
-    self.places.get(number).copied()
+  pub(crate) fn peek_place(&self, number: i32) -> Option<Place> {
+    self.places.get(number)?.as_ref().ok().copied()
+  }
+  pub(crate) fn place(&mut self, number: i32) -> Option<Place> {
+    match *self.places.get(number)? {
+      Ok(place) => Some(place),
+      Err(owner) => {
+        self.need_place(number, owner);
+        None
+      }
+    }
+  }
+  pub(crate) fn missing_place(&mut self, number: i32) -> bool {
+    let Some(&Err(owner)) = self.places.get(number) else {
+      return false;
+    };
+    self.need_place(number, owner);
+    true
+  }
+  fn need_place(&mut self, number: i32, owner: Thing) {
+    self.call.pending_places.remove(&number);
+    if let Some(column) = self.map().and_then(|map| map.drawing_property(owner)) {
+      self.missing_drawing(owner, column);
+    }
+  }
+  pub(crate) fn finish_places(&mut self) {
+    if let Some((&number, &owner)) = self.call.pending_places.first_key_value() {
+      self.need_place(number, owner);
+    }
   }
   /// Everything is measured in the plane at the first position of what is
   /// judged, or if that has none, at the first place that is asked about.
@@ -936,6 +973,15 @@ impl Session {
     -1
   }
 
+  fn missing_pin(&mut self, place: i32) -> Option<Failure> {
+    let &Err(owner) = self.places.get(place)? else {
+      return None;
+    };
+    self.call.pending_places.remove(&place);
+    let column = self.map()?.drawing_property(owner)?;
+    Some(Failure::Said("missing_value".into(), self.missing_about(owner, column)))
+  }
+
   fn stage(&mut self, other: i32, value: f64, place: i32, mut gap: Option<Failure>) -> i32 {
     let mut cause = None;
     let target = match self.call.scope.take() {
@@ -953,8 +999,12 @@ impl Session {
       None if gap.is_none() && self.valid_target(other) => Destination { other, station: None },
       _ => return self.bad_answer("invalid or nested emission"),
     };
+    // Pins and witnesses can be captured before opening the emission.
+    if let Some(failure) = self.missing_pin(place) {
+      gap.get_or_insert(failure);
+    }
     if gap.is_none() {
-      if !value.is_finite() || place < -1 || place >= 0 && self.place(place).is_none() {
+      if !value.is_finite() || place < -1 || place >= 0 && self.places.get(place).is_none() {
         return self.bad_answer("invalid value or place in emit");
       }
       if self.call.whole_emissions && value.fract() != 0. {
@@ -1050,10 +1100,15 @@ fn show_on_last(label: Label, place: i32) -> i32 {
       s.call.wrong_look = Some(BadAnswer::Invalid("unknown label in emit"));
       return -1;
     }
-    if s.place(place).is_some()
+    let missing = s.missing_pin(place);
+    if s.places.get(place).is_some()
       && let Some(one) = s.call.emitted.last_mut()
     {
-      one.shown.push((label, place));
+      if let Some(failure) = missing {
+        one.gap.get_or_insert(failure);
+      } else {
+        one.shown.push((label, place));
+      }
       return 0;
     }
     s.call.wrong_look = Some(BadAnswer::Invalid("emit_show needs a measurement and a place"));
@@ -1314,19 +1369,36 @@ pub fn position_count(thing: i32) -> i32 {
 
 /// A drawn position. Below 0 counts from the last one.
 /// Index zero is first, −1 last. An absent row or out-of-range index
-/// gives −1. A valid handle expires at the next judgement.
+/// gives −1. An optional drawing can be absent. Retain its owner for a
+/// search inside an emission. All handles expire at the next judgement.
 pub fn place_on(thing: i32, position: i32) -> i32 {
-  with(|session| {
-    let place = session.drawn(thing).and_then(|thing| {
-      let map = session.map()?;
-      let count = map.ecef(thing).len() as i32;
-      let index = if position < 0 { count + position } else { position };
-      (0..count)
-        .contains(&index)
-        .then(|| Place::vertex(map, thing, index as usize))
-    });
-    session.hold_place(place)
-  })
+  handle(with(|s| {
+    let owner = s.touch(thing)?;
+    let map = s.map()?;
+    let count = map.ecef(owner).len() as i32;
+    if count == 0
+      && let Some(column) = map.drawing_property(owner)
+    {
+      if !s.call.optional_drawings {
+        s.legacy_place = Some(owner);
+        return None;
+      }
+      let handle = s.places.put(Err(owner));
+      if s.call.scope.is_some() {
+        s.missing_drawing(owner, column);
+      } else {
+        s.call.pending_places.insert(handle, owner);
+      }
+      return Some(handle);
+    }
+    let index = if position < 0 { count + position } else { position };
+    if !(0..count).contains(&index) {
+      s.legacy_place = None;
+      return None;
+    }
+    let place = Place::vertex(map, owner, index as usize);
+    Some(s.places.put(Ok(place)))
+  }))
 }
 
 /// A place on nothing, some meters from a position, for a drawing. `turned_deg`

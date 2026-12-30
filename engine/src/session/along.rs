@@ -296,7 +296,7 @@ pub fn reading_place(reading: i32, side: i32) -> i32 {
       _ => return None,
     };
     let place = s.along.profiles.get(profile)?.place(s.map()?, r, other);
-    Some(s.places.put(place))
+    Some(s.places.put(Ok(place)))
   }))
 }
 

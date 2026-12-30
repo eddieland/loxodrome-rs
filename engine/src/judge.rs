@@ -853,8 +853,8 @@ fn missing(one: &Property, thing: i32, reason: &str, judged: i32) -> Gap {
 
 /// Latitude and longitude of a place.
 pub(crate) fn position(place: i32) -> Option<Value> {
-  let (lat, lon) = (session::place_lat_ndeg(place), session::place_lon_ndeg(place));
-  (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
+  let point = with(|s| s.peek_place(place))?.position;
+  Some(json!({ "lat_ndeg": point.lat_ndeg, "lon_ndeg": point.lon_ndeg }))
 }
 
 // A temporary path has no map row to draw. Snapshot its vertices
@@ -1200,7 +1200,10 @@ impl Rule {
   }
 
   fn blocked(&mut self) -> bool {
-    let Some((reason, about)) = with(|s| s.call.blocked.clone()) else {
+    let Some((reason, about)) = with(|s| {
+      s.finish_places();
+      s.call.blocked.clone()
+    }) else {
       return false;
     };
     let Some((first, _)) = self.now else { return false };
@@ -1451,7 +1454,12 @@ impl Rule {
 
   /// A finding shows this place too.
   pub fn show(&mut self, label: String, place: i32) -> Result<(), String> {
-    let at = position(place).ok_or_else(|| format!("{label:?} is shown at no place"))?;
+    let Some(at) = position(place) else {
+      if with(|s| s.missing_place(place)) {
+        return Ok(());
+      }
+      return Err(format!("{label:?} is shown at no place"));
+    };
     let line = with(|s| {
       let thing = s.place(place)?.thing;
       s.map()?.made.extended(thing).map(|_| thing)
