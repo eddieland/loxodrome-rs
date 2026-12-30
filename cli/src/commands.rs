@@ -1,6 +1,6 @@
 //! The command line as clap sees it. Help and completion follow from it.
 
-use clap::{Arg, ArgAction, Command, value_parser};
+use clap::{Arg, ArgAction, ArgGroup, Command, value_parser};
 
 /// Every command of the Python `lox`, in the order of its help.
 pub const NAMES: [&str; 19] = [
@@ -24,13 +24,24 @@ pub const NAMES: [&str; 19] = [
   "upgrade",
   "completion",
 ];
+/// Commands with `--limit`, `--full` and `--offset`.
+pub const PAGED: [&str; 4] = ["judge", "explain", "schema-change", "find"];
 const SHELLS: [&str; 3] = ["bash", "zsh", "fish"];
 
 /// Whether this program has the command as well.
 pub fn is_here(name: &str) -> bool {
   matches!(
     name,
-    "judge" | "replay" | "layout" | "describe" | "types" | "completion"
+    "find"
+      | "judge"
+      | "explain"
+      | "report"
+      | "schema-change"
+      | "replay"
+      | "layout"
+      | "describe"
+      | "types"
+      | "completion"
   )
 }
 
@@ -55,7 +66,7 @@ fn folder(help: &'static str) -> Arg {
 /// `paging` adds the options of the envelope. Without it they are unknown, as
 /// they were in lox 0.1.0.
 pub fn root(paging: bool) -> Command {
-  let mut judge = Command::new("judge")
+  let judge = Command::new("judge")
     .about("Run compiled rules on a map")
     .arg(
       folder("Folder of compiled rules, with schema.toml and rules/ or as lox compile --out wrote it")
@@ -76,12 +87,15 @@ pub fn root(paging: bool) -> Command {
        Exit 0 success, 2 usage or setup, 3 refused map, 1 stopped rule, 4 findings.\n\
        Trials do not set the exit code. Check gaps and missing tables even on 0.",
     );
-  if paging {
-    judge = judge
+  let paged = |command: Command| {
+    if !paging {
+      return command;
+    }
+    command
       .arg(number("limit", "JSON items per list").conflicts_with("full"))
       .arg(flag("full", "All JSON items"))
-      .arg(number("offset", "Skip N items per list"));
-  }
+      .arg(number("offset", "Skip N items per list"))
+  };
   let schema = |name: &'static str, about: &'static str| {
     let folder = folder("Folder with schema.toml").required(true);
     Command::new(name).about(about).arg(folder)
@@ -93,7 +107,6 @@ pub fn root(paging: bool) -> Command {
       "Put --json or --text before the command to choose the output, or set LOX_OUTPUT.\n\
        The other commands of lox, such as check and try, need Python. Run lox for them.",
     )
-    .infer_long_args(true)
     .disable_help_subcommand(true)
     .subcommand_required(true)
     .arg(flag(
@@ -101,7 +114,9 @@ pub fn root(paging: bool) -> Command {
       "One JSON object with the result and the metadata of the call",
     ))
     .arg(flag("text", "Output for people"))
-    .subcommand(judge)
+    .subcommand(paged(judge))
+    .subcommand(paged(explain()))
+    .subcommand(report())
     .subcommand(
       Command::new("replay")
         .about("Judge a kept run again and compare the answers")
@@ -116,6 +131,8 @@ pub fn root(paging: bool) -> Command {
         .arg(option("spill", "DIR", "").hide(true))
         .after_help("Exit 0 same answers, 1 changed answers, 2 usage or setup."),
     )
+    .subcommand(paged(schema_change()))
+    .subcommand(paged(find()))
     .subcommand(schema("layout", "Print the compiled schema as JSON"))
     .subcommand(schema("describe", "Print the schema as a page to read"))
     .subcommand(schema("types", "Print TypeScript types for the rows"))
@@ -137,6 +154,120 @@ pub fn root(paging: bool) -> Command {
       Command::new("help")
         .about("Print the help of a command")
         .arg(Arg::new("command").value_name("COMMAND")),
+    )
+    // A misspelled option of find could read as a term, so it takes no short
+    // forms, as in Python.
+    .mut_subcommands(|one| {
+      let short = one.get_name() != "find";
+      one.infer_long_args(short)
+    })
+}
+
+fn explain() -> Command {
+  Command::new("explain")
+    .about("Trace one comparison key")
+    .arg(
+      Arg::new("key")
+        .value_name("KEY")
+        .required(true)
+        .help("Exact comparison key, including escapes and any station"),
+    )
+    .arg(
+      Arg::new("folder")
+        .value_name("FOLDER|RUN.lox")
+        .default_value(".")
+        .help("Folder of compiled rules or a kept run"),
+    )
+    .arg(option("map", "FILE", "JSON map (default: first in data/)"))
+    .arg(option("profile", "FILE", "TOML overrides for this map"))
+    .arg(option("rule", "FILE", "Choose one compiled .wasm rule"))
+    .arg(option("report", "FILE", "Compare the rule build with a JSON report"))
+    .arg(option("html", "FILE", "Write a self-contained page"))
+    .arg(flag("json", "Print the evidence for this key as JSON"))
+    .after_help(
+      "Examples\n  lox-rs explain bin.fill/B built --map map.json\n  lox-rs explain bin.fill/B run.lox --html key.html\n\n\
+       Exit 0 success, 2 usage or setup, 3 refused map, 1 stopped rule.",
+    )
+}
+
+fn report() -> Command {
+  let publishing = crate::report::PUBLISHING.map(|name| {
+    let action = if matches!(name, "allow-http" | "dry-run") {
+      ArgAction::Count
+    } else {
+      ArgAction::Set
+    };
+    Arg::new(name).long(name).action(action).hide(true)
+  });
+  Command::new("report")
+    .about("Judge a map and write one offline HTML file")
+    .arg(
+      Arg::new("folder")
+        .value_name("FOLDER|RUN.lox")
+        .default_value(".")
+        .help("Folder of compiled rules or a kept run"),
+    )
+    .arg(option(
+      "map",
+      "FILE",
+      "JSON map (with --report defaults to adjacent map.json)",
+    ))
+    .arg(option("profile", "FILE", "TOML overrides for this map"))
+    .arg(option("out", "FILE", "File to write").default_value("report.html"))
+    .arg(option("report", "FILE", "Verify a saved judge JSON run"))
+    .arg(option("time", "TIME", "Run time to print verbatim (default: omit)"))
+    .arg(flag("record-passes", "Include passing comparison keys"))
+    .args(publishing)
+    .after_help(
+      "Examples\n  lox-rs report built --map map.json\n  lox-rs report run.lox --out mill.html\n\n\
+       Exit 0 success, 2 usage or setup, 3 refused map, 1 stopped rule, 4 findings.\n\
+       Trials do not set the exit code. Check gaps and missing tables even on 0.",
+    )
+}
+
+fn schema_change() -> Command {
+  let schema = |name: &'static str, value: &'static str, help: &'static str| {
+    Arg::new(name).value_name(value).required(true).help(help)
+  };
+  Command::new("schema-change")
+    .about("Check old rules and data against a proposed schema")
+    .arg(schema(
+      "old",
+      "OLD",
+      "Folder with schema.toml and compiled rules in rules/, or just a schema",
+    ))
+    .arg(schema("new", "NEW", "Proposed schema file or its folder"))
+    .arg(flag("json", "Print the full report as JSON"))
+    .after_help("Exit 0 success, 2 usage or setup, 1 required changes.")
+}
+
+fn find() -> Command {
+  let terms = |name: &'static str, help: &'static str| option(name, "TERM", help).num_args(1..);
+  Command::new("find")
+    .about("Find compiled rules by use or wording, and measurements by what they do")
+    .arg(folder("Compiled rules in rules/ or as lox compile --out wrote them"))
+    .arg(
+      Arg::new("terms")
+        .value_name("TERM")
+        .num_args(0..)
+        .help("Require each use, such as Swing, Swing.seats, judge:Swing or measure:turns"),
+    )
+    .arg(terms("any", "Also require at least one of these uses"))
+    .arg(option("without", "TERM", "Exclude this use (repeatable)").action(ArgAction::Append))
+    .arg(terms("only", "Allow only these map fields, links or kinds"))
+    .arg(option(
+      "words",
+      "TEXT",
+      "Rank the text of rules and look up measurements",
+    ))
+    .arg(flag("measurements", "List all Python measurements for this schema"))
+    .arg(option("like", "RULE", "Five nearest rules by compiled use and words"))
+    .arg(flag("unused", "List kinds, links and fields no rule can use"))
+    .group(ArgGroup::new("what").args(["only", "words", "measurements", "like", "unused"]))
+    .arg(flag("json", "Print structured matches with paths and evidence"))
+    .after_help(
+      "Examples\n  lox-rs find built Bin.level\n  lox-rs find built --words full\n\n\
+       Also try judge:Bin, direct:Bin.level, search:near, geometry:point, height, angle or limit:max_fill_mm.",
     )
 }
 

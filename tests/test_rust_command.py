@@ -14,6 +14,7 @@ import sys
 import zlib
 from pathlib import Path
 from struct import pack
+from typing import Any
 
 import pytest
 
@@ -74,6 +75,15 @@ class Pair:
 
     def same(self, line: str, code: int, /, **env: str) -> str:
         """Run both at the same time. Give back what they agree on."""
+        out, found = self._run(line, env)
+        assert found == code, line
+        return out
+
+    def any(self, line: str) -> int:
+        """The exit code that they agree on."""
+        return self._run(line, {})[1]
+
+    def _run(self, line: str, env: dict[str, str]) -> tuple[str, int]:
         runs = [
             subprocess.Popen(
                 [program, *line.split()],
@@ -88,8 +98,8 @@ class Pair:
         assert b"Traceback" not in err, err
         assert _built(out) == _built(rust_out), line
         assert _built(err) == _built(rust_err), line
-        assert [run.returncode for run in runs] == [code, code], (line, err)
-        return rust_out.decode()
+        assert runs[0].returncode == runs[1].returncode, (line, err)
+        return rust_out.decode(), runs[1].returncode
 
 
 def _built(text: bytes) -> bytes:
@@ -133,13 +143,34 @@ def mill(tmp_path_factory: pytest.TempPathFactory) -> Pair:
     return pair
 
 
+@pytest.fixture(scope="module")
+def built(park: Pair, tmp_path_factory: pytest.TempPathFactory) -> Pair:
+    """The compiled park on both sides. All but judge read modules in Python too."""
+    folder = tmp_path_factory.mktemp("built")
+    pair = Pair(folder, "tests/park")
+    for side in (pair.python, pair.rust):
+        shutil.copytree(park.rust / "tests/park", side / "tests/park", dirs_exist_ok=True)
+    for name, options, code in (("run", "", 4), ("low", "--profile tests/park/room.toml", 4), ("empty", "", 0)):
+        file = "empty" if name == "empty" else "three"
+        line = f"judge tests/park --map tests/park/{file}.json {options} --record-passes --json --keep {name}.lox"
+        report = rust(*line.split(), cwd=pair.rust, code=code).stdout
+        pair.write(f"{name}.json", report.encode())
+        pair.write(f"{name}.lox", (pair.rust / f"{name}.lox").read_bytes())
+    pair.write("broken.json", b"{")
+    pair.write("tests/other/schema.toml", Path("tests/survey/schema.toml").read_bytes())
+    pair.write("tests/play/schema.toml", Path("example/playground/schema.toml").read_bytes())
+    return pair
+
+
 @pytest.mark.parametrize("name", MAPS)
+@pytest.mark.xdist_group("maps")
 def test_every_map_of_the_park(park: Pair, name: str) -> None:
     report = json.loads(park.same(f"--json judge tests/park --map tests/park/{name}", 0 if name == "empty.json" else 4))
     assert len(report["builds"]) == len(list((PARK / "rules").glob("*.py")))
     assert not report["stopped"]
 
 
+@pytest.mark.xdist_group("park")
 def test_the_formats_of_a_park_report(park: Pair) -> None:
     run = "judge tests/park --map tests/park/three.json"
     for options in ("", "--text", "--json", "--record-passes", "--record-passes --text --jobs 3"):
@@ -190,12 +221,14 @@ def test_the_formats_of_a_park_report(park: Pair) -> None:
         ("--json --version", 0),
     ],
 )
+@pytest.mark.xdist_group("mill")
 def test_calls_of_judge(mill: Pair, line: str, code: int) -> None:
     said = mill.same(line, code)
     if line.startswith("--json"):
         assert json.loads(said)["cli"]["exit"] == code
 
 
+@pytest.mark.xdist_group("park")
 def test_schemas(mill: Pair, park: Pair) -> None:
     for name in SCHEMAS:
         mill.write(f"{name}/schema.toml", Path(name, "schema.toml").read_bytes())
@@ -208,6 +241,7 @@ def test_schemas(mill: Pair, park: Pair) -> None:
             mill.same(f"{command} {folder}", 0)
 
 
+@pytest.mark.xdist_group("mill")
 def test_the_choice_of_a_format(mill: Pair) -> None:
     judge = "judge . --map map.json"
     assert mill.same(judge, 4, CLAUDECODE="1").startswith('{"cli"')
@@ -255,6 +289,7 @@ def test_rules_that_stop_or_are_on_trial(tmp_path: Path) -> None:
     assert "budgets.toml" in said
 
 
+@pytest.mark.xdist_group("kept")
 def test_keep_and_replay(mill: Pair) -> None:
     lines = {
         "plain": ("judge . --map map.json --keep {}", 4),
@@ -291,6 +326,163 @@ def test_keep_and_replay(mill: Pair) -> None:
     assert not (mill.rust / "other.lox").exists()
 
 
+def _keys(report: dict[str, Any]) -> list[str]:
+    """One key of each rule and part of the report."""
+    found: dict[tuple[str, str], str] = {}
+    for part in ("findings", "gaps", "passed"):
+        for item in report[part]:
+            key = item if isinstance(item, str) else item["key"]
+            found.setdefault((part, key.split("/")[0]), key)
+    return [*found.values()]
+
+
+@pytest.mark.xdist_group("built")
+def test_explain(built: Pair) -> None:
+    use = "tests/park --map tests/park/three.json"
+    keys = _keys(json.loads((built.rust / "run.json").read_text()))
+    assert len(keys) > 15
+    forms = ("explain {} {}", "explain {} {} --json", "--json explain {} {}", "explain {} {} --html page.html")
+    for n, key in enumerate(keys):
+        # Each form several times, without the product of both.
+        built.same(forms[n % 4].format(key, use), 0)
+        if n % 4 == 3:
+            assert (built.python / "page.html").read_bytes() == (built.rust / "page.html").read_bytes()
+        built.same(forms[(n + 1) % 3].format(key, "run.lox"), 0)
+    [key, *_] = keys
+    for line, code in (
+        (f"explain {key} {use} --profile tests/park/room.toml", 0),
+        (f"explain {key} tests/park --report run.json --map tests/park/three.json", 0),
+        (f"explain {key} tests/park --report broken.json", 2),
+        (f"--json explain {key} tests/park --map broken.json", 3),
+        ("explain nope/A tests/park --map tests/park/three.json", 0),
+        ("--json explain nope tests/park --map tests/park/three.json", 2),
+        (f"explain {key} none.lox", 2),
+    ):
+        built.same(line, code)
+
+
+@pytest.mark.xdist_group("built")
+def test_report(built: Pair) -> None:
+    use = "tests/park --map tests/park/three.json"
+    for line in (
+        f"report {use} --time 2026-01-02T03:04:05Z --out page.html",
+        f"report {use} --time 2026-01-02T03:04:05Z --out page.html --record-passes",
+        f"report {use} --time 2026-01-02T03:04:05Z --out page.html --profile tests/park/room.toml",
+        "report tests/park --map tests/park/chutes.json --time 2026-01-02T03:04:05Z --out page.html",
+        "report tests/park --map tests/park/empty.json --time 2026-01-02T03:04:05Z --out page.html",
+        "--json report run.lox --time 2026-01-02T03:04:05Z --out page.html",
+        "report low.lox --time 2026-01-02T03:04:05Z --out page.html",
+    ):
+        for side in (built.python, built.rust):
+            (side / "page.html").unlink(missing_ok=True)
+        code = built.any(line)
+        assert code in (0, 4), line
+        python, other = (built.python / "page.html").read_bytes(), (built.rust / "page.html").read_bytes()
+        assert python == other and len(other) > 10_000, line
+    for line in ("report none.lox", "report tests/park --map none.json", "--json report tests/park --map none.json"):
+        built.same(line, 2)
+
+
+def _changes(text: str) -> list[str]:
+    """A few edits for each way in which a schema can change."""
+    lines = text.splitlines(keepends=True)
+    out = [text, text + '\n[kind.Lamp]\nabout = "A light."\n']
+    starts = [n for n, line in enumerate(lines) if line.startswith("[")]
+    out += ["".join(lines[:a] + lines[b:]) for a, b in zip(starts, [*starts[1:], len(lines)], strict=True)][::4]
+    for before, after in (
+        ('"one"', '"several"'),
+        ('"several"', '"one"'),
+        ("true", "false"),
+        ('"text"', '"yes or no"'),
+        ('"number"', '"text"'),
+        ('"whole number"', '"number"'),
+        ('"point"', '"line"'),
+        ('about = "', "about = \"New 'é' "),
+        ("= 1000", "= 1100.5"),
+        ('", "', 'x", "'),
+        (".geometry]", ".drawing]"),
+    ):
+        places = [n for n, line in enumerate(lines) if before in line]
+        out += ["".join([*lines[:n], lines[n].replace(before, after, 1), *lines[n + 1 :]]) for n in places[::5]]
+    return out
+
+
+@pytest.mark.xdist_group("find")
+def test_schema_change(built: Pair) -> None:
+    counts = {0: 0, 1: 0}
+    text = (built.rust / "tests/park/schema.toml").read_text()
+    for n, changed in enumerate(_changes(text)):
+        built.write("new.toml", changed.encode())
+        if subprocess.run(
+            [RUST, "schema-change", "new.toml", "new.toml"], cwd=built.rust, capture_output=True
+        ).returncode:
+            continue  # Not a schema. One case below is enough.
+        form = (
+            "schema-change {}",
+            "schema-change {} --json",
+            "--json schema-change {}",
+            "--json schema-change {} --limit 2",
+        )
+        counts[built.any(form[n % 4].format("tests/park new.toml"))] += 1
+    assert min(counts.values()) > 5, counts
+    for line, code in (
+        ("schema-change tests/park tests/park", 0),
+        ("schema-change new.toml tests/other", 1),
+        ("schema-change tests/other/schema.toml tests/play", 1),
+        ("schema-change tests/park none", 2),
+        ("--json schema-change none tests/park", 2),
+    ):
+        built.same(line, code)
+
+
+@pytest.mark.xdist_group("find")
+def test_find(built: Pair) -> None:
+    found = 0
+    for query in (
+        "Swing",
+        "judge:Swing",
+        "direct:Post.near report:Post",
+        "search:near --json",
+        "geometry:point",
+        "height --json",
+        "angle",
+        "crossings",
+        "text:contains",
+        "required:link",
+        "--any Swing Chute --without angle",
+        "--only Chute Bench --json",
+        "--unused",
+        "--unused --json",
+        "Swing --unused",
+        "--measurements",
+        "--measurements --json",
+        "--words crosses itself",
+        "--words width --json",
+        "--words how deep",
+        "--words turnstile",
+        "--words steepest slope",
+        "--words tested --any Net Post",
+        "--like post_room.wasm",
+        "--like chute_run.wasm --json",
+        "nothing",
+    ):
+        found += len(built.same(f"find tests/park {query}", 0))
+        built.same(f"--json find tests/park {query.replace('--json', '')} --limit 2", 0)
+    assert found > 100_000
+    for query in ("nope:x", "judge:", "--words the", "--like none.wasm"):
+        built.same(f"find tests/park {query}", 2)
+    built.same("find tests/play --words width", 0)
+    built.same("find none x", 2)
+
+
+def test_the_table_of_measurements() -> None:
+    done = subprocess.run([sys.executable, "cli/library.py"], capture_output=True, text=True, check=True)
+    assert done.stdout == Path("cli/src/find/library.json").read_text(), (
+        "Run cli/library.py > cli/src/find/library.json"
+    )
+
+
+@pytest.mark.xdist_group("kept")
 def test_kept_runs_of_earlier_versions(mill: Pair) -> None:
     assert KEPT
     for file in KEPT:
@@ -300,6 +492,7 @@ def test_kept_runs_of_earlier_versions(mill: Pair) -> None:
         mill.same(f"--json replay {file.name}", code)
 
 
+@pytest.mark.xdist_group("kept")
 def test_damaged_runs(mill: Pair) -> None:
     whole = KEPT[-1].read_bytes()
     head, _, packed = whole.partition(b"\n")
@@ -324,6 +517,7 @@ def test_damaged_runs(mill: Pair) -> None:
         mill.same("replay damaged.lox", 2)
 
 
+@pytest.mark.xdist_group("kept")
 def test_a_packed_map(mill: Pair) -> None:
     digest = json.loads(mill.same("layout .", 0))["digest"]
     block = b"\0" + pack("<I", 1) + b"B" + pack("<IqqBdBd", 1, 10000, 0, 2, 801_000, 2, 0)
@@ -343,6 +537,7 @@ def rust(*args: str, cwd: Path, code: int, **env: str) -> subprocess.CompletedPr
     return done
 
 
+@pytest.mark.xdist_group("kept")
 def test_usage_errors_share_the_exit_code_and_the_stream(mill: Pair) -> None:
     """clap has its own words for them."""
     for line in (
@@ -406,6 +601,7 @@ def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
     assert outside.stdout == built.stdout
 
 
+@pytest.mark.xdist_group("kept")
 def test_help_version_and_completion(mill: Pair) -> None:
     here = mill.rust
     assert rust("--version", cwd=here, code=0).stdout.startswith("lox-rs ")
@@ -431,6 +627,7 @@ def test_help_version_and_completion(mill: Pair) -> None:
     assert done.stdout == "--record-passes\n", done
 
 
+@pytest.mark.xdist_group("park")
 def test_a_closed_pipe_is_quiet(park: Pair) -> None:
     line = f"set -o pipefail; {RUST} judge tests/park --map tests/park/results.json --json | head -c 1"
     done = subprocess.run(["bash", "-c", line], cwd=park.rust, capture_output=True, text=True)

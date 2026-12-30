@@ -4,13 +4,19 @@
 //! exit code are the same bytes as from the Python `lox`. The page
 //! `docs/rust-command.md` has every difference and its reason.
 
+mod brand;
 mod commands;
 mod envelope;
+mod explain;
+mod find;
 mod folder;
 mod format;
 mod judge;
 mod replay;
+mod report;
 mod rows;
+mod schema_change;
+mod schemas;
 mod spelling;
 
 use std::io::{self, IsTerminal, Write};
@@ -47,6 +53,16 @@ impl From<String> for Failure {
   }
 }
 
+impl Failure {
+  /// A file that cannot be read or written, in the words of Python.
+  fn file(error: &io::Error, file: &str) -> Self {
+    Self::Refused {
+      message: spelling::file_error(error, file),
+      file: Some(file.to_owned()),
+    }
+  }
+}
+
 impl From<io::Error> for Failure {
   fn from(error: io::Error) -> Self {
     Self::Output(error)
@@ -58,6 +74,8 @@ enum Done {
   Printed(u8),
   /// For the envelope of `--json`.
   Answer(Box<Answer>),
+  /// The result is in a file. Only the envelope says more.
+  Written(Box<Answer>),
 }
 
 fn main() -> ExitCode {
@@ -140,7 +158,8 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
   let (name, given) = given.subcommand().expect("clap requires a command");
   match dispatch(name, given, format) {
     Ok(Done::Printed(status)) => Ok(status),
-    Ok(Done::Answer(mut answer)) => {
+    Ok(Done::Written(answer)) if format.mode != Mode::Json => Ok(answer.status),
+    Ok(Done::Answer(mut answer) | Done::Written(mut answer)) => {
       let page = page(name, given, format).unwrap_or_default();
       answer.print(name, page)?;
       Ok(answer.status)
@@ -179,6 +198,10 @@ fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Fai
   match name {
     "judge" => judge::run(given, format),
     "replay" => replay::run(given, format),
+    "explain" => explain::run(given, format),
+    "find" => find::run(given, format),
+    "report" => report::run(given),
+    "schema-change" => schema_change::run(given, format),
     _ => rows::run(name, given, format),
   }
 }
@@ -191,18 +214,22 @@ fn print_or(format: &Format, text: String, data: impl FnOnce(String) -> Map<Stri
       ..Answer::default()
     })));
   }
-  io::stdout().write_all(text.as_bytes())?;
+  print(&text)?;
   Ok(Done::Printed(0))
+}
+
+fn print(text: &str) -> io::Result<()> {
+  io::stdout().write_all(text.as_bytes())
 }
 
 /// The slice of each list that the envelope gives, or everything.
 fn page(name: &str, given: &ArgMatches, format: &Format) -> Result<Option<(usize, usize)>, String> {
-  if name != "judge" || format.mode == Mode::Plain {
+  if !commands::PAGED.contains(&name) || format.mode == Mode::Plain {
     return Ok(None);
   }
   let offset = given.get_one::<i64>("offset").copied().unwrap_or_default();
   let limit = given.get_one::<i64>("limit").copied();
-  let (full, spill) = (given.get_flag("full"), given.contains_id("spill"));
+  let (full, spill) = (given.get_flag("full"), name == "judge" && given.contains_id("spill"));
   let limit = match (usize::try_from(offset), limit.map(usize::try_from)) {
     (Ok(_), None) => None,
     (Ok(_), Some(Ok(limit))) if limit > 0 => Some(limit),

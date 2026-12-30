@@ -1,0 +1,612 @@
+{
+ "aliases": {
+  "text_contains": "substring includes anywhere string phrase",
+  "text_starts_with": "prefix startswith begins beginning string",
+  "text_ends_with": "suffix endswith ending string",
+  "in_order": "first by id stable sort",
+  "reachable": "connected downstream breadth first",
+  "own_crossings": "crosses itself self intersection self crossing folds back hairpin",
+  "crossings": "intersect intersection touch overlap crossing border",
+  "distance_to": "how far apart distance clearance separation",
+  "places": "vertices positions",
+  "length": "how long along",
+  "min": "minimum",
+  "max": "maximum",
+  "mean": "average",
+  "length_before": "along offset chainage",
+  "place_along": "offset interpolate",
+  "border_distance": "distance edge boundary",
+  "border_nearest": "closest edge boundary",
+  "near": "closest nearest neighbours neighbors nearby radius",
+  "near_if_covered": "neighbours neighbors nearby coverage",
+  "near_drawn": "neighbours neighbors nearby surveyed only radius",
+  "is_drawn": "drawing geometry plan surveyed has missing optional",
+  "nearest": "closest projection",
+  "nearest_pin": "display show stable closest equal equally near tie first drawn edge",
+  "holds": "contains inside containment",
+  "square_meters": "area size",
+  "nearest_gap": "width wide clearance narrowest pinch gap sides",
+  "paired_gap": "width wide clearance gap sides",
+  "height_above": "vertical clearance difference elevation",
+  "heights": "slope grade gradient steep steepest rise fall elevation",
+  "height_at": "elevation interpolate",
+  "max_rate": "steepest slope grade gradient",
+  "rate_at": "signed slope grade gradient",
+  "direction_deg": "bearing heading angle",
+  "line_direction_deg": "bearing heading bend tangent change",
+  "turn_deg": "bend angle corner direction change",
+  "vertex_turn_deg": "bend corner angle signed",
+  "turns": "bend corner angle signed right left heading change swing sharp sharply sharpest",
+  "angle_between": "bearing direction heading opening unsigned smaller meet",
+  "left_of": "side lateral offset",
+  "between": "section stretch offsets slice"
+ },
+ "subjects": {
+  "square_meters": "polygon",
+  "Line.places": "line",
+  "Area.places": "polygon",
+  "nearest": "point",
+  "nearest_pin": "place line border area drawing kerb distance finding",
+  "border_nearest": "point",
+  "height_at": "point",
+  "holds": "pin place point polygon fence area",
+  "distance_to": "pin place point line path polygon area drawing",
+  "own_crossings": "path kerb",
+  "crossings": "path kerb",
+  "turns": "each vertex vertices line path kerb",
+  "vertex_turn_deg": "one line path kerb",
+  "angle_between": "line kerb",
+  "max_rate": "surveyed line",
+  "rate_at": "surveyed line"
+ },
+ "words": [
+  {
+   "spelling": "in_order",
+   "name": "in_order",
+   "signature": "in_order(things: Sequence[T], key: Callable[[T], float | Quantity] | None = None) -> list[T]",
+   "about": "Copy in ascending id order, keeping repeats. An optional numeric reading comes before id.",
+   "unit": "none",
+   "types": [
+    "Thing"
+   ]
+  },
+  {
+   "spelling": "reachable",
+   "name": "reachable",
+   "signature": "reachable(start: T, neighbours: Callable[[T], Sequence[T]], steps: int | None = None) -> list[T]",
+   "about": "Visit connected things once in breadth first order, breaking ties by id. Excludes the start.",
+   "unit": "none",
+   "types": [
+    "Thing"
+   ]
+  },
+  {
+   "spelling": "line_through",
+   "name": "line_through",
+   "signature": "line_through(places: Iterable[Place], /) -> Line",
+   "about": "Join two or more places in order for this judgement. Repeat the first to close.",
+   "unit": "none",
+   "types": [
+    "Place"
+   ]
+  },
+  {
+   "spelling": "near",
+   "name": "near",
+   "signature": "near(kind: type[T], to: Place | Thing, within: Length, /) -> Sequence[T]",
+   "about": "Find things of this kind within a plan distance, nearest first.",
+   "unit": "none",
+   "types": [
+    "located"
+   ]
+  },
+  {
+   "spelling": "near_drawn",
+   "name": "near_drawn",
+   "signature": "near_drawn(kind: type[T], to: Place | Thing, within: Length, /) -> Sequence[T]",
+   "about": "Search only drawn neighbours. The centre still needs a place.",
+   "unit": "none",
+   "types": [
+    "optional_drawing"
+   ]
+  },
+  {
+   "spelling": "is_drawn",
+   "name": "is_drawn",
+   "signature": "is_drawn(thing: Thing, /) -> bool",
+   "about": "Whether this thing is drawn. An omitted or null plan gives False without a gap.",
+   "unit": "none",
+   "types": [
+    "optional_drawing"
+   ]
+  },
+  {
+   "spelling": "near_if_covered",
+   "name": "near_if_covered",
+   "signature": "near_if_covered(kind: type[T], to: Place | Thing, within: Length, /) -> Sequence[T] | None",
+   "about": "Search as for `near`, returning None if the survey cannot cover the search.",
+   "unit": "none",
+   "types": [
+    "located"
+   ]
+  },
+  {
+   "spelling": "nearest_gap",
+   "name": "nearest_gap",
+   "signature": "nearest_gap(left: Line | Sequence[Line], right: Line | Sequence[Line], /) -> Profile",
+   "about": "Distance from each place on the left to the closest place anywhere on the right.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "paired_gap",
+   "name": "paired_gap",
+   "signature": "paired_gap(left: Line | Sequence[Line], right: Line | Sequence[Line], /) -> Profile",
+   "about": "Plan distance between places the same fraction of the way along each side.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "height_above",
+   "name": "height_above",
+   "signature": "height_above(left: Line | Sequence[Line], right: Line | Sequence[Line], /) -> Profile",
+   "about": "Trace the left height minus the right at paired fractions of length.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "survey"
+   ]
+  },
+  {
+   "spelling": "heights",
+   "name": "heights",
+   "signature": "heights(line: Line | Sequence[Line], /) -> Profile",
+   "about": "Trace signed height along one surveyed line or a connected sequence. Use .max_rate() for the steepest absolute slope.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "survey"
+   ]
+  },
+  {
+   "spelling": "logarithm",
+   "name": "logarithm",
+   "signature": "logarithm(value: float, thing: Thing) -> float",
+   "about": "Return the natural logarithm of a positive number.",
+   "unit": "none",
+   "types": [
+    "Thing"
+   ]
+  },
+  {
+   "spelling": "square_root",
+   "name": "square_root",
+   "signature": "square_root(value: float, thing: Thing) -> float",
+   "about": "Return the nonnegative square root.",
+   "unit": "none",
+   "types": [
+    "Thing"
+   ]
+  },
+  {
+   "spelling": "Thing.written",
+   "name": "written",
+   "signature": "Thing.written(link: Any, /) -> int",
+   "about": "Count written forward links, including repeats and absent targets.",
+   "unit": "none",
+   "types": [
+    "Thing.written"
+   ]
+  },
+  {
+   "spelling": "Thing.links_to",
+   "name": "links_to",
+   "signature": "Thing.links_to(link: Any, other: Thing, /) -> bool",
+   "about": "Whether the link names this thing, without reading any other target.",
+   "unit": "none",
+   "types": [
+    "Thing.links_to"
+   ]
+  },
+  {
+   "spelling": "Thing.precedes",
+   "name": "precedes",
+   "signature": "Thing.precedes(other: Thing) -> bool",
+   "about": "Test which end owns a symmetric pair using the engine's id order.",
+   "unit": "none",
+   "types": [
+    "Thing"
+   ]
+  },
+  {
+   "spelling": "Thing.knows",
+   "name": "knows",
+   "signature": "Thing.knows(*properties: Any) -> bool",
+   "about": "Test whether all these properties are known without following forward lists.",
+   "unit": "none",
+   "types": [
+    "Thing.knows"
+   ]
+  },
+  {
+   "spelling": "Point.place",
+   "name": "place",
+   "signature": "Point.place() -> Place",
+   "about": "Where it is.",
+   "unit": "none",
+   "types": [
+    "Point"
+   ]
+  },
+  {
+   "spelling": "Line.start",
+   "name": "start",
+   "signature": "Line.start() -> Place",
+   "about": "First drawn position.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Line.end",
+   "name": "end",
+   "signature": "Line.end() -> Place",
+   "about": "Last drawn position.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Line.places",
+   "name": "places",
+   "signature": "Line.places() -> list[Place]",
+   "about": "Every drawn position.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Line.length",
+   "name": "length",
+   "signature": "Line.length() -> Length",
+   "about": "Along the line, seen from above.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Line.nearest",
+   "name": "nearest",
+   "signature": "Line.nearest(place: Place) -> Place",
+   "about": "Return the nearest Place on the line, including between vertices.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Area.places",
+   "name": "places",
+   "signature": "Area.places() -> list[Place]",
+   "about": "Its corners: every drawn position. The last one is joined to the first.",
+   "unit": "none",
+   "types": [
+    "Area"
+   ]
+  },
+  {
+   "spelling": "Area.holds",
+   "name": "holds",
+   "signature": "Area.holds(place: Place) -> bool",
+   "about": "Whether a place lies in it. Its border belongs to it.",
+   "unit": "none",
+   "types": [
+    "Area"
+   ]
+  },
+  {
+   "spelling": "Area.square_meters",
+   "name": "square_meters",
+   "signature": "Area.square_meters() -> float",
+   "about": "Its size in square meters, with the same even-odd interior as holds.",
+   "unit": "m²",
+   "types": [
+    "Area"
+   ]
+  },
+  {
+   "spelling": "Ground.distance_to",
+   "name": "distance_to",
+   "signature": "Ground.distance_to(other: Ground | Thing) -> Length",
+   "about": "Return the shortest plan distance to another place or a whole drawing.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "located"
+   ]
+  },
+  {
+   "spelling": "GeoPoint.place",
+   "name": "place",
+   "signature": "GeoPoint.place() -> Ground",
+   "about": "The point itself.",
+   "unit": "none",
+   "types": [
+    "point"
+   ]
+  },
+  {
+   "spelling": "GeoLine.start",
+   "name": "start",
+   "signature": "GeoLine.start() -> Ground",
+   "about": "Its first vertex.",
+   "unit": "none",
+   "types": [
+    "line",
+    "line_maybe_z",
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "GeoLine.end",
+   "name": "end",
+   "signature": "GeoLine.end() -> Ground",
+   "about": "Its last vertex.",
+   "unit": "none",
+   "types": [
+    "line",
+    "line_maybe_z",
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "GeoLine.length",
+   "name": "length",
+   "signature": "GeoLine.length() -> Length",
+   "about": "Seen from above.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "line",
+    "line_maybe_z",
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "GeoLineZ.height_at",
+   "name": "height_at",
+   "signature": "survey.height_at(place: Ground) -> Length",
+   "about": "Interpolate the height on this survey as a Length.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "line_maybe_z",
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "GeoLineZ.knows_height",
+   "name": "knows_height",
+   "signature": "survey.knows_height(place: Ground) -> bool",
+   "about": "Whether this survey can give a height here, including between vertices.",
+   "unit": "none",
+   "types": [
+    "line_maybe_z",
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "GeoPolygon.holds",
+   "name": "holds",
+   "signature": "GeoPolygon.holds(place: Ground) -> bool",
+   "about": "Including all rims.",
+   "unit": "none",
+   "types": [
+    "polygon"
+   ]
+  },
+  {
+   "spelling": "GeoPolygon.square_meters",
+   "name": "square_meters",
+   "signature": "GeoPolygon.square_meters() -> float",
+   "about": "The area in plan.",
+   "unit": "m²",
+   "types": [
+    "polygon"
+   ]
+  },
+  {
+   "spelling": "Surveyed.height_um",
+   "name": "height_um",
+   "signature": "Surveyed.height_um() -> int",
+   "about": "Return whole micrometres. A missing reading raises NoVerdict.",
+   "unit": "um",
+   "types": [
+    "line_z"
+   ]
+  },
+  {
+   "spelling": "MaybeSurveyed.height_um",
+   "name": "height_um",
+   "signature": "MaybeSurveyed.height_um() -> int | None",
+   "about": "Return whole micrometres or None when the vertex lacks a height.",
+   "unit": "um",
+   "types": [
+    "line_maybe_z"
+   ]
+  },
+  {
+   "spelling": "Profile.min",
+   "name": "min",
+   "signature": "Profile.min() -> Reading",
+   "about": "The first least value, including between drawn positions.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.max",
+   "name": "max",
+   "signature": "Profile.max() -> Reading",
+   "about": "The first greatest value.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.at",
+   "name": "at",
+   "signature": "Profile.at(after: Length, /) -> Reading",
+   "about": "Read at an offset from this stretch's start. Outside it, raise NoVerdict.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.mean",
+   "name": "mean",
+   "signature": "Profile.mean() -> Length",
+   "about": "The mean weighted by length.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.max_rate",
+   "name": "max_rate",
+   "signature": "Profile.max_rate() -> float",
+   "about": "Greatest absolute change per unit of length, including both sides of bends.",
+   "unit": "ratio",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.share_below",
+   "name": "share_below",
+   "signature": "Profile.share_below(limit: Length, /) -> float",
+   "about": "Fraction of the length strictly below a limit such as mm(850), from 0 to 1.",
+   "unit": "ratio",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.rate_at",
+   "name": "rate_at",
+   "signature": "Profile.rate_at(after: Length, /) -> float",
+   "about": "Signed change per length, looking ahead except at the end.",
+   "unit": "ratio",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.length",
+   "name": "length",
+   "signature": "Profile.length() -> Length",
+   "about": "Length of this stretch on the first side.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.first",
+   "name": "first",
+   "signature": "Profile.first(length: Length, /) -> Profile",
+   "about": "Require the full length or raise NoVerdict. Use up_to to accept less.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.up_to",
+   "name": "up_to",
+   "signature": "Profile.up_to(length: Length, /) -> Profile",
+   "about": "Take this much from the start or the whole stretch if shorter.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.trim",
+   "name": "trim",
+   "signature": "Profile.trim(length: Length, /) -> Profile",
+   "about": "Remove this length from each end. An empty remainder raises NoVerdict.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.between",
+   "name": "between",
+   "signature": "Profile.between(start: Length, end: Length, /) -> Profile",
+   "about": "Keep the stretch from start to end, both measured from its current start.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Profile.readings",
+   "name": "readings",
+   "signature": "Profile.readings() -> list[Reading]",
+   "about": "The ends, breaks (including nearest switches) and interior minima, in order.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Reading.value",
+   "name": "value",
+   "signature": "Reading.value: Length",
+   "about": "The measured length.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Reading.after",
+   "name": "after",
+   "signature": "Reading.after: Length",
+   "about": "Distance from the original start, also on a shorter stretch.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Reading.at",
+   "name": "at",
+   "signature": "Reading.at: Place",
+   "about": "The place on the first side.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "Reading.beside",
+   "name": "beside",
+   "signature": "Reading.beside: Place",
+   "about": "The matching place on the second side, or the first for heights.",
+   "unit": "none",
+   "types": [
+    "Line"
+   ]
+  }
+ ]
+}

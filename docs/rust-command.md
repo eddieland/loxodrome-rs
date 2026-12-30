@@ -69,7 +69,7 @@ wait for step 4. Until then `lox-rs` names the Python command and exits 2.
 
 ## What works now
 
-Step 2 is in [`cli/`](../cli). Build it with `make cli-bin` and give it a
+Steps 2 and 3 are in [`cli/`](../cli). Build it with `make cli-bin` and give it a
 folder of compiled rules.
 
 ```bash
@@ -77,13 +77,19 @@ uv run --locked lox compile example/playground --out target/built
 target/debug/lox-rs judge target/built --map example/data/playground.json --text
 ```
 
-`judge` with all its options, `replay`, `layout`, `describe`, `types`,
-`completion` and `help`. The rest names the Python command.
+`judge`, `explain`, `report`, `find` and `schema-change` with all their
+options, `replay`, `layout`, `describe`, `types`, `completion` and `help`.
+`report` writes the file and leaves publishing to `lox`. The rest names the
+Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
 the wheel uses. `judging::outcome` gives the report and the exit code before
 anything is printed, for both. The page and the row types of a schema are
 written from the layout in [`schema/src/rows.rs`](../schema/src/rows.rs).
+`explain`, `find` and `schema-change` ask `loxodrome-profile` for the same
+facts about a module as Python does. The style of an explanation and the
+page, script and marks of a report are the files of the Python package,
+taken in when `lox-rs` is built. `make test-command` compares.
 
 ## The same, byte for byte
 
@@ -102,6 +108,22 @@ exit code.
   and on damaged files.
 - `layout`, `describe` and `types` on six schemas.
 
+`lox` accepts modules in `rules/` for the four commands below, so both run
+in the same compiled park.
+
+- `explain` with one key of each rule and part of a report, from the map and
+  from kept runs, as text, `--json`, the envelope and `--html`, with
+  profiles, saved reports, refused maps and unknown keys.
+- `report` as bytes of the page, for maps and kept runs.
+- `schema-change` with 38 edits of the park schema and between schemas
+  that have nothing in common.
+- `find` with every kind of term, `--words`, `--like`, `--unused` and
+  `--measurements`, as text, JSON and pages of the envelope.
+
+A longer sweep on 30 December 2026 compared 705 explanations, 285 schema
+changes and 1,398 searches on four compiled folders and one flat build.
+None differed.
+
 ## What differs, and why
 
 The test removes the first three before it compares. For usage errors it
@@ -117,6 +139,12 @@ The other rows are not compared.
 | Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--ma` for `--map` | ambiguous with the hidden `--make` | accepted | `--make` is for the Makefile alone |
+| Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
+| `report --to` | publishes to a Louvre | refused with exit 2 | It needs a client that only the Python extra has |
+| A `--report` that is not JSON | the message of the parser | the same with the name of the file | |
+| `find` | keeps `.lox-find.json` in the folder | reads each module again | The park takes 0.1 s without it, and a folder of modules can be read-only |
+| `find --like RULE.py` | builds the rule | refused with exit 2 | It needs the compiler of a Python rule |
+| Short forms of options | `--js` for `--json`, except in `find` | the same | |
 | Bytes of a kept run | zlib | miniz | The manifest and the inflated parts have the same form. Without a source digest the settings differ too. Each command replays the runs of the other |
 | `describe` and `types` | refuse if someone edited `kinds.py`, and write it if it is missing | neither | They read the schema alone |
 | A folder outside the working directory | refused | judged | Python has to import from there |
@@ -124,15 +152,12 @@ The other rows are not compared.
 | Ctrl-C | exit 130, with an envelope under `--json` | ended by the signal | A shell reports 130 for it too |
 | An argument that is not UTF-8 | used as it is | refused with exit 2 | The host takes text |
 
-The next step in an envelope can name `lox explain` or `lox report`, which
-`lox-rs` has only after step 3.
-
 ## Start and size
 
 Medians on 30 December 2026 in a Linux container with four virtual cores of
 an Intel Xeon at 2.1 GHz and 15 GiB, Python 3.13 and release builds. 15 runs
-each for the first three rows and 9 for the others, after one to warm up.
-In milliseconds.
+each for the first three rows, 9 for `judge` and `replay` and 7 for the
+others, after one to warm up. In milliseconds.
 
 | Command | `lox` | `lox-rs` |
 | --- | ---: | ---: |
@@ -143,6 +168,16 @@ In milliseconds.
 | `judge` the park, 40 rules on `three.json` | 1,015 | 530 |
 | The same with `--jobs 4` | 984 | 531 |
 | `replay` of that run | 623 | 528 |
+| `explain` a key of that map | 348 | 181 |
+| `explain` the key of a kept run | 297 | 174 |
+| `report` of that map | 747 | 640 |
+| `report` of a kept run | 677 | 575 |
+| `schema-change` of the park with itself | 211 | 65 |
+| `find Swing` | 130 | 98 |
+| `find --words crosses` | 172 | 119 |
+
+Both sides of the last seven rows read the same modules, so the difference
+is the start of Python. `find` in Python has its cache there.
 
 `lox judge` type checks, formats and imports the sources each time, with a
 warm cache of mypy here, and reuses the modules that it built. Nearly all of
@@ -153,13 +188,15 @@ commands, and belongs in `host/`.
 
 | Build | Size | With gzip |
 | --- | ---: | ---: |
-| `--release` | 23.1 MB | |
-| `--release`, stripped | 17.2 MB | 6.1 MB |
-| `--profile small` | 13.6 MB | 5.2 MB |
+| `--release` | 26.8 MB | |
+| `--release`, stripped | 20.0 MB | 7.2 MB |
+| `--profile small` | 15.7 MB | 6.1 MB |
 | `lox-judge --release`, stripped, for comparison | 15.6 MB | |
 
-So clap, completion and the frame are 1.6 MB, and the host with Wasmtime is
-the rest. The native part of the wheel is 30.1 MB here. clap
+Before `explain`, `report`, `find` and `schema-change` the three were 23.1,
+17.2 and 13.6 MB. The tracing of a judgement in `loxodrome-profile` is most
+of the difference. clap, completion and the frame are 1.6 MB, and the host
+with Wasmtime is the rest. The native part of the wheel is 30.1 MB here. clap
 has only the features `std`, `help`, `usage`, `error-context` and
 `suggestions`.
 
@@ -173,7 +210,16 @@ has only the features `std`, `help`, `usage`, `error-context` and
   the rules, as for `lox find`. Copy `budgets.toml` along if there is one.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` refuses with exit 2, even with a module of the same name
-  beside it. It cannot tell whether that module is an older build.
+  beside it. It cannot tell whether that module is an older build. `find`
+  and `schema-change` judge nothing. They take the module and refuse only a
+  source that has none, as `lox` does.
+- **What `find` says about the Python library** is a table in
+  [`library.json`](../cli/src/find/library.json), which
+  [`library.py`](../cli/library.py) writes from the installed package. A
+  test fails when the two differ.
+- **The comparison runs in the CI job `surveys`.** That job builds the host
+  in debug anyway, and it is shorter than three others. The Python job
+  builds no `lox-rs`.
 - **The measure is the Python `lox`.** A test runs both on the park and on
   kept runs and compares stdout, stderr and the exit code byte for byte.
   What differs is mended, or stands on this page with its reason.

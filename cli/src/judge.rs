@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::ArgMatches;
 use loxodrome_host::judging::{Known, outcome, spill_summary, workers};
@@ -10,7 +10,7 @@ use loxodrome_host::keep::{Build, Input, Run, save_file};
 use serde_json::{Map, Value};
 
 use crate::envelope::Answer;
-use crate::folder::{Folder, join};
+use crate::folder::{Folder, join, whole};
 use crate::format::{Format, Mode};
 use crate::spelling::{path, shell};
 use crate::{Done, Failure};
@@ -216,7 +216,6 @@ impl Call {
 
   /// Never replace an input with the run.
   fn separate(&self, file: &str) -> Result<(), String> {
-    let whole = |name: &str| fs::canonicalize(name).unwrap_or_else(|_| PathBuf::from(name));
     let target = whole(file);
     let inputs = self.folder.modules.iter().cloned();
     let inputs = inputs.chain(self.folder.modules.iter().map(|name| beside(name)));

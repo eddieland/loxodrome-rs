@@ -16,10 +16,38 @@ pub struct Folder {
   pub schema: String,
   /// Rules in the order of their names, then measurements.
   pub modules: Vec<String>,
+  /// How many of the modules are rules.
+  count: usize,
+  /// A Rust or TypeScript rule has no module beside it.
+  pub has_sources: bool,
 }
 
 impl Folder {
+  /// A folder to judge: at least one compiled rule, and no source that could
+  /// be newer than its module.
   pub fn open(given: &str) -> Result<Self, String> {
+    let folder = Self::read(given, |_| true)?;
+    // Nothing judged would look like a map without findings.
+    if folder.count == 0 {
+      let place = if folder.schema.ends_with(".toml") {
+        join(&folder.path, "rules")
+      } else {
+        folder.path
+      };
+      return Err(format!(
+        "{place} has no compiled rules. Run lox compile FOLDER --out DIR"
+      ));
+    }
+    Ok(folder)
+  }
+
+  /// A folder to look into. As in lox, a module stands for the Rust or
+  /// TypeScript source beside it. `chosen` has its rule from elsewhere.
+  pub fn inspect(given: &str, chosen: bool) -> Result<Self, String> {
+    Self::read(given, |source| !chosen && source.ends_with(".py"))
+  }
+
+  fn read(given: &str, refused: impl Fn(&str) -> bool) -> Result<Self, String> {
     let path = relative(given);
     let at = |name: &str| join(&path, name);
     let (toml, json) = (at("schema.toml"), at("schema.json"));
@@ -28,34 +56,29 @@ impl Folder {
       return Err(format!("{path} has no schema.toml"));
     }
     let rules = at("rules");
-    if let Some(source) = files(&rules, &SOURCES)?
-      .into_iter()
-      .find(|file| !file.ends_with("__init__.py"))
-    {
+    let mut sources = files(&rules, &SOURCES)?;
+    sources.retain(|file| !file.ends_with("__init__.py"));
+    if let Some(source) = sources.iter().find(|file| refused(file)) {
       return Err(format!(
         "{source}: lox-rs judges compiled rules. Run lox judge, or compile them with lox compile {} --out DIR",
         crate::spelling::shell(&[&path])
       ));
     }
-    let beside = if from_toml { &rules } else { &path };
-    let mut found = Vec::new();
+    let mut modules = Vec::new();
     let mut measures = files(&at("measures"), &["wasm"])?;
-    for file in files(beside, &["wasm"])? {
+    for file in files(if from_toml { &rules } else { &path }, &["wasm"])? {
       let bytes = fs::read(&file).map_err(|error| format!("{file}: {error}"))?;
       if Measures::are_in(&bytes) {
         &mut measures
       } else {
-        &mut found
+        &mut modules
       }
       .push(file);
     }
-    // Nothing judged would look like a map without findings.
-    if found.is_empty() {
-      return Err(format!(
-        "{beside} has no compiled rules. Run lox compile FOLDER --out DIR"
-      ));
-    }
-    found.append(&mut measures);
+    let count = modules.len();
+    let compiled = |source: &str| modules.contains(&Path::new(source).with_extension("wasm").display().to_string());
+    let has_sources = sources.iter().any(|source| !compiled(source));
+    modules.append(&mut measures);
     let (schema, layout) = if from_toml {
       let layout = loxodrome_schema::open(&toml)?.json();
       (toml, layout)
@@ -67,8 +90,18 @@ impl Folder {
       path,
       layout,
       schema,
-      modules: found,
+      modules,
+      count,
+      has_sources,
     })
+  }
+
+  pub fn rules(&self) -> &[String] {
+    &self.modules[..self.count]
+  }
+
+  pub fn measures(&self) -> &[String] {
+    &self.modules[self.count..]
   }
 
   /// The map that was asked for, or the first one of the folder.
@@ -102,6 +135,20 @@ pub fn join(folder: &str, name: &str) -> String {
   }
 }
 
+/// A file by its full path, to tell whether two names mean the same one.
+pub fn whole(name: &str) -> PathBuf {
+  let path = Path::new(name);
+  let parent = || Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?));
+  let here = || Some(std::env::current_dir().ok()?.join(path));
+  let beside = path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
+  let named = || if beside { here() } else { parent() };
+  path
+    .canonicalize()
+    .ok()
+    .or_else(named)
+    .unwrap_or_else(|| path.to_owned())
+}
+
 fn relative(given: &str) -> String {
   let inside = || {
     let here = std::env::current_dir().ok()?.canonicalize().ok()?;
@@ -112,7 +159,7 @@ fn relative(given: &str) -> String {
 }
 
 /// Files with one of these endings, in the order of their names without it.
-fn files(folder: &str, endings: &[&str]) -> Result<Vec<String>, String> {
+pub fn files(folder: &str, endings: &[&str]) -> Result<Vec<String>, String> {
   let entries = match fs::read_dir(folder) {
     Ok(entries) => entries,
     Err(_) if !Path::new(folder).is_dir() => return Ok(Vec::new()),
