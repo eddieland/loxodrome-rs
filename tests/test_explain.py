@@ -644,6 +644,7 @@ def languages() -> None:
             "example/playground",
             "tests/park",
             "tests/survey",
+            "tests/signs",
             "tests/frozen",
             "typescript",
         ):
