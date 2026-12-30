@@ -598,7 +598,7 @@ fn examples_are_judged_like_any_map() {
 #[test]
 fn an_example_says_where_a_finding_points_and_what_it_shows() {
   let mut section = section();
-  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [3, 0,null]]}});
+  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [1, 0,null], [3, 0,null]]}});
   let mut thing = section["examples"][0]["things"][0].clone();
   thing["values"]["width"]["count"] = json!(1);
   let mut said = |at: Value, shown: Value| {
@@ -622,7 +622,7 @@ fn an_example_says_where_a_finding_points_and_what_it_shows() {
   assert!(!wrong.contains("nearest_pin"));
   let shown = said(json!([3, 0]), json!({"here": [0, 1]}));
   assert!(shown.contains("here points 1000 mm away"));
-  assert!(shown.contains("two places may be equally near, use nearest_pin"));
+  assert!(!shown.contains("nearest_pin"));
   assert!(said(json!([3, 0]), json!({"there": [0, 0]})).contains("does not show there"));
 }
 

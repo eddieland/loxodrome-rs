@@ -139,16 +139,22 @@ def _offset(tmp_path: Path) -> str:
     return name
 
 
-def test_check_suggests_nearest_pin_for_an_emitted_finding(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tied", [False, True])
+def test_check_only_suggests_nearest_pin_when_it_moves_the_emitted_pin(tmp_path: Path, tied: bool) -> None:
     file = tmp_path / _offset(tmp_path)
     measurement = "Measured(slide.distance_to(post.place()))"
-    file.write_text(file.read_text().replace(measurement, measurement + ".at(slide.nearest(post.place()))"))
+    text = file.read_text().replace(measurement, measurement + ".at(slide.nearest(post.place()))")
+    if tied:
+        text = text.replace("[(0, 0), (1, 0)]", "[(0, 0), (5, -5), (10, 0)]")
+        text = text.replace("(1, 1.001)", "(5, 5)").replace("mm(1001)", "mm(7071)")
+    file.write_text(text)
     result = subprocess.run(
         [Path(".venv/bin/lox").resolve(), "check", "."], cwd=tmp_path, capture_output=True, text=True
     )
     message = result.stdout + result.stderr
-    assert result.returncode and "the finding points 1000 mm away" in message
-    assert "two places may be equally near, use nearest_pin" in message
+    distance = 10000 if tied else 1000
+    assert result.returncode and f"the finding points {distance} mm away" in message
+    assert ("two places may be equally near, use nearest_pin" in message) == tied
 
 
 def test_nearest_names_the_line_and_the_point(tmp_path: Path) -> None:

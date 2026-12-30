@@ -1394,9 +1394,15 @@ pub fn line_nearest(line: i32, place: i32) -> i32 {
     let line = session.touch(line)?;
     let place = session.place(place)?;
     let home = session.home(&place);
-    let near = nearest(session.map()?, &home, line, &place);
-    let pin = session.hold_place(near);
+    let map = session.map()?;
+    let near = nearest(map, &home, line, &place)?;
+    // Only drawn examples need the hint. On one edge both pins coincide.
+    let suggest = session.call.example_pins.is_some()
+      && map.ecef(line).len() > 2
+      && crate::measure::nearest_pin(map, &home, line, &place).is_some_and(|pin| pin.position != near.position);
+    let pin = session.places.put(near);
     if pin >= 0
+      && suggest
       && let Some(pins) = &mut session.call.example_pins
     {
       pins.nearest.push(pin);
