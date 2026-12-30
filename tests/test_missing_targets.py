@@ -297,11 +297,11 @@ def test_the_same_links_drawn_loaded_and_repaired(
 
     # Every rule loses this frame, including "each" and the independent grade.
     omitted = compare([{k: v for k, v in F.items() if k != "posts"}], [P, Q])
-    for result in (short, omitted):
-        lost = [g for g in result["gaps"] if g["rule"].startswith("frame.")]
+    for answer in (short, omitted):
+        lost = [g for g in answer["gaps"] if g["rule"].startswith("frame.")]
         assert [g["key"] for g in lost] == [name + "/F" for name in missing["frame"]]
         assert all(g["reason"] == "schema" and g["cause"] == "schema.required_link/F@posts" for g in lost)
-        assert not any(key.startswith("frame.") for key in result["passed"])
+        assert not any(key.startswith("frame.") for key in answer["passed"])
     assert "post.frames/P" in short["passed"]
     [gap] = [g for g in omitted["gaps"] if g["key"] == "post.frames/P"]
     assert (gap["reason"], gap["about"], gap["cause"]) == ("schema", "F", "schema.required_link/F@posts")

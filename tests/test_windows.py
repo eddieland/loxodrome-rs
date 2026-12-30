@@ -145,9 +145,12 @@ def kerbs() -> Rows:
 
 def test_require_a_written_id_then_follow_it() -> None:
     omitted, empty, absent, missing, cut, linked, fast, broken = replay(kerbs())
-    for answer, found in [(omitted, None), (empty, []), (broken, None)]:
+    assert omitted["findings"][0]["found"] is None
+    assert empty["findings"][0]["found"] == []
+    assert broken["findings"][0]["found"] is None
+    for answer in (omitted, empty, broken):
         [issue] = answer["findings"]
-        assert issue["found"] == found and issue["severity"] == "error" and issue["row"] == 1
+        assert issue["severity"] == "error" and issue["row"] == 1
         [gap] = answer["gaps"]
         assert gap["reason"] == "schema" and gap["key"] == "walk.pace/W"
         assert gap["cause"] == issue["key"] == "schema.required_link/W@kerb"
