@@ -116,6 +116,7 @@ checked(park, "target/post_tether", 3);
 checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
+checked(park, "target/post_entries", 4);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);

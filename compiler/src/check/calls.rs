@@ -185,6 +185,12 @@ impl Body<'_, '_> {
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
       }
+      Some(Item::Known("incoming")) => {
+        let ([thing, link], []) = (values, named) else {
+          return Err(Problem::new(at, "write `incoming(post, Post.carries)`"));
+        };
+        return self.incoming(thing, link, out);
+      }
       Some(Item::Known(word @ ("near" | "near_if_covered"))) => {
         return self.near(word == "near_if_covered", values, named, at, out);
       }

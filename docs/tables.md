@@ -331,6 +331,11 @@ Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguou
 The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. Declare CRS84 explicitly in the metadata or on `Table`. A null or missing CRS alone cannot identify the axes. A projected declaration cannot be overridden.
 
 To include schema findings once, add `outcome.findings.extend(on.findings)` before export. Arrow keeps their one-based `row` and original `sources`. A finding without a trusted position has null coordinates and geometry.
+For [incoming links](geometry.md#which-row-came-first), keep the source
+row sequence when reading batches. Splitting a table into row groups
+keeps the same answer if you supply them in the same order. Reading
+them in a different order can change a rule's first source.
+
 `to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. For a finding, `limit_certain` says whether the named limit always breaks and `limit_alternatives` lists the other possible breaches. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` a finding with a position gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
 
 The Arrow column `measured` uses double precision so an exact reading keeps

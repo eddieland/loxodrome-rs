@@ -12,6 +12,8 @@ of at least nine already breaks a maximum of eight.
   reverse read uncertain even if nobody else names this thing.
   Forward lists keep written order and repeats. In reverse each source
   appears once in ascending map ID byte order. Renaming can change the first.
+  `incoming` gives each occurrence in layout kind number, live row and
+  list order. Both reads need the same evidence.
 - An empty table means the table was supplied and had no rows.
   An absent starting table leaves no subjects for a rule to judge.
   Look in `missing_tables`, even when the exit code is zero.

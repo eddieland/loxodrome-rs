@@ -39,6 +39,7 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 /** The module says the same as Node, or both stop. */
 export const SAME = [
   count("Slide", "return it.written(Frame.posts);"),
+  count("Post", "return incoming(it, Post.carries).length;"),
   count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),
   count("Chute", "return it.geometry.knowsHeight(it.start()) ? 1 : 0;"),
@@ -296,6 +297,7 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return incoming(it, Frame.posts).length;", "give a reverse list of this kind"),
   no("Slide", `let widest: Post | null = it.posts[0] ?? null;
     if (widest === null) return null;
     for (const one of it.posts) {

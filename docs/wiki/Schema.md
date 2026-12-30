@@ -9,6 +9,10 @@ and frame A names it once, P carries two distinct frames. The reverse list
 gives A then Z in ascending map ID byte order, even if Z came first.
 Renaming a frame can change which one a rule sees first.
 
+Use `incoming(post, Post.carries)` in Python or TypeScript and
+`incoming(post, Post::CARRIES)?` in Rust to get Z, Z, A if both frames
+are in that order in the same table. See [which row came first](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#which-row-came-first).
+
 ## How do I add a word?
 
 First decide who needs to know it. Start in the folder with `schema.toml`.

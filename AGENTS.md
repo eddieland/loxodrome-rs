@@ -43,5 +43,9 @@ Rebuild the schema and modules together.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+When porting a check, compare [link counts and order](docs/geometry.md#what-a-reverse-list-holds).
+A reverse property lists each source once in map ID order. `incoming`
+keeps repeats and follows the supplied rows within each source table.
+
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).

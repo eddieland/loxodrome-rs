@@ -188,7 +188,42 @@ even if it is empty. Read these examples by map ID.
   The engine sorts by ascending map ID bytes, including any table prefix.
   Renaming Z to 0 changes the first source. Swapping rows does not.
 
-A missing source table, an unknown forward field or insufficient survey
+To count links instead, import `incoming` from your rule library. It gives
+the source once per matching entry in the forward field. B gets `[A, A]`
+and X gets `[Z, A]`. It also works when the forward field is a single link.
+The result contains things, with no separate edge ID or list index.
+
+| Rule | Every occurrence | Distinct sources |
+| --- | --- | --- |
+| [Python](../tests/park/rules/post_entries.py) | `incoming(walk, Walk.after)` | `walk.after` |
+| [TypeScript](../tests/park/rules/post_entries.ts) | `incoming(walk, Walk.after)` | `walk.after` |
+| [Rust](../tests/park/rules/post_entries.rs) | `incoming(walk, Walk::AFTER)?` | `walk.after()?` |
+
+### Which row came first?
+
+`incoming` scans concrete source tables by increasing kind number in
+the layout. Within a table it follows live rows, then the forward list
+from left to right. For an inherited link this groups sources by table.
+There is no common insertion order across tables. A forward reference
+can allocate an ID before its row arrives. That makes no difference here.
+
+- JSON arrays and example drawings keep their order within each table.
+  Replacing a live row in the same table keeps its place. New rows and
+  rows added back after removal go at the end.
+- [Tables](tables.md) use the sequence supplied to the loader, across
+  batches and Arrow chunks. For GeoParquet this is the reader's output.
+  Changing the order of row groups or files can change the first link.
+  The engine cannot recover a writer's order after a sort or parallel scan.
+- [Checked pieces](../contract.md#checked-pieces) restore relative order
+  from the snapshot being cut. Recut after edits and when updating workers.
+  Independent extracts lack that shared ordering evidence.
+- A [kept run](keep.md) saves live rows in order. Replaying it away from
+  the original data rebuilds both lists. A detached report alone has
+  no map to traverse. Sorting findings by key cannot recover row order.
+
+If a business rule needs the same priority across reordered exports,
+store that priority explicitly and settle ties. For **both** reverse reads,
+a missing source table, an unknown forward field or insufficient survey
 coverage can leave a gap even for a count. See [coverage](../contract.md#map-coverage).
 
 ## A map
