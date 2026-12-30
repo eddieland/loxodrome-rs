@@ -1,0 +1,84 @@
+"""The schema garden, version 1. Printed from it, so change that and not this. Layout 3fdd275161a555a3."""
+
+from __future__ import annotations
+
+from loxodrome.rules import Area, GeoPoint, Length, Line, Links, Place, Schema, Thing, engine_word, link, reverse, value
+
+SCHEMA = Schema("garden", version=1, limits_by=())
+
+
+class Post(Thing):
+    """A support."""
+
+    seats: Links[Seat] = reverse(lambda: Seat.posts)
+    "Seats on this support."
+
+
+class Seat(Thing):
+    """A seat."""
+
+    posts: Links[Post] = link()
+    "Its supports."
+
+    geometry: GeoPoint | None = value()
+    "The position when surveyed."
+
+
+@engine_word
+def place_along(line: Line, after: Length) -> Place | None:
+    """The place on a line so far from its start, along the line. None before the start and beyond the end."""
+    raise NotImplementedError
+
+
+@engine_word
+def length_before(line: Line, spot: Place) -> Length:
+    """How long a line is from its start to a place, or if that lies beside it, to the place of the line that is nearest."""
+    raise NotImplementedError
+
+
+@engine_word
+def direction_deg(spot: Place, towards: Place) -> float | None:
+    """The direction from one place to another, clockwise from north, from 0 up to 360. None if they are the same place."""
+    raise NotImplementedError
+
+
+@engine_word
+def line_direction_deg(line: Line, spot: Place) -> float:
+    """The direction in which a line is drawn at a place, or if that lies beside it, at the place of the line that is nearest. Clockwise from north, from 0 up to 360. At a bend it is that of the part which begins there."""
+    raise NotImplementedError
+
+
+@engine_word
+def turn_deg(before: float, after: float) -> float:
+    """The turn from one direction to another: above 0 to the right, up to 180, and below 0 to the left. For how far apart they are, take it without its sign, or every turn to the left passes a largest limit."""
+    raise NotImplementedError
+
+
+@engine_word
+def left_of(begin: Place, towards: Place, spot: Place) -> Length | None:
+    """How far a place lies to the left of the straight line from one place to another, which goes on beyond both. Below 0 to the right. None if those two are the same place."""
+    raise NotImplementedError
+
+
+@engine_word
+def border_distance(area: Area, spot: Place) -> Length:
+    """How far a place lies from the border of an area, even inside it. Use border_nearest for the pin."""
+    raise NotImplementedError
+
+
+@engine_word
+def border_nearest(area: Area, spot: Place) -> Place:
+    """The place of the border of an area that is nearest to a place, inside or outside."""
+    raise NotImplementedError
+
+
+@engine_word
+def crossings(one: Thing, other: Thing) -> list[Place]:
+    """Where one line crosses or touches another one: places on the first, in its order. An area counts as its border. If they run on each other, each drawn position there. Lines that share a position touch there. One that is meant to end between two positions of the other can miss it by 0.1 mm."""
+    raise NotImplementedError
+
+
+@engine_word
+def own_crossings(one: Thing) -> list[Place]:
+    """Where a line or the border of an area crosses or touches itself, each place once. Where it turns back on itself, the place where it turns. Exact reversals count at any length, and a return counts if the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it. A line may end where it starts."""
+    raise NotImplementedError

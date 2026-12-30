@@ -611,6 +611,9 @@ def test_downstream_from_a_description_without_a_marker(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("query", "helper", "rule"),
     [
+        ("incoming", "incoming", "post.entries"),
+        ("in_order", "in_order", "walk.first"),
+        ("reachable", "reachable", "walk.sideways"),
         ("first by id", "in_order", "walk.first"),
         ("connected", "reachable", "walk.sideways"),
         ("breadth first", "reachable", "walk.sideways"),
@@ -626,12 +629,18 @@ def test_find_list_helpers(tmp_path: Path, query: str, helper: str, rule: str) -
 
     word = first()
     assert word["name"] == helper and word["rule"] is None
+    if helper == "incoming":
+        assert word["kinds"] == ["Kerb", "Post"]
+        assert "repeats" in word["about"]
     if helper == "reachable":
         assert "excludes the start" in word["about"].lower()
     (tmp_path / "rules").mkdir()
     source = PARK / "rules" / (rule.replace(".", "_") + ".py")
     (tmp_path / "rules/example.wasm").write_bytes(_module(source))
     assert first() == word | {"rule": rule}
+    if helper == "incoming":
+        assert hits(tmp_path, "--words", query)[rule]["excerpt"]["field"] == "operation"
+        assert rule in hits(tmp_path, "measure:incoming")
 
 
 def test_find_before_any_rule(tmp_path: Path) -> None:
@@ -1164,6 +1173,7 @@ about = "The bin it marks."
             schema.unlink()
         result = json.loads(find(tmp_path, "--measurements", "--json"))
         kinds = {word["name"]: word["kinds"] for word in result["measurements"]}
+        assert kinds["incoming"] == ["Bin"]
         assert kinds["knows"] == ["Lot", "Park", "Pin"]
         assert kinds["links_to"] == ["Bin", "Lot", "Park", "Pin"]
         assert kinds["written"] == ["Lot", "Park"]

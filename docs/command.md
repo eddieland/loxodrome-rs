@@ -1,10 +1,10 @@
 # Use lox at a terminal or in a tool
 
-In an empty folder with the development wheel, run the following. In a checkout use
-`uv run --locked lox` and give `init` a new folder. Enter that folder for the
-remaining commands. See `lox help COMMAND` for examples, exit codes and
-what to do next. The original `--help` pages remain available.
-The published 0.1.0 wheel predates this interface.
+The 0.1.1 wheel includes `lox init`, `lox help` and shell completion.
+With `lox` installed, run the following in an empty folder. In a checkout
+use `uv run --locked lox` and give `init` a new folder. Enter that folder
+for the remaining commands. See `lox help COMMAND` for examples, exit codes
+and what to do next. The original `--help` pages remain available.
 
 ```sh
 lox
