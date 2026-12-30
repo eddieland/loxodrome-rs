@@ -22,7 +22,7 @@ try {
   const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--profile", profile, "--out", out]);
   assert.equal(result.status, 4, result.stderr.toString());
   const file = readFileSync(out, "utf8");
-  const page = await browser.newPage({ colorScheme: "light", viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ hasTouch: true, colorScheme: "light", viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
   const faults = [];
   page.on("pageerror", e => faults.push(e.message));
@@ -206,7 +206,7 @@ EXAMPLES = [
       slide: slides.map(id => ({ id, geometry: [[x - 30000, y], [x - 30000, y + 18000]], posts: ["Q"] })) }));
     const witnessed = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", map, "--out", out], { cwd: folder });
     assert.equal(witnessed.status, 4, witnessed.stderr.toString());
-    await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+    await page.setContent('<iframe width="1300" height="800" style="border:0" sandbox="allow-scripts"></iframe>');
     await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
   }
   await inspectPost();
@@ -247,25 +247,51 @@ EXAMPLES = [
   await embedded(false, true);
   assert.equal(await inspection.locator(".plan .end").count(), 1);
 
-  // Each tether pins the same post the permit shows. Click the centre of
-  // the witness as a reader would, leaving hit testing to Chromium.
+  // A tether pins the post the permit shows. Move the drawn witness left
+  // by an exact number of CSS pixels, independently of the map scale.
+  const cdp = await page.context().newCDPSession(page);
+  async function tap(x, y, diameter) {
+    const radius = diameter / 2;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart",
+      touchPoints: [{ x, y, radiusX: radius, radiusY: radius }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
   for (const slides of [["A"], ["A", "B"]]) {
     await inspectPost(slides);
     await report.locator("#switch").click();
-    for (const focus of [false, true]) for (const top of [".marker", ".end"]) {
-      await report.locator("#rule").selectOption("permit.signed");
-      await report.locator("#rule").selectOption("");
-      if (focus) await report.locator("#focus").click();
-      assert.equal(await report.locator("#drawing .marker").count(), 1);
-      // Paint each last in turn. Both must receive pointer events when alone.
-      await report.locator(`#drawing ${top}`).evaluate(el => el.parentNode.append(el));
-      const { x, y, width, height } = await witness.boundingBox();
-      await page.mouse.click(x + width / 2, y + height / 2);
-      assert.match(await report.locator("#detail .line code").innerText(), /^post\.tether\//);
-      assert.equal(await report.locator("#where").isVisible(), slides.length > 1);
-      if (slides.length > 1) assert.equal(await report.locator("#list [data-pos]").count(), slides.length);
+    for (const top of [".marker", ".end"]) {
+      async function pick({ focus = false, diameter = 0, gap = 0, offset = 0, pin = true } = {}) {
+        await report.locator("#rule").selectOption("permit.signed");
+        await report.locator("#rule").selectOption("");
+        if (focus) await report.locator("#focus").click();
+        assert.equal(await report.locator("#drawing .marker").count(), 1);
+        await witness.evaluate((dot, dx) => { dot.cx.baseVal.value -= dx; }, gap);
+        await report.locator(`#drawing ${top}`).evaluate(el => el.parentNode.append(el));
+        const box = await witness.boundingBox();
+        const x = box.x + box.width / 2 + offset, y = box.y + box.height / 2;
+        if (diameter) await tap(x, y, diameter);
+        else await page.mouse.click(x, y);
+        const label = JSON.stringify({ slides, top, focus, diameter, gap, offset });
+        assert.match(await report.locator("#detail .line code").innerText(),
+          pin ? /^post\.tether\// : /^permit\.signed\/P$/, label);
+        assert.equal(await report.locator("#where").isVisible(), pin && slides.length > 1, label);
+        if (!pin) assert.equal(await report.locator("#drawing.overview").count(), 0, label);
+        if (pin && slides.length > 1) assert.equal(await report.locator("#list [data-pos]").count(), slides.length);
+      }
+      await pick();
+      await pick({ focus: true });
+      await pick({ gap: 21, offset: 4, pin: false });
+      for (const diameter of [24, 36]) {
+        await pick({ diameter });
+        // Outer half, overlapping edge, then up to and across the midpoint.
+        for (const offset of [-2, 4, 9, 10.5]) {
+          await pick({ diameter, gap: 21, offset, pin: false });
+        }
+        await pick({ diameter, gap: 21, offset: 12 });
+      }
     }
   }
+  await cdp.detach();
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

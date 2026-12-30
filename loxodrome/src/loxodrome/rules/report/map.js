@@ -199,14 +199,28 @@ const pair = () => {
   return {mid:midpoint(a,b),dist:Math.hypot(a[0]-b[0],a[1]-b[1])};
 };
 function resultsAt(e) {
-  // A witness belongs to the selected result. A marker under it wins the tap.
-  const witness = e.target.matches(".end");
-  const hits = witness ? document.elementsFromPoint(e.clientX,e.clientY) : [e.target];
-  for (const el of hits) {
-    const i = el.closest("[data-group-index]")?.dataset.groupIndex;
-    if (i!==undefined) return clusters[i].items;
+  // Touch can target a nearby marker even when the finger is on a witness.
+  // Compare the centres of the drawn circles that the contact reaches.
+  const diameter = Math.max(e.width,e.height);
+  const reach = diameter>1 ? diameter/2 : 0;
+  let best;
+  for (const dot of svg.querySelectorAll(".end,.marker > circle:first-of-type")) {
+    const i = dot.parentNode.dataset.groupIndex;
+    const pin = i!==undefined;
+    const box = dot.getBoundingClientRect();
+    const x = box.x+box.width/2, y = box.y+box.height/2;
+    const distance = Math.hypot(e.clientX-x,e.clientY-y);
+    const stroke = pin ? 0 : parseFloat(getComputedStyle(dot).strokeWidth);
+    if (distance>reach+(box.width+stroke)/2) continue;
+    if (best && distance>best.distance) continue;
+    if (best && distance===best.distance) {
+      // A pin wins a tie only when the centres coincide.
+      const coincident = x===best.x && y===best.y;
+      if (pin!==coincident) continue;
+    }
+    best = {x,y,distance,items:pin ? clusters[i].items : [selected]};
   }
-  return witness ? [selected] : null;
+  return best?.items;
 }
 svg.onpointerdown=e=>{
   if (e.button!==0) return;
