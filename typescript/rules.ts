@@ -860,6 +860,29 @@ function distance(length: Length): number {
   return length instanceof Length ? passed(length) : fault("a profile takes a length such as mm(850) or meters(2)");
 }
 
+/** Join places in order for this judgement. Repeat the start to close.
+ * Fewer than two places stops the rule. A collapsed plan or a vertex
+ * over 20 km from the start gives too_short. Heights can be missing.
+ * Neither the line nor its places may centre a nearby search. */
+export function lineThrough(places: readonly Place[]): WithSurvey {
+  const line = core.line_new();
+  let first: Place | undefined;
+  let count = 0;
+  for (const point of places) {
+    if (!(point instanceof Place)) return fault("lineThrough takes places from this judgement");
+    count = core.line_extend(line, point._number, point._number);
+    if (count < 0) {
+      const why = core.why();
+      if (why < 0) return fault("lineThrough needs places from this judgement");
+      throw new _Unknown("as_said", why);
+    }
+    if (!first) first = point;
+  }
+  if (!first || count < 2) return fault("lineThrough needs at least two places");
+  if (core.line_has_extent(line) !== 1) throw new _Unknown("too_short", core.place_thing(first._number));
+  return new Line(line) as WithSurvey;
+}
+
 /** Distance from each place on the left to the nearest place on the whole right. A section cuts only the left. */
 export function nearestGap(left: Side, right: Side): Profile {
   return new Profile(knownProfile(core.along_open(3, side(left), side(right))));
