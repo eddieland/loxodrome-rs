@@ -199,12 +199,17 @@ EXAMPLES = [
             fails("P", 1, witness=(1, 2))),
 ]
 `);
-  writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", permit: [{ id: "P", signed: false, post: "Q" }],
-    post: [{ id: "Q", geometry: [12345678900, -34567890123] }] }));
-  const witnessed = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", map, "--out", out], { cwd: folder });
-  assert.equal(witnessed.status, 4, witnessed.stderr.toString());
-  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
-  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  async function inspectPost(slides = []) {
+    const x = 12345678900, y = -34567890123;
+    writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", permit: [{ id: "P", signed: false, post: "Q" }],
+      post: [{ id: "Q", geometry: [x, y] }],
+      slide: slides.map(id => ({ id, geometry: [[x - 30000, y], [x - 30000, y + 18000]], posts: ["Q"] })) }));
+    const witnessed = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", map, "--out", out], { cwd: folder });
+    assert.equal(witnessed.status, 4, witnessed.stderr.toString());
+    await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+    await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  }
+  await inspectPost();
   await report.locator("#rule").selectOption("permit.signed");
   const point = "12.345678900°, -34.567890123°";
   const inspection = report.locator("#inspection");
@@ -237,6 +242,24 @@ EXAMPLES = [
   await page.emulateMedia({ media: "screen" });
   await embedded(false, true);
   assert.equal(await inspection.locator(".plan .end").count(), 1);
+
+  // Each tether pins the same post the permit shows. Click the centre of
+  // the witness as a reader would, leaving hit testing to Chromium.
+  for (const slides of [["A"], ["A", "B"]]) {
+    await inspectPost(slides);
+    await report.locator("#switch").click();
+    for (const focus of [false, true]) {
+      await report.locator("#rule").selectOption("permit.signed");
+      await report.locator("#rule").selectOption("");
+      if (focus) await report.locator("#focus").click();
+      assert.equal(await report.locator("#drawing .marker").count(), 1);
+      const { x, y, width, height } = await report.locator("#drawing .end").boundingBox();
+      await page.mouse.click(x + width / 2, y + height / 2);
+      assert.match(await report.locator("#detail .line code").innerText(), /^post\.tether\//);
+      assert.equal(await report.locator("#where").isVisible(), slides.length > 1);
+      if (slides.length > 1) assert.equal(await report.locator("#list [data-pos]").count(), slides.length);
+    }
+  }
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

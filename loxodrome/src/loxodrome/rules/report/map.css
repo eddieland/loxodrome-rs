@@ -37,7 +37,7 @@
 .map #list code,.map #list small {display:block;margin-top:2px}
 .map #list small,.map #list .sub {font-size:12px}
 .map #list .sub {margin-left:5px}
-#drawing text,#drawing .scale {pointer-events:none}
+#drawing text,#drawing .scale,#drawing .end {pointer-events:none}
 #drawing.overview .survey:not(.point) .vertex {display:none}
 #drawing.overview .survey.point .vertex {r:3px}
 #drawing.overview .survey {stroke:var(--edge);stroke-width:1.6}

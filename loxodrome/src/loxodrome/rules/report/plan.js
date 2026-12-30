@@ -9,7 +9,7 @@ function firstPosition() {
   if (land.length) return land[0].points[0];
   for (const f of all) {
     const point = f.at || (f.shown && Object.values(f.shown)[0]);
-    if (point) return ll(point);
+    if (point) return ll(all.find(row=>row.at)?.at || point);
   }
 }
 const origin = firstPosition();
@@ -136,7 +136,7 @@ function labels(f,to,w,h,obstacles=[]) {
   const used = [[w-23,25,14,24],[74,h-15,67,13],...obstacles];
   const reserve = ([x,y]) => used.push([x,y,7,7]);
   for (const t of things) t.points.map(to).forEach(reserve);
-  points.forEach(reserve);
+  (pin ? [p] : points).forEach(reserve);
   if (pin && q) {
     for (let i=1;i<=12;i++) reserve(p.map((x,j)=>x+(q[j]-x)*i/12));
   }

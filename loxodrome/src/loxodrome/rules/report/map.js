@@ -107,7 +107,7 @@ function draw() {
   const obstacles = [];
   const symbols = clusters.map((c,i)=>{
     if (close && ((c.x>width-46 && c.y<56) || (c.x<155 && c.y>height-36))) return "";
-    if (chosen && close && (c.items.includes(selected) || chosen.ends.some(p=>{
+    if (chosen?.pin && close && (c.items.includes(selected) || chosen.ends.some(p=>{
       const [x,y] = to(p);
       return Math.hypot(c.x-x,c.y-y)<27;
     }))) return "";
