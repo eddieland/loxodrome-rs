@@ -26,6 +26,13 @@ def invoke(args: str, code: int = 0, /, **env: str) -> subprocess.CompletedProce
     return result
 
 
+def test_fuzz_against_takes_an_external_program(capsys: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.completion import complete
+
+    complete(["fuzz --against=", "4", "fuzz", ".", "--against", "cl"])
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
 def test_shell(shell: str) -> None:
     if not shutil.which(shell):
