@@ -192,12 +192,13 @@ mod tests {
     let (mut patched, mut fresh) = (open(), open());
     edit(&mut patched, &before).unwrap();
     edit(&mut fresh, &after).unwrap();
-    // The reverse list deduplicates occurrences. Only the owner changed.
-    assert_eq!(replace(&mut patched, &before, &after), Some(vec![0]));
+    // The distinct sources are unchanged, but incoming counts both repeats.
+    assert_eq!(replace(&mut patched, &before, &after), Some(vec![0, 22, 49]));
     for id in 0..50 {
       assert_eq!(patched.ids.name(id), fresh.ids.name(id));
       assert_eq!(patched.links(id, 2), fresh.links(id, 2));
       assert_eq!(patched.links(id, 3), fresh.links(id, 3));
+      assert_eq!(patched.incoming_entries(id, 3), fresh.incoming_entries(id, 3));
     }
   }
 

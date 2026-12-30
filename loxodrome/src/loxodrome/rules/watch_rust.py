@@ -189,7 +189,7 @@ def _write(root: Path, files: dict[Path, bytes]) -> None:
 
 
 # A modified SDK or generator might read files the watch cannot see.
-_SDK = "faf850e02ee12081fb6d7e82f7c30521a053d47921bb3bbf548bb30489ebc07f"
+_SDK = "498ee6a89b53a5d74869eadfd3f4863f85041d54642d8ffce674a36c06e89b82"
 
 
 def _sdk(fixed: dict[Path, bytes]) -> bytes:
