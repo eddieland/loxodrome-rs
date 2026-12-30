@@ -40,9 +40,10 @@ Keep all defaults in one place. Even an empty file alongside decorator
 settings is refused, so an edit can never silently lose to another source.
 Write the value itself in the decorator, including inside ranges and
 [exceptions](numbers.md#write-the-code). For a limit in millimetres,
-`value=1500` and `value=mm(1500)` mean the same thing. Lox reads the
-literal from the source. Write whole numbers in decimal. Import each
-name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule`.
+`value=1500`, `value=1500.0` and `value=mm(1500.0)` mean the same thing.
+Lox checks the [whole number](../contract.md#whole-numbers-on-input) as
+written, so a fraction lost when Python reads a double is still refused.
+Import each name directly, for example `from loxodrome.rules import AtMost, Length, mm, rule`.
 Avoid aliases and star imports. The measuring function can still use constants.
 
 Before building or reusing a module, Lox compares the written settings

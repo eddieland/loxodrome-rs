@@ -349,6 +349,49 @@ FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody 
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
+## Whole numbers on input
+
+`2000`, `2000.0` and `2e3` give the same whole number. This applies to
+positions in nanodegrees (including coverage shells), surveyed heights in
+their declared unit, whole properties, examples, Python decorator
+settings and TOML settings and profiles, including ranges and exceptions.
+A value must be finite and integral with magnitude **below 2^53**.
+At 2^53 a double can no longer
+distinguish every adjacent integer. Both signs of that boundary and
+everything beyond it are refused, even when a particular number is
+representable. Each field keeps its own narrower limits. Strings and
+booleans cannot supply numbers. JSON decimals and floating columns
+are checked as decoded doubles, with no tolerance or rounding. Digits
+lost when converting a decimal to a double cannot be recovered.
+TOML and Python decorator settings also check the original decimal
+places in the token. An integer range endpoint written without a decimal
+point or exponent retains the full signed 64-bit range.
+
+Heights in a millimetre survey must be whole millimetres. For `2000.5`
+choose a finer unit in the schema and convert the data, or round before
+writing it. When checking, trying, compiling or fuzzing a rule from
+source, a height drawn with a `Length` must convert back to the supplied
+count in its original unit. This rejects `mm(2000.0000001)`. When reading
+a compiled module, including one in a kept run, the engine retains the
+0.1.0 conversion. It rounds the quantity to whole micrometres before
+checking the survey unit.
+The [table adapter](docs/tables.md) rounds measured coordinates in
+degrees to the grid. Both strict import and recovery require heights
+to convert exactly from the source unit to the survey unit.
+
+JSON ids and links are text. A table can also supply integer ids and
+links, including large integers, since it preserves their decimal digits.
+A floating id could already have lost those digits. Packed positions
+and heights stay signed 64-bit integers and packed numeric cells stay
+doubles. Format tags, module declarations, handles and indices keep
+their wire types so that existing readers agree on the layout.
+Python and Rust measurements keep typed integer arguments to distinguish
+counts from quantities. TypeScript uses safe integers for whole numeric
+inputs. In Rust and TypeScript, the example helpers take a Length per
+vertex. The engine checks the height in the survey unit after conversion.
+JSON files that differ only in writing `2000.0` or `2000` have different
+source digests because `map_digest` hashes the original bytes.
+
 ## Map coverage
 
 Without `covers`, supplied tables have their usual global scope. For a window the host can give this header alongside the tables.

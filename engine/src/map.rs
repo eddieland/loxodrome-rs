@@ -20,6 +20,7 @@ use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
+use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
 
 /// Map-local number, stable across edits of an id. A link may allocate it
@@ -42,8 +43,6 @@ pub const TEXT_EMPTY: u32 = u32::MAX - 1;
 const NO_ROW: u32 = u32::MAX;
 /// Number of links that the data does not have.
 const LINKS_UNKNOWN: u32 = u32::MAX;
-/// Whole numbers from here on are not kept exactly.
-const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 /// Below this, starting threads costs more than it saves.
 const MANY: usize = 100_000;
 
@@ -1047,7 +1046,7 @@ impl Map {
         && count != 0
         && !batch.cells.iter().any(|(index, values)| {
           *index == p.number
-            && matches!(values, Cells::Numbers(ns) if ns.iter().all(|n| n.is_finite() && n.fract() == 0.0))
+            && matches!(values, Cells::Numbers(ns) if ns.iter().all(|&n| crate::rows::exact(n).is_some()))
         })
       {
         return Err(format!("{name}: requires a whole number in every row"));
