@@ -127,7 +127,7 @@ def walk_pin(walk: Walk) -> Measured:
     place = walk.left.end()
     return Measured(1).at(place).show(near=nearest_pin(join, place))
 
-EXAMPLES = [Example("Join", [draw(Walk, "W", left="L", right="R", kerb=["L", "R"]),
+EXAMPLES = [Example("Join", [draw(Walk, "W", [(0, 1), (1, 0.5)], left="L", right="R", kerb=["L", "R"]),
     draw(Kerb, "L", [(0, 2), (1, 1)]), draw(Kerb, "R", [(0, 0), (1, 0)])],
     fails("W", 1, at=(1, 1), near=(0, 1)))]
 ''')
