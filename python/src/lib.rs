@@ -150,6 +150,14 @@ mod rules {
       self.0.unmeasured.clone()
     }
 
+    #[getter]
+    fn first_finding(&self) -> Option<&str> {
+      let report = &self.0.report;
+      report["findings"][0]["key"]
+        .as_str()
+        .or_else(|| report["tried"]["findings"][0]["key"].as_str())
+    }
+
     fn output(&self, text: bool) -> (u8, String) {
       self.0.output(text)
     }

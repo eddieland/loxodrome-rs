@@ -80,7 +80,9 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
     if args and status in (0, 4):
         if command == "judge":
             findings = data.get("findings") or data.get("gaps") or data.get("tried", {}).get("findings")
-            if findings and not args.packed:
+            if findings and args.keep:
+                next_step = shlex.join(["lox", "explain", findings[0]["key"], os.path.relpath(args.keep, args.caller)])
+            elif findings and not args.packed:
                 parts = ["lox", "explain", findings[0]["key"], os.path.relpath(args.use, args.caller)]
                 if args.map:
                     parts.extend(["--map", os.path.relpath(args.map, args.caller)])
