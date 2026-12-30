@@ -19,7 +19,8 @@ When a tap reaches several marks, the nearest centre wins. If that mark is a wit
 Check **Run details** for missing tables, counts and builds. A [gap](results.md) has no verdict. Exit 4 means findings, 1 a stopped rule and 3 a refused map. Each writes a file. Review IDs, diagnostics and locations before sharing.
 
 A pin on a line made by a rule has a dashed path labelled “Constructed line”.
-A finding with no pin can also show this path for a named place on the line.
+A finding with no pin or a gap for a missing drawing can also show this
+path for a named place on the line.
 If several qualify, the first by label supplies the path. Its positions share
 the drawing allowance. Omit an entire path if it will not fit. Pins and
 named places stay. Only map subjects have ids. Older modules that

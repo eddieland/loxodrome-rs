@@ -269,8 +269,12 @@ def test_draw_only_the_evidence_and_anonymous_context(monkeypatch: pytest.Monkey
     route = [{"lon_ndeg": x, "lat_ndeg": y} for x, y in [a, b, c, a]]
     made = dict(rule="lead.path", key="lead.path/W", subjects=["W"], severity="error", constructed=route)
     run["findings"] = [made]
+    run["gaps"] = [dict(gap, constructed=route, shown={"middle": route[1]})]
     limited = snapshot(run, schema, rows, {})
+    assert "constructed" not in limited["run"]["gaps"][0]
+    assert limited["run"]["gaps"][0]["shown"] == {"middle": route[1]}
     assert "constructed" not in limited["run"]["findings"][0] and made["constructed"] == route
     monkeypatch.setattr("loxodrome.rules.report.data.VERTICES", 20)
     kept = snapshot(run, schema, rows, {})
     assert kept["run"]["findings"][0]["constructed"] == route and kept["context"]
+    assert kept["run"]["gaps"][0]["constructed"] == route
