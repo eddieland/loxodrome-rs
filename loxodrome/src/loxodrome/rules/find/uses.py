@@ -13,7 +13,14 @@ from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.settings import read
 
 _HEIGHT = {"geometry_height", "knows_height", "vertex_height"}
-_SEARCH = {"near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"}
+_SEARCH = {
+    "near_place",
+    "near_thing",
+    "near_place_drawn",
+    "near_place_if_covered",
+    "near_thing_drawn",
+    "near_thing_if_covered",
+}
 # Internal bookkeeping, as distinct from operations a rule author can ask for.
 _INTERNAL = {
     "why",
@@ -34,6 +41,7 @@ _INTERNAL = {
     "links_to",
     "written",
     "geometry_of",
+    "drawing_state",
     "emit",
     "emit_begin",
     "emit_gap",
@@ -224,7 +232,7 @@ class _Rule:
         tables = self.schema.searched(self.section["search"])
         for word in sorted(self.words.keys() & _SEARCH):
             for site in self.words[word]:
-                name = "near_if_covered" if word.endswith("_if_covered") else "near"
+                name = word.replace("_thing", "").replace("_place", "")
                 if site.get("target") is not None:
                     targets = [kinds[site["target"]]]
                 elif tables and "near" not in self.section["uncertain"]:

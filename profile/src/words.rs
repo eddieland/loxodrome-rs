@@ -52,6 +52,7 @@ const ALL: &[Word] = &[
     "a number, a length or yes and no of a thing",
     &[Thing, Other],
   ),
+  asks("drawing_state", "checks whether a drawing is known", &[Thing, Other]),
   asks("geometry_of", "opens a named plan", &[Thing, Other, Other]),
   asks("geometry_length", "length seen from above", &[Other]),
   place("geometry_vertex", "a drawn vertex", &[Other, Other]),
@@ -136,11 +137,21 @@ const ALL: &[Word] = &[
   place("reading_place", "the place of a reading", &[Other, Other]),
   asks("near_place", "which things lie near a place", &[Place, Other, Other]),
   asks(
+    "near_place_drawn",
+    "which drawn things lie near a place",
+    &[Place, Other, Other],
+  ),
+  asks(
     "near_place_if_covered",
     "which things lie near a place if surveyed",
     &[Place, Other, Other],
   ),
   asks("near_thing", "which things lie near a thing", &[Thing, Other, Other]),
+  asks(
+    "near_thing_drawn",
+    "which drawn things lie near a thing",
+    &[Thing, Other, Other],
+  ),
   asks(
     "near_thing_if_covered",
     "which things lie near a thing if surveyed",

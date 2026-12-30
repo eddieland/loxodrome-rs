@@ -15,6 +15,7 @@ pub struct Survey {
   /// One entry per vertex, or empty without a survey. Use [`ABSENT`] for
   #[doc = "a missing optional sample. Valid readings are −2,147,483,648,000\nthrough 2,147,483,647,000 micrometres."]
   pub heights: Vec<i64>,
+  pub(crate) null_plans: std::collections::BTreeSet<usize>,
   pub(crate) failures: BTreeMap<usize, Vec<Failure>>,
 }
 
@@ -56,6 +57,7 @@ impl Survey {
 pub(super) struct Lines {
   heights: Vec<i64>,
   missing: Vec<u64>,
+  pub(super) null_plans: std::collections::HashSet<Thing>,
   pub(crate) failures: BTreeMap<Thing, Vec<Failure>>,
 }
 
@@ -141,9 +143,17 @@ impl Line<'_> {
 }
 
 impl Map {
+  pub(crate) fn null_plan(&self, t: Thing) -> bool {
+    self.lines.null_plans.contains(&t)
+  }
+
+  pub(crate) fn drawing_property(&self, t: Thing) -> Option<usize> {
+    self.tables.get(usize::from(self.kind(t)))?.plans.property
+  }
+
   pub(crate) fn geometry_property(&self, t: Thing) -> Option<usize> {
-    let plans = &self.tables.get(usize::from(self.kind(t)))?.plans;
-    (self.count[t as usize] > 0).then_some(plans.property?)
+    let property = self.drawing_property(t)?;
+    (self.count[t as usize] > 0).then_some(property)
   }
 
   /// The named plan, only for a live owner of this exact property.

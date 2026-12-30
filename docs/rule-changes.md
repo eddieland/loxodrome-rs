@@ -34,3 +34,4 @@ cannot make. To check a committed change locally, run
 ## Changes
 
 - Missing targets in complete drawings now give `schema` because validation can name the bad link. Update literal `missing_thing` in `no_verdict` or `noVerdict` with `lox upgrade FOLDER --write` after review. Add any newly required gap by hand.
+- A search can no longer pass silently with undrawn neighbours because their distance is unknown. Update only rules meant to consider the drawn subset, by choosing `near_drawn` or `nearDrawn` by hand. [Old modules get the correction too](rule-stability.md#repaired-wrong-pass-in-011).

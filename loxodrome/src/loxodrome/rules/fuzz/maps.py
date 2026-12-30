@@ -28,6 +28,7 @@ class Layout:
         }
         primary = sections[0]
         self.ownership = "precedes" in primary.get("reads", [])
+        self.drawn_only = bool({"near_thing_drawn", "near_place_drawn"}.intersection(primary.get("reads", [])))
         reads = {name for _, name in primary.get("properties", [])}
         self.reads = (
             reads
@@ -175,16 +176,16 @@ class Layout:
                 if name not in row or p.get("required") and p["type"] != "line_maybe_z":
                     continue
                 value = row[name]
-                if isinstance(value, dict):
+                if isinstance(value, dict) and p["type"] != "polygon":
                     continue
-                if not p["link"] and p["type"] == "line_maybe_z":
+                if not p["link"] and p["type"] == "line_maybe_z" and value is not None:
                     for j, point in enumerate(value):
                         if point[2] is not None:
                             yield table, i, name, j
                 if not p.get("required"):
                     yield table, i, name, None
 
-    def omit(self, data: Record, index: int) -> Iterator[tuple[Record, str]]:
+    def omit(self, data: Record, index: int) -> Iterator[tuple[Record, str, str | None]]:
         """Leave out one field or survey height, never replace it with a default."""
         cells = list(self.omissions(data))
         if not self.opaque:
@@ -200,7 +201,10 @@ class Layout:
                     del row[name]
                 else:
                     row[name][j][2] = None
-                yield changed, f"{row['id']}.{name}" + ("" if j is None else f"[{j}].height")
+                p = self.fields[table][name]
+                drawing = j is None and not p["link"] and p["type"] in GEOMETRY
+                label = f"{row['id']}.{name}" + ("" if j is None else f"[{j}].height")
+                yield changed, label, row["id"] if drawing else None
 
     def edit(self, data: Record, index: int) -> tuple[Record, Record] | None:
         """A different snapshot and a real replacement that restores this case."""

@@ -70,6 +70,86 @@ in the limit name. The engine [rounds](rounding.md) by default.
 Use `AtMost("max_gap_mm", Length, value=300, exact=True)` to compare the full
 reading and keep the setting in millimetres.
 
+## Use a partly surveyed map
+
+Pass the thing to `near` or `nearest_gap` even with `required = false`.
+A missing plan gives a gap. Use `is_drawn(thing)` from `loxodrome.rules`
+to choose another survey. An unlocated neighbour, even
+one with a null plan, turns a pass or empty return into a gap. Breaches stand.
+Use `near_drawn` only for a rule about the drawn subset. Try
+`lox find . --words only surveyed neighbours` or `lox find . --words has a drawing`.
+See [gaps](gaps.md) for how to read the result.
+
+Here each seat needs a support, but the park can survey its position later.
+After [installing the wheel](tutorial.md#install-the-wheel), make a folder
+for the example.
+
+```bash
+mkdir -p seats/rules
+```
+
+`seats/schema.toml`
+
+```toml
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Post]
+about = "A support."
+
+[kind.Seat]
+about = "A seat."
+
+[kind.Seat.posts]
+links = "Post"
+required = true
+about = "Its supports."
+
+[kind.Seat.geometry]
+holds = "point"
+required = false
+about = "Its position when surveyed."
+```
+
+`seats/rules/seat_room.py`
+
+```python
+from seats.kinds import Post, Seat
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, near, no_verdict, rule
+
+
+@rule(
+    "seat.room",
+    version=1,
+    severity="warning",
+    reach=meters(1),
+    limit=AtMost("max_nearby", value=0, why="Keep seats more than a metre apart."),
+)
+def seat_room(seat: Seat) -> Measured:
+    """Count other seats within a metre."""
+    return Measured(len(near(Seat, seat, meters(1))))
+
+
+P = draw(Post, "P")
+A = draw(Seat, "A", [(0, 0)], posts=["P"])
+B = draw(Seat, "B", [(0, 0)], posts=["P"])
+EXAMPLES = [
+    Example("Alone", [P, A]),
+    Example("Together", [P, A, B], fails("A", 1, at=(0, 0)), fails("B", 1, at=(0, 0))),
+    Example("Missing both", [P, A, draw(Seat, "B")], no_verdict("A", "missing_value"), no_verdict("B", "schema")),
+]
+```
+
+```bash
+uv run lox check seats
+```
+
+In the last example B has no list of supports, so its gap cites
+`schema.required_link/B@posts`. A's search also needs to know where B is.
+Its gap says `missing_value` about B. Supplying the link alone still
+leaves B unlocated.
+
 ## Give a landing a depth
 
 Here a landing needs at least 300 mm of sand. A rubber mat needs no sand.

@@ -70,7 +70,7 @@ impl Session {
     let mut side = Vec::with_capacity(count);
     for i in 0..count {
       let value = self.lists.get(list)?[i];
-      let line = self.touch(value as i32)?;
+      let line = self.drawn(value as i32)?;
       if value != f64::from(line) {
         return None;
       }
@@ -296,7 +296,7 @@ pub fn reading_place(reading: i32, side: i32) -> i32 {
       _ => return None,
     };
     let place = s.along.profiles.get(profile)?.place(s.map()?, r, other);
-    Some(s.places.put(place))
+    Some(s.places.put(Ok(place)))
   }))
 }
 

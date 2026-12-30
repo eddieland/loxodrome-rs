@@ -648,6 +648,7 @@ def test_flat_measurement_catalogue(compiled: Path) -> None:
     assert catalogue["own_crossings"]["rule"] is None
     assert catalogue["own_crossings"]["source"] == "kinds.py"
     assert not {"list_new", "along_open", "geometry_of"} & catalogue.keys()
+    assert not {"near_drawn", "is_drawn"} & catalogue.keys()
 
     # A resolved method name alone cannot tell which field was tested.
     assert catalogue["knows"]["rule"] == "post.room"
@@ -838,7 +839,10 @@ about = "The rim."
             (tmp_path / "schema.json").write_text(printed("layout", schema))
             schema.unlink()
         words = json.loads(find(tmp_path, "--words", "knows", "--json"))["measurements"]
-        assert {w["name"]: w["kinds"] for w in words} == {"knows": ["Slide"], "knows_height": ["Chute", "Slide"]}
+        assert {w["name"]: w["kinds"] for w in words} == {
+            "knows": ["Slide", "Walk"],
+            "knows_height": ["Chute", "Slide", "Walk"],
+        }
 
 
 def test_surveyed_height_needs_the_right_receiver(tmp_path: Path) -> None:
@@ -848,7 +852,8 @@ def test_surveyed_height_needs_the_right_receiver(tmp_path: Path) -> None:
 
     survey = Path("tests/survey")
     required = {"Surveyed.height_um() -> int": (["Chute"], "chute.drop")}
-    assert vertices(survey) == required
+    optional = "MaybeSurveyed.height_um() -> int | None"
+    assert vertices(survey) == required | {optional: (["Walk"], None)}
     (tmp_path / "schema.toml").write_text(
         (survey / "schema.toml").read_text()
         + """
@@ -865,17 +870,53 @@ about = "Some heights are missing."
     source = survey / "rules/chute_drop.py"
     (tmp_path / "rules/chute_drop.py").write_text(source.read_text().replace("from tests.survey.kinds", "from kinds"))
     shutil.copy(source.with_suffix(".toml"), tmp_path / "rules")
-    assert vertices(tmp_path) == required | {"MaybeSurveyed.height_um() -> int | None": (["Path"], None)}
+    assert vertices(tmp_path) == required | {optional: (["Path", "Walk"], None)}
 
 
-def test_named_drawing_is_not_an_owner_method(tmp_path: Path) -> None:
-    (tmp_path / "schema.toml").write_text(
-        (PLAY / "schema.toml").read_text().replace("required = true", "required = false")
-    )
-    words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
-    lengths = {w["signature"] for w in words if w["name"] == "length"}
-    assert lengths == {"GeoLine.length() -> Length"}
-    assert all(w["name"] not in {"nearest_gap", "length_before", "height_um", "line_through"} for w in words)
+def test_optional_drawing_keeps_owner_methods_unless_a_field_hides_them(tmp_path: Path) -> None:
+    schema = tmp_path / "schema.toml"
+    line = (PLAY / "schema.toml").read_text().replace("required = true", "required = false")
+    for hidden in (False, True):
+        schema.write_text(
+            line + ('\n[kind.Swing.length]\nholds = "Length"\nunit = "mm"\nabout = "Recorded."\n' if hidden else "")
+        )
+        words = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+        lengths = {w["signature"] for w in words if w["name"] == "length"}
+        assert "GeoLine.length() -> Length" in lengths
+        assert ("Line.length() -> Length" in lengths) is not hidden
+        names = {w["name"] for w in words}
+        assert {"near_drawn", "is_drawn"} <= names
+        assert "height_um" not in names
+        for name in ("nearest_gap", "length_before", "line_through"):
+            assert (name in names) is not hidden
+
+
+def test_drawing_questions_match_optional_kinds_and_the_exact_call(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    survey = Path("tests/survey")
+    schema = tmp_path / "schema.toml"
+    shutil.copy(survey / schema.name, schema)
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/bench_drawn.wasm").write_bytes(_module(survey / "rules/bench_drawn.py"))
+    for compiled in (False, True):
+        if compiled:
+            (tmp_path / "schema.json").write_text(printed("layout", schema))
+            schema.unlink()
+        catalogue = json.loads(find(tmp_path, "--measurements", "--json"))["measurements"]
+        words = {w["name"]: w for w in catalogue}
+        for name, question in (
+            ("is_drawn", "has a drawing"),
+            ("is_drawn", "is drawn"),
+            ("near_drawn", "only surveyed neighbours"),
+        ):
+            assert words[name]["kinds"] == ["Bench", "Edging", "Lawn", "Walk"]
+            assert words[name]["rule"] == "bench.drawn"
+            assert json.loads(find(tmp_path, "--words", question, "--json"))["measurements"][0] == words[name]
+        assert words["near"]["rule"] is None
+        assert words["near_if_covered"]["rule"] is None
+        assert words["nearest_gap"]["kinds"] == ["Chute", "Edging", "Walk"]
+        assert words["heights"]["kinds"] == ["Chute", "Walk"]
 
 
 def test_a_plan_line_can_give_a_gap_but_not_a_slope() -> None:

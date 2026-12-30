@@ -214,12 +214,14 @@ pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
 /// A row excludes itself from its search. A position has no exclusion.
 pub trait Around {
   #[doc = "Radius in micrometres. −1 for failure, −2 if uncovered.\n\n# Panics\nA native call has no map."]
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32;
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32;
 }
 
 impl Around for Place {
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
-    if IF_COVERED {
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32 {
+    if DRAWN {
+      core::near_place_drawn(self.number(), kinds, within)
+    } else if IF_COVERED {
       core::near_place_if_covered(self.number(), kinds, within)
     } else {
       core::near_place(self.number(), kinds, within)
@@ -228,8 +230,10 @@ impl Around for Place {
 }
 
 impl<T: Thing> Around for T {
-  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
-    if IF_COVERED {
+  fn near<const IF_COVERED: bool, const DRAWN: bool>(self, kinds: i32, within: f64) -> i32 {
+    if DRAWN {
+      core::near_thing_drawn(self.number(), kinds, within)
+    } else if IF_COVERED {
       core::near_thing_if_covered(self.number(), kinds, within)
     } else {
       core::near_thing(self.number(), kinds, within)
@@ -240,7 +244,8 @@ impl<T: Thing> Around for T {
 /// Find the requested kind within an **inclusive** plan radius.
 /// The nearest comes first, then the lower id in UTF-8 byte order.
 /// A thing skips itself. A place can find its owner. Touching or
-/// overlapping drawings have distance zero.
+/// overlapping drawings have distance zero. Unlocated neighbours leave
+/// the matches available but turn a pass into a gap. See [`near_drawn`].
 #[doc = include_str!("docs/measure-near.md")]
 /// # Errors
 /// No drawing, missing data, inadequate coverage or insufficient reach
@@ -250,7 +255,19 @@ impl<T: Thing> Around for T {
 /// A native call, a kind without schema numbers, an invalid centre or
 /// radius, or searching beyond the declared [`Rule::reach`](crate::Rule::reach).
 pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
-  Ok(search::<T, false>(to, within)?.expect("ordinary search"))
+  Ok(search::<T, false, false>(to, within)?.expect("ordinary search"))
+}
+
+/// Search only the drawn members of a kind. An undrawn neighbour
+/// cannot prevent a pass. The centre still needs a drawing.
+///
+/// # Errors
+/// As for [`near`], including missing tables and inadequate coverage.
+///
+/// # Panics
+/// As for [`near`].
+pub fn near_drawn<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
+  Ok(search::<T, false, true>(to, within)?.expect("ordinary search"))
 }
 
 /// A survey edge gives `Ok(None)`. A covered but empty circle gives
@@ -262,14 +279,17 @@ pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIt
 /// # Panics
 /// As for [`near`].
 pub fn near_if_covered<T: Thing>(to: impl Around, within: Length) -> Known<Option<impl ExactSizeIterator<Item = T>>> {
-  search::<T, true>(to, within)
+  search::<T, true, false>(to, within)
 }
 
-fn search<T: Thing, const IF_COVERED: bool>(to: impl Around, within: Length) -> Known<Option<Neighbours<T>>> {
+fn search<T: Thing, const IF_COVERED: bool, const DRAWN: bool>(
+  to: impl Around,
+  within: Length,
+) -> Known<Option<Neighbours<T>>> {
   assert!(!T::KINDS.is_empty(), "`near` finds a kind of the schema");
   let kinds = list(T::KINDS.iter().map(|&kind| i64::from(kind)));
   core::why();
-  let found = to.near::<IF_COVERED>(kinds, within.out());
+  let found = to.near::<IF_COVERED, DRAWN>(kinds, within.out());
   if found == -2 {
     return Ok(None);
   }

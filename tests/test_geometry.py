@@ -380,17 +380,24 @@ about = "The way to the sand."
     types = typescript(schema)
     assert "sill_um: number;" in types and "route?: Position[]" in types
     gate = schema.module.Gate
-    assert not hasattr(gate, "length")
+    assert hasattr(gate, "length")
     with closing(Map.of_rows(schema, {"crs": crs, "gate": [{"id": "west", "route": [[0, 0], [5, 6]]}]})) as on:
         [missing] = on.findings
         assert missing["key"] == "schema.required/west@sill_um"
         assert missing["severity"] == "info" and missing["row"] == 1
         core.begin(0, -1)
-        assert gate(0).route.length().count("um") > 0
+        assert gate(0).length() == gate(0).route.length()
+        assert gate(0).length().count("um") > 0
         with pytest.raises(ValueError, match="blocked"):
             _ = gate(0).sill_um
         on.change({"crs": crs, "gate": [{"id": "west", "sill_um": 0}]})
         assert not on.findings
         core.begin(0, -1)
-        assert gate(0).route is None
         assert gate(0).sill_um == 0
+        assert not gate(0).knows(gate.route)
+        with pytest.raises(ValueError, match="blocked"):
+            _ = gate(0).route
+        on.change({"crs": crs, "gate": [{"id": "west", "sill_um": 0, "route": None}]})
+        core.begin(0, -1)
+        assert gate(0).knows(gate.route)
+        assert gate(0).route is None

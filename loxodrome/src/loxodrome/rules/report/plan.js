@@ -96,7 +96,7 @@ function scaleBar(k,w,h) {
 function evidence(f) {
   // A named subject can have a drawing without supplying a pin for this key.
   const things = [...new Set(f.subjects.map(id=>byId.get(id)).filter(t=>t?.points))];
-  const at = f.no_place ? null : f.at ? ll(f.at) : things[0]?.coords[0];
+  const at = f.no_place || (f.reason && f.shown) ? null : f.at ? ll(f.at) : things[0]?.coords[0];
   const places = Object.entries(f.shown||{}).map(([s,p])=>[s,ll(p)]);
   if (at) places.unshift([f.at?"Pin":"Subject start",at]);
   if (!places.length) return null;

@@ -53,8 +53,8 @@ coordinate system refuses the map. Flat coordinates are reserved for later.
 
 Omit unit, datum and height_severity on a plain line. A `point` takes one
 pair and has `place()`. A `polygon` takes `{"shell":[[0,0],[20000,0],[0,20000]]}`
-and has `holds(place)` and `square_meters()`. With `required = false` the
-property itself can be absent. Test for None before use.
+and has `holds(place)` and `square_meters()`. See [optional drawings](#optional-drawings)
+for a park still being surveyed.
 
 Write `park/rules/chute_drop.py`. The module name matches the rule id with
 dots replaced by underscores. The checker generates `park/kinds.py` for you.
@@ -121,6 +121,54 @@ where = { kind = "chute", id = "west", property = "run" }
 severity = "info"
 why = "West is fenced off"
 ```
+
+## Optional drawings
+
+With `required = false`, pass the **thing** to plan operations such as
+`place_along(edging, meters(1))` and `nearest_gap(edging, other)`.
+A point still has `place()` and an area still has `holds(spot)`.
+Without a drawing these reads give a `missing_value` gap naming the
+property on the judged thing or the id of another thing.
+
+| Row | `is_drawn(bench)` | `bench.knows(Bench.geometry)` | `bench.geometry` |
+| --- | --- | --- | --- |
+| Drawing supplied | True | True | A view |
+| Drawing omitted | False | False | Gap |
+| Explicit null | False | True | None |
+
+Use `is_drawn` from `loxodrome.rules` or Rust's `loxodrome_rules`,
+and `isDrawn` in TypeScript, when another source can answer the question.
+For a named view, narrow `None`, `null` or Rust's `Option` before use.
+A plan with unknown heights is drawn. Only a measurement that needs a
+missing sample gives `missing_height`. A pass needs no location. For a
+finding on an undrawn thing, give another place with `.at(spot)` or
+the missing pin gives a gap naming the drawing. When no kind in the key
+declares geometry, the same default gives a finding with `no_place: true`.
+Both answers keep places from `.show(...)` in `shown`. Use `.at(spot)`
+to make one of those places the pin.
+
+A row with no position, including an explicit null, could be closer
+than **any** known neighbour. Both `near` and `near_if_covered` return
+the drawn matches. A breach stands. A would-be pass or an empty
+return gives a `missing_value` gap naming one unlocated row.
+Use `near_drawn` (`nearDrawn` in TypeScript) only for a rule about
+the drawn subset. All three need a located centre, a supplied table
+and enough coverage. A coverage window cannot locate an undrawn thing.
+A piece carries one witness for each affected table, regardless of distance.
+Links in either direction and their counts still include undrawn things.
+So does `incoming`, in source order and with repeats.
+
+Suppose post P supports seats A and B. Inside `emit(seat, ...)`, a search
+affects just that seat. If A lies on a tag and B has no drawing, keep
+the finding on P@A and give a gap on P@B. This holds even if the rule
+takes `seat.place()` before calling `emit`. All three searches need a centre.
+If the rule instead shares one incomplete search among several emissions,
+keep their breaches and replace their passes with one gap on P.
+
+See [edging](../tests/survey/rules/edging_close.py),
+[benches on lawns](../tests/survey/rules/bench_lawn.py),
+[surveyed benches only](../tests/survey/rules/bench_drawn.py) and
+[a separate height survey](../tests/survey/rules/walk_peak.py).
 
 ## What there is on a map
 

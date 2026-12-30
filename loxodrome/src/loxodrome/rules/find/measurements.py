@@ -31,6 +31,8 @@ _ALIASES = {
     "border_nearest": "closest edge boundary",
     "near": "closest nearest neighbours neighbors nearby radius",
     "near_if_covered": "neighbours neighbors nearby coverage",
+    "near_drawn": "neighbours neighbors nearby surveyed only radius",
+    "is_drawn": "drawing geometry plan surveyed has missing optional",
     "nearest": "closest projection",
     "nearest_pin": "display show stable closest equal equally near tie first drawn edge",
     "holds": "contains inside containment",
@@ -64,7 +66,7 @@ class Measurement:
 
 
 def _property_words(field: Record) -> list[str]:
-    # A drawing is a geometry view. Do not suggest testing it with knows.
+    # For the presence of a plan recommend is_drawn. A known null has no plan.
     if not field["link"] and field["type"] in GEOMETRY:
         return []
     return core.property_words(field["link"], field["reverse_of"] is not None)
@@ -210,13 +212,11 @@ def _groups(schema: Schema) -> dict[str, set[str]]:
                 continue
             groups.setdefault(shape, set()).add(name)
             groups.setdefault("located", set()).add(name)
+            if not field["required"]:
+                groups.setdefault("optional_drawing", set()).add(name)
             # Python subclasses inherit the spatial base of their root.
             root = kind["is"][-1] if kind["is"] else key
-            if (
-                field["required"]
-                and field["owner"] == root
-                and schema.fields[root].keys().isdisjoint(core.PLAN_METHODS)
-            ):
+            if field["owner"] == root and schema.fields[root].keys().isdisjoint(core.PLAN_METHODS):
                 groups.setdefault(shapes.get(shape, "Line"), set()).add(name)
                 groups.setdefault("Place", set()).add(name)
                 if field.get("datum"):
@@ -302,6 +302,8 @@ _METHODS = {
 _FUNCTIONS = {
     "line_through": "Place",
     "near": "located",
+    "near_drawn": "optional_drawing",
+    "is_drawn": "optional_drawing",
     "near_if_covered": "located",
     "nearest_gap": "Line",
     "paired_gap": "Line",
@@ -350,7 +352,9 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                 surveys = {"line_z": "GeoLineZ", "line_maybe_z": "GeoLineMaybeZ"}
                 about += " Use a " + " or ".join(label for shape, label in surveys.items() if shape in groups) + "."
             if name == "knows":
-                about += " Skip drawings and reverse links."
+                about += " Skip reverse links."
+                if "optional_drawing" in groups:
+                    about += " Use is_drawn to check for a plan."
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
             unit = "none"
