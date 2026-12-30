@@ -64,7 +64,7 @@ position is unavailable. Readers must not infer the kind from that null.
 In an example, `{"on":"P","value":1,"at":null}` requires a finding without
 a pin. A coordinate pair still requires a real pin. Keep `at` present on
 findings, omit it on gaps and check named places separately. Format 3
-and core revision 3 stand. No new word or handle is needed. Older engines
+and core revision 3 stand. No new word or handle is needed. Earlier hosts
 reject the null example when reading the rule. Without such an example
 they can load the module but stop the rule on its first unplaced failure.
 
@@ -465,7 +465,7 @@ Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
 A successful extension opts that line into route evidence and
 source-specific missing heights. Other lines in the same judgement
 keep their own behaviour. Format 3 and core
-revision 3 still apply. An older engine refuses the unknown import.
+revision 3 still apply. Earlier hosts refuse the unknown import.
 
 `line_extend(line, first, last) -> i32` appends an inclusive run of
 one to 256 consecutive live place handles, in increasing handle order.
