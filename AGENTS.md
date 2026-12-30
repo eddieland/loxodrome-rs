@@ -40,6 +40,8 @@ Choose the page for the task. Open its references only as needed.
 Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
+Omit an unsurveyed optional drawing or give `null`. An empty shape is
+invalid. If a rule needs the missing drawing, give a gap.
 Rebuild the schema and modules together.
 
 The skills are linked in this checkout. For other projects see
