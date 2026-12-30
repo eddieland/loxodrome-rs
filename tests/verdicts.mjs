@@ -66,6 +66,8 @@ EXAMPLES = [
   ]}), [height], {recordPasses:true});
   assert.deepEqual(rounded.stopped, []);
   assert.deepEqual(rounded.passed, ["chute.height/A"]);
+  assert.equal(rounded.pass_readings[0].readings[0].round_to, 5);
+  assert.equal(rounded.findings[0].limit.round_to, 5);
   assert.deepEqual(rounded.findings.map(f => [f.key, f.measured]), [["chute.height/B", 2005]]);
   const modules = [readFileSync(`${cwd}/compiled/chute_survey.wasm`)];
   const map = JSON.stringify({crs:"OGC:CRS84", chute:[

@@ -137,6 +137,10 @@ def test_rounding_steps_survive_the_profile_and_replay(tmp_path: Path) -> None:
     assert report["passed"] == answer.passed == ["chute.dual/A"]
     assert report["findings"] == answer.findings
     assert [f["measured"] for f in report["findings"]] == [2010, -10]
+    assert [f["limit"]["round_to"] for f in report["findings"]] == [5, 10]
+    assert report["pass_readings"] == answer.pass_readings
+    readings = report["pass_readings"][0]["readings"]
+    assert [(r["measured"], r["round_to"]) for r in readings] == [(2005, 5), (10, 10)]
     assert core.Kept(*run.pack()).replay()[0]
 
 

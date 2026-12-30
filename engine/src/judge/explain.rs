@@ -296,7 +296,7 @@ impl Rule {
   fn describe(&self, trace: &Trace, note: &mut Value, readings: &[Reading<'_>], bound: Option<&Bound>, measured: bool) {
     let mut ends = trace.ends.borrow().clone();
     let mut values = Vec::new();
-    let show_mode = readings.iter().any(|r| r.exact);
+    let show_mode = readings.iter().any(Reading::needs_detail);
     for (slot, r) in readings.iter().enumerate() {
       values.push(r.describe(measured, show_mode));
       for (end, output) in self.ends.iter().zip(&mut ends) {

@@ -72,6 +72,12 @@ impl Reading<'_> {
     crate::rule::named_count(self.value, self.scale)
   }
 
+  // A probe in a smaller unit would change the comparison. Keep the
+  // original readings for explanations, recorded passes and lox try.
+  pub(super) fn needs_detail(&self) -> bool {
+    self.exact || self.step != 1.
+  }
+
   pub(super) fn comparison(&self) -> &'static str {
     if self.unit.is_empty() {
       "count"

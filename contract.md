@@ -945,7 +945,8 @@ By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)
 
 Each passing comparison contributes exactly the key a finding would have had. This includes each linked occurrence, each emitted target with its optional station and each reading compared again under current settings. A band gives one key for a passing value. A bound contributes a pass only when every completion passes. A disabled check, an empty return with no emissions, a gap and an absent column give no key. A later rule gap cancels pending emissions. A gap comparing one completed emission leaves the others intact. Discard the entire rule's list on a stop, including results from other pieces. Schema checks never contribute keys.
 
-For a rule with any exact quantity, a finding gives `limit.comparison`
+For a rule with any exact quantity or any rounding step larger than one
+named unit, a finding gives `limit.comparison`
 as `exact`, `rounded` or `count` for the reported reading. `measured` is
 a JSON number in `unit` and may have a fraction. A recorded pass for
 such a rule adds one entry in `pass_readings` with `key` and `readings`
@@ -953,6 +954,8 @@ in declaration order. Keep repeated keys in the same order as `passed`.
 Each reading gives `name`, `sense`, `comparison`, `measured`, `unit`,
 optional `bound` and the distinct active `limits` across all cases and
 ends. Each limit gives `value` and, for a band, `upper` as numbers.
+For a step larger than one unit, the finding's `limit` and the corresponding
+pass reading each give `round_to` as a count in `unit`.
 Omit an empty `pass_readings` list. Apply the same rules to `tried`.
 
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).

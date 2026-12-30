@@ -37,7 +37,7 @@ export interface NumericFinding extends CommonFinding {
   measured: number;
   bound?: "lower" | "upper";
   unit: string;
-  limit: { name: string; value: number; comparison?: "exact" | "rounded" | "count"; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
+  limit: { name: string; value: number; comparison?: "exact" | "rounded" | "count"; round_to?: number; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
 }
 export interface DecisionFinding extends CommonFinding {
   reason: string;
@@ -64,7 +64,7 @@ export interface Results {
   passed?: string[];
   skipped?: (Result & { reason: string })[];
   pass_readings?: { key: string; readings: {
-    name: string; measured: number; unit: string; comparison: "exact" | "rounded" | "count";
+    name: string; measured: number; unit: string; comparison: "exact" | "rounded" | "count"; round_to?: number;
     sense: "at_most" | "at_least" | "below" | "above" | "band"; bound?: "lower" | "upper";
     limits: { value: number; upper?: number }[];
   }[] }[];

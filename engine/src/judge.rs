@@ -1705,7 +1705,7 @@ impl Rule {
     } else {
       None
     };
-    let show_mode = readings.iter().any(|r| r.exact);
+    let show_mode = readings.iter().any(verdict::Reading::needs_detail);
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
         let defaults =
@@ -1804,6 +1804,9 @@ impl Rule {
         });
         if show_mode {
           limit["comparison"] = reading.comparison().into();
+        }
+        if reading.step != 1. {
+          limit["round_to"] = verdict::number(reading.step);
         }
         if reading.break_at {
           limit["break_at"] = json!(true);
