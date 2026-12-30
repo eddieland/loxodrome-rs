@@ -361,9 +361,10 @@ def pairs(
     single kind the shorter of the two local projections determines
     membership and the distance reading, regardless of the ids.
 
-    Give a positive length. It supplies the reach and, for a primary length
-    limit, the horizon. Every length limit must fit within this radius,
-    including profile overrides. Return a check, a skip or a gap for the pair.
+    Give a positive length for `within`. It sets the reach. Only limits
+    compared directly with the pair distance are checked against it.
+    Allow another half step for rounded `>` and `<=` comparisons.
+    Return a check, a skip or a gap for the pair.
     """
     if isinstance(first, Property) and first.links:
         raise SchemaError(f"for a link, write each={first!r}")
@@ -405,6 +406,7 @@ class Rule:
         self.limit = limit
         self.numbers = tuple(numbers)
         self._received: dict[str, str] = {}
+        self.distance_limits: list[str] = []
         self.pair = each if isinstance(each, _Pairs) else None
         if self.pair:
             if not self.plain:
@@ -412,8 +414,6 @@ class Rule:
             if reach is not None or horizon is not None:
                 raise SchemaError("within sets the search bounds for pairs. Leave out reach and horizon")
             reach = self.pair.within
-            if limit.of is Length:
-                horizon = reach
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -623,6 +623,7 @@ class _Signature:
             numbers=extra,
             subjects=[vars(module).get(key) for key in author.subjects],
         )
+        made.distance_limits = [key for key, number in author.signature.items() if number.pair_distance]
         made._received = self.received
         return made
 
@@ -1149,9 +1150,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
-    # The compiler records the same operation in the module's reads.
-    if rule.pair is not None:
-        said["reads"] = ["near_pair"]
+    if rule.distance_limits:
+        said["rule"]["distance_limits"] = rule.distance_limits
     if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):
         said["requires_optional_drawings"] = True
     if called := editions(schema, measures):

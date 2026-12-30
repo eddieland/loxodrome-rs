@@ -363,13 +363,7 @@ fn lower_pairs(main: &mut Function) -> Done<Option<Function>> {
   options.retain(|(key, _)| key != "each");
   // Keep the second kind until declaration, where the schema is available.
   options.push((" pair".into(), partner));
-  options.push(("reach".into(), within.clone()));
-  if options.iter().any(|(key, limit)| {
-    key == "limit"
-      && matches!(&limit.kind, Kind::Call(_, args, _) if args.get(1).is_some_and(|of| name(of) == "Length"))
-  }) {
-    options.push(("horizon".into(), within));
-  }
+  options.push(("reach".into(), within));
 
   let helper_name = format!("{} (pair)", main.name);
   let answer = call(&helper_name, vec![owner, other.clone()], main.at);

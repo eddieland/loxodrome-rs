@@ -431,7 +431,7 @@ def spacing(post: Post, other: Post, min_mm: AtLeast[Length] = limit(round_to=mm
     assert_eq!(rule.said["kind"], "post");
     assert_eq!(rule.said["link"], Value::Null);
     assert_eq!(rule.said["reach"]["count"], 1_000_000.0);
-    assert_eq!(rule.said["horizon"], rule.said["reach"]);
+    assert!(rule.said.get("horizon").is_none());
     let said = json!({"rule": rule.said, "plain_source": loxodrome_digest::digest(source)});
     for build in [Build::Normal, Build::Lines, Build::Explain] {
       let module = made(&files, &said, 1, build, None).unwrap();

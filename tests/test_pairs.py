@@ -121,18 +121,81 @@ def test_horizon(tmp_path: Path) -> None:
     for option in ("reach", "horizon"):
         with pytest.raises(SchemaError, match="within sets the search bounds"):
             compile_rule(tmp_path, one.replace("each=pairs", f"{option}=m(1), each=pairs"))
-    with pytest.raises(SchemaError, match="whole number of mm"):
-        compile_rule(tmp_path, one.replace("within=m(1)", "within=m(1.0002)"))
     rule, wasm = compile_rule(tmp_path, one)
     section = json.loads(core.rule_section(wasm))
     assert section["format"] == 3 and section["rule"]["link"] is None
-    assert section["rule"]["reach"] == section["rule"]["horizon"] == {"count": 1000000, "unit": "um", "of": "Length"}
+    assert section["rule"]["reach"] == {"count": 1000000, "unit": "um", "of": "Length"}
+    assert "horizon" not in section["rule"]
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     with closing(Judge(SCHEMA, rule)) as judge:
         with pytest.raises(SchemaError, match="beyond the horizon"):
             judge.lay(profile=PROFILE + "1500")
         with pytest.raises(ValueError, match="beyond the horizon"):
             host.lay(SCHEMA.layout, "", PROFILE + "1500")
+
+
+@pytest.mark.parametrize(
+    ("kind", "comparison", "extra"),
+    [
+        ("Above", "distance(post, other) > min_apart_mm", True),
+        ("AtMost", "min_apart_mm >= distance(other, post)", True),
+        ("Below", "distance(other, post) < min_apart_mm", False),
+        ("AtLeast", "min_apart_mm <= distance(post, other)", False),
+    ],
+)
+def test_direct_comparison_boundary(tmp_path: Path, kind: str, comparison: str, extra: bool) -> None:
+    source = (
+        PAIR.split("EXAMPLES =")[0]
+        .replace("AtLeast", kind)
+        .replace("within=m(2)", "within=m(1)")
+        .replace("distance(post, other) >= min_apart_mm", comparison)
+    )
+    with pytest.raises(SchemaError, match="min_apart_mm = 1001 mm .*within = 1000 mm"):
+        compile_rule(tmp_path, source.replace("mm(1000)", "mm(1001)"))
+    compile_rule(tmp_path, source.replace("round_to=mm(1)", "exact=True"))
+    if extra:
+        with pytest.raises(SchemaError, match="min_apart_mm = 1000 mm .*half.*within = 1000 mm"):
+            compile_rule(tmp_path, source)
+        source = source.replace("within=m(1)", "within=m(1.0005)")
+    rule, wasm = compile_rule(tmp_path, source)
+    # 1000.094 mm rounds down to 1000 mm but lies outside a one-metre search.
+    rows = {"crs": "OGC:CRS84", "post": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [8984, 0]}]}
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+        out = judge.all(record_passes=True)
+    assert [f["key"] for f in out.findings] == (["post.pair/A@B"] if kind == "Above" else [])
+    assert out.passed == (["post.pair/A@B"] if kind == "AtMost" else [])
+    guest = json.loads(core.Fuzzer(SCHEMA.layout, [wasm], [], {}).run(json.dumps(rows), "whole", "", [[], []]))
+    assert guest["findings"] == out.findings and guest["passed"] == out.passed
+
+
+def test_other_lengths_are_independent_of_within(tmp_path: Path) -> None:
+    rule, wasm = compile_rule(
+        tmp_path,
+        '''from loxodrome.rules import AtMost, Length, Result, check, distance, height_at, limit, m, mm, pairs, rule
+from tests.park.kinds import Kerb
+
+@rule("kerb.pair", version=1, each=pairs(Kerb, within=m(1)), severity="error")
+def kerbs(
+    a: Kerb, b: Kerb,
+    rise_mm: AtMost[Length] = limit(mm(2000), round_to=mm(1), range=(mm(1500), mm(2500)), why="Heights"),
+    run_mm: AtMost[Length] = limit(mm(2000), exact=True, why="Allowance"),
+) -> Result:
+    """Compare heights between kerbs."""
+    rise = abs(height_at(a, a.start()) - height_at(b, b.start()))
+    return check(rise <= rise_mm, distance(a, b) - mm(250) <= run_mm)
+''',
+    )
+    rows = {
+        "crs": "OGC:CRS84",
+        "kerb": [{"id": key, "geometry": [[0, y, z], [1000, y, z]]} for key, y, z in [("A", 0, 0), ("B", 5000, 2100)]],
+    }
+    profile = '["kerb.pair"]\nversion=1\nwhy="Taller kerbs"\nrise_mm=2500'
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+        [hit] = judge.all().findings
+        assert hit["key"] == "kerb.pair/A@B" and hit["measured"] == 2100
+        judge.lay(profile=profile)
+        assert judge.all(record_passes=True).passed == ["kerb.pair/A@B"]
+    core.WatchRule(SCHEMA.layout, wasm, [], 1).lay(SCHEMA.layout, "", profile)
 
 
 def test_selections_and_repeats(tmp_path: Path) -> None:
@@ -318,29 +381,30 @@ def test_explain(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("source", [LOOP, ONCE, PAIR], ids=["explicit", "once", "pairs"])
-def test_renaming_an_exact_boundary_pair(tmp_path: Path, source: str) -> None:
-    rule, wasm = compile_rule(
-        tmp_path,
-        source.replace("meters(2)", "meters(1)").replace("m(2)", "m(1)").replace("round_to=mm(1)", "exact=True"),
-    )
+@pytest.mark.parametrize("exact", [True, False], ids=["search", "rounding"])
+def test_renaming_a_boundary_pair(tmp_path: Path, source: str, exact: bool) -> None:
+    code = source.replace("meters(2)", "meters(1)").replace("m(2)", "m(1)")
+    rule, wasm = compile_rule(tmp_path, code.replace("round_to=mm(1)", "exact=True") if exact else code)
     engine = core.Fuzzer(SCHEMA.layout, [wasm], [], {})
-    positions = [[0, 45000000000], [11547, 45000003722]]
+    positions = [[0, 45000000000], [11547, 45000003722] if exact else [6355, 45000007782]]
     for reverse in (False, True):
         a, b = reversed(positions) if reverse else positions
         rows = {"crs": "OGC:CRS84", "post": [{"id": "A", "geometry": a}, {"id": "B", "geometry": b}]}
         with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
             out = judge.all(record_passes=True)
-        assert not out.gaps and not out.passed
+        assert not out.gaps
         # Ordinary near still measures from the subject's local plane.
         if source == PAIR or reverse:
             [hit] = out.findings
             assert hit["key"] == "post.pair/A@B"
-            assert hit["measured"] == pytest.approx(999.99985428, abs=1e-8)
+            assert hit["measured"] == pytest.approx(999.99985428 if exact else 999, abs=1e-8)
+            assert not out.passed
         else:
             assert not out.findings
+            assert out.passed == ([] if exact else ["post.pair/A@B"])
         for mode in ("whole", "pieces"):
             result = json.loads(engine.run(json.dumps(rows), mode, "", [[6000], []]))
-            assert not result.get("stopped") and result["findings"] == out.findings
+            assert not result.get("stopped") and result["findings"] == out.findings and result["passed"] == out.passed
 
 
 def test_inclusive_search_before_rounding(tmp_path: Path) -> None:
@@ -388,7 +452,7 @@ def test_gap_after_a_reading_has_the_scope_of_an_unscoped_emit(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("count_first", [False, True])
-def test_every_length_limit_must_fit(tmp_path: Path, count_first: bool) -> None:
+def test_second_distance_limit_must_fit(tmp_path: Path, count_first: bool) -> None:
     source = (
         PAIR.split("EXAMPLES =")[0]
         .replace("within=m(2)", "within=m(1)")

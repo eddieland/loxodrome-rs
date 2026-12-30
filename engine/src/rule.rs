@@ -97,6 +97,9 @@ pub(crate) struct Declared {
   exceptions: Vec<Except>,
   /// How far it looks for what is near, a length.
   reach: Option<Value>,
+  /// Plain limits compared directly with the distance between the two subjects.
+  #[serde(default)]
+  pub distance_limits: Vec<String>,
   /// Largest supported primary limit, in the measurement quantity.
   pub horizon: Option<Value>,
   pub severity: Option<Severity>,
@@ -428,14 +431,6 @@ impl Unit {
 }
 
 impl Section {
-  /// Both Python and compiled pair rules declare the same search operation.
-  pub(crate) fn pairs(&self) -> bool {
-    self
-      .reads
-      .as_ref()
-      .is_some_and(|ops| ops.iter().any(|word| word == "near_pair"))
-  }
-
   /// Read a rule declaration before a layout is available. Use
   /// [`Self::read`] to check the schema, dependencies and numbers too.
   ///
@@ -523,9 +518,32 @@ impl Declared {
     &self,
     schema: &Schema,
     unit: &Unit,
-    name: &str,
+    number: Option<&Number>,
     limits: impl IntoIterator<Item = f64>,
   ) -> Result<(), String> {
+    let primary = &self.limit;
+    let (name, stricter, break_at, exact) = match number {
+      Some(n) => (&n.name, n.stricter, n.break_at, n.exact),
+      None => (&primary.name, primary.stricter, primary.break_at, primary.exact),
+    };
+    if self.distance_limits.contains(name) {
+      let radius = self.reach(schema)?.ok_or("pairs needs within")?;
+      // For > and <=, readings up to half a step above the limit
+      // still round to it. For >= and < the boundary is below it.
+      let pad = match (exact, stricter, break_at) {
+        (Some(false), -1, true) | (Some(false), 1, false) => 0.5,
+        _ => 0.,
+      };
+      if let Some(v) = limits.into_iter().find(|&v| (v + pad) * unit.factor > radius) {
+        let rounding = if pad > 0. { " plus half a rounding step" } else { "" };
+        return Err(format!(
+          "{name} = {v} {}{rounding} is beyond the horizon set by within = {} mm. Increase within or lower {name}",
+          unit.name,
+          radius / 1000.
+        ));
+      }
+      return Ok(());
+    }
     let Some(value) = &self.horizon else { return Ok(()) };
     let end = unit.count(schema, value).map_err(|why| format!("horizon: {why}"))?;
     if end <= 0. {

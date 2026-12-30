@@ -70,6 +70,7 @@ class Number:
     round_to: Amount | None = None
     range: tuple[Any, Any] | None = None
     why: str | None = None
+    pair_distance: bool = False
 
 
 def no(node: ast.expr | ast.stmt | ast.arg, text: str) -> NoReturn:
@@ -320,6 +321,7 @@ class Checker:
         self.up = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         self.returns: list[ast.Return] = []
         self.limits = {key: key for key, one in numbers.items() if one.kind}
+        self.pair: set[str] = set()
         self.used: set[str] = set()
         self.unnumbered: ast.Call | None = None
         self.scopes: dict[str, dict[str, str]] = {}
@@ -371,16 +373,22 @@ class Checker:
         up = self.up[node]
         if isinstance(up, ast.Compare):
             self.sign(up, node, kind)
+            reading = up.comparators[0] if up.left is node else up.left
         elif isinstance(up, ast.Call) and name(up.func) in WORDS:
             if len(up.args) != 2 or up.args[1] is not node:
                 no(up, f"write the reading first and the limit second: {name(up.func)}(reading, {key})")
             if name(up.func) != KINDS[kind].word:
                 no(up, f"{key} is {kind}, so write {KINDS[kind].word}(…), not {name(up.func)}(…)")
             self.context(up, key)
+            reading = up.args[0]
         elif isinstance(up, ast.Call) and name(up.func) in self.helpers and node in up.args:
             self.hand_over(up, limits)
+            return
         else:
             no(node, f"{key} is a limit. Compare a reading with it inside check(…)")
+        if self.pair and limits is self.limits and isinstance(reading, ast.Call) and name(reading.func) == "distance":
+            if {name(arg) for arg in reading.args} == self.pair:
+                self.numbers[key].pair_distance = True
 
     def sign(self, compare: ast.Compare, node: ast.Name, kind: str) -> None:
         """Check `reading <= limit`."""
@@ -551,6 +559,7 @@ def read(
     checker = Checker(tree, judge, numbers)
     paired = _pairs(judge, decorator, numbers)
     if paired:
+        checker.pair = {arg.arg for arg in judge.args.args[:2]}
         for node in checker.up:
             if isinstance(node, ast.Call) and name(node.func) == "emit":
                 no(node, "pairs sends each answer. Return a check instead of calling emit")
