@@ -1,6 +1,6 @@
 # How close can a pass be?
 
-Inventory at aeb5d68. Read each row with the common rules below. **Open** marks
+Read each row with the common rules below. **Open** marks
 a missing promise or error bound. It is a finding in the specification.
 A finite sample cannot certify a maximum.
 
@@ -61,6 +61,7 @@ A finite sample cannot certify a maximum.
 | `kind`, `name`, `place_thing` | Kind number (−1 off map), name another subject, identify the owner of a place. Made lines retain source identities. | Exact identities. Open for a pin between two owners. Current answer uses the preceding vertex. |
 | `precedes` | Strict UTF-8 id order, false for equal. Earlier id owns a symmetric pair. A selected later end alone gives owner_not_selected. | Exact. Renaming can change the owner. |
 | `number_of`, `text_of`, knows | Omitted gives NaN or −1, explicit none gives +∞ or −2. False and zero are values. A checked read of missing data blocks. | Exact text and flags. Row quantities scale in F then round halves away, ≤½ base unit from that product. Decimal tie can differ. |
+| `text_contains`, `text_starts_with`, `text_ends_with` | [Substring, prefix or suffix](../contract.md#text-tests). Over 4096 UTF-8 bytes on either side gives `cannot_measure`. Within that limit the empty pattern always matches. | Exact UTF-8 bytes. No case folding or normalization. |
 | `written`, knows(list) | Forward entries including repeated and unresolved ids, ignoring minimum. Empty is known zero, omitted unknown. | Exact. |
 | `links_to` | Supplied list meeting minimum, membership by id without resolving other targets. Reverse needs all incoming evidence. | Exact. |
 | `link_count`, `link_at`, each | Follow targets in written order including repeats, none is zero. Absent target needs every destination table, then global coverage, else missing_table or outside_coverage. Global absence or rejection gives schema gap. Each retains other occurrences. Reverse counts each source once, unknown forward gives unknown_incoming. | Exact. Reverse needs global tables or proved incoming_m around the target, including its interior. Undrawn target needs global coverage. |
