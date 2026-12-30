@@ -97,3 +97,34 @@ branch can be compiler-generated. The three Rust sources selected in the park su
 
 For a separate check, the same six seeds ran on `example/playground` and `example/nightly`.
 All **1,536 maps** completed without failures, advisories or example notices. These maps are outside the totals above.
+
+## Generated maps before and after the count fix
+
+This comparison uses the 100 park sources at `954d37f` and the generator at `4f01e1e`.
+Each source got its own 64-case search with each of seeds 17, 61 and 103. I ran the 32 Python
+files directly and used the built modules with the park schema for Rust and TypeScript.
+Each run had 40 seconds except the deliberate loop in `post_counts.ts`, which had 1.5 seconds.
+That loop and the build error in `slide_early.ts` account for the same six unfinished runs on
+both sides. The new generator had zero schema refusals in the park.
+
+| Across 300 runs | Before | After |
+| --- | ---: | ---: |
+| Maps exercised | 17,254 | 16,939 |
+| Failures | 29 | 35 |
+| Advisories | 36 | 30 |
+| Suggested examples, counted by alternative | 30 | 30 |
+
+All 29 failures kept their source, seed, check and case index. Six ID advisories became
+measurement failures in `post.strip` at the same indices, shortening those searches.
+In all three languages the reduced witnesses change from four crossings to three at seed 17
+and from two to one at seed 103. The other 30 advisories kept their source, seed, check
+and direction. The Rust `chute.surveys` height omission at seed 61 moved from case 5 to 12.
+
+All 30 suggested alternatives survived. Of 171 accepted source edits counted by location,
+value and seed, 167 appeared on the first run. Repeating `post.strip` with `--skip ids`
+reached the other four, changing the zero to −1 in Python and TypeScript at seeds 17 and 103.
+
+For `walk.pace`, each pair of examples used the limit and one above it. The limits were
+0, 1, ±37,998,400 and ±2⁵¹. I tried a point, a line, a polygon and lines with required
+or optional heights using the same three seeds. Previously 48 of 90 searches stopped
+at schema validation. All 90 now finish with 64 maps each and no refusals.
