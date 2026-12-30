@@ -295,7 +295,18 @@ export class Rule {
     const named = parts.flatMap((part) =>
       Object.keys(part.facts.measures)
         .filter((name) => facts.measures[name] === part.facts.measures[name])
-        .map((name) => [name, part.exports[name]]));
+        .map((name) => {
+          const run = part.exports[name];
+          if (part.facts.optional_drawings === facts.optional_drawings) return [name, run];
+          return [name, (...args) => {
+            const previous = core.set_optional_drawings(Number(part.facts.optional_drawings));
+            try {
+              return run(...args);
+            } finally {
+              core.set_optional_drawings(previous);
+            }
+          }];
+        }));
     const exports = start(core, this.module, facts, texts, { measure: Object.fromEntries(named) });
     this.run = exports.judge;
     this.memory = exports.memory;

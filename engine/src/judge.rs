@@ -248,7 +248,8 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "text": section.rule.text,
       "kinds": rule.kinds,
       "whole": rule.unit.of.is_empty(),
-      "properties": properties,
+      "optional_drawings": section.requires_optional_drawings,
+        "properties": properties,
       "reads": section.reads,
       "covers": covers,
       "texts": section.texts.len(),
@@ -1134,6 +1135,7 @@ impl Rule {
     let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
       session.start(first, second);
+      session.call.optional_drawings = self.section.requires_optional_drawings;
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.call.numbers.extend(numbers.iter().map(|n| {
@@ -1500,7 +1502,8 @@ impl Rule {
     // still prove a pass or point at another place on the map.
     let at = if matches!(verdict, Ok(Some(_))) {
       let at = saved.unwrap_or_else(|| pin(first, place));
-      if at.is_none()
+      if self.section.requires_optional_drawings
+        && at.is_none()
         && place < 0
         && let Some(name) = with(|s| {
           let map = s.map()?;

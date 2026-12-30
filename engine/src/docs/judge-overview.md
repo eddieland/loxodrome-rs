@@ -27,7 +27,7 @@ fn main() -> Result<(), String> {
     });
     layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
     let section = json!({
-        "format": 3, "words_of_core": 4, "schema": layout["digest"], "words": {},
+        "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
         "properties": [["gate", "steps"]], "kinds": [], "texts": [],
         "labels": [], "files": ["gate.rs"], "examples": [],
         "rule": {"numbers": [], "id": "gate.steps", "version": 1,

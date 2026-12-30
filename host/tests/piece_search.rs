@@ -67,7 +67,7 @@ fn layout() -> loxodrome_schema::Layout {
 fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Vec<u8> {
   let schema = layout();
   let mut section = json!({
-    "format": 3, "words_of_core": 4, "schema": schema.digest(), "properties": properties,
+    "format": 3, "words_of_core": 3, "schema": schema.digest(), "properties": properties,
     "rule": {"numbers": [],"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
       "limit": {"name": "max_count", "value": 0, "stricter": 1, "why": "Count them"}},
     "examples": [{"name": "One dot", "things": [

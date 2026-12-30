@@ -12,7 +12,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 ```json
 {
   "format": 3,
-  "words_of_core": 4,
+  "words_of_core": 3,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
@@ -49,10 +49,12 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Use format 3 for schema layouts, rules and measurements, with core revision 4.
-The host refuses an older section before decoding its body. Rebuild the rule
-and keep its layout and measurements together. The author versions of the
-schema and rule are independent.
+Use format 3 for schema layouts, rules and measurements, with core revision 3.
+Keep the layout and measurements with their rule. The author versions of the
+schema and rule are independent. New builds on a schema with optional
+drawings set `requires_optional_drawings: true` in the `rule` or `measures`
+section. A 0.1.0 host refuses this unknown field. Use each module's own
+setting, including inside a measurement called from a newer rule.
 
 Use current schema names in rows and profiles. The alternative selector `any` is reserved, including as a primary limit name.
 
@@ -92,6 +94,12 @@ property name on the first judged thing or the id of another row.
 Only a finding needs a pin. A measurement independent of the drawing
 can pass. If it fails and the automatic pin needs an absent optional
 drawing, give the same gap unless the rule supplies another place.
+
+Unmarked revision 3 modules retain their original reads. Both kinds of
+absence give −1 from `geometry_of` without blocking. Owner operations
+keep their original empty-input behaviour and a finding without a place
+or explicit pin stops the rule. The following search correction applies
+to both marked and unmarked modules.
 
 After reach, table and window checks, a nonnegative search returns
 the drawn matches. An omitted or null drawing of a requested kind
@@ -501,7 +509,7 @@ It says about itself, in the custom section `measures`:
 
 ```json
 {
-  "format": 3, "words_of_core": 4, "schema": "81c1a52f5a0be8ad",
+  "format": 3, "words_of_core": 3, "schema": "81c1a52f5a0be8ad",
   "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
   "quantities": { "Length": { "um": 1, "mm": 1000 } },
   "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }

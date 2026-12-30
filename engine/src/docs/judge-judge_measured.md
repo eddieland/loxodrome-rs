@@ -29,7 +29,7 @@ The two gates below have a maximum latch clearance of 1 mm.
 # });
 # layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
 # let mut section = json!({
-#     "format":3,"words_of_core":4,"schema":layout["digest"],"words":{},
+#     "format":3,"words_of_core":3,"schema":layout["digest"],"words":{},
 #     "properties":[],"kinds":[],"texts":[],"labels":[],"files":[],"examples":[],
 #     "rule":{"id":"gate.latch","kind":"gate","version":1,"text":"Latch clearance.",
 #         "numbers":[],"link":null,"exceptions":[],

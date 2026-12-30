@@ -34,7 +34,7 @@ fn module(name: &str, section: &Value, code: &str) -> Vec<u8> {
 /// `around` with this body.
 fn around(body: &str) -> Vec<u8> {
   let section = json!({
-    "format": 3, "words_of_core": 4, "schema": layout().digest(),
+    "format": 3, "words_of_core": 3, "schema": layout().digest(),
     "properties": [["post", "width"]], "kinds": [], "texts": [], "files": ["measures/posts.wat"],
     "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
@@ -78,7 +78,7 @@ fn rule(edition: &Option<String>, before: &str) -> Vec<u8> {
     json!([{"kind":"post","id":"A","values":values}])
   };
   let section = json!({
-    "format": 3, "words_of_core": 4, "schema": layout().digest(), "measures": {"around": edition},
+    "format": 3, "words_of_core": 3, "schema": layout().digest(), "measures": {"around": edition},
     "rule": {"numbers": [],
       "id": "post.around", "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
@@ -219,7 +219,7 @@ fn it_says_which_module_stopped() {
 
 #[test]
 fn a_measurement_calls_no_other() {
-  let mut section = json!({"format": 3, "words_of_core": 4, "schema": null, "quantities": {"Length": {"um": 1}},
+  let mut section = json!({"format": 3, "words_of_core": 3, "schema": null, "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}}});
   let code = r#"(import "measure" "around" (func $around (param i32) (result f64))) (memory (export "memory") 1)
     (func (export "around") (param i32) (result f64) (call $around (local.get 0)))"#;
@@ -244,7 +244,7 @@ fn a_measurement_calls_no_other() {
 fn a_function_with_another_type_than_declared_is_refused() {
   let text = r#"(memory (export "memory") 1) (func (export "around") (param i32) (result i32) (i32.const -1))"#;
   let section = json!({
-    "format": 3, "words_of_core": 4, "schema": layout().digest(),
+    "format": 3, "words_of_core": 3, "schema": layout().digest(),
     "properties": [], "kinds": [], "texts": [], "files": [], "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
   });

@@ -785,7 +785,7 @@ export const noVerdict = (on: string, reason: Reason | "schema"): ExampleCheck =
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [3, 4];
+const [FORMAT, WORDS_OF_CORE] = [3, 3];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;

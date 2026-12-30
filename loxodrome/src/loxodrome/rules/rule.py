@@ -12,6 +12,7 @@ from math import isfinite, log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
@@ -653,6 +654,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
+    if any(not p.required and issubclass(p.type, Geometry) for p in schema.properties):
+        said["requires_optional_drawings"] = True
     if called := editions(schema, measures):
         said["measures"] = called
     return json.dumps(said, allow_nan=False, default=_no_value)

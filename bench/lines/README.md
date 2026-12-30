@@ -75,7 +75,7 @@ and height checks still apply on every read.
 
 ## What changed in the park
 
-* The current layout, rules and measurements use format 3 and core revision 4. Removed the format 1 reader, kind shape declarations,
+* The current layout, rules and measurements use format 3 and core revision 3. Removed the format 1 reader, kind shape declarations,
   latitude-first rows, special `at` and parallel `heights_mm` columns,
   untyped height reads, `was` aliases, prior word sets and the page fallback. Rebuild the
   modules together. There is no converter. A finding's `at` still marks its

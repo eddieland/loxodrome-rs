@@ -43,7 +43,8 @@ impl Session {
   pub(super) fn drawn(&mut self, thing: i32) -> Option<Thing> {
     let owner = self.touch(thing)?;
     let map = self.map()?;
-    if map.ecef(owner).is_empty()
+    if self.call.optional_drawings
+      && map.ecef(owner).is_empty()
       && let Some(column) = map.drawing_property(owner)
     {
       self.missing_drawing(owner, column);
@@ -80,7 +81,7 @@ impl Session {
       if p.required {
         return None;
       }
-      if !map.null_plan(owner) {
+      if self.call.optional_drawings && !map.null_plan(owner) {
         self.missing_drawing(owner, column);
       }
       return Some(NOTHING);

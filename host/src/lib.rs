@@ -1131,7 +1131,7 @@ fn refused(mut report: Value, record_passes: bool) -> Value {
 ///     });
 ///     layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
 ///     let section = json!({
-///         "format": 3, "words_of_core": 4, "schema": layout["digest"], "words": {},
+///         "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
 ///         "properties": [["gate", "steps"]], "kinds": [], "texts": [],
 ///         "labels": [], "files": ["gate.rs"], "examples": [
 ///             {"name":"two","things":[{"kind":"gate","id":"A","values":{"geometry":[0,0],"steps":2}}],"expect":[]},

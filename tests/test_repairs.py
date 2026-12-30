@@ -160,8 +160,7 @@ def test_rebuild_the_stale_measurements_in_place(tmp_path: Path, field: str) -> 
     output = tmp_path / "measures/park-measures.wasm"
     output.parent.mkdir()
     good = (PARK / "measures/park-measures.wasm").read_bytes()
-    version = 3 if field == "format" else core.WORDS_OF_CORE
-    revision = f'"{field}":{version}'.encode()
+    revision = f'"{field}":3'.encode()
     assert revision in good
     output.write_bytes(good.replace(revision, revision[:-1] + b"2"))
     with pytest.raises(ValueError, match=f"Rebuild.*{field}"):

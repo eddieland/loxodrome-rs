@@ -126,6 +126,7 @@ impl BadAnswer {
 /// caller must never bring back a view that has expired.
 #[derive(Default)]
 pub(crate) struct Judgement {
+  pub(crate) optional_drawings: bool,
   // A selection spans a batch. A full sweep (including Live and checked
   // pieces) has no selection even when the host runs one job at a time.
   pub(crate) selection: Option<HashSet<Thing>>,
@@ -485,6 +486,7 @@ impl Session {
 
   pub(crate) fn start(&mut self, first: i32, second: i32) {
     self.clear();
+    self.call.optional_drawings = true;
     for thing in [first, second] {
       if let Some(thing) = self.touch(thing) {
         self.call.named.push(thing);
@@ -756,6 +758,7 @@ macro_rules! each_call {
       selected() -> i32;
       drop_map(map: i32) -> i32;
       begin(first: i32, second: i32) -> i32;
+      set_optional_drawings(enabled: i32) -> i32;
       has_column(property: i32) -> i32;
       place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_m: f64) -> i32;
       place_lat_ndeg(place: i32) -> f64;
@@ -822,6 +825,11 @@ pub fn drop_map(map: i32) -> i32 {
     session.drop_map(map);
     0
   })
+}
+/// Switch drawing semantics for a separately compiled measurement. Only the
+/// host can do this. Restore the returned setting when the measurement ends.
+pub fn set_optional_drawings(enabled: i32) -> i32 {
+  with(|s| i32::from(std::mem::replace(&mut s.call.optional_drawings, enabled != 0)))
 }
 /// Empty the shelves, and say what is judged now: one thing, or two.
 /// Use −1 for a missing second thing. Returns zero. During an active rule

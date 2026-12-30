@@ -79,6 +79,7 @@ pub struct Alone {
   store: Store<State>,
   instance: Instance,
   memory: Memory,
+  optional_drawings: i32,
   /// The rule that asks, and how many times the usual budget it may take.
   id: String,
   times: u32,
@@ -175,6 +176,19 @@ impl Running {
       for name in names(&part.facts).filter(called) {
         let made = instance.get_func(&mut store, name);
         let made = made.ok_or_else(|| format!("the module does not export {name}"))?;
+        // Leave matching editions linked directly, including all 0.1.0 pairs.
+        let made = if part.facts["optional_drawings"] == rule.facts["optional_drawings"] {
+          made
+        } else {
+          let enabled = i32::from(part.facts["optional_drawings"] == true);
+          let ty = made.ty(&store);
+          Func::new(&mut store, ty, move |mut caller, given, gives| {
+            let previous = session::set_optional_drawings(enabled);
+            let result = made.call(&mut caller, given, gives);
+            session::set_optional_drawings(previous);
+            result
+          })
+        };
         let made = if count { counted(&mut store, name, made) } else { made };
         linker.define(&store, "measure", name, made).map_err(said)?;
       }
@@ -354,6 +368,7 @@ impl Alone {
       store,
       instance,
       memory,
+      optional_drawings: i32::from(part.facts["optional_drawings"] == true),
       id: id.to_owned(),
       times,
       stopped: false,
@@ -386,7 +401,10 @@ impl Alone {
     let most = STEPS * u64::from(self.times);
     self.store.set_fuel(most).map_err(|error| wrong(said(error)))?;
     self.store.data_mut().refused = None;
-    if let Err(error) = made.call(&mut self.store, &given, &mut gives) {
+    let previous = session::set_optional_drawings(self.optional_drawings);
+    let result = made.call(&mut self.store, &given, &mut gives);
+    session::set_optional_drawings(previous);
+    if let Err(error) = result {
       self.stopped = session::read_status() != 1;
       let (text, line) = left(self.memory.data(&self.store)).unwrap_or_default();
       let mut why = text.unwrap_or_else(|| trapped(error, self.times));

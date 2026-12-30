@@ -1,6 +1,7 @@
 # What can I rely on in a rule?
 
-Keep source, settings, schema and examples together. Rebuild everything else.
+Keep source, settings, schema and examples together. A 0.1.x engine loads
+0.1.0 layouts, rules, measurements and kept runs without a rebuild.
 The [park comparison](rule-history.md) shows why. A stable promise can change.
 It takes a [frozen test](../tests/frozen), a [change note and a repair](rule-changes.md).
 Run `lox upgrade FOLDER` to preview mechanical edits.
@@ -48,10 +49,24 @@ Keep `lox check FOLDER`, `lox compile FILE --out FILE.wasm` (writes
 `schema.json` beside the module) and `lox try FILE` for Python.
 Zero means success. Read diagnostics on failure.
 
+## Repaired wrong pass in 0.1.1
+
+A search could pass after skipping a neighbour with no drawing. Even in
+a 0.1.0 module, `near` and `near_if_covered` now keep breaches among
+drawn neighbours and give a single `missing_value` gap naming an undrawn
+neighbour in place of a pass or empty answer. A coverage window cannot
+locate that neighbour. A replay can therefore disagree with a kept pass.
+Choose `near_drawn` explicitly for a rule about the surveyed subset.
+
+Old modules still read omission and null alike and stop on a finding
+without a place or pin. New builds on schemas with optional drawings
+distinguish omission from null and give a gap for a missing automatic
+pin. The [module declaration](../contract.md#package-and-engine-versions)
+tells hosts which behaviour to use. Both use core revision 3.
+
 ## Expect change
 
-- Rebuild generated kinds, layout JSON, measurements and Wasm together.
-  Module bytes, imports, budgets and the host protocol can change on any build.
+- Module bytes, imports and budgets can change on a new build.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
 - Ignore extra JSON fields. Wording, order, text output, timings and digests
