@@ -40,6 +40,11 @@ jobs:
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           python3 .github/scripts/review.py ci
 
+      - name: Check that both uploads wait for the one reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/review.py reviewers
+
       - name: Check versions without requiring a tag or main CI
         if: github.event_name == 'workflow_dispatch'
         run: python3 .github/scripts/version.py check
