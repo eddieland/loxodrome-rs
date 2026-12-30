@@ -58,7 +58,12 @@ def main() -> None:
         )
         remove(SOURCE, "!limit &&", "", "a_list_searches_around_each_member_and_follows_parents")
         remove(SOURCE, "search |= part.search;", "", "a_measurement_cannot_hide_a_search")
-        remove(SOURCE, "if kind == NOT_HERE", "if false", "a_list_with_an_unknown_member_never_shrinks")
+        remove(
+            SOURCE,
+            "if t != first && map.kind(t) == NOT_HERE",
+            "if false",
+            "a_list_with_an_unknown_member_never_shrinks",
+        )
         remove(SOURCE, "while next < rows.len()", "while next < ends", LINKS)
         remove(SOURCE, "if seen.insert(t)", "if seen.insert(t) || true", LINKS)
         remove(SOURCE, "if rows.len() >= self.budget", "if false", LINKS)
