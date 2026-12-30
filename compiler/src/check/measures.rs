@@ -272,6 +272,8 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<(u32, Type)> {
+    // A for loop can compile a search directly, without making a list.
+    self.shared.used.calls.insert(mode.to_owned());
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,

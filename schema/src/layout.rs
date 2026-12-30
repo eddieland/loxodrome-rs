@@ -127,15 +127,26 @@ pub struct Kind {
 }
 
 impl Kind {
-  /// A plan operation can need a missing drawing. Only property names
-  /// that hide these methods prevent exposing them on the owner.
+  /// Fields with any of these names hide the owner-level plan methods.
+  pub const PLAN_METHODS: &[&str] = &[
+    "place",
+    "length",
+    "start",
+    "end",
+    "places",
+    "nearest",
+    "distance_to",
+    "holds",
+    "square_meters",
+  ];
+
+  /// An optional drawing still gives the owner its spatial methods.
   pub(crate) fn spatial_base(&self) -> &str {
-    if self.properties.keys().any(|name| {
-      matches!(
-        name.as_str(),
-        "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
-      )
-    }) {
+    if self
+      .properties
+      .keys()
+      .any(|name| Self::PLAN_METHODS.contains(&name.as_str()))
+    {
       "none"
     } else {
       &self.shape

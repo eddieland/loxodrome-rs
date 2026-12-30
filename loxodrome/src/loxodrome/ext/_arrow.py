@@ -421,6 +421,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("limit_certain", pa.bool_()),
             ("limit_alternatives", pa.list_(text)),
             ("limit_where", pa.map_(text, text)),
+            ("no_place", pa.bool_()),
             ("lat_ndeg", integer),
             ("lon_ndeg", integer),
             ("shown", pa.list_(point)),

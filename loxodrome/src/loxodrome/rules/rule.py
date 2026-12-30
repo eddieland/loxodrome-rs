@@ -399,7 +399,10 @@ class Measured:
         return cls(None)
 
     def at(self, place: Ground) -> Measured:
-        """Pin a finding to this place. The default is the subject's first position.
+        """Pin a finding to this place.
+
+        The default is the subject's first position.
+        When no kind in the key declares geometry, the default gives no pin.
 
         Use a place from the current judgement. A coordinate tuple or other
         value that is not a Ground raises SchemaError.
@@ -589,11 +592,12 @@ class Expected:
         return self
 
 
-def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
+def fails(on: str, value: Value, *, at: tuple[float, float] | None = None, **shown: tuple[float, float]) -> Expected:
     """Expect a finding on a subject, link or emitted key.
 
     Use `"A"` or `"A/B"` without the rule prefix. Give a count or a
-    quantity such as `mm(299)`. The pin `at` and any named places from
+    quantity such as `mm(299)`. Omit `at` to require a finding without
+    a pin when no kind in the key declares geometry. The pin `at` and any named places from
     `show` are local (east, north) pairs in metres. Use `.breaking(name)`
     to check which of several limits broke. An exact limit can expect
     `mm(1500.3)`. Use `.within(mm(0.2))` to allow variation in that
@@ -666,7 +670,7 @@ def _no_value(value: object) -> None:
 
 
 def _expected(one: Expected) -> dict[str, Any]:
-    if one.at is None:
+    if one.value is None:
         return {"on": one.on, "reason": one.reason}
     return {
         **({"limit": one.limit} if one.limit else {}),

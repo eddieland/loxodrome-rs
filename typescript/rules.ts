@@ -609,7 +609,7 @@ export interface Measured<T extends Value> {
   readonly soFar?: true;
   readonly lowerBound?: readonly [BoundReason, Thing];
   readonly upperBound?: readonly [BoundReason, Thing];
-  /** Where a finding points. Without it, at the first position of what is judged. */
+  /** The default uses the first subject’s first position, or no pin if no kind in the key declares geometry. */
   readonly at?: Ground;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
   readonly show?: Readonly<Record<string, Ground>>;
@@ -742,7 +742,7 @@ export interface Expected {
   readonly limit?: string;
   readonly tolerance?: Value;
   readonly value?: Value;
-  readonly at?: Position;
+  readonly at?: Position | null;
   readonly shown?: Readonly<Record<string, Position>>;
   readonly reason?: Reason | "schema";
 }
@@ -776,8 +776,8 @@ function expected(data: Expected): ExampleCheck {
   };
 }
 
-/** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
-export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string): ExampleCheck =>
+/** Omit the pin to require no place. Give pins and shown places in metres east and north. */
+export const fails = (on: string, value: Value, at: Position | null = null, shown: Readonly<Record<string, Position>> = {}, limit?: string): ExampleCheck =>
   expected({ on, value, at, shown, ...(limit && { limit }) });
 
 /** No verdict on this thing, and why. */

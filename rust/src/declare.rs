@@ -393,8 +393,9 @@ impl Example {
   /// See [the check](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs).
   /// Give the key after the rule id, e.g. `A/B` for a link or `A@B`
   /// for an emission. [Escape](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md) punctuation in ids.
-  pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
-    self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
+  /// Pass `None` to require no pin when no kind in the key declares geometry.
+  pub fn fails<T: Value>(self, on: &str, value: T, at: impl Into<Option<(f64, f64)>>) -> Self {
+    self.expect(json!({"on": on, "value": plain(value), "at": at.into(), "shown": {}}))
   }
   /// Allow variation in the last expected reading. The verdict must still
   /// match.

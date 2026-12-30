@@ -32,7 +32,17 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 }
 ```
 
+The [`lox find` report](docs/find.md) keeps rule hits separate from the
+`measurements` catalogue in JSON format 1. Measurement search leaves
+rule filters, scores and evidence unchanged. A declaration alone gives
+no evidence of a compiled call.
+
 For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
+
+The optional `lox.calls` section lists the library calls resolved by
+the compiler as JSON strings such as `"near"` and `"Line.places"`.
+It supplies examples for `lox find`. Like `lox.reports`, it changes the
+module digest and has no effect on execution.
 
 - **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
 - **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
@@ -43,6 +53,30 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 - **`severity`** is `info`, `warning` (also if it is left out) or `error`. **`range`** is what others may set the limit to, in its unit; without it they may not. **`trial`** and **`when`** are said to the host, in the facts. The engine does nothing with them: a host puts what a rule on trial says apart, and a page runs each rule at its time. [How they get here](#the-file-beside-a-rule-and-a-profile).
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
+
+### Findings without a map pin
+
+Use the ordinary default place for a permit. If **every concrete kind in
+the key** declares no geometry, the default gives `"at": null, "no_place": true`.
+Check the first subject, the other end of a judged link and any emitted target.
+Extra names and shown places do not change the key. An explicit pin still
+wins and must resolve. Never substitute a named subject's position.
+
+If any of those kinds declares geometry, including optional or inherited
+geometry, the default still needs the first position of the first subject.
+For a permit linked to a post, give a pin explicitly. The engine cannot
+choose a point on the post for the author. A missing or unusable drawing
+does not change the kind. Keep read failures, schema gaps and invalid pins
+as before. Save the distinction when rechecking a passing measurement.
+A null `at` without `no_place`, as on some schema findings, means the
+position is unavailable. Readers must not infer the kind from that null.
+
+In an example, `{"on":"P","value":1,"at":null}` requires a finding without
+a pin. A coordinate pair still requires a real pin. Keep `at` present on
+findings, omit it on gaps and check named places separately. Format 3
+and core revision 3 stand. No new word or handle is needed. Earlier hosts
+reject the null example when reading the rule. Without such an example
+they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
@@ -341,7 +375,7 @@ The trade-off is lost verdicts near the edge and, without a justified link bound
 
 This is an optional host protocol. The module format, words and ordinary whole-map calls stay the same. The source has one JSON snapshot, including any [coverage claim](#map-coverage). Rules must be deterministic, use handles only as handles and retain no state between judgements. A worker cannot prove that the source itself saw every row. The participants are trusted. [Digests](#what-a-digest-is) detect mix-ups.
 
-* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. An optional empty section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Hosts can ignore or strip both diagnostic sections.
+* [`lox fuzz`](docs/fuzz.md) uses a separate diagnostic runner that can examine rules before example checks pass. It generates ordinary row maps and adds no guest imports. An external [reference command](docs/fuzz.md#compare-with-a-command) receives one such map per process (`cmd:`) or one `{"id": string, "map": rows}` per line (`stream:`). A stream replies with the matching `id` and `findings` on one line. The shared compiler emits an optional custom section `lox.literals` for this tool, separate from `rule`. Each JSON array entry gives `file`, `line`, `column`, `count`, `of`, `unit`, `factor`, `constant` (the number comes from a file-level definition) and `site` (zero-based code body and byte offset within that body, including locals). Only diagnostic copies use the offsets. The optional section `lox.asks_known` marks rules that explicitly test what is known, even when the compiled operation is an ordinary property read. Its JSON array lists the zero-based indices in `properties` passed to `Thing.knows`. Older modules have an empty marker without the indices. Hosts can ignore or strip both diagnostic sections.
 * `lox try` and `lox fuzz` measure branch coverage on a diagnostic copy of the module. Coverage leaves verdicts and the step budget of the original unchanged. The JSON field `branches` contains the total number of sides, every missing side and an incomplete count.
 * Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check all three link words at run time, including a count of zero. A breach during work stops the rule on that piece.
 * To collect [passing keys](#reports), set `record_passes: true` in each rule's inputs before cutting. Omit it by default. The plan, workers and merger must agree. A comparison blocked by `outside_coverage` gives a gap and contributes no passing key on the worker or in the joined report. Keep a job's `said.passed` even for a job with only passes. A job with no measurements can have status `passed` and no keys. Use the joined report for the final list.
@@ -384,7 +418,7 @@ Its memory then has, at these bytes, little-endian:
 | At | Type | For | What |
 | --- | --- | --- | --- |
 | 16 | `f64`, or `i64` if the limit is a whole number | 0 | The value, in the smallest unit |
-| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` |
+| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` or [no pin](#findings-without-a-map-pin) |
 | 28 | `i32` | 0 | Below 1: nothing more to show. Else the address of a list: how many (`i32`), 4 bytes of anything, the address (`i32`) of the entries. Each has 16 bytes: the number in `labels`, and at 8 the place |
 | 32 | `i32` | 2 | The reason: 0 `missing_value`, 1 `missing_link`, 2 `missing_thing`, 3 `missing_height`, 4 `too_short`, 5 `not_in_data`, 6 as a measurement said, 7 `beyond_reach`, 8 `arithmetic`, 9 `cannot_measure`, 10 `horizon` |
 | 36 | `i32` | 2 | What the next number is: 0 a text, 1 a thing, 2 a thing that lacks a property |
@@ -479,7 +513,7 @@ Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
 A successful extension opts that line into route evidence and
 source-specific missing heights. Other lines in the same judgement
 keep their own behaviour. Format 3 and core
-revision 3 still apply. An older engine refuses the unknown import.
+revision 3 still apply. Earlier hosts refuse the unknown import.
 
 `line_extend(line, first, last) -> i32` appends an inclusive run of
 one to 256 consecutive live place handles, in increasing handle order.
@@ -525,8 +559,10 @@ the first judged thing. These appends produce no individual reads in
 
 A finding pinned to a line built with `line_extend` adds `constructed`,
 the ordered list of positions in the same integer nanodegree objects
-as `at`. A line made with `line_add` alone keeps the original pin
-without a route, even inside a measurement. Replay compares the whole
+as `at`. For a finding with `no_place`, take the line of the first
+shown place on such a line, in label order. The place stays in
+`shown` and `at` stays null. A line made with `line_add` alone keeps
+the original pin without a route, even inside a measurement. Replay compares the whole
 report, including the presence or absence of the route. The pin and
 route add no subjects or key parts. The judged ids, emission target
 and explicit names still apply.
@@ -678,8 +714,8 @@ bad rows. Packed rows reserve a zero vertex count for absence.
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
 
 For a pin on a line built with `line_extend`, `constructed` gives the ordered vertices.
-Each has `lat_ndeg` and `lon_ndeg`, as does `at`. The vertices do not change
-the key or subjects.
+With `no_place`, it gives the vertices of the first such line in `shown` by label.
+Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 

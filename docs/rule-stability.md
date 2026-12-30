@@ -41,7 +41,10 @@ main `stopped` list even if its settings say `trial = true`.
 Keep `findings`, `gaps`, `stopped`
 and their counterparts in `tried`. A rule finding gives `rule`, `key`,
 `subjects`, `measured`, `unit`, `severity`, `limit.value` and `at`
-(`lon_ndeg`, `lat_ndeg`). A gap gives `rule`, `key`, `subjects`, `reason`
+(`lon_ndeg`, `lat_ndeg`). A finding on kinds without drawings can now
+give `at: null` with `no_place: true` where the rule used to stop.
+Check for coordinates before plotting and keep the finding in lists.
+A gap gives `rule`, `key`, `subjects`, `reason`
 and `about`. Keep repeated keys. Join escaped subject ids with `/` after the
 rule id for a single subject or link.
 See [escaping and schema findings](results.md).
