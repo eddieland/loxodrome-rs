@@ -27,6 +27,7 @@ from loxodrome.rules.fuzz.search import CHECKS
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add the source and replay options to lox."""
     parser = commands.add_parser("fuzz", help=__doc__, description=__doc__)
+    parser.set_defaults(structured=False)
     parser.add_argument("source", type=Path, help="rule in rules/ or folder with schema.toml")
     parser.add_argument("--schema", type=Path, help="schema.toml for a compiled .wasm file")
     parser.add_argument(
