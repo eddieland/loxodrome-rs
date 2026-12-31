@@ -56,6 +56,13 @@ impl Space {
   /// Curvature of the Earth in 1/m, a little more than there is anywhere. It
   /// only widens a box of candidates, so it can never lose a neighbour.
   pub(crate) const CURVATURE: f64 = 1.0 / 6.3e6;
+
+  /// So far apart in a straight line may two places be that lie this near in
+  /// a plane, in meters. A plane shortens a length by a few parts in
+  /// 1,000,000. This also only adds candidates.
+  pub(crate) fn reach_m(within_m: f64) -> f64 {
+    within_m * 1.001 + 0.01
+  }
 }
 
 impl Space {
@@ -194,6 +201,16 @@ impl Space {
   pub(crate) fn chart(self, at: GridPosition) -> Gnomonic {
     match self {
       Self::WGS84 => Gnomonic::at(at),
+    }
+  }
+
+  /// So far apart in a [chart](Self::chart) can two places of a shell be that
+  /// lie this near in a [plane](Self::plane), both in micrometers.
+  pub(crate) fn chart_um(self, plane_um: f64) -> i64 {
+    match self {
+      // In this cap central projection stretches a chord by at most 1.12.
+      // The search plane keeps at least 95% of it. Round out for both grids.
+      Self::WGS84 => (plane_um * 1.25) as i64 + 5,
     }
   }
 
@@ -397,6 +414,44 @@ mod tests {
         let room = length * length * Space::CURVATURE / 8.0;
         let bulge = chord_m(middle, SPACE.middle(a, b));
         assert!(bulge > 0.0 && bulge < room, "{lat}: {bulge} of {room} m");
+      }
+    }
+  }
+
+  #[test]
+  fn a_search_reaches_what_a_plane_draws_nearer_than_it_is() {
+    assert_eq!(Space::reach_m(0.0), 0.01);
+    assert!((Space::reach_m(1_000.0) - 1_001.01).abs() < 1e-9);
+    for lat in [0, 45 * NDEG, 89 * NDEG] {
+      let mower = at(lat, 0);
+      let plane = SPACE.plane(mower);
+      for step in [1_000, NDEG / 1_000, 179 * NDEG / 1_000] {
+        let shed = SPACE.place(at(lat - step, 0));
+        let seen = plane_distance_um([0, 0], plane.project(shed)) / 1e6;
+        let apart = chord_m(SPACE.place(mower), shed);
+        assert!(
+          apart <= Space::MAX_EXTENT_M && apart <= Space::reach_m(seen),
+          "{lat} {step}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_chart_has_room_for_a_search_at_its_far_corner() {
+    assert_eq!((SPACE.chart_um(0.0), SPACE.chart_um(1_000.0)), (5, 1_255));
+    for lat in [0, 45 * NDEG, 84 * NDEG] {
+      let chart = SPACE.chart(at(lat, 0));
+      let mower = at(lat - 5_370_000_000, 0);
+      let plane = SPACE.plane(mower);
+      let from = chart.project(SPACE.place(mower)).unwrap();
+      for [north, east] in [[1, 0], [-1, 0], [0, 1], [1, 1]] {
+        for step in [100, NDEG / 100, NDEG / 9] {
+          let shed = SPACE.place(at(mower.lat_ndeg + north * step, east * step));
+          let seen = plane_distance_um([0, 0], plane.project(shed));
+          let drawn = plane_distance_um(from, chart.project(shed).unwrap());
+          assert!(drawn <= SPACE.chart_um(seen) as f64, "{lat} {step}: {drawn} of {seen}");
+        }
       }
     }
   }

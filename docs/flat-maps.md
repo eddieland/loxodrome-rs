@@ -126,6 +126,14 @@ work moves less of them.
 
 - **E1** adds the second variant of `Space`. A flat point is `[x, y, 0]` in
   metres, so straight distances and the search tree need no other code.
+- E1 must not take the 200 µm of `grid_um` for a bound on longitude and
+  latitude. A place on a long edge stands on the curve and not on the chord. A
+  reader found one 421 µm beside its projected segment. On edges of 20 km a
+  sweep found 121 µm with the plane at one end, and 25 mm with the plane
+  20 km away. A flat plane has no such curve, so there rounding is all.
+- `meet_itself` (`engine/src/meet.rs:168`) takes the WGS84 allowance and is
+  told no space. The engine asks `meet_itself_within`. Only tests and other
+  crates call the short form.
 - **E2** converts counts to micrometres and stores those. A packed map has no
   room for an origin, so `rows/packed` refuses a flat schema until T5.
 - **E3** also changes the key of a finding inside a segment. `#i:lon:lat`
@@ -140,6 +148,9 @@ work moves less of them.
   inches. The tolerances still follow the resolution of the schema. Otherwise
   `lox check` could pass a rule that `lox judge` answers differently.
   `north_up` follows point 3.
+- E4 also hands a space to `engine/src/example.rs:341` and to `drawn_at` in
+  `engine/src/measure.rs:97`, which say WGS84 themselves.
+  `engine/src/example.rs:612` reads a pin back in billionths of a degree.
 - **E5** cannot rely on `reads`. An interpreted rule records it only for pair
   searches and a measurement module never does. In `tests/park`, `slide_total`
   calls `leaning`, and only the module of `leaning` imports `direction_deg`.
@@ -179,9 +190,17 @@ needs to, it says so in its pull request and that text goes into Z.
   carries the origin. Joining already refuses a reply from another origin,
   because the run stamp digests the whole map. T4 tests that and puts the
   origin into the joined report.
+- T4 and T5 both read omitted rows, T4 in a piece and T5 in a kept map.
+  `engine/src/map/omitted.rs:64` checks their coordinates through
+  `check_grid` (`engine/src/map.rs:1396`) while it reads them, before there is
+  a map to ask, so it says WGS84. Whichever comes first moves the check behind
+  the header.
 - **T5** has two formats without room for an origin. The snapshot refuses
   unknown fields and a packed map starts with only the schema digest. Old
   CRS84 files must still open.
+- **T3** hands a space to `engine/src/fuzz.rs:792`,
+  `engine/src/fuzz/scenarios.rs:294` and `fuzz_xy`
+  (`python/src/lib.rs:733`). They draw on WGS84 today.
 - **T2** writes no longitude, latitude or CRS84 label for a flat finding.
 
 ### Stage 4: tell a new reader
@@ -199,6 +218,18 @@ describes what there is.
   `engine/src/along/nearest.rs` cannot overflow.
 - **Several frames in one map,** transforms, units finer than 1 µm and a
   declared north.
+
+### Older faults in `Space::offset`
+
+Both were there before P1, which changes no answer. They need a change of
+their own.
+
+- **Hosts can disagree at 20 km.** `drawn_at(0, 0, 0, [2431, 19851.706198712494])`
+  gives a place natively and none in WebAssembly. `hypot` differs there in its
+  last bit, and the limit is compared without room.
+- **Longitude 180 stays 180.** An offset from longitude 180 that is zero, or too
+  small for one step of the grid, gives +180°, which `check` refuses.
+  Everything larger is wrapped.
 
 ## Reviews
 

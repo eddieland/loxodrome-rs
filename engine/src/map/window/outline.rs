@@ -25,12 +25,10 @@ pub(super) struct Outline {
 }
 
 impl Outline {
-  pub(super) fn read(mut shell: Vec<[i64; 2]>) -> Result<Arc<Self>, String> {
+  pub(super) fn read(space: Space, mut shell: Vec<[i64; 2]>) -> Result<Arc<Self>, String> {
     if shell.first() == shell.last() {
       shell.pop();
     }
-    // Whoever reads a shell does not hand over the space of its map.
-    let space = Space::WGS84;
     let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
     let positions = project(space, &lat, &lon)?;
     check_shape(Shape::Area, &positions, Space::MAX_CORNER_M)?;
@@ -79,9 +77,7 @@ impl Outline {
       .map(|[a, b]| (a - u).abs() + (b - v).abs())
       .max()
       .unwrap_or(0);
-    // In this cap central projection stretches a chord by at most 1.12.
-    // The search plane keeps at least 95% of it. Round out for both grids.
-    let pad = ((span as f64 + radius_um) * 1.25) as i64 + 5;
+    let pad = self.space.chart_um(span as f64 + radius_um);
     if self.interior.as_ref().is_some_and(|grid| grid.holds([x, y], pad)) {
       return true;
     }
@@ -231,7 +227,7 @@ mod tests {
         [(radius * angle.cos()) as i64, (radius * angle.sin()) as i64]
       })
       .collect();
-    let outline = Outline::read(ring).unwrap();
+    let outline = Outline::read(Space::WGS84, ring).unwrap();
     let mut fast = 0;
     let mut state = 1905_u32;
     let mut coordinate = || {

@@ -59,7 +59,7 @@ impl Extent {
 /// Same conservative test for an omitted outline as for a tree leaf.
 pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bool {
   Extent::of(positions)
-    .wider(within_m * 1.001 + 0.01)
+    .wider(Space::reach_m(within_m))
     .meets(&Extent::of(other))
 }
 
@@ -144,8 +144,7 @@ impl Tree {
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
     let mut found = Vec::new();
     if !positions.is_empty() && !self.things.is_empty() {
-      // A plane shortens a length by a few parts in 1,000,000.
-      let wanted = Extent::of(positions).wider(within_m * 1.001 + 0.01);
+      let wanted = Extent::of(positions).wider(Space::reach_m(within_m));
       self.search(&wanted, 0, &self.things, &mut found);
     }
     found
