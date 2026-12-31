@@ -292,6 +292,7 @@ test-wasm: test-try test-typescript ## Judge the small map with what a page load
 	$(MAKE) wasm-checks
 wasm-checks: page-rules
 	node tests/wasm.mjs
+	node tests/addresses.mjs
 	node tests/along.mjs
 	node tests/when.mjs
 	node tests/page-profile.mjs

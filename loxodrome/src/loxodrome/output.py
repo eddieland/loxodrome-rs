@@ -277,7 +277,9 @@ def machine(args: argparse.Namespace) -> Generator[None]:
                 and getattr(args, "status", 2) in (1, 2, 5)
                 and not args.result.get("stopped")
             ):
-                lines = [s for s in message.splitlines() if not s.startswith(("Ruff may rewrite", "Building "))]
+                lines = [
+                    s for s in message.splitlines() if not s.startswith(("Ruff may rewrite", "Building ", "note: "))
+                ]
                 if lines:
                     for line in lines:
                         issue = problem(line.removeprefix("lox-compile: "), "Fix the diagnostic and retry.")

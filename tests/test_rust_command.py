@@ -219,6 +219,45 @@ def test_the_choice_of_a_format(mill: Pair) -> None:
     assert mill.same("types .", 0, LOX_OUTPUT="json").startswith('{"cli"')
 
 
+def test_a_map_in_scratch_files(mill: Pair, tmp_path: Path) -> None:
+    """LOX_PAGING=always pages where the disk can, and says so where it cannot."""
+    env = {"LOX_PAGING": "always", "TMPDIR": str(tmp_path)}
+    judge = "judge . --map map.json"
+    for line in (
+        judge,
+        f"{judge} --text",
+        f"--json {judge} --jobs 2",
+        f"{judge} --json --spill .",
+        f"--json {judge} --spill .",
+    ):
+        usual = mill.same(line, 4)
+        assert mill.same(line, 4, **env) == usual, line
+    assert not list(tmp_path.iterdir())
+    for line, code in (
+        ("judge . --map broken.json", 3),
+        ("--json judge . --map broken.json", 3),
+        ("--json judge . --map map.json --profile broken.toml", 2),
+        (f"{judge} --keep paged.lox", 4),
+    ):
+        mill.same(line, code, **env)
+    for form in ("", "--json "):
+        mill.same(form + judge, 2, LOX_PAGING="on")
+    # A limit for files is one reason not to page.
+    for line in (judge, f"--json {judge}"):
+        done = [
+            subprocess.run(
+                ["sh", "-c", f"ulimit -f 20000; exec {program} {line}"],
+                cwd=side,
+                env={**os.environ, **env},
+                capture_output=True,
+            )
+            for program, side in ((LOX, mill.python), (RUST, mill.rust))
+        ]
+        assert [run.returncode for run in done] == [4, 4], done
+        assert _built(done[0].stdout) == _built(done[1].stdout) and _built(done[0].stderr) == _built(done[1].stderr)
+        assert sys.platform != "linux" or b"note: The map stays in memory" in done[1].stderr
+
+
 def test_a_first_map_and_budgets(tmp_path: Path) -> None:
     pair = _mill(tmp_path)
     rows = (pair.python / "map.json").read_bytes()
