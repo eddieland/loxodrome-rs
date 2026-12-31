@@ -2,6 +2,8 @@
 //! names fixed slots, never paths. The wheel supplies zlib from Python.
 
 mod compare;
+#[cfg(test)]
+mod contract_tests;
 #[cfg(feature = "replay")]
 mod native;
 use loxodrome_digest::digest;

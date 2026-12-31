@@ -420,6 +420,9 @@ fn put<T>(_: usize, _: T) {
 }
 
 #[cfg(test)]
+mod contract_tests;
+
+#[cfg(test)]
 mod tests {
   use super::*;
   use crate::AnyThing;
