@@ -697,10 +697,9 @@ fn crowds() -> [Value; 2] {
 }
 
 /// Each of 600 things, one after the other, with the whole example again: that
-/// took ten minutes.
+/// took ten minutes. `takings_tests` counts the tries.
 #[test]
 fn an_example_with_very_many_things() {
-  let begun = std::time::Instant::now();
   let told = tried(
     "crowd",
     ("min_depth_mm", 200),
@@ -709,8 +708,6 @@ fn an_example_with_very_many_things() {
     &SOME,
   );
   says(&told, "look", &[]);
-  // Some seconds, and minutes if each of them is tried.
-  assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
 }
 
 #[test]
@@ -729,6 +726,7 @@ fn a_guess_is_found_among_very_many_things() {
 }
 
 /// The value of each of them is tried, but not against each finding.
+/// `takings_tests` counts these too.
 #[test]
 fn an_example_with_very_many_findings() {
   let mut many = example(199, true);
@@ -741,7 +739,6 @@ fn an_example_with_very_many_findings() {
     one
   };
   many["expect"] = ids.iter().map(on).collect();
-  let begun = std::time::Instant::now();
   let told = tried(
     "all-fail",
     ("min_depth_mm", 200),
@@ -750,7 +747,6 @@ fn an_example_with_very_many_findings() {
     &SOME,
   );
   says(&told, "wrong", &[]);
-  assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
 }
 
 #[test]
