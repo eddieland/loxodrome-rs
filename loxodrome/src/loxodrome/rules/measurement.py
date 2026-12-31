@@ -208,7 +208,19 @@ def line_through(places: Iterable[Place], /) -> Line:
         raise
 
 
-def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
+@typing.overload
+def near(
+    kind: type[_Near], to: Place | Thing, within: Length, /, *, once_per_pair: typing.Literal[False] = False
+) -> Sequence[_Near]: ...
+
+
+@typing.overload
+def near(
+    kind: type[_Near], to: _Near, within: Length, /, *, once_per_pair: typing.Literal[True]
+) -> Iterable[_Near]: ...
+
+
+def near(kind: type[_Near], to: Place | Thing, within: Length, /, *, once_per_pair: bool = False) -> Iterable[_Near]:
     """Find things of this kind within a plan distance, nearest first.
 
     Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
@@ -218,12 +230,20 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     of the requested kind leaves the matches available. A breach stands,
     but a pass or empty return becomes a gap naming that row.
 
+    In a direct `for` loop, use `once_per_pair=True` when judging every
+    member of the same kind. Only neighbours with a larger id are yielded.
+    Leave it out when each subject needs all its neighbours.
+
     A missing table, an incomplete survey or a rejected row can raise
     NoVerdict, including during iteration. A prefix can still be usable.
     Wrong argument types raise TypeError. Use inside a judgement only.
     """
     result = _near(kind, to, within, False)
     assert result is not None
+    if once_per_pair:
+        if not isinstance(to, kind):
+            raise SchemaError("once_per_pair needs a thing of the kind being searched")
+        return (other for other in result if to.precedes(other))
     return result
 
 
@@ -249,7 +269,7 @@ def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> 
 
 
 def _near(
-    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False
+    kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool, *, drawn: bool = False, pair: bool = False
 ) -> Sequence[_Near] | None:
     try:
         kinds: list[type[Thing]] = _now.kinds if hasattr(_now, "kinds") else []
@@ -264,7 +284,10 @@ def _near(
             if issubclass(one, kind):
                 core.list_add(numbers, number)
         core.why()
-        if drawn:
+        find: Callable[[int, int, float], int]
+        if pair:
+            find = core.near_pair
+        elif drawn:
             find = core.near_place_drawn if isinstance(to, Place) else core.near_thing_drawn
         elif if_covered:
             find = core.near_place_if_covered if isinstance(to, Place) else core.near_thing_if_covered
