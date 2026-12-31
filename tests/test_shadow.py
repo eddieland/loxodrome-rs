@@ -167,3 +167,19 @@ def test_changed_evidence_is_visible_when_readings_match() -> None:
     result = dict(compare(active, candidate), active=active, candidate=candidate, map_digest="abc")
     text = "\n".join(lines(result))
     assert "changed" in text and "warning" in text and "error" in text
+
+
+def test_offline_output_cannot_replace_candidate_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "park.json"
+    source.write_text("{}")
+    settings = tmp_path / "candidate/rules/post_near.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("max_gap_mm = 500")
+    monkeypatch.chdir(tmp_path)
+    empty = dict(cli=dict(exit=0, problems=[]), builds={}, findings=[], stopped=[], gaps=[])
+    monkeypatch.setattr(shadow, "_judge", lambda *args: empty)
+    args = ["shadow", "park", "candidate", "--map", str(source), "--html", str(settings)]
+    assert command.run(args, "text", "--text") == 2
+    assert "separate" in capsys.readouterr().err and settings.read_text() == "max_gap_mm = 500"

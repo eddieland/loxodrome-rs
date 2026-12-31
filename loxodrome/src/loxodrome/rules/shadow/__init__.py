@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -19,8 +20,10 @@ from .display import lines
 
 def run(args: argparse.Namespace) -> int:
     """Use judge's own builds, diagnostics and exits on a single snapshot."""
-    if args.html and any(args.html.resolve() == path.resolve() for path in (args.map, args.accepted) if path):
-        raise SchemaError("Choose a separate output file for the comparison.")
+    if args.html:
+        target = args.html.resolve()
+        if any(target == file.resolve() for file in _inputs(args)):
+            raise SchemaError("Choose a separate output file for the comparison.")
     entries = accepted.load(args.accepted) if args.accepted else None
     rows = args.map.read_bytes()
     digest = core.digest(rows)
@@ -57,6 +60,15 @@ def run(args: argparse.Namespace) -> int:
     return status
 
 
+def _inputs(args: argparse.Namespace) -> Iterator[Path]:
+    yield args.map
+    if args.accepted:
+        yield args.accepted
+    for folder in (args.active, args.candidate):
+        for pattern in ("*.toml", "*.py", "rules/*.py", "rules/*.toml", "measures/*.wasm"):
+            yield from folder.glob(pattern)
+
+
 def _judge(folder: Path, snapshot: Path, digest: str) -> Record:
     # Separate interpreters isolate imports, in particular two projects
     # that both use "from kinds import Post" and the same helper names.
@@ -66,7 +78,7 @@ def _judge(folder: Path, snapshot: Path, digest: str) -> Record:
         re.search(rb"(?m)^\s*(?:from\s+kinds\s+import|import\s+kinds\b)", file.read_bytes())
         for file in (folder / "rules").glob("*.py")
     )
-    command = [sys.executable, "-c", "from loxodrome.console import main; raise SystemExit(main())"]
+    command = [sys.executable, "-m", "loxodrome.rules.command"]
     flags = ["--json", "judge", "--record-passes", "--record-skips", f"--map={snapshot}", "--"]
     child = subprocess.run(
         [*command, *flags, "." if local else str(folder)], cwd=folder if local else None, stdout=subprocess.PIPE
