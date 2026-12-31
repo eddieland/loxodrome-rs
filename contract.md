@@ -423,7 +423,7 @@ Division by either signed zero leaves an arithmetic gap. The existing
 
 A bearing is a direction in [0°, 360°), stored locally as whole
 nanodegrees. Multiply degrees by 10⁹ or an angle in millidegrees by 10⁶.
-Check the range, round halfway away from zero and reduce modulo
+Check the range, round to nearest with ties to even and reduce modulo
 360,000,000,000 to a nonnegative remainder. To add a turn, reduce the
 turn first, then reduce the sum. For `a.turn_to(b)`, subtract a from b.
 Subtract one circle above 180,000,000,000 or add one circle at or below

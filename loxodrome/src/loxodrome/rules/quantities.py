@@ -154,6 +154,10 @@ class Quantity(_Reading):
             raise TypeError(f"{unit.symbol} measures {unit.kind.__name__}, not {type(self).__name__}")
         return unit.symbol
 
+    @overload
+    def count(self, unit: str) -> float: ...
+    @overload
+    def count(self, unit: Unit[Self]) -> float: ...
     def count(self, unit: str | Unit[Self] | None = None) -> float:
         """Return the count in this unit without rounding. Unknown units raise SchemaError."""
         if unit is None:
@@ -373,8 +377,13 @@ class Bearing(_Reading):
 
     def __init__(self, direction: float | Angle) -> None:
         value = direction._base * 1_000_000 if isinstance(direction, Angle) else direction * 1_000_000_000
-        self._base = whole(_checked(value)) % 360_000_000_000
+        # Ties to even commute with adding any whole number of turns.
+        self._base = round(_checked(value)) % 360_000_000_000
 
+    @overload
+    def count(self, unit: str) -> float: ...
+    @overload
+    def count(self, unit: Unit[Angle]) -> float: ...
     def count(self, unit: str | Unit[Angle] | None = None) -> float:
         """Return the direction in degrees or millidegrees."""
         if unit is None:

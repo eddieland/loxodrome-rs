@@ -1097,7 +1097,9 @@ impl Body<'_, '_> {
   pub(super) fn bearing(&mut self, at: Span, out: &mut Vec<Op>) {
     self.exact(at, out);
     out.extend([
-      Op::Own(Own::Whole),
+      // A full turn is an even number of nanodegrees. Ties stay on
+      // the same side of the grid even when the input changes sign.
+      Op::W(W::F64Nearest),
       Op::W(W::I64TruncF64S),
       Op::W(W::I64Const(360_000_000_000)),
       Op::W(W::I64RemS),

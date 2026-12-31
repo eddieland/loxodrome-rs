@@ -141,7 +141,7 @@ bearing(5).count()
             [pyright, "--pythonpath", sys.executable, "--outputjson", str(source)], capture_output=True, text=True
         )
         diagnostics = json.loads(result.stdout)["generalDiagnostics"]
-        assert [item["range"]["start"]["line"] + 1 for item in diagnostics if item["severity"] == "error"] == [
+        assert sorted({item["range"]["start"]["line"] + 1 for item in diagnostics if item["severity"] == "error"}) == [
             7,
             8,
             9,
