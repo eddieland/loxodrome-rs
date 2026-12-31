@@ -76,6 +76,21 @@ pub(crate) fn open() -> Map {
   Schema::read(&schema().to_string()).and_then(Map::new).unwrap()
 }
 
+pub(crate) fn sheds() -> Schema {
+  let layout = signed(json!({
+    "format": crate::FORMAT, "crs":"OGC:CRS84", "name":"park", "version":1, "limits_by":[], "quantities":{},
+    "kinds":[
+      {"name":"shed", "number":0, "is":[], "properties":[
+        {"number":0,"name":"doors","type":"int","optional":false,"link":"","at_least":0},
+        {"number":1,"name":"mowers","type":"mower","optional":false,"link":"several","at_least":1,
+         "required":true,"severity":"error"}
+      ]},
+      {"name":"mower", "number":1, "is":[], "properties":[]}
+    ]
+  }));
+  Schema::read(&layout.to_string()).unwrap()
+}
+
 #[test]
 fn require_written_links_even_in_typed_batches() {
   use crate::map::{Batch, Cells};
