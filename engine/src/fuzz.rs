@@ -2,6 +2,8 @@
 //! used by a checked worker. No source language or example is involved.
 
 mod scenarios;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +97,7 @@ pub struct Generator {
   required_targets: BTreeSet<u8>,
   shared: BTreeSet<String>,
   strict: bool,
+  profiles: bool,
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {
@@ -121,6 +124,7 @@ impl Generator {
       required_targets: BTreeSet::new(),
       shared: BTreeSet::new(),
       strict: false,
+      profiles: false,
     };
     for &(section, spec) in modules {
       result.judged.extend(&spec.kinds);
@@ -130,6 +134,9 @@ impl Generator {
       result
         .words
         .extend(list(&section["reads"]).filter_map(Value::as_str).map(String::from));
+      // A custom measurement can inspect all vertices internally.
+      result.profiles |=
+        section["measures"].as_object().is_some_and(|m| !m.is_empty()) || result.words.contains("position_count");
       // A written list never dereferences a row, so the worker plan
       // omits that dependency. Supply its targets here.
       if list(&section["reads"]).any(|w| w == "written") {
@@ -675,6 +682,27 @@ impl Case<'_> {
     Some(v)
   }
 
+  // A list read from a survey can have one entry per stretch or per
+  // vertex. Keep the first two rows for those two interpretations. Also
+  // try the written fall on every stretch of a multi-part survey.
+  fn stretches(&self, p: &Property) -> usize {
+    if !self.generator.profiles || self.edge.role != Role::Literal || self.j > 1 || !p.holds.starts_with("line") {
+      return 1;
+    }
+    if self.edge.quantity.is_empty() && (2.0..=12.0).contains(&self.count()) {
+      return self.count().round() as usize - self.j;
+    }
+    if self.j == 1 && p.datum.is_some() && self.edge.quantity == "Length" {
+      return self
+        .generator
+        .literals
+        .iter()
+        .find(|e| e.quantity.is_empty() && (2.0..=12.0).contains(&e.count))
+        .map_or(1, |e| e.count.round() as usize);
+    }
+    1
+  }
+
   fn drawing(&self, p: &Property, line: usize, rng: &mut Random) -> Value {
     let (i, j) = (self.i, self.j);
     let mode = if self.guided() {
@@ -714,6 +742,7 @@ impl Case<'_> {
       }
     }
     let y = if line == 0 || d > 10_000.0 { 0.0 } else { d };
+    let stretches = self.stretches(p);
     let xy = match p.holds.as_str() {
       "point" => vec![match mode {
         3 => [0.0, 0.0],
@@ -731,8 +760,14 @@ impl Case<'_> {
         ],
       }],
       "polygon" => {
-        let width = if self.edge.name.ends_with("_dm2") {
+        // The rectangle is one metre high. AreaSize counts square
+        // decimetres in the base unit, even for a literal named just m2.
+        let width = if self.edge.quantity == "AreaSize" {
+          (count.abs() * self.edge.factor / 100.0).clamp(0.001, 5000.0)
+        } else if self.edge.name.ends_with("_dm2") {
           (count.abs() / 100.0).clamp(0.001, 5000.0)
+        } else if self.edge.name.ends_with("_m2") {
+          count.abs().clamp(0.001, 5000.0)
         } else {
           span
         };
@@ -744,6 +779,7 @@ impl Case<'_> {
         };
         vec![[x, -0.5], [x + width, -0.5], [x + width, 0.5], [x, 0.5]]
       }
+      _ if stretches > 1 => (0..=stretches).map(|at| [at as f64, y]).collect(),
       _ if self.edge.quantity == "share" => {
         // Parallel banks with a small slope on the second bank. The
         // separation crosses a known limit at this fraction of the run.
@@ -796,7 +832,9 @@ impl Case<'_> {
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
       if p.datum.is_some() {
         let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
-        let z = if self.guided() && self.edge.role == Role::Input && at == 1 {
+        let z = if stretches > 1 {
+          (stretches + j - at) as f64 * meters
+        } else if self.guided() && self.edge.role == Role::Input && at == 1 {
           // Distinguish an inclusive input guard from an exclusive one.
           self
             .generator
