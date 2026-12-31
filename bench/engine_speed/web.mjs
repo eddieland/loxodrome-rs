@@ -47,5 +47,11 @@ for (const rule of rules) {
 start = performance.now();
 const said = report(core, rules);
 say("report", start);
+// Time without a rule is no gain, so run.py has to hear of it.
+const stopped = [...said.stopped, ...said.tried.stopped];
+if (stopped.length) {
+  writeSync(2, `${JSON.stringify(stopped)}\n`);
+  process.exit(5);
+}
 const out = Buffer.from(JSON.stringify(said));
 for (let at = 0; at < out.length;) at += writeSync(1, out, at);
