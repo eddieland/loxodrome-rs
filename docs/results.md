@@ -45,6 +45,36 @@ Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, t
 Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
 To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
 
+## Judge only some rows
+
+Load the rows to judge together with everything around them. Then choose
+by table and map id, in Python only.
+
+```python
+judge.some({"post": ["A"]})
+outcome = judge.said()[0]
+```
+
+Posts A and B stand 17 cm apart in the [test](../tests/test_choose_by_id.py).
+`post.clear` gives one finding, on A, because of B. `judge.all()` also
+reports B. Leave B off the map and the finding on A is lost.
+
+| What you choose | What you get |
+| --- | --- |
+| An id that is not on the map, or stands in another table | `SchemaError` with every such id. Nothing is judged. |
+| A table that the schema lacks, or a base kind such as `frame` | `SchemaError` with the tables. Choose under `slide` and `net`, as in the rows. |
+| An id in a table that the map leaves out | Its name in `missing_tables`. The list of rules is empty if this rule starts elsewhere. |
+| A row in a table where this rule does not start | Nothing, so one choice serves several rules. An empty outcome proves no pass. A [pair of two kinds](plain-checks.md#judge-a-pair) starts on the first. For `pairs(Seat, TrashBin)` choose the seat. |
+| An id twice | One judgement. |
+| A rejected row, also for an id claimed by two tables | The gap that `all` gives, with its `cause`. |
+| A slide, for a rule on each of its posts | Every link of that slide. Choosing the post starts none. |
+| Only the later end of a pair of one kind | A gap with `owner_not_selected`. Choose [both ends](#counting-and-choosing-one-end). |
+
+Give ids as on the map, with their [table prefix](tables.md#when-each-table-starts-at-1)
+and as text. Pass the same choice to the judge of each rule and combine the
+answers with `Outcome.add`. `record_passes` and `record_skips` work as in `all`.
+Each call reads all ids of the chosen tables, so choose many rows at once.
+
 ## When a finding disappears
 
 **An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)

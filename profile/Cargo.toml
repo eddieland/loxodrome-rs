@@ -24,6 +24,7 @@ gimli = { version = "0.34", default-features = false, features = ["endian-reader
 loxodrome-digest = { path = "../digest" }
 loxodrome-engine = { path = "../engine" }
 loxodrome-host = { path = "../host" }
+loxodrome-schema = { path = "../schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wasm-encoder = { version = "=0.264.0", default-features = false }
 wasmparser = { version = "=0.264.0", default-features = false, features = ["std"] }
@@ -33,5 +34,4 @@ wasmtime = { version = "=51.0.2", default-features = false }
 [dev-dependencies]
 # The tests look at a rule in Python with its lines.
 loxodrome-compiler = { path = "../compiler" }
-loxodrome-schema = { path = "../schema" }
 wat = "1"

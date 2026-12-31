@@ -452,6 +452,20 @@ impl Session {
     &self.call.touched
   }
 
+  /// What stands in a list, for whoever looks on. Unlike the words for a rule
+  /// it notes nothing, so an incomplete search stays as it was.
+  pub fn list(&self, list: i32) -> Option<&[f64]> {
+    self.lists.get(list).map(Vec::as_slice)
+  }
+
+  /// The thing that a place is on, −1 for a free one, and where that is, for
+  /// whoever looks on. It notes nothing either.
+  pub fn whereabouts(&self, place: i32) -> Option<(i32, crate::grid::GridPosition)> {
+    let place = self.places.get(place)?.ok()?;
+    let made = self.map().and_then(|map| map.owner(&place));
+    Some((made.unwrap_or(place.thing) as i32, place.position))
+  }
+
   /// From here to the next judgement a rule may look so far, in micrometers.
   pub(crate) fn look(&mut self, reach: Option<f64>) {
     self.call.reach = reach;
