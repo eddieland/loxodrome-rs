@@ -594,7 +594,7 @@ A rule stopped on a worker.
 
 ### G001
 
-The value is unknown.
+`missing_value`  The value is unknown.
 
 **Example**  Omit a slide’s age group when the limit depends on it.
 
@@ -602,7 +602,7 @@ The value is unknown.
 
 ### G002
 
-A required link read is unknown.
+`missing_link`  A required link read is unknown.
 
 **Example**  Omit the list of posts on a frame.
 
@@ -610,7 +610,7 @@ A required link read is unknown.
 
 ### G003
 
-A linked thing is unavailable.
+`missing_thing`  A linked thing is unavailable.
 
 **Example**  Follow a frame link to a post that was not delivered.
 
@@ -618,7 +618,7 @@ A linked thing is unavailable.
 
 ### G004
 
-A height needed for the measurement is missing.
+`missing_height`  A height needed for the measurement is missing.
 
 **Example**  Leave one end of a chute unsurveyed.
 
@@ -626,7 +626,7 @@ A height needed for the measurement is missing.
 
 ### G005
 
-The drawing cannot supply this measurement.
+`too_short`  The drawing cannot supply this measurement.
 
 **Example**  Build a path from two copies of the shed door.
 
@@ -634,7 +634,7 @@ The drawing cannot supply this measurement.
 
 ### G006
 
-The column is absent from the data.
+`not_in_data`  The column is absent from the data.
 
 **Example**  Leave out the entire mower height column.
 
@@ -642,7 +642,7 @@ The column is absent from the data.
 
 ### G007
 
-The linked search goes beyond the declared reach.
+`beyond_reach`  The linked search goes beyond the declared reach.
 
 **Example**  Search from a post too far from the slide being judged.
 
@@ -650,7 +650,7 @@ The linked search goes beyond the declared reach.
 
 ### G008
 
-A checked calculation has no defined result.
+`arithmetic`  A checked calculation has no defined result.
 
 **Example**  Divide the mower travel by zero elapsed time.
 
@@ -658,7 +658,7 @@ A checked calculation has no defined result.
 
 ### G009
 
-The rule cannot measure this case.
+`cannot_measure`  The rule cannot measure this case.
 
 **Example**  Stop a walk at its step guard with more posts to visit.
 
@@ -666,7 +666,7 @@ The rule cannot measure this case.
 
 ### G010
 
-The declared horizon leaves the answer open.
+`horizon`  The declared horizon leaves the answer open.
 
 **Example**  Stop a walk at four levels before the post depth is known.
 
@@ -674,7 +674,7 @@ The declared horizon leaves the answer open.
 
 ### G011
 
-A needed table was not supplied.
+`missing_table`  A needed table was not supplied.
 
 **Example**  Leave the post table out of the park.
 
@@ -682,7 +682,7 @@ A needed table was not supplied.
 
 ### G012
 
-The survey does not cover the whole read.
+`outside_coverage`  The survey does not cover the whole read.
 
 **Example**  Search for posts across the park survey edge.
 
@@ -690,7 +690,7 @@ The survey does not cover the whole read.
 
 ### G013
 
-A source has unknown destinations.
+`unknown_incoming`  A source has unknown destinations.
 
 **Example**  Count frames at a post when one frame omits its posts.
 
@@ -698,7 +698,7 @@ A source has unknown destinations.
 
 ### G014
 
-A schema finding blocks the comparison.
+`schema`  A schema finding blocks the comparison.
 
 **Example**  Follow a slide’s link to a rejected post.
 
@@ -706,7 +706,7 @@ A schema finding blocks the comparison.
 
 ### G015
 
-The owner of the pair was not selected.
+`owner_not_selected`  The owner of the pair was not selected.
 
 **Example**  Choose only Q for the pair P and Q.
 
@@ -714,7 +714,7 @@ The owner of the pair was not selected.
 
 ### G016
 
-No comparison survived the rule’s step cap.
+`budget`  No comparison survived the rule’s step cap.
 
 **Example**  Judge the park with `--rule-steps 1`.
 
@@ -722,7 +722,7 @@ No comparison survived the rule’s step cap.
 
 ### G017
 
-Planning ran out of room for the inputs.
+`input_budget`  Planning ran out of room for the inputs.
 
 **Example**  Cut a linked park with a budget smaller than the required rows.
 
@@ -730,7 +730,7 @@ Planning ran out of room for the inputs.
 
 ### G018
 
-The worker lacks required rows.
+`missing_rows`  The worker lacks required rows.
 
 **Example**  Drop a required post from the delivery.
 
@@ -738,7 +738,7 @@ The worker lacks required rows.
 
 ### G019
 
-No reply arrived for the piece.
+`missing_piece`  No reply arrived for the piece.
 
 **Example**  Leave out the piece with the shed when joining.
 
@@ -746,7 +746,7 @@ No reply arrived for the piece.
 
 ### G020
 
-The reply lacks an expected job.
+`missing_reply`  The reply lacks an expected job.
 
 **Example**  Omit one mower job from a receipt.
 
@@ -754,7 +754,7 @@ The reply lacks an expected job.
 
 ### G021
 
-The starting row was rejected.
+`bad_row`  The starting row was rejected.
 
 **Example**  Cut a park with a malformed post drawing.
 
@@ -762,7 +762,7 @@ The starting row was rejected.
 
 ### G022
 
-The worker did not record the rule’s reads.
+`unchecked_reads`  The worker did not record the rule’s reads.
 
 **Example**  Run the shed job without read tracking.
 
@@ -770,7 +770,7 @@ The worker did not record the rule’s reads.
 
 ### G023
 
-The rule read outside its planned inputs.
+`unplanned_read`  The rule read outside its planned inputs.
 
 **Example**  Follow an unplanned link from a slide to a post.
 
@@ -778,11 +778,19 @@ The rule read outside its planned inputs.
 
 ### G024
 
-A stopped rule left the job without a verdict.
+`stopped`  A stopped rule left the job without a verdict.
 
 **Example**  The shed rule traps on a worker.
 
 **What to do**  Check the stop detail before rerunning the job.
+
+### G025
+
+A host supplied its own reason for an emission gap.
+
+**Example**  A mower host passes a local weather reason to emit_gap_said.
+
+**What to do**  Consult the host’s definition of the reason and supply the missing observation.
 
 ## Map refusals
 

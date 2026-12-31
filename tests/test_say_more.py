@@ -191,7 +191,14 @@ def test_a_window_does_not_transfer_the_pair() -> None:
         window, _ = rule.said()
         assert not window.findings
         assert window.gaps == [
-            dict(rule="post.pair", key="post.pair/P@Q", subjects=["P", "Q"], reason="owner_not_selected", about="P")
+            dict(
+                rule="post.pair",
+                key="post.pair/P@Q",
+                subjects=["P", "Q"],
+                code="G015",
+                reason="owner_not_selected",
+                about="P",
+            )
         ]
         assert rule.again(posts["Q"])[0].gaps == window.gaps
         rule.some([posts["Q"], posts["P"]])

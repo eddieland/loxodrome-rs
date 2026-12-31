@@ -2,7 +2,7 @@
 //! readers of old reports and never derive an id from position or wording.
 
 macro_rules! catalogue {
-  ($($name:ident $id:literal, $sentence:literal, $example:literal, $repair:literal;)*) => {
+  ($($name:ident $id:literal $(=> $reason:literal)?, $sentence:literal, $example:literal, $repair:literal;)*) => {
     /// A reason for a refusal, stop or gap. Serialize with [`Code::id`].
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum Code {
@@ -21,6 +21,11 @@ macro_rules! catalogue {
       /// Resolve a symbolic name at a host boundary.
       pub fn named(name: &str) -> Option<Self> {
         match name { $(stringify!($name) => Some(Self::$name),)* _ => None }
+      }
+
+      /// Match the existing reason field, independently of any detail or id.
+      pub fn gap(reason: &str) -> Option<Self> {
+        match reason { $($($reason => Some(Self::$name),)?)* _ => None }
       }
 
       /// The explanation without any call-specific detail.
@@ -326,102 +331,106 @@ catalogue! {
     "A rule stopped on a worker.",
     "A worker traps while judging a mower in its piece.",
     "Read the worker’s stop and rerun the rule after repair.";
-  MissingValue "G001",
-    "The value is unknown.",
+  MissingValue "G001" => "missing_value",
+    "`missing_value`  The value is unknown.",
     "Omit a slide’s age group when the limit depends on it.",
     "Supply the age group or leave the comparison open.";
-  MissingLink "G002",
-    "A required link read is unknown.",
+  MissingLink "G002" => "missing_link",
+    "`missing_link`  A required link read is unknown.",
     "Omit the list of posts on a frame.",
     "Supply the list, using an empty list only when known empty.";
-  MissingThing "G003",
-    "A linked thing is unavailable.",
+  MissingThing "G003" => "missing_thing",
+    "`missing_thing`  A linked thing is unavailable.",
     "Follow a frame link to a post that was not delivered.",
     "Include the referenced post and check its id.";
-  MissingHeight "G004",
-    "A height needed for the measurement is missing.",
+  MissingHeight "G004" => "missing_height",
+    "`missing_height`  A height needed for the measurement is missing.",
     "Leave one end of a chute unsurveyed.",
     "Supply the needed observations in the survey unit.";
-  TooShort "G005",
-    "The drawing cannot supply this measurement.",
+  TooShort "G005" => "too_short",
+    "`too_short`  The drawing cannot supply this measurement.",
     "Build a path from two copies of the shed door.",
     "Check the extent and spacing of the positions.";
-  NotInData "G006",
-    "The column is absent from the data.",
+  NotInData "G006" => "not_in_data",
+    "`not_in_data`  The column is absent from the data.",
     "Leave out the entire mower height column.",
     "Include the column or keep the count of unjudged rows.";
-  BeyondReach "G007",
-    "The linked search goes beyond the declared reach.",
+  BeyondReach "G007" => "beyond_reach",
+    "`beyond_reach`  The linked search goes beyond the declared reach.",
     "Search from a post too far from the slide being judged.",
     "Allow for the offset to the post or search closer.";
-  Arithmetic "G008",
-    "A checked calculation has no defined result.",
+  Arithmetic "G008" => "arithmetic",
+    "`arithmetic`  A checked calculation has no defined result.",
     "Divide the mower travel by zero elapsed time.",
     "Check the elapsed time and keep an unknown speed open.";
-  CannotMeasure "G009",
-    "The rule cannot measure this case.",
+  CannotMeasure "G009" => "cannot_measure",
+    "`cannot_measure`  The rule cannot measure this case.",
     "Stop a walk at its step guard with more posts to visit.",
     "Check the rule’s guard and the evidence for this case.";
-  Horizon "G010",
-    "The declared horizon leaves the answer open.",
+  Horizon "G010" => "horizon",
+    "`horizon`  The declared horizon leaves the answer open.",
     "Stop a walk at four levels before the post depth is known.",
     "Extend the justified horizon or keep the bound.";
-  MissingTable "G011",
-    "A needed table was not supplied.",
+  MissingTable "G011" => "missing_table",
+    "`missing_table`  A needed table was not supplied.",
     "Leave the post table out of the park.",
     "Supply the table, using [] only for known absence.";
-  OutsideCoverage "G012",
-    "The survey does not cover the whole read.",
+  OutsideCoverage "G012" => "outside_coverage",
+    "`outside_coverage`  The survey does not cover the whole read.",
     "Search for posts across the park survey edge.",
     "Extend the survey to cover the search.";
-  UnknownIncoming "G013",
-    "A source has unknown destinations.",
+  UnknownIncoming "G013" => "unknown_incoming",
+    "`unknown_incoming`  A source has unknown destinations.",
     "Count frames at a post when one frame omits its posts.",
     "Supply the missing forward list.";
-  SchemaGap "G014",
-    "A schema finding blocks the comparison.",
+  SchemaGap "G014" => "schema",
+    "`schema`  A schema finding blocks the comparison.",
     "Follow a slide’s link to a rejected post.",
     "Find the key in cause and correct that row or property.";
-  OwnerNotSelected "G015",
-    "The owner of the pair was not selected.",
+  OwnerNotSelected "G015" => "owner_not_selected",
+    "`owner_not_selected`  The owner of the pair was not selected.",
     "Choose only Q for the pair P and Q.",
     "Choose both posts or judge the whole map.";
-  Budget "G016",
-    "No comparison survived the rule’s step cap.",
+  Budget "G016" => "budget",
+    "`budget`  No comparison survived the rule’s step cap.",
     "Judge the park with `--rule-steps 1`.",
     "Keep earlier issues open and inspect the stopped rule.";
-  InputBudget "G017",
-    "Planning ran out of room for the inputs.",
+  InputBudget "G017" => "input_budget",
+    "`input_budget`  Planning ran out of room for the inputs.",
     "Cut a linked park with a budget smaller than the required rows.",
     "Increase the input budget and cut again.";
-  MissingRows "G018",
-    "The worker lacks required rows.",
+  MissingRows "G018" => "missing_rows",
+    "`missing_rows`  The worker lacks required rows.",
     "Drop a required post from the delivery.",
     "Send all rows named by the manifest.";
-  MissingPiece "G019",
-    "No reply arrived for the piece.",
+  MissingPiece "G019" => "missing_piece",
+    "`missing_piece`  No reply arrived for the piece.",
     "Leave out the piece with the shed when joining.",
     "Run that piece and include its receipt.";
-  MissingReply "G020",
-    "The reply lacks an expected job.",
+  MissingReply "G020" => "missing_reply",
+    "`missing_reply`  The reply lacks an expected job.",
     "Omit one mower job from a receipt.",
     "Repeat the job and join the complete replies.";
-  BadRow "G021",
-    "The starting row was rejected.",
+  BadRow "G021" => "bad_row",
+    "`bad_row`  The starting row was rejected.",
     "Cut a park with a malformed post drawing.",
     "Correct the rejected post before cutting again.";
-  UncheckedReads "G022",
-    "The worker did not record the rule’s reads.",
+  UncheckedReads "G022" => "unchecked_reads",
+    "`unchecked_reads`  The worker did not record the rule’s reads.",
     "Run the shed job without read tracking.",
     "Enable read tracking before judging each job.";
-  UnplannedRead "G023",
-    "The rule read outside its planned inputs.",
+  UnplannedRead "G023" => "unplanned_read",
+    "`unplanned_read`  The rule read outside its planned inputs.",
     "Follow an unplanned link from a slide to a post.",
     "Check the declared imports and rebuild the plan.";
-  StoppedJob "G024",
-    "A stopped rule left the job without a verdict.",
+  StoppedJob "G024" => "stopped",
+    "`stopped`  A stopped rule left the job without a verdict.",
     "The shed rule traps on a worker.",
     "Check the stop detail before rerunning the job.";
+  HostGap "G025",
+    "A host supplied its own reason for an emission gap.",
+    "A mower host passes a local weather reason to emit_gap_said.",
+    "Consult the host’s definition of the reason and supply the missing observation.";
   Crs "crs",
     "The map needs OGC:CRS84.",
     "Omit crs from the park map.",

@@ -1313,7 +1313,7 @@ fn timed_report(
           // A whole-rule gap is distinct from a completed comparison.
           all.gaps.push(
             json!({"rule": rule.id(), "subjects": [], "key": judge::result_key(rule.id(), [], []),
-            "reason":"budget", "about":null}),
+            "reason":"budget", "code":loxodrome_digest::codes::Code::Budget.id(), "about":null}),
           );
         }
         all.stopped.push(json!({ "rule": rule.id(), "why": why }));

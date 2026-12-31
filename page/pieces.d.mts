@@ -42,6 +42,7 @@ export interface Answer {
   first: string;
   status: "findings" | "passed" | "no_verdict";
   reason: string | null;
+  code?: string;
   missing: string[];
   stopped: string | null;
   said: Said | null;

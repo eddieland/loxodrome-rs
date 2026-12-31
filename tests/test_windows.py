@@ -418,7 +418,7 @@ def test_a_windowed_destination_can_be_absent_without_a_data_fault() -> None:
     assert not cut["findings"]
     [gap] = cut["gaps"]
     assert gap == dict(
-        rule="post.near", key="post.near/F/Q", subjects=["F", "Q"], reason="outside_coverage", about="post"
+        rule="post.near", key="post.near/F/Q", subjects=["F", "Q"], code="G012", reason="outside_coverage", about="post"
     )
     assert bad["passed"] == cut["passed"] == ["frame.posts/F", "post.near/F/P"]
     assert not added["gaps"] and not added["findings"]

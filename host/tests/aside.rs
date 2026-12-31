@@ -392,7 +392,7 @@ fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
     assert!(!ok);
     assert_eq!(
       result["gaps"],
-      json!([{"rule":"post.bad","key":"post.bad","subjects":[],"reason":"budget","about":null}])
+      json!([{"rule":"post.bad","key":"post.bad","subjects":[],"code":"G016","reason":"budget","about":null}])
     );
     assert_eq!(result["stopped"][0]["rule"], "post.bad");
     let why = result["stopped"][0]["why"].as_str().unwrap();

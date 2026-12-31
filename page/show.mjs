@@ -23,7 +23,7 @@ async function main() {
   document.body.dataset.said = JSON.stringify(said);
   document.querySelector("h1").textContent = JSON.parse(layout).name;
   if (said.problems[0]?.fatal) {
-    counts.textContent = "Map refused. " + said.problems[0].text;
+    counts.textContent = "Map refused. " + said.problems[0].text + ` [${said.problems[0].code}]`;
     return;
   }
   draw(JSON.parse(layout), JSON.parse(rows), said);
@@ -93,9 +93,9 @@ function draw({ kinds }, rows, said) {
       lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${no_place ? "no place: " : ""}${prefix}${found}, ${what} is ${describeLimit(limit, allowed)}`, at && [at.lon_ndeg, at.lat_ndeg]]);
     }
     for (const { key, reason } of told.skipped ?? []) lines.push([`skipped${more}: ${key}: ${reason}`]);
-    for (const { rule, subjects, reason, about } of told.gaps) {
+    for (const { rule, subjects, reason, about, code } of told.gaps) {
       for (const id of subjects) look(id, "unknown");
-      lines.push([`no verdict${more}: ${rule}: ${subjects.join(", ")}: ${reason}${about ? ` (${about})` : ""}`, begins.get(subjects[0])]);
+      lines.push([`no verdict${more}: ${rule}: ${subjects.join(", ")}: ${reason}${about ? ` (${about})` : ""} [${code}]`, begins.get(subjects[0])]);
     }
     for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);

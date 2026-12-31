@@ -38,6 +38,9 @@ pub struct Answer {
   pub status: Status,
   /// Machine-readable cause of a missing verdict, if any.
   pub reason: Option<String>,
+  /// Stable diagnostic alongside the job reason. Older receipts omit it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub code: Option<String>,
   /// Ids that could account for the gap. Empty when the cause needs no row.
   pub missing: Vec<String>,
   #[doc = "Engine findings, gaps and requested keys. Can be absent on success\nwhen there are no recorded passes."]
@@ -81,6 +84,7 @@ impl Job {
       first: self.first.clone(),
       status,
       reason: None,
+      code: None,
       missing: Vec::new(),
       said: None,
       stopped: None,
@@ -92,6 +96,7 @@ impl Job {
   fn gap(&self, reason: &str, missing: Vec<String>) -> Answer {
     let mut answer = self.answer(Status::NoVerdict);
     answer.reason = Some(reason.to_owned());
+    answer.code = Some(judge::gap_code(reason).to_owned());
     answer.missing = missing;
     answer
   }
@@ -425,7 +430,11 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       }
     }
     for job in &piece.jobs {
-      let answer = answers.remove(&job.ordinal);
+      let mut answer = answers.remove(&job.ordinal);
+      // Codes are derived from the signed reason, even for older receipts.
+      if let Some(a) = &mut answer {
+        a.code = a.reason.as_deref().map(|reason| judge::gap_code(reason).to_owned());
+      }
       if answer
         .as_ref()
         .is_some_and(|a| a.first != job.first || a.rule != job.rule)

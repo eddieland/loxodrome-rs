@@ -244,7 +244,7 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   // What is in `off` is not in `z`: only one thing can hold another, and these
   // links are several.
   assert_eq!(json!(found), json!(expected));
-  let gap = json!({"rule": "thing.wide", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
+  let gap = json!({"rule": "thing.wide", "key":"thing.wide/who-knows", "subjects":["who-knows"], "code":"G001","reason": "missing_value", "about": "sort"});
   assert_eq!(said["gaps"], json!([gap]));
 }
 
@@ -317,8 +317,8 @@ fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   let said = judge_said(rule).unwrap();
   assert_eq!((&said["findings"], &said["not_in_data"]), (&json!([]), &json!({})));
   let gaps = [
-    json!({"rule":"thing.wide","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"schema","about":"gone","cause":"schema.missing_target/a@likes"}),
-    json!({"rule":"thing.wide","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
+    json!({"rule":"thing.wide","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"schema","code":"G014","about":"gone","cause":"schema.missing_target/a@likes"}),
+    json!({"rule":"thing.wide","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","code":"G002","about":"likes"}),
   ];
   assert_eq!(said["gaps"], json!(gaps));
   // Also what is not there: it can come.
@@ -1391,7 +1391,7 @@ fn a_link_with_one_unknown_parent_shared_by_both_ends() {
     report["gaps"],
     json!([{
       "rule": "thing.wide", "key": "thing.wide/a/b", "subjects": ["a", "b"],
-      "reason": "missing_link", "about": "within"
+      "code":"G002","reason": "missing_link", "about": "within"
     }])
   );
   drop_rule(rule);
@@ -2966,4 +2966,26 @@ fn the_rule_header_distinguishes_both_formats_and_verdicts() {
     judge_said(r).unwrap().to_string()
   };
   assert_eq!(report(old), report(fresh));
+}
+
+#[test]
+fn each_module_reason_has_a_permanent_report_code() {
+  use loxodrome_digest::codes::Code;
+  for reason in crate::judge::REASONS.into_iter().filter(|r| !r.is_empty()) {
+    let code = Code::gap(reason).expect("add help before introducing a gap reason");
+    assert!(code.entry().contains(reason));
+  }
+  for reason in [
+    "missing_piece",
+    "missing_rows",
+    "missing_reply",
+    "input_budget",
+    "unplanned_read",
+    "bad_row",
+    "unchecked_reads",
+    "stopped",
+  ] {
+    let gaps = crate::judge::source_gaps("mower.clear", "mower", &[], reason, &[]);
+    assert_eq!(gaps[0]["code"], Code::gap(reason).unwrap().id());
+  }
 }

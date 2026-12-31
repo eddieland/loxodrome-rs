@@ -102,3 +102,4 @@ invalid_header InvalidHeader
 invalid_coverage InvalidCoverage
 unknown_kind UnknownKind
 invalid_table InvalidTable
+G025 HostGap

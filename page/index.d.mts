@@ -48,6 +48,7 @@ export interface DecisionFinding extends CommonFinding {
 }
 export type Finding = NumericFinding | DecisionFinding;
 export interface Gap extends Result {
+  code: string;
   /** Named witnesses when a missing optional drawing prevented the default pin. */
   shown?: Record<string, Place>;
   constructed?: Place[];

@@ -111,7 +111,7 @@ fn a_gap_has_the_fields_that_reports_are_read_by() {
   judge_gap(rule, 0, 2, first, SEATS);
   let said = judge_said(rule).unwrap();
   let gap = json!({
-    "rule": "swing.room", "key": "swing.room/U", "subjects": ["U"], "reason": "missing_value", "about": "seats",
+    "rule": "swing.room", "key": "swing.room/U", "subjects": ["U"], "code":"G001","reason": "missing_value", "about": "seats",
   });
   assert_eq!(said["gaps"], json!([gap]));
 }

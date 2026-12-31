@@ -3,8 +3,13 @@
 In the [invented park](../tests/park/results.json), slide L stands on R and T. Its age group is unknown. The two distances could break the limit for toddlers. The first gap reads
 
 ```json
-{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"reason":"missing_value","about":"age_group"}
+{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"reason":"missing_value","about":"age_group","code":"G001"}
 ```
+
+Match a gap by its [code](codes.md) or its existing `reason`. Run
+`lox help G001` for an example and a repair. A schema gap keeps its
+`cause`, the key of the finding that blocked the comparison. Older
+reports can lack `code`. The same fields apply under `tried`.
 
 Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.

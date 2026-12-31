@@ -350,6 +350,11 @@ pub(crate) fn lines(report: &Value) -> String {
     absent.extend(tables.keys().cloned());
   }
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+  let suffix = |one: &Value| {
+    one["code"]
+      .as_str()
+      .map_or_else(String::new, |code| format!(" [{code}]"))
+  };
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
   let (mut out, mut sums) = (String::new(), String::new());
   for id in list(&report["unmeasured"]) {
@@ -362,7 +367,7 @@ pub(crate) fn lines(report: &Value) -> String {
     out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
   }
   for one in list(&report["problems"]) {
-    out += &format!("{}\n", text(&one["text"]));
+    out += &format!("{}{}\n", text(&one["text"]), suffix(&one));
   }
   for (said, on_trial) in [(report, ""), (&report["tried"], ", on trial")] {
     let (findings, gaps, stopped) = (list(&said["findings"]), list(&said["gaps"]), list(&said["stopped"]));
@@ -425,7 +430,7 @@ pub(crate) fn lines(report: &Value) -> String {
         absent.insert(about.clone());
       }
       out += &format!(
-        "no verdict{on_trial}: {}: {}: {}{}\n",
+        "no verdict{on_trial}: {}: {}: {}{}{}\n",
         text(&one["rule"]),
         list(&one["subjects"]).iter().map(text).collect::<Vec<_>>().join(", "),
         text(&one["reason"]),
@@ -434,10 +439,14 @@ pub(crate) fn lines(report: &Value) -> String {
         } else {
           format!(" ({about})")
         },
+        suffix(one),
       );
     }
     for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
-      out += &format!("no verdict{on_trial}: {count} times, because the map has no {what}\n");
+      out += &format!(
+        "no verdict{on_trial}: {count} times, because the map has no {what} [{}]\n",
+        loxodrome_digest::codes::Code::NotInData.id()
+      );
     }
     if on_trial.is_empty() || findings.len() + gaps.len() + stopped.len() > 0 {
       sums += &format!(
@@ -880,11 +889,12 @@ mod tests {
 
   #[test]
   fn missing_tables_are_named_once_beside_the_counts() {
-    let gap = json!({"rule":"frame.posts","subjects":["S"],"reason":"missing_table","about":"post"});
+    let gap = json!({"rule":"frame.posts","subjects":["S"],"reason":"missing_table","about":"post","code":"G011"});
     let report = json!({"gaps":[gap,gap],"tried":{"gaps":[gap]},
       "missing_tables":{"post":["post.load"],"slide":["frame.posts"]}});
     let printed = lines(&report);
     assert!(printed.contains("without a verdict: 2"));
+    assert_eq!(printed.matches("missing_table (post) [G011]\n").count(), 3);
     assert_eq!(printed.matches("post table is absent").count(), 1);
     assert!(printed.contains("write \"post\": [] if it is empty"));
     assert!(printed.contains("slide table is absent"));

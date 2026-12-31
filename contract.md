@@ -1021,6 +1021,12 @@ Source runs of `lox judge` add `map_digest`, the same digest over the exact byte
 
 The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/louvre.md) can show different samples of the results. Both count the whole run.
 
+A gap adds a stable string `code` beside `reason`. Keep `about` and
+`cause` unchanged. A job without a verdict also carries its code beside
+the reason, derived on join from that reason. No code changes a key,
+the sort order, a guest reason number or the format. See the
+[code list](docs/codes.md). Accept older reports without these fields.
+
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 
 An omitted or null drawing gives no vertices. With `required = false`

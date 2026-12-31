@@ -34,7 +34,7 @@ function start() {
   } catch (error) {
     const refused = ask(core, "fatal", JSON.stringify([layout, source, error.message]));
     document.body.dataset.said = JSON.stringify(refused);
-    times.textContent = "Map refused. " + refused.problems[0].text;
+    times.textContent = "Map refused. " + refused.problems[0].text + ` [${refused.problems[0].code}]`;
     choice.disabled = true;
     return;
   }
@@ -96,7 +96,7 @@ function verdict(said, id) {
     return ["fails", `${prefix}${measured} of ${limit.value} ${unit} (${limit.name}${limit.comparison ? ", " + limit.comparison : ""})`];
   }
   const gap = said.gaps.find(about);
-  if (gap) return ["unknown", gap.reason];
+  if (gap) return ["unknown", `${gap.reason} [${gap.code}]`];
   if (skipped.has(id)) return ["unknown", skipped.get(id)];
   return passed.has(id) ? ["passes", "passes"] : ["unknown", "unknown"];
 }

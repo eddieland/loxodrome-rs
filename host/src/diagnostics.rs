@@ -82,5 +82,8 @@ pub(crate) fn refusal(file: &str, problem: &Value, packed: bool) -> String {
   } else {
     "."
   };
-  format!("{prefix}{text}{stop}{help}")
+  format!(
+    "{prefix}{text}{stop}{help} [{}]",
+    problem["code"].as_str().unwrap_or_default()
+  )
 }

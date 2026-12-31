@@ -19,6 +19,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use loxodrome_digest::codes::Code;
 use serde_json::{Map as Object, Value, json};
 
 use crate::map::{Omitted, Shape, Thing};
@@ -815,12 +816,17 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
   })
 }
 
+fn gap_code(reason: &str) -> &'static str {
+  // A host can give emit_gap_said its own reason name.
+  Code::gap(reason).unwrap_or(Code::HostGap).id()
+}
+
 /// A source gap retains every known occurrence even without a live owner.
-fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: &[String]) -> Vec<Value> {
+pub(crate) fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: &[String]) -> Vec<Value> {
   let record = |subjects: &[&str]| {
     json!({
       "rule":rule,"key":result_key(rule, subjects.iter().copied(), []),
-      "subjects":subjects,"reason":reason,
+      "subjects":subjects,"reason":reason,"code":gap_code(reason),
       "about":missing.join(", "),"missing":missing
     })
   };
@@ -1093,7 +1099,7 @@ impl Rule {
             let earlier = map.id(owner);
             self.gaps.push(json!({
               "rule":rule, "key":result_key(rule, [earlier], [later]), "subjects":[earlier, later],
-              "reason":"owner_not_selected", "about":earlier,
+              "reason":"owner_not_selected", "code":Code::OwnerNotSelected.id(), "about":earlier,
             }));
           }
         }
@@ -1430,7 +1436,7 @@ impl Rule {
         let (key, subjects) = self.identity(thing, self.now.map_or(NOTHING, |n| n.1), None);
         self.explain_gap(
           None,
-          Some(json!({"key":key,"subjects":subjects,"reason":reason,"about":about})),
+          Some(json!({"key":key,"subjects":subjects,"reason":reason,"code":gap_code(&reason),"about":about})),
         );
       }
       *self.not_in_data.entry(about).or_default() += 1;
@@ -1460,10 +1466,14 @@ impl Rule {
         Some(m.omission(t)?.finding["key"].as_str()?.to_owned())
       })
     });
-    if let Some(cause) = cause {
+    let reason = if let Some(cause) = cause {
       gap["cause"] = cause.into();
       gap["reason"] = "schema".into();
-    }
+      "schema"
+    } else {
+      &reason
+    };
+    gap["code"] = gap_code(reason).into();
     // A shared search records one gap under the parent key. An explanation
     // for any affected target needs that gap too, even after deduplication.
     if let Some(trace) = self.focus()
