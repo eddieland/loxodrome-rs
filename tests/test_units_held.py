@@ -490,7 +490,7 @@ def test_python_alone_does_not_judge_such_an_old_rule(
     [
         ("import HERErules.fresh as fresh", "fresh.EDGE"),
         ("from HERErules import fresh", "fresh.EDGE"),
-        ("from HERErules.fresh import *", "EDGE"),
+        ("from HEREevery import EDGE", "EDGE"),
         ("from .fresh import EDGE", "EDGE"),
         ("from HEREbetween import EDGE", "EDGE"),
         ("from HEREsizes import EDGE", "EDGE"),
@@ -500,6 +500,7 @@ def test_nor_one_whose_import_the_compiler_refuses(folder: Path, line: str, edge
     """The compiler stops at such an import, before it sees that the other rule is a new one."""
     where = f"{folder}."
     (folder / "between.py").write_text(f"import {where}rules.fresh as fresh\n\nEDGE = fresh.EDGE\n")
+    (folder / "every.py").write_text(f"from {where}rules.fresh import *\n")
     (folder / "sizes").mkdir()
     (folder / "sizes/__init__.py").write_text(f"from {where}rules.fresh import EDGE\n")
     (folder / "rules/fresh.py").write_text(new(folder, "fresh", "mm(ramp.size)") + "\n\nEDGE = mm(1.0006)\n")
