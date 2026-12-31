@@ -75,6 +75,43 @@ A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
 Identical pass groups take no line. Check both sides for missing tables,
 unmeasured rules and absent columns even when there are no keys to list.
 
+### Count only findings outside a reviewed list
+
+Write `accepted.toml` by hand and review its changes with the rules.
+For example, slide B names P twice. Accept both occurrences up to the
+observed 1493 mm against the 500 mm maximum.
+
+```toml
+[[accepted]]
+key = "post.near/B/P"
+limit = { name = "max_gap_mm", value = 500, unit = "mm" }
+reading = 1493
+count = 2
+```
+
+```sh
+lox shadow park candidate --map park.json --accepted accepted.toml --json
+```
+
+The list applies independently to each side. The full comparison and both
+judge reports stay intact. Read `review.active` and `review.candidate` for
+`accepted` and `outstanding` findings and `unused` allowances. Only an
+outstanding regular finding on the active side gives exit 4. Stops and
+refusals still take precedence. The command never updates the list.
+
+* Copy the exact escaped key, limit name and value, and the finding's unit
+  (empty string for a count). Include any nonempty `where` and any
+  `comparison`, `break_at` or `round_to` fields from the limit.
+* A third occurrence, 1494 mm, a different limit or a changed unit needs
+  review. A reading of 995 mm still fits. Below a minimum, a smaller
+  reading is worse. Each allowance covers only its side of the limit.
+  Match the worst readings first, regardless of row order.
+* For a decision without a number, give `limit = "decision"` and copy the
+  literal reason into `reading`. Schema findings, bounds, bands and uncertain
+  or alternative limits always need review. No entry can cover a gap.
+* Use a positive integer count. Combine duplicate entries. Use
+  `accepted = []` for an empty list. Invalid files give exit 2.
+
 ## Judge only some rows
 
 Load the rows to judge together with everything around them. Then choose

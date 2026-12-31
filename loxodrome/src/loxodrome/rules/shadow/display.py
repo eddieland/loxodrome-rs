@@ -27,9 +27,20 @@ def lines(result: Record) -> Iterator[str]:
             for field in ("missing_tables", "not_in_data", "unmeasured"):
                 if part.get(field):
                     yield f"  {label} {field} · {json.dumps(part[field], ensure_ascii=False)}"
+        if "review" in result:
+            yield from review_lines(role, result["review"][role])
     for row in result["changes"]:
         trial = "trial " if row["trial"] else ""
         yield f"{trial}{row['change']}  {row['key']}  {label_for(row['active'])} → {label_for(row['candidate'])}"
+
+
+def review_lines(role: str, review: Record) -> Iterator[str]:
+    """Name every occurrence that still counts, even among identical links."""
+    yield f"{role} · accepted {len(review['accepted'])} · outstanding {len(review['outstanding'])}"
+    for finding in review["outstanding"]:
+        yield f"  {role} outstanding  {finding['key']}  {_label(dict(finding, state='finding'))}"
+    for unused in review["unused"]:
+        yield f"  {role} unused  {unused['key']}  {unused['reading']} × {unused['count']}"
 
 
 def label_for(items: list[Record]) -> str:

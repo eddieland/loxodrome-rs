@@ -190,6 +190,9 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     shadow.add_argument("active", type=Path, metavar="ACTIVE", help="folder whose judgement sets the exit code")
     shadow.add_argument("candidate", type=Path, metavar="CANDIDATE", help="folder to try alongside it")
     shadow.add_argument("--map", required=True, type=Path, metavar="MAP", help="one JSON map for both folders")
+    shadow.add_argument(
+        "--accepted", type=Path, metavar="FILE", help="count only findings outside a reviewed TOML list"
+    )
     shadow.add_argument("--json", action="store_true", help="include both reports and the comparison")
     shadow.add_argument("--text", action="store_true", help="print the comparison by key")
     replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")

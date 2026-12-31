@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import core
+from loxodrome.rules import accepted, core
 from loxodrome.rules.errors import SchemaError
 
 from .compare import Record, compare
@@ -19,6 +19,7 @@ from .display import lines
 
 def run(args: argparse.Namespace) -> int:
     """Use judge's own builds, diagnostics and exits on a single snapshot."""
+    entries = accepted.load(args.accepted) if args.accepted else None
     rows = args.map.read_bytes()
     digest = core.digest(rows)
     with TemporaryDirectory(prefix="lox_shadow_") as private:
@@ -28,6 +29,11 @@ def run(args: argparse.Namespace) -> int:
         candidate = _judge(args.candidate, snapshot, digest)
     result = compare(active, candidate)
     result.update(active=active, candidate=candidate, map_digest=digest)
+    status = int(active["cli"]["exit"])
+    if entries is not None:
+        result["review"] = {role: accepted.review(result[role], entries) for role in ("active", "candidate")}
+        if status == 4 and not result["review"]["active"]["outstanding"]:
+            status = 0
     args.result = result
     for role in ("active", "candidate"):
         # The child's suggested command points into the private directory.
@@ -39,7 +45,7 @@ def run(args: argparse.Namespace) -> int:
             args.issues.append(dict(issue, message=f"{role}: {issue['message']}"))
     if not args.structured:
         print("\n".join(lines(result)))
-    return int(active["cli"]["exit"])
+    return status
 
 
 def _judge(folder: Path, snapshot: Path, digest: str) -> Record:
