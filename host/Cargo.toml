@@ -16,6 +16,8 @@ path = "src/main.rs"
 [features]
 # The Python wheel uses its standard library to inflate the same file.
 replay = ["dep:flate2"]
+# Only for tests, see the engine.
+flat-maps = ["loxodrome-engine/flat-maps"]
 
 [dependencies]
 flate2 = { version = "1", optional = true, default-features = false, features = ["rust_backend"] }

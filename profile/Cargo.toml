@@ -13,6 +13,10 @@ name = "loxodrome_profile"
 name = "lox-profile"
 path = "src/main.rs"
 
+[features]
+# Only for tests, see the engine.
+flat-maps = ["loxodrome-engine/flat-maps", "loxodrome-host/flat-maps"]
+
 [dependencies]
 # Read the DWARF lines of a module.
 addr2line = { version = "0.27", default-features = false, features = ["rustc-demangle", "std"] }
