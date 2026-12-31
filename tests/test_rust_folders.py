@@ -218,28 +218,40 @@ def test_explain_takes_the_rules_of_judge(
     # What judge takes: the id, and the kind of rule if something can run it.
     taken: list[tuple[str, str]] = []
     uncompiled: list[str] = []
-    left: list[tuple[str, str]] = []
+    left: list[tuple[str, str, str]] = []
+    is_source = False
     is_python = False
     for stem in ("a", "bin_one", "z"):
         found: dict[str, tuple[str, str]] = {}
         for ending in rnd.choice(
-            ("", "wasm", "wasm", "ts", "rs", "ts wasm", "ts wasm", "rs wasm", "py", "py wasm", "rs ts wasm")
+            ("", "", "wasm", "wasm", "ts", "rs", "ts wasm", "ts wasm", "rs wasm", "py", "py wasm", "rs ts wasm")
         ).split():
             name, kind = rnd.choice(("one", "one", "two")), rnd.choice(("plain", "low"))
             found[ending] = name, kind
             source, module = rules[name, kind]
             foreign = f'rule({{ id: "bin.{name}" }})'
-            _put(use / "rules" / f"{stem}.{ending}", "file", {"wasm": module, "py": source}.get(ending, foreign))
+            data = {"wasm": module, "py": source}.get(ending, foreign)
+            what = "file"
+            if ending == "wasm" and rnd.random() < 0.25:
+                # It says no id. A Python rule beside it does not need it.
+                data, found[ending] = module[: rnd.randrange(300)], ("", "")
+            elif ending in ("ts", "rs") and rnd.random() < 0.25:
+                what = rnd.choice(("nothing", "folder"))
+            _put(use / "rules" / f"{stem}.{ending}", what, data)
         if "py" in found:
             is_python = True
             taken.append(found["py"])
-        elif ("rs" in found or "ts" in found) and "wasm" in found:
-            taken.append(found["wasm"])
-        elif found and "wasm" not in found:
-            uncompiled.append(f"place/rules/{stem}.{'rs' if 'rs' in found else 'ts'}")
+        elif "rs" in found or "ts" in found:
+            is_source = True
+            if found.get("wasm", ("", ""))[0]:
+                taken.append(found["wasm"])
+            else:
+                uncompiled.append(f"place/rules/{stem}.{'rs' if 'rs' in found else 'ts'}")
         elif "wasm" in found:
-            left.append(found["wasm"])
-    taken = taken or ([] if uncompiled else left)
+            left.append((*found["wasm"], f"place/rules/{stem}.wasm"))
+    if not is_source and not is_python:
+        taken = [(name, kind) for name, kind, _ in left if name]
+        uncompiled = [file for name, _, file in left if not name]
     same = [kind for name, kind in taken if name == "one"]
     context = sorted(file.name for file in (use / "rules").glob("*"))
     if len(same) > 1 or not (taken or uncompiled):

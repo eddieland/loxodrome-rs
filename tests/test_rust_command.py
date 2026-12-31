@@ -560,6 +560,27 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     pair.same(forms[1], 0)
     for side in (pair.python, pair.rust):
         (side / "a.wasm").rename(side / "rules/a.wasm")
+    # A module that says no id is none, beside a source or alone. Nor is a link a source.
+    broken = {"empty": b"", "cut": modules[800][:300], "none": b"\0asm\1\0\0\0"}
+    for data in broken.values():
+        pair.write("rules/z.wasm", data)
+        for form in (forms[0] + " --text", forms[0] + " --rule rules/a.wasm --text", forms[1]):
+            assert "Not compiled: rules/z.ts. This answer" in pair.same(form, 0) or form.startswith("--json")
+        for side in (pair.python, pair.rust):
+            (side / "rules/a.ts").rename(side / "a.ts")
+            (side / "rules/z.ts").rename(side / "z.ts")
+        said = pair.same(forms[0] + " --text", 0)
+        assert said.startswith("Pass") and "Not compiled: rules/z.wasm. This answer" in said
+        for side in (pair.python, pair.rust):
+            (side / "a.ts").rename(side / "rules/a.ts")
+            (side / "z.ts").rename(side / "rules/z.ts")
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.wasm").unlink()
+        (side / "rules/z.ts").unlink()
+        (side / "rules/z.ts").symlink_to("nowhere")
+    said = pair.same(forms[0] + " --text", 0)
+    assert said.startswith("Pass") and said.count("Not compiled: rules/z.ts. This answer") == 1
+    pair.same(forms[1], 0)
     # Another module is left over, whatever its limit. Judge does not take it.
     for side in (pair.python, pair.rust):
         (side / "rules/z.ts").unlink()
@@ -571,6 +592,12 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     for side in (pair.python, pair.rust):
         (side / "rules/a.ts").unlink()
     named("rules/a.wasm", "rules/old.wasm")
+    # One from elsewhere needs no rule in the folder, and without one there is nothing to explain.
+    for side in (pair.python, pair.rust):
+        (side / "rules/a.wasm").rename(side / "one.wasm")
+        (side / "rules/old.wasm").unlink()
+    assert pair.same(forms[0] + " --rule one.wasm --text", 0).startswith("Finding")
+    pair.same(forms[0], 2)
 
 
 def _same_report(pair: Pair, line: str, code: int) -> None:

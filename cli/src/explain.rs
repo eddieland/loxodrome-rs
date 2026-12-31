@@ -200,7 +200,7 @@ impl Call<'_> {
       &mut result,
       json!({"format":1,"key":self.key,"map":map,"profile":self.profile}),
     );
-    let left = folder.uncompiled();
+    let left = folder.uncompiled()?;
     if !schema_rule && !left.is_empty() {
       result["left_out"] = left_out(&left);
     }
@@ -280,32 +280,28 @@ fn declaration(file: &str, module: &[u8]) -> Result<Value, String> {
   }
 }
 
-/// The module of a rule. A matching filename is only a hint, the declared id
-/// decides.
+/// The module of a rule. The declared id decides, not the name of the file.
 fn find(folder: &Folder, selected: &str, chosen: Option<&str>) -> Result<Option<(String, Vec<u8>)>, Failure> {
-  if chosen.is_none() {
-    let mut files = folder.called(selected)?.into_iter().map(String::as_str);
-    if let (Some(last), true) = (files.next_back(), files.len() > 0) {
-      let first = files.collect::<Vec<_>>().join(", ");
+  if chosen.is_none() && folder.is_empty() {
+    let rules = join(&folder.path, "rules");
+    return Err(format!("{rules} has no rules. Add a Python rule with settings").into());
+  }
+  let named = folder.called(selected)?;
+  let file = match (chosen, &named[..]) {
+    (Some(file), _) => file,
+    (None, []) => return Ok(None),
+    (None, [file]) => file.as_str(),
+    (None, [first @ .., last]) => {
+      let first = first.iter().map(|file| file.as_str()).collect::<Vec<_>>().join(", ");
       return Err(
         format!("The id {selected} is not clear because {first} and {last} share it. Choose one with --rule FILE.")
           .into(),
       );
     }
-  }
-  let mut files: Vec<_> = chosen.map_or_else(
-    || folder.judged().into_iter().cloned().collect(),
-    |file| vec![file.to_owned()],
-  );
-  let hint = selected.replace('.', "_");
-  files.sort_by_key(|file| Path::new(file).file_stem().is_none_or(|stem| *stem != *hint));
-  for file in &files {
-    let module = fs::read(file).map_err(|error| Failure::file(&error, file))?;
-    if declaration(file, &module)?["rule"]["id"] == selected {
-      return Ok(Some((file.clone(), module)));
-    }
-  }
-  Ok(None)
+  };
+  let module = fs::read(file).map_err(|error| Failure::file(&error, file))?;
+  let is_it = declaration(file, &module)?["rule"]["id"] == selected;
+  Ok(is_it.then(|| (file.to_owned(), module)))
 }
 
 fn details(result: &mut Value, ids: &[String], data: &Value, layout: &Value, judge: &Judge) -> Result<(), String> {
