@@ -122,8 +122,7 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 /// Everything that the files of a rule say.
 #[derive(Debug, Default)]
 pub struct World {
-  /// The Python rule declares its numbers in the signature.
-  pub plain: bool,
+  pub form: crate::plain::Form,
   /// A helper called from an ordering key may have to name its subject.
   pub orders: bool,
   is_script: bool,
@@ -198,6 +197,8 @@ const LOX: &[&str] = &[
   "height_at",
   "knows_height",
   " point",
+  " decision",
+  " gap",
   "is_drawn",
   "GeoLine",
   "GeoLineZ",

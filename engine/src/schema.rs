@@ -20,6 +20,7 @@ pub enum Answer {
 }
 #[doc = include_str!("docs/schema-Schema.md")]
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Schema {
   #[doc = "Layout generation, checked against [`FORMAT`] independently of the park\nversion."]
   pub format: u32,
@@ -51,6 +52,10 @@ pub struct Schema {
   pub properties: Vec<Property>,
   #[serde(skip)]
   tables: Vec<usize>,
+  /// Kinds of units that only a rule of format 4 can use, as no table of the
+  /// layout has them.
+  #[serde(skip)]
+  pub(crate) newer_units: Vec<&'static str>,
 }
 #[doc = "Check argument types and order with [`fits`](../../loxodrome_digest/module/fn.fits.html)."]
 #[derive(Debug, Clone, Deserialize)]
@@ -60,7 +65,12 @@ pub struct Measure {
 }
 #[doc = "A row declaration or an abstract base. Inherited properties are\navailable through [`Schema::of`]."]
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Kind {
+  #[serde(default, rename = "class")]
+  _class: serde::de::IgnoredAny,
+  #[serde(default, rename = "about")]
+  _about: serde::de::IgnoredAny,
   /// Table name for a concrete kind, selector name for a base.
   pub name: String,
   #[doc = "Its number in the core. A kind that others are a sort of has none: things\nare of one of those."]
@@ -74,7 +84,11 @@ pub struct Kind {
 }
 /// One global column, possibly inherited by several tables.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Property {
+  // Only the author's description is outside the layout digest.
+  #[serde(default, rename = "about")]
+  _about: serde::de::IgnoredAny,
   /// Zero-based index across all declarations. Inherited columns keep it.
   pub number: usize,
   /// Unqualified key in a row. [`Property::column`] adds the declaring kind.
@@ -160,10 +174,11 @@ impl Schema {
     // Rule-only quantities need no extra tables in the serialized layout.
     // Keep the digest and the meaning of every existing table unchanged.
     for (name, scales) in &loxodrome_digest::units::QUANTITIES[1..] {
-      schema
-        .quantities
-        .entry((*name).to_owned())
-        .or_insert_with(|| scales.iter().map(|&(unit, factor)| (unit.to_owned(), factor)).collect());
+      if !schema.quantities.contains_key(*name) {
+        let scales = scales.iter().map(|&(unit, factor)| (unit.to_owned(), factor)).collect();
+        schema.quantities.insert((*name).to_owned(), scales);
+        schema.newer_units.push(name);
+      }
     }
     let mut names = HashSet::new();
     for (at, kind) in schema.kinds.iter().enumerate() {
@@ -188,6 +203,13 @@ impl Schema {
             "{}.{}: properties are numbered from 0 in their order",
             kind.name, one.name
           ));
+        }
+        if one.link.is_empty()
+          && schema.newer_units.contains(&one.holds.as_str())
+          && let Some(text) =
+            loxodrome_digest::units::no_column(&one.holds, one.unit.as_deref(), &format!("{}.{}", kind.name, one.name))
+        {
+          return Err(format!("{}.{} {text}", kind.name, one.name));
         }
         properties.push(Property {
           of: kind.name.clone(),

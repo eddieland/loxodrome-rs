@@ -1,4 +1,4 @@
-"""Check the original source and its format 3 module against the same examples."""
+"""Check the original source and its format 4 module against the same examples."""
 
 import json
 import re
@@ -74,7 +74,7 @@ def test_both_endpoints(tmp_path: Path, pairs: str) -> None:
     rule, wasm = compile_rule(tmp_path, SOURCE.replace("PAIRS", pairs))
     assert not check(SCHEMA, rule)
     section = core.rule_section(wasm)
-    assert json.loads(section)["format"] == 3
+    assert json.loads(section)["format"] == 4
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
@@ -95,6 +95,53 @@ def test_failure_before_import(tmp_path: Path, wrong: Path) -> None:
 
 DUAL = SOURCE.replace("PAIRS", f"{TOP} <= top_mm, {BOTTOM} > bottom_mm")
 PROFILE = '["chute.dual"]\nversion=1\nwhy="refit"\n'
+
+
+def test_rounding_steps_survive_the_profile_and_replay(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from loxodrome.rules.run import Judge, Map
+
+    source = (
+        DUAL.replace("round_to=mm(1)", "round_to=mm(5)")
+        .replace("exact=True", "round_to=mm(10)")
+        .replace("mm(-1)", "mm(-10)")
+        .replace("mm(2001)", "mm(2005)")
+        .replace("mm(1)", "mm(10)")
+    )
+    rule, wasm = compile_rule(tmp_path, source)
+    section = core.rule_section(wasm)
+    declared = json.loads(section)["rule"]
+    assert declared["limit"]["round_to"] == {"count": 5, "unit": "mm", "ties": "away_from_zero"}
+    assert declared["numbers"][0]["round_to"] == {"count": 10, "unit": "mm", "ties": "away_from_zero"}
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    host.lay(SCHEMA.layout, "", "")
+    assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
+    for setting in ("top_mm=2001", "bottom_mm=11", "except=[{where={staffed=true},top_mm=2001}]"):
+        with pytest.raises(ValueError, match="multiple"):
+            host.lay(SCHEMA.layout, "", PROFILE + setting)
+    rows = {
+        "crs": "OGC:CRS84",
+        "chute": [
+            {"id": "A", "geometry": [[0, 0, 2007], [20000, 0, 5]]},
+            {"id": "B", "geometry": [[0, 0, 2008], [20000, 0, 5]]},
+            {"id": "C", "geometry": [[0, 0, 2000], [20000, 0, -5]]},
+        ],
+    }
+    profile = PROFILE + "top_mm=2005"
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule, profile)) as judge:
+        answer = judge.all(record_passes=True)
+    run = core.Kept.capture(SCHEMA.layout, profile, "", True, [("dual", wasm, None, "")], json.dumps(rows))
+    report = json.loads(run.output(False)[1])
+    assert report["passed"] == answer.passed == ["chute.dual/A"]
+    assert report["findings"] == answer.findings
+    assert [f["measured"] for f in report["findings"]] == [2010, -10]
+    assert [f["limit"]["round_to"] for f in report["findings"]] == [5, 10]
+    assert report["pass_readings"] == answer.pass_readings
+    readings = report["pass_readings"][0]["readings"]
+    assert [(r["measured"], r["round_to"]) for r in readings] == [(2005, 5), (10, 10)]
+    assert core.Kept(*run.pack()).replay()[0]
 
 
 def test_settings_reach_the_profile_and_the_host(tmp_path: Path) -> None:
@@ -162,8 +209,11 @@ run_mm = {value=500, range=[300,700], why="skip steps"}
         ("exact=False, ", "say how it compares"),
         ("exact=True, round_to=mm(1), ", "say how it compares"),
         ("round_to=mm(0), ", "takes a step with a unit"),
-        ("round_to=mm(10), ", "format 3 can round only to one mm"),
-        ("round_to=mm(1.00000000000000001), ", "whole units"),
+        ("round_to=mm(7), ", "no multiple of its step"),
+        ("round_to=mm(1.00000000000000001), ", "loses precision"),
+        ("round_to=mm(1e-16), ", "denominator"),
+        ("round_to=mm(1e400), ", "numerator"),
+        ("round_to=mm(0.3), ", "no multiple of its step"),
         ("round_to=meters(1), ", "quantity and unit of the limit"),
     ],
 )
@@ -218,7 +268,7 @@ def test_legacy_declarations_keep_their_examples(tmp_path: Path, name: str) -> N
     assert not rule.rule.plain
     assert not check(SCHEMA, rule)
     section = core.rule_section(wasm)
-    assert json.loads(section)["format"] == 3
+    assert json.loads(section)["format"] == 4
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
@@ -240,8 +290,8 @@ def test_checked_source_matches_the_loaded_function(tmp_path: Path) -> None:
     [
         ('Skip("")', "Skip needs its reason"),
         ("Fail()", "Fail needs its reason"),
-        ('Fail("survey missing")', "format 3 needs a number"),
-        ("Pass()", "format 3 needs a number"),
+        ('Fail("survey missing")', "a rule with limits must return check"),
+        ("Pass()", "a rule with limits must return check"),
     ],
 )
 def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error: str) -> None:
@@ -249,3 +299,71 @@ def test_unsupported_answers_are_never_silent(tmp_path: Path, answer: str, error
     file.write_text(DUAL.replace('Skip("step")', answer))
     with pytest.raises(SchemaError, match=error):
         settings.read(file)
+
+
+@pytest.mark.parametrize("case", ["apron", "decision", "skip", "step"])
+def test_format_three_declaration(tmp_path: Path, case: str) -> None:
+    from tests.test_verdicts import CROSSINGS
+
+    source = {
+        "apron": Path("tests/plain/rules/post_apron.py").read_text(),
+        "decision": CROSSINGS,
+        "skip": Path("tests/plain/rules/post_load.py")
+        .read_text()
+        .replace("    Result,", "    Result, Skip,")
+        .replace("    return check(", '    if count == 0:\n        return Skip("no frames")\n    return check('),
+        "step": DUAL.replace('    if chute.length() < run_mm:\n        return Skip("step")', "    run = run_mm"),
+    }[case]
+    compile_rule(tmp_path, source)
+    file, said, wasm = (tmp_path / f"dual.{ext}" for ext in ("py", "json", "wasm"))
+    section = json.loads(said.read_text())
+    section["format"] = 3
+    said.write_text(json.dumps(section))
+    assert core.command("compile", [str(file), str(said), str(wasm)]) == 0
+    data = wasm.read_bytes()
+    assert json.loads(core.rule_section(data))["format"] == (3 if case == "apron" else 4)
+    assert (b"emit_decided" in data) == (case == "decision")
+    core.WatchRule(SCHEMA.layout, data, [], 1)
+
+
+def test_fractional_steps_in_both_limits_and_replay(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from loxodrome.rules.run import Judge, Map
+
+    source = (
+        DUAL.replace("round_to=mm(1)", "round_to=mm(0.5)")
+        .replace("exact=True", "round_to=mm(0.1)")
+        .replace("[Height]", "[Length]")
+        .replace(TOP, f"{TOP}.above_datum() / 4")
+        .replace(BOTTOM, f"{BOTTOM}.above_datum() / 20")
+        .replace("mm(2000)),", "mm(8000)),")
+        .replace("mm(2001)),", "mm(8001)),")
+        .replace('fails("A", mm(2001)', 'fails("A", mm(2000.5)')
+    )
+    rule, wasm = compile_rule(tmp_path, source)
+    section = core.rule_section(wasm)
+    declared = json.loads(section)["rule"]
+    assert declared["limit"]["round_to"] == {"count": 1, "denominator": 2, "unit": "mm", "ties": "away_from_zero"}
+    assert declared["numbers"][0]["round_to"]["denominator"] == 10
+    assert not check(SCHEMA, rule)
+    host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
+    assert host.check(SCHEMA.layout, section) == [(e.name, []) for e in rule.examples]
+    rows = {
+        "crs": "OGC:CRS84",
+        "chute": [
+            {"id": "A", "geometry": [[0, 0, 8001], [20000, 0, 0]]},
+            {"id": "B", "geometry": [[0, 0, 8000], [20000, 0, -1]]},
+            {"id": "C", "geometry": [[0, 0, 8000], [20000, 0, 1]]},
+        ],
+    }
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule, "")) as judge:
+        answer = judge.all(record_passes=True)
+    run = core.Kept.capture(SCHEMA.layout, "", "", True, [("dual", wasm, None, "")], json.dumps(rows))
+    report = json.loads(run.output(False)[1])
+    assert report["findings"] == answer.findings
+    assert [f["measured"] for f in report["findings"]] == [2000.5, -0.1]
+    assert [f["limit"]["round_to"] for f in report["findings"]] == [0.5, 0.1]
+    assert report["pass_readings"] == answer.pass_readings
+    assert report["pass_readings"][0]["readings"][1]["measured"] == 0.1
+    assert core.Kept(*run.pack()).replay()[0]

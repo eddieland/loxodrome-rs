@@ -4,6 +4,9 @@ A rule file is ordinary Python. `lox check` runs the examples in Python.
 For {ref}`plain checks <plain-checks>`, it first reads the signature
 and checks the rule with the same reader as the compiler. A plain rule
 can therefore fail to load even if no example takes the offending path.
+`lox check` can miss a computed `pct` reached through a second name for a
+module (`q = lr`), which `lox judge` stops. It refuses an old rule with
+`import *` and a variable called `s`, so import its names one by one.
 
 `lox try` and `lox judge` compile the rule to WebAssembly. The compiler
 knows only part of Python. It compiles the function under `@rule`, the
@@ -67,6 +70,14 @@ signs and joins with `and` or `or` because they can drop a reading. If a
 reading can be `None`, test it first and return a `Gap` when missing
 evidence prevents a verdict.
 
+For a decision without limits, return `Pass()` or `Fail("survey missing", at=bench)`.
+A rule with limits cannot use either, even on a separate path, because it
+would bypass a comparison. Both kinds can return `Skip("bench closed")`
+when the rule does not apply. Give `Fail` and `Skip` a nonempty string
+literal of at most 512 UTF-8 bytes, with visible text and no control characters.
+When a rule uses `emit`, finish with `return Done()` or a bare `return`.
+Returning a separate failure or skip could discard the earlier findings.
+
 `break`, `continue` and `pass` work too. A `lambda` works only where a function
 asks for one, as `key=` does here.
 
@@ -75,6 +86,8 @@ Give each parameter and the result a type. A helper that takes a limit
 must be in the same file as the rule. Give the limit the same type in
 both signatures and pass all arguments in order, without defaults or
 keyword arguments. Use `Checked` for a helper that always returns a check.
+A helper that chooses between `Pass()` and `Fail("survey missing")` in
+the rule file must declare `-> Result` for the rule to return its answer.
 
 | For | Write |
 | --- | --- |

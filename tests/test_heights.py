@@ -70,9 +70,9 @@ def test_type_checkers(tmp_path: Path) -> None:
     file = tmp_path / "level.py"
     source = IMPORTS + RULE.replace("READING", "(h + mm(2)) - mm(2)")
     source += "\ndef valid(h: Height) -> Length:\n    return (h + m(1)) - (mm(2) + h) + h.above_datum()\n"
-    bad = [*BAD, "h <= length_limit", "m(5) <= height_limit"]
+    bad = [*BAD, "h <= length_limit", "m(5) <= ceiling"]
     for i, expression in enumerate(bad):
-        source += f"def bad{i}(h: Height, length_limit: AtMost[Length], height_limit: AtMost[Height]) -> object:\n"
+        source += f"def bad{i}(h: Height, length_limit: AtMost[Length], ceiling: AtMost[Height]) -> object:\n"
         source += f"    return {expression}\n"
     file.write_text(source)
     lines = {i for i, line in enumerate(source.splitlines(), 1) if line.strip() in {"return " + e for e in bad}}
@@ -89,7 +89,7 @@ def test_type_checkers(tmp_path: Path) -> None:
 def reports(tmp: Path, source: str, rows: str, side: str | None = None) -> dict[str, Any]:
     rule, wasm = compile_rule(tmp, source, side)
     section = json.loads(core.rule_section(wasm))
-    assert section["format"] == 3 and section["rule"]["limit"]["value"]["of"] == "Length"
+    assert section["format"] == 4 and section["rule"]["limit"]["value"]["of"] == "Length"
     use = Use(PARK)
     use.rules = [rule]
     with closing(Map.of_rows(SCHEMA, rows)) as on:
@@ -107,7 +107,7 @@ def reports(tmp: Path, source: str, rows: str, side: str | None = None) -> dict[
 
 
 @pytest.mark.parametrize("beside", [False, True])
-def test_height_limit(tmp_path: Path, beside: bool) -> None:
+def test_ceiling(tmp_path: Path, beside: bool) -> None:
     reading = "Height(h.above_datum()) if h < h + mm(1) and h == mm(1) + h - mm(1) else Height(m(0))"
     source = IMPORTS + RULE.replace("READING", f"({reading})")
     side = None
@@ -119,6 +119,20 @@ def test_height_limit(tmp_path: Path, beside: bool) -> None:
     rows = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0, 260000], [40000, 0, 251000]]}]})
     [issue] = reports(tmp_path, source, rows, side)["findings"]
     assert (issue["measured"], issue["unit"], issue["limit"]["value"]) == (251, "m", 250)
+
+
+def test_step_of_a_ceiling(tmp_path: Path) -> None:
+    """A height limit takes the steps of format 4. Only the limit rounds."""
+    source = IMPORTS + RULE.replace("READING", "h").replace("exact=True", "round_to=m(0.5)")
+    source = source.replace("m(251)", "m(250.5)")
+    levels = {"below": 250_249, "step": 250_250, "over": 250_251}
+    chutes = [dict(id=id, geometry=[[0, 0, 260_000], [40_000, 0, level]]) for id, level in levels.items()]
+    report = reports(tmp_path, source, json.dumps({"crs": "OGC:CRS84", "chute": chutes}))
+    assert report["passed"] == ["chute.level/below"]
+    assert {i["key"]: i["measured"] for i in report["findings"]} == {
+        "chute.level/over": 250.5,
+        "chute.level/step": 250.5,
+    }
 
 
 def test_same_fall_on_high_ground(tmp_path: Path) -> None:

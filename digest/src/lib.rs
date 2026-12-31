@@ -28,6 +28,8 @@
 
 use serde_json::Value;
 
+#[cfg(test)]
+mod contract_tests;
 pub mod json;
 pub mod module;
 pub mod units;

@@ -52,6 +52,7 @@ impl Fuzzer {
         .collect();
       let mut workers = Pieces::load(layout, &modules, "", &BTreeMap::new(), times, false)?;
       workers.record_passes(true);
+      workers.record_skips(true);
       subjects.push(Subject { section, workers });
     }
     let specs: Vec<_> = subjects.iter().map(|s| (&s.section, &s.workers.inputs()[0])).collect();
@@ -151,20 +152,29 @@ fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
     let id: String = serde_json::from_str(edit).map_err(|e| e.to_string())?;
     rule.selected(&id)
   } else {
-    rule.all_recording(true)
+    rule.all_recording(crate::Recording {
+      passes: true,
+      skips: true,
+    })
   };
   if said.is_ok() {
     match mode {
       "repeat" => said = rule.everything(true).and_then(|()| judge::judge_said(rule.number)),
       "edit" => {
         session::with(|s| rows::edit(s.map_mut().ok_or("no open map")?, edit))?;
-        said = rule.all_recording(true);
+        said = rule.all_recording(crate::Recording {
+          passes: true,
+          skips: true,
+        });
       }
       "whole" | "against" | "selected" => {}
       _ => return Err(format!("unknown check {mode}")),
     }
   }
   let mut out = said.unwrap_or_else(|why| json!({"stopped":why}));
+  if out["skipped"].as_array().is_some_and(Vec::is_empty) {
+    out.as_object_mut().unwrap().remove("skipped");
+  }
   out["invalid"] = json!(session::validation("")?.findings);
   out["exceptions"] = json!(judge::met_exceptions(rule.number)?);
   out["calls"] = rule.asked().judged.into();
@@ -200,7 +210,7 @@ impl Subject {
     let mut out = json!({
       "pieces":count, "holes":holes, "not_in_data":report["not_in_data"], "passed":report["passed"]
     });
-    for name in ["findings", "gaps"] {
+    for name in ["findings", "gaps", "skipped"] {
       out[name] = report[name]
         .as_array()
         .into_iter()
@@ -208,6 +218,9 @@ impl Subject {
         .filter(|v| v["rule"] == spec.id)
         .cloned()
         .collect();
+    }
+    if out["skipped"].as_array().is_some_and(Vec::is_empty) {
+      out.as_object_mut().unwrap().remove("skipped");
     }
     Ok(out)
   }
@@ -226,6 +239,7 @@ impl Rule {
     let eligible = kind == loxodrome_engine::map::NOT_HERE || self.first_kinds().contains(&kind);
     let selection: Vec<_> = eligible.then_some(thing).into_iter().collect();
     judge::judge_passes(self.number, 1);
+    judge::judge_skips(self.number, 1);
     self.start()?;
     session::with(|s| s.enter(self.number, Some(selection.clone())))?;
     let done = self.on_things(selection);

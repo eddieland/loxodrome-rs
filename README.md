@@ -14,7 +14,7 @@ Describe the map in a schema and write each rule once. The same compiled rule ru
 **Are the posts at least a metre apart?** In this Python loop, `precedes` compares IDs so each pair is checked once.
 
 ```python
-for other in near(Post, post, m(1)):
+for other in near(Post, post, meters(1)):
     if post.precedes(other):
         distance = post.distance_to(other)
         emit(other, Measured(distance).show(other=other.place()))
@@ -52,13 +52,13 @@ required = true
 about = "The centre of the post."
 EOF
 cat > rules/post_pair.py <<'EOF'
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, m, mm, near, rule
+from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
 from kinds import Post
 
-@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=m(1), horizon=m(1))
+@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=meters(1), horizon=meters(1))
 def post_pair(post: Post) -> Measured:
     """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, m(1)):
+    for other in near(Post, post, meters(1)):
         if post.precedes(other):
             distance = post.distance_to(other)
             emit(other, Measured(distance).show(other=other.place()))
@@ -95,7 +95,6 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
 
-- [Use units in Python](docs/units.md) to check a slope, area or speed. Write `m(5)` and read millimetres with `d.count(mm)`.
 - [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
 - [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
 - [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.

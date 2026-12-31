@@ -21,6 +21,10 @@ mod columns;
 
 use pyo3::prelude::*;
 
+// For `lox judge` with LOX_PAGING=always. Python has its own.
+#[global_allocator]
+static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
+
 #[pymodule]
 mod _loxodrome_rs {
   use pyo3::prelude::*;
@@ -74,6 +78,12 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Use the module reader's exact rules for literal reasons.
+  #[pyfunction]
+  fn valid_reason(text: &str) -> bool {
+    loxodrome_digest::module::valid_reason(text)
+  }
+
   /// Same digest as the native and page hosts.
   #[pyfunction]
   fn digest(bytes: &[u8]) -> String {
@@ -120,7 +130,9 @@ mod rules {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (layout, profile, budgets, passes, modules, rows, *, jobs="1"))]
+    // Keep the six positional arguments compatible with older Python callers.
+    #[expect(clippy::too_many_arguments)]
+    #[pyo3(signature = (layout, profile, budgets, passes, modules, rows, *, jobs="1", skips=false))]
     fn capture(
       layout: String,
       profile: String,
@@ -129,6 +141,7 @@ mod rules {
       modules: Vec<Build>,
       rows: Option<Capture<'_>>,
       jobs: &str,
+      skips: bool,
     ) -> PyResult<Self> {
       let input = match &rows {
         Some(Capture::Json(text)) => Input::Rows(text.extract()?),
@@ -136,9 +149,17 @@ mod rules {
         None => Input::Selected,
       };
       let jobs = workers(jobs).map_err(PyValueError::new_err)?;
-      Run::capture_with(layout, input, profile, budgets, passes, modules, jobs)
-        .map(Self)
-        .map_err(PyValueError::new_err)
+      Run::capture_with(
+        layout,
+        input,
+        profile,
+        budgets,
+        loxodrome_host::Recording { passes, skips },
+        modules,
+        jobs,
+      )
+      .map(Self)
+      .map_err(PyValueError::new_err)
     }
 
     fn pack(&self) -> PyResult<(String, Vec<u8>)> {
@@ -762,12 +783,18 @@ mod rules {
   impl Pieces {
     #[new]
     fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
-      let (files, times, record_passes) =
-        serde_json::from_value(json::read(settings).map_err(invalid)?).map_err(invalid)?;
+      let mut settings = json::read(settings).map_err(invalid)?;
+      if let Some(fields) = settings.as_array_mut()
+        && fields.len() == 3
+      {
+        fields.push(false.into());
+      }
+      let (files, times, record_passes, record_skips) = serde_json::from_value(settings).map_err(invalid)?;
       let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
       loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
         .map(|mut pieces| {
           pieces.record_passes(record_passes);
+          pieces.record_skips(record_skips);
           Self(pieces)
         })
         .map_err(PyValueError::new_err)

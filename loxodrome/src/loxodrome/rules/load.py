@@ -9,20 +9,23 @@ import json
 import os
 import sys
 import types
+from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
-from importlib.abc import MetaPathFinder
+from importlib.abc import MetaPathFinder, SourceLoader
+from importlib.machinery import ModuleSpec
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
-from typing import override
+from typing import Any, override
 
 from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
-from loxodrome.rules.quantities import _checked_units
+from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
 
@@ -81,20 +84,23 @@ class Loaded:
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
         self.checked_units = False
+        #: The old style, returning Measured, keeps the rounding of 0.1.1.
+        self.rounds = not self._settings.subjects
         if source is not None:
             try:
                 checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                if self._settings.signature or not _legacy_imports(file):
+                if self._settings.subjects or not _legacy_imports(file):
                     raise SchemaError(str(wrong)) from None
             else:
-                if checked != self.source or (self._settings.signature and checked != self._settings.digest):
+                if checked != self.source or (self._settings.subjects and checked != self._settings.digest):
                     raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
         if module is None:
-            token = _checked_units.set(self.checked_units)
+            token, rounds = _checked_units.set(self.checked_units), _rounds.set(self.rounds)
             try:
                 module = _import(file)
             finally:
+                _rounds.reset(rounds)
                 _checked_units.reset(token)
         found = rules_in(module, self._settings)
         if len(found) != 1:
@@ -147,7 +153,7 @@ class Loaded:
         return declaration
 
     def section(self, schema: Schema) -> str:
-        """The format 3 declaration used by a judge."""
+        """The module declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
@@ -543,6 +549,15 @@ def _limit_searches(
             fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
+def _alone(rounds: bool, run: Callable[[types.ModuleType], None], module: types.ModuleType) -> None:
+    """A helper's constants belong to every rule that imports it, not to the first one."""
+    token = _rounds.set(rounds)
+    try:
+        run(module)
+    finally:
+        _rounds.reset(token)
+
+
 @dataclass(eq=False)
 class _ImportedRules(MetaPathFinder):
     """A helper can import another rule before the folder loader reaches it."""
@@ -550,12 +565,19 @@ class _ImportedRules(MetaPathFinder):
     checked: str
 
     @override
-    def find_spec(self, fullname: str, path: object, target: object = None) -> None:
+    def find_spec(self, fullname: str, path: Any, target: Any = None) -> ModuleSpec | None:
         """Check local declarations, leaving module resolution to the normal finders."""
-        if fullname != self.checked:
-            file = Path(*fullname.split(".")).with_suffix(".py")
-            if file.is_file() and b"loxodrome.rules" in (source := file.read_bytes()):
-                settings.read(file, source)
+        file = Path(*fullname.split(".")).with_suffix(".py")
+        if fullname == self.checked or not file.is_file():
+            return None
+        source = file.read_bytes()
+        rounds = b"loxodrome.rules" not in source or not settings.read(file, source).subjects
+        for finder in sys.meta_path:
+            if finder is not self and (spec := finder.find_spec(fullname, path, target)):
+                if isinstance(spec.loader, SourceLoader):
+                    spec.loader.exec_module = partial(_alone, rounds, spec.loader.exec_module)  # pyrefly: ignore[method-assign]
+                return spec
+        return None
 
 
 def _import(file: Path) -> types.ModuleType:

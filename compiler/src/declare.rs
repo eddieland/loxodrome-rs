@@ -1,6 +1,7 @@
 //! What `@rule(…)` says, to compare with what Python says about it, and the
 //! type that a rule measures.
 
+use loxodrome_digest::units::{not_held, written};
 use serde_json::{Value, json};
 
 use crate::Problem;
@@ -61,7 +62,7 @@ impl Reader<'_> {
     }
   }
 
-  /// Format 3 stores only a quantity name on a limit or input. Two different
+  /// A limit or input stores only the name of its quantity. Two different
   /// scales under that name would make the same slot mean different things.
   fn declared_quantity(&self, q: usize, at: Span) -> Done<usize> {
     let current = &self.world.quantities[q];
@@ -128,19 +129,24 @@ impl Reader<'_> {
     let Kind::Name(name) = &function.kind else {
       return Err(wrong());
     };
-    let (quantity, unit, direct) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit, _)) => (*q, (*unit).to_owned(), true),
-      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
+    let (quantity, unit, direct, new) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit, new)) => (*q, (*unit).to_owned(), true, *new),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false, false),
       _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
-    let base = if direct && factor == 1. {
-      count
-    } else {
-      whole(count * factor)
-    };
+    let raw = direct && factor == 1.;
+    let base = if raw { count } else { whole(count * factor) };
+    // A rule of the first words keeps its reach, as it was rounded before.
+    if !raw
+      && (self.world.form != crate::plain::Form::Legacy || new)
+      && base.abs() < loxodrome_digest::LARGEST
+      && let Err(near) = written(count, factor)
+    {
+      return Err(Problem::new(value.at, not_held(count, &unit, near)));
+    }
     if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
       return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
     }
@@ -149,6 +155,15 @@ impl Reader<'_> {
       base,
     })
   }
+}
+
+// Match Python's decimal literal after both parsers have converted it to
+// the same float. Python checks the original digits for loss of precision.
+fn step_ratio(value: f64) -> Option<(u64, u64)> {
+  let decimal = value.to_string();
+  let places = decimal.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+  let count = decimal.replace('.', "").parse().ok()?;
+  loxodrome_digest::module::step_ratio(count, 10u128.checked_pow(places as u32)?)
 }
 
 fn argument<'e>(call: &'e Expr, name: &str, place: usize) -> Option<&'e Expr> {
@@ -212,7 +227,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     _ => (vec![kind_of(each)?], None),
   };
-  if let Some(pair) = argument(rule, " pair", 9) {
+  if let Some(pair) = argument(rule, " pair", usize::MAX) {
     let first = &world.kinds[kinds[0]];
     let second = &world.kinds[kind_of(pair)?];
     for kind in [first, second] {
@@ -244,38 +259,6 @@ pub fn rule(world: &World) -> Done<Rule> {
       ));
     }
   }
-  let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
-  let Kind::Call(function, ..) = &limit.kind else {
-    return Err(wants("limit"));
-  };
-  let stricter = match read.known(function) {
-    "AtMost" | "Band" | "Below" => 1,
-    "AtLeast" | "Above" => -1,
-    _ => return Err(wants("limit")),
-  };
-  let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
-  // The number is in the file beside the rule. The code says what it counts.
-  let band = read.known(function) == "Band";
-  let of = argument(limit, "of", 1 + usize::from(band)).filter(|value| !matches!(value.kind, Kind::Nothing));
-  let of = match of.map(|value| (value.at, &value.kind)) {
-    None => None,
-    Some((at, Kind::Name(name))) => match world.item(0, name) {
-      Some(Item::Quantity(number)) => Some(read.declared_quantity(*number, at)?),
-      _ => {
-        return Err(Problem::new(
-          at,
-          "a limit is a quantity, such as `Length`, or a whole number: then leave it out",
-        ));
-      }
-    },
-    Some((at, _)) => {
-      return Err(Problem::new(
-        at,
-        "write what the limit is, such as `Length`. The number stands in the file beside the rule",
-      ));
-    }
-  };
-  let limit_type = of.map_or(Type::Int, |number| world.quantity_type(number));
   let plain = |amount: &Amount| match &amount.kind {
     Type::Quantity(one) => {
       let quantity = &world.quantities[one.number];
@@ -289,11 +272,6 @@ pub fn rule(world: &World) -> Done<Rule> {
     "version": version,
     "kind": world.kinds[kinds[0]].table,
     "link": link.map(|link| world.properties[link].name.clone()),
-    "limit": {
-      "name": name,
-      "stricter": stricter,
-      "break_at":matches!(read.known(function), "Above" | "Below"),
-    },
   });
   let comparison = |call: &Expr, limit: &mut Value| -> Done<()> {
     if let Some(value) = argument(call, "exact", usize::MAX) {
@@ -302,15 +280,67 @@ pub fn rule(world: &World) -> Done<Rule> {
       };
       limit["exact"] = json!(exact);
     }
+    if let (Some(step), Some(unit)) = (argument(call, " step", usize::MAX), argument(call, " unit", usize::MAX)) {
+      let Some((count, denominator)) = step_ratio(read.number(step)?) else {
+        return Err(Problem::new(
+          step.at,
+          "round_to takes a positive step in the named unit",
+        ));
+      };
+      limit["round_to"] = json!({"count":count, "unit":read.text(unit)?, "ties":"away_from_zero"});
+      if denominator != 1 {
+        limit["round_to"]["denominator"] = json!(denominator);
+      }
+    }
     Ok(())
   };
-  comparison(limit, &mut said["limit"])?;
-  if band {
-    said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
-  }
-  if let Some(number) = of {
-    said["limit"]["value"] = json!({ "of": world.quantities[number].name });
-  }
+  let limit_type = if world.form != crate::plain::Form::Legacy && argument(rule, "limit", 9).is_none() {
+    Type::Nothing
+  } else {
+    let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
+    let Kind::Call(function, ..) = &limit.kind else {
+      return Err(wants("limit"));
+    };
+    let stricter = match read.known(function) {
+      "AtMost" | "Band" | "Below" => 1,
+      "AtLeast" | "Above" => -1,
+      _ => return Err(wants("limit")),
+    };
+    let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
+    // The number is in the file beside the rule. The code says what it counts.
+    let band = read.known(function) == "Band";
+    let of = argument(limit, "of", 1 + usize::from(band)).filter(|value| !matches!(value.kind, Kind::Nothing));
+    let of = match of.map(|value| (value.at, &value.kind)) {
+      None => None,
+      Some((at, Kind::Name(name))) => match world.item(0, name) {
+        Some(Item::Quantity(number)) => Some(read.declared_quantity(*number, at)?),
+        _ => {
+          return Err(Problem::new(
+            at,
+            "a limit is a quantity, such as `Length`, or a whole number: then leave it out",
+          ));
+        }
+      },
+      Some((at, _)) => {
+        return Err(Problem::new(
+          at,
+          "write what the limit is, such as `Length`. The number stands in the file beside the rule",
+        ));
+      }
+    };
+    let limit_type = of.map_or(Type::Int, |number| world.quantity_type(number));
+    said["limit"] = json!({
+        "name":name,"stricter":stricter,"break_at":matches!(read.known(function),"Above"|"Below")
+    });
+    comparison(limit, &mut said["limit"])?;
+    if band {
+      said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
+    }
+    if let Some(number) = of {
+      said["limit"]["value"] = json!({ "of": world.quantities[number].name });
+    }
+    limit_type
+  };
   let mut numbers = Vec::new();
   let mut declarations = Vec::new();
   if let Some(extra) = argument(rule, "numbers", 9) {

@@ -25,7 +25,8 @@ pub struct Layout {
   /// Factors from a named unit to its smallest count. For length, one
   /// millimetre is 1,000 micrometres.
   pub quantities: IndexMap<String, Units>,
-  /// Python imports these types for columns without an explicit quantity table.
+  /// Python imports these types for measurements without an explicit quantity
+  /// table.
   pub implicit: Vec<String>,
   /// By the name in the data, such as `rope_net`.
   pub kinds: IndexMap<String, Kind>,
@@ -495,10 +496,19 @@ impl Layout {
     for (name, units) in &self.quantities {
       about(name, Self::check_units(name, units))?;
     }
-    for kind in self.kinds.values() {
+    for (table, kind) in &self.kinds {
       about(&kind.class, self.check_kind(kind))?;
       for (name, one) in &kind.properties {
         let class = format!("{}.{name}", kind.class);
+        let own = self.quantities.contains_key(&one.holds) && !self.implicit.contains(&one.holds);
+        if one.link.is_empty()
+          && !own
+          && !self.kinds.values().any(|kind| kind.class == one.holds)
+          && let Some(text) =
+            loxodrome_digest::units::no_column(&one.holds, one.unit.as_deref(), &format!("{table}.{name}"))
+        {
+          return Err((class.clone(), format!("{class} {text}")));
+        }
         about(&class, self.check_one(one).map_err(|error| format!("{class} {error}")))?;
       }
     }

@@ -77,18 +77,61 @@ if depth is None:
 return check(depth <= depth_mm)
 ```
 
-Use `Skip("short ride")` when the rule doesn't apply. Give every `Skip` a reason.
-Format 3 omits that reason from reports and needs a numeric verdict. Use
-`emit(other, lambda: check(…), along=place)` at a station and finish with `Done()`.
+## Decide without a number
+
+When the question is whether a survey exists, the absence of a survey
+can itself be the fault. Give the rule no limits and return a decision.
+
+```python
+from loxodrome.rules import Fail, Pass, Result, Skip, knows_height, mm, rule
+from tests.park.kinds import Chute
+
+
+@rule("chute.survey", version=1, severity="error")
+def survey(chute: Chute) -> Result:
+    """Check the survey at the start of a ride."""
+    if chute.length() < mm(1000):
+        return Skip("short ride")
+    known = knows_height(chute, chute.start())
+    return Pass() if known else Fail("survey missing", at=chute)
+```
+
+Expect `fails("C", "survey missing", at=(0, 0))` for an unsurveyed ride
+starting at the origin. A line pins its start. Use a place to pin another
+point or add witnesses such as `end=chute.end()`. A failure names the reason
+in the report. It has no reading, unit, limit or difference.
+
+Give `Fail` and `Skip` literal text, one line of at most 512 UTF-8 bytes,
+with some visible text and no control characters. This keeps reasons in the
+rule and lets changing map details stay in the subjects and pins.
+Use `Skip("short ride")` when the rule doesn't apply. Request `--record-skips`
+to keep these reasons and `--record-passes` for successful checks. A `Gap`
+means there was too little evidence to decide. Gaps are always reported.
+
+A rule with limits must use `check` on every path that decides. Even a
+single `Pass()` there could silently bypass a comparison. Both kinds may
+use settings, severity exceptions, trial, off, gaps and skips. For separate
+answers use `emit(other, lambda: Fail("survey missing", at=place), along=place)`
+at each station. Finish with `return Done()` or a bare `return`. Returning
+a separate answer such as `Skip("late")` could discard earlier emissions.
+Declare `-> Result` on a helper that decides without limits. Return its answer
+with `return decide(chute)` or write `emit(other, lambda: decide(chute))`.
+The lambda keeps any gap on that emission. Rebuild the rules for 0.2.0.
+Every pair rule uses format 4, even a numeric check with `exact=True`.
+The 0.1.1 host cannot run the pair search. The new host still reads
+format 3 modules and replays their original answers.
 
 ## Choose the numbers
 
 Write literals so the build can read them before importing the examples.
 Keep the unit suffix for bare numbers in profiles and reports. With
 `round_to=mm(1)`, a reading of 300.4 mm passes a maximum of 300 mm.
-With `exact=True` it fails. Format 3 can round only to one named unit.
-Other positive steps need format 4 in 0.2.0. See [units](units.md) for
-slope, area and speed limits.
+With `exact=True` it fails. With `round_to=mm(5)`, 302 mm rounds to 300 mm
+and 302.5 mm to 305 mm. Half steps round away from zero. Use a positive
+step in the named unit. For a half millimetre write `round_to=mm(0.5)`.
+Give the limit, range endpoints, exceptions and profile values in whole
+units that are multiples of the step.
+See [units](units.md) for slope, area and speed limits.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 
@@ -171,12 +214,39 @@ a `missing_value` gap. An undrawn neighbour leaves known matches available.
 A breach still stands, but a pass or an empty answer becomes a gap naming
 the undrawn neighbour.
 
-Return a check for each pair. `Skip("same support")` moves on to the next
-partner. A gap has the same scope as in a loop that computes the reading
-before calling `emit`. A search
-across the survey edge gives the searching post an `outside_coverage` gap.
-Selecting B alone can leave an `owner_not_selected` gap on A@B. For a gap
-local to one partner, use a loop with `emit(other, lambda: check(…))`.
+A pair can also have a verdict without a number. For example, check
+whether nearby signs agree on who can play.
+
+```python
+from loxodrome.rules import Fail, Pass, Result, Skip, m, pairs, rule
+from kinds import Post
+
+
+@rule("post.signs", version=1, each=pairs(Post, within=m(2)), severity="warning")
+def signs(post: Post, other: Post) -> Result:
+    """Check the age signs on nearby posts."""
+    if post.age_group is None or other.age_group is None:
+        return Skip("no age sign")
+    return Pass() if post.age_group == other.age_group else Fail("different age signs", at=post)
+```
+
+A skip moves on to the next partner. `--record-skips` keeps its pair key
+and reason. A decision rule can also use `emit(other, lambda: decide(post, other))`
+and finish with `return Done()`. Send the answer to the second member of
+the pair. For a numeric pair, return the check directly.
+
+Suppose A is near B and C. A and B have different age signs, and the
+survey omits C’s `age_group` value. Returning the answer above gives
+**only a gap on A**. That gap discards all of A’s answers, including the
+known failure on A@B. To keep both the failure on A@B and a gap on A@C,
+read the signs inside the `emit` lambda. For the same scope with a numeric
+check, use a loop with `emit(other, lambda: check(…))`.
+
+An explicit `null` means the post has no sign. The rule skips that pair.
+A missing value or a missing column leaves the question unanswered.
+
+A search across the survey edge gives the searching post an `outside_coverage`
+gap. Selecting B alone can leave an `owner_not_selected` gap on A@B.
 
 ### When to keep the loop
 

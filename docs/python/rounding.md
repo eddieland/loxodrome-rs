@@ -6,6 +6,12 @@ By default the engine rounds a measured length to the limit’s unit
 **before** comparing it. You can [compare the full reading](#exact-comparison)
 and keep the same unit in settings and reports.
 
+In a plain check, `round_to=mm(5)` rounds directly to the nearest 5 mm.
+A reading of 12.5 mm becomes 15 mm and −12.5 mm becomes −15 mm.
+Choose a positive step in the named unit. For example, `round_to=mm(0.5)`
+rounds 12.25 mm to 12.5 mm. Keep the limit, its range endpoints, exceptions
+and profile values in whole units that are multiples of the step.
+
 ```{include} ../wiki/Exact-positions.md
 :start-after: "## Two grids and a limit"
 :end-before: "![Side view"
@@ -22,8 +28,9 @@ In a new example, a millimetre survey accepts `2000.0` and refuses
 `2000.5`. Two steps can lose a fraction before the check.
 
 - Python keeps the original count for a height drawn directly with
-  `mm(2000.0000001)`, so the example fails the check. The `Length` itself
-  has already rounded to whole micrometres. Arithmetic such as
+  `mm(2000.0000001)`, so the example fails the check. In a rule that returns
+  `Measured`, the `Length` itself has already rounded to whole micrometres.
+  Arithmetic such as
   `mm(2000.0000001) + mm(0)` uses that rounded value and gives 2000 mm.
   Arithmetic can also produce a fraction. The check sees any fraction
   that survives, as it does with `Length.of_base(2000000.25)`.

@@ -95,9 +95,9 @@ export function heard(core, rule, options) {
  * `refused` has what `new Rule` threw for those that are not there: they stand in `stopped` too,
  * and with `trial: true` in that of `tried`.
  */
-export function report(core, rules, profile = "", refused = [], { recordPasses = false } = {}) {
-  const all = [...refused.map(notThere), ...rules.map((rule) => heard(core, rule, { recordPasses }))];
-  return together(core, all, [], profile, undefined, recordPasses);
+export function report(core, rules, profile = "", refused = [], { recordPasses = false, recordSkips = false } = {}) {
+  const all = [...refused.map(notThere), ...rules.map((rule) => heard(core, rule, { recordPasses, recordSkips }))];
+  return together(core, all, [], profile, undefined, recordPasses, recordSkips);
 }
 
 // UTF-16 order differs from Rust and Python for some non-BMP rule ids.
@@ -112,7 +112,7 @@ function byCodePoint(a, b) {
 export const notThere = ({ rule = null, message, trial = false, build }) => ({ id: rule, trial, build, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
-export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false) {
+export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false, recordSkips = false) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
   const builds = Object.fromEntries(all.filter(one => one.build).map(({ id, build }) => [id, { ...build }]));
   const out = { problems: [], builds, ...lists(), tried: lists() };
@@ -124,6 +124,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
     out.passed = [];
     out.tried.passed = [];
   }
+  if (recordSkips) { out.skipped = []; out.tried.skipped = []; }
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
   for (const finding of checks.findings) out.findings.push(finding);
   const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
@@ -133,6 +134,9 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
     if (!one) {
       said.stopped.push({ rule: id, why });
       continue;
+    }
+    if (recordSkips) {
+      for (const row of one.skipped ?? []) said.skipped.push(row);
     }
     // One by one: a call takes only so many values.
     if (recordPasses) {
@@ -146,10 +150,11 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
   }
   const by = (...names) => (one, other) => {
     const name = names.find((name) => one[name] !== other[name]);
-    return name ? (one[name] < other[name] ? -1 : 1) : 0;
+    return name ? byCodePoint(one[name] ?? "", other[name] ?? "") : 0;
   };
   for (const said of [out, out.tried]) {
     if (recordPasses) said.passed.sort(byCodePoint);
+    said.skipped?.sort((a, b) => byCodePoint(a.key, b.key));
     said.pass_readings?.sort((a, b) => byCodePoint(a.key, b.key));
     said.findings.sort(by("key"));
     said.gaps.sort(by("rule", "key", "reason", "about"));
@@ -243,10 +248,12 @@ export class Rule {
   }
 
   /** Judge the open map. */
-  all({ recordPasses = false } = {}) {
+  all({ recordPasses = false, recordSkips = false } = {}) {
     if (recordPasses && !this.core.judge_passes) {
       throw new Error("This engine cannot record passing comparisons.");
     }
+    if (recordSkips && !this.core.judge_skips) throw new Error("Rebuild the engine to record skips");
+    this.core.judge_skips?.(this.number, Number(recordSkips));
     this.core.judge_passes?.(this.number, Number(recordPasses));
     this.start();
     this.everything();
@@ -372,8 +379,8 @@ export class Rule {
       this.taken(core.judge_gap(number, int(REASON), int(ABOUT), int(SUBJECT), properties[int(PROPERTY)] ?? -1));
       return;
     }
-    if (code > NO_VERDICT) this.stopped(first, `it answered ${code}, which means nothing`, 0);
-    if (code !== MEASURED) {
+    if (code > 5) this.stopped(first, `it answered ${code}, which means nothing`, 0);
+    if (code < MEASURED) {
       const fault = -code;
       this.stopped(first, ask(core, "fault", this.facts.files[(fault >> 16) & 255] ?? "", fault >>> 24), fault & 0xffffff);
     }
@@ -381,6 +388,10 @@ export class Rule {
     for (let at = 0; shown > 0 && at < int(shown); at += 1) {
       const entry = int(shown + 8) + at * SHOWN_EACH;
       this.taken(core.judge_shows(number, int(entry), int(entry + 8)));
+    }
+    if (code !== MEASURED) {
+      this.taken(core.judge_decided(number, code, int(REASON), int(PLACE)));
+      return;
     }
     const value = this.facts.whole ? Number(memory.getBigInt64(VALUE, true)) : memory.getFloat64(VALUE, true);
     this.taken(core.judge_measured(number, value, int(PLACE)));

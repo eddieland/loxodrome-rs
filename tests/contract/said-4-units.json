@@ -1,0 +1,37 @@
+{
+  "format": 4,
+  "words_of_core": 3,
+  "schema": "03f8da6f56b12168",
+  "words": {},
+  "declared": "7e7dfbe593b3c928",
+  "plain_source": "c0b25b7a7ed94329",
+  "rule": {
+    "id": "swing.bend",
+    "version": 1,
+    "text": "The bar hardly bends, with 1 mm/m more for each seat.",
+    "kind": "swing",
+    "link": null,
+    "limit": {"name": "max_bend_pct", "upper": null, "of": "Slope", "stricter": 1, "break_at": false, "exact": true},
+    "numbers": []
+  },
+  "examples": [
+    {
+      "name": "One seat and 7 cm on 2 m",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 1, "age_group": "all"}}],
+      "expect": [
+        {
+          "on": "A",
+          "value": {"count": 34, "unit": "mm/m", "of": "Slope"},
+          "tolerance": {"count": 1, "unit": "mm/m", "of": "Slope"},
+          "at": [0, 0],
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "Nobody can say how far it bends",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 0, "age_group": "all"}}],
+      "expect": [{"on": "A", "reason": "cannot_measure"}]
+    }
+  ]
+}

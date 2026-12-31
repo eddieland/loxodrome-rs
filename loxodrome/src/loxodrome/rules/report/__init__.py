@@ -30,6 +30,11 @@ def write(
         raise SchemaError("Choose a separate output file for the report.")
     saved = _read(args.report) if args.report else None
     passes = "passed" in saved if saved is not None else args.record_passes
+    if saved is not None:
+        if "skipped" in saved and not args.record_skips:
+            files = ["--record-skips", *files]
+        elif "skipped" not in saved and args.record_skips:
+            raise SchemaError("This report was saved without --record-skips.")
     try:
         run = json.loads(core.judge_files(files, sources, passes))
     except ValueError as wrong:
@@ -53,6 +58,8 @@ def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) ->
     from . import louvre
 
     louvre.check_options(args)
+    if args.record_skips and "skipped" not in run:
+        raise SchemaError("This run was kept without --record-skips.")
     if args.record_passes and "passed" not in run:
         raise SchemaError("This run was kept without --record-passes.")
     source = json.loads(saved.snapshot or "{}")
@@ -166,7 +173,10 @@ def _declarations(modules: Iterable[bytes], builds: Record) -> Record:
             continue
         rules[name] = {
             "text": rule.get("text", ""),
-            "sense": {n["name"]: n["stricter"] for n in [rule["limit"], *rule.get("numbers", [])]},
+            "sense": {
+                n["name"]: n["stricter"]
+                for n in [*([rule["limit"]] if "limit" in rule else []), *rule.get("numbers", [])]
+            },
         }
     return rules
 

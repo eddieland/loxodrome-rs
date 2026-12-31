@@ -53,3 +53,4 @@ once. For a direct check of the exit against that ceiling, both spellings
 and the old geometry method gave identical Wasm code (493 bytes).
 Old `Measured` rules, geometry methods and columns such as `post.height`
 keep their meaning.
+In the module a height is a `Length`, so a host learns nothing new.

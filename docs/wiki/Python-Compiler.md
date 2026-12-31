@@ -36,7 +36,7 @@ Types and code come in one pass. When the type of an expression is known, there 
 The compiler reads `kinds.py` like any other file. Each schema quantity has
 its own identity, even if it shares a name with a built-in type.
 [Unit names](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/units.rs)
-resolve through the import scope. `m(5)` constructs a whole base count. A measurement or a product of two lengths keeps
+resolve through the import scope. A unit on a recorded number keeps its fraction. A written number has to come to a whole base count, so `pct(5.04)` does not build. A measurement or a product of two lengths keeps
 its fractional part. Slope scales the numerator before the checked divide.
 See the [operation order and park comparisons](https://github.com/eddieland/loxodrome-rs/blob/main/docs/units-park.md).
 
