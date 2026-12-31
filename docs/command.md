@@ -40,6 +40,9 @@ For [repeated questions](wiki/Profiling.md#repeated-across-judgements), run
 Read `again` within one judgement and `across` between judgements.
 Check `repeats_lower_bound` and `repeat_sites_limited` for incomplete counts or locations.
 
+Give `lox profile` a folder for [what its rules ask twice](wiki/Profiling.md#a-whole-folder).
+That form is an experiment. Without `--names` it gives numbers and no names.
+
 ## Completion for the current shell
 
 Run just one line, in Bash, Zsh (after compinit), or Fish respectively.

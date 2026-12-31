@@ -37,6 +37,16 @@ Multiply a line's share of samples by the baseline time. This estimates what the
 
 The report separates rule code, measurements, engine calls, startup and overhead around the rule. Compiling the module to machine code happens once per process and has its own time.
 
+## A whole folder
+
+**This is an experiment, and it can change or go.** Give `lox profile` a folder to see what its rules ask twice on one map, and the most that sharing searches, batching or fewer modules could save.
+
+```bash
+lox profile park --map map.json --text
+```
+
+The report numbers the rules and has no names, so somebody can hand it on. `--names` adds ids, kinds and distances. Read [what the numbers say and what they cannot tell](https://github.com/eddieland/loxodrome-rs/blob/main/docs/study-set-statistics.md) before you decide anything with them.
+
 ## Back to the lines
 
 The module for a profile is built with lines in it. The source depends on the language.
