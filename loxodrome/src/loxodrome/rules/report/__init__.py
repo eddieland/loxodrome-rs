@@ -40,8 +40,8 @@ def write(
     louvre.check_options(args)
     inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
     separate(args.out, use, rules + modules, inputs, "report")
-    stopped = _shared(rules, modules)
-    aside = {entry["file"] for entry in stopped}
+    stopped, left = _shared(use, rules, modules)
+    aside = {entry["file"] for entry in stopped} | left
     for entry in stopped:
         print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
     modules = [module for rule, module in zip(rules, modules, strict=True) if str(rule) not in aside]
@@ -68,11 +68,17 @@ def write(
     return _finish(args, data, run)
 
 
-def _shared(rules: list[Path], modules: list[Path]) -> list[Record]:
-    """Rules that share an id, as judge sets them aside."""
+def _shared(use: Path, rules: list[Path], modules: list[Path]) -> tuple[list[Record], set[str]]:
+    """Rules that share an id, as judge sets them aside, and old modules of a rule that judge takes."""
+    from loxodrome.rules.build import judged
+
     ids = {rule: name for rule, module in zip(rules, modules, strict=True) if (name := _id(module.read_bytes()))}
-    reasons = shared(dict(sorted(ids.items())))
-    return [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())]
+    taken = set(judged(use).values())
+    names = {name for rule, name in ids.items() if rule in taken}
+    left = {rule for rule, name in ids.items() if rule not in taken and name in names}
+    reasons = shared({rule: name for rule, name in sorted(ids.items()) if rule not in left})
+    stopped = [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())]
+    return stopped, set(map(str, left))
 
 
 def _id(module: bytes) -> str | None:

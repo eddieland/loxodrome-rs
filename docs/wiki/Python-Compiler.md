@@ -18,6 +18,19 @@ The compiler aims to match Python for the constructs it accepts. It rejects `sum
 | Types and code | [`check.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check.rs) | A type for each expression, and its instructions |
 | Bytes | [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) | The module, with its imports and its section |
 
+Before resolving names, [`plain.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/plain.rs) lowers a plain check to a measurement.
+For `each=pairs(Post, within=m(2))` the engine still judges one post. The compiler
+moves the two-argument body into a helper and calls it for each neighbour
+with a larger id. A return ends that call. A skip leaves the next neighbour
+available. The loop calls `precedes` even when the selected end comes second,
+so the engine can report an unselected owner. Two different kinds need no
+ordering test. The interpreter uses the same search and emission calls.
+The `near_pair` search keeps the shorter of the two local projections
+for a same-kind pair. Both the cutoff and the reading use that distance.
+The plain checker records the names of limits compared directly with
+`distance(a, b)` or `distance(b, a)`. Settings and profiles check only
+those names against the radius. Calculations and helpers are left alone.
+
 Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 
 The compiler has no kind of the playground in it, and no quantity but the length. It reads `kinds.py` like any other file. A schema of your own needs no change here.

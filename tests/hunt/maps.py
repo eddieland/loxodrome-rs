@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 from typing import Any
 
 from . import earth as e
-from . import exact, park, windows
+from . import exact, pairs, park, windows
 from . import plane as p
 from . import profiles as f
 from .check import CRS
@@ -98,6 +98,7 @@ def lower(answers: Answers) -> Answers:
 def run(long: bool) -> None:
     exact.check(long)
     exact.drawings(long)
+    pairs.check(long)
     with hosts(long) as h:
         boundaries(h)
         unresolved(h)

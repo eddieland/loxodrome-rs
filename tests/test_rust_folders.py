@@ -5,6 +5,7 @@ that share an id and files that only look like rules. Both commands have to
 read the same files in the same order. `LOX_FOLDERS=500` runs more of them.
 """
 
+import json
 import os
 import random
 import re
@@ -203,6 +204,54 @@ def test_both_read_the_same_modules(rules: dict[tuple[str, str], tuple[str, byte
         pages = [side / "page.html" for side in sides]
         if line[0] == "report" and python == other and pages[0].exists():
             assert pages[0].read_bytes() == pages[1].read_bytes(), (line, chosen)
+
+
+@pytest.mark.parametrize("seed", range(COUNT))
+def test_explain_takes_the_rules_of_judge(
+    rules: dict[tuple[str, str], tuple[str, bytes]], tmp_path: Path, seed: int
+) -> None:
+    """Sources, their modules and left over ones. The answer is worked out here, not read from either program."""
+    rnd = random.Random(seed)
+    use = tmp_path / "place"
+    _put(use / "schema.toml", "file", rules["schema", ""][0])
+    _put(use / "map.json", "file", MAPS["deep"])
+    # What judge takes: the id, and the kind of rule if something can run it.
+    taken: list[tuple[str, str]] = []
+    left: list[tuple[str, str]] = []
+    is_python = False
+    for stem in ("a", "bin_one", "z"):
+        found: dict[str, tuple[str, str]] = {}
+        for ending in rnd.choice(
+            ("", "wasm", "wasm", "ts", "rs", "ts wasm", "ts wasm", "rs wasm", "py", "py wasm", "rs ts wasm")
+        ).split():
+            name, kind = rnd.choice(("one", "one", "two")), rnd.choice(("plain", "low"))
+            found[ending] = name, kind
+            source, module = rules[name, kind]
+            foreign = f'rule({{ id: "bin.{name}" }})'
+            _put(use / "rules" / f"{stem}.{ending}", "file", {"wasm": module, "py": source}.get(ending, foreign))
+        if "py" in found:
+            is_python = True
+            taken.append(found["py"])
+        elif "rs" in found or "ts" in found:
+            taken.append(found.get("wasm") or (found.get("rs", found.get("ts", ("", "")))[0], ""))
+        elif "wasm" in found:
+            left.append(found["wasm"])
+    taken = taken or left
+    same = [kind for name, kind in taken if name == "one"]
+    context = sorted(file.name for file in (use / "rules").glob("*")) if taken else []
+    if len(same) > 1 or not any(kind for _, kind in taken):
+        expected = 2, None
+    else:
+        expected = 0, {"plain": "finding", "low": "pass"}.get(same[0] if same else "", "unknown_rule")
+    line = ["explain", "bin.one/A", "place", "--map", "place/map.json", "--json"]
+    for program in (LOX, RUST):
+        done = _run(program, tmp_path, line)
+        if program is RUST and is_python:
+            assert done.returncode == 2, context
+            continue
+        status = json.loads(done.stdout)["status"] if not done.returncode else None
+        assert (done.returncode, status) == expected, (program, context, done.stderr)
+        assert (b"is not clear because" in done.stderr) == (len(same) > 1), (program, context)
 
 
 JUDGE = "--map=low.json|--map low.json|--map deep.json|--ma low.json|--m low.json|--map|--map none.json|--jobs 1|--jobs 2|--jobs -1|--jobs x|--j 2|--js|--te|--rec|--json|--text|--packed|--limit 1|--limit x|--full|--offset -1|--spill .|--keep run.lox|--profile none.toml|place"

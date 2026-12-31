@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from contextlib import redirect_stdout
@@ -238,21 +239,9 @@ def _source(path: Path, original: Path | None = None) -> Record:
     return {"file": str(original or path), "text": path.read_text(encoding="utf-8")}
 
 
-def _check_shared(files: list[Path], selected: str) -> None:
-    """Refuse to explain one of several rules with this id. The rest of a broken file is not its concern."""
-    built = {file.stem for file in files if file.suffix != ".wasm"}
-    named = []
-    for file in sorted(files):
-        name = None
-        if file.suffix == ".py":
-            name = declared_id(file)
-        elif file.suffix == ".wasm" and file.stem not in built:  # Else it is the build of that source.
-            try:
-                name = json.loads(core.rule_section(file.read_bytes()))["rule"]["id"]
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-        if name == selected:
-            named.append(str(file))
+def _check_shared(builds: Builds, use: Path, files: list[Path], selected: str, make: bool) -> None:
+    """Refuse to explain one of several rules with this id. Its answer alone could hide a finding."""
+    named = [str(file) for file in sorted(files) if _has_id(builds, use, file, selected, make)]
     if len(named) > 1:
         raise SchemaError(
             f"The id {selected} is not clear because {', '.join(named[:-1])} and {named[-1]} share it. "
@@ -260,19 +249,33 @@ def _check_shared(files: list[Path], selected: str) -> None:
         )
 
 
+def _has_id(builds: Builds, use: Path, file: Path, selected: str, make: bool) -> bool:
+    if file.suffix == ".wasm" or (make and file.suffix != ".py"):
+        try:
+            return bool(json.loads(core.rule_section(builds.module(file, explain=True)))["rule"]["id"] == selected)
+        except (SchemaError, OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+            return False  # Judge does not run it either.
+    if file.suffix == ".py":
+        name = declared_id(file)
+        if name is None:
+            # Such as a constant. Judge sets aside what does not load.
+            try:
+                with builds.inside():
+                    name = Use(use, file).rule(str(file)).rule.id
+            except (SchemaError, OSError, ValueError):
+                return False
+        return name == selected
+    # Without its module only the text of a Rust or TypeScript rule is there.
+    text = file.read_text(encoding="utf-8", errors="replace")
+    return any(f"{mark}{selected}{mark}" in text for mark in "\"'`")
+
+
 def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
     if rule:
         files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
     else:
-        binaries = sorted((use / "rules").glob("*.wasm"))
-        try:
-            files = build._rules(use)
-        except SchemaError:
-            if not binaries:
-                raise
-            files = []
-        files += binaries
-        _check_shared(files, selected)
+        files = list(build.judged(use, make=make).values())
+        _check_shared(builds, use, files, selected, make)
         # A matching filename is only a hint. Always check the declared id.
         files.sort(key=lambda p: (p.stem != selected.replace(".", "_"), p.suffix not in (".py", ".wasm")))
     skipped = False
