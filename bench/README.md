@@ -2,6 +2,8 @@
 
 See [sixty rules on a country-sized park](full-size.md) for whole-map native measurements.
 
+For Python edits, see [what one moved post can change](../docs/study-incremental.md) on up to a million posts.
+
 See [the cost of row recovery](bad-rows.md) for paired opening times and report bytes.
 
 See [the results comparison](results.md) for the JSON benchmark in all three hosts, author trials and merge notes.
