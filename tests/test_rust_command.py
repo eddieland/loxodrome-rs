@@ -1127,7 +1127,7 @@ def test_help_version_and_completion(mill: Pair) -> None:
     )
     env = {**os.environ, "PATH": f"{RUST.parent}:{os.environ['PATH']}"}
     done = subprocess.run(["bash", "-c", ask], capture_output=True, text=True, env=env)
-    assert done.stdout == "--record-passes\n", done
+    assert done.stdout == "--record-skips --record-passes\n", done
 
 
 @pytest.mark.xdist_group("mill")

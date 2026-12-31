@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Sums;
 
-const FIELDS: [&str; 4] = ["findings", "gaps", "passed", "pass_readings"];
+const FIELDS: [&str; 5] = ["findings", "gaps", "passed", "pass_readings", "skipped"];
 const FAN_IN: usize = 32;
 
 struct Run(PathBuf);
