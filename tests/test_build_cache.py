@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,34 +13,79 @@ from typing import Any
 import pytest
 
 PARK = Path("example/playground")
-SWING = PARK / "rules/swing_room"
 
 
-def test_check_judge_and_single_file_share_python_build(tmp_path: Path) -> None:
+@pytest.fixture
+def shed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Path]:
+    """Keep the real imports and compiler. No external type checkers, formatters or clock waits."""
+    from loxodrome.rules import build, unwritten
+
+    folder = Path("shed")
+    (tmp_path / folder / "rules").mkdir(parents=True)
+    for name in ("schema.toml", "words.py", "rules/swing_room.py", "rules/swing_room.toml"):
+        (tmp_path / folder / name).write_text((PARK / name).read_text().replace("example.playground.", "shed."))
+    shutil.copy("example/data/playground.json", tmp_path / "map.json")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(build, "_validate", lambda *args: 0)
+    monkeypatch.setattr(unwritten, "settle", lambda: None)
+    try:
+        yield folder
+    finally:
+        for name in list(sys.modules):
+            if name == "shed" or name.startswith("shed."):
+                del sys.modules[name]
+
+
+def test_check_judge_and_single_file_share_python_build(shed: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    from loxodrome.rules import command
+
     def run(*args: str, status: int = 0) -> dict[str, Any]:
-        result = subprocess.run(
-            [sys.executable, "-m", "loxodrome.rules.command", "--json", *args],
-            cwd=tmp_path,
-            text=True,
-            capture_output=True,
-        )
-        assert result.returncode == status, result.stderr
-        report: dict[str, Any] = json.loads(result.stdout)
+        assert command.run(list(args), "json", "--json") == status
+        report: dict[str, Any] = json.loads(capfd.readouterr().out)
         return report
 
-    shutil.copytree(PARK, tmp_path / PARK, ignore=shutil.ignore_patterns("kinds.*", "*.ts", "*.rs", "__pycache__"))
-    shutil.copy("example/data/playground.json", tmp_path / "map.json")
-    run("check", str(PARK))
-    module = tmp_path / "target/try" / PARK / "swing_room.wasm"
+    run("check", str(shed))
+    module = Path("target/try") / shed / "swing_room.wasm"
     os.utime(module, (1, 1))
-    run("judge", str(PARK), "--map", "map.json", status=4)
+    run("judge", str(shed), "--map", "map.json", status=4)
     assert module.stat().st_mtime == 1
-    assert run("compile", str(SWING.with_suffix(".py")))["reused"] == 1
+    assert run("compile", str(shed / "rules/swing_room.py"))["reused"] == 1
     assert module.stat().st_mtime == 1
     # Even an edit that leaves the generated layout identical changes the schema input.
-    with (tmp_path / PARK / "schema.toml").open("a") as out:
+    with (shed / "schema.toml").open("a") as out:
         out.write("\n# Seats\n")
-    assert run("compile", str(PARK))["reused"] == 0
+    assert run("compile", str(shed))["reused"] == 0
+
+
+def test_python_compiler_and_tools(shed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome import _loxodrome_rs
+    from loxodrome.rules import command, inputs
+
+    versions = {"mypy": "1", "ruff": "1"}
+    monkeypatch.setattr(inputs, "version", versions.__getitem__)
+    compiler = Path("compiler.so")
+    compiler.write_bytes(b"first")
+    monkeypatch.setattr(_loxodrome_rs, "__file__", str(compiler))
+    module = Path("target/try") / shed / "swing_room.wasm"
+
+    def rebuild() -> None:
+        assert command.run(["compile", str(shed)], "text", "--text") == 0
+        assert module.stat().st_mtime != 1
+        os.utime(module, (1, 1))
+        assert command.run(["compile", str(shed)], "text", "--text") == 0
+        assert module.stat().st_mtime == 1
+
+    rebuild()
+    for tool in versions:
+        versions[tool] = "2"
+        rebuild()
+    compiler.write_bytes(b"other")
+    rebuild()
+    for name in ("rules/swing_room.py", "rules/swing_room.toml", "words.py"):
+        with (shed / name).open("a") as out:
+            out.write("\n# Seats\n")
+        rebuild()
 
 
 def _depfiles() -> None:
