@@ -97,7 +97,10 @@ def test_ratio_is_an_ordinary_number(tmp_path: Path) -> None:
 def test_arithmetic_before_a_constructor(tmp_path: Path, constructor: str, advice: str) -> None:
     from loxodrome.rules import core
 
-    imports = "from loxodrome.rules import Angle, AreaSize, Speed, mdeg, m2, mm_per_s\nfrom math import floor, ceil, sqrt\nfrom loxodrome.rules import logarithm, square_root\n"
+    imports = (
+        "from loxodrome.rules import Angle, AreaSize, Speed, mdeg, m2, mm_per_s, logarithm, square_root\n"
+        "from math import floor, ceil, sqrt\n"
+    )
     for op in (
         "r",
         "abs(r)",
@@ -157,16 +160,20 @@ def test_measured_source_checks_the_same_constructors(tmp_path: Path) -> None:
         compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
 
 
-def test_check_rejects_a_computed_grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.test_python_subset import _lox
-
+def grade_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     schema = Path("tests/park/schema.toml").read_text()
     monkeypatch.chdir(tmp_path)
     rules = Path("park/rules")
     rules.mkdir(parents=True)
     Path("park/schema.toml").write_text(schema)
+    return rules / "grade.py"
+
+
+def test_check_rejects_a_computed_grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_python_subset import _lox
+
     source = grade("    r = mm(60) / m(1)", "pct(abs(r))")
-    (rules / "grade.py").write_text(source.replace("tests.park.kinds", "park.kinds"))
+    grade_file(tmp_path, monkeypatch).write_text(source.replace("tests.park.kinds", "park.kinds"))
     run = _lox("check", "--text", "park")
     assert run.returncode != 0
     assert "slope(fall, run)" in run.stderr + run.stdout
@@ -191,3 +198,27 @@ def test_python_only_rule_cannot_skip_the_check_by_failing_early(tmp_path: Path,
     path.write_text(IMPORTS + source.replace("a > mm(1)", "pct(abs(a / m(1))) <= pct(5)"))
     with pytest.raises(SchemaError):
         Loaded(module, path)
+
+
+@pytest.mark.parametrize(
+    ("clause", "word"),
+    [
+        ("import loxodrome.rules as u", "u.pct"),
+        ("from loxodrome import rules", "rules.mm_per_m"),
+        ("from loxodrome.rules.quantities import pct", "pct"),
+        ("from loxodrome.rules import *", "pct"),
+    ],
+)
+def test_other_imports_cannot_bypass_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clause: str, word: str
+) -> None:
+    from tests.test_python_subset import _lox
+    from tests.test_units_range import LEGACY
+
+    path = grade_file(tmp_path, monkeypatch)
+    path.with_suffix(".toml").write_text('severity="error"\nmax_count=0\nwhy="Precision"')
+    source = LEGACY.replace("a = mm(1) * 10000000000000", "a = mm(60) / mm(1000)")
+    source = source.replace('(a + Length(1, "um")) / a > 1', f"{word}(abs(a)) > {word}(5)")
+    path.write_text(clause + "\n" + source.replace("tests.park.kinds", "park.kinds"))
+    run = _lox("check", "--text", "park")
+    assert run.returncode == 1, run.stdout + run.stderr

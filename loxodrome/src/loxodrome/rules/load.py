@@ -41,10 +41,26 @@ def _legacy_imports(file: Path) -> bool:
         except SyntaxError:
             # Preserve the compiler diagnostic and let the other rules load.
             return False
+        modules = {"loxodrome.rules", "loxodrome.rules.quantities"}
+        names: set[str] = set()
+        star = False
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == "loxodrome.rules":
-                if any(item.name in new for item in node.names):
-                    return False
+            if not isinstance(node, ast.Import | ast.ImportFrom):
+                continue
+            owner = node.module if isinstance(node, ast.ImportFrom) else None
+            for item in node.names:
+                if owner in modules:
+                    if item.name in new:
+                        return False
+                    star |= item.name == "*"
+                path = f"{owner}.{item.name}" if owner else item.name
+                if path in modules:
+                    names.add(item.asname or item.name)
+        for node in ast.walk(tree):
+            if star and isinstance(node, ast.Name) and node.id in new:
+                return False
+            if isinstance(node, ast.Attribute) and node.attr in new and ast.unparse(node.value) in names:
+                return False
     return True
 
 
