@@ -134,7 +134,7 @@ pub enum Fault {
 }
 
 /// Shared by the compiler, native host and page.
-pub const QUANTITY_RANGE: &str = "Keep the magnitude of a quantity below 2^53 base units.";
+pub const QUANTITY_RANGE: &str = crate::codes::Code::Quantity.sentence();
 
 /// Explain the high byte of a stopped call from the Python and TypeScript
 /// compiler.
@@ -148,44 +148,40 @@ pub const QUANTITY_RANGE: &str = "Keep the magnitude of a quantity below 2^53 ba
 /// assert!(fault(code, "gate.rs").ends_with("code 3"));
 /// ```
 pub fn fault(number: u32, file: &str) -> String {
-  use Fault::*;
-  // Another compiler can use the same numbers with different meanings.
-  if !file.ends_with(".py") && !file.ends_with(".ts") {
-    return format!("the rule module stopped with code {number}");
+  use crate::codes::Code;
+  match fault_code(number, file) {
+    Code::Guest => format!("the rule module stopped with code {number}"),
+    Code::UnknownFault => format!("unknown stop code {number} from the rule module"),
+    other => other.sentence().to_owned(),
   }
-  let reasons = [
-    (Index, "index out of bounds. Check the length before indexing"),
-    (Zero, "division by zero. Check the divisor"),
-    (
-      Steps,
-      "the rule ran out of steps. Check the size of searches and loops. With reachable, check how many neighbours each step visits",
-    ),
-    (Memory, "the rule ran out of memory. Keep smaller lists"),
-    (Empty, "the list is empty. Check its length before taking a value"),
-    (Root, "square root of a negative number. Check the argument"),
-    (Whole, "whole number out of range. Check the size of the calculation"),
-    (
-      Unequal,
-      "the lists have different lengths. Check their lengths before pairing them",
-    ),
-    (
-      Missing,
-      "a required reading is missing. Check which data the rule reads",
-    ),
-    (Count, "wrong number of values to unpack. Check the length of the list"),
-    (NoNumber, "the calculation gave no finite number. Check its inputs"),
-    (
-      Measured,
-      "invalid measurement. Check the value and type returned by the measurement",
-    ),
-    (ShortLine, "a line needs at least two places"),
-    (Quantity, QUANTITY_RANGE),
-    (Reach, "the search exceeds reach. Increase reach or shorten the search"),
-  ];
-  reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(
-    || format!("unknown stop code {number} from the rule module"),
-    |(_, text)| (*text).into(),
-  )
+}
+
+/// Report meaning of a compiler fault. Other producers own their numbers.
+pub fn fault_code(number: u32, file: &str) -> crate::codes::Code {
+  use crate::codes::Code;
+  if !file.ends_with(".py") && !file.ends_with(".ts") {
+    return Code::Guest;
+  }
+  [
+    (Fault::Index, Code::Index),
+    (Fault::Zero, Code::Zero),
+    (Fault::Steps, Code::Steps),
+    (Fault::Memory, Code::Memory),
+    (Fault::Empty, Code::Empty),
+    (Fault::Root, Code::Root),
+    (Fault::Whole, Code::Whole),
+    (Fault::Unequal, Code::Unequal),
+    (Fault::Missing, Code::Missing),
+    (Fault::Count, Code::Count),
+    (Fault::NoNumber, Code::NoNumber),
+    (Fault::Measured, Code::Measured),
+    (Fault::Reach, Code::Reach),
+    (Fault::ShortLine, Code::ShortLine),
+    (Fault::Quantity, Code::Quantity),
+  ]
+  .into_iter()
+  .find(|(fault, _)| *fault as u32 == number)
+  .map_or(Code::UnknownFault, |(_, code)| code)
 }
 
 /// Before the first section: the magic word and the version.
@@ -467,5 +463,22 @@ mod tests {
       let said = with(path, value).unwrap_err();
       assert!(said.contains(wrong), "{path}: {said}");
     }
+  }
+}
+
+#[cfg(test)]
+mod fault_codes {
+  use super::{Fault, fault, fault_code};
+  use crate::codes::Code;
+
+  #[test]
+  fn a_number_belongs_to_its_compiler() {
+    for number in 1..=Fault::Quantity as u32 {
+      let code = fault_code(number, "mower.py");
+      assert_eq!(code.id(), format!("S{number:03}"));
+      assert_eq!(fault(number, "shed.ts"), code.sentence());
+      assert_eq!(fault_code(number, "shed.rs"), Code::Guest);
+    }
+    assert_eq!(fault_code(99, "shed.py"), Code::UnknownFault);
   }
 }

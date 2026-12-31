@@ -28,6 +28,7 @@
 
 use serde_json::Value;
 
+pub mod codes;
 #[cfg(test)]
 mod contract_tests;
 pub mod json;
