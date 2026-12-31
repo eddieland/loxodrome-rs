@@ -64,6 +64,17 @@ fn with_crs(crs: &str) -> Result<Layout, String> {
   read("park", &PARK.replace("crs = \"OGC:CRS84\"", crs))
 }
 
+/// Shared numbers are read by the engine, which refuses every flat schema.
+#[test]
+fn shared_numbers_do_not_keep_a_flat_schema_from_being_printed() {
+  let crs = r#"crs = { flat = "mower", resolution = "1 mm" }"#;
+  let room = "[shared]\nroom_mm = { of = \"Length\", value = 600, why = \"A mower fits\" }";
+  let layout = with_crs(&format!("{crs}\n{room}")).unwrap();
+  assert!(layout.json().contains("\"flat\": \"mower\""));
+  let wrong = with_crs(&format!("{crs}\n{}", room.replace("Length", "Hedge"))).unwrap_err();
+  assert_eq!(wrong, "park: the schema has no quantity Hedge");
+}
+
 #[test]
 fn a_flat_frame_counts_whole_micrometres() {
   for (resolution, um) in [

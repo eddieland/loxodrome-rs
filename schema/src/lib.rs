@@ -61,6 +61,7 @@ use std::path::Path;
 
 pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times};
 pub use layout::{Held, Kind, Layout, Measure, Property};
+use loxodrome_engine::schema::{Crs, Schema};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
 
 /// Load the schema and digest neighbouring `words.*` files. Read
@@ -171,7 +172,10 @@ fn source(file: &str, text: &str) -> Result<(Layout, tables::Lines), String> {
     format!("{file}:{line}: {error}")
   })?;
   if !layout.shared.is_empty() {
-    loxodrome_engine::schema::Schema::read(&layout.json()).map_err(|e| format!("{file}: {e}"))?;
+    // Shared numbers hold for any crs. The engine does not open a flat one yet.
+    let mut numbers = layout.clone();
+    numbers.crs = Crs::Wgs84;
+    Schema::read(&numbers.json()).map_err(|e| format!("{file}: {e}"))?;
   }
   Ok((layout, lines))
 }
