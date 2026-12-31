@@ -36,8 +36,15 @@ pub enum Op {
   Mark(Option<u32>),
   /// The next constant is an author's number. The quantity constructor
   /// fills in its units when folding the conversion into the constant.
-  /// The last flag marks a file-level constant, also usable in declarations.
-  Literal(Span, f64, Option<Box<(String, String, f64)>>, bool),
+  /// The flag marks file constants. Optional drawing advice is separate
+  /// from the literal that the coverage checker may edit.
+  Literal(
+    Span,
+    f64,
+    Option<Box<(String, String, f64)>>,
+    bool,
+    Option<Box<serde_json::Value>>,
+  ),
 }
 
 impl From<W<'static>> for Op {

@@ -5,6 +5,7 @@
 //! number of more than 64 bits, ends the call too.
 
 mod calls;
+mod guide;
 mod loops;
 mod measures;
 mod order;
@@ -358,6 +359,7 @@ struct Body<'s, 'a> {
   gives: Type,
   locals: Vec<ValType>,
   names: HashMap<String, Variable>,
+  readings: HashMap<String, loxodrome_digest::targets::Expression>,
   /// Names that get a value somewhere in the function. In Python they hide the
   /// names of the file in all its lines.
   own: HashSet<String>,
@@ -476,6 +478,7 @@ impl<'s, 'a> Body<'s, 'a> {
       gives,
       locals: Vec::new(),
       names: HashMap::new(),
+      readings: HashMap::new(),
       own: HashSet::new(),
       known: Some(Facts::new()),
       hints: HashMap::new(),
@@ -937,7 +940,10 @@ impl<'s, 'a> Body<'s, 'a> {
         kind: Kind::Star(_) | Kind::Lambda(..),
         at,
       }) => return Err(Problem::new(*at, "this line does nothing with its value")),
-      Do::Assign(target, kind, value) => self.assign(target, kind.as_ref(), value, out)?,
+      Do::Assign(target, kind, value) => {
+        self.assign(target, kind.as_ref(), value, out)?;
+        self.remember(target, value);
+      }
       Do::SetPresent(target, value) => {
         let got = self.value(value, out)?;
         if matches!(got, Type::Maybe(_) | Type::Nothing) {
@@ -948,7 +954,12 @@ impl<'s, 'a> Body<'s, 'a> {
         }
         self.unpack(target, &got, out)?;
       }
-      Do::Change(target, sign, value) => self.change(target, sign, value, out)?,
+      Do::Change(target, sign, value) => {
+        self.change(target, sign, value, out)?;
+        if let Kind::Name(name) = &target.kind {
+          self.readings.remove(name);
+        }
+      }
       Do::Expr(value) => {
         let Kind::Call(function, ..) = &value.kind else {
           return Err(Problem::new(value.at, "this line does nothing with its value"));

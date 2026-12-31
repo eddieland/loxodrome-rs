@@ -161,3 +161,30 @@ fn lines_lie_beside_code_that_is_the_same() {
   let [plain, lined] = [compile, compile_with_lines].map(|build| build(&files, &said, 1).unwrap());
   assert!(code(&plain) == code(&lined) && plain.len() < lined.len());
 }
+
+#[test]
+fn a_comparison_keeps_the_written_number_and_a_separate_drawing_target() {
+  let module = made(
+    "DIVISOR = 10\n",
+    r#"run = post.frame.length().count("mm")
+short = run / DIVISOR < 80
+heavy = 6 < 2 * post.load.count("kg")
+room = post.pool.geometry.square_meters() * 100 < 1250
+busy = len(post.walks) * run > 800
+free = 0 * run < 417"#,
+  )
+  .unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let site = |count: f64| sites.as_array().unwrap().iter().find(|n| n["count"] == count).unwrap();
+  let target = |count| &site(count)["target"];
+  assert_eq!(site(80.)["unit"], "");
+  assert_eq!(site(80.)["factor"], 1.);
+  assert_eq!(target(80.)["count"], 800.);
+  assert_eq!(target(80.)["unit"], "mm");
+  assert_eq!(target(6.)["count"], 3.);
+  assert_eq!(target(6.)["of"], "Weight");
+  assert_eq!(target(1250.)["count"], 12.5);
+  assert_eq!(target(1250.)["unit"], "m2");
+  assert_eq!(target(800.)["product"], true);
+  assert!(target(417.).is_null());
+}

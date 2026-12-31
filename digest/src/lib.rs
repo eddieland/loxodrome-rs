@@ -32,6 +32,7 @@ use serde_json::Value;
 mod contract_tests;
 pub mod json;
 pub mod module;
+pub mod targets;
 pub mod units;
 
 /// Exclusive magnitude limit 2⁵³ for exact whole counts in the layout.
