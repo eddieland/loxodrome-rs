@@ -78,6 +78,20 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Resolve a symbolic diagnostic from a Python host.
+  #[pyfunction]
+  fn diagnostic(name: &str) -> PyResult<&'static str> {
+    loxodrome_digest::codes::Code::named(name)
+      .map(|code| code.id())
+      .ok_or_else(|| PyValueError::new_err(format!("Unknown diagnostic {name}")))
+  }
+
+  /// The same entry as in the generated reference.
+  #[pyfunction]
+  fn code_help(id: &str) -> Option<String> {
+    loxodrome_digest::codes::Code::lookup(id).map(|code| code.entry())
+  }
+
   /// Use the module reader's exact rules for literal reasons.
   #[pyfunction]
   fn valid_reason(text: &str) -> bool {

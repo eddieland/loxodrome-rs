@@ -473,3 +473,11 @@ def test_format(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOX_OUTPUT", "json")
     assert _format([]) == ("json", "LOX_OUTPUT=json")
     assert machine("completion bash --json --text --json")["shell"] == "bash"
+
+
+def test_code_help_works_outside_a_project() -> None:
+    page = (Path(__file__).resolve().parents[1] / "docs/codes.md").read_text(encoding="utf-8")
+    entry = "### E009" + page.split("### E009")[1].split("\n\n###")[0]
+    assert invoke("--text help E009").stdout.strip() == entry
+    assert json.loads(invoke("--json help E009").stdout)["help"] == entry
+    assert "Unknown" in invoke("--text help E999", 2).stderr

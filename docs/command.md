@@ -4,7 +4,7 @@ The wheel includes `lox init`, `lox help` and shell completion.
 With `lox` installed, run the following in an empty folder. In a checkout
 use `uv run --locked lox` and give `init` a new folder. Enter that folder
 for the remaining commands. See `lox help COMMAND` for examples, exit codes
-and what to do next. The original `--help` pages remain available.
+and what to do next. Look up a [diagnostic code](codes.md) with `lox help E009`, even outside a project. The original `--help` pages remain available.
 
 ```sh
 lox

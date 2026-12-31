@@ -161,9 +161,18 @@ def _main(args: list[str], mode: str, reason: str) -> int:
             "Empty folder? lox init   Then lox check .   Then lox judge . --map map.json\n"
             "Use trusted sources. Builds import rules and may edit them.\n\n"
             f"{groups}\n\n"
-            "lox help COMMAND for examples and exits. Override with --text, --json or LOX_OUTPUT."
+            "lox help COMMAND for examples and exits. lox help CODE for a diagnostic.\n"
+            "Override with --text, --json or LOX_OUTPUT."
         )
         return help_for("lox", mode, reason, help_text)
+    if len(args) == 2 and args[0] == "help" and args[1] not in COMMANDS:
+        from .rules import core
+
+        if entry := core.code_help(args[1]):
+            if mode == "json":
+                return help_for("help", mode, reason, entry)
+            print(entry)
+            return 0
     if args in (["--version"], ["-V"]):
         from .output import emit, version
 
