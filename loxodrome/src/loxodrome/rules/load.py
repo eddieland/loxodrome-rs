@@ -19,12 +19,28 @@ from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
 from typing import override
 
-from loxodrome.rules import core, settings
+from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.quantities import _checked_units
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
+
+
+def _uses_new_units(file: Path) -> bool:
+    """When compilation failed, only old imports may fall back to Python alone."""
+    new = (
+        set(plain.UNITS)
+        | {unit.kind.__name__ for unit in plain.UNITS.values()}
+        | {"area", "bearing", "Bearing", "slope"}
+    )
+    new -= {"Length", "mm", "meters"}
+    for _, source in core.compiler_sources(str(file)):
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ImportFrom) and node.module == "loxodrome.rules":
+                if any(item.name in new for item in node.names):
+                    return True
+    return False
 
 
 class Loaded:
@@ -43,16 +59,16 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        try:
-            if self._settings.signature:
-                checked = core.check_plain(str(file), kinds)
-                if checked != self.source or checked != self._settings.digest:
-                    raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
-                self.checked_units = True
+        self.checked_units = False
+        if source is not None:
+            try:
+                checked, self.checked_units = core.check_source(str(file), kinds)
+            except ValueError as wrong:
+                if self._settings.signature or _uses_new_units(file):
+                    raise SchemaError(str(wrong)) from None
             else:
-                self.checked_units = source is not None and core.measured_units(str(file), kinds)
-        except ValueError as wrong:
-            raise SchemaError(str(wrong)) from None
+                if checked != self.source or (self._settings.signature and checked != self._settings.digest):
+                    raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
         if module is None:
             token = _checked_units.set(self.checked_units)
             try:

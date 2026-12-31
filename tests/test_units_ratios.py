@@ -1,6 +1,7 @@
 """Only written or recorded numbers can supply a grade, speed, turn or area."""
 
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from loxodrome.rules import SchemaError, m, mm
@@ -169,3 +170,24 @@ def test_check_rejects_a_computed_grade(tmp_path: Path, monkeypatch: pytest.Monk
     run = _lox("check", "--text", "park")
     assert run.returncode != 0
     assert "slope(fall, run)" in run.stderr + run.stdout
+
+
+@pytest.mark.parametrize("before", ['print("loading")', "POINTS = .5"])
+def test_python_only_rule_cannot_skip_the_check_by_failing_early(tmp_path: Path, before: str) -> None:
+    from loxodrome.rules.load import Loaded
+
+    from tests.test_units_range import LEGACY
+
+    # The old interpreter accepts source outside the compiler's subset.
+    source = before + "\n" + LEGACY.replace('(a + Length(1, "um")) / a > 1', "a > mm(1)")
+    side = 'severity="error"\nmax_count=0\nwhy="Precision"'
+    path = tmp_path / "dual.py"
+    path.write_text(source)
+    path.with_suffix(".toml").write_text(side)
+    module = ModuleType("dual")
+    module.__file__ = str(path)
+    exec(source, module.__dict__)
+    assert not Loaded(module, path).checked_units
+    path.write_text(IMPORTS + source.replace("a > mm(1)", "pct(abs(a / m(1))) <= pct(5)"))
+    with pytest.raises(SchemaError):
+        Loaded(module, path)

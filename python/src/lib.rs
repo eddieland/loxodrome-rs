@@ -235,10 +235,10 @@ mod rules {
     rule_compiler::command::check_plain(file, kinds).map_err(PyValueError::new_err)
   }
 
-  /// Whether a Measured rule uses the new arithmetic.
+  /// The source digest and the compiler’s choice of arithmetic.
   #[pyfunction]
-  fn measured_units(file: &str, kinds: &str) -> PyResult<bool> {
-    rule_compiler::command::measured_units(file, kinds).map_err(PyValueError::new_err)
+  fn check_source(file: &str, kinds: &str) -> PyResult<(String, bool)> {
+    rule_compiler::command::check_source(file, kinds).map_err(PyValueError::new_err)
   }
 
   /// Which library methods can take a field in the compiled layout.

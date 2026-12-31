@@ -71,31 +71,21 @@ fn run(given: &[&str]) -> Result<(), String> {
 /// # Errors
 /// The same file, line and diagnostic as for a failed compilation.
 pub fn check_plain(rule: &str, kinds: &str) -> Result<String, String> {
-  check_source(rule, kinds, false).map(|(digest, _)| digest)
+  check_source(rule, kinds).map(|(digest, _)| digest)
 }
 
-/// Use the compiler's range decision for interpreted Measured rules as well.
-/// Python-only rules written before the new units need not compile.
+/// Check the source of a rule and return its digest and whether the
+/// interpreter should enforce the exact range for quantities.
 ///
 /// # Errors
-/// A rule importing new units fails the source checks.
-pub fn measured_units(rule: &str, kinds: &str) -> Result<bool, String> {
-  check_source(rule, kinds, true).map(|(_, checked)| checked)
-}
-
-fn check_source(rule: &str, kinds: &str, measured: bool) -> Result<(String, bool), String> {
+/// The same file, line and diagnostic as for a failed compilation.
+pub fn check_source(rule: &str, kinds: &str) -> Result<(String, bool), String> {
   let files = sources(rule)?;
   let generated = files.iter().position(|(name, _)| name == kinds);
   let check = || {
-    let world = match crate::read(&files, generated) {
-      Err(_) if measured => return Ok((String::new(), false)),
-      result => result?,
-    };
-    let code = crate::declare::rule(&world).and_then(|rule| crate::checked(&world, &rule));
-    match code {
-      Err(_) if measured && !world.map_units => Ok((String::new(), false)),
-      result => Ok((loxodrome_digest::digest(&files[0].1), result?.checked_units)),
-    }
+    let world = crate::read(&files, generated)?;
+    let code = crate::checked(&world, &crate::declare::rule(&world)?)?;
+    Ok((loxodrome_digest::digest(&files[0].1), code.checked_units))
   };
   check().map_err(|Problem { at, text }| {
     let file = path(&files[at.file as usize].0);
