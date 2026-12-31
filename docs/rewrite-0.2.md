@@ -44,6 +44,12 @@ after them. The comparison follows the type.
 Keep the rule's id, its version, the names of its numbers and its
 examples. Profiles, reports and reviews refer to them.
 
+**Everything that finds or measures can stay as it is**: `near`, `nearest_gap`,
+`heights`, `.distance_to(…)`, `.places()`, helpers that give a number, and
+`reach=` and `horizon=` on `@rule`. Some new blocks below write `distance(post, frame)`
+and `at=post`. That is a shorter spelling of `post.distance_to(frame)` and
+`at=post.place()` with the same answer. An `emit` without a `lambda` stays without one.
+
 ## Old and new
 
 The blocks leave out imports and examples. Import the kinds and generated
@@ -618,6 +624,10 @@ Here they are `before/`, `park/` and `map.json` side by side.
 cp -r park before
 ```
 
+If the rules import from a package, as in `from park.kinds import Post`, copy the
+folder above `park/`. Run each command there, with `park` in place of `.` and
+`park/rules/…` for a file. Inside `park/` the import is not found.
+
 **1. Judge the old rules once.** Exit 4 only says that there are findings.
 If 0.1.1 is still installed somewhere, judge there too. Its report must
 be the same.
@@ -633,7 +643,8 @@ the numbers and the examples alone. Do not improve the rule on the way.
 **3. Check, then try the examples.** `lox check` names the line of a mistake,
 runs the examples as Python and compiles the rule, without changing a file.
 `lox try` also runs the examples in the compiled rule and tries the map. It can
-tidy the file with Ruff.
+tidy the file with Ruff, and so can `judge`, `compile` and `fuzz`, in `before/` too.
+That changes no answer.
 
 ```sh
 cd park
@@ -680,6 +691,9 @@ for title, first, second in (("", old, new), ("tried ", old["tried"], new["tried
             for line in more.elements():
                 same = False
                 print(sign, line)
+if old["stopped"] or new["stopped"]:
+    same = False
+    print("a rule stopped, so nothing was compared for it. Read `why` in the report")
 print("the same" if same else "different")
 sys.exit(not same)
 ```
@@ -689,8 +703,9 @@ before you go on, because the script wants the same rules on both sides.
 
 **5. See whether the map says anything about your rule.** Look for its key in
 `findings`, `gaps` and `passed` of `before.json`. Two reports without one of
-each are equal and prove little. Take a second map then. For a pass the
-report has the key, and the reading only if the limit is exact.
+each are equal and prove little. Take a second map then, or put rows for the
+missing cases into a copy of the first. For a pass the report has the key, and the
+reading only if the limit is exact.
 
 **6. Compare on invented maps too.** `lox fuzz` draws maps around the
 limits. Build the old rule and hold the new one against it. This compares
@@ -702,6 +717,13 @@ lox compile rules/post_depth.py --out ../park/old/post_depth.wasm
 cd ../park
 lox fuzz rules/post_depth.py --against old/post_depth.wasm
 ```
+
+**Fuzz does not see a lost rounding.** It draws whole numbers for a column that
+[gets its unit in the rule](#a-recorded-number-that-gets-its-unit-in-the-rule).
+For such a rule put rows close to its limit into a copy of your map, and compare the
+reports as in step 4. For whole kilograms and a limit of 200 take 199.6, 200.4 and
+200.5. For `mm(…)` and an exact limit of 600 take 599.9996 and 600.0004. If that
+limit has `round_to=mm(1)`, take 599.4999996 and 600.4999996.
 
 It counts each new `Skip` and `Fail` as a difference. For a rule with a `Skip`
 save this as `before.py` in `park/` instead. It judges each drawn map with
@@ -738,7 +760,17 @@ trust a short run. For a rule that now says `Fail`, step 4 has to do.
 
 **7. Go on with the next file.** Commit one rule at a time. When all are
 done, run steps 3 and 4 once more for the whole folder and with every
-profile you use, given to `lox judge` with `--profile`.
+profile you use, given to `lox judge` with `--profile`. A profile is a TOML file
+that sets numbers for one run. It needs no change, because the names stay.
+Each rule in it has its version and a reason. It gives a bare number in the unit
+of the name, and only for a number that has a `range`.
+
+```toml
+["post.depth"]
+version = 1
+why = "Soft ground"
+min_depth_mm = 700
+```
 
 ## What may differ
 

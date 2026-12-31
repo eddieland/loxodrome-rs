@@ -25,7 +25,7 @@ A Python rule takes its things first and then its numbers, and returns a
 
    Before writing a measurement or computing it outside the rule, search
    by what it does. Check the measurements even if no rule matches. See
-   “Find a measurement” in the Python guide under “Write a rule”.
+   <https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement>.
    Import `own_crossings` for one line or `crossings` for two from `kinds.py`.
 
    Read the closest rule and its settings. A field hit means it can read the
@@ -97,7 +97,10 @@ side can leave a simple triangle. Never search from this line or its pins.
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.
 A build error or refused map leaves the last comparison in place.
-Read fuzz advice and missed branches even on exit 0. Keep the seed and
+Read fuzz advice and missed branches even on exit 0. An entry under
+`branches.missing` is a line and a way through it that no drawn map took.
+Several on one line can be checks added by the compiler. Look only for a line
+of your own that nothing reached. Keep the seed and
 exact failing rows. Verify any suggested expectation by hand. Exit 1 means
 a failure, 2 a setup error or incomplete search. Report what remains untested.
 

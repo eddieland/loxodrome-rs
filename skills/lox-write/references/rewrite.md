@@ -67,7 +67,9 @@ the limits. The new form has no words for these.
 - **Numbers in a file** stay there, with ranges, exceptions and shared names.
 - **Everything else** stays, `frame.name_in_finding()` included. A constant
   reading such as `mm(0)` goes into `check` like any other.
-- **Heights.** Keep the reading, `chute.geometry.height_at(place)` included.
+- **Measurements** stay, `chute.geometry.height_at(place)`, `nearest_gap`, `heights`
+  and `.distance_to(…)` included. So do `reach=`, `horizon=` and an `emit`
+  without a `lambda`.
 - **A yes or no** changes the report. The finding has a `reason` and no
   `measured`, and `fails("P", 1)` becomes `fails("P", "not signed")`. If somebody
   reads the number or a profile sets it, keep the count.
@@ -80,7 +82,10 @@ the limits. The new form has no words for these.
 
 Copy `schema.toml`, `rules/` and any `measures/` into a new folder `old/`
 first. Then judge the untouched rules on a real map. Exit 4 means findings.
-Keep the old rule as a module too.
+Keep the old rule as a module too. The guide puts this copy beside your folder
+and calls it `before/`. One copy is enough. If the rules import from a package, as
+in `from mill.kinds import Bin`, copy the folder above `mill/` and run
+`lox judge mill` there. Inside `mill/` the import is not found.
 
 ```sh
 lox judge . --map map.json --record-passes --json > before.json
@@ -132,6 +137,9 @@ for title, first, second in (("", old, new), ("tried ", old["tried"], new["tried
             for line in more.elements():
                 same = False
                 print(sign, line)
+if old["stopped"] or new["stopped"]:
+    same = False
+    print("a rule stopped, so nothing was compared for it. Read `why` in the report")
 print("the same" if same else "different")
 sys.exit(not same)
 ```
@@ -143,6 +151,9 @@ options. Put a rule that is refused back in its old form before you go on. Look 
 little. A pass has its reading in the report only under an exact limit.
 
 Fuzz draws maps around the limits and compares findings, gaps and passes.
+**It does not see a lost rounding**, because it draws whole numbers for a column
+that gets its unit in the rule. For `Weight(bin.load_kg, "kg")` and a limit of 200
+put rows with 199.6, 200.4 and 200.5 into a copy of your map and judge it with both.
 It counts a new `Skip` or `Fail` as a difference. For a rule with a `Skip` save
 this beside `schema.toml`. It judges each drawn map with the folder `old/`
 and compares findings alone. A new `Fail` has only the reports to go by.

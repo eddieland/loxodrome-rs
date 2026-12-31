@@ -52,6 +52,12 @@ def script(name: str) -> str:
     return code
 
 
+def toml() -> tuple[str, str]:
+    """The numbers in the file of a rule, and the profile."""
+    numbers, profile = re.findall(r"^```toml\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M)
+    return numbers, profile
+
+
 def write_rules(folder: Path, side: int) -> None:
     (folder / "rules").mkdir(parents=True)
     shutil.copy(PARK / "schema.toml", folder)
@@ -60,8 +66,7 @@ def write_rules(folder: Path, side: int) -> None:
         if side and name == "permit_signed":
             examples = examples.replace('fails("P", 1)', 'fails("P", "not signed")')
         (folder / "rules" / f"{name}.py").write_text(f"{source(both[side] + examples)}")
-    [numbers] = re.findall(r"^```toml\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M)
-    (folder / "rules" / "post_load.toml").write_text(numbers)
+    (folder / "rules" / "post_load.toml").write_text(toml()[0])
 
 
 @pytest.fixture(scope="module")
@@ -117,6 +122,23 @@ def test_old_and_new_rules_report_the_same(place: Path, name: str) -> None:
     found = {one["rule"] for one in said["park"]["findings"]}
     passed = {key.split("/")[0] for key in said["park"]["passed"]}
     assert found == passed == said["park"]["builds"].keys(), "each rule has a finding and a pass on the map"
+
+
+def test_a_profile_works_for_both_and_a_stopped_rule_is_never_the_same(place: Path) -> None:
+    (place / "soft.toml").write_text(toml()[1])
+    (place / "high.toml").write_text(toml()[1].replace("700", "901"))
+    limits = []
+    for profile, status in (("soft", 4), ("high", 1)):
+        for folder in ("before", "park"):
+            options = ("--map", "../map.json", "--profile", f"../{profile}.toml", "--record-passes", "--json")
+            text = lox(place / folder, "judge", ".", *options, status=status)
+            (place / f"{folder}.{profile}.json").write_text(text)
+            found = [one for one in json.loads(text)["findings"] if one["rule"] == "post.depth"]
+            limits.append({one["limit"]["value"] for one in found})
+    assert limits == [{700}, {700}, set(), set()]
+    # 901 lies outside the range, so the rule stops in both folders and the entries under it are equal.
+    status, text = same(place, "park.high.json", "park.high.json")
+    assert status == 1 and "a rule stopped" in text and text.endswith("different\n")
 
 
 def test_only_the_new_rules_name_their_skips(place: Path) -> None:
