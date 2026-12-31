@@ -10,6 +10,8 @@ from loxodrome.rules import SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map, Outcome
 
+from tests.test_plain_build import SCHEMA, compile_rule
+
 USE = Use(Path("tests/park"))
 CRS: dict[str, Any] = {"crs": "OGC:CRS84"}
 #: A and B stand 17 cm apart, and C far from both.
@@ -67,6 +69,7 @@ def test_a_repeated_id_is_judged_once() -> None:
     [
         ({"post": ["A", "Z", "Y"]}, "not on the map: post Z, post Y"),
         ({"slide": ["A"]}, "not on the map: slide A"),  # A post.
+        ({"post": ["Z"], "slide": ["Y"]}, "not on the map: post Z, slide Y"),
         ({"posts": ["A"]}, "posts: expected a table of .*post"),
         ({"frame": ["A"]}, "frame: expected a table of .*net.*slide"),  # Its rows stand under net and slide.
         ({"post": "A"}, "post: give a list of ids, and an id is a text"),
@@ -124,6 +127,31 @@ def test_a_pair_whose_owner_is_not_chosen_leaves_a_gap() -> None:
     late = choose(CLOSE, "post.pair", {"post": ["B"]}, record_passes=True)
     assert [(g["key"], g["reason"], g["about"]) for g in late.gaps] == [("post.pair/A@B", "owner_not_selected", "A")]
     assert not late.findings and late.passed == []
+
+
+def test_a_pair_of_two_kinds_starts_on_the_first(tmp_path: Path) -> None:
+    rule, _ = compile_rule(
+        tmp_path,
+        '''from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+from tests.park.kinds import Pit, Post
+
+@rule("post.pit", version=1, each=pairs(Post, Pit, within=m(2)), severity="error")
+def post_pit(
+    post: Post, pit: Pit, apart_mm: AtLeast[Length] = limit(mm(1000), round_to=mm(1), why="Land clear of posts")
+) -> Result:
+    """Posts stand clear of the sand."""
+    return check(distance(post, pit) >= apart_mm, at=post)
+''',
+    )
+    pit = {"id": "S", "geometry": {"shell": [[4500, 0], [9000, 0], [9000, 4500]]}}
+    with closing(Map.of_rows(SCHEMA, {**CLOSE, "pit": [pit]})), closing(Judge(SCHEMA, rule)) as judge:
+        found = judge.all().findings
+        assert keys(found) == ["post.pit/A@S", "post.pit/B@S"]
+        judge.some({"post": ["A"]})
+        assert judge.said()[0].findings == found[:1]
+        # Unlike the later end of a pair of one kind, the second kind starts nothing and leaves no gap.
+        judge.some({"pit": ["S"]})
+        assert vars(judge.said()[0]) == vars(Outcome())
 
 
 def test_a_rejected_row_gives_its_gap() -> None:

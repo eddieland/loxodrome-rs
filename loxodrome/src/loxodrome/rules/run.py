@@ -429,7 +429,8 @@ class Judge:
         rows stay visible to the rule and start no judgement. Each chosen row
         is judged once, even if its id is repeated. Rows in tables where this
         rule does not start are skipped, so one choice serves several rules.
-        A rule on links or pairs starts from the row that owns them.
+        A rule on links starts from the row that names them. A rule on pairs
+        of two kinds starts from the first.
         An unknown table or an id that is not on the map raises SchemaError
         before anything is judged and leaves the pending answers alone. An
         absent table is named in `missing_tables` instead.
@@ -453,7 +454,7 @@ class Judge:
         absent: dict[str, list[str]] = {}
         # Iteration may fail before we start, or run another selection on this judge.
         if isinstance(things, Mapping) and any(isinstance(table, str) for table in things):
-            selected, absent = self._by_id(things)
+            selected, absent = self._by_id(things)  # type: ignore[arg-type]
         else:
             selected = [operator.index(thing) for thing in things]  # type: ignore[arg-type]
         self._check_selection_mode(record_passes, record_skips)
@@ -467,8 +468,8 @@ class Judge:
         for table, ids in chosen.items():
             if table not in numbers:
                 raise SchemaError(f"{table}: expected a table of {', '.join(numbers)}")
-            some = list(ids) if isinstance(ids, Iterable) and not isinstance(ids, str) else [None]
-            if not all(isinstance(id, str) for id in some):
+            some = list(ids) if isinstance(ids, Iterable) and not isinstance(ids, str) else None
+            if some is None or not all(isinstance(id, str) for id in some):
                 raise SchemaError(f"{table}: give a list of ids, and an id is a text")
             if some:
                 wanted[table] = some

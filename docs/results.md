@@ -38,6 +38,13 @@ Even on exit 0, check `report.get("missing_tables", {}).get("chute", [])` for th
 An explicit `"chute": []` gives no notice. Older reports lack this field, so check the original map for coverage.
 In Python, `Judge.all`, `Judge.again` and the outcome of `Judge.some` from `said()` have the same notice in `missing_tables`, even if nothing could be selected.
 
+## Which build ran?
+
+Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
+
+Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
+To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
+
 ## Judge only some rows
 
 Load the rows to judge together with everything around them. Then choose
@@ -57,23 +64,16 @@ reports B. Leave B off the map and the finding on A is lost.
 | An id that is not on the map, or stands in another table | `SchemaError` with every such id. Nothing is judged. |
 | A table that the schema lacks, or a base kind such as `frame` | `SchemaError` with the tables. Choose under `slide` and `net`, as in the rows. |
 | An id in a table that the map leaves out | Its name in `missing_tables`. The list of rules is empty if this rule starts elsewhere. |
-| A row in a table where this rule does not start | Nothing, so one choice serves several rules. An empty outcome proves no pass. |
+| A row in a table where this rule does not start | Nothing, so one choice serves several rules. An empty outcome proves no pass. A [pair of two kinds](plain-checks.md#judge-a-pair) starts on the first. For `pairs(Seat, TrashBin)` choose the seat. |
 | An id twice | One judgement. |
 | A rejected row, also for an id claimed by two tables | The gap that `all` gives, with its `cause`. |
 | A slide, for a rule on each of its posts | Every link of that slide. Choosing the post starts none. |
-| Only the later end of a pair | A gap with `owner_not_selected`. Choose [both ends](#counting-and-choosing-one-end). |
+| Only the later end of a pair of one kind | A gap with `owner_not_selected`. Choose [both ends](#counting-and-choosing-one-end). |
 
 Give ids as on the map, with their [table prefix](tables.md#when-each-table-starts-at-1)
 and as text. Pass the same choice to the judge of each rule and combine the
 answers with `Outcome.add`. `record_passes` and `record_skips` work as in `all`.
 Each call reads all ids of the chosen tables, so choose many rows at once.
-
-## Which build ran?
-
-Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
-
-Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
-To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
 
 ## When a finding disappears
 
