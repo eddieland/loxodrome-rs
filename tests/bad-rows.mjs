@@ -23,6 +23,8 @@ const rule = readFileSync(path);
   const repeated = /rule section appears twice/;
   assert.match(JSON.parse(cmd.stdout).stopped[0].why, repeated);
   assert.match(web.stopped[0].why, repeated);
+  assert.equal(web.stopped[0].code, "M002");
+  assert.equal(JSON.parse(cmd.stdout).stopped[0].code, web.stopped[0].code);
   const core = await loadCore(readFileSync("page/pieces.wasm"));
   assert.throws(() => new Pieces(core, read(layout), [twice]), repeated);
 }
@@ -141,6 +143,7 @@ assert.deepEqual(weights.findings.map(f => [f.key, f.subjects]), [
   ["schema.geometry/north@geometry", ["north"]],
   ["schema.geometry/west@geometry", ["west"]],
 ]);
+assert.deepEqual(weights.gaps.map(g => g.code), ["G014", "G014"]);
 assert.deepEqual(weights.gaps.map(g => [g.key, g.reason, g.cause]), [
   ["net.tested/north", "schema", "schema.geometry/north@geometry"],
   ["net.tested/west", "schema", "schema.geometry/west@geometry"],

@@ -166,7 +166,10 @@ def verdicts(folder: Path, tool: list[str] = CLI) -> tuple[dict[str, bool], dict
     assert said == dict.fromkeys(report["builds"], True) | {stop["rule"]: False for stop in report["stopped"]}
     assert checked.returncode == int(bool(report["stopped"]))
     for stop in report["stopped"]:
-        told = [p["message"] for p in answer["cli"]["problems"] if p["file"] == stop["file"]]
+        problems = [p for p in answer["cli"]["problems"] if p["file"] == stop["file"]]
+        if tool == CLI:
+            assert stop["code"] in {problem["code"] for problem in problems}, (stop, problems)
+        told = [p["message"] for p in problems]
         # Check names the author's line, and judge the line in the file that it let Ruff rewrite.
         assert re.sub(r"\d+", "", stop["why"]) in [re.sub(r"\d+", "", m.removesuffix(AFTER)) for m in told], told
     return said, report

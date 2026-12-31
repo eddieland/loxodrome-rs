@@ -52,7 +52,21 @@ fn rule(section: &Value, body: &str) -> Result<Rule, String> {
 }
 
 fn told(section: &Value, body: &str) -> Value {
-  report(LAYOUT, ROWS, &mut [rule(section, body).unwrap()], "").unwrap()
+  let result = report(LAYOUT, ROWS, &mut [rule(section, body).unwrap()], "").unwrap();
+  for part in [&result, &result["tried"]] {
+    for field in ["stopped", "gaps"] {
+      for item in part[field].as_array().unwrap() {
+        let code = item["code"]
+          .as_str()
+          .and_then(Code::lookup)
+          .expect("publish a code for each diagnostic");
+        if field == "gaps" {
+          assert_eq!(Some(code), Code::gap(item["reason"].as_str().unwrap()));
+        }
+      }
+    }
+  }
+  result
 }
 
 /// Write numbers at the places that `answer.json` names.

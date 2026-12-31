@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from loxodrome.console import COMMANDS
+from loxodrome.rules import core
 from loxodrome.rules.command import _options, _parsers
 from loxodrome.rules.errors import SchemaError
 
@@ -105,6 +106,13 @@ def machine(args: str, code: int = 0, /, **env: str) -> dict[str, Any]:
     assert cli["exit"] == code and cli["ok"] == (code == 0)
     for problem in cli["problems"]:
         assert {"rule", "file", "line", "action", "message"} <= problem.keys()
+        if cli["command"] == "check":
+            assert core.code_help(problem["code"]), problem
+    if cli["command"] == "judge":
+        for part in data, data.get("tried", {}):
+            for field in "gaps", "stopped":
+                for item in part.get(field, []):
+                    assert core.code_help(item["code"]), item
     return data
 
 

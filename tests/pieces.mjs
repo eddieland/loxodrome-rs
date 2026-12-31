@@ -271,6 +271,9 @@ for(const lang of ["py","rs","ts"]){
   const result=worker.join(plan,plan.pieces.map((p,i)=>worker.work(p,rows[i])));
   assert.equal(result.jobs.length,4);
   assert.equal(result.jobs[1].reason,"stopped");
+  assert.equal(result.jobs[1].code,"G024");
+  assert.equal(result.jobs[1].stop_code,"S003");
+  assert.equal(result.report.stopped[0].code,"S003");
   assert.ok(result.jobs.slice(2).every(a=>a.status==="passed"));
   assert.equal(result.report.stopped.length,1);
   assert.equal(JSON.stringify(result.report),JSON.stringify(report(plain,rules,profile)));

@@ -72,6 +72,7 @@ for (const [i, rule] of swings.entries()) {
   }
   const { stopped, notes } = report(core, [], profile, refused);
   const [one] = stopped;
+  assert.equal(one.code, "M011");
   if (stopped.length !== 1 || one.rule !== "swing.room" || !one.why.includes("it can be 500 to 3000") || notes.length) {
     wrong.push(`with a profile that does not fit: ${JSON.stringify({ stopped, notes })}`);
   }
@@ -353,6 +354,7 @@ for (const [text, group] of [["line 19: the rule ran out of steps", "toddlers"],
   refuses(text, () => rules[0].all());
   // One rule that stops does not take the answers of the other with it.
   const { stopped, findings } = report(core, rules);
+  assert.equal(stopped[0].code, group === "toddlers" ? "S003" : "S004");
   if (stopped.length !== 1 || stopped[0].rule !== "post.fills" || !stopped[0].why.includes(text) || !findings.length) {
     wrong.push(`post.fills: ${JSON.stringify({ stopped, findings })}`);
   }
