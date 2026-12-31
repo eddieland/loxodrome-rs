@@ -28,7 +28,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Standard library | `from math import sqrt`, clear refusal for `sin` | `Math.sqrt`, clear refusal for `Math.sin` | `sqrt` and `sin` |
 | Call a [custom measurement](geometry.md#measurements-for-all-three) | `sand` | `sand` | `sand` |
 | Call an installed package | Vague refusal for `packaging.version` | Clear refusal for `typescript/path` | `itoa` |
-| `lox check` | Runs examples as Python, then type checks and compiles | Schema only | Schema only |
+| `lox check` | Runs examples as Python, then type checks and compiles | Use `make try` | Use `make try` |
 | `try` | `lox try` | `make try` | `make try` |
 | [Watch](watch.md) | Examples and map changes | Same | Same |
 | [Fuzz](fuzz.md) | Branches and source numbers | Same | Branches, no source numbers |
@@ -100,7 +100,7 @@ For a minimum of 3, rounding 2.5 in the rule gives a finding in Python (2) and a
 
 ## Trying an edit
 
-`lox check` can exit successfully with **zero rules** in a Rust or TypeScript folder. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples, reports branch coverage and tries the map. Only Python and TypeScript gave `fuzz` a number from the source to vary.
+`lox check` checks Python. If the folder has only Rust or TypeScript rules, it reports that it checked no rules and exits 1. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples, reports branch coverage and tries the map. Only Python and TypeScript gave `fuzz` a number from the source to vary.
 
 With matching filenames `lox find` takes Wasm first, then Python, Rust and TypeScript. For `explain`, select a file explicitly. All three traced `swing.room/by-the-gate` to the seat count and the length in the helper. Rust can inline a call.
 

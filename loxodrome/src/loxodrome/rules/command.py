@@ -378,6 +378,13 @@ def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
             f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties",
             flush=True,
         )
+    if not rules and not errors and (foreign := build._rules(folder, suffixes=(".rs", ".ts"), allow_empty=True)):
+        message = "Checked no rules. This folder has Rust or TypeScript sources and no Python rules."
+        action = f"In a checkout, run make try rule={shlex.quote(str(foreign[0]))}"
+        given.issues.append(output.problem(message, action, str(foreign[0])))
+        if not given.structured:
+            print(f"{message} {action}")
+        return 1
     for file, why in errors.items():
         why = "\n      ".join(add_refusal(file, [why]))
         given.issues.append(output.problem(why, "Fix the declaration and run lox check .", str(file), ids.get(file)))
