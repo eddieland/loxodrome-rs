@@ -42,6 +42,7 @@ mod _loxodrome_rs {
 /// shelves.
 #[pymodule(submodule)]
 mod rules {
+  use loxodrome_digest::codes::Diagnostic;
   use loxodrome_digest::json;
   use loxodrome_engine::map::{Map, Thing};
   use loxodrome_engine::schema::Schema;
@@ -78,7 +79,13 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
-  fn diagnostic_error(error: loxodrome_digest::codes::Diagnostic) -> PyErr {
+  type Problem = (String, &'static str);
+
+  fn problem(error: Diagnostic) -> Problem {
+    (error.message, error.code.id())
+  }
+
+  fn diagnostic_error(error: Diagnostic) -> PyErr {
     let wrong = PyValueError::new_err(error.message);
     Python::attach(|py| {
       if let Err(error) = wrong.value(py).setattr("code", error.code.id()) {
@@ -682,21 +689,13 @@ mod rules {
         .map_err(PyValueError::new_err)
     }
 
-    fn problems(&self, layout: &str, section: &str) -> PyResult<Vec<(String, Vec<(String, &'static str)>)>> {
+    fn problems(&self, layout: &str, section: &str) -> PyResult<Vec<(String, Vec<Problem>)>> {
       let mut rule = self.0.again(layout, section).map_err(PyValueError::new_err)?;
       let examples = rule.example_problems().map_err(diagnostic_error)?;
       Ok(
         examples
           .into_iter()
-          .map(|(name, problems)| {
-            (
-              name,
-              problems
-                .into_iter()
-                .map(|error| (error.message, error.code.id()))
-                .collect(),
-            )
-          })
+          .map(|(name, problems)| (name, problems.into_iter().map(problem).collect()))
           .collect(),
       )
     }
@@ -913,9 +912,9 @@ mod rules {
 
   /// The mismatch with its report code. None if all is well.
   #[pyfunction]
-  fn example_problem(rule: i32, number: usize) -> PyResult<Option<(String, &'static str)>> {
+  fn example_problem(rule: i32, number: usize) -> PyResult<Option<Problem>> {
     example::difference(rule, number)
-      .map(|problem| problem.map(|error| (error.message, error.code.id())))
+      .map(|found| found.map(problem))
       .map_err(diagnostic_error)
   }
 
