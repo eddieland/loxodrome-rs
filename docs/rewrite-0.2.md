@@ -839,7 +839,7 @@ The last column says what belongs there.
 | `limit(m(10), why=…)` | `say how it compares: round_to=m(1) as an old limit without exact does` | `round_to=m(1)`, in the unit of the name. `exact=True` only if the old rule had it |
 | `limit(10, …)` for a length | `max_rope_m is a Length, so give the number its unit: m(10)` | `limit(m(10), …)`. The unit is the one in the name, not always `mm` |
 | `round_to=mm(1)` for a limit in metres | `round_to must use the quantity and unit of the limit` | `round_to=m(1)`. The old rule rounded to that unit too |
-| `max_rope_m` with `limit(mm(10000), …)` | `max_rope_m is given in mm. Write it in the unit of its name, m(…)` | `limit(m(10), round_to=m(1), …)`. Keep the name |
+| `max_rope_m` with `limit(mm(10000), …)` | `max_rope_m is given in mm. Write it in the unit of its name, m(10)` | `limit(m(10), round_to=m(1), …)`. Keep the name |
 | `limit(mm(500), …)` for a count | `is a count, so mm(500) does not fit. Write a bare number` | `limit(500, …)` without `round_to` |
 | `limits={"max_end_mm": 450}` in `When` | `the exception for max_end_mm needs a number like the limit's own: mm(450)` | `limits={"max_end_mm": mm(450)}` |
 | `limit(…)` for a plain number | `min_run_mm is a plain Length` | `setting(mm(1000), why=…)` for a number that no `check` compares with |
@@ -862,7 +862,7 @@ The last column says what belongs there.
 | `posts(end, max_posts)` from another file | `max_posts is a limit. Compare a reading with it inside check(…)` | `count, place = posts(end)` and `check(count <= max_posts, at=place)` in the rule |
 | `return Skip("no post")` in a helper `-> Checked` | `Incompatible return value type (got "Skip", expected "Checked")` | `-> Result` on the helper |
 | `Gap(WHY, chute)` with a constant | `give Gap a literal reason, such as Gap("cannot_measure", chute)` | The text itself |
-| `limit(MOST, …)` with a constant | `max_rope_m: write a literal here, one number such as mm(1500)` | `limit(m(10), …)`. Share a number in a [file](#numbers-in-a-file) |
+| `limit(MOST, …)` with a constant | `max_rope_m: write a literal here, one number such as m(…)` | `limit(m(10), …)`. Share a number in a [file](#numbers-in-a-file) |
 | `emit(…)` in a rule about pairs | `pairs sends each answer. Return a check instead of calling emit` | `return check(…, other=other)` |
 | `reach=` beside `pairs` | `within sets the search bounds for pairs. Leave out reach and horizon` | `within` alone |
 | `within` below the limit or its range | `Increase within or lower min_apart_mm` | A larger `within` |

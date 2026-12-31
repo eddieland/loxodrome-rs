@@ -86,7 +86,7 @@ enum Expected {
 }
 
 impl Example {
-  pub(crate) fn check_findings(&self, decision: bool) -> Result<(), String> {
+  pub(crate) fn check_findings(&self, measured: Option<&crate::rule::Limit>) -> Result<(), String> {
     for expected in &self.expect {
       if let Expected::Finding {
         on,
@@ -97,17 +97,26 @@ impl Example {
         ..
       } = expected
       {
-        if decision {
+        let Some(primary) = measured else {
           reason_alone(
             on,
             reason.as_deref(),
             value.is_some(),
             limit.is_some() || tolerance.is_some(),
           )?;
-        } else if reason.is_some() || value.is_none() {
+          continue;
+        };
+        if reason.is_some() || value.is_none() {
+          let of = |key: &str| primary.value[key].as_str();
+          let such = match (of("of"), of("unit")) {
+            (Some("Length"), Some(unit @ ("mm" | "m"))) => format!("{unit}(3)"),
+            (Some(quantity), Some(unit)) => format!("{quantity}(3, \"{unit}\")"),
+            _ => "3".to_owned(),
+          };
           return Err(format!(
-            "{on}: the rule measures, so expect the reading in place of a reason, such as fails(\"{on}\", 3) \
-             for a count or fails(\"{on}\", mm(3)) for a length"
+            "{on}: the rule measures, so expect the reading in place of a reason, such as fails(\"{on}\", {such}) \
+             for {}",
+            primary.name
           ));
         }
       }

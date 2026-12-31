@@ -576,7 +576,7 @@ impl Section {
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
     if format == FORMAT {
       for example in &section.examples {
-        example.check_findings(section.rule.limit.is_none())?;
+        example.check_findings(section.rule.limit.as_ref())?;
       }
       let pair = section.pair_search();
       if pair && section.rule.reach.is_none() {
