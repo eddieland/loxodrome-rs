@@ -278,7 +278,7 @@ def _rules(
     by_name: dict[str, Path] = {}
     for suffix in suffixes:
         for file in folder.glob(f"*{suffix}"):
-            if file.name != "__init__.py" and (file.is_file() or (links and suffix != ".py")):
+            if file.name != "__init__.py" and (links or file.is_file()):
                 by_name.setdefault(file.stem, file)
     if not by_name and not allow_empty:
         raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
@@ -290,8 +290,8 @@ def judged(use: Path, *, make: bool = False, allow_empty: bool = False) -> dict[
 
     A module says so for its Rust or TypeScript source, unless make builds that
     again. Any other module is left over, as from a rule with a new name, and
-    counts only in a folder without sources. A link to nothing counts too, except
-    for Python: without it an answer would hide that a rule is missing.
+    counts only in a folder without sources. A link to nothing
+    counts too: without it an answer would hide that a rule is missing.
     """
     sources = _rules(use, allow_empty=True, links=True)
     if not sources:
