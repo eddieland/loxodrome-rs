@@ -710,12 +710,15 @@ impl Rule {
   /// # Errors
   /// As [Self::all].
   pub fn all_recording(&mut self, recording: impl Into<Recording>) -> Result<Value, String> {
-    let recording = recording.into();
+    self.recorded(recording.into()).map_err(String::from)
+  }
+
+  fn recorded(&mut self, recording: Recording) -> Result<Value, Diagnostic> {
     judge::judge_passes(self.number, i32::from(recording.passes));
     judge::judge_skips(self.number, i32::from(recording.skips));
-    self.start()?;
+    self.start().map_err(|e| Code::Start.error(e))?;
     self.everything(false)?;
-    judge::judge_said(self.number)
+    judge::judge_result(self.number)
   }
 
   /// Visit subjects in reverse order with pass recording off. Compare
@@ -800,12 +803,12 @@ impl Rule {
     let mut wrong = Vec::new();
     for at in 0..count {
       let map = example::example_open(self.number, at).map_err(|e| Code::Drawing.error(e))?;
-      let both = self.start().and_then(|()| {
+      let both = self.start().map_err(|e| Code::Start.error(e)).and_then(|()| {
         [false, true]
           .into_iter()
           .map(|backwards| {
             self.everything(backwards)?;
-            example::difference(self.number, at)
+            example::difference(self.number, at).map_err(|e| Code::ExampleRun.error(e))
           })
           .collect::<Result<Vec<_>, _>>()
       });
@@ -821,7 +824,11 @@ impl Rule {
         if let Some(watch) = self.watch {
           (watch.failed_example)(index);
         }
-        Code::ExampleRun.error(format!("example {}: {why}", name().map_or("", String::as_str)))
+        why.code.error(format!(
+          "example {}: {}",
+          name().map_or("", String::as_str),
+          why.message
+        ))
       });
       for differs in both?.into_iter().flatten() {
         if !wrong.iter().any(|(_, text)| *text == differs) {
@@ -849,7 +856,7 @@ impl Rule {
     Ok(())
   }
 
-  fn everything(&mut self, backwards: bool) -> Result<(), String> {
+  fn everything(&mut self, backwards: bool) -> Result<(), Diagnostic> {
     let done = self.each(backwards);
     if done.is_err() {
       // It is no part of an answer.
@@ -865,20 +872,20 @@ impl Rule {
       .collect()
   }
 
-  fn each(&mut self, backwards: bool) -> Result<(), String> {
+  fn each(&mut self, backwards: bool) -> Result<(), Diagnostic> {
     let kinds = self.first_kinds();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
       Some(map.subjects(&kinds))
     })
-    .ok_or("no map is open")?;
+    .ok_or_else(|| Code::Bind.error("no map is open"))?;
     if backwards {
       things.reverse();
     }
     self.on_things(things)
   }
 
-  fn on_things(&mut self, things: Vec<u32>) -> Result<(), String> {
+  fn on_things(&mut self, things: Vec<u32>) -> Result<(), Diagnostic> {
     self.asked = Asked {
       things: things.len(),
       ..Asked::default()
@@ -906,13 +913,15 @@ impl Rule {
       if let Some(batch) = &mut self.batch
         && ((index + 1).is_multiple_of(4096) || index + 1 == self.asked.things)
       {
-        batch.add(judge::judge_batch(self.number)?)?;
+        batch
+          .add(judge::judge_batch(self.number).map_err(|e| Code::Answer.error(e))?)
+          .map_err(|e| Code::Files.error(e))?;
       }
     }
     Ok(())
   }
 
-  fn one(&mut self, first: i32, second: i32) -> Result<(), String> {
+  fn one(&mut self, first: i32, second: i32) -> Result<(), Diagnostic> {
     let Self {
       number, running, asked, ..
     } = self;
@@ -930,7 +939,7 @@ impl Rule {
       taken(number, judge::judge_nothing(number))?;
       // A trapped guest has not restored its stack or its allocator.
       let budget = running.budget();
-      self.start()?;
+      self.start().map_err(|e| Code::Start.error(e))?;
       self.running.restore_budget(budget);
       return Ok(());
     }
@@ -939,9 +948,16 @@ impl Rule {
       Err(error) => {
         let (at, (why, line)) = running.stopped();
         let part = at.map_or(&self.part, |at| &self.measures[at].part);
-        let mut said = self.stopped(part, first, &why.unwrap_or(error), line);
+        let kind = if running.out_of_fuel {
+          Code::Fuel
+        } else if session::read_status() == 2 {
+          Code::View
+        } else {
+          Code::Trap
+        };
+        let mut said = self.stopped(part, first, &why.unwrap_or(error), line, kind);
         if self.running.is_used_up() {
-          said = format!("{said}. {}", self.running.how_to_ask(self.id()));
+          said.message = format!("{}. {}", said.message, self.running.how_to_ask(self.id()));
         }
         return Err(said);
       }
@@ -993,6 +1009,7 @@ impl Rule {
         first,
         &format!("it answered {code}, which means nothing"),
         0,
+        Code::Return,
       )),
       _ => {
         let fault = code.unsigned_abs();
@@ -1002,20 +1019,29 @@ impl Rule {
           first,
           &loxodrome_digest::module::fault(why, source(&self.part, line)),
           line,
+          loxodrome_digest::module::fault_code(why, source(&self.part, line)),
         );
-        if OWN_FAULTS.contains(&why) && [".py, line ", ".ts, line "].iter().any(|one| said.contains(one)) {
-          said = format!("{said}. {}", self.running.how_to_ask(self.id()));
+        if OWN_FAULTS.contains(&why)
+          && [".py, line ", ".ts, line "]
+            .iter()
+            .any(|one| said.message.contains(one))
+        {
+          said.message = format!("{}. {}", said.message, self.running.how_to_ask(self.id()));
         }
         Err(said)
       }
     }
   }
 
-  fn stopped(&self, part: &Part, thing: i32, why: &str, line: i32) -> String {
+  fn stopped(&self, part: &Part, thing: i32, why: &str, line: i32, code: Code) -> Diagnostic {
     let id = with(|session| session.map().map(|map| map.ids.name(thing as u32).to_owned())).unwrap_or_default();
-    let detail = loxodrome_engine::session::rule_error(source(part, line));
-    let why = detail.as_deref().unwrap_or(why);
-    format!("{}: it stopped at {id}: {}{why}", self.id(), place(part, line))
+    let detail = session::rule_problem(source(part, line)).unwrap_or_else(|| code.error(why));
+    detail.code.error(format!(
+      "{}: it stopped at {id}: {}{}",
+      self.id(),
+      place(part, line),
+      detail.message
+    ))
   }
 }
 
@@ -1357,7 +1383,7 @@ fn timed_report(
         all.add(said);
         notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
       }
-      Err(why) => {
+      Err(Diagnostic { code, message: why }) => {
         if output.exhausted {
           // A whole-rule gap is distinct from a completed comparison.
           all.gaps.push(
@@ -1365,7 +1391,9 @@ fn timed_report(
             "reason":"budget", "code":loxodrome_digest::codes::Code::Budget.id(), "about":null}),
           );
         }
-        all.stopped.push(json!({ "rule": rule.id(), "why": why }));
+        all
+          .stopped
+          .push(json!({ "rule": rule.id(), "why": why, "code": code.id() }));
       }
     }
   }
@@ -1403,11 +1431,11 @@ fn builds(rules: &[Rule]) -> Value {
 }
 
 /// If the core refused an answer, what it says about that.
-fn taken(rule: i32, code: i32) -> Result<(), String> {
+fn taken(rule: i32, code: i32) -> Result<(), Diagnostic> {
   if code >= 0 {
     return Ok(());
   }
-  judge::judge_said(rule).and(Err("the core refused the answer".to_owned()))
+  judge::judge_result(rule).and(Err(Code::Answer.error("the core refused the answer")))
 }
 
 /// Names of the measurements in a module, or of those that a rule calls.

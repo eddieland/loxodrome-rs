@@ -14,7 +14,7 @@ use wasmtime::{
 };
 
 use crate::watch::Watch;
-use crate::{Part, STEPS, STEPS_EACH, WithTexts, address, names, said, whole_numbers};
+use crate::{Code, Diagnostic, Part, STEPS, STEPS_EACH, WithTexts, address, names, said, whole_numbers};
 
 /// Applies to a single expensive judgement and to many repeated searches.
 /// A module can use any language, so the hint is conditional.
@@ -328,14 +328,14 @@ impl Running {
     std::mem::replace(costs, empty)
   }
 
-  pub fn bytes<const N: usize>(&self, at: usize) -> Result<[u8; N], String> {
+  pub fn bytes<const N: usize>(&self, at: usize) -> Result<[u8; N], Diagnostic> {
     let found = self.memories[0].data(&self.store).get(at..at.saturating_add(N));
     found
       .and_then(|bytes| bytes.try_into().ok())
-      .ok_or_else(|| format!("the answer lies at {at}, outside of the memory of the module"))
+      .ok_or_else(|| Code::Answer.error(format!("the answer lies at {at}, outside of the memory of the module")))
   }
 
-  pub fn int(&self, at: usize) -> Result<i32, String> {
+  pub fn int(&self, at: usize) -> Result<i32, Diagnostic> {
     self.bytes(at).map(i32::from_le_bytes)
   }
 

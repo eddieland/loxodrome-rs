@@ -160,7 +160,12 @@ fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
   };
   if said.is_ok() {
     match mode {
-      "repeat" => said = rule.everything(true).and_then(|()| judge::judge_said(rule.number)),
+      "repeat" => {
+        said = rule
+          .everything(true)
+          .map_err(String::from)
+          .and_then(|()| judge::judge_said(rule.number))
+      }
       "edit" => {
         session::with(|s| rows::edit(s.map_mut().ok_or("no open map")?, edit))?;
         said = rule.all_recording(crate::Recording {
@@ -243,7 +248,7 @@ impl Rule {
     judge::judge_skips(self.number, 1);
     self.start()?;
     session::with(|s| s.enter(self.number, Some(selection.clone())))?;
-    let done = self.on_things(selection);
+    let done = self.on_things(selection).map_err(String::from);
     judge::judge_leave(self.number);
     let said = judge::judge_said(self.number);
     done.and(said)

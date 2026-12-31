@@ -12,7 +12,7 @@ use serde_json::Value;
 use wasmtime::Module;
 
 use crate::timing::Clock;
-use crate::{Cost, Measures, Opened, Part, Rule};
+use crate::{Code, Cost, Diagnostic, Measures, Opened, Part, Rule};
 
 pub(crate) struct Pool<'a> {
   pub jobs: usize,
@@ -34,7 +34,7 @@ struct Plan<'a> {
 }
 
 pub(crate) struct Output {
-  pub said: Result<Value, String>,
+  pub said: Result<Value, Diagnostic>,
   pub notes: Vec<String>,
   pub costs: Option<Vec<Cost>>,
   pub exhausted: bool,
@@ -45,15 +45,15 @@ pub(crate) struct Output {
 pub(crate) fn judge(rule: &mut Rule, passes: crate::Recording, timings: bool, dir: Option<&Path>) -> Output {
   rule.batch = dir.map(crate::spill::Batch::new);
   let clock = timings.then(|| Clock::start(true));
-  let mut said = rule.all_recording(passes);
+  let mut said = rule.recorded(passes);
   let exhausted = rule.step_limit.is_some() && rule.running.out_of_fuel;
   if exhausted {
-    said = Err(format!(
+    said = Err(Code::Fuel.error(format!(
       "{} exhausted its step budget after {} calls. {}",
       rule.id(),
       rule.asked().judged,
       crate::running::STEP_HINT
-    ));
+    )));
   }
   let notes = if said.is_ok() { rule.notes() } else { Vec::new() };
   if let Some(clock) = clock {

@@ -512,3 +512,18 @@ fn pieces_have_the_fields_that_another_host_reads() {
   let joined = host.join(&cut.plan, vec![second, first]).unwrap();
   assert_eq!(lost(&json!(joined.jobs[1])).1, "missing_reply");
 }
+
+#[test]
+fn stops_distinguish_the_guest_the_return_and_the_answer() {
+  let mut rule = section();
+  rule["files"] = json!(["mower.py"]);
+  for (body, expected) in [
+    ("unreachable", "S018"),
+    ("(i32.const 17)", "S020"),
+    ("(i32.const -16777217)", "S001"),
+    ("(i32.const 3)", "S029"),
+  ] {
+    let said = told(&rule, body);
+    assert_eq!(said["stopped"][0]["code"], expected, "{said}");
+  }
+}

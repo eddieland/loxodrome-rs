@@ -201,7 +201,7 @@ impl Pieces {
             if other != crate::NEXT
               && let Err(why) = rule.one(first, other)
             {
-              stopped = Some(why);
+              stopped = Some(why.message);
               break;
             }
           }
@@ -264,7 +264,9 @@ impl Pieces {
     for one in merged.heard {
       let sums = if one.trial { &mut tried } else { &mut main };
       if let Some(why) = one.why {
-        sums.stopped.push(json!({"rule":one.id,"why":why}));
+        sums
+          .stopped
+          .push(json!({"rule":one.id,"why":why, "code":crate::Code::PieceStop.id()}));
       } else {
         sums.add(one.said);
         notes.extend(one.notes.into_iter().map(|text| (one.id.clone(), text)));

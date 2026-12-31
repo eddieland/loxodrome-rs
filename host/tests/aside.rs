@@ -115,6 +115,7 @@ fn a_report_for_people() {
   let text = String::from_utf8_lossy(&said.stdout);
   let (stopped, rest) = text.split_at(text.find("warning").expect("it finds something"));
   assert!(stopped.starts_with("stopped: post.bad: "), "{text}");
+  assert!(stopped.trim_end().ends_with("[E009]"), "{text}");
   let sums = "findings: 2, without a verdict: 0, rules that stopped: 1\n";
   assert_eq!(rest, format!("{}{}{sums}", one("P0"), one("P1")));
   assert!(!said.status.success(), "somebody has to see it");
@@ -153,6 +154,7 @@ fn aside(name: &str, bad: Vec<u8>, why: &str) {
   let stopped = report["stopped"].as_array().cloned().unwrap_or_default();
   assert_eq!(stopped.len(), 1, "{report:#}");
   match name {
+    "stops" => assert_eq!(stopped[0]["code"], "S018"),
     "examples" => assert_eq!(stopped[0]["code"], "E009"),
     "twice" => assert_eq!(stopped[0]["code"], "C007"),
     "nothing" => assert_eq!(stopped[0]["code"], "M001"),
@@ -401,6 +403,7 @@ fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
       json!([{"rule":"post.bad","key":"post.bad","subjects":[],"code":"G016","reason":"budget","about":null}])
     );
     assert_eq!(result["stopped"][0]["rule"], "post.bad");
+    assert_eq!(result["stopped"][0]["code"], "S022");
     let why = result["stopped"][0]["why"].as_str().unwrap();
     assert!(why.contains("3 calls") && why.contains("reachable"), "{why}");
     let findings = result["findings"].as_array().unwrap();
