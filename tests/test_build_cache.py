@@ -227,3 +227,24 @@ def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:
         f"lox-schema {step}" for step in ("typescript", "layout", "python", "fill", "times")
     ]
     assert calls[-1].startswith("lox-compile ")
+
+
+def test_python_edit_runs_both_ruff_steps_without_starting_two_interpreters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loxodrome.rules import build
+
+    monkeypatch.chdir(tmp_path)
+    rule = Path("post_clear.py")
+    rule.touch()
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert build._validate([rule]) == 0
+    mypy, formatter, lint = calls
+    assert "mypy" in mypy and "format" in formatter and "--fix" in lint
+    assert Path(formatter[0]).name == Path(lint[0]).name == "ruff"
