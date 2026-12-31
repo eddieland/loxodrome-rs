@@ -316,7 +316,10 @@ def _operator_advice(files: list[Path], diagnostics: str) -> None:
     for line in diagnostics.splitlines():
         path, _, message = line.partition(":")
         # Mypy reports the shared Bearing operators as calls with a Never argument.
-        if path not in pending or not message.endswith(("[operator]", 'expected "Never"  [arg-type]')):
+        missing_unit = '"count" of ' in message and message.endswith("[call-overload]")
+        if path not in pending or not (
+            missing_unit or message.endswith(("[operator]", 'expected "Never"  [arg-type]'))
+        ):
             continue
         pending.remove(path)
         try:
@@ -324,8 +327,10 @@ def _operator_advice(files: list[Path], diagnostics: str) -> None:
         except ValueError as wrong:
             # Only offer a repair for the same operation. A file can have
             # unrelated errors in helpers or in its examples.
-            if str(wrong).startswith(f"{path}:{message.partition(':')[0]}:"):
-                print(wrong, file=sys.stderr)
+            # The compiler reports an absolute source path by its file name.
+            source, _, detail = str(wrong).partition(":")
+            if source in (path, Path(path).name) and detail.startswith(message.partition(":")[0] + ":"):
+                print(f"{path}:{detail}", file=sys.stderr)
 
 
 def _validate(files: list[Path]) -> int:
