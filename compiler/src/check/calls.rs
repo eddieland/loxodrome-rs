@@ -817,7 +817,11 @@ impl Body<'_, '_> {
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let kind = self.value(count, out)?;
-    let old = first && self.shared.world.form == crate::plain::Form::Legacy;
+    let world = self.shared.world;
+    // Python works this out once, when it imports the file.
+    let shared = self.constants > 0 || self.default;
+    let of_new = shared && world.new_files.get(self.file).is_some_and(|new| *new);
+    let old = first && world.form == crate::plain::Form::Legacy && !of_new;
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -876,10 +880,10 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
-    // Python works this out once, for the rules of either style.
+    // Rules of either style can read it.
     if first
       && !old
-      && (self.constants > 0 || self.default)
+      && shared
       && self
         .folded(count, self.file)
         .is_none_or(|n| written(n, factor).is_err())

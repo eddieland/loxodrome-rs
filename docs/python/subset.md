@@ -1,7 +1,8 @@
 # Which Python compiles
 
-A rule file is ordinary Python. `lox check` runs the examples in Python.
-For {ref}`plain checks <plain-checks>`, it first reads the signature
+A rule file is ordinary Python. `lox check` runs the examples in Python,
+and says `ok` only if the rule also passes the type check, Ruff and the
+compiler of `lox judge`. For {ref}`plain checks <plain-checks>`, it first reads the signature
 and checks the rule with the same reader as the compiler. A plain rule
 can therefore fail to load even if no example takes the offending path.
 `lox check` can miss a computed `pct` reached through a second name for a

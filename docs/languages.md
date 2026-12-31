@@ -28,7 +28,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Standard library | `from math import sqrt`, clear refusal for `sin` | `Math.sqrt`, clear refusal for `Math.sin` | `sqrt` and `sin` |
 | Call a [custom measurement](geometry.md#measurements-for-all-three) | `sand` | `sand` | `sand` |
 | Call an installed package | Vague refusal for `packaging.version` | Clear refusal for `typescript/path` | `itoa` |
-| `lox check` | Runs examples as Python | Schema only | Schema only |
+| `lox check` | Runs examples as Python, then type checks and compiles | Schema only | Schema only |
 | `try` | `lox try` | `make try` | `make try` |
 | [Watch](watch.md) | Examples and map changes | Same | Same |
 | [Fuzz](fuzz.md) | Branches and source numbers | Same | Branches, no source numbers |
@@ -59,7 +59,7 @@ For Python see [every construct we test](python/subset.md).
 
 The table tests code reached from the judgement. Examples can use more of the language. A clear refusal identifies the source and the restriction or a rewrite. Python’s “this cannot be called” gives no hint about lambdas. “The compiler was not given the file” can sound like a missing install even when Python imports the package.
 
-All 15 Python variations passed their examples as Python. Run `lox try` early to check compilation too. Give each unpacked value a distinct name, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. To decline a comparison, [give a reason](../tests/park/rules/chute_grade.py).
+All 15 Python variations passed their examples as Python. Run `lox check` early to check compilation too. Give each unpacked value a distinct name, even `_`. A callback in [`emit`](../tests/park/rules/post_room.py) works even though a general lambda call fails. To decline a comparison, [give a reason](../tests/park/rules/chute_grade.py).
 
 Compiled Python refuses `sorted(key=…)`. In TypeScript use pairs like `[post, width]` for records. For pace with ties by id, use [`in_order(walk.beside, lambda w: w.pace)`](../RULES.md#first-by-id) in Python or `inOrder(walk.beside, w => w.pace)` in TypeScript. Check a possibly empty lookup for `undefined` before using it.
 

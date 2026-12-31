@@ -64,7 +64,11 @@ import it and Ruff can edit it. The wheel builds Python.
    lox try rules/bin_fill.py --map map.json
    lox watch rules/bin_fill.py --map map.json --once --json
    lox fuzz rules/bin_fill.py --seed 17
+   lox check .
    ```
+
+   Watch runs neither mypy nor Ruff, so it can show findings of a rule
+   that judge sets aside. Run check before you commit.
 
 For [corners](references/choices.md) use `turns(line)` from
 `kinds`. Right is positive, left negative. Take `abs(turn)` before

@@ -1,12 +1,13 @@
 """Only written or recorded numbers can supply a grade, speed, turn or area."""
 
+import re
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 from loxodrome.rules import SchemaError, m, mm
 
-from tests.test_plain_build import compile_rule
+from tests.test_plain_build import SCHEMA, compile_rule
 from tests.test_units_build import GRADE, both
 
 IMPORTS = "from loxodrome.rules import deg, dm2, m, ms, pct\n"
@@ -151,13 +152,15 @@ def test_literals_constants_and_recorded_numbers(tmp_path: Path) -> None:
     both(tmp_path, source)
 
 
-def test_measured_source_checks_the_same_constructors(tmp_path: Path) -> None:
+def test_measured_source_checks_the_same_constructors(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
     from tests.test_units_range import LEGACY
 
     source = IMPORTS + LEGACY.replace("a = mm(1) * 10000000000000", "a = mm(60) / m(1)")
     source = source.replace('(a + Length(1, "um")) / a > 1', "pct(abs(a)) > pct(5)")
-    with pytest.raises(SchemaError, match=r"slope\(fall, run\)"):
+    # The rule loads, and the compiler says why it is not built.
+    with pytest.raises(AssertionError):
         compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
+    assert "slope(fall, run)" in capfd.readouterr().err
 
 
 def grade_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -182,6 +185,7 @@ def test_check_rejects_a_computed_grade(tmp_path: Path, monkeypatch: pytest.Monk
 @pytest.mark.parametrize("before", ['print("loading")', "POINTS = .5"])
 def test_python_only_rule_cannot_skip_the_check_by_failing_early(tmp_path: Path, before: str) -> None:
     from loxodrome.rules.load import Loaded
+    from loxodrome.rules.run import Judge
 
     from tests.test_units_range import LEGACY
 
@@ -196,8 +200,10 @@ def test_python_only_rule_cannot_skip_the_check_by_failing_early(tmp_path: Path,
     exec(source, module.__dict__)
     assert not Loaded(module, path).checked_units
     path.write_text(IMPORTS + source.replace("a > mm(1)", "pct(abs(a / m(1))) <= pct(5)"))
-    with pytest.raises(SchemaError):
-        Loaded(module, path)
+    refused = Loaded(module, path)
+    assert refused.refused
+    with pytest.raises(SchemaError, match=re.escape(refused.refused)):
+        Judge(SCHEMA, refused)
 
 
 @pytest.mark.parametrize(

@@ -288,6 +288,8 @@ class Judge:
 
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
         """`profile` is the text of a file that lies on top of the author settings."""
+        if rule.refused:
+            raise SchemaError(rule.refused)
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None

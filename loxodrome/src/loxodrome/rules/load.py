@@ -84,14 +84,19 @@ class Loaded:
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
         self.checked_units = False
+        #: Why the compiler refuses a rule with units. Python alone must not judge it either.
+        self.refused: str | None = None
         #: The old style, returning Measured, keeps the rounding of 0.1.1.
         self.rounds = not self._settings.subjects
         if source is not None:
             try:
                 checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                if self._settings.subjects or not _legacy_imports(file):
+                if self._settings.subjects:
                     raise SchemaError(str(wrong)) from None
+                # The compile step says why, under the id of the rule.
+                if not _legacy_imports(file):
+                    self.refused = str(wrong)
             else:
                 if checked != self.source or (self._settings.subjects and checked != self._settings.digest):
                     raise SchemaError(f"{file}: the source changed while loading the rule. Try again")

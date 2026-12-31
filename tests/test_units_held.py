@@ -17,6 +17,7 @@ from loxodrome.rules.run import Map
 from tests.test_plain_build import SCHEMA as PARK
 from tests.test_plain_build import compile_rule
 from tests.test_plain_park import build, compiled, interpreted
+from tests.test_python_subset import _lox
 from tests.test_units_build import both
 from tests.test_units_ratios import grade
 
@@ -414,3 +415,36 @@ def test_a_written_number_in_an_old_rule_still_builds(tmp_path: Path, folder: Pa
     (folder / "rules/some.py").write_text(old(folder, "some", "mm(ramp.size) + mm(1.0004) - mm(1)"))
     for report in judged(tmp_path, folder, [5.0004, 5.0006]):
         assert [f["key"] for f in report["findings"]] == ["ramp.some/R1"]
+
+
+@pytest.mark.parametrize("default", [False, True])
+@pytest.mark.parametrize(
+    ("made", "says"),
+    [
+        ("mm(10 / 7)", "Rules that return Measured round this value and can share it"),
+        ("meters(1.0000004)", "m cannot hold 1.0000004 exactly. The nearest number that it can hold is 1"),
+        ('Length(1.0004, "mm")', "mm cannot hold 1.0004 exactly. The nearest number that it can hold is 1"),
+        ("mm(10 / 4)", ""),
+        ("mm(1) * (10 / 7)", ""),
+    ],
+)
+def test_an_old_rule_reads_a_value_of_a_new_one(
+    tmp_path: Path, folder: Path, made: str, says: str, default: bool
+) -> None:
+    """Python does not round it in the file of a new rule, and the compiler would for an old one."""
+    value = f"\n\ndef size(k: Length = {made}) -> Length:\n    return k\n"
+    if not default:
+        value = f"\nK = {made}\n\n\ndef size() -> Length:\n    return K\n"
+    source = new(folder, "b_new", "mm(ramp.size)")
+    source = source.replace("import AtMost, Example, Length,", "import AtMost, Example, Length, meters,")
+    (folder / "rules/b_new.py").write_text(source + value)
+    helper = f"from {folder}.rules.b_new import size\n"
+    old_file = folder / "rules/a_old.py"
+    old_file.write_text(old(folder, "a_old", "size() * 0 + mm(ramp.size)", helper=helper))
+    if says:
+        with pytest.raises(AssertionError):
+            build(Use(folder), tmp_path)
+        run = _lox("check", "--text", str(folder), "ramp.a_old")
+        assert run.returncode != 0 and says in run.stdout + run.stderr
+    else:
+        build(Use(folder), tmp_path)

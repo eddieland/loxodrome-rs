@@ -178,13 +178,22 @@ pub(super) enum Form {
   Decisions,
 }
 
-pub(super) fn lower(file: &mut File) -> Done<Form> {
+/// Whether this file has a rule that returns Result. Python works out the
+/// constants of such a file without rounding.
+pub(super) fn is_new(file: &File) -> bool {
   // Measured imported as Result still declares a legacy rule.
-  if !file
-    .imports
-    .iter()
-    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Result" && here == "Result")
-  {
+  let result = |(from, word, _, here): &(String, String, _, String)| {
+    from == "loxodrome.rules" && word == "Result" && here == "Result"
+  };
+  file.imports.iter().any(result)
+    && file.inside.functions.iter().any(|f| {
+      f.returns.as_ref().is_some_and(|e| name(e) == "Result")
+        && matches!(&f.decorator, Some(Expr { kind: Kind::Call(word, ..), .. }) if name(word) == "rule")
+    })
+}
+
+pub(super) fn lower(file: &mut File) -> Done<Form> {
+  if !is_new(file) {
     return Ok(Form::Legacy);
   }
   let functions = &mut file.inside.functions;
