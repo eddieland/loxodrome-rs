@@ -22,7 +22,6 @@ fn on() -> Value {
   signed(schema)
 }
 
-/// Things are wide enough. In the corner of `z` others will do.
 #[test]
 fn a_bare_number_gets_a_unit_that_can_be_written() {
   let schema = crate::schema::Schema::default();
@@ -43,6 +42,7 @@ fn a_bare_number_gets_a_unit_that_can_be_written() {
   }
 }
 
+/// Things are wide enough. In the corner of `z` others will do.
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
