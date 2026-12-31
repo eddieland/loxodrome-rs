@@ -33,6 +33,10 @@ use crate::arguments::{Wrong, is_for_help};
 use crate::envelope::{Answer, problem};
 use crate::format::{Format, Mode};
 
+// For LOX_PAGING=always.
+#[global_allocator]
+static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
+
 /// The version of the package that this tree builds.
 fn version() -> &'static str {
   include_str!("../../python/Cargo.toml")

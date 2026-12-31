@@ -21,6 +21,10 @@ mod columns;
 
 use pyo3::prelude::*;
 
+// For `lox judge` with LOX_PAGING=always. Python has its own.
+#[global_allocator]
+static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
+
 #[pymodule]
 mod _loxodrome_rs {
   use pyo3::prelude::*;
