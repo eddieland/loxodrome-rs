@@ -20,7 +20,7 @@ After the build, `node tests/random_rules/run.mjs 48 1000` does the same compari
 - The [language differences](../../docs/languages.md#when-porting) have exact expectations. With a positive divisor, Rust `div_euclid` and TypeScript `Math.floor` implement Python `//`. Shared rounding uses odd divisors. Separate cases exercise positive and negative halves and division towards zero. For these we predict each language’s measurement and whether it crosses the limit. No field is dropped.
 - The two negative tests are valid source programs. Python `sorted(key=abs)` and TypeScript `%` must be refused with a source position and a specific alternative. A type error, crash or new rejection of a supported rule fails the run.
 
-Before the seeds, `node tests/random_rules/run.mjs --recorded` compares [each constructor of the first release](recorded.mjs) on a recorded number, just beside its base unit and on both sides of an exact limit.
+Before the seeds, `node tests/random_rules/run.mjs --recorded` compares [each constructor of the first release](recorded.mjs) on a recorded number in a rule of its style, just beside the base unit to which it rounds and on both sides of an exact limit.
 
 ## A difference
 

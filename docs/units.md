@@ -4,6 +4,9 @@ Write `m(5)` for five metres. The spelling `5 * m` works too. A unit on a
 recorded number means one unit times that number, and nothing is rounded.
 `pct(chute.grade)` keeps a recorded 5.04 and fails an exact limit of `pct(5)`.
 Only the limit rounds, in the way that it says.
+In a rule that returns `Measured` instead of `Result`, `mm`, `meters`, `Length`
+and your schema's own quantities still round to whole base units as in 0.1.1,
+also in the helpers that it calls.
 
 ```python
 from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope, um
@@ -60,10 +63,6 @@ number that `pct` can hold, 5. Write `mm_per_m(50.4)`, since a call of the
 base unit itself keeps a fraction. So does arithmetic in a module constant,
 as in `TURN = deg(360 / 7)`. Python works out `EXAMPLES`, which can
 expect `pct(5.04)`.
-
-The constructors of 0.1.1 (`mm`, `meters`, `Length` and those of your schema)
-rounded a recorded number. A module of format 3 still does. Rebuilt in
-format 4 the rule keeps every digit.
 
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.

@@ -125,9 +125,6 @@ pub struct World {
   pub form: crate::plain::Form,
   /// A helper called from an ordering key may have to name its subject.
   pub orders: bool,
-  /// An older tool declared format 3. In the words of 0.1.1 a unit rounds
-  /// there to whole base units, as that host always did.
-  pub format_three: bool,
   is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.

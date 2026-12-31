@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import SchemaError, core
+from loxodrome.rules import Length, SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.quantities import _BUILTINS
 from loxodrome.rules.run import Map
@@ -244,58 +244,173 @@ def test_new_units_belong_to_format_four(tmp_path: Path) -> None:
         core.WatchRule(PARK.layout, older, [], 1)
 
 
-FIRST = '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, meters, mm, rule
-from {folder}.kinds import Ramp
+OLD = '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, meters, mm{names}, rule
+from {folder}.kinds import {kinds}
+{helper}
+
+@rule("ramp.{name}", version=1, severity="error", limit=AtMost("max_mm", {of}, value={five}{exact}, why="Gentle"))
+def ramp_size(ramp: Ramp) -> Measured:
+    """In the style of 0.1.1."""
+    return Measured({reading})
 
 
-def made(count: float) -> Length:
-    return {made}
-
-
-@rule(
-    "ramp.first",
-    version=1,
-    limit=AtMost("max_mm", Length, value={five}, exact=True, why="Gentle"),
-    severity="error",
-)
-def ramp_first(ramp: Ramp) -> Measured:
-    """In the words of 0.1.1, through a local and a helper."""
-    size = ramp.size
-    return Measured(made(size))
-
-
-EXAMPLES = [Example("Over", [draw(Ramp, "A", size=6.0)], fails("A", {over}))]
+EXAMPLES = [Example("Over", [draw(Ramp, "A", size=7.0)], fails("A", {over}))]
 '''
 
 
-@pytest.mark.parametrize("made, scale", [("mm({})", 1e3), ("meters({})", 1e6), ('Length({}, "ft")', 304_800)])
-def test_first_constructors_round_only_in_format_three(tmp_path: Path, folder: Path, made: str, scale: float) -> None:
-    """0.1.1 rounded a recorded number. A module declared for it still does, and a new build is exact."""
-    five = f"{5 * scale / 1e3:g}"
-    source = FIRST.format(folder=folder, made=made.format("count"), five=five, over=made.format("6"))
-    file = folder / "rules/ramp_first.py"
-    file.write_text(source)
-    sizes = [5 + sign * part / scale for part in (0.4, 0.6) for sign in (-1, 1)]
+def old(
+    folder: Path, name: str, reading: str, exact: bool = True, five: str = "5", over: str = "mm(7)", **more: str
+) -> str:
+    """The source of a rule that 0.1.1 took too."""
+    words = dict(names="", kinds="Ramp", helper="", of="Length") | more
+    choice = ", exact=True" if exact else ""
+    return OLD.format(folder=folder, name=name, reading=reading, exact=choice, five=five, over=over, **words)
+
+
+def new(folder: Path, name: str, reading: str, word: str = "mm", over: str = "", more: str = "") -> str:
+    """The same with its limit in the signature."""
+    source = RULE.format(
+        folder=folder,
+        name=name,
+        kind="Length",
+        word=word,
+        names=f", {word}",
+        five=f"{word}(5)",
+        over=over or reading.replace("ramp.size", "5.5"),
+        reading=reading,
+    )
+    return source.replace("\n\n\n@rule", f"\n{more}\n\n@rule", 1)
+
+
+def test_an_old_rule_keeps_the_verdicts_of_its_release(tmp_path: Path, folder: Path) -> None:
+    """What the released 0.1.1 said of these sources, also where it rounded twice (5.4996, 5.5, 6)."""
+    for name, reading, exact in [
+        ("exact", "mm(ramp.size)", True),
+        ("scaled", "mm(ramp.size * 1.0)", True),
+        ("usual", "mm(ramp.size)", False),
+    ]:
+        (folder / f"rules/{name}.py").write_text(old(folder, name, reading, exact))
+    (folder / "rules/new.py").write_text(new(folder, "new", "mm(ramp.size)"))
+    sizes = [5.0004, 5.0006, 5.4996, 5.4994, 5.0]
+    once = {"R1": 5.001, "R2": 5.5, "R3": 5.499}
+    failed = {f"ramp.{name}/{key}": size for name in ("exact", "scaled") for key, size in once.items()}
+    failed["ramp.usual/R2"] = 6
+    failed |= {f"ramp.new/R{i}": size for i, size in enumerate(sizes[:4])}
     for report in judged(tmp_path, folder, sizes):
-        assert [f["key"] for f in report["findings"]] == ["ramp.first/R1", "ramp.first/R3"]
-
-    use = Use(folder)
-    said, wasm = json.loads(use.rules[0].said(use.schema)), tmp_path / "three.wasm"
-    said["format"] = 3
-    (tmp_path / "three.json").write_text(json.dumps(said))
-    kinds = ["--kinds", use.schema.module.__name__]
-    assert core.command("compile", [*kinds, str(file), str(tmp_path / "three.json"), str(wasm)]) == 0
-    assert wasm.read_bytes().count(b'{"format":3,') == 1
-    ramps = [dict(id=f"R{i}", size=size) for i, size in enumerate(sizes)]
-    with closing(Map.of_rows(use.schema, json.dumps({"crs": "OGC:CRS84", "ramp": ramps}))) as on:
-        report = json.loads(compiled(on, "", [("ramp_first.wasm", wasm.read_bytes(), "", "")]))
-    assert [f["key"] for f in report["findings"]] == ["ramp.first/R3"]
+        assert {f["key"]: f["measured"] for f in report["findings"]} == failed
+        assert len(report["passed"]) == 4 * len(sizes) - len(failed)
 
 
-def test_usual_limit_rounds_a_first_constructor_once(tmp_path: Path, folder: Path) -> None:
-    """0.1.1 took 5.4996 mm to 5.5 mm and then to 6, so this finding is a pass now."""
-    source = FIRST.format(folder=folder, made="mm(count)", five=5, over="mm(6)").replace(", exact=True", "")
-    (folder / "rules/ramp_first.py").write_text(source)
-    for report in judged(tmp_path, folder, [5.4996, 5.5]):
-        assert report["passed"] == ["ramp.first/R0"]
-        assert [(f["key"], f["measured"]) for f in report["findings"]] == [("ramp.first/R1", 6)]
+FIRST = [("mm({})", 1e3), ("meters({})", 1e6), *((f'Length({{}}, "{unit}")', n) for unit, n in Length.units.items())]
+FIRST += [('Weight({}, "g")', 1), ('Weight({}, "kg")', 1e3)]
+
+
+def test_the_style_of_a_rule_decides_whether_a_first_constructor_rounds(tmp_path: Path, folder: Path) -> None:
+    """Each constructor of 0.1.1, just beside its base unit and on both sides of an exact limit."""
+    with (folder / "schema.toml").open("a") as schema:
+        schema.write('\n[quantity.Weight]\nabout = "How heavy."\nunits = { g = 1, kg = 1000 }\n')
+    sizes = [5.0]
+    scales = {}
+    for i, (made, scale) in enumerate(FIRST):
+        five, reading = (made.format(n) for n in ("5", "ramp.size"))
+        kinds = "Ramp, Weight" if "Weight" in made else "Ramp"
+        side = f"(mm(6) if {reading} > {five} else mm(5) if {reading} == {five} else mm(4))"
+        source = new(folder, f"new_{i}", side, over="mm(6)").replace("import Ramp", f"import {kinds}")
+        source = source.replace("import AtMost, Example, Length,", "import AtMost, Example, Length, meters,")
+        (folder / f"rules/new_{i}.py").write_text(source)
+        (folder / f"rules/old_{i}.py").write_text(old(folder, f"old_{i}", side, over="mm(6)", kinds=kinds))
+        scales[f"new_{i}"], scales[f"old_{i}"] = math.inf, scale
+        sizes += [5 + sign * part / scale for part in (0.4, 0.6) for sign in (-1, 1)]
+    over = {f"ramp.{name}/R{i}" for name, scale in scales.items() for i, n in enumerate(sizes) if n - 5 > 0.5 / scale}
+    for report in judged(tmp_path, folder, sizes):
+        assert {finding["key"] for finding in report["findings"]} == over
+
+
+def test_a_helper_follows_the_rule_that_calls_it(tmp_path: Path, folder: Path) -> None:
+    (folder / "shared.py").write_text(
+        """from loxodrome.rules import Length, mm
+
+HALF = mm(5 / 2)
+
+
+def made(count: float, more: Length = mm(0)) -> Length:
+    size = mm(count)
+    return size + more + HALF - mm(2.5)
+"""
+    )
+    helper = f"from {folder}.shared import made\n"
+    # Read in both orders: the module of the helper is there only once.
+    for name in ("a_old", "c_old"):
+        (folder / f"rules/{name}.py").write_text(old(folder, name, "made(ramp.size)", helper=helper))
+    for name in ("b_new", "d_new"):
+        source = new(folder, name, "made(ramp.size)")
+        (folder / f"rules/{name}.py").write_text(source.replace("\n\n\n@rule", f"\n{helper}\n\n@rule", 1))
+    for report in judged(tmp_path, folder, [5.0004, 5.0006, 4.9996]):
+        found = {f["key"]: f["measured"] for f in report["findings"]}
+        assert found == {
+            "ramp.a_old/R1": 5.001,
+            "ramp.c_old/R1": 5.001,
+            "ramp.b_new/R0": pytest.approx(5.0004, abs=1e-9),
+            "ramp.b_new/R1": pytest.approx(5.0006, abs=1e-9),
+            "ramp.d_new/R0": pytest.approx(5.0004, abs=1e-9),
+            "ramp.d_new/R1": pytest.approx(5.0006, abs=1e-9),
+        }
+
+
+def test_only_the_first_constructors_round_in_an_old_rule(tmp_path: Path, folder: Path) -> None:
+    """The kinds and operations that came later keep every digit in either style."""
+    ways = {
+        "pct": ("pct(ramp.size)", "Slope", "pct(5)"),
+        "m2": ("m2(ramp.size)", "AreaSize", "m2(5)"),
+        "speed": ("m_per_s(ramp.size)", "Speed", "m_per_s(5)"),
+        "product": ("ramp.size * mm", "Length", "mm(5)"),
+        "metres": ("m(ramp.size)", "Length", "m(5)"),
+        # A new operation beside it changes nothing about mm.
+        "beside": ("mm(ramp.size) * (mm(6) / mm(6))", "Length", "mm(5)"),
+    }
+    for name, (reading, of, five) in ways.items():
+        names = ", m, m2, m_per_s, pct" + ("" if of == "Length" else f", {of}")
+        side = f"mm(1 if {reading} > {five} else 0)"
+        source = old(folder, name, side, five="0", over="mm(1)", names=names)
+        (folder / f"rules/{name}.py").write_text(source)
+    for report in judged(tmp_path, folder, [5.0000004, 5.0004]):
+        keys = {f["key"] for f in report["findings"]}
+        assert keys == {f"ramp.{name}/R{i}" for name in ways if name != "beside" for i in range(2)}
+
+
+@pytest.mark.parametrize(
+    ("made", "one"),
+    [
+        ("mm(10 / 7)", "mm(1) * the number"),
+        ("meters(10 / 7)", "meters(1) * the number"),
+        ('Length(COUNT, "ft")', 'Length(1, "ft") * the number'),
+        ("mm(max(1, 2))", "mm(1) * the number"),
+    ],
+)
+def test_a_shared_value_that_an_old_rule_rounds(tmp_path: Path, folder: Path, made: str, one: str) -> None:
+    """Python works it out once for every rule, so the new style refuses it. The old one rounds."""
+    imports = "from loxodrome.rules import Length, meters, mm\n\nCOUNT = 10 / 7\n"
+    (folder / "shared.py").write_text(f"{imports}K = {made}\n\n\ndef size() -> Length:\n    return K\n")
+    helper = f"from {folder}.shared import size\n"
+    source = new(folder, "some", "size() * 0 + mm(ramp.size)", more=helper)
+    default = f"from loxodrome.rules import meters\n\nCOUNT = 10 / 7\n\n\ndef size(k: Length = {made}) -> Length:\n    return k\n"
+    for name, text in [
+        ("shared", source),
+        ("default", new(folder, "some", "size() * 0 + mm(ramp.size)", more=default)),
+    ]:
+        (folder / f"rules/{name}.py").write_text(text)
+        with pytest.raises(SchemaError) as refused:
+            Use(folder)
+        assert "Rules that return Measured round this value and can share it" in str(refused.value)
+        assert one in str(refused.value)
+        (folder / f"rules/{name}.py").unlink()
+    (folder / "rules/old.py").write_text(old(folder, "old", "size() * 0 + mm(ramp.size)", helper=helper))
+    exact = "\n\ndef size() -> Length:\n    return mm(1) * (10 / 7)\n"
+    (folder / "rules/some.py").write_text(source.replace(helper, exact))
+    build(Use(folder), tmp_path)
+
+
+def test_a_written_number_in_an_old_rule_still_builds(tmp_path: Path, folder: Path) -> None:
+    (folder / "rules/some.py").write_text(old(folder, "some", "mm(ramp.size) + mm(1.0004) - mm(1)"))
+    for report in judged(tmp_path, folder, [5.0004, 5.0006]):
+        assert [f["key"] for f in report["findings"]] == ["ramp.some/R1"]

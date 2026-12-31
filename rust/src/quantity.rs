@@ -27,12 +27,12 @@ macro_rules! quantity {
     pub struct $name(f64);
 
     impl $name {
-      #[doc = "One unit times the count, in base units. Nothing is rounded: that is for the limit.\n\n# Panics\nUnknown unit."]
+      #[doc = "Round the scaled count to base units, halves away from zero.\n\n# Panics\nUnknown unit."]
       pub const fn new(count: f64, unit: &str) -> Self {
-        Self($crate::printed::held(count, $crate::printed::factor(<Self as $crate::Value>::UNITS, unit)))
+        Self((count * $crate::printed::factor(<Self as $crate::Value>::UNITS, unit)).round())
       }
       /// Keep the supplied base units, including fractions and non-finite values.
-      /// `new` does the same for a count in a named unit.
+      /// Use `new` to round a measurement when constructing it.
       pub const fn of_base(count: f64) -> Self {
         Self(count)
       }
@@ -135,14 +135,14 @@ pub struct Length(
 );
 
 impl Length {
-  /// One unit times the count, in micrometres. Nothing is rounded: that is
-  /// for the limit. A drawn height must be exact in its survey unit.
+  /// Round the scaled count to micrometres, halves away from zero.
+  /// A drawn height must also be exact in its survey unit.
   ///
   /// # Panics
   /// Unknown unit.
   pub const fn new(count: f64, unit: &str) -> Self {
     let (_name, scale) = named_unit(Self::UNITS, unit);
-    let base = held(count, scale);
+    let base = (count * scale).round();
     Self(
       base,
       #[cfg(not(target_arch = "wasm32"))]
@@ -195,11 +195,11 @@ quantity!(@methods Length, &[
     ("ft", 304_800.0)
   ]
 );
-/// Scale millimetres by 1,000 as in [`Length::new`], without rounding.
+/// Scale millimetres by 1,000. Round the product as in [`Length::new`].
 pub const fn mm(count: f64) -> Length {
   Length::new(count, "mm")
 }
-/// Scale metres by 1,000,000 as in [`Length::new`], without rounding.
+/// Scale metres by 1,000,000. Round the product as in [`Length::new`].
 pub const fn meters(count: f64) -> Length {
   Length::new(count, "m")
 }
@@ -235,15 +235,6 @@ pub(crate) const fn same(one: &str, other: &str) -> bool {
   true
 }
 
-/// Base units of a count: `count * factor`. If a whole number of base units is
-/// this very count, as 1001 mm is 1.001 m, it is that and not the float beside
-/// it. Python, TypeScript and every host count like this.
-pub const fn held(count: f64, factor: f64) -> f64 {
-  let base = count * factor;
-  let near = base.round_ties_even();
-  if near / factor == count { near } else { base }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -253,49 +244,15 @@ mod tests {
     assert_eq!(mm(1.5).base(), 1500.0);
     assert_eq!(meters(1.0), mm(1000.0));
     assert_eq!(Length::new(1.0, "ft").count("in"), 12.0);
-    assert_eq!(meters(1.001).base(), 1_001_000.0, "not the float beside it");
-  }
-
-  #[allow(dead_code)] // most of the methods
-  mod schema {
-    crate::quantity!(Weight, &[("g", 1.0), ("kg", 1e3)]);
-  }
-  use schema::Weight;
-
-  /// Just beside the step to which each constructor once rounded, on both
-  /// sides of an exact limit of 5.
-  #[test]
-  fn constructors_keep_a_recorded_number() {
-    type Constructor = Box<dyn Fn(f64) -> f64>;
-    let mut made: Vec<(f64, Constructor)> = vec![
-      (1e3, Box::new(|count| mm(count).base())),
-      (1e6, Box::new(|count| meters(count).base())),
-      (1.0, Box::new(|count| Weight::new(count, "g").base())),
-      (1e3, Box::new(|count| Weight::new(count, "kg").base())),
-    ];
-    for &(unit, factor) in Length::UNITS {
-      made.push((factor, Box::new(move |count| Length::new(count, unit).base())));
-    }
-    for (factor, base) in made {
-      for part in [0.4, 0.499, 0.5, 0.501, 0.6] {
-        for count in [5.0 - part / factor, 5.0 + part / factor] {
-          assert_eq!(base(count), count * factor);
-          assert_eq!(
-            (base(count) > base(5.0), base(count) < base(5.0)),
-            (count > 5.0, count < 5.0)
-          );
-        }
-      }
-    }
+    assert_eq!(Length::new(0.4, "um").base(), 0.0, "rounded");
   }
 
   #[test]
-  fn a_survey_keeps_the_written_height() {
+  fn a_survey_keeps_the_input_before_rounding() {
     let h = mm(2000.0000001);
-    assert!(h > mm(2000.0));
-    let drawn = h.drawn();
-    let scale = factor(Length::UNITS, drawn["unit"].as_str().unwrap());
-    assert_eq!(drawn["count"].as_f64().unwrap() * scale, 2000.0000001 * 1e3);
+    assert_eq!(h, mm(2000.0));
+    assert_eq!(h.drawn()["count"], 2000.0000001);
+    assert_eq!(h.drawn()["unit"], "mm");
     assert_eq!(meters(1.001).drawn()["count"], 1001000.0);
   }
 

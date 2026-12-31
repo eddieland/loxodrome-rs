@@ -23,7 +23,7 @@ def test_direction_difference() -> None:
         assert turn_deg(before, after) == signed
         assert angle_between(before, after) == Angle(abs(signed), "deg")
     assert angle_between(0, 0.00025).count("mdeg") == 0.25
-    assert Angle(-1.5, "mdeg").count("mdeg") == -1.5
+    assert Angle(-1.5, "mdeg").count("mdeg") == -2
     assert Angle(1.5, "deg").rounded("deg") == Angle(2, "deg")
 
 

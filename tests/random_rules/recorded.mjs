@@ -1,6 +1,6 @@
-// A constructor on a recorded number means one unit times that number. Each
-// that 0.1.1 already had is held to that in three languages, just beside the
-// step to which it once rounded and on both sides of an exact limit of 5.
+// The constructors that 0.1.1 had round a recorded number to whole base units
+// in a rule of its style. Each is held to that in three languages, just beside
+// the step to which it rounds and on both sides of an exact limit of 5.
 const constructors = [
   ["mm", ["mm(", ")"], 1e3, 1], ["meters", ["meters(", ")"], 1e6, 1000],
   ["Length", ["Length(", ', "um")'], 1], ["Length", ["Length(", ', "cm")'], 1e4], ["Length", ["Length(", ', "km")'], 1e9],
@@ -32,6 +32,6 @@ export const recorded = constructors.flatMap(([name, call, factor, gap], i) => [
     .map((size, i) => ({ id: `R${i}`, geometry: [[i * 5000, 0], [i * 5000 + 1000, 0]], ...(size === undefined ? {} : { size }) })) },
 })));
 
-/** What a rule says of this recorded number: the length in millimetres, or on which side of the limit it is. */
-export const side = size => Math.sign(size - 5);
+/** On which side of the limit this recorded number is once it is rounded, halves away from zero. */
+export const side = (size, factor) => Math.sign(Math.round(size * factor) - 5 * factor);
 export const sizes = r => new Map(r.park.ramp.map(({ id, size }) => [id, size]));

@@ -72,7 +72,7 @@ passes 90.286° by default. At 90.5° it compares 91°. A signed −90.5°
 compares −91°. For finer settings name the limit `max_bend_mdeg` and
 write `value=90000` for 90°. Both settings take whole numbers.
 
-As with lengths, a unit on a recorded number [keeps every digit](units.md).
+As with lengths, construction with a unit rounds to whole base units.
 The helpers scale one degree by the measured number and retain fractional
 millidegrees. With `exact=True` on the 90° limit, 90° passes and
 90.286° fails. Even 90.00000000000006° fails. If the rule

@@ -72,11 +72,11 @@ const { _said, draw, mm } = await import(resolve("typescript/rules.ts"));
 written.set(`${FOLDER}/kinds.ts`, []);
 const { DECLARED: declared, LAYOUT: schema, Chute } = await import(`${FOLDER}/kinds.ts`);
 
-// A survey must expose the original input. The constructor rounds nothing either.
+// A survey must expose the original input, even when ordinary arithmetic rounds it.
 const fine = mm(2000.0000001);
-assert.equal(fine.base, 2000000.0001);
+assert.equal(fine.base, 2000000);
 const sample = draw(Chute, "C", [[0, 0], [2, 0]], {}, [fine, mm(2000)]);
-assert.deepEqual(sample.values.geometry.map((v) => v[2].count), [2000000.0001, 2000000]);
+assert.deepEqual(sample.values.geometry.map((v) => v[2].count), [2000.0000001, 2000000]);
 
 /** The module of a snippet, or why there is none. */
 async function built({ file }) {

@@ -18,7 +18,7 @@ if (first === "--recorded") {
     console.error(`${r.seed}, ${r.stage} ${r.where}\n${r.difference}`);
     process.exitCode = 1;
   }
-  if (!process.exitCode) console.log(`${results.length} constructors keep a recorded number in Python, TypeScript and Rust`);
+  if (!process.exitCode) console.log(`${results.length} constructors round a recorded number alike in Python, TypeScript and Rust`);
 } else if (first === "--shrink") {
   assert.ok(Number.isSafeInteger(Number(next)) && Number(next) >= 0);
   assert.match(name, /^[a-z][a-z0-9_]*$/);

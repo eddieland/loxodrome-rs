@@ -219,8 +219,7 @@ fn made(
     .iter()
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
-  let mut world = read(files, generated)?;
-  world.format_three = said["format"] == 3;
+  let world = read(files, generated)?;
   if world.form != plain::Form::Legacy && said["plain_source"] != loxodrome_digest::digest(&files[0].1) {
     return Err(Problem::new(
       Span::TOP,
@@ -273,7 +272,6 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   trees.push((world::KINDS.to_owned(), parse::parse(kinds, number)?));
   names.push("kinds.ts".to_owned());
   let mut world = World::read(&trees, true, Some(number as usize))?;
-  world.format_three = said["format"] == 3;
   world.names = names;
   for (file, one) in tree["files"].as_array().into_iter().flatten().enumerate() {
     for entry in one["inlined"].as_array().into_iter().flatten() {

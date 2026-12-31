@@ -129,9 +129,9 @@ impl Reader<'_> {
     let Kind::Name(name) = &function.kind else {
       return Err(wrong());
     };
-    let (quantity, unit, direct) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit, _)) => (*q, (*unit).to_owned(), true),
-      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
+    let (quantity, unit, direct, new) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit, new)) => (*q, (*unit).to_owned(), true, *new),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false, false),
       _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
@@ -139,9 +139,9 @@ impl Reader<'_> {
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
     let raw = direct && factor == 1.;
     let base = if raw { count } else { whole(count * factor) };
-    // Format 3 keeps the reach that it always had.
+    // A rule of the first words keeps its reach, as it was rounded before.
     if !raw
-      && !self.world.format_three
+      && (self.world.form != crate::plain::Form::Legacy || new)
       && base.abs() < loxodrome_digest::LARGEST
       && let Err(near) = written(count, factor)
     {

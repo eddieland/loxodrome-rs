@@ -169,7 +169,7 @@ mod tests {
 
   fn refused(word: &str, reading: &str) -> Option<String> {
     let name = QUANTITIES[unit(word).unwrap().0].0;
-    let source = format!(
+    problem(&format!(
       r#"from loxodrome.rules import AtMost, {name}, Result, check, limit, rule, {word}
 from kinds import Post
 
@@ -178,7 +178,24 @@ def some(post: Post, max_{word}: AtMost[{name}] = limit({word}(5), exact=True)) 
     """Some."""
     return check({reading} <= max_{word})
 "#
-    );
+    ))
+  }
+
+  /// The same in the style of 0.1.1, after some constants.
+  fn old(constants: &str, reading: &str) -> Option<String> {
+    problem(&format!(
+      r#"from loxodrome.rules import AtMost, Length, Measured, meters, mm, pct, rule
+from kinds import Post
+{constants}
+@rule("post.some", version=1, limit=AtMost("max_mm", Length, value=5, why="Low"))
+def some(post: Post) -> Measured:
+    """Some."""
+    return Measured({reading})
+"#
+    ))
+  }
+
+  fn problem(source: &str) -> Option<String> {
     let kinds = r#"from loxodrome.rules import Point, Schema, value
 
 SCHEMA = Schema("some", version=1)
@@ -187,13 +204,13 @@ class Post(Point):
     """It stands."""
     size: float = value()
 "#;
-    let files = [("rules.some".into(), source.clone()), ("kinds".into(), kinds.into())];
+    let files = [("rules.some".into(), source.to_owned()), ("kinds".into(), kinds.into())];
     let world = crate::read(&files, None).unwrap();
     let said = match crate::declare::rule(&world) {
       Ok(rule) => rule.said,
       Err(problem) => return Some(problem.text),
     };
-    let said = serde_json::json!({"rule": said, "plain_source": loxodrome_digest::digest(&source)});
+    let said = serde_json::json!({"rule": said, "plain_source": loxodrome_digest::digest(source)});
     crate::compile(&files, &said, 1).err().map(|problem| problem.text)
   }
 
@@ -213,6 +230,62 @@ class Post(Point):
       for reading in [format!("{word}({count})"), format!("{count} * {word}")] {
         assert_eq!(refused(word, &reading).as_ref(), Some(&says));
       }
+    }
+  }
+
+  /// 0.1.1 rounded what its constructors cannot hold, and took it.
+  #[test]
+  fn an_old_rule_builds_as_it_did() {
+    for made in [
+      "mm(5.0004)",
+      "meters(5.0000004)",
+      "Length(5.4, \"um\")",
+      "mm(post.size * 2)",
+    ] {
+      assert_eq!(old("", made), None);
+      if !made.contains("post") {
+        assert_eq!(old(&format!("K = {made}"), "K"), None);
+      }
+    }
+    assert_eq!(old("K = mm(10 / 7)", "K"), None);
+    let says = "pct cannot hold 5.04 exactly. The nearest number that it can hold is 5";
+    assert_eq!(old("", "mm(1 if pct(5.04) > pct(5) else 0)").as_deref(), Some(says));
+  }
+
+  /// Python works out a constant once, for the rules of either style.
+  #[test]
+  fn a_shared_constant_means_the_same_in_both_styles() {
+    let new = |constants: &str| {
+      problem(&format!(
+        r#"from loxodrome.rules import AtMost, Length, Result, check, limit, m, meters, mm, rule
+from kinds import Post
+{constants}
+@rule("post.some", version=1)
+def some(post: Post, max_mm: AtMost[Length] = limit(mm(5), exact=True)) -> Result:
+    """Some."""
+    return check(K <= max_mm)
+"#
+      ))
+    };
+    for held in [
+      "mm(10 / 4)",
+      "mm(2 * 750)",
+      "mm(-N / 8)\nN = 3",
+      "m(10 / 7)",
+      "mm(1) * (10 / 7)",
+    ] {
+      let (made, first) = held.split_once('\n').unwrap_or((held, ""));
+      assert_eq!(new(&format!("{first}\nK = {made}")), None, "{held}");
+    }
+    for (made, one) in [
+      ("mm(10 / 7)", "mm(1)"),
+      ("meters(10 / 7)", "meters(1)"),
+      ("Length(10 / 7, \"ft\")", "Length(1, \"ft\")"),
+    ] {
+      let says = format!(
+        "Rules that return Measured round this value and can share it. To keep every digit, write {one} * the number."
+      );
+      assert_eq!(new(&format!("K = {made}")), Some(says));
     }
   }
 }

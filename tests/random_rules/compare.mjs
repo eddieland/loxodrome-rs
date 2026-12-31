@@ -165,8 +165,8 @@ function witnesses(r, { findings, gaps }) {
       for (const [id, size] of sizes(r)) {
         const f = found.find(f => f.subjects[0] === id);
         if (size === undefined) assert.ok(gap(id, "missing_value"));
-        else if (r.gap) assert.equal(side(f.measured / r.gap), side(size), id);
-        else assert.equal(f.measured, side(size), id);
+        else if (r.gap) assert.equal(Math.sign(f.measured - 5 * r.gap), side(size, r.factor), id);
+        else assert.equal(f.measured, side(size, r.factor), id);
       }
       break;
     default:

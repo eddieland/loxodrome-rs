@@ -1,6 +1,6 @@
 Define a distinct arithmetic type for a schema quantity. Include
 one unit with factor 1. Give each other factor in that unit.
-`new` and the operators keep fractional base units. Division by zero panics.
+Operators keep fractional base units. Division by zero panics.
 
 ```
 use loxodrome_rules::{Value, quantity};

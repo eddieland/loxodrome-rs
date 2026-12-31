@@ -639,7 +639,7 @@ impl Body<'_, '_> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
       && !self.hides(name)
-      && let Some(Item::Unit(q, symbol, _)) = self.item(name)
+      && let Some(Item::Unit(q, symbol, new)) = self.item(name)
     {
       if let Kind::Name(other) = &left.kind
         && !self.hides(other)
@@ -647,7 +647,7 @@ impl Body<'_, '_> {
       {
         return Err(Problem::new(at, UNIT_PRODUCT));
       }
-      return self.in_unit(*q, symbol, left, at, Some(symbol), out);
+      return self.in_unit((*q, symbol, *new), left, at, Some(symbol), out);
     }
     let one = self.value(left, out)?;
     let mut second = Vec::new();
@@ -1066,7 +1066,6 @@ impl Body<'_, '_> {
       });
     }
     out.push(get(value));
-    self.shared.reads_number |= wanted.is_number() && wanted != Type::Bool;
     match wanted {
       Type::Int => out.push(Op::W(W::I64TruncSatF64S)),
       Type::Bool => out.extend([float(0.0), Op::W(W::F64Ne)]),

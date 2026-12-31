@@ -12,7 +12,7 @@ not mix. A schema adds its own kind in three lines:
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import ClassVar, Generic, TypeVar, overload, override
 
@@ -29,24 +29,39 @@ class Unit(Generic[_Own]):
 
     kind: type[_Own]
     symbol: str
+    #: Whether 0.1.1 had it. These round where `Quantity` does.
+    _first: bool = field(default=False, compare=False, repr=False)
 
     def __call__(self, count: float) -> _Own:
-        """Make a quantity. It means the unit times the count, and nothing is rounded."""
+        """Make a quantity of one unit times the count.
+
+        Only `mm` and `meters` can round it, as `Quantity` says.
+        """
+        return self.kind(count, self.symbol) if self._first else self._exact(count)
+
+    def _exact(self, count: float) -> _Own:
         if self.kind.factor(self.symbol) == 1:
             return self.kind.of_base(count)
-        return self.kind(count, self.symbol)
+        token = _rounds.set(False)
+        try:
+            return self.kind(count, self.symbol)
+        finally:
+            _rounds.reset(token)
 
     def __rmul__(self, count: float) -> _Own:
         if isinstance(count, Quantity):
             word = self.symbol.replace("/", "_per_")
             raise TypeError(f"This is already a {type(count).__name__}, leave out * {word}.")
-        return self(count)
+        return self._exact(count)
 
     def __mul__(self, other: Never) -> Never:
         raise TypeError("Give each unit a number before multiplying, as in m(5) * m(2).")
 
 
 _checked_units = ContextVar("checked_units", default=True)
+#: Whether the constructors of 0.1.1 round to whole base units, as they did. The
+#: style of the rule that runs decides, also in the helpers that it calls.
+_rounds = ContextVar("rounds", default=True)
 _RANGE = "Keep the magnitude of a quantity below 2^53 base units."
 
 
@@ -70,8 +85,6 @@ def _held(count: float, factor: float) -> float:
     last bit of a binary product. Any other count keeps its fraction.
     """
     base = _checked(count * factor)
-    if not _checked_units.get():
-        return float(whole(base))  # as a rule of the first words always did
     near = float(round(base))
     return near if near != base and near / factor == count else base
 
@@ -121,11 +134,13 @@ class Quantity(_Reading):
     """A count and its unit, kept in base units.
 
     Define `units` on a subclass. Each factor gives the number of base
-    units in one named unit. Nothing is rounded on construction, so a
-    recorded number means the unit times that number. A limit rounds, in the
-    way it says. A rule is not built with a written number that its unit
-    cannot hold in whole base units. An unknown unit raises SchemaError.
-    Adding or comparing different kinds raises TypeError.
+    units in one named unit. A rule that returns `Result` rounds nothing on
+    construction, so a recorded number means the unit times that number. A
+    limit rounds, in the way it says. In a rule that returns `Measured`, and
+    outside of rules, `mm`, `meters`, `Length` and your own quantities round
+    to whole base units, halves away from zero, as in 0.1.1. The kinds that
+    came later never round. An unknown unit raises SchemaError. Adding or
+    comparing different kinds raises TypeError.
 
     >>> from loxodrome.rules import m, mm
     >>> (m(1) + mm(25)).count("mm")
@@ -139,7 +154,11 @@ class Quantity(_Reading):
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
-        self._base = _held(count, self.factor(unit))
+        factor = self.factor(unit)
+        if _rounds.get() and not isinstance(self, _LATER):
+            self._base = float(whole(_checked(count * factor)))
+        else:
+            self._base = _held(count, factor)
 
     @classmethod
     def of_base(cls: type[_Own], count: float) -> _Own:
@@ -451,13 +470,15 @@ def slope(fall: Length, run: Length) -> Slope:
     return Slope.of_base((fall._base * 1000.0) / run._base)
 
 
-_BUILTINS = (Length, Duration, AreaSize, Speed, Slope, Angle)
+#: The kinds that 0.1.1 did not have.
+_LATER = (Duration, AreaSize, Speed, Slope, Angle)
+_BUILTINS = (Length, *_LATER)
 
 um = Unit(Length, "um")
-mm = Unit(Length, "mm")
+mm = Unit(Length, "mm", _first=True)
 cm = Unit(Length, "cm")
 m = Unit(Length, "m")
-meters = m
+meters = Unit(Length, "m", _first=True)
 km = Unit(Length, "km")
 ms = Unit(Duration, "ms")
 s = Unit(Duration, "s")

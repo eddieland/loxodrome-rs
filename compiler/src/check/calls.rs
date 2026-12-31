@@ -272,7 +272,7 @@ impl Body<'_, '_> {
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, format!("`{name}` takes one number")));
         };
-        return self.in_unit(q, symbol, value, at, None, out);
+        return self.in_unit((q, symbol, new), value, at, None, out);
       }
       Some(Item::Known("bearing" | "Bearing")) => {
         self.shared.new_units();
@@ -528,10 +528,10 @@ impl Body<'_, '_> {
       // A default sees the names of its file, not those of this function.
       // Python works it out where the function begins, with what stands above.
       let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
-      let before = (self.file, self.above);
-      (self.file, self.above) = (word.file, function.at.line);
+      let before = (self.file, self.above, self.default);
+      (self.file, self.above, self.default) = (word.file, function.at.line, true);
       let done = self.fitting(default, &takes[place], &format!("`{}` is", parameter.name), out);
-      ((self.names, self.own), (self.file, self.above)) = (names, before);
+      ((self.names, self.own), (self.file, self.above, self.default)) = (names, before);
       done?;
     }
     // Helpers in the generated schema share imports with hand-written
@@ -683,13 +683,13 @@ impl Body<'_, '_> {
     if !matches!(unit.kind, Kind::Text(_)) {
       return Err(Problem::new(unit.at, "write the unit in quotes"));
     }
-    self.amount(number, count, unit, None, false, out)
+    let first = !crate::units::is_new(number);
+    self.amount(number, count, unit, None, (false, first), out)
   }
 
   pub(super) fn in_unit(
     &mut self,
-    number: usize,
-    symbol: &str,
+    (number, symbol, new): (usize, &str, bool),
     count: &Expr,
     at: Span,
     product: Option<&str>,
@@ -703,7 +703,7 @@ impl Body<'_, '_> {
         kind: Kind::Text(symbol.into()),
       },
       product,
-      true,
+      (true, !new && product.is_none()),
       out,
     )
   }
@@ -728,6 +728,36 @@ impl Body<'_, '_> {
       }
       _ => false,
     }
+  }
+
+  /// The value of arithmetic on written numbers. None if it is anything else
+  /// or leaves the whole numbers that a float holds.
+  fn folded(&self, value: &Expr, file: usize) -> Option<f64> {
+    let world = self.shared.world;
+    let done = match &value.kind {
+      Kind::Int(n) => *n as f64,
+      Kind::Float(n) => *n,
+      Kind::Minus(n) => -self.folded(n, file)?,
+      Kind::Math(sign, a, b) => {
+        let (a, b) = (self.folded(a, file)?, self.folded(b, file)?);
+        match *sign {
+          "+" => a + b,
+          "-" => a - b,
+          "*" => a * b,
+          "/" => a / b,
+          _ => return None,
+        }
+      }
+      Kind::Name(name) => {
+        let Some(Item::Constant(i)) = world.item(file, name) else {
+          return None;
+        };
+        let (file, constant) = &world.constants[*i];
+        self.folded(&constant.value, *file)?
+      }
+      _ => return None,
+    };
+    Some(done).filter(|n| n.abs() < EXACT)
   }
 
   /// The operator form of a calculated count, such as `deg(360) / n` for
@@ -765,18 +795,20 @@ impl Body<'_, '_> {
     Some(format!(" To scale a known amount, write {amount} {sign} {by}."))
   }
 
-  /// A number of a unit, in base units. A rule of the first words rounds it
-  /// to whole ones, as it always did.
+  /// A number of a unit, in base units. The constructors that 0.1.1 had
+  /// (`first`) round it to whole ones in a rule that returns `Measured`, also
+  /// in the helpers that it calls. All others keep every digit.
   fn amount(
     &mut self,
     number: usize,
     count: &Expr,
     unit: &Expr,
     product: Option<&str>,
-    direct: bool,
+    (direct, first): (bool, bool),
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let kind = self.value(count, out)?;
+    let old = first && self.shared.world.form == crate::plain::Form::Legacy;
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -817,24 +849,14 @@ impl Body<'_, '_> {
       _ => None,
     };
     let base = |n: f64| if raw { n } else { whole(n * factor) };
-    // TypeScript keeps the minus before a literal apart.
-    let below = match &count.kind {
-      Kind::Minus(n) => match n.kind {
-        Kind::Int(n) => Some(-(n as f64)),
-        Kind::Float(n) => Some(-n),
-        _ => None,
-      },
-      _ => None,
-    };
-    if !raw
-      && (self.shared.checked_units || !self.shared.world.format_three)
-      && let Some(n) = literal.or(below).filter(|n| base(*n).abs() < EXACT)
-      && let Err(near) = written(n, factor)
-      && let Kind::Text(symbol) = &unit.kind
-    {
-      return Err(Problem::new(count.at, not_held(n, symbol, near)));
-    }
-    if let Some(base) = literal.map(base).filter(|base| base.abs() < EXACT) {
+    if let Some((n, base)) = literal.map(|n| (n, base(n))).filter(|(_, base)| base.abs() < EXACT) {
+      if !old
+        && !raw
+        && let Err(near) = written(n, factor)
+        && let Kind::Text(symbol) = &unit.kind
+      {
+        return Err(Problem::new(count.at, not_held(n, symbol, near)));
+      }
       out.truncate(last.unwrap_or_default());
       if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
         && let Kind::Text(name) = &unit.kind
@@ -845,19 +867,34 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
+    // Python works this out once, for the rules of either style.
+    if first
+      && !old
+      && (self.constants > 0 || self.default)
+      && self
+        .folded(count, self.file)
+        .is_none_or(|n| written(n, factor).is_err())
+    {
+      let of = &self.shared.world.quantities[number].name;
+      let one = match &unit.kind {
+        Kind::Text(symbol) if direct => format!("{}(1)", if symbol == "m" { "meters" } else { symbol }),
+        Kind::Text(symbol) => format!("{of}(1, \"{symbol}\")"),
+        _ => format!("{of}(1, …)"),
+      };
+      let text = format!(
+        "Rules that return Measured round this value and can share it. To keep every digit, write {one} * the number."
+      );
+      return Err(Problem::new(count.at, text));
+    }
     if self.shared.checked_units {
       self.quantity_number(&kind, count.at, out);
     } else {
       self.number_as_float(&kind, count.at, out);
     }
-    if !raw && self.shared.checked_units {
+    if !raw && !old {
       let locals = [(); 3].map(|()| self.local(ValType::F64));
       out.extend(crate::units::held(factor, locals));
     } else if !raw {
-      // Whole numbers of a whole factor stay whole either way.
-      self.shared.rounds |= kind != Type::Int || factor.fract() != 0.;
-      // Arithmetic on written numbers has nothing of the map to round.
-      self.shared.reads_number |= self.recorded(count, Some(self.file));
       out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
     }
     self.exact(count.at, out);

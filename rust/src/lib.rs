@@ -178,7 +178,7 @@ pub mod printed {
     Held, choice_text, known, linked, maybe, maybe_linked, maybe_one_of, maybe_text, one_of, several, text,
   };
   pub use crate::measure::{Passed, made, measured, taken};
-  pub use crate::quantity::{factor, held};
+  pub use crate::quantity::factor;
 }
 
 /// List file stems once inside `pub mod rules`, beside `crate::kinds`.

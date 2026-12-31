@@ -86,10 +86,6 @@ struct Shared<'a> {
   checked_units: bool,
   /// It has a unit or an operation that 0.1.1 does not know.
   newer_units: bool,
-  /// It reads a recorded number, or gives a unit to arithmetic on written ones.
-  reads_number: bool,
-  /// It gives a unit to a number that is not written, and rounds that.
-  rounds: bool,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -186,8 +182,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     world,
     checked_units,
     newer_units: false,
-    reads_number: false,
-    rounds: false,
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -231,9 +225,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   // An old import can be used in a new way, even in the last helper.
   // Re-emit earlier operations with guards too. A genuine legacy rule
   // keeps its original instructions and digest.
-  // The recorded number can come through any local or helper, so a rule that
-  // has both keeps all digits everywhere, except in format 3.
-  shared.checked_units |= !world.format_three && shared.reads_number && shared.rounds;
   if !checked_units && shared.checked_units {
     return compile(world, shared.limit, numbers, true);
   }
@@ -385,6 +376,8 @@ struct Body<'s, 'a> {
   above: u32,
   /// How many constants are being worked out now, one for the other.
   constants: usize,
+  /// Whether it is the default of a parameter.
+  default: bool,
   /// What the next instructions are written for.
   at: Span,
 }
@@ -492,6 +485,7 @@ impl<'s, 'a> Body<'s, 'a> {
       file,
       above: u32::MAX,
       constants: 0,
+      default: false,
       at,
     }
   }
