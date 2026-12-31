@@ -213,7 +213,14 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
     .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Height" && here == word);
   for arg in main.parameters.drain(count..) {
     let (direction, of) = annotation(&arg);
-    let height = heights && of == "Height" && direction != "Input";
+    let height = heights && of == "Height";
+    if height && direction == "Input" {
+      let hint = format!(
+        "Use Length for a setting. For a height above the datum, write Height({}).",
+        arg.name
+      );
+      return Err(Problem::new(arg.at, hint));
+    }
     let declared = declaration(&arg, height)?;
     if direction == "Input" {
       let Kind::Call(_, args, _) = &declared.kind else {

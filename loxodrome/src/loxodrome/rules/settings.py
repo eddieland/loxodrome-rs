@@ -216,6 +216,12 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 plain.is_call(v, "limit") for v in judge.args.defaults
             ):
                 try:
+                    for arg in judge.args.args:
+                        of = imports.get(plain.name(arg.annotation) or "")
+                        if of and of.name == "Height":
+                            plain.no(
+                                arg, f"Use Length for a setting. For a height above the datum, write Height({arg.arg})."
+                            )
                     signature = plain.read(
                         tree, judge, call, None if side is None else bool(side.text.strip()), literal
                     )

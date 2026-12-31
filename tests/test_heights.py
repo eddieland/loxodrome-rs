@@ -158,3 +158,20 @@ EXAMPLES = [
     prior = reports(tmp_path, old.read_text(), rows, old.with_suffix(".toml").read_text())
     assert prior["passed"] == ["chute.ends/low"]
     assert [i["measured"] for i in prior["findings"]] == [200200, 200400]
+
+
+def test_height_setting_names_the_type_to_use(tmp_path: Path) -> None:
+    from loxodrome.rules import settings
+
+    source = IMPORTS.replace("rule, m,", "rule, setting, m,") + RULE.replace("READING", "h + allowance_m")
+    source = source.replace(
+        ") -> Result:", '    allowance_m: Height = setting(m(0), why="Survey allowance"),\n) -> Result:'
+    )
+    file = tmp_path / "dual.py"
+    file.write_text(source)
+    hint = "Use Length for a setting"
+    with pytest.raises(SchemaError, match=hint):
+        settings.read(file)
+    with pytest.raises(ValueError, match=hint):
+        core.check_plain(str(file), "")
+    compile_rule(tmp_path, source.replace("allowance_m: Height", "allowance_m: Length"))
