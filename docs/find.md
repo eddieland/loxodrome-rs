@@ -147,6 +147,8 @@ measurement and rule digests.
 [Time 200 compiled rules](../bench/find.py) with `python -m bench.find`.
 
 `--json` gives `format: 1`, `rules`, `measurements`, `unused` and `limitations`.
+If a file in `rules/` was not searched, `left_out` has its name in `files` and the reason in `why`,
+and the text ends with a warning. See [what is left out](explain.md#left-out).
 Each measurement has `name`, `signature`, `about`, `unit`, `kinds`, `source`
 and a rule id in `rule` (or `null`). Each rule hit has
 `id`, `title`, `file`, `line`, `reason`, `matches`, all `uses`, and where

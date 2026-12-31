@@ -173,10 +173,10 @@ If several rules share an id, judge and report set all of them aside with
 exit 1. Explain exits 2 and names the files, unless `--rule` chooses one.
 Beside sources a compiled module in `rules/` counts only for the Rust or
 TypeScript rule of the same name. Judge and explain ignore any other.
-Explain cannot know the id of such a rule without its module, nor of one in
-Python that does not load. It answers without them and says so. Even if that
-leaves no rule at all it exits 0, where 0.1.1 had 2. A script reads `status`
-and `left_out` in the [JSON](explain.md#running-it) instead.
+Explain, find and report name each file in `rules/` that their answer says
+nothing about, as [explain describes](explain.md#left-out). That sets no exit
+code. Even if it leaves no rule at all explain exits 0, where 0.1.1 had 2.
+A script reads `status` and `left_out` in the JSON instead.
 
 ## Design references
 

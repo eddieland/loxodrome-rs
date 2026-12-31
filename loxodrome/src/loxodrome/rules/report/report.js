@@ -20,7 +20,7 @@ if (node.dataset.packed==="1") {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
   payload = await new Response(stream).text();
 }
-const {run, schema, name, profile, time, things, context, rules, about, fields, bound, omittedDrawings} = JSON.parse(payload);
+const {run, schema, name, profile, time, things, context, rules, about, fields, bound, omittedDrawings, left_out: leftOut} = JSON.parse(payload);
 payload = null;
 const mark = $("#mark").content;
 const byId = new Map(Object.entries(things));
@@ -51,7 +51,7 @@ const rejected = schemaRows.filter(f=>f.rejected);
 const missing = Object.entries(run.missing_tables || {});
 const omitted = run.omitted+run.tried.omitted;
 const fatal = run.problems[0];
-const incomplete = size(run.counts.stopped) || missing.length || size(run.counts.gaps) || total(run.not_in_data);
+const incomplete = leftOut || size(run.counts.stopped) || missing.length || size(run.counts.gaps) || total(run.not_in_data);
 const findings = size(run.counts.findings);
 const byRule = (rule,part,kind) => total(get(part.counts[kind],rule));
 function passes(part) {
@@ -170,7 +170,7 @@ function omissions() {
   return html`<p class="sample">Sample · ${missing.join(", ")} omitted · Totals cover the full run.</p>`;
 }
 function coverage() {
-  return html`${missing.map(([table,list])=>html`<p>Missing table <code>${table}</code> · ${list.join(", ")}</p>`)}
+  return html`${leftOut?html`<p>${leftOut.why}</p>`:""}${missing.map(([table,list])=>html`<p>Missing table <code>${table}</code> · ${list.join(", ")}</p>`)}
     ${[run,run.tried].map(part=>Object.entries(part.not_in_data).map(([field,n])=>
       html`<p>${part===run?"":"Trial · "}No verdict for ${n} · <code>${field}</code> absent</p>`))}
     ${run.notes.map(n=>html`<p><code>${n.rule}</code> · ${n.text}</p>`)}`;

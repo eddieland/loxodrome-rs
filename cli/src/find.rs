@@ -20,6 +20,7 @@ use self::words::{Corpus, Line, Similarity, lines, terms};
 use crate::envelope::Answer;
 use crate::folder::{files, join};
 use crate::format::{Format, Mode};
+use crate::left::left_out;
 use crate::schemas::{Schema, rules, sections, text};
 use crate::spelling::{Dump, lines as split, path, quoted, shell};
 use crate::{Done, Failure};
@@ -177,6 +178,8 @@ struct Found {
   hits: Vec<Hit>,
   measurements: Vec<Measurement>,
   unused: Vec<Use>,
+  /// Files that were not searched.
+  left: Option<Value>,
 }
 
 impl Found {
@@ -187,9 +190,13 @@ impl Found {
         "similarity":hit.similarity.as_ref().map(Similarity::json),"excerpt":hit.excerpt.as_ref().map(Line::json),
         "matches":uses(&hit.matches),"uses":uses(&hit.uses)})
     });
-    json!({"format":1,"rules":hits.collect::<Vec<_>>(),
+    let mut all = json!({"format":1,"rules":hits.collect::<Vec<_>>(),
       "measurements":self.measurements.iter().map(Measurement::json).collect::<Vec<_>>(),
-      "unused":self.unused.iter().map(Use::json).collect::<Vec<_>>(),"limitations":LIMITS})
+      "unused":self.unused.iter().map(Use::json).collect::<Vec<_>>(),"limitations":LIMITS});
+    if let Some(left) = &self.left {
+      all["left_out"] = left.clone();
+    }
+    all
   }
 }
 
@@ -209,6 +216,13 @@ impl Call {
 
   fn search(&self, schema: &Schema, query: &Query) -> Result<Found, Failure> {
     let (mut entries, draft) = self.entries(schema)?;
+    let loaded: Vec<_> = entries
+      .iter()
+      .chain(&draft)
+      .map(|(file, section)| (file.clone(), text(&section["rule"]["id"]).to_owned()))
+      .collect();
+    let ids: Vec<_> = loaded.iter().map(|(_, id)| id.clone()).collect();
+    let left = left_out(&self.folder, &loaded, &ids, None)?;
     let has_words = self.words.as_ref().is_some_and(|words| !words.is_empty());
     let mut corpus = None;
     let mut draft_uses = None;
@@ -271,6 +285,7 @@ impl Call {
       hits,
       measurements,
       unused,
+      left,
     })
   }
 
@@ -405,6 +420,9 @@ impl Call {
     }
     if found.hits.is_empty() && found.unused.is_empty() && found.measurements.is_empty() {
       self.nothing(&mut out, found.count, &folder, &question);
+    }
+    if let Some(left) = &found.left {
+      out.push(format!("Warning · {}", text(&left["why"])));
     }
     out.join("\n") + "\n"
   }
