@@ -607,6 +607,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn rule_problem_code() -> Option<&'static str> {
+    loxodrome_engine::session::rule_problem(".py").map(|e| e.code.id())
+  }
+
+  #[pyfunction]
   fn rule_error() -> Option<String> {
     loxodrome_engine::session::rule_error(".py")
   }
@@ -624,7 +629,7 @@ mod rules {
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {
-    Ok(with_sources(judge::judge_said(rule).map_err(PyValueError::new_err)?))
+    Ok(with_sources(judge::judge_result(rule).map_err(diagnostic_error)?))
   }
 
   fn with_sources(mut said: serde_json::Value) -> String {

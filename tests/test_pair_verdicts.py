@@ -254,11 +254,12 @@ def test_pair_cannot_decide_twice(tmp_path: Path) -> None:
     rule, wasm = compile_rule(tmp_path, source)
     data = rows(True)
     with closing(Map.of_rows(SCHEMA, data)), closing(Judge(SCHEMA, rule)) as judge:
-        with pytest.raises(SchemaError, match="repeated partner"):
+        with pytest.raises(SchemaError, match="repeated partner") as stop_in_python:
             judge.all(record_passes=True)
     run = core.Kept.capture(SCHEMA.layout, "", "", True, [("signs", wasm, None, "")], json.dumps(data))
     report = json.loads(run.output(False)[1])
     [stop] = report["stopped"]
+    assert stop["code"] == stop_in_python.value.code == "S023"
     assert "repeated partner" in stop["why"] and not report["findings"] and not report["passed"]
 
 

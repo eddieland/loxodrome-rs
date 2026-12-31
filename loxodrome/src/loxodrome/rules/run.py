@@ -596,7 +596,7 @@ class Judge:
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
-            raise SchemaError(str(wrong)) from None
+            raise SchemaError(str(wrong), code=getattr(wrong, "code", None)) from None
         finally:
             self._end_selection()
         out = Outcome()
@@ -711,11 +711,12 @@ class Judge:
         try:
             tell(self.number, *answer)
         except ValueError as wrong:
-            raise self._wrong(str(wrong)) from None
+            raise self._wrong(str(wrong), "InvalidGap" if tell is core.judge_gap_said else "Shown") from None
 
     def _wrong(self, text: str, kind: str = "Answer") -> SchemaError:
+        code = core.rule_problem_code() or core.diagnostic(kind)
         self._forget()
-        return SchemaError(f"{self.rule.rule.id}: {text}", code=core.diagnostic(kind))
+        return SchemaError(f"{self.rule.rule.id}: {text}", code=code)
 
     def _forget(self) -> None:
         """What was said before the rule stopped is not the whole answer."""
