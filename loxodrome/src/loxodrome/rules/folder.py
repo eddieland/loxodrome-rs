@@ -36,6 +36,13 @@ class _Output:
                 self.path.chmod(self.mode)
             self.path.replace(self.destination)
 
+    def publish_module(self, base: Path, key: str | None) -> None:
+        # Hash our own bytes before another writer can replace the destination.
+        stamp = key + inputs.digest(self.path) if key is not None else None
+        self.publish()
+        if stamp is not None:
+            write_text(Path(f"{base}.cache"), stamp)
+
 
 @contextmanager
 def pending(path: Path) -> Generator[_Output]:
@@ -78,14 +85,15 @@ class Cache:
         self.inputs = inputs.Inputs(use)
         self.reused = 0
 
-    def current(self, base: Path, module: Path, key: str) -> bool:
+    def current(self, base: Path, module: Path, key: str, *, rule: bool = True) -> bool:
         """A missing file, damaged stamp or replaced module calls for a fresh build."""
         stamp = Path(f"{base}.cache")
         if not stamp.is_file() or not module.is_file():
             return False
         if stamp.read_bytes() != (key + inputs.digest(module)).encode():
             return False
-        self.reused += 1
+        if rule:
+            self.reused += 1
         return True
 
 
@@ -107,12 +115,8 @@ def compile_rule(
         status = core.command("compile", args)
         if status:
             return status
-        if key is not None:
-            key += inputs.digest(built.path)
         declaration.publish()
-        built.publish()
-        if key is not None:
-            write_text(Path(f"{base}.cache"), key)
+        built.publish_module(base, key)
     return 0
 
 
@@ -125,9 +129,11 @@ class Folder:
         files: list[Path],
         validate: Callable[[list[Path]], int],
         load: Callable[[Path, dict[Path, str]], Use] = Use.collect,
+        *,
+        cache: Cache | None = None,
     ) -> None:
         self.errors: dict[Path, str] = {}
-        self.cache = Cache(use)
+        self.cache = cache or Cache(use)
         python = [f for f in files if f.suffix == ".py"]
         self.rules: dict[Path, Loaded] = {}
         self.ids: dict[Path, str] = {}

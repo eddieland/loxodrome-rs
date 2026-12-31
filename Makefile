@@ -15,7 +15,7 @@ rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
 	&& cargo run -q --locked -p loxodrome-schema -- measures $(1)/schema.toml measures/lib.rs \
-	  $(dir $(WASM))rule/$(subst -,_,$(2)).wasm $(1)/measures/$(2).wasm
+	  $(dir $(WASM))rule/$(subst -,_,$(2)).wasm $(or $(measures_out),$(1)/measures/$(2).wasm)
 
 # The same from a rule in TypeScript: `build.mjs` checks it and reads it, and the compiler of rules in Python does the
 # rest. The folder, the name of the file, what to write, what the files between are called, and `--lines` or nothing.

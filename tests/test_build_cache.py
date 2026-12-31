@@ -165,3 +165,40 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     assert module.read_bytes() == b"module"
     rule.write_text("fixed")
     compile_folder([rule])
+
+
+def test_make_reuses_the_measurements_until_their_source_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loxodrome.rules import build, command
+
+    monkeypatch.chdir(tmp_path)
+    _depfiles()
+    park = Path("park")
+    (park / "rules").mkdir(parents=True)
+    (park / "rules/post_near.rs").touch()
+    (park / "schema.toml").touch()
+    measures = park / "measures"
+    measures.mkdir()
+    (measures / "Cargo.toml").write_text('[package]\nname = "park-measures"')
+    source = measures / "lib.rs"
+    source.write_text("sand")
+    calls: list[str] = []
+
+    def make(target: str, *variables: str) -> None:
+        args = dict(value.split("=", 1) for value in variables)
+        calls.append(target)
+        if target == "own-measures":
+            Path(args.get("measures_out", measures / "park-measures.wasm")).write_bytes(source.read_bytes())
+        else:
+            (Path(args["trying"]) / "post_near.wasm").write_text("module")
+
+    monkeypatch.setattr(build, "_make", make)
+    monkeypatch.setattr(build, "schema_at", lambda _: SimpleNamespace(layout="{}"))
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: "1")
+    for expected in (["own-measures", "foreign"], [], ["own-measures", "foreign"]):
+        calls.clear()
+        assert command.run(["compile", "--make", "park"], "text", "--text") == 0
+        assert calls == expected
+        if not expected:
+            source.write_text("sand and rope")

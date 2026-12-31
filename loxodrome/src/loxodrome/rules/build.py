@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 import zlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -18,7 +19,7 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 from loxodrome import output
-from loxodrome.rules import core, folder, inputs, settings
+from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -231,15 +232,15 @@ def _run(args: argparse.Namespace) -> int:
     args.step = "The measurements could not be built"
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    cache = folder.Cache(use)
     if args.make and (use / "measures/Cargo.toml").is_file():
-        _make("own-measures", f"use={use}")
+        _measurements(cache, use)
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     args.step = "The schema was refused"
     schema = schema_at(use)
     args.step = "The rules could not be built"
-    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
-    cache = batch.cache if batch else folder.Cache(use)
+    batch = folder.Folder(use, files, _validate, cache=cache) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -612,9 +613,7 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
                 imports = _rust_imports(file.parent.parent, target)
             folder.write_text(sources, json.dumps(list(map(str, imports))))
             key = cache.inputs.foreign(file, target, imports)
-            stamp = key + inputs.digest(built.path)
-            built.publish()
-            folder.write_text(Path(f"{base}.cache"), stamp)
+            built.publish_module(base, key)
 
 
 def _rust_imports(use: Path, target: str) -> list[Path]:
@@ -643,3 +642,20 @@ def _imports(path: Path) -> list[Path] | None:
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         return None
     return list(map(Path, paths))
+
+
+def _measurements(cache: folder.Cache, use: Path) -> None:
+    manifest = use / "measures/Cargo.toml"
+    try:
+        name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
+    except (KeyError, TypeError, ValueError) as wrong:
+        raise SchemaError(f"{manifest}: cannot read the package name") from wrong
+    module = manifest.with_name(f"{name}.wasm")
+    base = Path("target/try", use, ".measures")
+    base.parent.mkdir(parents=True, exist_ok=True)
+    key = cache.inputs.measurements()
+    if cache.current(base, module, key, rule=False):
+        return
+    with folder.pending(module) as built:
+        _make("own-measures", f"use={use}", f"measures_out={built.path}")
+        built.publish_module(base, key)
