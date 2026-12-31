@@ -8,6 +8,8 @@
 //! at once on the same map. `--rule-steps [ID=]N` lowers the aggregate guest
 //! fuel ceiling. `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
+//! `LOX_PAGING=always` keeps the map itself in scratch files, in that folder
+//! or the usual one, for a map that does not fit into the free memory.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -22,6 +24,8 @@
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
 
+pub mod paged;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
@@ -34,6 +38,7 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
+use self::paged::Paging;
 use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
@@ -205,6 +210,8 @@ pub struct Outcome {
   human: bool,
   timings: bool,
   has_budgets: bool,
+  /// Last, so that it is dropped last.
+  _scratch: Scratch,
 }
 
 impl Outcome {
@@ -273,12 +280,22 @@ impl Outcome {
 ///
 /// # Errors
 /// What [`command`] prints before it ends with 2.
-pub fn outcome(given: Vec<String>, mut known: Known) -> Result<Outcome, String> {
+pub fn outcome(given: Vec<String>, known: Known) -> Result<Outcome, String> {
+  let mut scratch = Scratch::default();
+  let done = judged(given, known, &mut scratch)?;
+  Ok(Outcome {
+    _scratch: scratch,
+    ..done
+  })
+}
+
+fn judged(given: Vec<String>, mut known: Known, scratch: &mut Scratch) -> Result<Outcome, String> {
   let mut args = Arguments::parse(given)?;
+  scratch.timings = args.timings;
   let failed = std::mem::take(&mut known.failed);
   let mut spill = args.spill.take();
   let (text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
-  let mut report = judge_files(args, &known, spill.as_mut())?;
+  let mut report = judge_files(args, &known, spill.as_mut(), scratch)?;
   let status = if report["problems"][0]["fatal"] == true {
     3
   } else {
@@ -302,6 +319,7 @@ pub fn outcome(given: Vec<String>, mut known: Known) -> Result<Outcome, String> 
     human,
     timings,
     has_budgets,
+    _scratch: Scratch::default(),
   })
 }
 
@@ -317,7 +335,9 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     failed,
     layout: None,
   };
-  let mut outcome = match outcome(given, known) {
+  // Dropped last, after the report or the error was written.
+  let mut scratch = Scratch::default();
+  let mut outcome = match judged(given, known, &mut scratch) {
     Ok(outcome) => outcome,
     Err(error) => {
       eprintln!("{error}");
@@ -542,10 +562,47 @@ pub fn from_files(
     sources: sources.clone(),
     ..Known::default()
   };
-  judge_files(args, &known, None)
+  let mut scratch = Scratch::new(args.timings);
+  judge_files(args, &known, None, &mut scratch)
 }
 
-fn judge_files(args: Arguments, known: &Known, spill: Option<&mut Spill>) -> Result<Value, String> {
+/// The paging of one run, if somebody asked for it. Keep it longer than the
+/// map, all workers and the report. At its end it says what went wrong.
+#[derive(Default)]
+struct Scratch {
+  paging: Option<Paging>,
+  timings: bool,
+}
+
+impl Scratch {
+  fn new(timings: bool) -> Self {
+    Self { paging: None, timings }
+  }
+
+  /// On stderr, as a line of its own form where a program reads each line.
+  fn note(&self, text: &str) {
+    if self.timings {
+      eprintln!("{}", json!({"stage":"note","rule":null,"text":text}));
+    } else {
+      eprintln!("note: {text}");
+    }
+  }
+}
+
+impl Drop for Scratch {
+  fn drop(&mut self) {
+    if let Some(text) = self.paging.take().and_then(Paging::finish) {
+      self.note(&format!("{text}."));
+    }
+  }
+}
+
+fn judge_files(
+  args: Arguments,
+  known: &Known,
+  spill: Option<&mut Spill>,
+  paging: &mut Scratch,
+) -> Result<Value, String> {
   let (timings, packed, as_text) = (args.timings, args.packed, args.text);
   let mut unmeasured = Vec::new();
   let asked = (args.budgets.unwrap_or_default(), args.grants);
@@ -561,6 +618,7 @@ fn judge_files(args: Arguments, known: &Known, spill: Option<&mut Spill>) -> Res
     .iter()
     .map(|name| Module::read(name, known.sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
+  let scratch = spill.as_ref().map(|spill| spill.dir.clone());
   let options = Options {
     unmeasured: args.coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
@@ -572,9 +630,16 @@ fn judge_files(args: Arguments, known: &Known, spill: Option<&mut Spill>) -> Res
     record_passes: args.passes,
     record_skips: args.skips,
   };
+  let is_paged = paged::is_asked()?;
   let mut identity = None;
   let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
     let start = || timings.then(|| Clock::start(false));
+    if is_paged {
+      match paged::begin(rows, scratch.as_deref()) {
+        Ok(begun) => paging.paging = Some(begun),
+        Err(why) => paging.note(&format!("The map stays in memory: {why}.")),
+      }
+    }
     let load = start();
     let before_links = || {
       let links = start();
@@ -611,6 +676,9 @@ fn judge_files(args: Arguments, known: &Known, spill: Option<&mut Spill>) -> Res
       let tree = Clock::start(false);
       map.tree();
       tree.end("tree", None);
+    } else if paging.paging.is_some() {
+      // Workers do not page. Build here what all of them share.
+      map.tree();
     }
     Ok(Some(map))
   })?;

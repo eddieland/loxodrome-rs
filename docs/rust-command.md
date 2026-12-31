@@ -104,6 +104,7 @@ exit code.
   broken files.
 - The envelope of `--json` with its problems, pages and next step, and the
   choice of a format from flags, `LOX_OUTPUT` and a harness.
+- `LOX_PAGING=always` with its note where the map stays in memory.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
 - `layout`, `describe` and `types` on six schemas.

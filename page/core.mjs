@@ -14,14 +14,15 @@ export async function loadCore(bytes) {
   const core = instance.exports;
 
   const give = (given) => {
-    const address = core.text_alloc(given.length);
+    // An address is a signed number here, and is negative past 2 GiB.
+    const address = core.text_alloc(given.length) >>> 0;
     if (!address) throw new RangeError("the core has no memory left");
     new Uint8Array(core.memory.buffer).set(given, address);
     return [address, given.length];
   };
   const ask = (run, one, other, ...number) => {
     const given = [give(one), give(other)];
-    const address = run(...given.flat(), ...number);
+    const address = run(...given.flat(), ...number) >>> 0;
     for (const one of given) core.text_free(...one);
     const { buffer } = core.memory;
     const length = new DataView(buffer).getUint32(address, true);
