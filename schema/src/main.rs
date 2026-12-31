@@ -1,6 +1,8 @@
 //! `lox-schema`: checks a schema and prints what follows from it, for whoever
 //! has no Python.
 
+mod source;
+
 use std::process::ExitCode;
 
 const HELP: &str = "lox-schema layout SCHEMA.toml    as plain data, in JSON
@@ -11,7 +13,7 @@ lox-schema typescript SCHEMA.toml
 
 lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm
     The last step of a module with these kinds in it. SAID.json is what the rule says about itself, and RULE.toml the
-    file beside it, with its limit.
+    file beside it, with its limit. A sibling .rs file supplies optional numbers for fuzz.
 lox-schema finish-lines …
     The same, and names of functions, files and lines stay in it, to measure where the rule spends its time. The build
     has to write them: for Rust, CARGO_PROFILE_RULE_DEBUG=line-tables-only and `--remap-path-prefix`.
@@ -53,7 +55,8 @@ fn run(words: &[&str]) -> Result<String, String> {
       } else {
         loxodrome_schema::finish_with_lines
       };
-      let module = finish(&layout, &said, &bytes(from)?)?;
+      let mut module = finish(&layout, &said, &bytes(from)?)?;
+      source::guide(&layout, std::path::Path::new(file), &mut module);
       std::fs::write(to, module).map_err(|error| format!("{to}: {error}"))?;
       Ok(String::new())
     }
