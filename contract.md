@@ -422,6 +422,14 @@ FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody 
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
+## JSON map input
+
+[`lox schema json FOLDER`](docs/json-schema.md) describes a snapshot and
+its rows in JSON Schema 2020-12. A snapshot that loads with no schema
+findings must validate, as must each row against its table in `$defs`.
+The engine still checks id uniqueness, link targets, geometry extent and
+scaled quantities. Hosts continue to open the numbered layout from `lox layout`.
+
 ## Whole numbers on input
 
 `2000`, `2000.0` and `2e3` give the same whole number. This applies to

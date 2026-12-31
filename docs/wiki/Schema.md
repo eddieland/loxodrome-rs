@@ -157,6 +157,16 @@ That keeps the serialized layout of existing maps unchanged.
 
 **A decimal half step can move when the unit changes.** The engine reads a row number as a binary floating-point value, multiplies by the unit factor and rounds to the nearest whole base unit. An exact half goes away from zero. For example, `500.5 um` gives 501 µm. Both `0.5005 mm` and `0.0005005 m` give a product just below 500.5 and round to 500 µm. The same happens with the opposite sign. If the decimal tie must be exact, round once in decimal before writing the row and supply `501` in `um`.
 
+## Check a map before loading it
+
+Run `lox schema json tests/park` from the checkout root. The root schema
+checks a snapshot. The entries in `$defs` check individual rows.
+[The Rust printer](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/json_schema.rs)
+works from the resolved layout. Its tests compare a Draft 2020-12 validator
+with the engine, including validation findings on maps that open successfully.
+A clean load must pass. See [editor and Python examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/json-schema.md)
+for the checks that still need the engine.
+
 ## The digest
 
 A digest is a short name for the meaning of the layout. The engine computes it again when it opens the JSON. A mismatch could make a rule read the wrong property by number. For changes to `about`, `words.py` or the bytes of a measurement, see [[Module checks]].
