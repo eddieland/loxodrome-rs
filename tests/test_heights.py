@@ -96,11 +96,10 @@ def reports(tmp: Path, source: str, rows: str, side: str | None = None) -> dict[
     with closing(Map.of_rows(SCHEMA, rows)) as on:
         python: dict[str, Any] = json.loads(interpreted(use, rows, ""))
         hosts = [json.loads(compiled(on, "", [("dual.wasm", wasm, rule.source, "")]))]
-    if Path("page/engine.wasm").exists():
-        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=rows, files=[str(tmp / "dual.wasm")]))
-        hosts.extend(
-            json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
-        )
+    inputs = json.dumps(dict(layout=SCHEMA.layout, rows=rows, files=[str(tmp / "dual.wasm")]))
+    hosts.extend(
+        json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
+    )
     for host in hosts:
         for key in ("passed", "pass_readings", "findings", "gaps", "stopped"):
             assert host.get(key) == python.get(key), key
