@@ -32,7 +32,7 @@ is already Rust or could be. A folder of compiled rules is what
 | `compile RULE or FOLDER` | `--out` | Rule | Type check, Ruff, declaration. The compiler is Rust |
 | `try RULE or FOLDER` | `--map` | Rule | The trial of the module is Rust |
 | `watch RULE [FOLDER]` | `--map` `--profile` `--once` | Rule | Rebuild on save |
-| `profile RULE` | `--map` `--against` | Rule | The measuring and the table are Rust |
+| `profile RULE or FOLDER` | `--map` `--against`, and for a folder `--share` `--key` `--anonymous` | Rule. `lox` takes no compiled ones here | The measuring, the table and the file without names are Rust, and work on modules |
 | `fuzz RULE or FOLDER` | `--schema` `--against` `--seed` `--cases` `--seconds` `--faulty` `--skip` `--differences` `--tolerance-mm` `--reference-seconds` | Rule | Compares the interpreter with the module |
 | `upgrade FOLDER` | `--write` | Rule | Edits Python source through its syntax tree |
 
