@@ -149,13 +149,17 @@ Each thing has a number. Each kind has a table with a column for each property (
 The general reader is `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. A changed row replaces the old row. An omitted field becomes unknown. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
 
 The native host can also read large mixed snapshots in JSON batches and
-[packed frames](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md#packed-snapshots-for-the-native-judge)
-directly into the same columns. JSON retries with the general reader when
-recovery needs the original submission. Each checked grid coordinate
-occupies five bytes. Earth-centred coordinates retain their full precision.
-Ids and texts each use a contiguous string with end offsets and a lookup
-table. A shared map has one spatial tree and separate temporary lines and
-projection caches for each worker.
+[packed
+frames](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md#packed-snapshots-for-the-native-judge)
+directly into the same columns. A batch keeps its defects under the original
+row numbers. Late units or an id on two rows need a second look: the host
+scans the text for units and ids and reads it again. The general reader is
+left for a map that is refused as a whole, where it finds the reason. The test
+`damaged_maps_read_the_same_in_batches` holds the two readers together. Each
+checked grid coordinate occupies five bytes. Earth-centred coordinates retain
+their full precision. Ids and texts each use a contiguous string with end
+offsets and a lookup table. A shared map has one spatial tree and separate
+temporary lines and projection caches for each worker.
 
 With `LOX_PAGING=always` the host keeps these columns in scratch files
 ([`paged.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/judging/paged.rs)).

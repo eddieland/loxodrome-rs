@@ -728,6 +728,17 @@ impl Map {
     Ok(())
   }
 
+  /// A batch of a fresh JSON snapshot with its defects, under the original row
+  /// numbers.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn append_found(&mut self, batch: &Batch<'_>, defects: Defects, offset: usize) -> Result<(), String> {
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    self.insert_rows(batch, defects, offset);
+    Ok(())
+  }
+
   fn insert_rows(&mut self, batch: &Batch<'_>, defects: Defects, offset: usize) -> Vec<Thing> {
     self.projected.take();
     self.store_rows(batch, defects, offset)

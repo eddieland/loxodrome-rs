@@ -11,13 +11,12 @@ When you rewrite a map check in different languages for a browser editor, a nigh
 
 Describe the map in a schema and write each rule once. The same compiled rule runs in all three places. If it can’t decide, Loxodrome reports a gap.
 
-**Are the posts at least a metre apart?** In this Python loop, `precedes` compares IDs so each pair is checked once.
+**Are the posts at least a metre apart?** This Python rule checks a pair of posts up to a metre apart only once.
 
 ```python
-for other in near(Post, post, meters(1)):
-    if post.precedes(other):
-        distance = post.distance_to(other)
-        emit(other, Measured(distance).show(other=other.place()))
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(post: Post, other: Post, min_apart_mm: AtLeast[Length] = limit(round_to=mm(1))) -> Result:
+    return check(distance(post, other) >= min_apart_mm, other=other)
 ```
 
 <picture>
@@ -52,17 +51,13 @@ required = true
 about = "The centre of the post."
 EOF
 cat > rules/post_pair.py <<'EOF'
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
+from loxodrome.rules import AtLeast, Example, Length, Result, check, distance, draw, fails, limit, m, mm, pairs, rule
 from kinds import Post
 
-@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=meters(1), horizon=meters(1))
-def post_pair(post: Post) -> Measured:
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(post: Post, other: Post, min_apart_mm: AtLeast[Length] = limit(round_to=mm(1))) -> Result:
     """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, meters(1)):
-        if post.precedes(other):
-            distance = post.distance_to(other)
-            emit(other, Measured(distance).show(other=other.place()))
-    return Measured.nothing()
+    return check(distance(post, other) >= min_apart_mm, other=other)
 
 A = draw(Post, "A", [(0, 0)])
 EXAMPLES = [
