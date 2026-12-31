@@ -1,0 +1,49 @@
+* {box-sizing:border-box}
+body {margin:0;color:var(--ink);background:var(--paper);overflow-wrap:anywhere}
+main {max-width:1160px;margin:auto;padding:24px}
+header,h2 {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header {border-bottom:1px solid var(--edge);padding-bottom:14px}
+header strong {margin-left:auto}
+code,pre {font:13px/1.45 var(--mono)}
+h1,h2,h3,p,pre {margin:0}
+h1 {font-size:20px;letter-spacing:-.025em}
+h2 {font-size:17px}
+h3 {font-size:14px}
+p {margin-top:6px}
+small,header code,header+p {font-size:13px;font-weight:400;color:var(--sub)}
+.warning {margin-top:20px;padding:10px 14px;border-left:4px solid var(--warning);background:var(--faint)}
+.issue,.warning,.gap,.review,.skipped {color:var(--warning)}
+.new,.stopped {color:var(--error)}
+.changed {color:var(--pick)}
+.same {color:var(--sub)}
+.sides {display:grid;grid-template-columns:1fr 1fr;gap:26px;margin:20px 0}
+section {min-width:0}
+.head,summary {display:grid;grid-template-columns:26fr 13fr 30fr 30fr;gap:12px;align-items:baseline;padding:12px}
+.head {font-weight:600;background:var(--faint);border-block:1px solid var(--edge)}
+details {border-bottom:1px solid var(--line)}
+summary {cursor:pointer;list-style:none}
+summary::-webkit-details-marker {display:none}
+summary code::before {content:"▸ ";color:var(--sub)}
+[open] code::before {content:"▾ "}
+summary:hover,summary:focus-visible,[open] summary {background:var(--tint)}
+details .sides {padding:0 12px}
+pre {white-space:pre-wrap;font-size:12px}
+main>h2 {margin-top:30px;border-top:2px solid var(--edge);padding-top:16px}
+@media screen and (max-width:760px) {
+  main {padding:14px}
+  header {gap:5px}
+  h1 {width:100%}
+  .sides {grid-template-columns:1fr;gap:12px}
+  .head {display:none}
+  details {border-top:1px solid var(--line);border-bottom:0}
+  summary {grid-template-columns:1fr auto;padding:12px 0;gap:6px}
+  summary span {grid-column:1/-1;display:grid;grid-template-columns:84px 1fr}
+  summary span::before {content:attr(data-role);color:var(--sub)}
+}
+@media print {
+  main {padding:0}
+  body,code,header code,small {font-size:10pt}
+  summary,section {break-inside:avoid}
+  summary code::before,[open] code::before {content:none}
+  details .sides {display:none}
+}

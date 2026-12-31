@@ -19,6 +19,8 @@ from .display import lines
 
 def run(args: argparse.Namespace) -> int:
     """Use judge's own builds, diagnostics and exits on a single snapshot."""
+    if args.html and any(args.html.resolve() == path.resolve() for path in (args.map, args.accepted) if path):
+        raise SchemaError("Choose a separate output file for the comparison.")
     entries = accepted.load(args.accepted) if args.accepted else None
     rows = args.map.read_bytes()
     digest = core.digest(rows)
@@ -43,6 +45,13 @@ def run(args: argparse.Namespace) -> int:
             if issue.get("file") == str(snapshot):
                 issue["file"] = str(args.map)
             args.issues.append(dict(issue, message=f"{role}: {issue['message']}"))
+    if args.html:
+        from loxodrome.rules.folder import write_text
+
+        from .page import page
+
+        write_text(args.html, page(result, args.map.name, status))
+        result["file"] = str(args.html)
     if not args.structured:
         print("\n".join(lines(result)))
     return status

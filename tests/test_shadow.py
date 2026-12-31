@@ -114,3 +114,38 @@ def test_active_exit_and_one_snapshot(
         "1493 mm",
     ):
         assert evidence in text
+
+
+def test_offline_comparison_escapes_the_evidence_and_prints_coverage() -> None:
+    from loxodrome.rules.shadow.page import page
+
+    key = "post.near/<script>/P"
+    report = dict(
+        cli=dict(exit=4),
+        findings=[dict(POST, key=key)],
+        gaps=[],
+        stopped=[],
+        builds={"post.near": dict(version=1, module="123abc")},
+    )
+    candidate = dict(report, findings=[], gaps=[dict(GAP, key=key)], missing_tables={"net": ["post.near"]})
+    result = dict(compare(report, candidate), active=report, candidate=candidate, map_digest="abc123")
+    html = page(result, "park & path", 4)
+    assert "Content-Security-Policy" in html and "<script" not in html
+    for text in (
+        "&lt;script&gt;",
+        "park &amp; path",
+        "1493 mm",
+        "missing_value",
+        "missing_tables",
+        "123abc",
+        "Comparison incomplete",
+    ):
+        assert text in html
+
+
+def test_offline_output_cannot_replace_the_map(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "park.json"
+    source.write_text("{}")
+    args = ["shadow", "park", "candidate", "--map", str(source), "--html", str(source)]
+    assert command.run(args, "text", "--text") == 2
+    assert "separate" in capsys.readouterr().err and source.read_text() == "{}"

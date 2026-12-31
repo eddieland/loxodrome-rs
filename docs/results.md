@@ -55,6 +55,7 @@ folder, so both can use the same names.
 ```sh
 lox shadow park candidate --map park.json --text
 lox shadow park candidate --map park.json --json > comparison.json
+lox shadow park candidate --map park.json --html comparison.html
 ```
 
 Only the active judgement sets the [exit code](#exit-codes-and-incomplete-runs).
@@ -62,6 +63,9 @@ A setup error in either folder gives 2. Check `incomplete` even on exit 0.
 Read `active` and `candidate` for both full reports, including `builds`,
 `tried` and each judge's `cli.exit`. The command records passes and skips.
 It reads the original map once and keeps both reports in memory.
+Use `--html FILE` (also `--out FILE`) for a printable offline page.
+Open a key to see the observations side by side, including pins and
+witnesses. The page can contain private map data.
 
 In `changes` look up the whole escaped `key` and the `trial` flag.
 Each side gives the observations with their counts. A version bump alone
