@@ -23,6 +23,26 @@ fn on() -> Value {
 }
 
 /// Things are wide enough. In the corner of `z` others will do.
+#[test]
+fn a_bare_number_gets_a_unit_that_can_be_written() {
+  let schema = crate::schema::Schema::default();
+  for (name, of, says) in [
+    ("mm", "Length", "mm(3)"),
+    ("m", "Length", "m(3)"),
+    ("cm", "Length", "Length(3, \"cm\")"),
+    ("ft", "Length", "Length(3, \"ft\")"),
+    ("kg", "Weight", "Weight(3, \"kg\")"),
+  ] {
+    let unit = crate::rule::Unit {
+      name: name.into(),
+      of: of.into(),
+      factor: 1.0,
+    };
+    let said = unit.count(&schema, &json!(3)).unwrap_err();
+    assert!(said.ends_with(&format!(". Give it the unit: {says}")), "{said}");
+  }
+}
+
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({

@@ -476,7 +476,9 @@ impl Unit {
         }
       };
       let hint = match (&*self.of, &*of) {
-        ("Length", "") => format!(". Give it the unit: {}({value})", self.name),
+        // Python has a word of its own for these two. Any other unit is written
+        // out.
+        ("Length", "") if ["mm", "m"].contains(&&*self.name) => format!(". Give it the unit: {}({value})", self.name),
         (quantity, "") => format!(". Give it the unit: {quantity}({value}, \"{}\")", self.name),
         ("", _) => ". Write the number alone".to_owned(),
         _ => String::new(),
