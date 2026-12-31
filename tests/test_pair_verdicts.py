@@ -262,10 +262,19 @@ def test_pair_cannot_decide_twice(tmp_path: Path) -> None:
     assert "repeated partner" in stop["why"] and not report["findings"] and not report["passed"]
 
 
-def test_missing_column_and_explicit_gap_scope(tmp_path: Path) -> None:
-    # A missing column is different from a known null sign on a surveyed post.
-    data = {"crs": "OGC:CRS84", "post": [{"id": key, "geometry": [0, 0]} for key in ("A", "B")]}
-    for source, owner in [(POSTS, "A"), (emit_answer(POSTS), "A@B")]:
+@pytest.mark.parametrize("missing", ["column", "value"])
+def test_missing_sign_and_explicit_gap_scope(tmp_path: Path, missing: str) -> None:
+    # B and C are each near A but out of reach of one another.
+    if missing == "value":
+        posts = [
+            dict(id="A", geometry=[0, 0], age_group="all"),
+            dict(id="B", geometry=[-13000, 0], age_group="toddlers"),
+            dict(id="C", geometry=[13000, 0]),
+        ]
+    else:
+        posts = [dict(id=key, geometry=[0, 0]) for key in ("A", "C")]
+    data = {"crs": "OGC:CRS84", "post": posts}
+    for source, owner in [(POSTS, "A"), (emit_answer(POSTS), "A@C")]:
         rule, wasm = compile_rule(tmp_path, source)
         with closing(Map.of_rows(SCHEMA, data)), closing(Judge(SCHEMA, rule)) as judge:
             python = judge.all(record_skips=True, record_passes=True)
@@ -274,4 +283,8 @@ def test_missing_column_and_explicit_gap_scope(tmp_path: Path) -> None:
         assert report["skipped"] == python.skipped == [] and report["passed"] == python.passed == []
         assert report["gaps"] == python.gaps
         [gap] = python.gaps
-        assert gap["key"] == "post.signs/" + owner and gap["reason"] == "missing_value" and gap["about"] == "age_group"
+        assert gap["key"] == "post.signs/" + owner and gap["reason"] == "missing_value"
+        assert gap["about"] == ("C" if missing == "value" else "age_group")
+        assert report["findings"] == python.findings
+        expected = ["post.signs/A@B"] if owner == "A@C" and missing == "value" else []
+        assert [f["key"] for f in python.findings] == expected

@@ -231,10 +231,15 @@ and reason. A decision rule can also use `emit(other, lambda: decide(post, other
 and finish with `return Done()`. Send the answer to the second member of
 the pair. For a numeric pair, return the check directly.
 
-If the survey omits the whole `age_group` column, reading it gives a gap.
-For A and B the return above puts that gap on A. Reading the column inside
-the `emit` lambda keeps the gap on A@B. For the same scope with a numeric
+Suppose A is near B and C. A and B have different age signs, and the
+survey omits C’s `age_group` value. Returning the answer above gives
+**only a gap on A**. That gap discards all of A’s answers, including the
+known failure on A@B. To keep both the failure on A@B and a gap on A@C,
+read the signs inside the `emit` lambda. For the same scope with a numeric
 check, use a loop with `emit(other, lambda: check(…))`.
+
+An explicit `null` means the post has no sign. The rule skips that pair.
+A missing value or a missing column leaves the question unanswered.
 
 A search across the survey edge gives the searching post an `outside_coverage`
 gap. Selecting B alone can leave an `owner_not_selected` gap on A@B.
