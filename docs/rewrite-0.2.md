@@ -1,0 +1,711 @@
+# Rewrite a rule from 0.1.1
+
+For whoever has a folder of Python rules that work on 0.1.1 and wants
+them as [plain checks](plain-checks.md). Every old and new block below is
+built and judged on one map by [a test](../tests/test_rewrite_guide.py).
+
+## What happens to old rules
+
+**Nothing has to be rewritten.** 0.2.0 builds a rule that returns `Measured`
+and gives the same answers, without a warning or an end date. It also
+judges modules and kept runs from 0.1.1. Only Python has to be
+[3.12 or newer](rule-stability.md#python-310-and-311).
+
+Two things to know even if you rewrite nothing.
+
+- Whatever 0.2.0 builds has module format 4, old source included.
+  A 0.1.1 host sets it aside. Update every host that judges your compiled
+  rules first.
+- No command rewrites a rule. Old and new rules can stand in one folder,
+  so take one rule at a time.
+
+## The words
+
+| | Old | New |
+| --- | --- | --- |
+| Limit | `limit=AtMost("max_mm", Length, value=300, why="…")` | `max_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), why="…")` |
+| Further limits | `numbers=[AtMost(…)]` and `also("name", reading)` | More parameters, and one `check` with a comma |
+| Other numbers | `numbers=[Input(…)]` and `setting("name", Length)` | `name: Length = setting(mm(5), why="…")` |
+| Answer | `Measured(reading)` | `check(reading <= max_mm)` |
+| Pin | `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
+| Nothing to compare | `Measured.nothing()` | `Skip("reason")`, or `Done()` after `emit` |
+| Yes or no | A count of 0 or 1 | `Pass()` or `Fail("reason", at=place)` |
+| No evidence | `raise NoVerdict("reason", thing)` | `return Gap("reason", thing)` |
+| Unfinished count | `.lower_bound("reason", thing)` | `check(…, could_grow=Gap("reason", thing))` |
+
+The function returns `Result`. The subjects come first and the numbers
+after them. The comparison follows the type.
+
+| `AtMost` | `AtLeast` | `Below` | `Above` |
+| --- | --- | --- | --- |
+| `reading <= limit` | `reading >= limit` | `reading < limit` | `reading > limit` |
+
+Keep the rule's id, its version, the names of its numbers and its
+examples. Profiles, reports and reviews refer to them.
+
+## Old and new
+
+The blocks leave out imports and examples. Import the kinds and generated
+measurements from `kinds` and every other name from `loxodrome.rules`,
+directly and without an alias.
+
+### One limit
+
+Old
+
+```python
+@rule(
+    "post.depth",
+    version=1,
+    severity="error",
+    limit=AtLeast("min_depth_mm", Length, value=600, range=(400, 900), why="Below the frost"),
+)
+def post_depth(post: Post) -> Measured:
+    """Does the post reach deep enough into the ground?"""
+    return Measured(post.depth)
+```
+
+New
+
+```python
+@rule("post.depth", version=1, severity="error")
+def post_depth(
+    post: Post,
+    min_depth_mm: AtLeast[Length] = limit(mm(600), round_to=mm(1), range=(mm(400), mm(900)), why="Below the frost"),
+) -> Result:
+    """Does the post reach deep enough into the ground?"""
+    return check(post.depth >= min_depth_mm)
+```
+
+Give the number and both ends of its range the unit that ends the name.
+A depth that nobody recorded is a gap in both.
+
+### Rounding
+
+The old form rounds unless you say otherwise. The new form makes you say it.
+
+| Old | New | Compares |
+| --- | --- | --- |
+| Nothing, `exact=False` or `"rounded"` under `[comparison]` | `round_to=` **one unit of the name** | The nearest whole unit, halves away from zero |
+| `exact=True` or `"exact"` under `[comparison]` | `exact=True` | The full reading |
+| A count | Neither | The whole number |
+
+For a name in metres that is `m(1)`. A rope of 10.4 m passes in both
+of these and would fail with `exact=True`.
+
+Old
+
+```python
+@rule(
+    "chute.rope",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_rope_m", Length, value=10, why="A longer rope sags"),
+)
+def chute_rope(chute: Chute) -> Measured:
+    """Does one rope reach along the chute?"""
+    return Measured(chute.length())
+```
+
+New
+
+```python
+@rule("chute.rope", version=1, severity="warning")
+def chute_rope(
+    chute: Chute, max_rope_m: AtMost[Length] = limit(m(10), round_to=m(1), why="A longer rope sags")
+) -> Result:
+    """Does one rope reach along the chute?"""
+    return check(chute.length() <= max_rope_m)
+```
+
+Any other step, such as `round_to=mm(5)`, changes verdicts. Do that later,
+as a change of its own.
+
+### Several limits, a setting and a skip
+
+Old
+
+```python
+@rule(
+    "chute.run",
+    version=1,
+    severity="error",
+    limit=AtMost("max_start_mm", Length, value=2000, why="Height of the platform"),
+    numbers=[
+        AtMost("max_end_mm", Length, value=300, range=(100, 500), why="One step down"),
+        Input("min_run_mm", Length, value=1000, why="Leave out short steps"),
+    ],
+    exceptions=[When({"staffed": True}, limits={"max_end_mm": 450})],
+)
+def chute_run(chute: Chute) -> Measured:
+    """Are both ends of a ride low enough?"""
+    if chute.length() < setting("min_run_mm", Length):
+        return Measured.nothing()
+    also("max_end_mm", chute.geometry.height_at(chute.end()))
+    return Measured(chute.geometry.height_at(chute.start()))
+```
+
+New
+
+```python
+@rule(
+    "chute.run",
+    version=1,
+    severity="error",
+    exceptions=[When({"staffed": True}, limits={"max_end_mm": mm(450)})],
+)
+def chute_run(
+    chute: Chute,
+    max_start_mm: AtMost[Length] = limit(mm(2000), round_to=mm(1), why="Height of the platform"),
+    max_end_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), range=(mm(100), mm(500)), why="One step down"),
+    min_run_mm: Length = setting(mm(1000), why="Leave out short steps"),
+) -> Result:
+    """Are both ends of a ride low enough?"""
+    if chute.length() < min_run_mm:
+        return Skip("short ride")
+    end = chute.geometry.height_at(chute.end())
+    start = chute.geometry.height_at(chute.start())
+    return check(start <= max_start_mm, end <= max_end_mm)
+```
+
+- **Order.** Put the limit from `limit=` first. The first one in the
+  signature leads the finding when several break.
+- **Reads.** Read in the old order, here the end before the start. If two
+  values are missing, the first one read names the gap.
+- **Settings.** A setting takes neither `round_to` nor `exact`. Compare it as
+  the old rule did. If that said `.rounded("mm")`, keep it.
+- **Exceptions.** `When` stays, and its limits get units too.
+- **Skips.** Each `Measured.nothing()` before any `emit` becomes a `Skip`.
+  `--record-skips` lists them. Neither form counts as a pass.
+
+### Numbers in a file
+
+Old
+
+```python
+@rule("post.load", version=1, limit=Below("crowded_at"))
+def post_load(post: Post) -> Measured:
+    """How many frames hang on this post?"""
+    return Measured(len(post.carries))
+```
+
+New
+
+```python
+@rule("post.load", version=1)
+def post_load(post: Post, crowded_at: Below[int] = limit()) -> Result:
+    """How many frames hang on this post?"""
+    return check(len(post.carries) < crowded_at)
+```
+
+Both read the same file.
+
+```toml
+severity = "warning"
+crowded_at = 2
+why = "Two frames pull it over"
+```
+
+Keep the file for a number that [the schema shares](numbers.md#share-a-number)
+or that rules in other languages use. Then write `limit(round_to=mm(1))`,
+`limit(exact=True)`, `limit()` for a count and `setting()`, all without a
+number. Leave `[comparison]` out of the file or let it say the same.
+Otherwise move everything into the rule, severity and exceptions too,
+and delete the file.
+
+### A count or a whole number
+
+A count has type `int`, a bare number and no rounding. A reading that the
+old rule rounded itself stays as it was, `round(…)` included.
+
+Old
+
+```python
+@rule(
+    "chute.grade",
+    version=1,
+    severity="error",
+    limit=AtMost("max_fall_mm_for_each_m", value=500, why="Slow enough to stop"),
+)
+def chute_grade(chute: Chute) -> Measured:
+    """How steep is the chute on average?"""
+    fall = chute.geometry.height_at(chute.start()) - chute.geometry.height_at(chute.end())
+    return Measured(round(fall.count("mm") / chute.length().count("m")))
+```
+
+New
+
+```python
+@rule("chute.grade", version=1, severity="error")
+def chute_grade(chute: Chute, max_fall_mm_for_each_m: AtMost[int] = limit(500, why="Slow enough to stop")) -> Result:
+    """How steep is the chute on average?"""
+    fall = chute.geometry.height_at(chute.start()) - chute.geometry.height_at(chute.end())
+    grade = round(fall.count("mm") / chute.length().count("m"))
+    return check(grade <= max_fall_mm_for_each_m)
+```
+
+### Yes or no
+
+Old
+
+```python
+@rule(
+    "permit.signed",
+    version=1,
+    severity="error",
+    limit=AtMost("max_unsigned", value=0, why="The inspector signs every permit"),
+)
+def permit_signed(permit: Permit) -> Measured:
+    """Has the inspector signed the permit?"""
+    return Measured(int(not permit.signed))
+```
+
+New
+
+```python
+@rule("permit.signed", version=1, severity="error")
+def permit_signed(permit: Permit) -> Result:
+    """Has the inspector signed the permit?"""
+    return Pass() if permit.signed else Fail("not signed")
+```
+
+This is the one rewrite that changes what a finding says. It carries
+`"reason": "not signed"` in place of `measured`, `unit` and `limit`, so
+change `fails("P", 1)` to `fails("P", "not signed")` in its examples. The
+number is gone from profiles and exceptions, and the `why` goes into
+the docstring. If something still reads `measured` or sets the number,
+keep a count and write `check(int(not permit.signed) <= max_unsigned)`.
+
+### Findings on several things
+
+Old
+
+```python
+@rule(
+    "post.room",
+    version=1,
+    severity="warning",
+    limit=AtLeast("min_room_mm", Length, value=1500, why="Room to walk past"),
+    reach=meters(2),
+)
+def post_room(post: Post) -> Measured:
+    """Is there room between a post and each frame that it does not carry?"""
+    for frame in near(Frame, post, meters(2)):
+        if not frame.links_to(Frame.posts, post):
+            emit(frame, lambda: Measured(post.distance_to(frame)).at(frame.nearest(post.place())))
+    return Measured.nothing()
+```
+
+New
+
+```python
+@rule("post.room", version=1, severity="warning", reach=meters(2))
+def post_room(
+    post: Post, min_room_mm: AtLeast[Length] = limit(mm(1500), round_to=mm(1), why="Room to walk past")
+) -> Result:
+    """Is there room between a post and each frame that it does not carry?"""
+    for frame in near(Frame, post, meters(2)):
+        if not frame.links_to(Frame.posts, post):
+            emit(frame, lambda: check(distance(post, frame) >= min_room_mm, at=frame.nearest(post.place())))
+    return Done()
+```
+
+End with `Done()`, not `Skip`. Keep each `lambda`, because it keeps a gap
+on its own frame. For one answer at each of several places, a third argument
+`emit(frame, lambda: …, place)` becomes `along=place`. A check with several
+limits goes into a [helper](#a-helper) first.
+
+### A link, a pin and a second place
+
+Old
+
+```python
+@rule(
+    "frame.tether",
+    version=1,
+    each=Frame.posts,
+    severity="error",
+    limit=AtMost("max_tether_mm", Length, value=1500, exact=True, why="The tether is this long"),
+)
+def frame_tether(frame: Frame, post: Post) -> Measured:
+    """Does the tether reach from the start of a frame to each post?"""
+    start = frame.start()
+    return Measured(start.distance_to(post.place())).at(post.place()).show(start=start)
+```
+
+New
+
+```python
+@rule("frame.tether", version=1, each=Frame.posts, severity="error")
+def frame_tether(
+    frame: Frame,
+    post: Post,
+    max_tether_mm: AtMost[Length] = limit(mm(1500), exact=True, why="The tether is this long"),
+) -> Result:
+    """Does the tether reach from the start of a frame to each post?"""
+    start = frame.start()
+    return check(distance(start, post) <= max_tether_mm, at=post, start=start)
+```
+
+Keep the names of the shown places. Where the old rule had no `.at(…)`,
+leave out `at=`. Both then pin the first position of the first subject.
+Never measure to the pin. It lies on the grid of the map, so the distance
+to it can differ.
+
+### A pair
+
+Old
+
+```python
+@rule(
+    "post.pair",
+    version=1,
+    severity="error",
+    limit=AtLeast("min_apart_mm", Length, value=1000, range=(500, 1500), why="Room to walk between"),
+    reach=meters(2),
+)
+def post_pair(post: Post) -> Measured:
+    """Do two posts stand far enough apart?"""
+    for other in near(Post, post, meters(2)):
+        if post.precedes(other):
+            emit(other, Measured(post.distance_to(other)).show(other=other.place()))
+    return Measured.nothing()
+```
+
+New
+
+```python
+@rule("post.pair", version=1, each=pairs(Post, within=m(2)), severity="error")
+def post_pair(
+    post: Post,
+    other: Post,
+    min_apart_mm: AtLeast[Length] = limit(
+        mm(1000), round_to=mm(1), range=(mm(500), mm(1500)), why="Room to walk between"
+    ),
+) -> Result:
+    """Do two posts stand far enough apart?"""
+    return check(distance(post, other) >= min_apart_mm, other=other)
+```
+
+The keys stay, here `post.pair/A@B` with the smaller id first. `within`
+replaces `reach` and `horizon`. The new distance is the shorter of the two
+that the ends measure, so a reading can move by about a micrometre and a
+pair right at a limit can [change its verdict](plain-checks.md#judge-a-pair).
+
+If not one verdict may change, keep the loop. Leave `near`, `reach` and
+`post.precedes(other)` as they are, write
+`emit(other, check(post.distance_to(other) >= min_apart_mm, other=other))`
+and end with `Done()`. Keep the loop too if the old one stops at the first
+partner, counts neighbours, or has no `precedes`. Without it both ends
+report, and `pairs` reports once.
+
+### A gap
+
+Old
+
+```python
+@rule(
+    "chute.wet",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_end_mm", Length, value=200, why="Water adds speed"),
+)
+def chute_wet(chute: Chute) -> Measured:
+    """Does a chute end low enough for water?"""
+    if chute.staffed:
+        raise NoVerdict("cannot_measure", chute)
+    sand = chute.into.sand
+    if sand is None:
+        return Measured.nothing()
+    return Measured(chute.geometry.height_at(chute.end()) - sand).at(chute.end())
+```
+
+New
+
+```python
+@rule("chute.wet", version=1, severity="warning")
+def chute_wet(
+    chute: Chute, max_end_mm: AtMost[Length] = limit(mm(200), round_to=mm(1), why="Water adds speed")
+) -> Result:
+    """Does a chute end low enough for water?"""
+    if chute.staffed:
+        return Gap("cannot_measure", chute)
+    sand = chute.into.sand
+    if sand is None:
+        return Skip("no sand")
+    return check(chute.geometry.height_at(chute.end()) - sand <= max_end_mm, at=chute.end())
+```
+
+Do not turn a skip into a gap or a gap into a skip on the way, even where
+the old choice looks wrong. That changes the rule, and its owner decides it.
+`raise NoVerdict(…)` still works in a helper that returns a number.
+
+### A count that could be larger
+
+Old
+
+```python
+@rule(
+    "post.signs",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_signs", value=1, why="More than one confuses"),
+)
+def post_signs(post: Post) -> Measured:
+    """How many frames on this post carry a sign?"""
+    signs = 0
+    unknown: Frame | None = None
+    for frame in post.carries:
+        if not frame.knows(Frame.has_sign):
+            unknown = frame
+        elif frame.has_sign:
+            signs += 1
+    if unknown is not None:
+        return Measured(signs).lower_bound("missing_value", unknown)
+    return Measured(signs)
+```
+
+New
+
+```python
+@rule("post.signs", version=1, severity="warning")
+def post_signs(post: Post, max_signs: AtMost[int] = limit(1, why="More than one confuses")) -> Result:
+    """How many frames on this post carry a sign?"""
+    signs = 0
+    unknown: Frame | None = None
+    for frame in post.carries:
+        if not frame.knows(Frame.has_sign):
+            unknown = frame
+        elif frame.has_sign:
+            signs += 1
+    if unknown is not None:
+        return check(signs <= max_signs, could_grow=Gap("missing_value", unknown))
+    return check(signs <= max_signs)
+```
+
+### A helper
+
+A helper that only measures stays as it is. One that returned `Measured`
+returns `Checked` and takes the limit, with the same type as in the rule.
+
+Old
+
+```python
+@rule(
+    "frame.ends",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_posts", value=1, why="One post for each end"),
+    reach=meters(1),
+)
+def frame_ends(frame: Frame) -> Measured:
+    """How many posts stand at the start of a frame?"""
+    return _posts(frame.start())
+
+
+def _posts(end: Place) -> Measured:
+    return Measured(len(near(Post, end, meters(1)))).at(end)
+```
+
+New
+
+```python
+@rule("frame.ends", version=1, severity="warning", reach=meters(1))
+def frame_ends(frame: Frame, max_posts: AtMost[int] = limit(1, why="One post for each end")) -> Result:
+    """How many posts stand at the start of a frame?"""
+    return _posts(frame.start(), max_posts)
+
+
+def _posts(end: Place, most: AtMost[int]) -> Checked:
+    return check(len(near(Post, end, meters(1))) <= most, at=end)
+```
+
+## What stays in the old form
+
+Leave a rule alone if it uses one of these. They have no new form, and
+nothing asks you to change them.
+
+- `Band`, a forbidden band around a level.
+- `.upper_bound(…)`, and `.so_far()` after an incomplete search.
+- A path that compares only some of the limits. A new `check` compares all
+  of them each time.
+
+## Rewrite one rule
+
+You need the untouched folder, the folder you work in and a real map.
+Here they are `before/`, `park/` and `map.json` side by side.
+
+```sh
+cp -r park before
+```
+
+**1. Judge the old rules once.** Exit 4 only says that there are findings.
+If 0.1.1 is still installed somewhere, judge there too. Its report must
+be the same.
+
+```sh
+cd before
+lox judge . --map ../map.json --record-passes --json > ../before.json
+```
+
+**2. Rewrite one file** in `park/`. Leave the id, the version, the names of
+the numbers and the examples alone. Do not improve the rule on the way.
+
+**3. Check, then try the examples.** `lox check` reads the source and names
+the line of a mistake. `lox try` builds the rule and runs its examples.
+Both can tidy the file with Ruff.
+
+```sh
+cd park
+lox check .
+lox try rules/post_depth.py --map ../map.json
+```
+
+**4. Judge the same map again** and compare the reports with the script
+below. Save it as `same.py` beside the map.
+
+```sh
+cd park
+lox judge . --map ../map.json --record-passes --json > ../after.json
+python ../same.py ../before.json ../after.json
+```
+
+```python
+"""Compare two reports about one map. Print every difference."""
+
+import json
+import sys
+
+old, new = (json.load(open(name)) for name in sys.argv[1:])
+assert old["map_digest"] == new["map_digest"], "judge the same map with both"
+missing = old["builds"].keys() ^ new["builds"].keys()
+assert not missing, f"only one folder judged {', '.join(sorted(missing))}. See problems in its report"
+same = True
+for part in ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data", "tried"):
+    was, now = (list(one[part].items()) if isinstance(one[part], dict) else one[part] for one in (old, new))
+    print(part, len(was), len(now))
+    for sign, these, others in (("-", was, now), ("+", now, was)):
+        for one in these:
+            if one not in others:
+                same = False
+                print(sign, json.dumps(one, ensure_ascii=False))
+print("the same" if same else "different")
+sys.exit(not same)
+```
+
+**5. See whether the map says anything about your rule.** Two reports
+without a finding, a gap and a pass for it are equal and prove little.
+
+```sh
+grep -c "post.depth/" before.json
+```
+
+**6. Compare on invented maps too.** `lox fuzz` draws maps around the
+limits. Save this as `before.py` in `park/`. It judges each drawn map with
+the old folder.
+
+```python
+"""Judge one map from `lox fuzz` with the old folder. Print what it found for one rule."""
+
+import json
+import subprocess
+import sys
+
+folder, rule = sys.argv[1:]
+with open(f"{folder}/fuzz.json", "wb") as file:
+    file.write(sys.stdin.buffer.read())
+judge = ["lox", "judge", ".", "--map", "fuzz.json", "--json", "--make"]
+report = json.loads(subprocess.run(judge, cwd=folder, check=True, stdout=subprocess.PIPE).stdout)
+print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{rule}/")]))
+```
+
+```sh
+cd park
+lox fuzz rules/post_depth.py --against 'cmd:python before.py ../before post.depth' --seconds 100
+```
+
+It compares findings, not gaps or passes, so it comes on top of step 4. Look at
+`cases` in the answer. Read [the fuzz guide](fuzz.md) before you trust a
+short run. A compiled old rule in `--against` also works, but it counts each
+new `Skip` as a difference.
+
+**7. Go on with the next file.** Commit one rule at a time. When all are
+done, run steps 3 and 4 once more for the whole folder and with every
+profile you use, given to `lox judge` with `--profile`.
+
+## What may differ
+
+| Difference | When |
+| --- | --- |
+| `reason` in place of `measured`, `unit` and `limit` | The rule now returns `Fail` |
+| New entries under `skipped` | Only with `--record-skips` |
+| About a micrometre in a reading | A loop became `pairs` |
+| Digests under `builds` | Always |
+
+Everything else has to be the same: every key, reading, pin, limit, shown place,
+gap reason and pass. Keep `version=1` then, so that profiles and reviews
+still fit. If a verdict changes on purpose, make that a commit of its own
+and [raise the version](rule-changes.md).
+
+## Traps
+
+`lox check` stops these. Each line starts with the file and the line number.
+
+| You wrote | It says |
+| --- | --- |
+| `check(a <= x_mm and b <= y_mm)` | ``` `and` would drop a comparison. Give check(…) both, with a comma ``` |
+| A `check` with one limit of two | `Each check needs every limit of its rule` |
+| `limit(m(10), why=…)` | `say how it compares: exact=True, or round_to=mm(1)` |
+| `limit(10, …)` for a length | `max_rope_m is a Length, so give the number its unit, such as mm(10)` |
+| `round_to=mm(1)` for a limit in metres | `round_to must use the quantity and unit of the limit` |
+| `max_rope_m` with `limit(mm(10000), …)` | `max_rope_m is given in mm, so its name must end in _mm` |
+| `limit(mm(500), …)` for a count | `is a count, so mm(500) does not fit. Write a bare number` |
+| `limits={"max_end_mm": 450}` in `When` | `the exception for max_end_mm needs a number of the same kind` |
+| `limit(…)` for a plain number | `min_run_mm is no limit, so write setting(…)` |
+| `setting(…, round_to=mm(1))` | `only a limit on a quantity takes exact or round_to` |
+| `if end <= max_end_mm:` | `a comparison with the limit max_end_mm is no yes or no. Return check(…) and let the engine decide` |
+| `>=` against `AtMost` | `max_rope_m is AtMost, so compare with <=, not >=` |
+| `limit=` left on the decorator | `keep the numbers in one place. Remove limit= and numbers= from @rule` |
+| A number in the rule and in its file | `Keep the numbers in one place` |
+| `return Measured(…)` left in | `max_rope_m is declared and never checked` |
+| `return Measured.nothing()` left in | `return a check, a decision, a gap, a skip, Done() or a helper that checks the limits` |
+| `Pass()` beside a limit | `a rule with limits must return check(…). Pass or Fail would bypass a comparison` |
+| `Skip()` | `Skip needs its reason as a text: Skip("…")` |
+| `Skip` at the end after `emit` | `this rule sends its answers with emit(…), so end it with Done()` |
+| `check(…).show(end=place)` | `this check(…) is not returned, so nobody sees it` |
+| `distance = post.distance_to(other)` | `write from loxodrome.rules import distance above @rule and keep that name` |
+| `most: int` in a helper | `max_posts is AtMost[int]. Give most in _posts(…) that type to pass it on` |
+| `emit(…)` in a rule about pairs | `pairs sends each answer. Return a check instead of calling emit` |
+| `reach=` beside `pairs` | `within sets the search bounds for pairs. Leave out reach and horizon` |
+| `within` below the limit or its range | `Increase within or lower min_apart_mm` |
+| `-> Measured` on a yes or no | `write the literal value here or use a shared number` |
+
+The last one means `-> Result` is missing. Local variables must not be called
+`limit`, `check`, `distance` or `m` either, whatever the old rule called them.
+
+Nothing stops these. Only the comparison of the reports shows them.
+
+- Two limits in the other order. The finding names the other one.
+- Two readings in the other order. The gap names the other thing.
+- `exact=True` where the old rule rounded, or the other way round.
+- `Skip` for a gap, or `Gap` for a skip.
+- `at=` where the old rule had no pin.
+- `emit(frame, check(…))` where the old rule had a `lambda`. A gap on one
+  frame then takes all answers of the post.
+- A count that became `Fail` while a profile still sets its number.
+
+## Units and heights
+
+<!-- A sketch until units.md and heights.md are on main. Then link both and build a block for each. -->
+
+Slopes, speeds, areas, turns, bearings and heights are kinds of their own in
+0.2.0. An old rule that counts millimetres for each metre goes on as a count.
+
+- **Keep the reading while you rewrite.** `chute.geometry.height_at(place)` still
+  gives the length above the datum, so it still fits a limit in millimetres.
+- **The new word gives another kind.** `height_at(chute, place)` in a plain check
+  gives a `Height`. The difference of two is a length. Against a length limit
+  write `height_at(chute, place).above_datum()`.
+- **A slope is a change of its own.** `slope(fall, run)` does not round to a whole
+  millimetre for each metre, so verdicts at the limit can move. Rewrite first,
+  compare, then change the kind with a new name, a new unit and a new version.

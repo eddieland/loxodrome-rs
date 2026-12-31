@@ -1,0 +1,201 @@
+"""Build and judge every old and new rule of the guide for rules from 0.1.1."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import loxodrome.rules
+import pytest
+
+GUIDE = Path("docs/rewrite-0.2.md")
+PARK = Path("tests/rewrite")
+KINDS = ("Chute", "Frame", "Permit", "Pit", "Post")
+PAIR = re.compile(r"^Old\n\n```python\n(.*?)^```\n\nNew\n\n```python\n(.*?)^```\n", re.S | re.M)
+
+
+def pairs() -> dict[str, tuple[str, str]]:
+    """The old and the new source of each rule, by the name of its file."""
+    found = {}
+    for old, new in PAIR.findall(GUIDE.read_text()):
+        ids = [re.findall(r'@rule\(\s*"([^"]+)"', one) for one in (old, new)]
+        assert ids[0] == ids[1] and len(ids[0]) == 1, "an old and a new rule have one id"
+        found[ids[0][0].replace(".", "_")] = (old, new)
+    return found
+
+
+def source(code: str) -> str:
+    """Add the imports that the guide leaves out."""
+    words = set(re.findall(r"(?<![.\w])[A-Za-z_]+\b", re.sub(r'"[^"\n]*"', "", code)))
+    ours = sorted(words & set(loxodrome.rules.__all__))
+    kinds = [kind for kind in KINDS if kind in words]
+    return f"from loxodrome.rules import {', '.join(ours)}\n\nfrom kinds import {', '.join(kinds)}\n\n\n{code}"
+
+
+def lox(folder: Path, *args: str, status: int = 0) -> str:
+    result = subprocess.run(
+        [Path(sys.executable).parent / "lox", *args], cwd=folder, text=True, capture_output=True, timeout=300
+    )
+    assert result.returncode == status, (args, result.stdout, result.stderr)
+    return result.stdout
+
+
+def script(name: str) -> str:
+    """The text of `same.py` or `before.py` as the guide shows it."""
+    start = {"same.py": '"""Compare two reports', "before.py": '"""Judge one map from'}[name]
+    [found] = [
+        one for one in re.findall(r"^```python\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M) if one.startswith(start)
+    ]
+    return found
+
+
+def write_rules(folder: Path, side: int) -> None:
+    (folder / "rules").mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", folder)
+    for name, both in pairs().items():
+        examples = (PARK / "examples" / f"{name}.txt").read_text()
+        if side and name == "permit_signed":
+            examples = examples.replace('fails("P", 1)', 'fails("P", "not signed")')
+        (folder / "rules" / f"{name}.py").write_text(f"{source(both[side] + examples)}")
+    [numbers] = re.findall(r"^```toml\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M)
+    (folder / "rules" / "post_load.toml").write_text(numbers)
+
+
+@pytest.fixture(scope="module")
+def place(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The two folders, the maps and the scripts, laid out as in the guide."""
+    root = tmp_path_factory.mktemp("rewrite")
+    write_rules(root / "before", 0)
+    write_rules(root / "park", 1)
+    (root / "same.py").write_text(script("same.py"))
+    (root / "park" / "before.py").write_text(script("before.py"))
+    whole = json.loads((PARK / "map.json").read_text())
+    (root / "map.json").write_text(json.dumps(whole))
+    # Without the posts of one frame nothing that hangs on a post is known for sure.
+    [frame] = [one for one in whole["frame"] if one["id"] == "R"]
+    del frame["posts"]
+    (root / "gaps.json").write_text(json.dumps(whole))
+    return root
+
+
+def same(root: Path, *reports: str) -> tuple[int, str]:
+    result = subprocess.run([sys.executable, "same.py", *reports], cwd=root, text=True, capture_output=True, timeout=60)
+    assert not result.stderr
+    return result.returncode, result.stdout
+
+
+@pytest.mark.parametrize("name", ["map", "gaps"])
+def test_old_and_new_rules_report_the_same(place: Path, name: str) -> None:
+    said = {}
+    for folder in ("before", "park"):
+        text = lox(place / folder, "judge", ".", "--map", f"../{name}.json", "--record-passes", "--json", status=4)
+        (place / f"{folder}.{name}.json").write_text(text)
+        said[folder] = json.loads(text)
+        assert len(said[folder]["builds"]) == len(pairs()) and not said[folder]["problems"]
+    status, text = same(place, f"before.{name}.json", f"park.{name}.json")
+    changed = [line for line in text.splitlines() if line[0] in "+-"]
+    assert status == 1 and [line[0] for line in changed] == ["-", "+"], text
+    old, new = (json.loads(line[2:]) for line in changed)
+    assert (old["key"], old["measured"], new["key"], new["reason"]) == (
+        "permit.signed/Y",
+        1,
+        "permit.signed/Y",
+        "not signed",
+    )
+    assert same(place, f"park.{name}.json", f"park.{name}.json")[0] == 0
+    if name == "gaps":
+        assert len(said["park"]["gaps"]) > 20
+        return
+    found = {one["rule"] for one in said["park"]["findings"]}
+    passed = {key.split("/")[0] for key in said["park"]["passed"]}
+    assert found == passed == said["park"]["builds"].keys(), "each rule has a finding and a pass on the map"
+
+
+def test_only_the_new_rules_name_their_skips(place: Path) -> None:
+    text = lox(place / "park", "judge", ".", "--map", "../map.json", "--record-skips", "--json", status=4)
+    assert {one["reason"] for one in json.loads(text)["skipped"]} >= {"short ride"}
+    text = lox(place / "before", "judge", ".", "--map", "../map.json", "--record-skips", "--json", status=4)
+    assert not json.loads(text)["skipped"]
+
+
+def fuzz(root: Path, rule: str, status: int) -> dict:
+    against = f"cmd:{sys.executable} before.py ../before {rule}"
+    file = f"rules/{rule.replace('.', '_')}.py"
+    text = lox(
+        root / "park", "--json", "fuzz", file, "--against", against, "--seed", "17", "--cases", "6", status=status
+    )
+    [said] = json.loads(text)["rules"]
+    return said
+
+
+def test_fuzz_compares_with_the_old_folder(place: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:{Path('/usr/bin')}:/bin")
+    said = fuzz(place, "chute.run", 0)
+    assert said["checks"]["against"] == 6 and not said["faulty"]
+    file = place / "park" / "rules" / "post_depth.py"
+    right = file.read_text()
+    try:
+        file.write_text(right.replace("mm(600)", "mm(601)"))
+        fuzz(place, "post.depth", 1)
+    finally:
+        file.write_text(right)
+
+
+# The file, what stands there and what somebody writes in its place, in the order of the table in the guide.
+WRONG = [
+    ("chute_run", "start <= max_start_mm, end", "start <= max_start_mm and end"),
+    ("chute_run", ", end <= max_end_mm)", ")"),
+    ("chute_rope", "m(10), round_to=m(1), ", "m(10), "),
+    ("chute_rope", "m(10), ", "10, "),
+    ("chute_rope", "round_to=m(1)", "round_to=mm(1)"),
+    ("chute_rope", "m(10), round_to=m(1)", "mm(10000), round_to=mm(1)"),
+    ("chute_grade", "limit(500, ", "limit(mm(500), "),
+    ("chute_run", '": mm(450)', '": 450'),
+    ("chute_run", "setting(mm(1000)", "limit(mm(1000), round_to=mm(1)"),
+    ("chute_run", "setting(mm(1000)", "setting(mm(1000), round_to=mm(1)"),
+    ("chute_run", "if chute.length() < min_run_mm", "if chute.geometry.height_at(chute.end()) <= max_end_mm"),
+    ("chute_rope", "<= max_rope_m", ">= max_rope_m"),
+    (
+        "chute_rope",
+        'severity="warning"',
+        'severity="warning", limit=AtMost("max_rope_m", Length, value=10, why="Sags")',
+    ),
+    ("post_load", "limit()", 'limit(2, why="Two frames")'),
+    ("chute_rope", "check(chute.length() <= max_rope_m)", "Measured(chute.length())"),
+    ("chute_run", 'Skip("short ride")', "Measured.nothing()"),
+    ("chute_run", 'Skip("short ride")', "Pass()"),
+    ("chute_run", 'Skip("short ride")', "Skip()"),
+    ("post_room", "Done()", 'Skip("no frame")'),
+    ("post_room", "at=frame.nearest(post.place()))", "at=frame.nearest(post.place())).show(end=post.place())"),
+    ("chute_rope", "return check(chute", "distance = chute.length()\n    return check(chute"),
+    ("frame_ends", "most: AtMost[int]", "most: int"),
+    ("post_pair", "return check", "emit(other, check(distance(post, other) >= min_apart_mm))\n    return check"),
+    ("post_pair", "within=m(2))", "within=m(2)), reach=m(2)"),
+    ("post_pair", "within=m(2))", "within=m(1))"),
+    ("permit_signed", "-> Result", "-> Measured"),
+]
+
+
+def test_the_refusals_in_the_guide_are_the_words_of_lox_check(place: Path, tmp_path: Path) -> None:
+    [table] = re.findall(r"^\| You wrote \|.*\n\| --- .*\n((?:\|.*\n)+)", GUIDE.read_text(), re.M)
+    said = [row.rsplit(" | ", 1)[1].removesuffix(" |").strip("`").strip() for row in table.splitlines()]
+    assert len(said) == len(WRONG)
+
+    def check(at: int) -> str:
+        name, right, wrong = WRONG[at]
+        folder = tmp_path / str(at)
+        (folder / "rules").mkdir(parents=True)
+        shutil.copy(PARK / "schema.toml", folder)
+        if name == "post_load":
+            shutil.copy(place / "park" / "rules" / "post_load.toml", folder / "rules")
+        _, _, rest = (place / "park" / "rules" / f"{name}.py").read_text().partition("\n\n\n@rule")
+        assert rest.count(right) == 1, (name, right)
+        (folder / "rules" / f"{name}.py").write_text(source("@rule" + rest.replace(right, wrong)))
+        return " ".join(lox(folder, "--text", "check", ".", status=1).split())
+
+    with ThreadPoolExecutor(2) as pool:
+        for want, got in zip(said, pool.map(check, range(len(WRONG))), strict=True):
+            assert want in got
