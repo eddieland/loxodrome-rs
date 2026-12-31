@@ -45,6 +45,36 @@ Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, t
 Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
 To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
 
+## Try a candidate folder
+
+Run two trusted Python projects against one snapshot. Each build can
+generate kinds and apply Ruff fixes, just as on judge. Start where package
+imports begin. A project using `from kinds import Post` runs inside its own
+folder, so both can use the same names.
+
+```sh
+lox shadow park candidate --map park.json --text
+lox shadow park candidate --map park.json --json > comparison.json
+```
+
+Only the active judgement sets the [exit code](#exit-codes-and-incomplete-runs).
+A setup error in either folder gives 2. Check `incomplete` even on exit 0.
+Read `active` and `candidate` for both full reports, including `builds`,
+`tried` and each judge's `cli.exit`. The command records passes and skips.
+It reads the original map once and keeps both reports in memory.
+
+In `changes` look up the whole escaped `key` and the `trial` flag.
+Each side gives the observations with their counts. A version bump alone
+leaves a finding `same`. A different reading, limit, reason or other evidence
+makes it `changed`. A candidate finding can be `new` even when both totals
+agree. Only matching recorded passes make a finding `gone`. They show what
+the candidate decided about the same park. Nothing on the map moved.
+
+A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
+`review` when a key disappears or repetitions cannot be paired safely.
+Identical pass groups take no line. Check both sides for missing tables,
+unmeasured rules and absent columns even when there are no keys to list.
+
 ## Judge only some rows
 
 Load the rows to judge together with everything around them. Then choose

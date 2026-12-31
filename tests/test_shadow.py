@@ -1,7 +1,10 @@
 """Compare the park reports without compiling rules or starting a subprocess."""
 
+from pathlib import Path
 from typing import Any
 
+import pytest
+from loxodrome.rules import command, shadow
 from loxodrome.rules.shadow.compare import compare
 
 KEY = "post.near/B/P"
@@ -75,3 +78,39 @@ def test_no_verdict_never_proves_a_pass() -> None:
 def test_refusal_does_not_turn_one_side_into_new_findings() -> None:
     result = compare(dict(problems=[dict(fatal=True)]), dict(findings=[POST]))
     assert result["incomplete"] and not result["changes"]
+
+
+def test_active_exit_and_one_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "park.json"
+    seen: list[bytes] = []
+
+    def judge(folder: Path, snapshot: Path, digest: str) -> dict[str, Any]:
+        seen.append(snapshot.read_bytes())
+        source.write_bytes(b"changed")
+        if folder == Path("park"):
+            return dict(cli=dict(exit=0, problems=[]), findings=[], gaps=[], stopped=[], passed=[KEY])
+        return dict(
+            cli=dict(exit=1, problems=[]),
+            findings=[POST],
+            gaps=[GAP],
+            stopped=[dict(rule="post.clear", why="budget")],
+            missing_tables=dict(net=["post.near"]),
+        )
+
+    monkeypatch.setattr(shadow, "_judge", judge)
+    source.write_bytes(b"survey")
+    assert command.run(["shadow", "park", "candidate", "--map", str(source)], "text", "--text") == 0
+    text = capsys.readouterr().out
+    assert seen == [b"survey", b"survey"]
+    for evidence in (
+        "Comparison incomplete",
+        "candidate stopped post.clear",
+        "missing_tables",
+        "net",
+        KEY,
+        "missing_value",
+        "1493 mm",
+    ):
+        assert evidence in text

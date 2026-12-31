@@ -1,1 +1,70 @@
 """Judge two folders on one map and compare the evidence for each key."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+
+from .compare import Record, compare
+from .display import lines
+
+
+def run(args: argparse.Namespace) -> int:
+    """Use judge's own builds, diagnostics and exits on a single snapshot."""
+    rows = args.map.read_bytes()
+    digest = core.digest(rows)
+    with TemporaryDirectory(prefix="lox_shadow_") as private:
+        snapshot = Path(private).resolve() / "map.json"
+        snapshot.write_bytes(rows)
+        active = _judge(args.active, snapshot, digest)
+        candidate = _judge(args.candidate, snapshot, digest)
+    result = compare(active, candidate)
+    result.update(active=active, candidate=candidate, map_digest=digest)
+    args.result = result
+    for role in ("active", "candidate"):
+        # The child's suggested command points into the private directory.
+        cli = result[role]["cli"]
+        cli["next"] = "lox help judge"
+        for issue in cli["problems"]:
+            if issue.get("file") == str(snapshot):
+                issue["file"] = str(args.map)
+            args.issues.append(dict(issue, message=f"{role}: {issue['message']}"))
+    if not args.structured:
+        print("\n".join(lines(result)))
+    return int(active["cli"]["exit"])
+
+
+def _judge(folder: Path, snapshot: Path, digest: str) -> Record:
+    # Separate interpreters isolate imports, in particular two projects
+    # that both use "from kinds import Post" and the same helper names.
+    if not (folder / "schema.toml").is_file():
+        raise SchemaError(f"{folder} has no schema.toml")
+    local = any(
+        re.search(rb"(?m)^\s*(?:from\s+kinds\s+import|import\s+kinds\b)", file.read_bytes())
+        for file in (folder / "rules").glob("*.py")
+    )
+    command = [sys.executable, "-c", "from loxodrome.console import main; raise SystemExit(main())"]
+    flags = ["--json", "judge", "--record-passes", "--record-skips", f"--map={snapshot}", "--"]
+    child = subprocess.run(
+        [*command, *flags, "." if local else str(folder)], cwd=folder if local else None, stdout=subprocess.PIPE
+    )
+    if child.returncode == 130:
+        raise KeyboardInterrupt
+    try:
+        report: Record = json.loads(child.stdout)
+    except ValueError:
+        raise SchemaError(f"{folder}: judge gave no readable report (exit {child.returncode}).") from None
+    if child.returncode not in (0, 1, 3, 4) or "findings" not in report:
+        why = " ".join(issue["message"] for issue in report["cli"]["problems"])
+        raise SchemaError(f"{folder}: {why or 'judge gave no report'}")
+    if report.get("map_digest", digest) != digest:
+        raise SchemaError(f"{folder}: the map changed during judgement.")
+    return report

@@ -1,0 +1,55 @@
+"""Read the two sides of a shadow comparison."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+
+from .compare import Record
+
+
+def lines(result: Record) -> Iterator[str]:
+    """Show missing evidence even when neither rule produced a key."""
+    yield f"Map {result['map_digest']} · Only active findings and stops count."
+    if result["incomplete"]:
+        yield "Comparison incomplete. Check the evidence below."
+    for role in ("active", "candidate"):
+        report = result[role]
+        yield (
+            f"{role} · judge exit {report['cli']['exit']} · findings {len(report['findings'])}"
+            f" · gaps {len(report['gaps'])} · stopped {len(report['stopped'])}"
+        )
+        for label, part in ((role, report), (role + " trial", report.get("tried", {}))):
+            for problem in part.get("problems", []):
+                yield f"  {label} refused map · {problem['text']}"
+            for stop in part.get("stopped", []):
+                yield f"  {label} stopped {stop.get('rule') or stop.get('file')} · {stop['why']}"
+            for field in ("missing_tables", "not_in_data", "unmeasured"):
+                if part.get(field):
+                    yield f"  {label} {field} · {json.dumps(part[field], ensure_ascii=False)}"
+    for row in result["changes"]:
+        trial = "trial " if row["trial"] else ""
+        yield f"{trial}{row['change']}  {row['key']}  {label_for(row['active'])} → {label_for(row['candidate'])}"
+
+
+def label_for(items: list[Record]) -> str:
+    """Keep counts and the literal evidence behind each label."""
+    return " / ".join(_label(item) for item in items) or "no record"
+
+
+def _label(item: Record) -> str:
+    state = item["state"]
+    count = f" × {item['count']}" if item.get("count", 1) > 1 else ""
+    if state in ("pass", "stopped"):
+        return state + count
+    if state != "finding":
+        about = f" ({item['about']})" if "about" in item else ""
+        return f"{state} · {item['reason']}{about}{count}"
+    where = " · no place" if item.get("no_place") else ""
+    if "measured" not in item:
+        return f"{item.get('reason') or item.get('detail', state)}{where}{count}"
+    limit = item["limit"]
+    unit = f" {item['unit']}" if item["unit"] else ""
+    bound = f"{item['bound']} bound " if "bound" in item else ""
+    upper = f" to {limit['upper']['value']}" if "upper" in limit else ""
+    return f"{bound}{item['measured']}{unit} · {limit['name']} {limit['value']}{upper}{unit}{where}{count}"
