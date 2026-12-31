@@ -1,6 +1,6 @@
-//! The report as JSON and as text. The shared form is made of numbers and of
-//! words that stand in this file or name what the engine offers to every rule.
-//! Names of the author come only from [`Report::local`].
+//! The report as JSON, with all names, and either form of it as text. Names
+//! leave the JSON in [`anonymous`](super::anonymous), and text says only what
+//! the JSON holds.
 
 use std::fmt::Write;
 
@@ -10,18 +10,18 @@ use serde_json::{Value, json};
 use super::bounds::{Split, Time};
 use super::repeats::Spread;
 use super::trace::From;
-use super::{One, Report, work_of};
+use super::{CHANGES, One, Report, work_of};
 use crate::report::round;
 
 /// Goes up when a field goes or means something else.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 /// Groups of rules that ask the same are listed up to so many.
 const GROUPS: usize = 12;
 
 impl Report {
-  /// Counts, times, ratios and numbers of rules. Nothing in it tells what the
-  /// rules or the map are about.
-  pub fn shared(&self) -> Value {
+  /// Everything, with the names of rules, files, kinds and fields. A new field
+  /// stays out of the anonymous form until somebody allows it there.
+  pub fn json(&self) -> Value {
     let whole = self.whole.ms;
     let share = |ms: f64| if whole > 0.0 { round(ms / whole) } else { 0.0 };
     let words = self.words.iter().zip(WORDS).filter(|((calls, _), _)| *calls > 0);
@@ -31,20 +31,16 @@ impl Report {
       })
       .collect();
     words.sort_by(|one, other| other["calls"].as_u64().cmp(&one["calls"].as_u64()));
-    let options: Vec<_> = self
-      .choices
-      .iter()
-      .map(|choice| {
-        json!({
-          "option": choice.name,
-          "ceiling_ms": choice.ceiling.ok().map(round),
-          "ceiling_share": choice.ceiling.ok().map(share),
-          "cannot_tell": choice.ceiling.err().map(super::Unsure::why),
-          "reasoning": choice.why,
-          "overlaps": choice.overlaps,
-        })
+    let options = CHANGES.iter().zip(self.ceilings).map(|(change, ceiling)| {
+      json!({
+        "option": change.name,
+        "ceiling_ms": ceiling.ok().map(round),
+        "ceiling_share": ceiling.ok().map(share),
+        "cannot_tell": ceiling.err().map(super::Unsure::why),
+        "reasoning": change.why,
+        "overlaps": change.overlaps,
       })
-      .collect();
+    });
     let groups = self.shared.iter().take(GROUPS).map(|group| {
       let rules: Vec<_> = group.rules.iter().map(|rule| rule + 1).collect();
       json!({"rules": rules, "served": group.served, "time": time(group.time)})
@@ -55,19 +51,21 @@ impl Report {
         .map(|(rule, search)| json!({"rule": rule + 1, "search": search + 1}))
         .collect()
     });
-    let (runs, set_aside) = self.options;
     json!({
       "experimental": true,
       "format": FORMAT,
+      "has_names": true,
+      "map": self.options.map,
+      "set_aside": self.options.set_aside,
       "set": {
         "rules": self.rules.len(),
         "stopped": self.rules.iter().filter(|one| one.has_stopped).count(),
-        "set_aside": set_aside,
+        "set_aside": self.options.set_aside.len(),
         "things": self.things,
       },
       "clock": {
-        "clean_runs": runs,
-        "clocked_runs": runs,
+        "clean_runs": self.options.runs,
+        "clocked_runs": self.options.runs,
         "uneven": round(self.noise),
         "clock_ns": round(self.costs.clock.ms * 1e6),
         "word_ns": nanoseconds(self.costs.word),
@@ -80,7 +78,7 @@ impl Report {
         "assembling": time(self.joining),
         "split": split(&self.split),
       },
-      "options": options,
+      "options": options.collect::<Value>(),
       "searches": {
         "calls": self.repeats.calls,
         "again_in_one_rule": self.repeats.within_rule,
@@ -94,35 +92,6 @@ impl Report {
       "rules": self.rules.iter().enumerate().map(|(at, one)| rule(at, one)).collect::<Value>(),
     })
   }
-
-  /// Names for the numbers in [`shared`](Self::shared). Keep it to yourself.
-  pub fn local(&self) -> Value {
-    let one = |(at, one): (usize, &One)| {
-      let searches = one.code.searches.iter().enumerate().map(|(at, search)| {
-        let from = search.from.map(|from| match from {
-          From::Place(end, position) => json!({"of": of(end), "position": position}),
-          From::Thing(end) => json!({"of": of(end)}),
-        });
-        json!({
-          "search": at + 1, "word": search.word, "from": from, "kinds": search.kinds,
-          "within_m": search.within.map(|within| within / 1e6),
-        })
-      });
-      let measures = one
-        .code
-        .own_measures
-        .iter()
-        .map(|(name, sites, when)| json!({"name": name, "sites": sites, "when": when.name()}));
-      json!({
-        "rule": at + 1, "id": one.id, "searches": searches.collect::<Value>(), "measures": measures.collect::<Value>(),
-      })
-    };
-    self.rules.iter().enumerate().map(one).collect()
-  }
-}
-
-const fn of(end: u8) -> &'static str {
-  if end == 0 { "it" } else { "the other end" }
 }
 
 /// Without a number that the noise could have made up.
@@ -144,7 +113,6 @@ fn split(split: &Split) -> Value {
 }
 
 fn rule(at: usize, one: &One) -> Value {
-  let known = |is_known| if is_known { "known" } else { "unknown" };
   let searches = one.code.searches.iter().enumerate().map(|(at, search)| {
     json!({
       "search": at + 1,
@@ -156,8 +124,14 @@ fn rule(at: usize, one: &One) -> Value {
         Some(From::Place(..)) => "a position of the other end",
         None => "unknown",
       },
-      "kinds": known(search.kinds.is_some()),
-      "reach": known(search.within.is_some()),
+      "position": match search.from {
+        Some(From::Place(_, position)) => Some(position),
+        _ => None,
+      },
+      "kinds_known": search.kinds.is_some(),
+      "kinds": search.kinds,
+      "reach_known": search.within.is_some(),
+      "reach_m": search.within.map(|within| within / 1e6),
       "when": search.when.name(),
     })
   });
@@ -166,12 +140,23 @@ fn rule(at: usize, one: &One) -> Value {
     .measures
     .iter()
     .map(|(word, sites, when)| json!({"word": word, "sites": sites, "when": when.name()}));
+  let own_measures = one
+    .code
+    .own_measures
+    .iter()
+    .map(|(name, sites, when)| json!({"name": name, "sites": sites, "when": when.name()}));
   let mut out = json!({
     "rule": at + 1,
+    "id": one.id,
+    "file": one.code.file,
+    "kind": one.code.kind,
+    "link": one.code.link,
+    "fields": one.code.fields,
+    "has_all_fields": one.code.has_all_fields,
     "judges": one.code.judges,
     "searches": searches.collect::<Value>(),
     "measures": measures.collect::<Value>(),
-    "own_measures": one.code.own_measures.len(),
+    "own_measures": own_measures.collect::<Value>(),
     "stopped": one.has_stopped,
   });
   if !one.has_stopped {
@@ -237,36 +222,49 @@ fn percent(share: f64) -> String {
   format!("{:.0}%", share * 100.0)
 }
 
-/// Write the shared form for people. Pass the local one to add the names.
-pub fn text(shared: &Value, local: Option<&Value>) -> String {
+/// Write the JSON for people, with the names that are in it.
+pub fn text(report: &Value) -> String {
   let mut out = String::new();
   // Writing to a String cannot fail.
-  let _ = write_text(&mut out, shared, local);
+  let _ = write_text(&mut out, report);
   out
 }
 
-fn write_text(out: &mut String, shared: &Value, local: Option<&Value>) -> std::fmt::Result {
-  let (set, clock, times) = (&shared["set"], &shared["clock"], &shared["time"]);
+fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
+  let (set, clock, times) = (&report["set"], &report["clock"], &report["time"]);
   let whole = number(&times["whole"]["ms"]);
   writeln!(
     out,
     "EXPERIMENTAL: this report can change or go. It holds ceilings, and no promises."
   )?;
+  let has_names = report["has_names"] == true;
+  let about = if has_names {
+    "It has the names of your rules. To hand it on, write a file without them with --share FILE."
+  } else {
+    "Rules have numbers here. Names of rules, files, kinds and fields are left out."
+  };
+  writeln!(out, "{about}")?;
   writeln!(
     out,
-    "\n{} rules on {} things: {} ms ± {}",
+    "\n{} rules on {} things{}: {} ms ± {}",
     set["rules"],
     set["things"],
+    report["map"]
+      .as_str()
+      .map_or_else(String::new, |map| format!(" of {map}")),
     short(whole),
     short(number(&times["whole"]["noise_ms"]))
   )?;
   for (count, what) in [
-    (&set["stopped"], "stopped and are"),
-    (&set["set_aside"], "did not build and are"),
+    (&set["stopped"], "Stopped, and in no time or count below"),
+    (&set["set_aside"], "Did not build, and not among these rules"),
   ] {
     if number(count) > 0.0 {
-      writeln!(out, "{count} of them {what} in no time or count below")?;
+      writeln!(out, "{what}: {count}")?;
     }
+  }
+  for file in array(&report["set_aside"]).filter_map(Value::as_str) {
+    writeln!(out, "  {file}")?;
   }
   writeln!(
     out,
@@ -307,9 +305,9 @@ fn write_text(out: &mut String, shared: &Value, local: Option<&Value>) -> std::f
   writeln!(
     out,
     "  Crossing is {} calls at {} ns and {} judgements at {} ns, both timed with modules that do nothing else.",
-    array(&shared["words"]).map(|one| number(&one["calls"])).sum::<f64>(),
+    array(&report["words"]).map(|one| number(&one["calls"])).sum::<f64>(),
     clock["word_ns"]["ns"],
-    array(&shared["rules"]).map(|one| number(&one["judged"])).sum::<f64>(),
+    array(&report["rules"]).map(|one| number(&one["judged"])).sum::<f64>(),
     clock["judgement_ns"]["ns"]
   )?;
   writeln!(
@@ -331,7 +329,7 @@ fn write_text(out: &mut String, shared: &Value, local: Option<&Value>) -> std::f
   )?;
 
   writeln!(out, "\nWHAT EACH OPTION COULD SAVE AT MOST")?;
-  for one in array(&shared["options"]) {
+  for one in array(&report["options"]) {
     let name = one["option"].as_str().unwrap_or_default();
     let what = match one["cannot_tell"].as_str() {
       Some(why) => format!("cannot tell: {why}"),
@@ -351,9 +349,9 @@ fn write_text(out: &mut String, shared: &Value, local: Option<&Value>) -> std::f
     }
   }
 
-  write_searches(out, &shared["searches"])?;
+  write_searches(out, report)?;
   writeln!(out, "\nCALLS BY WORD OF THE ENGINE")?;
-  for one in array(&shared["words"]) {
+  for one in array(&report["words"]) {
     let (word, work) = (
       one["word"].as_str().unwrap_or_default(),
       one["work"].as_str().unwrap_or("new"),
@@ -365,10 +363,11 @@ fn write_text(out: &mut String, shared: &Value, local: Option<&Value>) -> std::f
       short(number(&one["ms"]).max(0.0))
     )?;
   }
-  write_rules(out, shared, local)
+  write_rules(out, report)
 }
 
-fn write_searches(out: &mut String, searches: &Value) -> std::fmt::Result {
+fn write_searches(out: &mut String, report: &Value) -> std::fmt::Result {
+  let searches = &report["searches"];
   writeln!(out, "\nSEARCHES THAT REPEAT ON THIS MAP")?;
   let (calls, inside, between) = (
     &searches["calls"],
@@ -389,7 +388,7 @@ fn write_searches(out: &mut String, searches: &Value) -> std::fmt::Result {
     writeln!(
       out,
       "  {}: {served} need not have been, {} ms",
-      rules(array(&group["rules"])),
+      rules(report, array(&group["rules"])),
       milliseconds(&group["time"])
     )?;
   }
@@ -401,7 +400,7 @@ fn write_searches(out: &mut String, searches: &Value) -> std::fmt::Result {
   for group in array(&searches["one_could_serve_by_code"]) {
     has_any = true;
     let all: Vec<_> = array(group)
-      .map(|one| format!("rule {} search {}", one["rule"], one["search"]))
+      .map(|one| format!("rule {} search {}", named(report, &one["rule"]), one["search"]))
       .collect();
     writeln!(out, "  {}", all.join(", "))?;
   }
@@ -411,22 +410,33 @@ fn write_searches(out: &mut String, searches: &Value) -> std::fmt::Result {
   Ok(())
 }
 
-fn rules<'a>(all: impl Iterator<Item = &'a Value>) -> String {
-  let all: Vec<_> = all.map(ToString::to_string).collect();
+/// The number of a rule, and its id if the report has names.
+fn named(report: &Value, number: &Value) -> String {
+  let one = array(&report["rules"]).find(|one| one["rule"] == *number);
+  match one.and_then(|one| one["id"].as_str()) {
+    Some(id) => format!("{number} {id}"),
+    None => number.to_string(),
+  }
+}
+
+fn rules<'a>(report: &Value, all: impl Iterator<Item = &'a Value>) -> String {
+  let all: Vec<_> = all.map(|number| named(report, number)).collect();
   format!("{} {}", if all.len() == 1 { "rule" } else { "rules" }, all.join(", "))
 }
 
-fn write_rules(out: &mut String, shared: &Value, local: Option<&Value>) -> std::fmt::Result {
+fn write_rules(out: &mut String, report: &Value) -> std::fmt::Result {
   writeln!(out, "\nEACH RULE")?;
   writeln!(
     out,
     "  {:>4} {:<7}{:>9}{:>8}{:>10}{:>9} {:>9}{:>9}{:>9}{:>9}{:>9}  found",
     "rule", "judges", "judged", "starts", "words", "ms", "search", "measure", "read", "crossing", "own"
   )?;
-  for one in array(&shared["rules"]) {
+  for one in array(&report["rules"]) {
     let judges = one["judges"].as_str().unwrap_or_default();
+    let id = one["id"].as_str().unwrap_or_default();
     if one["stopped"] == true {
-      writeln!(out, "  {:>4} {judges:<7}  stopped", count(&one["rule"]))?;
+      let line = format!("  {:>4} {judges:<7}  {:<100}{id}", count(&one["rule"]), "stopped");
+      writeln!(out, "{}", line.trim_end())?;
       continue;
     }
     let part = |name: &str| milliseconds(&one["split"][name]);
@@ -435,9 +445,8 @@ fn write_rules(out: &mut String, shared: &Value, local: Option<&Value>) -> std::
     } else {
       format!("{} (most {})", one["found"]["median"], one["found"]["most"])
     };
-    writeln!(
-      out,
-      "  {:>4} {judges:<7}{:>9}{:>8}{:>10}{:>9} {:>9}{:>9}{:>9}{:>9}{:>9}  {found}",
+    let line = format!(
+      "  {:>4} {judges:<7}{:>9}{:>8}{:>10}{:>9} {:>9}{:>9}{:>9}{:>9}{:>9}  {found:<18}{id}",
       count(&one["rule"]),
       count(&one["judged"]),
       count(&one["starts"]),
@@ -448,72 +457,71 @@ fn write_rules(out: &mut String, shared: &Value, local: Option<&Value>) -> std::
       part("read"),
       part("crossing"),
       part("own")
-    )?;
+    );
+    writeln!(out, "{}", line.trim_end())?;
   }
   writeln!(out, "\nWHAT THE CODE OF EACH RULE SAYS")?;
-  for (at, one) in array(&shared["rules"]).enumerate() {
-    let names = local.map(|local| &local[at]);
-    let id = names
-      .and_then(|names| names["id"].as_str())
-      .map_or_else(String::new, |id| format!(" {id}"));
-    writeln!(
-      out,
-      "  rule {}{id} judges {}",
-      one["rule"],
-      one["judges"].as_str().unwrap_or_default()
-    )?;
-    for (at, search) in array(&one["searches"]).enumerate() {
-      let text = |name: &str| search[name].as_str().unwrap_or_default();
-      write!(
-        out,
-        "    search {} {} from {}, kinds {}, reach {}, {}",
-        search["search"],
-        text("word"),
-        text("from"),
-        text("kinds"),
-        text("reach"),
-        text("when")
-      )?;
-      if let Some(names) = names {
-        let one = &names["searches"][at];
-        let reach = one["within_m"]
-          .as_f64()
-          .map_or_else(|| "?".to_owned(), |within| format!("{within} m"));
-        write!(out, ": {} within {reach}", one["kinds"].as_str().unwrap_or("?"))?;
-      }
-      writeln!(out)?;
-    }
-    let measures: Vec<_> = array(&one["measures"])
-      .map(|one| {
-        format!(
-          "{} ({})",
-          one["word"].as_str().unwrap_or_default(),
-          one["when"].as_str().unwrap_or_default()
-        )
-      })
-      .collect();
-    for line in wrapped(&measures.join(", "), 100) {
-      writeln!(out, "    measures {line}")?;
-    }
-    if number(&one["own_measures"]) > 0.0 {
-      let named: Vec<_> = names
-        .into_iter()
-        .flat_map(|names| array(&names["measures"]))
-        .filter_map(|one| one["name"].as_str())
-        .collect();
-      writeln!(
-        out,
-        "    and {} of the schema {}",
-        one["own_measures"],
-        named.join(", ")
-      )?;
-    }
+  for one in array(&report["rules"]) {
+    write_code(out, report, one)?;
   }
-  if local.is_some() {
+  Ok(())
+}
+
+fn write_code(out: &mut String, report: &Value, one: &Value) -> std::fmt::Result {
+  let judges = one["judges"].as_str().unwrap_or_default();
+  let rule = named(report, &one["rule"]);
+  write!(out, "  rule {rule} judges {judges}")?;
+  if let (Some(kind), Some(file)) = (one["kind"].as_str(), one["file"].as_str()) {
+    let link = one["link"].as_str().map_or_else(String::new, |link| format!(".{link}"));
+    write!(out, " of {kind}{link}, in {file}")?;
+  }
+  writeln!(out)?;
+  let mut fields: Vec<_> = array(&one["fields"]).filter_map(Value::as_str).collect();
+  if one["has_all_fields"] == false {
+    fields.push("others that it works out");
+  }
+  for line in wrapped(&fields.join(", "), 100) {
+    writeln!(out, "    fields {line}")?;
+  }
+  for search in array(&one["searches"]) {
+    let text = |name: &str| search[name].as_str().unwrap_or_default();
+    // The name if there is one, or else whether the code tells it.
+    let or_known = |name: Option<String>, is_known: &str| {
+      name.unwrap_or_else(|| if search[is_known] == true { "known" } else { "unknown" }.to_owned())
+    };
     writeln!(
       out,
-      "\nThis form has names in it. Leave out --names for one to hand on."
+      "    search {} {} from {}{}, kinds {}, reach {}, {}",
+      search["search"],
+      text("word"),
+      text("from"),
+      search["position"]
+        .as_i64()
+        .map_or_else(String::new, |at| format!(" ({at})")),
+      or_known(search["kinds"].as_str().map(str::to_owned), "kinds_known"),
+      or_known(
+        search["reach_m"].as_f64().map(|reach| format!("{reach} m")),
+        "reach_known"
+      ),
+      text("when")
     )?;
+  }
+  let measures: Vec<_> = array(&one["measures"])
+    .map(|one| {
+      let text = |name: &str| one[name].as_str().unwrap_or_default();
+      format!("{} ({})", text("word"), text("when"))
+    })
+    .collect();
+  for line in wrapped(&measures.join(", "), 100) {
+    writeln!(out, "    measures {line}")?;
+  }
+  let own = array(&one["own_measures"]).count();
+  if own > 0 {
+    let names: Vec<_> = array(&one["own_measures"])
+      .filter_map(|one| one["name"].as_str())
+      .collect();
+    let line = format!("    and {own} of the schema {}", names.join(", "));
+    writeln!(out, "{}", line.trim_end())?;
   }
   Ok(())
 }

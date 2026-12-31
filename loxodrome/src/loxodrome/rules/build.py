@@ -74,7 +74,10 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             )
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
-            parser.add_argument("--names", action="store_true", help="with a folder, add rule ids, kinds and distances")
+            parser.add_argument(
+                "--share", type=Path, metavar="FILE", help="with a folder, write a new file without names and print it"
+            )
+            parser.add_argument("--anonymous", action="store_true", help="with a folder, leave names out of --json")
         if name == "report":
             from loxodrome.rules.report.louvre import arguments as publish_arguments
 
@@ -111,8 +114,11 @@ def run(args: argparse.Namespace) -> int:
     multi = args.command == "judge" or export
     directory = args.command in ("compile", "try", "profile") and args.rule.is_dir()
     lines = args.command == "profile" and not directory
-    if args.command == "profile" and (args.against if directory else args.names):
-        raise SchemaError("--against compares one rule." if directory else "--names is for a folder.")
+    if args.command == "profile":
+        if args.against if directory else args.share or args.anonymous:
+            raise SchemaError("--against compares one rule." if directory else "--share and --anonymous take a folder.")
+        if args.anonymous and not args.json:
+            raise SchemaError("--anonymous goes with --json. For a file without names give --share FILE.")
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
     if multi or directory:
         if not (use / "schema.toml").is_file():
@@ -264,10 +270,13 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         flags.append("--json")
     if directory:
-        # The numbers can be handed on, so names of files stay on stderr.
-        flags = ["--set", *flags, "--set-aside", str(len(batch.errors) if batch else 0)]
-        if args.names:
-            flags.append("--names")
+        flags.insert(0, "--set")
+        for path in batch.errors if batch else ():
+            flags.extend(["--set-aside", str(path)])
+        if args.anonymous:
+            flags.append("--anonymous")
+        if args.share:
+            flags.extend(["--share", str(args.share)])
         with output.native(args):
             return core.command("profile", [*flags, str(layout), *loaded, str(rows)])
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])

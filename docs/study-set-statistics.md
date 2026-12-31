@@ -5,10 +5,11 @@
 ## Run it on your own rules
 
 ```bash
-lox profile park --map map.json --json > set.json
+lox profile park --map map.json --text
+lox profile park --map map.json --share set.txt
 ```
 
-Work where the imports start, as for `lox judge`. Use `--text` to read it in a terminal. The report has counts, times, ratios and rule numbers. It has no names, paths, settings, ids or places, so you can hand it on. The counts still say how big your map is. `--names` adds rule ids, kinds and distances. Keep that form to yourself. Use a quiet computer and allow a minute or two.
+Work where the imports start, as for `lox judge`. The first names your rules, files, kinds and fields, and so does `--json`. The second is for somebody else. It writes a new file with counts, times, ratios and rule numbers, prints it for you to read, and sends nothing. It has no names, settings, ids or places, but the counts say how big your map is. Use a quiet computer and allow a minute or two.
 
 ## What it says on the park
 
@@ -31,7 +32,7 @@ Batching counts all time of a rule outside searches, measurements and reads. Tha
 
 On a park eight times as large the shares are 35%, 4.8%, 3.4% and 0.07%.
 
-**An invented camp.** `bench/camp` has 25 rules in the styles of several imagined authors, on 19,848 things. Searches take half of its 198 ms. The ceilings are 35% for batching, 3.6% for crossings, 10% for sharing and 0.3% for starting. Of 84,182 searches 11,010 repeat one of another rule and 4,306 repeat one of the same rule. The author can remove the second kind without a new compiler.
+**An invented camp.** `bench/camp` has 25 rules in the styles of several imagined authors, on 19,848 things. Searches take half of its 198 ms. The ceilings are 35% for batching, 3.6% for crossings, 10% for sharing and 0.3% for starting. Of 84,182 searches 11,010 repeat one of another rule and 4,306 repeat one of the same rule.
 
 ## Against Experiment 1
 
@@ -58,7 +59,6 @@ A `?` marks a time within its noise. If the runs differ by more than 10%, or the
 ## What the numbers cannot tell
 
 * **What a change would save.** Keeping an answer, cutting it to a smaller reach and filling batches all cost time.
-* **What one module for many rules saves.** It still asks the engine, so only a part of the crossings goes.
-* **What comparing with a limit costs.** It counts as part of the step to the next thing.
+* **What one module for many rules saves.** It still asks the engine, so only some crossings go.
 * **Anything about the page or one edit.** All times are for a whole map in the native host.
 * **What the code hides.** A kind or reach that the rule calculates says `unknown`. Only the counting run sees it.

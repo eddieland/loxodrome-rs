@@ -1,7 +1,8 @@
 //! `lox-profile`: says where rules spend their time on a map.
 
 use std::fs;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use loxodrome_host::{Budgets, Measures, budgets_given};
@@ -22,14 +23,17 @@ have no names. Several maps count as pieces of one.
 --runs     how often each map is judged at least, 5 if nothing is said
 --budgets  budgets.toml: which rules may take more than others
 
-lox-profile --set [--json] [--names] SCHEMA.json MODULE.wasm… MAP.json [--runs N] [--set-aside N] [--budgets FILE]
+lox-profile --set [--json [--anonymous]] [--share FILE] SCHEMA.json MODULE.wasm… MAP.json [--runs N]
+            [--set-aside FILE]… [--budgets FILE]
 
 EXPERIMENTAL. What the rules of a whole set ask twice on one map, and what running them together could save at most. The
-report has numbers for the rules and no names, so it can be handed on. Settings in a .toml beside a module hold.
+report has the names of rules, files, kinds and fields. Settings in a .toml beside a module hold.
 
---names      add ids, kinds and distances. Keep that form to yourself
+--share      write a new FILE for somebody else, always without names, and print what is in it. JSON if it ends in
+             .json, or else text. Nothing is sent anywhere
+--anonymous  leave the names out of --json
 --runs       how often the set is judged without counters, 9 if nothing is said
---set-aside  how many rules of the set did not build
+--set-aside  a rule of the set that did not build
 ";
 
 /// Pass arguments after `lox-profile`. Prints a table or JSON and
@@ -59,20 +63,27 @@ pub fn command(mut given: Vec<String>) -> u8 {
 }
 
 /// The report on a whole set.
-fn run_set(given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {
+fn run_set(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {
   let (mut files, mut options) = (Vec::new(), set::Options::default());
-  let (mut as_json, mut with_names) = (false, false);
-  let mut given = given;
+  let (mut as_json, mut is_anonymous, mut share) = (false, false, None);
   while let Some(one) = given.next() {
-    let mut count = || given.next().and_then(|count| count.parse().ok()).ok_or(HELP);
+    let mut value = || given.next().ok_or(HELP);
     match one.as_str() {
       "--json" => as_json = true,
-      "--names" => with_names = true,
-      "--runs" => options.runs = count()?,
-      "--set-aside" => options.set_aside = count()?,
+      "--anonymous" => is_anonymous = true,
+      "--share" => share = Some(PathBuf::from(value()?)),
+      "--runs" => options.runs = value()?.parse().map_err(|_| HELP)?,
+      "--set-aside" => options.set_aside.push(value()?),
       name if name.starts_with('-') => return Err(HELP.to_owned()),
       _ => files.push(one),
     }
+  }
+  if is_anonymous && !as_json {
+    return Err("--anonymous goes with --json. For a file without names give --share FILE.".to_owned());
+  }
+  // Say so before the long part.
+  if let Some(file) = &share {
+    can_write(file)?;
   }
   let (modules, texts): (Vec<_>, Vec<_>) = files.into_iter().partition(|name| name.ends_with(".wasm"));
   let [schema, map] = texts.as_slice() else {
@@ -97,22 +108,58 @@ fn run_set(given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<Str
   if rules.is_empty() {
     return Err(HELP.to_owned());
   }
+  options.map.clone_from(map);
   let report = set::look(
     &text(Path::new(schema))?,
     &rules,
     &measures,
     &text(Path::new(map))?,
     budgets,
-    &options,
-  )?;
-  let (mut shared, local) = (report.shared(), with_names.then(|| report.local()));
-  if !as_json {
-    return Ok(set::text(&shared, local.as_ref()));
+    options,
+  )?
+  .json();
+  match share {
+    Some(file) => write_share(&report, &file, as_json),
+    None if is_anonymous => Ok(format!("{:#}\n", set::anonymous(&report))),
+    None if as_json => Ok(format!("{report:#}\n")),
+    None => Ok(set::text(&report)),
   }
-  if let Some(local) = local {
-    shared["local"] = local;
+}
+
+/// A file that is there already could be a rule or the map.
+fn can_write(file: &Path) -> Result<(), String> {
+  if file.symlink_metadata().is_ok() {
+    return Err(format!("{} is there already. Give --share a new file.", file.display()));
   }
-  Ok(format!("{shared:#}\n"))
+  let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty());
+  if folder.is_some_and(|folder| !folder.is_dir()) {
+    return Err(format!("there is no folder for {}", file.display()));
+  }
+  Ok(())
+}
+
+/// Write the report without names, and give back what is in the file now. As
+/// JSON that is an object with the text in it, unless the file is JSON itself.
+fn write_share(report: &Value, file: &Path, as_json: bool) -> Result<String, String> {
+  let report = set::anonymous(report);
+  let is_json = file.extension().is_some_and(|end| end.eq_ignore_ascii_case("json"));
+  let text = if is_json {
+    format!("{report:#}\n")
+  } else {
+    set::text(&report)
+  };
+  let error = |error: std::io::Error| format!("{}: {error}", file.display());
+  let mut out = fs::File::create_new(file).map_err(error)?;
+  out.write_all(text.as_bytes()).map_err(error)?;
+  eprintln!(
+    "Wrote {}. Read it before you hand it on. Nothing was sent.",
+    file.display()
+  );
+  Ok(if as_json && !is_json {
+    format!("{:#}\n", serde_json::json!({"experimental": true, "shared": text}))
+  } else {
+    text
+  })
 }
 
 fn run(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {
@@ -174,4 +221,33 @@ fn run(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<Str
   } else {
     table(&report) + &shown
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::*;
+
+  #[test]
+  fn a_shared_file_has_no_names_and_replaces_nothing() {
+    let folder = std::env::temp_dir().join(format!("lox-share-{}", std::process::id()));
+    fs::create_dir(&folder).expect("a new folder");
+    let report =
+      json!({"format": 2, "map": "quokka.json", "rules": [{"rule": 1, "id": "quokka.near", "stopped": true}]});
+    for (name, as_json) in [("set.txt", false), ("set.json", false), ("other.json", true)] {
+      let file = folder.join(name);
+      can_write(&file).expect("a new file");
+      let said = write_share(&report, &file, as_json).expect("a report");
+      assert_eq!(fs::read_to_string(&file).expect("the file"), said);
+      assert!(!said.contains("quokka") && said.contains('1'), "{said}");
+      assert!(can_write(&file).is_err() && write_share(&report, &file, as_json).is_err());
+      assert_eq!(fs::read_to_string(&file).expect("the file"), said);
+    }
+    let file = folder.join("in_json.txt");
+    let said: Value = serde_json::from_str(&write_share(&report, &file, true).expect("a report")).expect("JSON");
+    assert_eq!(said["shared"], fs::read_to_string(&file).expect("the file"));
+    assert!(can_write(&folder.join("nowhere/set.txt")).is_err());
+    fs::remove_dir_all(&folder).expect("our own folder");
+  }
 }

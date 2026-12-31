@@ -241,7 +241,8 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "JSON lists repeated questions in again (one judgement) and across (later judgements).\n"
             "Check repeats_lower_bound and repeat_sites_limited before relying on counts and lines.\n"
             "EXPERIMENTAL: give a folder to see what its rules ask twice on one map, and the most that\n"
-            "sharing, batching or fewer modules could save. Only --names puts names into that report.\n"
+            "sharing, batching or fewer modules could save. It has the names of your rules.\n"
+            "--share FILE writes a new file without names for somebody else. It sends nothing.\n"
         )
     if name == "completion":
         prefix = (

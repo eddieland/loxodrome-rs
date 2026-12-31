@@ -6,6 +6,7 @@
 //! give every total. One run counts. A few more have a clock around each word
 //! and only split the totals. See [the study](https://github.com/eddieland/loxodrome-rs/blob/main/docs/study-set-statistics.md).
 
+mod anonymous;
 mod bounds;
 mod clock;
 mod count;
@@ -22,6 +23,7 @@ use loxodrome_engine::session::{self, WORDS, with};
 use loxodrome_host::{Budgets, Host, Measures, Rule, open_map, report_open};
 use serde_json::Value;
 
+pub use self::anonymous::anonymous;
 use self::bounds::{Split, Time, Unsure};
 use self::clock::{Costs, Idle};
 use self::count::{Counts, Times};
@@ -42,13 +44,19 @@ pub struct Given {
 pub struct Options {
   /// Clean runs of each rule and of the set.
   pub runs: usize,
-  /// How many rules did not build and are missing here.
-  pub set_aside: usize,
+  /// The file of the map, for the report.
+  pub map: String,
+  /// Files of rules that did not build and are missing here.
+  pub set_aside: Vec<String>,
 }
 
 impl Default for Options {
   fn default() -> Self {
-    Self { runs: 9, set_aside: 0 }
+    Self {
+      runs: 9,
+      map: String::new(),
+      set_aside: Vec::new(),
+    }
   }
 }
 
@@ -100,6 +108,15 @@ fn work_of(word: &str) -> Option<Work> {
 
 /// What the code of one rule says without running.
 struct Code {
+  /// The source, as its author's build names it.
+  file: String,
+  /// The kind that it judges, and the link if it judges links.
+  kind: String,
+  link: Option<String>,
+  /// Fields that it can read, as kind and name.
+  fields: Vec<String>,
+  /// False if the code works out which field it reads.
+  has_all_fields: bool,
   /// Things, links or pairs.
   judges: &'static str,
   searches: Vec<Search>,
@@ -132,22 +149,43 @@ struct Shared {
 }
 
 /// Something that somebody could change about how a set runs.
-struct Choice {
+struct Change {
   name: &'static str,
-  /// What it could make unnecessary at most.
-  ceiling: Result<f64, Unsure>,
-  /// How the ceiling was reached.
+  /// How its ceiling is reached.
   why: &'static str,
   /// Others with a part of the same time in them.
   overlaps: &'static [&'static str],
 }
 
-/// The measured set. It holds the names of rules and kinds, and only
-/// [`Report::local`] gives them away.
+/// In the order of the ceilings in [`Report`].
+const CHANGES: [Change; 4] = [
+  Change {
+    name: "remove crossings",
+    why: "All calls between rules and engine, times what one empty call takes here. One module for many rules saves only a part of them: it still asks the engine.",
+    overlaps: &["batch work"],
+  },
+  Change {
+    name: "share searches",
+    why: "Time inside the engine for each search that another one on this map could have served, from the same origin for the same kinds and at least as far. One search of each kind stays. Keeping, cutting and finding an answer are free here, and the call for it stays.",
+    overlaps: &[],
+  },
+  Change {
+    name: "batch work",
+    why: "For each rule all time that is neither search, measurement, reading, start nor report: its own code, crossings, lists that change hands and the step from one thing to the next. It cannot all go. The rule still has to decide, and that step also compares with the limit.",
+    overlaps: &["remove crossings"],
+  },
+  Change {
+    name: "start fewer modules",
+    why: "What all starts take on an empty map, less the quickest one. One more start after each gap that broke off a judgement counts too.",
+    overlaps: &[],
+  },
+];
+
+/// The measured set, with all names. [`anonymous`] takes them out of its JSON.
 pub struct Report {
   rules: Vec<One>,
   things: usize,
-  options: (usize, usize),
+  options: Options,
   /// Compiling all modules once.
   ready_ms: f64,
   costs: Costs,
@@ -164,7 +202,8 @@ pub struct Report {
   in_code: Vec<Vec<(usize, usize)>>,
   repeats: Repeats,
   shared: Vec<Shared>,
-  choices: Vec<Choice>,
+  /// What each of [`CHANGES`] could make unnecessary at most.
+  ceilings: [Result<f64, Unsure>; 4],
 }
 
 /// Measure the rules on a map that is given as text.
@@ -178,7 +217,7 @@ pub fn look(
   measures: &[Vec<u8>],
   rows: &str,
   budgets: &Budgets,
-  options: &Options,
+  mut options: Options,
 ) -> Result<Report, String> {
   let codes = rules
     .iter()
@@ -193,20 +232,21 @@ pub fn look(
   let idle = Idle::new(&hosts[0], &hosts[1])?;
 
   // Every rule starts there as it does on any map, and has nothing to judge.
+  options.runs = options.runs.max(3);
   let nothing = open_map(schema, r#"{"crs":"OGC:CRS84"}"#)?;
   let map = open_map(schema, rows)?;
   let made = Runs {
     nothing,
     map,
     idle,
-    runs: options.runs.max(3),
+    runs: options.runs,
   }
   .all(&mut plain, &mut watched, codes);
   session::drop_map(map);
   session::drop_map(nothing);
   let mut report = made?;
   report.ready_ms = ready_ms;
-  report.options = (options.runs.max(3), options.set_aside);
+  report.options = options;
   Ok(report)
 }
 
@@ -291,7 +331,13 @@ fn code(rule: usize, schema: &str, bytes: &[u8], measures: &[Vec<u8>]) -> Result
     _ => "links",
   };
   let word = |name: &str| WORDS.iter().find(|word| **word == name).copied().unwrap_or_default();
+  let (fields, has_all_fields) = fields(&facts, schema)?;
   Ok(Code {
+    file: facts["files"][0].as_str().unwrap_or_default().to_owned(),
+    kind: said["kind"].as_str().unwrap_or_default().to_owned(),
+    link: said["link"].as_str().map(str::to_owned),
+    fields,
+    has_all_fields,
     judges,
     searches,
     measures: counted
@@ -305,6 +351,28 @@ fn code(rule: usize, schema: &str, bytes: &[u8], measures: &[Vec<u8>]) -> Result
       .map(|one| (one.0, one.2, one.3))
       .collect(),
   })
+}
+
+/// The fields that a module names, or by their number in the layout. False if
+/// it works out others.
+fn fields(facts: &Value, schema: &str) -> Result<(Vec<String>, bool), String> {
+  let layout: Value = serde_json::from_str(schema).map_err(|error| error.to_string())?;
+  let all = |value: &Value| value.as_array().cloned().unwrap_or_default();
+  let name = |kind: &Value, field: &Value| Some(format!("{}.{}", kind.as_str()?, field.as_str()?));
+  let slots = all(&facts["slots"]);
+  let mut out: Vec<_> = all(&facts["properties"])
+    .iter()
+    .filter_map(|one| name(&one[0], &one[1]))
+    .collect();
+  for kind in all(&layout["kinds"]) {
+    let read = all(&kind["properties"])
+      .into_iter()
+      .filter(|field| slots.contains(&field["number"]));
+    out.extend(read.filter_map(|field| name(&kind["name"], &field["name"])));
+  }
+  out.sort();
+  out.dedup();
+  Ok((out, all(&facts["uncertain"]).is_empty()))
 }
 
 /// All the runs on two open maps.
@@ -550,35 +618,15 @@ impl Runs {
     };
     // Each rule has its own part that it could save, or none.
     let batch = sum(|one| one.split.batched());
-    let choices = vec![
-      Choice {
-        name: "remove crossings",
-        ceiling: bounds::ceiling(split.crossing, words_asked + judged, noise),
-        why: "All calls between rules and engine, times what one empty call takes here. One module for many rules saves only a part of them: it still asks the engine.",
-        overlaps: &["batch work"],
-      },
-      Choice {
-        name: "share searches",
-        ceiling: share,
-        why: "Time inside the engine for each search that another one on this map could have served, from the same origin for the same kinds and at least as far. One search of each kind stays. Keeping, cutting and finding an answer are free here, and the call for it stays.",
-        overlaps: &[],
-      },
-      Choice {
-        name: "batch work",
-        ceiling: bounds::ceiling(batch, judged, noise),
-        why: "For each rule all time that is neither search, measurement, reading, start nor report: its own code, crossings, lists that change hands and the step from one thing to the next. It cannot all go. The rule still has to decide, and that step also compares with the limit.",
-        overlaps: &["remove crossings"],
-      },
-      Choice {
-        name: "start fewer modules",
-        ceiling: bounds::ceiling(start, start_count, noise),
-        why: "What all starts take on an empty map, less the quickest one. One more start after each gap that broke off a judgement counts too.",
-        overlaps: &[],
-      },
+    let ceilings = [
+      bounds::ceiling(split.crossing, words_asked + judged, noise),
+      share,
+      bounds::ceiling(batch, judged, noise),
+      bounds::ceiling(start, start_count, noise),
     ];
     Report {
       things,
-      options: (self.runs, 0),
+      options: Options::default(),
       ready_ms: 0.0,
       costs,
       whole,
@@ -590,7 +638,7 @@ impl Runs {
       in_code,
       repeats,
       shared,
-      choices,
+      ceilings,
       rules: ones,
     }
   }
@@ -852,7 +900,7 @@ about = "Where the leaves are."
     session::drop_map(map);
   }
 
-  fn report() -> Report {
+  fn report() -> Value {
     let (schema, rules, rows) = dens();
     look(
       &schema,
@@ -860,29 +908,50 @@ about = "Where the leaves are."
       &[],
       &rows,
       &Budgets::new(),
-      &Options { runs: 3, set_aside: 2 },
+      Options {
+        runs: 3,
+        map: "quokkas.json".to_owned(),
+        set_aside: vec!["rules/quokka_broken.py".to_owned()],
+      },
     )
     .expect("a report")
-  }
-
-  fn strings<'a>(value: &'a Value, all: &mut Vec<&'a str>) {
-    match value {
-      Value::String(text) => all.push(text),
-      Value::Array(items) => items.iter().for_each(|item| strings(item, all)),
-      Value::Object(fields) => fields.iter().for_each(|(name, item)| {
-        all.push(name);
-        strings(item, all);
-      }),
-      _ => {}
-    }
+    .json()
   }
 
   #[test]
-  fn the_shared_form_gives_no_name_away_and_the_local_one_does() {
+  fn the_report_has_names_and_the_anonymous_one_has_none() {
     let report = report();
-    let (shared, local) = (report.shared(), report.local());
-    let text = text(&shared, None);
-    for form in [shared.to_string(), text.clone()] {
+    let rule = &report["rules"][1];
+    assert_eq!(
+      (&rule["rule"], &rule["id"], &rule["kind"]),
+      (&json!(2), &json!("quokka.wide"), &json!("quokka_den"))
+    );
+    assert_eq!(
+      (&rule["file"], &rule["fields"]),
+      (&json!("rules/quokka.py"), &json!(["quokka_den.quokka_depth"]))
+    );
+    assert_eq!(
+      (&rule["searches"][0]["kinds"], &rule["searches"][0]["reach_m"]),
+      (&json!("quokka_den"), &json!(5.0))
+    );
+    assert_eq!(
+      (&report["map"], &report["set_aside"]),
+      (&json!("quokkas.json"), &json!(["rules/quokka_broken.py"]))
+    );
+    let named = text(&report);
+    for name in [
+      "rule 2 quokka.wide judges things of quokka_den, in rules/quokka.py",
+      "fields quokka_den.quokka_depth",
+      "kinds quokka_den, reach 5 m",
+      "of quokkas.json",
+      "Did not build, and not among these rules: 1\n  rules/quokka_broken.py",
+      "rules 1 quokka.near, 2 quokka.wide, 3 quokka.again: ",
+    ] {
+      assert!(named.contains(name), "{name} is not in {named}");
+    }
+
+    let anonymous = anonymous(&report);
+    for form in [anonymous.to_string(), text(&anonymous)] {
       let form = form.to_lowercase();
       for secret in [MARK, "den", "depth", "7919", "rules/", ".py", "deep"] {
         assert!(
@@ -893,56 +962,81 @@ about = "Where the leaves are."
         );
       }
     }
-    assert_eq!(local[1]["id"], "quokka.wide");
-    assert_eq!(local[1]["searches"][0]["kinds"], "quokka_den");
-    assert_eq!(local[1]["searches"][0]["within_m"], 5.0);
-    assert!(super::text(&shared, Some(&local)).contains("rule 2 quokka.wide judges things"));
+    assert!(text(&anonymous).contains("rules 1, 2, 3: "));
+    assert!(text(&anonymous).contains("kinds known, reach known"));
   }
 
-  /// A new text in the shared form has to be thought about here.
+  /// Put something new into each object, at every depth.
+  fn add_to_all(value: &mut Value) {
+    match value {
+      Value::Array(items) => items.iter_mut().for_each(add_to_all),
+      Value::Object(fields) => {
+        fields.values_mut().for_each(add_to_all);
+        fields.insert("added_later".to_owned(), json!({"quokka": 7919}));
+      }
+      _ => {}
+    }
+  }
+
   #[test]
-  fn each_text_in_the_shared_json_is_one_of_ours() {
+  fn a_field_that_is_added_later_is_left_out() {
     let report = report();
-    let shared = report.shared();
-    let mut found = Vec::new();
-    for part in ["options", "searches", "words", "rules"] {
-      strings(&shared[part], &mut found);
-    }
-    let known = [
-      "all of it",
-      "a position of it",
-      "known",
-      "unknown",
-      "always",
-      "in a branch",
-      "things",
-      "search",
-      "measure",
-      "read",
-      "hand",
-      "remove crossings",
-      "share searches",
-      "batch work",
-      "start fewer modules",
-      "the runs differ too much",
-      "it is within the noise",
+    let mut later = report.clone();
+    add_to_all(&mut later);
+    assert_ne!(later, report);
+    assert_eq!(anonymous(&later), anonymous(&report));
+  }
+
+  /// Every number, and each text that is ours, is still there without names.
+  #[test]
+  fn only_names_go() {
+    let report = report();
+    let gone = [
+      "map",
+      "set_aside",
+      "id",
+      "file",
+      "kind",
+      "link",
+      "fields",
+      "has_all_fields",
+      "position",
+      "kinds",
+      "reach_m",
+      "name",
+      "has_names",
     ];
-    for one in found
-      .iter()
-      .filter(|one| !one.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_'))
-    {
-      let is_reasoning = report.choices.iter().any(|choice| choice.why == *one);
-      assert!(known.contains(one) || is_reasoning, "{one}");
+    fn without(value: &Value, gone: &[&str], is_top: bool) -> Value {
+      match value {
+        Value::Array(items) => items.iter().map(|item| without(item, gone, false)).collect(),
+        Value::Object(fields) => {
+          let left = fields
+            .iter()
+            // The count of what was set aside has the same name in the set.
+            .filter(|(name, item)| {
+              !gone.contains(&name.as_str()) || (!is_top && *name == "set_aside" && item.is_number())
+            });
+          Value::Object(
+            left
+              .map(|(name, item)| (name.clone(), without(item, gone, false)))
+              .collect(),
+          )
+        }
+        _ => value.clone(),
+      }
     }
+    let mut expected = without(&report, &gone, true);
+    expected["has_names"] = json!(false);
+    assert_eq!(anonymous(&report), expected);
   }
 
   #[test]
   fn the_json_has_the_shape_that_others_read() {
-    let shared = report().shared();
-    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(1)));
+    let shared = anonymous(&report());
+    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(2)));
     assert_eq!(
       shared["set"],
-      json!({"rules": 4, "stopped": 0, "set_aside": 2, "things": 4})
+      json!({"rules": 4, "stopped": 0, "set_aside": 1, "things": 4})
     );
     // Each den asks three times for the same, and one search has to stay.
     let searches = &shared["searches"];
