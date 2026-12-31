@@ -235,10 +235,14 @@ test-typescript: types measures page/engine.wasm ## Hold compiled lines in TypeS
 	cargo build -q --locked -p loxodrome-compiler -p loxodrome-schema
 	node tests/typescript.mjs
 
-.PHONY: page/engine.wasm
-page/engine.wasm:
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine
-	cp $(WASM)/loxodrome_engine.wasm $@
+# Let Cargo check all inputs, including local dependencies. The two feature
+# sets otherwise write the same output between cargo build and the copy.
+.PHONY: page/engine.wasm page/pieces.wasm
+page/pieces.wasm: engine_options = --features pieces --target-dir target/pieces
+page/pieces.wasm: WASM := target/pieces/wasm32-unknown-unknown/small
+page/engine.wasm page/pieces.wasm:
+	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine $(engine_options)
+	@cp $(WASM)/loxodrome_engine.wasm $@.$$$$ && mv $@.$$$$ $@
 
 .PHONY: page page-rules
 page: types page/engine.wasm ## Build what the page needs, then open page/index.html from a server in this folder
@@ -333,11 +337,9 @@ ci-rust: measures check-docs lint-rust test-rust
 ci-surveys: test-typescript test-text test-geometry test-random-rules
 ci-packages: test-frozen
 
-# Only these groups have independent outputs. In particular, both engine
-# builds write loxodrome_engine.wasm and each Python rule writes schema.json.
+# Only these groups have independent outputs. Each Python rule writes schema.json.
 .PHONY: ci-hosts ci-engines ci-explain ci-replay
-ci-engines:
-	$(MAKE) -j1 page/engine.wasm page/pieces.wasm
+ci-engines: page/engine.wasm page/pieces.wasm
 
 ci-hosts: types measures
 	uv sync -q --locked
@@ -394,11 +396,6 @@ bench-along: page/engine.wasm ## Time one question and five on a stream, against
 	@for rule in bench/along/rules/*.py; do $(MAKE) -s --no-print-directory module rule=$$rule || exit 1; done
 	cargo build -q --locked --release -p loxodrome-host --example along
 	node bench/along/run.mjs
-
-.PHONY: page/pieces.wasm
-page/pieces.wasm: ## The page engine with the calls for cutting and joining
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
-	cp $(WASM)/loxodrome_engine.wasm $@
 
 .PHONY: whole
 whole: library test test-native ## Check the library, whole maps and checked pieces in all hosts
@@ -462,10 +459,9 @@ hunt-grid: ## Compare the engine with a small rational reference using only Pyth
 	cargo test -q --locked -p loxodrome-engine --lib check_reference_drawings -- --ignored
 
 .PHONY: hunt
-hunt: hunt-grid measures ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
+hunt: hunt-grid measures page/pieces.wasm ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
 	uv run -q --locked lox check --text tests/park
 	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)
 
 .PHONY: docs-site
