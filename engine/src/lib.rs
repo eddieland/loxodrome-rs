@@ -41,6 +41,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const FORMAT: u32 = 3;
 
 mod along;
+#[cfg(test)]
+mod contract_tests;
 pub mod example;
 mod fill;
 pub mod frame;
