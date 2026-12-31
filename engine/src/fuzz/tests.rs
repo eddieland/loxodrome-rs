@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::Generator;
 use crate::map::Map;
-use crate::measure::size_m2;
+use crate::measure::{length_um, size_m2};
 use crate::rows;
 use crate::schema::Schema;
 
@@ -69,5 +69,26 @@ fn three_differences_need_four_surveyed_vertices() {
   for (i, n) in [(13, 4), (14, 2), (15, 3)] {
     let m = map(&g, i);
     assert!(m.things(0).any(|id| m.ecef(id).len() == n + 1));
+  }
+}
+
+#[test]
+fn a_grid_step_is_wider_than_the_micrometre_we_need() {
+  for count in [700_000., 880_000., 1_245_343.] {
+    let g = generator(
+      0,
+      json!({
+        "rule":{"limit":{"name":"max_hits","value":0}},
+        "literals":[literal(count,"Length","um",1.)]
+      }),
+    );
+    for (i, offset) in super::OFFSETS.into_iter().enumerate() {
+      let m = map(&g, 3 + i as u32);
+      let length = length_um(&m, 0).unwrap();
+      assert!(
+        (length - count - offset).abs() < 0.5,
+        "{count} + {offset} gave {length}"
+      );
+    }
   }
 }

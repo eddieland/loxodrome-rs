@@ -1,6 +1,7 @@
 //! Small maps made from the same layout, declarations and compiled reads
 //! used by a checked worker. No source language or example is involved.
 
+mod precise;
 mod scenarios;
 #[cfg(test)]
 mod tests;
@@ -824,11 +825,28 @@ impl Case<'_> {
     }
     let scale = PLAN_M / extent;
     let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
+    let fine = self.edge.role == Role::Literal
+      && self.edge.quantity == "Length"
+      && self.edge.factor < 200.
+      && d >= 0.0005
+      && scale == 1.;
     let mut path = Vec::new();
+    let mut start = None;
     for (at, pair) in xy.into_iter().enumerate() {
-      let pos = drawn_at(0.0, lon, 0.0, pair.map(|v| v * scale))
+      let mut pos = drawn_at(0.0, lon, 0.0, pair.map(|v| v * scale))
         .expect("bounded drawing")
         .position;
+      if fine {
+        if p.holds == "point" && j == 0 {
+          let origin = drawn_at(0., lon, 0., [0., 0.]).expect("origin").position;
+          pos = precise::diagonal(origin, pos, d);
+        } else if p.holds.starts_with("line") && stretches == 1 {
+          if let Some(first) = start {
+            pos = precise::diagonal(first, pos, d);
+          }
+          start = Some(pos);
+        }
+      }
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
       if p.datum.is_some() {
         let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
