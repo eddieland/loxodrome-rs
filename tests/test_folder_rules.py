@@ -760,6 +760,8 @@ def test_same_second_edit_two_imports_down(
     from loxodrome.rules import command
 
     monkeypatch.chdir(garden)
+    # Keep this seats.py off the import path of later tests.
+    monkeypatch.syspath_prepend(garden)
     rule = garden / "rules/a.py"
     rule.write_text("from seats import N\n" + rule.read_text() + "\nTOTAL = N\n")
     (garden / "seats.py").write_text("from values import N as N\n")
@@ -910,3 +912,52 @@ def test_checker_note_follows_compiler_error(garden: Path) -> None:
         assert result.returncode == 1
         assert result.stderr.index("lox-compile:") < result.stderr.index("note: Revealed type")
         assert "Success:" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "binding, imported",
+    [
+        pytest.param("def measure(level): return level", False, id="parameter"),
+        pytest.param("def measure(bin):\n    level = bin.level\n    return level", False, id="assignment"),
+        pytest.param("def measure(bins):\n    for level in bins:\n        use(level)", False, id="loop"),
+        pytest.param("def measure(bins): return [level for level in bins]", False, id="comprehension"),
+        pytest.param("def measure(bin):\n    with bin as level:\n        use(level)", False, id="with"),
+        pytest.param("def measure(bin): return (level := bin.level) + level", False, id="walrus"),
+        pytest.param("def measure(bin):\n    match bin:\n        case [level]: return level", False, id="match"),
+        pytest.param("def measure(bin):\n    def level(): return bin.level\n    return level()", False, id="function"),
+        pytest.param("def measure(level):\n    def read(): return level\n    return read()", False, id="closure"),
+        pytest.param("def measure(bin):\n    global level\n    level = max(level, bin.level)", True, id="global"),
+        pytest.param("def measure(bin): return [level for level in range(level)]", True, id="iterable"),
+        pytest.param("def measure(bin):\n    def read(): return level\n    return read()", True, id="nested"),
+        pytest.param("def measure(level=level): return level", True, id="default"),
+    ],
+)
+def test_scope_of_example_import(binding: str, imported: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Exercise discovery separately, including Python constructs outside the compiled subset.
+    from loxodrome.rules.sources import Sources
+
+    monkeypatch.chdir(tmp_path)
+    helper = Path("shared.py")
+    helper.write_text("level = 800\n")
+    rule = Path("fill.py")
+    rule.write_text(f"from shared import level\n@rule('fill')\n{binding}\nEXAMPLES = [level]\n")
+    sources = Sources("kinds")
+    assert [s.path for s in sources.files(rule, before_fixes=True)] == [rule, helper]
+    assert [s.path for s in sources.files(rule)] == ([rule, helper] if imported else [rule])
+
+
+def test_example_import_and_measurement_local(tmp_path: Path) -> None:
+    run(tmp_path, "init")
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared/__init__.py").write_text('try:\n    level = int("800")\nexcept ValueError:\n    level = 0\n')
+    rule = tmp_path / "rules/bin_fill.py"
+    text = "from shared import level\n" + rule.read_text().replace("mm(800)", "mm(level)", 1)
+    rule.write_text(text.replace("return Measured(bin.level)", "level = bin.level\n    return Measured(level)"))
+    assert "ok    bin.fill" in run(tmp_path, "check", ".")
+    assert not judge_both(tmp_path, code=4)["stopped"]
+
+    rule.write_text(text.replace("Measured(bin.level)", "Measured(bin.level if level == 800 else mm(1))"))
+    why = "shared/__init__.py:1:1: leave errors alone"
+    assert why in run(tmp_path, "check", ".", code=1)
+    [stop] = judge_both(tmp_path)["stopped"]
+    assert stop["rule"] == "bin.fill" and why in stop["why"]

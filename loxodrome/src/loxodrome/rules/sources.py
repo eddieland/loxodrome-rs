@@ -5,8 +5,9 @@ from __future__ import annotations
 import ast
 import builtins
 import os
+import symtable
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dis import get_instructions
 from functools import cache, cached_property
 from importlib.machinery import SourceFileLoader
@@ -78,6 +79,25 @@ class Source:
         code = compile(self.tree, str(self.path), "exec", dont_inherit=True)
         return {op.argval for op in get_instructions(code) if op.opname in ("STORE_NAME", "STORE_GLOBAL")}
 
+    @cached_property
+    def scopes(self) -> dict[tuple[str, int], symtable.SymbolTable]:
+        """Index the top-level scopes once for all rules using this file."""
+        table = symtable.symtable(self.data.decode("utf-8-sig"), str(self.path), "exec")
+        return {(scope.get_name(), scope.get_lineno()): scope for scope in table.get_children()}
+
+    def _reads(self, node: ast.stmt) -> Iterator[str]:
+        if isinstance(node, ast.FunctionDef):
+            scopes = [self.scopes[node.name, node.lineno]]
+            for scope in scopes:
+                yield from (s.get_name() for s in scope.get_symbols() if s.is_global() and s.is_referenced())
+                scopes.extend(scope.get_children())
+            # Defaults, decorators and annotations belong to the enclosing scope.
+            roots = [part for part in ast.iter_child_nodes(node) if not isinstance(part, ast.stmt)]
+        else:
+            roots = [node]
+        for root in roots:
+            yield from (n.id for n in ast.walk(root) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load))
+
     def referenced(self, member: str | None) -> set[str]:
         """Follow local definitions from the rule or an imported name, never from EXAMPLES."""
         pending = [member] if member else []
@@ -96,9 +116,7 @@ class Source:
                 continue
             used.add(name)
             if name in definitions:
-                pending.extend(
-                    n.id for n in ast.walk(definitions[name]) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
-                )
+                pending.extend(self._reads(definitions[name]))
         return used
 
     @cached_property
