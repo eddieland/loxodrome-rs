@@ -1,0 +1,77 @@
+"""Compare the park reports without compiling rules or starting a subprocess."""
+
+from typing import Any
+
+from loxodrome.rules.shadow.compare import compare
+
+KEY = "post.near/B/P"
+POST = dict(
+    key=KEY,
+    rule="post.near",
+    version=1,
+    subjects=["B", "P"],
+    measured=1493,
+    unit="mm",
+    limit=dict(name="max_gap_mm", value=500),
+    severity="error",
+)
+GAP = dict(key=KEY, rule="post.near", subjects=["B", "P"], reason="missing_value", about="age_group")
+
+
+def test_repeated_links_need_just_as_many_passes() -> None:
+    before = dict(findings=[POST, POST])
+    [row] = compare(before, dict(passed=[KEY, KEY]))["changes"]
+    assert row["change"] == "gone" and row["active"][0]["count"] == 2
+    for after in ({}, dict(passed=[KEY]), dict(passed=[KEY, KEY, KEY]), dict(tried=dict(passed=[KEY, KEY]))):
+        result = compare(before, after)
+        assert result["incomplete"] and result["changes"][0]["change"] == "review"
+
+
+def test_compare_observations_as_a_multiset() -> None:
+    other = dict(POST, measured=995)
+    before = dict(findings=[POST, other])
+    [row] = compare(before, dict(findings=[other, dict(POST, version=2)]))["changes"]
+    assert row["change"] == "same"
+    [row] = compare(before, dict(findings=[POST, POST]))["changes"]
+    assert row["change"] == "review"
+    [row] = compare(dict(findings=[POST, POST]), dict(findings=[other, other]))["changes"]
+    assert row["change"] == "changed" and row["candidate"][0]["measured"] == 995
+    assert row["candidate"][0]["count"] == 2
+
+
+def test_literal_decisions_and_escaped_keys() -> None:
+    decision = dict(key="chute.survey/C%2F", rule="chute.survey", reason="survey missing", no_place=True, at=None)
+    before = dict(findings=[decision], passed=["chute.survey/C/"])
+    after = dict(findings=[dict(decision, reason="survey overdue"), dict(decision, key="chute.survey/C/")])
+    changes = compare(before, after)["changes"]
+    assert [(row["key"], row["change"]) for row in changes] == [
+        ("chute.survey/C%2F", "changed"),
+        ("chute.survey/C/", "new"),
+    ]
+    assert changes[0]["candidate"][0]["reason"] == "survey overdue"
+
+
+def test_no_verdict_never_proves_a_pass() -> None:
+    before = dict(findings=[POST])
+    cases: dict[str, dict[str, Any]] = {
+        "gap": dict(gaps=[GAP]),
+        "stopped": dict(stopped=[dict(rule="post.near", why="budget")]),
+        "skipped": dict(skipped=[dict(GAP, reason="not due")]),
+    }
+    for change, after in cases.items():
+        result = compare(before, after)
+        assert result["incomplete"] and result["changes"][0]["change"] == change
+    for evidence in (
+        dict(gaps=[GAP]),
+        dict(missing_tables={"post": ["post.near"]}),
+        dict(unmeasured=["post.near"]),
+        dict(tried=dict(not_in_data={"age_group": 2})),
+        dict(tried=dict(stopped=[dict(rule=None, why="build")])),
+    ):
+        assert compare(evidence, evidence)["incomplete"]
+    assert compare(dict(passed=[KEY]), dict(gaps=[GAP]))["changes"][0]["change"] == "gap"
+
+
+def test_refusal_does_not_turn_one_side_into_new_findings() -> None:
+    result = compare(dict(problems=[dict(fatal=True)]), dict(findings=[POST]))
+    assert result["incomplete"] and not result["changes"]
