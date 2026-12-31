@@ -59,7 +59,7 @@ def load(file: Path) -> list[Record]:
             error = _error(entry)
             if error:
                 raise ValueError(f"Entry {index}. {error}")
-            identity = (_group(entry["key"], entry["limit"], entry["reading"]), entry["reading"])
+            identity = _group(entry["key"], entry["limit"], entry["reading"])
             if identity in seen:
                 raise ValueError(f"Entry {index} repeats an allowance. Use count for repetitions.")
             seen.add(identity)
@@ -118,21 +118,48 @@ def _error(entry: Record) -> str:
         return "Give a finite numeric reading."
     if not isinstance(limit, dict) or not {"name", "unit", "value"} <= limit.keys():
         return "Give the limit name, value and unit."
-    if limit.keys() - {"name", "unit", "value", "where", "comparison", "round_to", "break_at"}:
+    edge = {"name", "value", "where"}
+    if (
+        limit.keys()
+        - edge
+        - {"unit", "comparison", "round_to", "break_at", "upper", "bound", "certain", "alternatives"}
+    ):
         return "Unknown limit field."
-    if not isinstance(limit["unit"], str) or not isinstance(limit["name"], str) or not limit["name"]:
-        return "Give a limit name and unit as text."
-    if type(limit["value"]) is not int or not _number(limit.get("round_to", 1)) or limit.get("round_to", 1) <= 0:
-        return "Give a whole limit value and a positive rounding step."
+    if not isinstance(limit["unit"], str) or not _valid_edge(limit):
+        return "Give a limit name, whole value, unit and any selector values as text."
+    if "upper" in limit:
+        upper = limit["upper"]
+        if (
+            not isinstance(upper, dict)
+            or upper.keys() - edge
+            or not _valid_edge(upper)
+            or upper["value"] <= limit["value"]
+        ):
+            return "Give the upper name and a value above the lower end."
+    alternatives = limit.get("alternatives", [])
+    if not isinstance(alternatives, list) or not all(isinstance(v, str) for v in alternatives):
+        return "Give alternatives as a list of limit names."
+    if limit.get("bound", "lower") not in ("lower", "upper") or type(limit.get("certain", True)) is not bool:
+        return "Check bound and certain."
+    if not _number(limit.get("round_to", 1)) or limit.get("round_to", 1) <= 0:
+        return "Give a positive rounding step."
     if (
         limit.get("comparison", "rounded") not in ("rounded", "exact", "count")
         or type(limit.get("break_at", False)) is not bool
     ):
         return "Check comparison and break_at."
-    where = limit.get("where", {})
-    if not isinstance(where, dict) or not all(isinstance(v, str) for v in where.values()):
-        return "Give selector values as text under where."
     return ""
+
+
+def _valid_edge(limit: Record) -> bool:
+    where = limit.get("where", {})
+    return (
+        isinstance(limit.get("name"), str)
+        and bool(limit["name"])
+        and type(limit.get("value")) is int
+        and isinstance(where, dict)
+        and all(isinstance(v, str) for v in where.values())
+    )
 
 
 def _observation(finding: Record) -> tuple[str, float] | None:
@@ -141,8 +168,8 @@ def _observation(finding: Record) -> tuple[str, float] | None:
             return _group(finding["key"], "decision", finding["reason"])
         return None
     limit = dict(finding["limit"], unit=finding["unit"])
-    if "bound" in finding or "upper" in limit or not limit.pop("certain", True) or limit.pop("alternatives", []):
-        return None
+    if "bound" in finding:
+        limit["bound"] = finding["bound"]
     return _group(finding["key"], limit, finding["measured"])
 
 
@@ -151,5 +178,13 @@ def _group(key: str, limit: Any, reading: Any) -> tuple[str, float]:
     # worsens as it falls. Never infer direction from a limit's spelling.
     if limit == "decision":
         return json.dumps([key, limit, reading]), 0
-    direction = 1 if reading > limit["value"] else -1 if reading < limit["value"] else 0
-    return json.dumps([key, {"where": {}, **limit}, direction], sort_keys=True), direction * reading
+    held: Record = {"where": {}, "certain": True, "alternatives": [], **limit}
+    if "upper" in held:
+        held["upper"] = {"where": {}, **held["upper"]}
+    if "upper" in held or "bound" in held or not held["certain"] or held["alternatives"]:
+        # There is no single direction of improvement for this evidence.
+        if isinstance(reading, float) and reading.is_integer():
+            reading = int(reading)
+        return json.dumps([key, held, reading], sort_keys=True), 0
+    direction = 1 if reading > held["value"] else -1 if reading < held["value"] else 0
+    return json.dumps([key, held, direction], sort_keys=True), direction * reading

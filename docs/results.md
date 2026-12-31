@@ -118,8 +118,10 @@ without the allowances. Review needs the report in memory, so omit `--spill`.
   reading is worse. Each allowance covers only its side of the limit.
   Match the worst readings first, regardless of row order.
 * For a decision without a number, give `limit = "decision"` and copy the
-  literal reason into `reading`. Schema findings, bounds, bands and uncertain
-  or alternative limits always need review. No entry can cover a gap.
+  literal reason into `reading`. Schema findings always count.
+* For a band include `upper` in the limit. For a bound add the finding's
+  `bound` to the limit. Copy any `certain = false` or nonempty `alternatives`
+  too. In these cases only the exact reading matches. No entry covers a gap.
 * Use a positive integer count. Combine duplicate entries. Use
   `accepted = []` for an empty list. Invalid files give exit 2.
 

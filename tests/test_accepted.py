@@ -150,3 +150,25 @@ def test_review_judge_keeps_the_evidence_and_exit_priority(
         text = capsys.readouterr().out
         assert "missing_tables" in text and "accepted 1" in text and KEY not in text.split("unused")[0]
         assert report["findings"] == [POST]
+
+
+def test_a_band_needs_both_ends_and_an_exact_reading(tmp_path: Path) -> None:
+    file = tmp_path / "chute.toml"
+    file.write_text("""[[accepted]]
+key = "chute.band/A@B"
+limit = { name = "level_mm", value = 1200, unit = "mm", upper = { name = "room_mm", value = 2800 } }
+reading = 1600
+count = 2
+""")
+    limit = dict(name="level_mm", value=1200, upper=dict(name="room_mm", value=2800, where={}))
+    one = dict(key="chute.band/A@B", unit="mm", measured=1600, limit=limit)
+    other = [dict(one, measured=1700), dict(one, limit=dict(limit, upper=dict(name="room_mm", value=2900)))]
+    assert review(dict(findings=[one, *other]), load(file))["outstanding"] == other
+
+
+def test_a_bound_requires_explicit_review_and_never_covers_a_changed_reading(tmp_path: Path) -> None:
+    file = tmp_path / "park.toml"
+    file.write_text(POSTS.replace('unit = "mm"', 'unit = "mm", bound = "lower"'))
+    bounded = dict(POST, bound="lower")
+    result = review(dict(findings=[bounded, POST, dict(bounded, measured=1492)]), load(file))
+    assert result["accepted"] == [bounded]
