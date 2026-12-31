@@ -714,10 +714,9 @@ impl Body<'_, '_> {
       (a, _, b) if a.is_number() && b.is_number() => Type::Float,
       (Type::Bearing, "+", Type::Quantity(q)) if q.number == ANGLE => {
         out.append(&mut second);
-        out.extend([float(1e6), Op::W(W::F64Mul)]);
-        self.bearing(at, out);
+        self.bearing(1e6, at, out);
         out.push(Op::W(W::F64Add));
-        self.bearing(at, out);
+        Self::wrap_bearing(out);
         return Ok(Type::Bearing);
       }
       (Type::Bearing, _, _) | (_, _, Type::Bearing) => return Err(Problem::new(at, BEARING_ADVICE)),

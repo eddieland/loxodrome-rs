@@ -254,7 +254,7 @@ impl Body<'_, '_> {
         let kind = self.value(value, out)?;
         if kind.is_number() {
           self.quantity_number(&kind, value.at, out);
-          out.extend([float(1e9), Op::W(W::F64Mul)]);
+          self.bearing(1e9, at, out);
         } else {
           self.convert(
             &kind,
@@ -263,9 +263,8 @@ impl Body<'_, '_> {
             value.at,
             out,
           )?;
-          out.extend([float(1e6), Op::W(W::F64Mul)]);
+          self.bearing(1e6, at, out);
         }
-        self.bearing(at, out);
         self.shared.used.calls.insert("bearing".to_owned());
         return Ok(Type::Bearing);
       }
@@ -1152,18 +1151,35 @@ impl Body<'_, '_> {
     Ok(())
   }
 
-  /// Round to whole nanodegrees before reducing a direction modulo a circle.
-  pub(super) fn bearing(&mut self, at: Span, out: &mut Vec<Op>) {
+  /// Reduce the input to one turn before rounding to whole nanodegrees.
+  pub(super) fn bearing(&mut self, scale: f64, at: Span, out: &mut Vec<Op>) {
+    // Check the original magnitude. Scaling before wrapping can turn a
+    // value just below a half nanodegree into a tie on the next turn.
+    let turn = 360_000_000_000. / scale;
+    let input = self.local(ValType::F64);
+    out.extend([tee(input), float(scale), Op::W(W::F64Mul)]);
     self.exact(at, out);
     out.extend([
-      // A full turn is an even number of nanodegrees. Ties stay on
-      // the same side of the grid even when the input changes sign.
+      Op::W(W::Drop),
+      get(input),
+      get(input),
+      float(turn),
+      Op::W(W::F64Div),
+      Op::W(W::F64Floor),
+      float(turn),
+      Op::W(W::F64Mul),
+      Op::W(W::F64Sub),
+      float(scale),
+      Op::W(W::F64Mul),
       Op::W(W::F64Nearest),
+    ]);
+    Self::wrap_bearing(out);
+  }
+
+  // The rounded direction or the sum of two directions is in [0, 720°).
+  pub(super) fn wrap_bearing(out: &mut Vec<Op>) {
+    out.extend([
       Op::W(W::I64TruncF64S),
-      Op::W(W::I64Const(360_000_000_000)),
-      Op::W(W::I64RemS),
-      Op::W(W::I64Const(360_000_000_000)),
-      Op::W(W::I64Add),
       Op::W(W::I64Const(360_000_000_000)),
       Op::W(W::I64RemS),
       Op::W(W::F64ConvertI64S),

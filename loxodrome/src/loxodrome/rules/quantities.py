@@ -379,9 +379,11 @@ class Bearing(_Reading):
     __slots__ = ()
 
     def __init__(self, direction: float | Angle) -> None:
-        value = direction._base * 1_000_000 if isinstance(direction, Angle) else direction * 1_000_000_000
-        # Ties to even commute with adding any whole number of turns.
-        self._base = round(_checked(value)) % 360_000_000_000
+        value, scale = (direction._base, 1_000_000) if isinstance(direction, Angle) else (direction, 1_000_000_000)
+        _checked(value * scale)
+        # Wrap before scaling so that a change of turn does not create a tie.
+        wrapped = value % (360_000_000_000 // scale)
+        self._base = round(wrapped * scale) % 360_000_000_000
 
     @overload
     def count(self, unit: str) -> float: ...
