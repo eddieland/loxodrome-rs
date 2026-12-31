@@ -24,7 +24,8 @@ def lines(result: Record) -> Iterator[str]:
             yield from review_lines(role, result["review"][role])
     for row in result["changes"]:
         trial = "trial " if row["trial"] else ""
-        yield f"{trial}{row['change']}  {row['key']}  {label_for(row['active'])} → {label_for(row['candidate'])}"
+        before, after = labels(row)
+        yield f"{trial}{row['change']}  {row['key']}  {before} → {after}"
 
 
 def notices(role: str, report: Record) -> Iterator[str]:
@@ -46,6 +47,19 @@ def review_lines(role: str, review: Record) -> Iterator[str]:
         yield f"  {role} outstanding  {finding['key']}  {_label(dict(finding, state='finding'))}"
     for unused in review["unused"]:
         yield f"  {role} unused  {unused['key']}  {unused['reading']} × {unused['count']}"
+
+
+def labels(row: Record) -> tuple[str, str]:
+    """Explain a change even when the two readings and limits print alike."""
+    before, after = row["active"], row["candidate"]
+    left, right = label_for(before), label_for(after)
+    if row["change"] == "changed" and left == right:
+        a, b = before[0], after[0]
+        for name in sorted(a.keys() | b.keys()):
+            if a.get(name) != b.get(name):
+                left += f" · {name} {json.dumps(a.get(name), ensure_ascii=False)}"
+                right += f" · {name} {json.dumps(b.get(name), ensure_ascii=False)}"
+    return left, right
 
 
 def label_for(items: list[Record]) -> str:

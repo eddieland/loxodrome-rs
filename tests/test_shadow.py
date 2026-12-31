@@ -149,3 +149,21 @@ def test_offline_output_cannot_replace_the_map(tmp_path: Path, capsys: pytest.Ca
     args = ["shadow", "park", "candidate", "--map", str(source), "--html", str(source)]
     assert command.run(args, "text", "--text") == 2
     assert "separate" in capsys.readouterr().err and source.read_text() == "{}"
+
+
+def test_a_stop_covers_the_whole_key_even_with_different_readings() -> None:
+    before = dict(findings=[POST, dict(POST, measured=995)])
+    stop = dict(rule="post.near", why="budget")
+    [row] = compare(before, dict(stopped=[stop]))["changes"]
+    assert row["change"] == "stopped"
+    assert row["candidate"] == [dict(stop, state="stopped")]
+
+
+def test_changed_evidence_is_visible_when_readings_match() -> None:
+    from loxodrome.rules.shadow.display import lines
+
+    active = dict(cli=dict(exit=4), findings=[POST], gaps=[], stopped=[])
+    candidate = dict(active, findings=[dict(POST, severity="warning")])
+    result = dict(compare(active, candidate), active=active, candidate=candidate, map_digest="abc")
+    text = "\n".join(lines(result))
+    assert "changed" in text and "warning" in text and "error" in text

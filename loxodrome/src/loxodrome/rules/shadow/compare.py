@@ -25,20 +25,27 @@ def compare(active: Record, candidate: Record) -> Record:
         ):
             incomplete = True
         left, right = map(_groups, sides)
-        stops = [{s["rule"] for s in side.get("stopped", [])} for side in sides]
+        stops = [_stops(side) for side in sides]
         for key in sorted(left.keys() | right.keys()):
             before, after = left.get(key, []), right.get(key, [])
             rule = unquote(key.partition("/")[0])
-            if not before and rule in stops[0]:
-                before = [dict(state="stopped")]
-            if not after and rule in stops[1]:
-                after = [dict(state="stopped")]
+            before = before or stops[0].get(rule, [])
+            after = after or stops[1].get(rule, [])
             change = _change(before, after)
             if change == "review":
                 incomplete = True
             if change:
                 changes.append(dict(key=key, trial=trial, change=change, active=before, candidate=after))
     return dict(changes=changes, incomplete=incomplete)
+
+
+def _stops(report: Record) -> dict[str, list[Record]]:
+    # One bad module covers every key of its rule, even a mixed group.
+    stops: dict[str, list[Record]] = defaultdict(list)
+    for stop in report.get("stopped", []):
+        if stop.get("rule") is not None:
+            stops[stop["rule"]].append(dict(stop, state="stopped"))
+    return stops
 
 
 def _groups(report: Record) -> dict[str, list[Record]]:
@@ -67,11 +74,11 @@ def _change(before: list[Record], after: list[Record]) -> str | None:
         if states == {"skipped"}:
             return "skipped"
         return "same" if states == {"finding"} else "review"
+    if after and after[0]["state"] == "stopped":
+        return "stopped"
     if not after or len(after) > 1 or len(before) > 1:
         return "review"
     new = after[0]["state"]
-    if new == "stopped":
-        return "stopped"
     if before and before[0].get("count") != after[0]["count"]:
         return "review"
     if new == "gap":

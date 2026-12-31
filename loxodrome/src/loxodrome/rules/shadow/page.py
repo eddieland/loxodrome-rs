@@ -10,7 +10,7 @@ from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.report import _hash
 
 from .compare import Record
-from .display import label_for, notices, review_lines
+from .display import labels, notices, review_lines
 
 
 def page(result: Record, name: str, status: int) -> str:
@@ -63,9 +63,8 @@ def _row(row: Record) -> str:
     trial = "Trial · " if row["trial"] else ""
     cells = ""
     evidence = ""
-    for role in ("active", "candidate"):
-        label = escape(label_for(row[role]))
-        cells += f'<span data-role="{role.title()}">{label}</span>'
+    for role, label in zip(("active", "candidate"), labels(row), strict=True):
+        cells += f'<span data-role="{role.title()}">{escape(label)}</span>'
         raw = json.dumps(row[role], ensure_ascii=False, indent=2)
         evidence += f"<section><h3>{role.title()}</h3><pre>{escape(raw)}</pre></section>"
     return f"""<details><summary><code>{trial}{escape(row["key"])}</code>
