@@ -88,12 +88,30 @@ fn a_word_is_asked_as_the_engine_offers_it() {
       .filter_map(|one| Some(one.split_once(':')?.1.trim()))
       .collect();
     let line = format!("{name}({}) {}", takes.join(", "), gives.trim());
-    // One that is not in the list is newer than it.
-    let is_old = offered.iter().any(|one| one.split_once('(').unwrap().0 == name);
-    assert!(!is_old || offered.contains(&line.as_str()), "{line}");
-    count += usize::from(is_old);
+    // A new word gets its line there too.
+    assert!(offered.contains(&line.as_str()), "{line}");
+    count += 1;
   }
   assert!(count >= 60, "{count}");
+}
+
+fn stops_at_unknown<T: Passed<Raw = f64>>() -> bool {
+  std::panic::catch_unwind(|| T::back(f64::UNKNOWN)).is_err()
+}
+
+#[test]
+fn an_unknown_number_is_not_the_same_as_none() {
+  let (unknown, none) = (<f64 as Raw>::UNKNOWN, <f64 as Raw>::NONE);
+  // Each number that is none stands for a gap, whatever its bits are.
+  for one in [unknown, -unknown, f64::from_bits(0x7ff0_0000_0000_0001)] {
+    assert!(one.is(unknown) && !one.is(none) && !none.is(one));
+  }
+  assert!(none.is(none) && !0.0.is(none) && !0.0.is(unknown));
+  assert!(stops_at_unknown::<Option<f64>>() && stops_at_unknown::<Option<i64>>());
+  assert!(stops_at_unknown::<Option<crate::Length>>());
+  assert_eq!(Option::<f64>::back(none), None);
+  let (unknown, none) = (<i32 as Raw>::UNKNOWN, <i32 as Raw>::NONE);
+  assert!(unknown.is(unknown) && !unknown.is(none));
 }
 
 #[test]
