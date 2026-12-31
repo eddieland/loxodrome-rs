@@ -13,7 +13,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Run the functions as Python | 220 ms, 133.2 MiB peak RSS | — | — |
 | First build of one rule | 0.54 s | 1.19 s | 2.69 s |
 | Rebuild after a text edit | 0.56 s | 1.36 s | 2.47 s |
-| Rebuild 100 unchanged rules | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
+| Rebuild 100 unchanged rules at `954d37f` | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
 | Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and pnpm | Checkout, Cargo and Wasm target |
 | `for` and `while` | Both | Both, including `for…of` | Both |
 | Transform a list | List comprehension | `map(x => …)` | Iterator, `map`, `collect` |
@@ -40,7 +40,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 
 The original run used a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573C, a four-CPU quota and 16 GiB. Times are medians of five. Judging times are rounded to the nearest 10 ms. The ranges for 100 unchanged rules span the original and review medians. The [6,144 things](../bench/maps.mjs) gave 5,045 findings, 1,180 gaps and 5,858 passes in every run.
 
-**The compiled rules take about the same time to judge.** The order changes from run to run. Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. Searches, drawings and the number of findings can change the timings.
+**The compiled rules take about the same time to judge.** The order changes from run to run. In the original comparison Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. The [folder builder](many-rules.md#what-changed) now reuses modules in all three languages. Searches, drawings and the number of findings can change the timings.
 
 <details>
 <summary>Rules, clocks and build conditions</summary>

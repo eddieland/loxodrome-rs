@@ -56,6 +56,12 @@ generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
 local to a trusted checkout. Use a separate checkout for concurrent builds.
 
+In a checkout, `make modules use=example/playground` and `make judge use=example/playground`
+share those builds. They choose Python, Rust, then TypeScript for matching names.
+Use `make module rule=example/playground/rules/swing_room.rs` for one implementation.
+Changing languages or requesting branch coverage needs a matching module.
+Changing only a map or a run profile reuses the build. The host still judges the new inputs.
+
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local
 `--json` stream one result at a time. The new envelope collects the reports

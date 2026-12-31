@@ -2,6 +2,22 @@
 
 Choose the [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts) version of `post.clear`. Both use generated types for posts and frames. Both produce a module the same host can run. [[A tour]] builds it. Here is how each toolchain gets there. [RULES.md](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md#the-words) has the rule vocabulary.
 
+## Rebuilding a folder
+
+In a checkout, `make modules use=example/playground` builds the folder in one
+process. `make judge` can use the same modules. When several files share a
+stem the choice is Python, then Rust, then TypeScript. Use `make module
+rule=example/playground/rules/swing_room.ts` to choose one file.
+
+The key includes the language, build mode, rule, settings, schema, budgets,
+measurement modules, build recipes, locks, tools and shared crates. Cargo
+lists dependencies of both the native declaration and Wasm. Rust rules
+can name other rule modules, so the builder also follows those names.
+TypeScript lists the project's sources, including imports used only to draw
+examples. A missing list or a different module digest forces a build.
+Keep these local files in a trusted checkout. Use a separate checkout for
+another build running at the same time.
+
 ## Rust
 
 The `rust/` library supplies things, places, quantities, limits and examples. The kinds of a schema are printed by `build.rs` of the crate that has the rules. Each kind wraps a number in its own type. The compiled rule works with the numbers.

@@ -59,6 +59,9 @@ try {
   const tree = read({ ...project, layout, folder, rule, takes, isCount: limit.of === null, labels: said.labels, place: places });
   writeFileSync(`${out}.said.json`, stdout);
   writeFileSync(`${out}.tree.json`, JSON.stringify(tree));
+  // A helper used only by examples need not appear in the compiled tree.
+  const sources = program.getSourceFileNames().filter((path) => !path.includes("/node_modules/"));
+  writeFileSync(`${out}.imports`, JSON.stringify(sources.map((path) => relative("", path)).sort()));
 } catch (why) {
   if (!(why instanceof Refused)) throw why;
   stop(told(why.file, why.start, why.message));

@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import pickle
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 from loxodrome import output
-from loxodrome.rules import core, folder, settings
+from loxodrome.rules import core, folder, inputs, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -267,7 +268,7 @@ def _run(args: argparse.Namespace) -> int:
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
             else:
                 target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
-                _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
+                _foreign(cache, target, file, base, module)
         except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
             if not batch:
                 raise
@@ -586,3 +587,59 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 def _make(target: str, *variables: str) -> None:
     subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True)
+
+
+def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: Path) -> None:
+    """Only a successful make in a fresh directory can supply a new module."""
+    sources = Path(f"{base}.imports")
+    imports = _imports(sources)
+    if imports is not None:
+        key = cache.inputs.foreign(file, target, imports)
+        if cache.current(base, module, key):
+            return
+
+    with TemporaryDirectory(dir=base.parent) as work:
+        prefix = Path(work) / base.name
+        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}")
+        with folder.pending(module) as built:
+            shutil.copyfile(f"{prefix}.wasm", built.path)
+            if file.suffix == ".ts":
+                paths = Path(f"{prefix}.imports")
+                imports = _imports(paths)
+                if imports is None:
+                    raise SchemaError(f"{file}: missing TypeScript build inputs")
+            else:
+                imports = _rust_imports(file.parent.parent, target)
+            folder.write_text(sources, json.dumps(list(map(str, imports))))
+            key = cache.inputs.foreign(file, target, imports)
+            stamp = key + inputs.digest(built.path)
+            built.publish()
+            folder.write_text(Path(f"{base}.cache"), stamp)
+
+
+def _rust_imports(use: Path, target: str) -> list[Path]:
+    """Cargo also sees path dependencies and files included from outside the crate."""
+    root = Path("target") if target == "foreign" else Path("target/lines")
+    native = Path("target/debug") / f"{use.name}-says.d"
+    wasm = root / "wasm32-unknown-unknown/rule" / f"{use.name}.d"
+    imports = set()
+    for manifest in (native, wasm):
+        for name in shlex.split(manifest.read_text(encoding="utf-8").partition(": ")[2]):
+            path = Path(os.path.relpath(name))
+            # Generated kinds depend on the schema. The shared crates and
+            # registered rule files are accounted for separately.
+            if path.parts[0] in {"target", "engine", "schema", "rust", "digest"}:
+                continue
+            if path.parent != use / "rules" or path.suffix != ".rs":
+                imports.add(path)
+    return sorted(imports)
+
+
+def _imports(path: Path) -> list[Path] | None:
+    try:
+        paths = json.loads(path.read_bytes())
+    except (FileNotFoundError, ValueError):
+        return None
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        return None
+    return list(map(Path, paths))

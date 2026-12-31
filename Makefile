@@ -62,7 +62,12 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) --text "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
+# A checkout restored with old mtimes can fool Cargo after the content key missed.
+# The pinned nightly can check the crate sources by content too.
+checkout_builds = own-measures foreign foreign-lines foreign-plain foreign-try
+.PHONY: $(checkout_builds)
+$(checkout_builds): export CARGO_UNSTABLE_CHECKSUM_FRESHNESS = true
+$(checkout_builds): export CARGO_BUILD_FINGERPRINT = content
 foreign-plain:
 	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
@@ -87,7 +92,7 @@ modules:
 	@test -n "$(all_rules)" || { echo "$(use)/rules has no rule: .py, .rs or .ts"; exit 2; }
 	@test -f "$(map)" || { echo "there is no map$(if $(map), $(map)). Add map=FILE, or put one into $(use)/data"; exit 2; }
 	@test -z "$(profile)" || test -f "$(profile)" || { echo "there is no profile $(profile)"; exit 2; }
-	@for rule in $(all_rules); do $(MAKE) -s --no-print-directory module rule=$$rule use=$(use) || { echo "$$rule: not built, see above"; exit 1; }; done
+	@$(call lox,compile) --text "$(use)" > /dev/null
 
 .PHONY: judge
 judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]

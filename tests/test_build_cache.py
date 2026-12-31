@@ -6,7 +6,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 PARK = Path("example/playground")
 SWING = PARK / "rules/swing_room"
@@ -37,3 +40,128 @@ def test_check_judge_and_single_file_share_python_build(tmp_path: Path) -> None:
     with (tmp_path / PARK / "schema.toml").open("a") as out:
         out.write("\n# Seats\n")
     assert run("compile", str(PARK))["reused"] == 0
+
+
+def _depfiles() -> None:
+    for path in (Path("target/debug/park-says.d"), Path("target/wasm32-unknown-unknown/rule/park.d")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("park: park/lib.rs park/rules/post_clear.rs park/rules/post_near.rs shed/src/lib.rs")
+
+
+@pytest.mark.parametrize("language", ["rs", "ts"])
+def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str) -> None:
+    from loxodrome.rules import build, command
+
+    monkeypatch.chdir(tmp_path)
+    _depfiles()
+    park = Path("park")
+    rule = park / f"rules/post_clear.{language}"
+    other = rule.with_stem("post_near")
+    helper = park / f"words.{language}"
+    nested = park / f"distances/length.{language}"
+    module = Path("target/try/park/post_clear.wasm")
+    calls: list[str] = []
+    tools: dict[str, str] = {}
+
+    def make(target: str, *variables: str) -> None:
+        args = dict(value.split("=", 1) for value in variables)
+        file = Path(args["rule"])
+        calls.append(file.name)
+        prefix = Path(args.get("trying", module.parent)) / file.stem
+        prefix.with_suffix(".wasm").write_bytes(b"module")
+        if file.suffix == ".ts":
+            prefix.with_suffix(".imports").write_text(json.dumps([str(helper), str(nested)]))
+        if file.read_text() == "broken":
+            prefix.with_suffix(".wasm").write_bytes(b"partial")
+            raise subprocess.CalledProcessError(1, "make")
+
+    def tool(args: list[str], **kwargs: object) -> str:
+        return tools.get(args[0], "1")
+
+    monkeypatch.setattr(build, "_make", make)
+    monkeypatch.setattr(build, "schema_at", lambda _: SimpleNamespace(layout="{}"))
+    monkeypatch.setattr(subprocess, "check_output", tool)
+
+    def compile_folder(expected: list[Path], status: int = 0) -> None:
+        calls.clear()
+        assert command.run(["compile", "--make", "park"], "text", "--text") == status
+        assert calls == [path.name for path in expected]
+
+    def change(path: Path) -> None:
+        # Even a save that keeps length and modification time must count.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("B" if path.exists() and path.read_text() == "A" else "A")
+        os.utime(path, (1, 1))
+
+    shared = [
+        "Makefile",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "schema/src/layout.rs",
+        "schema/src/engine.toml",
+        "engine/src/lib.rs",
+        "digest/src/lib.rs",
+        "park/budgets.toml",
+    ]
+    if language == "rs":
+        shared.extend(
+            ["park/lib.rs", "park/say.rs", "park/build.rs", "park/Cargo.toml", "rust/src/lib.rs", "shed/src/lib.rs"]
+        )
+    else:
+        shared.extend(
+            [
+                "typescript/build.mjs",
+                "typescript/rules.ts",
+                "tsconfig.json",
+                "package.json",
+                "pnpm-lock.yaml",
+                "node_modules/typescript/package.json",
+                "compiler/src/tree.rs",
+            ]
+        )
+    for path in (rule, other, helper, nested, rule.with_suffix(".toml"), *map(Path, shared)):
+        change(path)
+    schema = park / "schema.toml"
+    change(schema)
+    both = [rule, other]
+    compile_folder(both)
+    compile_folder([])
+    change(park / "data/map.json")
+    change(park / "profile.toml")
+    compile_folder([])
+    for path in (rule, rule.with_suffix(".toml"), module, module.with_suffix(".cache")):
+        change(path)
+        compile_folder([rule])
+        compile_folder([])
+    for path in (helper, nested, *map(Path, shared)):
+        change(path)
+        compile_folder(both)
+    for name in ["cargo", "rustc", "clippy-driver"] if language == "rs" else ["node"]:
+        tools[name] = "2"
+        compile_folder(both)
+    with schema.open("a") as out:
+        out.write("\n# Posts\n")
+    compile_folder(both)
+    change(park / "measures/sand.wasm")
+    compile_folder(both)
+    if language == "rs":
+        helper.write_text("pub use crate::rules::post_near::examples;")
+        compile_folder(both)
+        change(other)
+        compile_folder(both)
+        change(helper)
+        compile_folder(both)
+        rule.write_text("pub use super::post_near::examples;")
+        compile_folder([rule])
+        change(other)
+        compile_folder(both)
+    else:
+        module.with_suffix(".imports").write_text("incomplete")
+        compile_folder([rule])
+    rule.write_text("broken")
+    compile_folder([rule], status=1)
+    compile_folder([rule], status=1)
+    assert module.read_bytes() == b"module"
+    rule.write_text("fixed")
+    compile_folder([rule])
