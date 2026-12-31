@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 
 from loxodrome.rules.drawing import Geometry
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Property, Schema
 
 
 def markdown(schema: Schema) -> str:
     """A page for people who use the schema."""
+    _refuse_flat(schema)
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
     lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
@@ -36,6 +38,16 @@ def markdown(schema: Schema) -> str:
         if spoken:
             lines += ["Words for rules:", "", *spoken, ""]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _refuse_flat(schema: Schema) -> None:
+    """Both texts say longitude and latitude, and no engine is asked before they are written."""
+    crs = json.loads(schema.layout)["crs"] if schema.layout else "OGC:CRS84"
+    if crs != "OGC:CRS84":
+        raise SchemaError(
+            f"The schema {schema.name} uses the flat frame {json.dumps(crs['flat'])}. lox describe and lox types "
+            'cannot say what its positions mean yet. Use a schema with crs = "OGC:CRS84".'
+        )
 
 
 def _meaning(one: Property) -> str:
@@ -80,6 +92,7 @@ def _empty(one: Property) -> str:
 
 def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
+    _refuse_flat(schema)
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
         "/** Longitude and latitude in units of 10⁻⁹ degrees. */",
