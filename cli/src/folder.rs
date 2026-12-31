@@ -108,30 +108,23 @@ impl Folder {
     all.filter(|file| self.sources.is_empty() || has_source(file)).collect()
   }
 
-  /// Rust and TypeScript rules without a module, one for each name.
+  /// Rust and TypeScript rules without a module, one for each name. Nobody
+  /// can know their ids.
   pub fn uncompiled(&self) -> Vec<&String> {
     let is_compiled = |source: &String| self.rules().contains(&beside(source, "wasm"));
     let mut left: Vec<_> = self.sources.iter().filter(|source| !is_compiled(source)).collect();
     left.dedup_by_key(|source| beside(source, "wasm"));
+    // As in lox, a Python rule stands before the others of its name.
+    left.retain(|source| !source.ends_with(".py"));
+    left.sort();
     left
   }
 
-  /// The rules that have this id, in the order of the files. Without its
-  /// module only the text of a source is there.
+  /// The compiled rules that have this id, in the order of the files.
   pub fn called(&self, id: &str) -> Result<Vec<&String>, String> {
     let mut found = Vec::new();
     for file in self.judged() {
       if declared(file)?.as_deref() == Some(id) {
-        found.push(file);
-      }
-    }
-    for file in self.uncompiled() {
-      let text = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
-      let text = String::from_utf8_lossy(&text);
-      if ['"', '\'', '`']
-        .iter()
-        .any(|mark| text.contains(&format!("{mark}{id}{mark}")))
-      {
         found.push(file);
       }
     }

@@ -217,6 +217,7 @@ def test_explain_takes_the_rules_of_judge(
     _put(use / "map.json", "file", MAPS["deep"])
     # What judge takes: the id, and the kind of rule if something can run it.
     taken: list[tuple[str, str]] = []
+    uncompiled: list[str] = []
     left: list[tuple[str, str]] = []
     is_python = False
     for stem in ("a", "bin_one", "z"):
@@ -232,14 +233,16 @@ def test_explain_takes_the_rules_of_judge(
         if "py" in found:
             is_python = True
             taken.append(found["py"])
-        elif "rs" in found or "ts" in found:
-            taken.append(found.get("wasm") or (found.get("rs", found.get("ts", ("", "")))[0], ""))
+        elif ("rs" in found or "ts" in found) and "wasm" in found:
+            taken.append(found["wasm"])
+        elif found and "wasm" not in found:
+            uncompiled.append(f"place/rules/{stem}.{'rs' if 'rs' in found else 'ts'}")
         elif "wasm" in found:
             left.append(found["wasm"])
-    taken = taken or left
+    taken = taken or ([] if uncompiled else left)
     same = [kind for name, kind in taken if name == "one"]
-    context = sorted(file.name for file in (use / "rules").glob("*")) if taken else []
-    if len(same) > 1 or not any(kind for _, kind in taken):
+    context = sorted(file.name for file in (use / "rules").glob("*"))
+    if len(same) > 1 or not (taken or uncompiled):
         expected = 2, None
     else:
         expected = 0, {"plain": "finding", "low": "pass"}.get(same[0] if same else "", "unknown_rule")
@@ -249,7 +252,10 @@ def test_explain_takes_the_rules_of_judge(
         if program is RUST and is_python:
             assert done.returncode == 2, context
             continue
-        status = json.loads(done.stdout)["status"] if not done.returncode else None
+        result = json.loads(done.stdout) if not done.returncode else {}
+        status = result.get("status")
+        if result:
+            assert result.get("left_out", {}).get("files", []) == uncompiled, (program, context)
         assert (done.returncode, status) == expected, (program, context, done.stderr)
         assert (b"is not clear because" in done.stderr) == (len(same) > 1), (program, context)
 
