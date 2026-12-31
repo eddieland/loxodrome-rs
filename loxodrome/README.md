@@ -19,7 +19,7 @@ uv add loxodrome
 mkdir rules data
 ```
 
-To install **loxodrome 0.1.1** alongside the matching npm package, use `uv add loxodrome==0.1.1` for the install step.
+To install **loxodrome 0.2.0** alongside the matching npm package, use `uv add loxodrome==0.2.0` for the install step.
 
 ## Rules on a map of your own
 
