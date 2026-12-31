@@ -162,6 +162,10 @@ class Map:
         if problem is not None:
             finding: Said = json.loads(problem)
             return finding
+        return cls._opened(schema, number)
+
+    @classmethod
+    def _opened(cls, schema: Schema, number: int) -> Map:
         edited()
         on = cls.__new__(cls)
         on.schema = schema
@@ -184,20 +188,15 @@ class Map:
         nanodegrees. A refused snapshot raises SchemaError. A usable snapshot
         can still have rejected rows. Inspect the returned map's findings.
         """
-        made = cls(schema)
+        if not isinstance(rows, (str, Mapping)):
+            raise SchemaError("Supply a JSON object of tables with a crs.")
         try:
-            if isinstance(rows, str):
-                edited()
-                core.edit(rows)
-            else:
-                made.change(rows)
+            data = rows if isinstance(rows, str) else json.dumps(rows, default=_no_json)
+            number = core.open_map(schema.layout, data)
         except ValueError as wrong:
-            made.close()
-            raise SchemaError(f"the data does not fit: {wrong}") from None
-        except SchemaError:
-            made.close()
-            raise
-        return made
+            hint = "" if isinstance(rows, str) else _no_number(rows)
+            raise SchemaError(f"the data does not fit: {hint}{wrong}") from None
+        return cls._opened(schema, number)
 
     def use(self) -> None:
         """Select this map for subsequent judgements. A closed map raises SchemaError."""
@@ -237,7 +236,6 @@ class Map:
             raise SchemaError("Supply a JSON object of tables with a crs.")
         self.use()
         try:
-            edited()
             # Let the reader reject nonfinite tokens at the field that declares their type.
             data = json.dumps(rows, default=_no_json)
         except ValueError as wrong:
@@ -246,6 +244,7 @@ class Map:
             changed, came = core.edit(data)
         except ValueError as wrong:
             raise SchemaError(f"the data does not fit: {_no_number(rows)}{wrong}") from None
+        edited()
         return set(changed), set(came)
 
 

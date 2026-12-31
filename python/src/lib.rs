@@ -332,11 +332,14 @@ mod rules {
     loxodrome_schema::how_to_ask(id, times)
   }
 
-  /// A new map on a schema, which is printed as `layout`. Gives its number and
-  /// selects it.
+  /// Select a new map only after accepting its initial rows.
   #[pyfunction]
-  fn open_map(schema: &str) -> PyResult<i32> {
-    let map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+  #[pyo3(signature = (schema, rows=None))]
+  fn open_map(schema: &str, rows: Option<&str>) -> PyResult<i32> {
+    let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+    if let Some(data) = rows {
+      rows::edit(&mut map, data).map_err(PyValueError::new_err)?;
+    }
     Ok(with(|session| session.hold_map(map)))
   }
 
@@ -427,7 +430,7 @@ mod rules {
   /// that came.
   #[pyfunction]
   fn edit(rows: &str) -> PyResult<rows::Changed> {
-    on_map(|map| rows::edit(map, rows))
+    with(|session| session.edit(rows)).map_err(PyValueError::new_err)
   }
 
   #[pyfunction]
