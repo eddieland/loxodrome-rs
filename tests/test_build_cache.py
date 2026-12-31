@@ -108,11 +108,14 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     module = Path("target/try/park/post_clear.wasm")
     calls: list[str] = []
     tools: dict[str, str] = {}
+    kinds = ""
 
     def make(target: str, *variables: str) -> None:
+        nonlocal kinds
         args = dict(value.split("=", 1) for value in variables)
         file = Path(args["rule"])
         calls.append(file.name)
+        kinds = args.get("LOX_KINDS", "")
         prefix = Path(args.get("trying", module.parent)) / file.stem
         prefix.with_suffix(".wasm").write_bytes(b"module")
         if file.suffix == ".ts":
@@ -181,14 +184,21 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         compile_folder([rule])
         compile_folder([])
     for path in (helper, nested, *map(Path, shared)):
+        before = kinds
         change(path)
         compile_folder(both)
+        if language == "rs" and path == helper:
+            # Cargo still uses timestamps for rerun-if-changed in build scripts.
+            assert kinds != before
     for name in ["cargo", "rustc", "clippy-driver"] if language == "rs" else ["node"]:
         tools[name] = "2"
         compile_folder(both)
+    before = kinds
     with schema.open("a") as out:
         out.write("\n# Posts\n")
     compile_folder(both)
+    if language == "rs":
+        assert kinds != before
     change(park / "measures/sand.wasm")
     compile_folder(both)
     if language == "rs":

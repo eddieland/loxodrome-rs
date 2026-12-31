@@ -76,12 +76,16 @@ class Inputs:
         language = self._typescript if file.suffix == ".ts" else self._rust_rule(file)
         return _key(target, self.schema, self._checkout, language, _files(files))
 
+    @cached_property
+    def rust_kinds(self) -> str:
+        """Cargo still uses timestamps for build scripts, even with checksum freshness."""
+        return _files([self.use / "schema.toml", *self.use.glob("words*.rs")])
+
     def measurements(self) -> str:
         """The module of custom measurements is built before loading its own edition."""
         sources = self.use / "measures"
-        paths = [self.use / "schema.toml", *self.use.glob("words*.rs")]
-        paths.extend(p for p in sources.rglob("*") if p.is_file() and p.suffix != ".wasm")
-        return _key(self._checkout, self._rust, _files(paths))
+        paths = (p for p in sources.rglob("*") if p.is_file() and p.suffix != ".wasm")
+        return _key(self._checkout, self._rust, self.rust_kinds, _files(paths))
 
     @cached_property
     def _checkout(self) -> str:

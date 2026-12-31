@@ -611,7 +611,8 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
 
     with TemporaryDirectory(dir=base.parent) as work:
         prefix = Path(work) / base.name
-        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}")
+        kinds = [f"LOX_KINDS={cache.inputs.rust_kinds}"] if file.suffix == ".rs" else []
+        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}", *kinds)
         with folder.pending(module) as built:
             shutil.copyfile(f"{prefix}.wasm", built.path)
             if file.suffix == ".ts":
@@ -667,5 +668,5 @@ def _measurements(cache: folder.Cache, use: Path) -> None:
     if cache.current(base, module, key, rule=False):
         return
     with folder.pending(module) as built:
-        _make("own-measures", f"use={use}", f"measures_out={built.path}")
+        _make("own-measures", f"use={use}", f"measures_out={built.path}", f"LOX_KINDS={cache.inputs.rust_kinds}")
         built.publish_module(base, key)

@@ -13,6 +13,9 @@ The key includes the language, build mode, rule, settings, schema, budgets,
 measurement modules, build recipes, locks, tools and shared crates. Cargo
 lists dependencies of both the native declaration and Wasm. Rust rules
 can name other rule modules, so the builder also follows those names.
+When adding a crate, copy the playground’s `build.rs`. Its `LOX_KINDS`
+dependency makes Cargo regenerate types even if an edit to the schema or
+`words.rs` preserved the timestamp.
 TypeScript lists the project's sources, including imports used only to draw
 examples. A missing list or a different module digest forces a build.
 Keep these local files in a trusted checkout. Use a separate checkout for
