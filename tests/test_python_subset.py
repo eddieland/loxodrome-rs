@@ -266,6 +266,7 @@ def _in_python(folder: str, codes: list[str]) -> list[tuple[Any, str]]:
     _project(folder, [_source(folder, f"row.n{at}", code, ending) for at, code in enumerate(codes)])
     use = Use(Path(folder))
     answers: list[tuple[Any, str]] = []
+
     # Read the locals without inserting Python-only calls into a checked rule.
     def capture(frame: FrameType, event: str, arg: Any) -> None:
         if event == "return" and frame.f_code is one.judge.__code__:

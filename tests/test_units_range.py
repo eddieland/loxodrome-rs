@@ -159,7 +159,7 @@ def verdicts(tmp_path: Path, source: str, side: str | None = None) -> list[list[
             json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
         )
     assert all(not h["stopped"] and not h["gaps"] for h in hosts), hosts
-    assert not result.gaps
+    assert not result.gaps and result.passed is not None
     assert all(h["passed"] == result.passed and h["findings"] == result.findings for h in hosts), hosts
     return [result.passed, [f["key"] for f in result.findings]]
 
