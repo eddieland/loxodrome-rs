@@ -128,15 +128,19 @@ impl Reader<'_> {
     let Kind::Name(name) = &function.kind else {
       return Err(wrong());
     };
-    let (quantity, unit) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned()),
-      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?),
+    let (quantity, unit, direct) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned(), true),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
       _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
-    let base = whole(count * factor);
+    let base = if direct && factor == 1. {
+      count
+    } else {
+      whole(count * factor)
+    };
     if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
       return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
     }
