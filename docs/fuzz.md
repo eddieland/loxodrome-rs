@@ -204,10 +204,10 @@ Optimised-away conditions are invisible. Consider an example for each missed sid
 
 Use one rule ID and schema. For example, add `--against tests/park/rules/post_rope.rs` to the first command.
 Both get the same map. Comparison preserves repeated keys and crossing stations. It checks measured values,
-explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
+decision and skip reasons, explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
 ### Compare with a command
 
-Both command forms compare finding keys, multiplicities and readings. Write progress to stderr.
+Both command forms compare finding keys, multiplicities and readings or reasons. Write progress to stderr.
 Use `--reference-seconds 8` to allow up to eight seconds per reply, including startup. The remaining
 search budget always limits the wait. On POSIX a timeout or Ctrl-C ends the worker process group,
 including children of the command.
@@ -218,6 +218,13 @@ object containing `findings`.
 
 ```json
 [{"key":"post.rope/t3_1","measured":18000,"unit":"mm"}]
+```
+
+For a decision, give the literal reason instead of a measurement. Length tolerance
+never applies to text. A difference lists each occurrence as `["fail", "survey missing"]`.
+
+```json
+[{"key":"chute.survey/C","reason":"survey missing"}]
 ```
 
 With **`stream:`**, start once and read one JSON object per line, including during reduction. By default

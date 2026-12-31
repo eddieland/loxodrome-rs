@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::uses::Use;
-use crate::explain::list;
+use crate::explain::{limits, list};
 use crate::schemas::{beside, text};
 use crate::spelling::truthy;
 
@@ -106,10 +106,16 @@ pub fn lines(file: &str, section: &Value, schema: &str) -> Vec<Line> {
     add(if n == 0 { "title" } else { "message" }, part, None);
   }
   add("message", text(&rule["when"]), None);
+  if section["format"] == 4 {
+    // Reasons of a decision or a skip, and texts that the rule compares.
+    for literal in list(section, "texts").iter().filter_map(Value::as_str) {
+      add("message", literal, None);
+    }
+  }
   for example in list(section, "examples") {
     add("example", text(&example["name"]), None);
   }
-  let limits = std::iter::once(&rule["limit"]).chain(list(rule, "numbers"));
+  let limits = limits(rule);
   for item in limits.chain(list(rule, "ends")).chain(list(rule, "exceptions")) {
     let source = if truthy(&item["shared"]) {
       (schema, shared.as_slice())

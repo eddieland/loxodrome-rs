@@ -39,7 +39,7 @@ class Search:
         self.advice: dict[str, Record] = {}
         self.rule = sections[0]["rule"]
         self.id = self.rule["id"]
-        limit = self.rule["limit"]["value"]
+        limit = self.rule.get("limit", {}).get("value")
         self.unit = limit["unit"] if isinstance(limit, dict) else ""
         if file.endswith(".wasm") and sections[0].get("files"):
             file = Path(sections[0]["files"][0]).name

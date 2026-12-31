@@ -12,6 +12,7 @@ PLAN_DISTANCES = {"place_distance", "distance_to_thing", "thing_distance", "bord
 STATUS = {
     "gap": "Gap · no verdict",
     "pass": "Pass",
+    "skip": "Skipped",
     "finding": "Finding",
     "off": "Switched off",
     "schema": "Schema finding",
@@ -83,7 +84,7 @@ def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
     """Keep the verdict, measurement, limits, next check and evidence together."""
     if "gap" in a:
         yield "Missing", list(_gap(a))
-    yield "Measurement", list(_measurement(a))
+    yield "Measurement" if a.get("readings") else "Decision", list(_measurement(a))
     yield "Limits here", list(_limits(a))
     yield "What would change the answer", list(_change(a))
     yield "What the rule read", list(_reads(a))
@@ -114,7 +115,11 @@ def point(p: Record) -> str:
 
 
 def _measurement(a: Record) -> Iterator[str]:
-    if a.get("finding"):
+    if a["status"] == "skip":
+        yield a["reason"]
+    if a.get("finding", {}).get("reason"):
+        yield f"{a['finding']['severity'].capitalize()} · {a['finding']['reason']}"
+    elif a.get("finding"):
         reported = a["finding"]["limit"]
         yield f"{a['finding']['severity'].capitalize()} · reported against {reported['name']}"
         if reported.get("certain") is False:
@@ -238,7 +243,7 @@ def _change(a: Record) -> Iterator[str]:
             yield "The resulting measurement is unknown."
             yield from _possibilities(a)
         return
-    if status not in ("pass", "finding"):
+    if status not in ("pass", "finding") or "changes" not in a:
         return
     goal = "pass" if status == "finding" else "produce a finding"
     changes = a["changes"]
