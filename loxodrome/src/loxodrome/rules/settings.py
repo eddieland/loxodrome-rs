@@ -117,7 +117,10 @@ class Settings:
             # The engine supplies a file template. For Python show the decorator first.
             message, template, _ = message.partition(" The smallest file is")
             if template:
-                message += ' Set value=… and why="…" on the limit and severity="warning" on @rule.'
+                hint = ' Set value=… and why="…" on the limit and severity="warning" on @rule.'
+                if "`severity`" in message:
+                    hint = " Write the severity of the old rule on @rule. It stood in its .toml file."
+                message += hint
             if not self.lines:
                 raise SchemaError(f"{source}: {message} Or use {self.path}.") from None
             # A severity in a When can differ from the default.
@@ -241,7 +244,11 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                                 f"{file}:{number.arg.lineno}: {key} has no number, here or in a .toml file"
                             )
                     if any(item.arg in (*OPTIONS, "exceptions") for item in call.keywords):
-                        raise SchemaError(f"{file}:{call.lineno} and {beside} both supply settings. Keep one.")
+                        raise SchemaError(
+                            f"{file}:{call.lineno} and {beside} both supply settings. "
+                            "Take severity, trial, when and exceptions off @rule, or move all of the file here and "
+                            "delete it."
+                        )
                     literal.check_decimals()
                     result = side
                 else:
@@ -265,6 +272,8 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 _check_imports(file, tree, call, imports)
                 literal.millimetres = set()
+                if not numbers and any(plain.is_call(node, "check", "Pass", "Fail") for node in ast.walk(judge)):
+                    raise SchemaError(f"{file}:{judge.lineno}: a plain check returns Result. Write -> Result here")
                 return _inline(literal, call, numbers)
         if len(calls) > 1:
             raise SchemaError(f"{file}:{calls[1][1].lineno}: move this @rule to its own file. Write one in each file")

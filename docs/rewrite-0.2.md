@@ -99,7 +99,7 @@ The old form rounds unless you say otherwise. The new form makes you say it.
 | `exact=True` or `"exact"` under `[comparison]` | `exact=True` | The full reading |
 | A count | Neither | The whole number |
 
-For a name in metres that is `m(1)`. For a quantity of your own schema it is
+For a name in metres that is `m(1)`, in centimetres `cm(1)`. For a quantity of your own schema it is
 one of its units, `Weight(1, "kg")` for `_kg` and `Angle(1, "deg")` for `_deg`. A rope of 10.4 m passes in both
 of these and would fail with `exact=True`.
 
@@ -823,52 +823,52 @@ and [raise the version](rule-changes.md).
 ## Traps
 
 `lox check` stops these. Each line starts with the file and the line number.
-The words do not always name the cause, so the last column says what to write.
+The last column says what belongs there.
 
 | You wrote | It says | Write |
 | --- | --- | --- |
 | `check(a <= x_mm and b <= y_mm)` | ``` `and` would drop a comparison. Give check(…) both, with a comma ``` | `check(a <= x_mm, b <= y_mm)` |
 | A `check` with one limit of two | `Each check needs every limit of its rule` | All of them in one `check`. If a path compares only some, keep the old rule |
-| `limit(m(10), why=…)` | `say how it compares: exact=True, or round_to=mm(1)` | `round_to=m(1)`, in the unit of the name. `exact=True` only if the old rule had it |
-| `limit(10, …)` for a length | `max_rope_m is a Length, so give the number its unit, such as mm(10)` | `limit(m(10), …)`. The unit is the one in the name, not always `mm` |
+| `limit(m(10), why=…)` | `say how it compares: round_to=m(1) as an old limit without exact does` | `round_to=m(1)`, in the unit of the name. `exact=True` only if the old rule had it |
+| `limit(10, …)` for a length | `max_rope_m is a Length, so give the number its unit: m(10)` | `limit(m(10), …)`. The unit is the one in the name, not always `mm` |
 | `round_to=mm(1)` for a limit in metres | `round_to must use the quantity and unit of the limit` | `round_to=m(1)`. The old rule rounded to that unit too |
-| `max_rope_m` with `limit(mm(10000), …)` | `max_rope_m is given in mm, so its name must end in _mm` | `limit(m(10), round_to=m(1), …)`. Keep the name |
+| `max_rope_m` with `limit(mm(10000), …)` | `max_rope_m is given in mm. Write it in the unit of its name, m(…)` | `limit(m(10), round_to=m(1), …)`. Keep the name |
 | `limit(mm(500), …)` for a count | `is a count, so mm(500) does not fit. Write a bare number` | `limit(500, …)` without `round_to` |
-| `limits={"max_end_mm": 450}` in `When` | `the exception for max_end_mm needs a number of the same kind` | `limits={"max_end_mm": mm(450)}` |
-| `limit(…)` for a plain number | `min_run_mm is no limit, so write setting(…)` | `setting(mm(1000), why=…)` for a number that no `check` compares with |
+| `limits={"max_end_mm": 450}` in `When` | `the exception for max_end_mm needs a number like the limit's own: mm(450)` | `limits={"max_end_mm": mm(450)}` |
+| `limit(…)` for a plain number | `min_run_mm is a plain Length` | `setting(mm(1000), why=…)` for a number that no `check` compares with |
 | `setting(…, round_to=mm(1))` | `only a limit on a quantity takes exact or round_to` | `setting(mm(1000), why=…)` |
 | `if end <= max_end_mm:` | `a comparison with the limit max_end_mm is no yes or no. Return check(…) and let the engine decide` | `return check(…)` alone, without `Fail` and `Pass` |
 | `>=` against `AtMost` | `max_rope_m is AtMost, so compare with <=, not >=` | `check(reading <= max_rope_m)` |
-| `limit=` left on the decorator | `keep the numbers in one place. Remove limit= and numbers= from @rule` | `max_rope_m: AtMost[Length] = limit(m(10), round_to=m(1), why=…)` as a parameter |
-| A number in the rule and in its file | `Keep the numbers in one place` | All in the rule and no file, or `limit(round_to=m(1))` and the rest in the file |
-| `return Measured(…)` left in | `max_rope_m is declared and never checked` | `return check(reading <= max_rope_m)` |
-| `return Measured.nothing()` left in | `return a check, a decision, a gap, a skip, Done() or a helper that checks the limits` | `return Skip("reason")`, or `return Done()` after `emit` |
+| `limit=` left on the decorator | `the numbers stand in the signature now. Remove limit= and numbers= from @rule` | `max_rope_m: AtMost[Length] = limit(m(10), round_to=m(1), why=…)` as a parameter |
+| A number in the rule and in its file | `crowded_at has a number here, and there is a .toml file beside the rule. Keep one` | All in the rule and no file, or `limit(round_to=m(1))` and the rest in the file |
+| `return Measured(…)` left in | `Measured(…) belongs to the old form` | `return check(reading <= max_rope_m)` |
+| `return Measured.nothing()` left in | `write return Skip("why there is nothing to compare")` | `return Skip("reason")`, or `return Done()` after `emit` |
 | `Pass()` beside a limit | `a rule with limits must return check(…). Pass or Fail would bypass a comparison` | `return Skip("reason")` if the path compares nothing |
 | `Skip()` | `Skip needs its reason as a text: Skip("…")` | `Skip("short ride")`, a literal text |
-| `Skip` anywhere in a rule with `emit` | `this rule sends its answers with emit(…), so end it with Done()` | `return Done()` on every path |
-| `emit` only in a helper | `Done() says that answers were sent with emit(…), and none were` | `emit(other, lambda: _helper(…))` in the rule. The helper returns `check(…)` |
-| `.at(place)` or `.show(end=place)` after `check(…)` | `this check(…) is not returned, so nobody sees it` | `check(…, at=place, end=other)`, all inside |
-| `distance = post.distance_to(other)` | `write from loxodrome.rules import distance above @rule and keep that name` | Another name for your variable. You need no import |
+| `Skip` anywhere in a rule with `emit` | `this rule sends its answers with emit(…), so write return Done() on every path` | `return Done()` on every path |
+| `emit` only in a helper | `Done() ends a rule that calls emit(…) itself, not in a helper` | `emit(other, lambda: _helper(…))` in the rule. The helper returns `check(…)` |
+| `.at(place)` or `.show(end=place)` after `check(…)` | `check(…) has no .show(…). Write each place by its name inside` | `check(…, at=place, end=other)`, all inside |
+| `distance = post.distance_to(other)` | `distance is a word of loxodrome.rules. Give your variable another name` | Another name for your variable. You need no import |
 | `most: int` in a helper | `max_posts is AtMost[int]. Give most in _posts(…) that type to pass it on` | `most: AtMost[int]` |
-| `_posts(end, most=max_posts)` | `write -> Result on _posts to return a decision, skip or gap` | `_posts(end, max_posts)`, each argument in order and without its name. Keep `-> Checked` |
-| `more: int = 0` in a helper that takes a limit | `pass each helper argument once in order, including its limits` | No default. Give the value in the call |
+| `_posts(end, most=max_posts)` | `pass each helper argument once in order, without its name` | `_posts(end, max_posts)`, each argument in order and without its name. Keep `-> Checked` |
+| `more: int = 0` in a helper that takes a limit | `and give the helper no defaults` | No default. Give the value in the call |
 | `posts(end, max_posts)` from another file | `max_posts is a limit. Compare a reading with it inside check(…)` | `count, place = posts(end)` and `check(count <= max_posts, at=place)` in the rule |
 | `return Skip("no post")` in a helper `-> Checked` | `Incompatible return value type (got "Skip", expected "Checked")` | `-> Result` on the helper |
 | `Gap(WHY, chute)` with a constant | `give Gap a literal reason, such as Gap("cannot_measure", chute)` | The text itself |
-| `limit(MOST, …)` with a constant | `max_rope_m: write the number itself, such as mm(1500)` | `limit(m(10), …)`. Share a number in a [file](#numbers-in-a-file) |
+| `limit(MOST, …)` with a constant | `max_rope_m: write a literal here, one number such as mm(1500)` | `limit(m(10), …)`. Share a number in a [file](#numbers-in-a-file) |
 | `emit(…)` in a rule about pairs | `pairs sends each answer. Return a check instead of calling emit` | `return check(…, other=other)` |
 | `reach=` beside `pairs` | `within sets the search bounds for pairs. Leave out reach and horizon` | `within` alone |
 | `within` below the limit or its range | `Increase within or lower min_apart_mm` | A larger `within` |
-| `max_rope_m: Length = limit(…)` | `max_rope_m is no limit, so write setting(…)` | `max_rope_m: AtMost[Length] = limit(…)`. A setting would lose the limit |
-| `limit(value=m(10), …)` | `write each of exact, round_to, range and why at most once` | `limit(m(10), …)`, the number first and without a name |
-| `When({…}, max_end_mm=mm(450))` | `write the literal value here or use a shared number` | `When({"staffed": True}, limits={"max_end_mm": mm(450)})` |
-| `setting("min_run_mm", Length)` in the body | `min_run_mm is declared and never used` | `min_run_mm` |
+| `max_rope_m: Length = limit(…)` | `max_rope_m is a plain Length` | `max_rope_m: AtMost[Length] = limit(…)`. A setting would lose the limit |
+| `limit(value=m(10), …)` | `the number comes first, without value=` | `limit(m(10), …)`, the number first and without a name |
+| `When({…}, max_end_mm=mm(450))` | `write an exception as When({"age_group": "toddlers"}, limits={"max_gap_mm": mm(200)})` | `When({"staffed": True}, limits={"max_end_mm": mm(450)})` |
+| `setting("min_run_mm", Length)` in the body | `write min_run_mm itself. It is a parameter of the rule now` | `min_run_mm` |
 | No `severity` after the file is gone | ``` it needs `severity` ``` | The severity from the old file. Do not copy the one in the message |
-| `within=2` | ``` `reach` is a length ``` | `within=m(2)` |
+| `within=2` | `within needs a unit, such as within=m(2)` | `within=m(2)` |
 | `fails("C", 11)` for a length | `Give it the unit: m(11)` | `fails("C", m(11))` |
 | `fails("P", 1)` for a `Fail` | `Expect that reason in place of the number` | `fails("P", "not signed")` |
 | `.breaking("max_unsigned")` after it | `leave out .breaking(…) and .within(…)` | The reason alone |
-| `-> Measured` on a yes or no | `write the literal value here or use a shared number` | `-> Result` |
+| `-> Measured` on a yes or no | `a plain check returns Result. Write -> Result here` | `-> Result` |
 
 Local variables must not be called
 `limit`, `check`, `distance` or `m` either, whatever the old rule called them.

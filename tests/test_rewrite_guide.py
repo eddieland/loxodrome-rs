@@ -286,7 +286,7 @@ def test_a_column_holds_only_the_kinds_of_the_last_release(tmp_path: Path, kind:
     result = subprocess.run(
         [Path(sys.executable).parent / "lox", "check", ".", "--text"], cwd=tmp_path, text=True, capture_output=True
     )
-    assert result.returncode and f'holds "{kind}"' in result.stdout + result.stderr
+    assert result.returncode and f"holds {kind}, which a column cannot do yet" in result.stderr
 
 
 def fuzz(folder: Path, rule: str, status: int, rules: str = ".") -> dict[str, Any]:

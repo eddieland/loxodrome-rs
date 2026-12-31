@@ -198,7 +198,7 @@ run_mm = {value=500, range=[300,700], why="skip steps"}
     core.WatchRule(SCHEMA.layout, wasm, [], 1).lay(SCHEMA.layout, "", profile)
     with pytest.raises(SchemaError, match="top_mm has no number"):
         compile_rule(tmp_path, source, "# comment only")
-    with pytest.raises(SchemaError, match="Keep the numbers in one place"):
+    with pytest.raises(SchemaError, match="Keep one. Either move"):
         compile_rule(tmp_path, DUAL, side)
 
 

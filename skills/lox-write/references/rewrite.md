@@ -201,36 +201,25 @@ Report it and go on with `--skip` and the name of that check.
 
 ## What the refusals mean
 
-- “say how it compares”. The limit lacks `round_to` or `exact=True`.
-- “`and` would drop a comparison”. Put a comma between the two.
-- “Each check needs every limit of its rule”. Name them all in one `check`.
-- “is no yes or no”. An `if` compares with a limit. Return the `check`.
-- “keep the numbers in one place”. `limit=` or `numbers=` is still on
-  `@rule`, or a TOML file still has the numbers.
-- “is declared and never checked”. A `return Measured(…)` is left.
-- “end it with Done()”. The rule uses `emit`, so none of its paths returns `Skip`.
-- “and none were”. The `emit` stands in a helper. Move it into the rule.
-- “write the literal value here”. `-> Result` is missing, or a `When` lacks
-  `limits={…}`.
-- “import distance above @rule and keep that name”. A local variable has
-  the name of a word such as `distance`, `limit`, `check` or `m`. Rename it.
-- “needs a number of the same kind”. Give the limit in `When` its unit.
-- “is no limit, so write setting(…)”. The type is wrong if a `check` compares
-  with it. Write `AtMost[Length]`, not `setting`.
-- “at most once”. The number comes first and without `value=`.
-- “is not returned, so nobody sees it”. `.at(…)` or `.show(…)` stands after
-  the `check`. Write `at=place` inside.
-- “it needs `severity`”. Take it from the old file, not from the message.
-- “give Gap a literal reason”, “write the number itself”. The reason and the
-  limit stand there as written, not under the name of a constant.
-- “pass each helper argument once in order”. No names and no defaults in a call
-  that hands on a limit.
+Each one names the line and what to write there. Correct it and run the check
+again, since it names one mistake at a time. Take what a message leaves as `…`
+from the old rule or its TOML file. Never guess a number, a reason or a severity.
+
+- “say how it compares”. Write `round_to=` one unit of the name. Write
+  `exact=True` only if the old rule said so.
+- “Each check needs every limit of its rule”. If a path of the old rule compares
+  only some of its limits, the rule keeps the old form.
+- “is a plain Length”. A number that a `check` compares with is `AtMost[Length]`
+  or another limit. Only a number that no `check` compares with is a `setting`.
+- “has a number here, and there is a .toml file”. Other rules can share the
+  numbers of that file. Then keep the file and leave the numbers out of the rule.
+- “it needs `severity`”. Take it from the old file.
+- “belongs to the old form”. A `Measured` is left, maybe in a helper too.
 - “is a limit. Compare a reading with it inside check(…)”. The limit goes to a helper
   in another file. Let that return the reading.
 - “there is no `max_unsigned` here”. A profile still sets the number of a rule
   that now says `Fail`. Take it out of the profile, or keep the count.
-- “in place of the number”. The rule says `Fail`, so the example expects its
-  reason, `fails("P", "not signed")`.
+- “Put this file back”. The new form has no word for it. Leave that rule alone.
 
 Every shape stands old beside new in the guide,
 <https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md>.
