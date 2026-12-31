@@ -242,11 +242,11 @@ def _source(path: Path, original: Path | None = None) -> Record:
 
 
 def _left_out(files: list[Path], make: bool) -> Record:
-    """Nobody can know the id of a source without its module, so an answer has to name it."""
+    """Nobody can know the id of a rule without its module, so an answer has to name it."""
     names = sorted(map(str, files))
     it, one = ("it", "It") if len(names) == 1 else ("them", "One")
     how = (
-        "See the errors above."
+        f"make could not build {it}."
         if make
         else "The wheel compiles Python rules. For Rust or TypeScript use make in a checkout."
     )
@@ -254,19 +254,23 @@ def _left_out(files: list[Path], make: bool) -> Record:
     return {"files": names, "why": f"Not compiled: {', '.join(names)}. {why}"}
 
 
-def _check_shared(builds: Builds, use: Path, files: list[Path], selected: str, make: bool) -> list[Path]:
+def _check_shared(
+    builds: Builds, use: Path, taken: dict[Path, Path], selected: str, make: bool, chosen: bool
+) -> list[Path]:
     """Refuse to explain one of several rules with this id. Its answer alone could hide a finding.
 
-    Return the Rust and TypeScript sources without a module.
+    Return the rules without a module that says which one they are.
     """
     named, left = [], []
-    for file in sorted(files):
+    for rule, file in sorted(taken.items(), key=lambda pair: pair[1]):
+        if rule.suffix == ".py" and chosen:
+            continue
         name = _id(builds, use, file, make)
         if name == selected:
             named.append(str(file))
-        elif name is None and file.suffix in (".rs", ".ts"):
-            left.append(file)
-    if len(named) > 1:
+        elif name is None and rule.suffix != ".py" and not _measures(file):
+            left.append(rule)
+    if len(named) > 1 and not chosen:
         raise SchemaError(
             f"The id {selected} is not clear because {', '.join(named[:-1])} and {named[-1]} share it. "
             "Choose one with --rule FILE."
@@ -274,10 +278,15 @@ def _check_shared(builds: Builds, use: Path, files: list[Path], selected: str, m
     return left
 
 
+def _measures(file: Path) -> bool:
+    return file.suffix == ".wasm" and file.is_file() and bool(core.measures_in(file.read_bytes())[1])
+
+
 def _id(builds: Builds, use: Path, file: Path, make: bool) -> str | None:
     try:
         if file.suffix == ".wasm" or (make and file.suffix != ".py"):
-            return str(json.loads(core.rule_section(builds.module(file, explain=True)))["rule"]["id"])
+            name = json.loads(core.rule_section(builds.module(file, explain=True)))["rule"]["id"]
+            return name if isinstance(name, str) else None
         if file.suffix == ".py":
             if name := declared_id(file):
                 return name
@@ -292,17 +301,14 @@ def _id(builds: Builds, use: Path, file: Path, make: bool) -> str | None:
 def _build(
     builds: Builds, use: Path, selected: str, rule: Path | None, make: bool
 ) -> tuple[tuple[Path, bytes] | None, list[Path]]:
-    """The rule with its module, and the sources that nobody compiled."""
-    left = []
+    """The rule with its module, and the rules that nobody compiled."""
+    taken = {} if rule and make else build.judged(use, make=make, allow_empty=bool(rule))
+    left = _check_shared(builds, use, taken, selected, make, bool(rule))
     if rule:
         files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
-        if not make:
-            left = [file for file in build.judged(use).values() if file.suffix in (".rs", ".ts")]
     else:
-        files = list(build.judged(use, make=make).values())
-        left = _check_shared(builds, use, files, selected, make)
-        if not make:
-            files = [file for file in files if file not in left]
+        # With make the error of a build is worth more than an unknown rule.
+        files = [file for source, file in taken.items() if make or source not in left]
         # A matching filename is only a hint. Always check the declared id.
         files.sort(key=lambda p: (p.stem != selected.replace(".", "_"), p.suffix not in (".py", ".wasm")))
     for file in files:

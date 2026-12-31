@@ -39,10 +39,13 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 - Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
   with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
   A `warning` names the differences or tells you there is no recorded build.
-- Nobody can know the id of a Rust or TypeScript rule without its compiled module.
-  If such files lie in `rules/`, the answer stands without them and a warning names them.
-  One could be another rule with the same id, so then even a pass speaks only for the rules
-  that were compiled. `make explain` builds them.
+- Nobody can know the id of a Rust or TypeScript rule without its compiled module. One that
+  says no id, such as an empty file, counts as none. The answer stands without such rules
+  and a warning names them. One could be another rule with the same id, so then even a pass
+  speaks only for the rules that were compiled. `make explain` builds them.
+- **In a script** do not take exit 0 for a pass. If nothing in `rules/` was compiled, the
+  exit code is 0 with the status `unknown_rule`. Up to 0.1.1 it was 2. Read `status` in the
+  JSON, and accept a `pass` only if there is no `left_out`.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
   with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
