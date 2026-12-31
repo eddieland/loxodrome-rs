@@ -296,6 +296,9 @@ pub struct Columns {
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
   tree: OnceLock<Tree>,
+  /// The drawn things of each kind in the order of the tree. `None` if the
+  /// rows are in such an order already.
+  by_place: OnceLock<Option<Vec<Vec<Thing>>>>,
 }
 
 impl std::ops::Deref for Map {
@@ -360,6 +363,61 @@ impl Map {
   /// Further calls borrow it without copying the positions.
   pub fn tree(&self) -> &Tree {
     self.tree.get_or_init(|| Tree::new(self))
+  }
+
+  fn by_place(&self) -> Option<&Vec<Vec<Thing>>> {
+    let order = || {
+      let mut all = vec![Vec::new(); self.tables.len()];
+      let mut far = 0;
+      let mut count = 0;
+      for thing in self.tree().in_order() {
+        let list: &mut Vec<Thing> = &mut all[usize::from(self.kind(thing))];
+        if let Some(&before) = list.last() {
+          far += usize::from(self.rows[thing as usize].abs_diff(self.rows[before as usize]) > 1024);
+        }
+        list.push(thing);
+        count += 1;
+      }
+      (far * 8 > count).then_some(all)
+    };
+    self.by_place.get_or_init(order).as_ref()
+  }
+
+  /// Bring the positions of what lies together together, on a larger map
+  /// whose rows are in another order. No number of a thing changes, and
+  /// nobody sees a difference. Needs the memory of the positions once more
+  /// while it runs.
+  pub fn store_by_place(&mut self) {
+    if self.positions.len() < 1 << 16 || self.by_place().is_none() {
+      return;
+    }
+    let mut order: Vec<Thing> = self.tree().in_order().collect();
+    let mut left = vec![true; self.first.len()];
+    for &thing in &order {
+      left[thing as usize] = false;
+    }
+    // A rejected row keeps its pin for the diagnosis.
+    order.extend((0..self.first.len() as Thing).filter(|&thing| left[thing as usize]));
+    let data: &mut Columns = self;
+    let ranges = |first: &[u32], count: &[u32]| -> Vec<std::ops::Range<usize>> {
+      let range = |&thing: &Thing| {
+        let first = first[thing as usize] as usize;
+        first..first + count[thing as usize] as usize
+      };
+      order.iter().map(range).collect()
+    };
+    let ranges = ranges(&data.first, &data.count);
+    let mut ecef = Vec::with_capacity(data.ecef.len());
+    for range in &ranges {
+      ecef.extend_from_slice(&data.ecef[range.clone()]);
+    }
+    data.ecef = ecef;
+    let mut positions = Vec::with_capacity(data.positions.len());
+    for (range, &thing) in ranges.iter().zip(&order) {
+      data.first[thing as usize] = positions.len() as u32;
+      positions.extend_from_slice(&data.positions[range.clone()]);
+    }
+    data.positions = positions;
   }
 
   /// Kind of a thing, [`NOT_HERE`] if it is not on the map.
@@ -741,6 +799,7 @@ impl Map {
 impl Columns {
   fn store_rows(&mut self, batch: &Batch<'_>, mut defects: Defects, offset: usize) -> Vec<Thing> {
     self.tree.take();
+    self.by_place.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
@@ -1191,6 +1250,7 @@ impl Map {
   /// [`Self::connect`] before judging again.
   pub fn remove(&mut self, ids: &[&str]) -> Vec<Thing> {
     self.tree.take();
+    self.by_place.take();
     self.projected.take();
     self.found.take();
     let mut gone: Vec<Thing> = ids.iter().filter_map(|id| self.ids.find(id)).collect();

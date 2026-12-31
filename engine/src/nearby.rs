@@ -141,6 +141,10 @@ impl Tree {
       unknown,
     }
   }
+  /// Everything drawn. What follows in this list lies near, as a rule.
+  pub(crate) fn in_order(&self) -> impl Iterator<Item = Thing> + '_ {
+    self.things.iter().map(|one| one.thing)
+  }
   #[doc = include_str!("docs/nearby-around.md")]
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
     let mut found = Vec::new();

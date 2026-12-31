@@ -70,7 +70,7 @@ const LONGEST: usize = 4 << 20;
 /// Most steps for one thing, about as many as instructions of the module.
 const STEPS: u64 = 5_000_000_000;
 /// Base fuel allowance per subject averaged over a map. A call can use
-/// up to 5 billion steps before multipliers. Each core word costs 5,000
+/// up to `STEPS` before multipliers. Each core word costs 5,000
 /// steps plus any metered profile work. Elapsed time varies by machine.
 /// See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs).
 pub const STEPS_EACH: u64 = 100_000_000;
@@ -332,6 +332,14 @@ pub struct Rule {
   examples: Vec<String>,
   /// `number` means something on this thread only.
   here: PhantomData<*const ()>,
+}
+
+/// In which order it is asked about the things. It must not matter to a rule.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+  Rows,
+  Backwards,
+  Place,
 }
 
 /// A module, and what the core says about it.
@@ -688,8 +696,22 @@ impl Rule {
   /// As [Self::all].
   pub fn all_recording(&mut self, record_passes: bool) -> Result<Value, String> {
     judge::judge_passes(self.number, i32::from(record_passes));
+    // A search finds in the cache what the one before has loaded. Without a
+    // search the old order is as good, and needs no tree.
+    let near = !self.part.facts["reach_um"].is_null() && self.costs.is_none() && self.watch.is_none();
+    if near {
+      let dir = self.batch.as_ref().map(spill::Batch::again);
+      self.start()?;
+      let done = self.everything(Order::Place);
+      if let Ok(said) = done.and_then(|()| judge::judge_said(self.number)) {
+        return Ok(said);
+      }
+      // Why it stopped names the first row at which it did, so ask again in
+      // the order of the rows.
+      self.batch = dir;
+    }
     self.start()?;
-    self.everything(false)?;
+    self.everything(Order::Rows)?;
     judge::judge_said(self.number)
   }
 
@@ -702,7 +724,7 @@ impl Rule {
   pub fn all_backwards(&mut self) -> Result<Value, String> {
     judge::judge_passes(self.number, 0);
     self.start()?;
-    self.everything(true)?;
+    self.everything(Order::Backwards)?;
     judge::judge_said(self.number)
   }
 
@@ -749,10 +771,10 @@ impl Rule {
     for at in 0..count {
       let map = example::example_open(self.number, at)?;
       let both = self.start().and_then(|()| {
-        [false, true]
+        [Order::Rows, Order::Backwards]
           .into_iter()
-          .map(|backwards| {
-            self.everything(backwards)?;
+          .map(|order| {
+            self.everything(order)?;
             example::example_differs(self.number, at)
           })
           .collect::<Result<Vec<_>, _>>()
@@ -797,8 +819,8 @@ impl Rule {
     Ok(())
   }
 
-  fn everything(&mut self, backwards: bool) -> Result<(), String> {
-    let done = self.each(backwards);
+  fn everything(&mut self, order: Order) -> Result<(), String> {
+    let done = self.each(order);
     if done.is_err() {
       // It is no part of an answer.
       let _ = judge::judge_said(self.number);
@@ -813,14 +835,17 @@ impl Rule {
       .collect()
   }
 
-  fn each(&mut self, backwards: bool) -> Result<(), String> {
+  fn each(&mut self, order: Order) -> Result<(), String> {
     let kinds = self.first_kinds();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
-      Some(map.subjects(&kinds))
+      Some(match order {
+        Order::Place => map.subjects_by_place(&kinds),
+        _ => map.subjects(&kinds),
+      })
     })
     .ok_or("no map is open")?;
-    if backwards {
+    if order == Order::Backwards {
       things.reverse();
     }
     self.on_things(things)

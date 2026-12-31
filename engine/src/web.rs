@@ -152,6 +152,9 @@ unsafe extern "C" fn text_call(
     "subjects" => answer(two(&given).and_then(|kinds: Vec<u8>| {
       with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| "no map is open".to_owned())
     })),
+    "subjects_by_place" => answer(two(&given).and_then(|kinds: Vec<u8>| {
+      with(|session| Some(session.map()?.subjects_by_place(&kinds))).ok_or_else(|| "no map is open".to_owned())
+    })),
     "things" => answer(
       with(|session| Some(session.map()?.things(number as u8).collect::<Vec<_>>()))
         .ok_or_else(|| "no map is open".to_owned()),

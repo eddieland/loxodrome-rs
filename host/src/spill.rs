@@ -89,6 +89,11 @@ impl Batch {
     }
   }
 
+  /// An empty one in the same place.
+  pub fn again(&self) -> Self {
+    Self::new(&self.dir)
+  }
+
   pub fn add(&mut self, mut said: Value) -> Result<(), String> {
     self.lists.append(&self.dir, &mut said).map_err(|error| {
       let why = format!("writing temporary results in {}: {error}", self.dir.display());

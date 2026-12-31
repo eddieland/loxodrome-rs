@@ -484,7 +484,7 @@ fn judge_files(
         }
       }
     };
-    let map = if packed {
+    let mut map = if packed {
       let file = fs::File::open(rows)
         .map_err(|e| rows::packed::refused(&format!("{rows}: {e}. Supply a readable LOXROW1 packed map.")))?;
       let input = std::io::BufReader::new(file);
@@ -512,6 +512,7 @@ fn judge_files(
       map.tree();
       tree.end("tree", None);
     }
+    map.store_by_place();
     Ok(Some(map))
   })?;
   if !unmeasured.is_empty() {

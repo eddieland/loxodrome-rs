@@ -248,6 +248,15 @@ export class Rule {
       throw new Error("This engine cannot record passing comparisons.");
     }
     this.core.judge_passes?.(this.number, Number(recordPasses));
+    // A search finds in the cache what the one before has loaded. Why a rule stopped names the first row at which it
+    // did, so ask again in the order of the rows.
+    if (this.facts.reach_um !== null) {
+      try {
+        this.start();
+        this.everything(false, "subjects_by_place");
+        return ask(this.core, "judge_said", "", this.number);
+      } catch { /* again */ }
+    }
     this.start();
     this.everything();
     return ask(this.core, "judge_said", "", this.number);
@@ -314,18 +323,18 @@ export class Rule {
   }
 
   /** Judge each thing. After something went wrong, nothing of it is left: it would not be the whole answer. */
-  everything(backwards = false) {
+  everything(backwards = false, subjects = "subjects") {
     try {
-      this.each(backwards);
+      this.each(backwards, subjects);
     } catch (wrong) {
       this.core.call("judge_said", "", this.number);
       throw wrong;
     }
   }
 
-  each(backwards) {
+  each(backwards, subjects) {
     const { core, number } = this;
-    const things = ask(core, "subjects", JSON.stringify(this.facts.kinds));
+    const things = ask(core, subjects, JSON.stringify(this.facts.kinds));
     for (const thing of backwards ? things.reverse() : things) {
       const count = core.judge_begin(number, thing);
       for (let at = 0; at < count; at += 1) {

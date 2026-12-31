@@ -155,7 +155,11 @@ fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
   };
   if said.is_ok() {
     match mode {
-      "repeat" => said = rule.everything(true).and_then(|()| judge::judge_said(rule.number)),
+      "repeat" => {
+        said = rule
+          .everything(crate::Order::Backwards)
+          .and_then(|()| judge::judge_said(rule.number))
+      }
       "edit" => {
         session::with(|s| rows::edit(s.map_mut().ok_or("no open map")?, edit))?;
         said = rule.all_recording(true);

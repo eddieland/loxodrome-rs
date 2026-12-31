@@ -223,6 +223,34 @@ impl Map {
     subjects
   }
 
+  /// The same jobs as [`Self::subjects`], so that one that follows another
+  /// lies near it. The tree has cut the map into such halves already. What
+  /// has no drawing comes last, in its old order. If the rows came in such
+  /// an order the answer is that of [`Self::subjects`]. Builds the tree.
+  pub fn subjects_by_place(&self, kinds: &[u8]) -> Vec<Thing> {
+    let subjects = self.subjects(kinds);
+    let Some(placed) = self.by_place() else {
+      return subjects;
+    };
+    // An id can come twice, for a rejected row and for one that is there.
+    let mut left = vec![false; self.ids.count()];
+    let mut last = Vec::new();
+    for &thing in &subjects {
+      if std::mem::replace(&mut left[thing as usize], true) {
+        last.push(thing);
+      }
+    }
+    let mut ordered = Vec::with_capacity(subjects.len());
+    let placed = kinds.iter().filter_map(|&kind| placed.get(usize::from(kind)));
+    for &thing in placed.flatten().chain(&subjects) {
+      if std::mem::take(&mut left[thing as usize]) {
+        ordered.push(thing);
+      }
+    }
+    ordered.extend(last);
+    ordered
+  }
+
   pub(crate) fn omission(&self, t: Thing) -> Option<&Omitted> {
     self.omitted.iter().find(|o| o.id == self.ids.name(t))
   }
