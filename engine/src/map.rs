@@ -383,43 +383,6 @@ impl Map {
     self.by_place.get_or_init(order).as_ref()
   }
 
-  /// Bring the positions of what lies together together, on a larger map
-  /// whose rows are in another order. No number of a thing changes, and
-  /// nobody sees a difference. Needs the memory of the positions once more
-  /// while it runs.
-  pub fn store_by_place(&mut self) {
-    if self.positions.len() < 1 << 16 || self.by_place().is_none() {
-      return;
-    }
-    let mut order: Vec<Thing> = self.tree().in_order().collect();
-    let mut left = vec![true; self.first.len()];
-    for &thing in &order {
-      left[thing as usize] = false;
-    }
-    // A rejected row keeps its pin for the diagnosis.
-    order.extend((0..self.first.len() as Thing).filter(|&thing| left[thing as usize]));
-    let data: &mut Columns = self;
-    let ranges = |first: &[u32], count: &[u32]| -> Vec<std::ops::Range<usize>> {
-      let range = |&thing: &Thing| {
-        let first = first[thing as usize] as usize;
-        first..first + count[thing as usize] as usize
-      };
-      order.iter().map(range).collect()
-    };
-    let ranges = ranges(&data.first, &data.count);
-    let mut ecef = Vec::with_capacity(data.ecef.len());
-    for range in &ranges {
-      ecef.extend_from_slice(&data.ecef[range.clone()]);
-    }
-    data.ecef = ecef;
-    let mut positions = Vec::with_capacity(data.positions.len());
-    for (range, &thing) in ranges.iter().zip(&order) {
-      data.first[thing as usize] = positions.len() as u32;
-      positions.extend_from_slice(&data.positions[range.clone()]);
-    }
-    data.positions = positions;
-  }
-
   /// Kind of a thing, [`NOT_HERE`] if it is not on the map.
   pub fn kind(&self, thing: Thing) -> u8 {
     self.kinds.get(thing as usize).copied().unwrap_or(NOT_HERE)
