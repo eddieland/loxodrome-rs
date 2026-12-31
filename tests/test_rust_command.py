@@ -1174,6 +1174,9 @@ def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
     said = same("explain bin.fill/B . --map map.json --text", 0)
     assert said.startswith("Finding") and said.count("Not compiled: rules/bin_low.ts. This answer") == 1
     assert '"files": [' in same("explain bin.fill/B . --map map.json --json", 0)
+    # Nor does an empty module say one, and it does not stop the rule in Python.
+    pair.write("rules/bin_low.wasm", b"")
+    assert same("explain bin.fill/B . --map map.json --text", 0) == said
 
 
 @pytest.mark.parametrize("start", ["exec ", ""])
