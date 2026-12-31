@@ -552,3 +552,20 @@ fn native_capture_names_the_command_that_writes_kept_files() {
   assert_eq!(said.status.code(), Some(2));
   assert!(String::from_utf8_lossy(&said.stderr).contains("lox judge --keep FILE without --spill"));
 }
+
+#[test]
+fn an_unknown_property_constraint_stops_even_a_signed_layout() {
+  let mut layout: Value = serde_json::from_str(&loxodrome_schema::open(SCHEMA).unwrap().json()).unwrap();
+  let pace = layout["kinds"]
+    .as_array_mut()
+    .unwrap()
+    .iter_mut()
+    .flat_map(|k| k["properties"].as_array_mut().unwrap())
+    .find(|p| p["name"] == "pace")
+    .unwrap();
+  pace["range"] = json!([1, 2]);
+  layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
+  let rows = json!({"crs":"OGC:CRS84", "walk":[{"id":"W","pace":9}]});
+  let err = loxodrome_host::open_map(&layout.to_string(), &rows.to_string()).unwrap_err();
+  assert!(err.contains("unknown field `range`"), "{err}");
+}

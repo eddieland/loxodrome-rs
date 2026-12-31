@@ -42,7 +42,7 @@ pub(crate) struct Output {
   pub batch: Option<crate::spill::Batch>,
 }
 
-pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool, dir: Option<&Path>) -> Output {
+pub(crate) fn judge(rule: &mut Rule, passes: crate::Recording, timings: bool, dir: Option<&Path>) -> Output {
   rule.batch = dir.map(crate::spill::Batch::new);
   let clock = timings.then(|| Clock::start(true));
   let mut said = rule.all_recording(passes);
@@ -75,7 +75,7 @@ impl Pool<'_> {
     &self,
     rules: &[Rule],
     profile: &str,
-    passes: bool,
+    passes: crate::Recording,
     timings: bool,
     dir: Option<&Path>,
   ) -> Result<Vec<Output>, String> {

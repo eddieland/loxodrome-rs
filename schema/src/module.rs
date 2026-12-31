@@ -132,11 +132,11 @@ fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<V
     .all_properties()
     .map(|(kind, name, _)| json!([kind, name]))
     .collect();
-  let mut reads = loxodrome_digest::module::imports(module, "core").ok_or(CUT)?;
-  reads.sort_unstable();
-  said["reads"] = json!(reads);
+  let reads = loxodrome_digest::module::imports(module, "core").ok_or(CUT)?;
+  loxodrome_digest::module::finish_rule(&mut said, reads, false);
   said["kinds"] = json!([]);
   said["texts"] = json!(layout.texts());
+  loxodrome_digest::module::mark_map_literals(&mut said);
   let mut measures = serde_json::Map::new();
   for name in loxodrome_digest::module::imports(module, "measure").ok_or(CUT)? {
     let one = layout
