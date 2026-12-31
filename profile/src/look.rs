@@ -43,6 +43,8 @@ enum Mode {
   Nothing,
   Times,
   Stacks,
+  #[cfg(test)]
+  Words,
   Counts,
 }
 
@@ -252,6 +254,8 @@ pub fn counts<T>(
 fn begin(ids: [i32; 2]) {
   look(|look| match look.mode {
     Mode::Nothing => {}
+    #[cfg(test)]
+    Mode::Words => {}
     Mode::Times => {
       if look.times.all.is_empty() {
         look.times.start = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
@@ -283,6 +287,8 @@ fn end(ids: [i32; 2], code: Option<i32>, _: &[u8]) {
   look(|look| {
     match look.mode {
       Mode::Nothing => return,
+      #[cfg(test)]
+      Mode::Words => look.is_warm = true,
       Mode::Times => {
         let time = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
         let emitted = with(|s| s.has_emissions());
@@ -420,6 +426,8 @@ impl Look {
   ) {
     match self.mode {
       Mode::Stacks => self.tick(caller.as_context_mut(), Some(word)),
+      #[cfg(test)]
+      Mode::Words => self.stacks.take(caller, Leaf::Word(word), 1, !self.is_warm),
       Mode::Counts => self.count(caller, word, given, answer, elapsed),
       Mode::Nothing | Mode::Times => {}
     }
@@ -516,4 +524,21 @@ impl Look {
       entry.site = self.stacks.here(caller.as_context_mut());
     }
   }
+}
+
+/// One tick at every word, including those inside a measurement.
+#[cfg(test)]
+pub fn at_words<T>(mut stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
+  stacks.weight = 1.;
+  look(|l| {
+    l.is_warm = false;
+    l.mode = Mode::Words;
+    l.stacks = stacks;
+  });
+  let result = judge();
+  let stacks = look(|l| {
+    l.mode = Mode::Nothing;
+    std::mem::take(&mut l.stacks)
+  });
+  (result, stacks)
 }

@@ -459,6 +459,71 @@ mod tests {
 
   use super::*;
 
+  // The end-to-end check also runs the CLI with its ordinary clock. Use the
+  // exact same modules here to check source attribution under a fixed clock.
+  #[test]
+  #[ignore = "make test-profile builds the fixtures and runs this test"]
+  fn sample_park_rules() {
+    use std::fs;
+    use std::path::Path;
+
+    use loxodrome_engine::session;
+    use loxodrome_host::open_map;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let park = root.join("tests/park");
+    let out = root.join("target/profile");
+    let schema = loxodrome_schema::open(park.join("schema.toml").to_str().unwrap())
+      .unwrap()
+      .json();
+    let measures = fs::read(park.join("measures/park-measures.wasm")).unwrap();
+    for (name, map) in [
+      ("post_near.py", "park"),
+      ("post_near.rs", "park"),
+      ("post_near.ts", "park"),
+      ("chute_drops.py", "chutes"),
+    ] {
+      let path = out.join("tests/park").join(name);
+      let bytes = fs::read(path.with_added_extension("wasm")).unwrap();
+      let mut profile = crate::Profile::new(&schema, &[(&bytes, None)], std::slice::from_ref(&measures), 1).unwrap();
+      let rows = fs::read_to_string(out.join(format!("{map}.json"))).unwrap();
+      let map = open_map(&schema, &rows).unwrap();
+      let rule = &mut profile.rules[0].0;
+      let (result, stacks) = look::at_words(std::mem::take(&mut rule.stacks), || rule.watched.all());
+      result.unwrap();
+      rule.stacks = stacks;
+      let asked = rule.watched.asked();
+      rule.steps = asked.steps;
+      rule.judged = asked.judged;
+      rule.counted.add(asked, 0);
+      rule.runs.push(Duration::from_secs(1));
+      let mut each = rule.times(0, &[false, true, false], Duration::ZERO).unwrap();
+      rule.count(&mut each).unwrap();
+      rule.each.extend(each.into_values());
+      // One call to nearest_pin costs the same guest fuel on every
+      // slide. Check the engine's work for every link, even the ones
+      // outside the ten that happened to take the most time.
+      if name.starts_with("post_near.") {
+        assert_eq!(rule.each.len(), 184);
+        let (long, short): (Vec<_>, _) = rule.each.iter().partition(|one| one.ids[0] == "LONG");
+        assert_eq!(long.len(), 3);
+        for one in long {
+          assert_eq!(one.asked.gone_through, 9000);
+        }
+        for one in short {
+          assert_eq!(one.asked.gone_through, 40);
+        }
+      }
+      session::drop_map(map);
+      // Python records paths from the checkout, Rust and TypeScript from the
+      // schema.
+      let source = if name.ends_with(".py") { root } else { &park };
+      let (report, flame) = profile.finish(source, &[]);
+      let samples = json!({"rule": report["rules"][0], "flame": flame});
+      fs::write(path.with_added_extension("samples.json"), samples.to_string()).unwrap();
+    }
+  }
+
   #[test]
   fn what_differs_counts_the_same_as_often_as_it_is_there() {
     let one = json!({"thing": "A", "version": 1});
