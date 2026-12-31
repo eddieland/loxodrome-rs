@@ -377,10 +377,7 @@ class Judge:
         ([], [], [])
         """
         self._require_collected()
-        try:
-            core.rule_texts(self.number, allow_missing_tables=True)
-        except ValueError as wrong:
-            raise SchemaError(str(wrong)) from None
+        self._require_map()
         core.judge_skips(self.number, int(record_skips))
         if record_passes:
             core.judge_passes(self.number, 1)
@@ -394,18 +391,27 @@ class Judge:
             if record_passes:
                 core.judge_passes(self.number, 0)
 
+    def _require_map(self) -> None:
+        # Another schema has other tables under the same numbers.
+        try:
+            core.rule_texts(self.number, allow_missing_tables=True)
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+
     def _missing_tables(self) -> dict[str, list[str]]:
         return core.missing_tables([(self.rule.rule.id, self.judges)])
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
         """Recheck one internal thing number and return its outcome and reads.
 
-        The outcome names absent starting tables like `all`.
+        The outcome names absent starting tables like `all`. A map with
+        another schema raises SchemaError before anything is judged.
         The list holds internal dependency numbers for later edits. Use map
         numbers from this session, never string ids from the input.
         """
         thing = operator.index(thing)
         self._require_collected()
+        self._selected_missing = {}
         core.judge_reads(self.number, 1)
         self._batch([thing], selected=True)
         return self.said()
@@ -419,6 +425,8 @@ class Judge:
         Set `record_passes=True` to retain passing comparisons as in `all`.
         Each call also notes which starting tables the map leaves out, even
         if nothing could be selected. Read them in `missing_tables`.
+        A map with another schema raises SchemaError before anything is
+        judged and leaves the pending answers alone.
         Repeated calls accumulate until `said()`. Even after `some([])`,
         call `said()` before changing recording mode or calling `all`,
         `again` or `lay`. Otherwise these calls raise SchemaError.
@@ -451,7 +459,6 @@ class Judge:
         if self._selected_passes:
             core.judge_passes(self.number, 0)
         self._selected_passes = None
-        self._selected_missing = {}
         if self._selected_skips:
             core.judge_skips(self.number, 0)
             self._selected_skips = False
@@ -461,6 +468,7 @@ class Judge:
     ) -> None:
         # A rejected selection has not started and must leave pending answers intact.
         if selected:
+            self._require_map()
             filtered = core.judge_select(self.number, self._subject_kinds, things)
             if filtered is not None:
                 things = filtered
@@ -526,14 +534,14 @@ class Judge:
         check gaps and `missing_tables` before treating an empty finding list
         as success. The notice names each starting table that was absent when
         a selection was judged. A supplied empty table gets none. Without a
-        selection, nothing was judged and the outcome is empty.
+        selection, nothing was judged and the outcome is empty. If a rule
+        stops, the pending answers are lost and only this notice is kept.
         Calling it while this judge is running raises SchemaError.
         """
         self._require_idle()
         return self._collect()
 
     def _collect(self) -> tuple[Outcome, list[int]]:
-        missing = self._selected_missing
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
@@ -548,7 +556,8 @@ class Judge:
         _source_ids(out.findings)
         _source_ids(out.gaps)
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
-        out.missing_tables = missing
+        # A rule that stops loses its answers, but what the map lacked still holds.
+        out.missing_tables, self._selected_missing = self._selected_missing, {}
         return out, said.get("reads", [])
 
     def _plain(self, things: tuple[Thing, ...]) -> Measured:

@@ -145,6 +145,52 @@ def test_a_selection_names_absent_starting_tables() -> None:
         assert judge.said()[0].missing_tables == absent
 
 
+def test_a_selection_refuses_a_map_with_another_schema() -> None:
+    crs: dict[str, Any] = {"crs": "OGC:CRS84"}
+    playground = Use(Path("example/playground"))
+    with closing(Judge(playground.schema, playground.rule("swing.room"))) as judge:
+        with closing(Map.of_rows(playground.schema, crs)):
+            judge.some([])
+        for tables in ({}, {"corner": []}, {"corner": [{"id": "C", "geometry": [0, 0]}]}):
+            with closing(Map.of_rows(USE.schema, {**crs, **tables})):
+                for select in (lambda: judge.some([]), lambda: judge.some([0])):
+                    with pytest.raises(SchemaError, match="swing.room: the open map has another schema"):
+                        select()
+        # A refused selection leaves the pending answer alone.
+        assert judge.said()[0].missing_tables == {"swing": ["swing.room"]}
+        with closing(Map.of_rows(USE.schema, crs)):
+            for run in (judge.all, lambda: judge.again(0)):
+                with pytest.raises(SchemaError, match="swing.room: the open map has another schema"):
+                    run()
+
+
+def test_a_stopped_selection_keeps_the_notice_of_an_earlier_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    def stop(frame: object) -> None:
+        raise RuntimeError("interrupted")
+
+    use, crs = Use(PARK), {"crs": "OGC:CRS84"}
+    slide = {"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": []}
+    with (
+        closing(Map.of_rows(use.schema, {**crs, "slide": [slide]})) as on,
+        closing(Judge(use.schema, use.rule("frame.posts"))) as judge,
+    ):
+        judge.some([])
+        with monkeypatch.context() as patch:
+            patch.setattr(judge.rule, "judge", stop)
+            with pytest.raises(SchemaError, match="interrupted"):
+                judge.some(core.subjects(judge.judges))
+        assert judge.said()[0].missing_tables == {"net": ["frame.posts"]}
+        assert judge.said()[0].missing_tables == {}  # Collected once.
+
+        with monkeypatch.context() as patch:
+            patch.setattr(judge.rule, "judge", stop)
+            with pytest.raises(SchemaError, match="interrupted"):
+                judge.some(core.subjects(judge.judges))
+        on.change({**crs, "net": []})
+        # Unlike some(), again() starts anew.
+        assert judge.again(core.subjects(judge.judges)[0])[0].missing_tables == {}
+
+
 def test_selections_of_several_rules_name_each_absent_table() -> None:
     use, both = Use(PARK), Outcome()
     with closing(Map.of_rows(use.schema, {"crs": "OGC:CRS84", "net": []})):
