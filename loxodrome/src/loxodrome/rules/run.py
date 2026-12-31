@@ -15,7 +15,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, _near, edited, raise_fault
-from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.quantities import Quantity, _checked_units
 from loxodrome.rules.rule import Done, Gap, Input, Measured, Skip, _emitted_type, _numbers, emit, setting
 from loxodrome.rules.schema import Schema, Thing, _judged
 
@@ -440,11 +440,13 @@ class Judge:
             with self.asked.here():
                 token = _emitted_type.set(self.rule.rule.limit.of or int)
                 numbers = _numbers.set(self.rule.rule.numbers)
+                units = _checked_units.set(self.rule.checked_units)
                 subject = _judged.set(-1)
                 try:
                     self._some(things)
                 finally:
                     _judged.reset(subject)
+                    _checked_units.reset(units)
                     _numbers.reset(numbers)
                     _emitted_type.reset(token)
         finally:

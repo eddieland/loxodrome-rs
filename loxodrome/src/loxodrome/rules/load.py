@@ -22,6 +22,7 @@ from typing import override
 from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
+from loxodrome.rules.quantities import _checked_units
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
 
@@ -42,15 +43,22 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.signature:
-            try:
+        try:
+            if self._settings.signature:
                 checked = core.check_plain(str(file), kinds)
-            except ValueError as wrong:
-                raise SchemaError(str(wrong)) from None
-            if checked != self.source or checked != self._settings.digest:
-                raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+                if checked != self.source or checked != self._settings.digest:
+                    raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+                self.checked_units = True
+            else:
+                self.checked_units = source is not None and core.measured_units(str(file), kinds)
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
         if module is None:
-            module = _import(file)
+            token = _checked_units.set(self.checked_units)
+            try:
+                module = _import(file)
+            finally:
+                _checked_units.reset(token)
         found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")

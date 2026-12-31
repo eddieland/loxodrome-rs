@@ -14,6 +14,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from textwrap import dedent
+from types import FrameType
 from typing import Any
 
 import pytest
@@ -116,7 +117,7 @@ IMPORTS = {
     "math": {"ceil", "floor", "sin", "sqrt"},
     "typing": {"Literal", "NamedTuple"},
     "loxodrome.rules": {"AtMost", "Length", "Links", "Measured", "NoVerdict", "in_order", "meters", "mm", "rule"}
-    | {"m", "cm", "deg", "s", "m2", "bearing", "mm_per_m", "pct"}
+    | {"m", "cm", "deg", "s", "m2", "bearing", "mm_per_m", "pct", "slope"}
     | {"Drawn", "Example", "draw", "fails", "logarithm", "square_root"},
     "{folder}.kinds": {"Bench", "Post"},
     "{folder}.words": {"longest"},
@@ -185,7 +186,7 @@ TOP = {
 }
 MAIN = 'LAST = 0\nif __name__ == "__main__":\n    print({"last": LAST})'
 #: The value of the guide that a one-line function gets for its type. Any other gets `count`.
-GIVES = {"float": "slope", "Bench": "bench", "list[int]": "seats", "str": "sign"} | dict.fromkeys(
+GIVES = {"float": "grade", "Bench": "bench", "list[int]": "seats", "str": "sign"} | dict.fromkeys(
     ("Links[Post]", "tuple[Post, ...]"), "posts"
 )
 
@@ -261,25 +262,34 @@ def _in_python(folder: str, codes: list[str]) -> list[tuple[Any, str]]:
 
     For a snippet that stops, give the reason and lines that only read the names.
     """
-    ending = "SEEN.append(dict(locals()))\nreturn Measured(0)"
-    _project(folder, [_source(folder, f"row.n{at}", code, ending) + "\nSEEN = []\n" for at, code in enumerate(codes)])
+    ending = "return Measured(0)"
+    _project(folder, [_source(folder, f"row.n{at}", code, ending) for at, code in enumerate(codes)])
     use = Use(Path(folder))
     answers: list[tuple[Any, str]] = []
+    # Read the locals without inserting Python-only calls into a checked rule.
+    def capture(frame: FrameType, event: str, arg: Any) -> None:
+        if event == "return" and frame.f_code is one.judge.__code__:
+            seen.update(frame.f_locals)
+
     with closing(Map.of_rows(use.schema, ROWS)) as on:
         for at, code in enumerate(codes):
             one = use.rule(f"row.n{at}")
+            seen: dict[str, Any] = {}
             with closing(Judge(use.schema, one)) as judge:
                 on.use()
+                previous = sys.getprofile()
                 try:
+                    sys.setprofile(capture)
                     gaps = judge.all().gaps
                 except SchemaError as error:
                     answers.append((str(error), _reads(code)))
                     continue
+                finally:
+                    sys.setprofile(previous)
             if gaps:
                 answers.append((gaps[0]["reason"], _reads(code)))
                 continue
             # Compare things while the map is still open.
-            seen = one.judge.__globals__["SEEN"][-1]
             answers.append((seen.get("value"), _checks(code, seen)))
     return answers
 

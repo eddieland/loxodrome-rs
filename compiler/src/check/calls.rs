@@ -239,13 +239,15 @@ impl Body<'_, '_> {
         };
         return self.measured(value, out);
       }
-      Some(Item::Unit(q, symbol)) => {
+      Some(Item::Unit(q, symbol, new)) => {
+        self.shared.checked_units |= new;
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, format!("`{name}` takes one number")));
         };
         return self.in_unit(q, symbol, value, at, None, out);
       }
       Some(Item::Known("bearing" | "Bearing")) => {
+        self.shared.checked_units = true;
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, "write bearing(350) or bearing(deg(350))"));
         };
@@ -268,6 +270,7 @@ impl Body<'_, '_> {
         return Ok(Type::Bearing);
       }
       Some(Item::Known("area")) => {
+        self.shared.checked_units = true;
         let ([polygon], []) = (values, named) else {
           return Err(Problem::new(at, "write area(pit) for the plan area of a polygon"));
         };
@@ -277,6 +280,7 @@ impl Body<'_, '_> {
         return Ok(self.shared.world.quantity_type(AREA_SIZE));
       }
       Some(Item::Known("slope")) => {
+        self.shared.checked_units = true;
         let ([fall, run], []) = (values, named) else {
           return Err(Problem::new(at, "write `slope(fall, run)` with two lengths"));
         };
@@ -733,7 +737,7 @@ impl Body<'_, '_> {
       let text = format!("Give a literal, a constant made of literals or a number column. {advice}");
       return Err(Problem::new(count.at, text));
     }
-    self.shared.checked_units |= product.is_some();
+    self.shared.checked_units |= product.is_some() || (crate::units::DURATION..=ANGLE).contains(&number);
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
     let raw = direct && factor == 1.;

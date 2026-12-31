@@ -41,6 +41,7 @@ pub struct Code {
   /// `judge` is the first.
   pub functions: Vec<Compiled>,
   pub order_subject: bool,
+  pub checked_units: bool,
   /// What `judge` takes: one kind, or two for a link.
   pub judges: Vec<Type>,
   /// Texts that the code names by number.
@@ -165,7 +166,7 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
-  compile(world, limit, numbers, world.plain || world.map_units)
+  compile(world, limit, numbers, world.plain)
 }
 
 fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
@@ -216,6 +217,7 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   }
   Ok(Code {
     functions,
+    checked_units: shared.checked_units,
     order_subject: shared.checked_units && world.orders,
     judges: signature.takes,
     texts: shared.texts,
@@ -793,7 +795,7 @@ impl<'s, 'a> Body<'s, 'a> {
     let names = || known.units.iter().map(|one| one.0.as_str());
     let name = match &unit.kind {
       Kind::Text(name) => name.as_str(),
-      Kind::Name(word) if let Some(Item::Unit(q, symbol)) = self.item(word) => {
+      Kind::Name(word) if let Some(Item::Unit(q, symbol, _)) = self.item(word) => {
         if *q != quantity {
           let of = &self.shared.world.quantities[*q].name;
           let message = if *of == known.name {

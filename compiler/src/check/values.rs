@@ -639,7 +639,7 @@ impl Body<'_, '_> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
       && !self.hides(name)
-      && let Some(Item::Unit(q, symbol)) = self.item(name)
+      && let Some(Item::Unit(q, symbol, _)) = self.item(name)
     {
       if let Kind::Name(other) = &left.kind
         && !self.hides(other)

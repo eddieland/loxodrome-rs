@@ -235,6 +235,12 @@ mod rules {
     rule_compiler::command::check_plain(file, kinds).map_err(PyValueError::new_err)
   }
 
+  /// Whether a Measured rule uses the new arithmetic.
+  #[pyfunction]
+  fn measured_units(file: &str, kinds: &str) -> PyResult<bool> {
+    rule_compiler::command::measured_units(file, kinds).map_err(PyValueError::new_err)
+  }
+
   /// Which library methods can take a field in the compiled layout.
   #[pyfunction]
   fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {

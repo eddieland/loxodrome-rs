@@ -129,7 +129,7 @@ impl Reader<'_> {
       return Err(wrong());
     };
     let (quantity, unit, direct) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned(), true),
+      Some(Item::Unit(q, unit, _)) => (*q, (*unit).to_owned(), true),
       Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
       _ => return Err(wrong()),
     };
