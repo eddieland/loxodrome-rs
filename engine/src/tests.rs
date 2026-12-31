@@ -92,6 +92,33 @@ pub(crate) fn sheds() -> Schema {
 }
 
 #[test]
+fn a_fractional_door_count_cannot_change_when_the_map_is_kept() {
+  use crate::map::{Batch, Cells, UNKNOWN};
+
+  let mut map = Map::new(sheds()).unwrap();
+  let batch = |doors| Batch {
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![
+      (0, Cells::Numbers(vec![UNKNOWN, doors])),
+      (1, Cells::Links(vec![Some((0, 1)); 2], vec!["M"])),
+    ],
+    ..Batch::default()
+  };
+  match map.add(&batch(2.5)) {
+    Ok(_) => panic!("kept a fractional count as {}", map.snapshot().unwrap()),
+    Err(why) => assert!(
+      why.contains("shed.doors row 2") && why.contains("whole number"),
+      "{why}"
+    ),
+  }
+  assert_eq!(map.ids.count(), 0);
+  map.add(&batch(2.0)).unwrap();
+  let saved: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+  assert_eq!(saved["rows"]["shed"][1]["doors"], 2);
+}
+
+#[test]
 fn require_written_links_even_in_typed_batches() {
   use crate::map::{Batch, Cells};
 

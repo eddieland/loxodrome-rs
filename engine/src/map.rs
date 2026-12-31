@@ -193,6 +193,7 @@ pub struct Batch<'a> {
 #[derive(Debug)]
 pub enum Cells<'a> {
   /// Engine counts with magnitude below 2⁵³, [`UNKNOWN`] or [`EMPTY`].
+  /// Integers and quantities in base units must be whole.
   Numbers(Vec<f64>),
   /// One borrowed string or explicit state per row. Interned on insertion.
   Texts(Vec<Text<'a>>),
@@ -1093,8 +1094,19 @@ impl Map {
       }
       let length = match (cells, &property.holds) {
         (Cells::Numbers(all), Holds::Number) => {
-          if let Some(wrong) = all.iter().find(|&&value| value != EMPTY && value.abs() >= TOO_LARGE) {
-            return Err(format!("{name}: {wrong} is too large"));
+          let field = &self.schema.properties[*number];
+          let whole = field.holds == "int" || self.schema.quantities.contains_key(&field.holds);
+          for (row, &value) in all.iter().enumerate() {
+            if value.is_nan() || value == EMPTY {
+              continue;
+            }
+            let row = offset + row + 1;
+            if value.abs() >= TOO_LARGE {
+              return Err(format!("{name} row {row}: {value} is too large"));
+            }
+            if whole && value.fract() != 0.0 {
+              return Err(format!("{name} row {row}: expected a whole number, got {value}."));
+            }
           }
           all.len()
         }
