@@ -1,13 +1,15 @@
 //! `lox-profile`: says where rules spend their time on a map.
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
 
 use loxodrome_host::{Budgets, Measures, budgets_given};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::{Profile, VIEWER, table};
+use crate::set::Failed;
+use crate::{Profile, VIEWER, set, table};
 
 const HELP: &str =
   "lox-profile [--json] SCHEMA.json MODULE.wasm… MAP.json… [--source FOLDER] [--against FILE]… [--out NAME] [--runs N] [--budgets FILE]
@@ -21,22 +23,165 @@ have no names. Several maps count as pieces of one.
 --json     print the report instead of the table
 --runs     how often each map is judged at least, 5 if nothing is said
 --budgets  budgets.toml: which rules may take more than others
+
+lox-profile --set [--json [--anonymous]] [--share FILE] [--key FILE] SCHEMA.json MODULE.wasm… MAP.json
+            [--runs N] [--set-aside FILE]… [--budgets FILE]
+
+EXPERIMENTAL. What the rules of a whole set ask twice on one map, and how much time that and other parts take. The
+report has the names of rules, files, kinds and fields. Settings in a .toml beside a module hold.
+
+--share      write a new FILE for somebody else, always without names, and print what is in it. JSON if it ends in
+             .json, or else text. Nothing is sent anywhere
+--anonymous  leave the names out of --json
+--key        write another new FILE for yourself that says which rule has which number there
+--runs       how often the set is judged without counters, 9 if nothing is said
+--set-aside  a rule of the set that did not build
 ";
 
 /// Pass arguments after `lox-profile`. Prints a table or JSON and
 /// returns zero on success. With `--out` also writes report and flame
 /// graph files. An input or setup failure prints a diagnostic and returns 1.
 pub fn command(mut given: Vec<String>) -> u8 {
-  match budgets_given(&mut given).and_then(|budgets| run(given.into_iter(), &budgets)) {
-    Ok(text) => {
-      print!("{text}");
-      0
+  let is_set = given.first().is_some_and(|one| one == "--set");
+  // What went wrong has names too, so whoever wants none gets the step alone.
+  let nameless = given
+    .iter()
+    .find(|one| is_set && ["--share", "--anonymous"].contains(&one.as_str()));
+  let nameless = nameless.cloned();
+  let done = budgets_given(&mut given).map_err(Failed::from).and_then(|budgets| {
+    if is_set {
+      run_set(given.into_iter().skip(1), &budgets)
+    } else {
+      run(given.into_iter(), &budgets).map_err(Failed::from)
     }
-    Err(error) => {
-      eprintln!("{error}");
-      1
+  });
+  match (done, nameless) {
+    (Ok(text), _) => {
+      print!("{text}");
+      return 0;
+    }
+    (Err(failed), Some(flag)) => eprintln!(
+      "lox-profile: {}. To see why, run the same command without {flag}.",
+      failed.step
+    ),
+    (Err(failed), None) => eprintln!("lox-profile: {}", failed.why),
+  }
+  1
+}
+
+/// The report on a whole set.
+fn run_set(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, Failed> {
+  let (mut files, mut options) = (Vec::new(), set::Options::default());
+  let (mut as_json, mut anonymous) = (false, false);
+  let (mut share, mut key) = (None, None);
+  while let Some(one) = given.next() {
+    let mut value = || given.next().ok_or(HELP);
+    match one.as_str() {
+      "--json" => as_json = true,
+      "--anonymous" => anonymous = true,
+      "--share" => share = Some(value()?),
+      "--key" => key = Some(value()?),
+      "--runs" => options.runs = value()?.parse().map_err(|_| HELP)?,
+      "--set-aside" => options.set_aside.push(value()?),
+      name if name.starts_with('-') => return Err(HELP.into()),
+      _ => files.push(one),
     }
   }
+  let (modules, texts): (Vec<_>, Vec<_>) = files.into_iter().partition(|name| name.ends_with(".wasm"));
+  let [schema, map] = texts.as_slice() else {
+    return Err(HELP.into());
+  };
+  let text = |name: &Path| fs::read_to_string(name).map_err(|error| format!("{}: {error}", name.display()));
+  let (mut rules, mut measures) = (Vec::new(), Vec::new());
+  for name in modules {
+    let bytes = fs::read(&name).map_err(|error| format!("{name}: {error}"))?;
+    let beside = Path::new(&name).with_extension("toml");
+    if Measures::are_in(&bytes) {
+      measures.push(bytes);
+    } else {
+      let settings = if beside.is_file() {
+        text(&beside)?
+      } else {
+        String::new()
+      };
+      rules.push(set::Given { bytes, settings });
+    }
+  }
+  if rules.is_empty() {
+    return Err(HELP.into());
+  }
+  // Before a long run, and not after it.
+  for file in share.iter().chain(&key) {
+    can_write(Path::new(file))?;
+  }
+  let absolute = |file: &String| std::path::absolute(file).ok();
+  if share.is_some() && share.as_ref().and_then(absolute) == key.as_ref().and_then(absolute) {
+    return Err(Failed {
+      step: "--share and --key give the same file",
+      why: "--share and --key give the same file".to_owned(),
+    });
+  }
+  options.map.clone_from(map);
+  let schema = text(Path::new(schema))?;
+  // It is also refused if it is no text.
+  let rows = text(Path::new(map)).map_err(set::map_refused)?;
+  let named = set::look(&schema, &rules, &measures, &rows, budgets, options)?.json();
+  let keys = set::key(&named);
+  let report = if anonymous || share.is_some() {
+    set::anonymous(&named)
+  } else {
+    named
+  };
+  let shown = |as_json| {
+    if as_json {
+      format!("{report:#}\n")
+    } else {
+      set::text(&report)
+    }
+  };
+  let out = if let Some(file) = share {
+    let is_json = file.ends_with(".json");
+    let text = shown(is_json);
+    write_new(&file, &text)?;
+    eprintln!("Wrote the file. Read it before you hand it on. Nothing was sent.");
+    if as_json && !is_json {
+      format!("{:#}\n", json!({"experimental": true, "shared": text}))
+    } else {
+      text
+    }
+  } else {
+    shown(as_json)
+  };
+  // Last, so that the names never get to where the other file belongs.
+  if let Some(file) = key {
+    write_new(&file, &keys)?;
+  }
+  Ok(out)
+}
+
+fn not_written(why: String) -> Failed {
+  Failed {
+    step: "The new file could not be written, since it is there already or its folder is not",
+    why,
+  }
+}
+
+/// A file that is there already could be a rule or the map, so it stays.
+fn can_write(file: &Path) -> Result<(), Failed> {
+  let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty());
+  if file.exists() {
+    Err(not_written(format!("{} is there already", file.display())))
+  } else if folder.is_some_and(|folder| !folder.is_dir()) {
+    Err(not_written(format!("{} is in no folder", file.display())))
+  } else {
+    Ok(())
+  }
+}
+
+fn write_new(file: &str, text: &str) -> Result<(), Failed> {
+  fs::File::create_new(file)
+    .and_then(|mut out| out.write_all(text.as_bytes()))
+    .map_err(|error| not_written(format!("{file}: {error}")))
 }
 
 fn run(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {
@@ -98,4 +243,20 @@ fn run(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<Str
   } else {
     table(&report) + &shown
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_file_that_is_there_stays() {
+    let file = std::env::temp_dir().join(format!("lox-share-{}", std::process::id()));
+    let name = file.to_str().expect("a plain name");
+    write_new(name, "one").expect("a new file");
+    assert!(can_write(&file).is_err());
+    assert!(write_new(name, "another").is_err());
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "one");
+    fs::remove_file(&file).expect("our own file");
+  }
 }
