@@ -124,7 +124,7 @@ fn rust_reads_each_property_by_its_number() {
   has(
     slide,
     &[
-      "pub fn drawing(self) -> loxodrome_rules::GeoLine {\n    loxodrome_rules::GeoLine::read(self.0, 0).expect(",
+      "pub fn drawing(self) -> loxodrome_rules::GeoLine {\n    printed::drawn(loxodrome_rules::GeoLine::read(self.0, 0))\n",
       "pub fn posts(self) -> loxodrome_rules::Known<Vec<Post>> {\n    printed::several(self.0, 1, 2)\n",
       "pub fn height(self) -> loxodrome_rules::Known<loxodrome_rules::Length> {\n    printed::known(self.0, 2)\n",
     ],
@@ -141,6 +141,17 @@ fn rust_reads_each_property_by_its_number() {
       "pub fn carries(self) -> loxodrome_rules::Known<Vec<Frame>> {\n    printed::several(self.0, 8, 0)\n",
     ],
   );
+}
+
+#[test]
+fn nothing_printed_for_rust_panics_by_itself() {
+  // The place of a panic goes into the module, and this file lies in Cargo's
+  // build folder.
+  let printed = rust::print(&read("yard.toml", &(YARD.to_owned() + "\n[quantity.Angle]\n")).unwrap());
+  assert!(printed.contains("pub fn turns("));
+  for call in [".expect(", ".unwrap(", "panic!", "assert", "unreachable!"] {
+    assert!(!printed.contains(call), "{call}");
+  }
 }
 
 #[test]

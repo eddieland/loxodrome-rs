@@ -2,6 +2,7 @@
 
 import difflib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -108,6 +109,35 @@ def commands() -> None:
         assert json.loads(lox(1, *judge, unknown))["stopped"]
 
 
+def same_bytes() -> None:
+    """Neither the version of the crates nor the build folder may change a module.
+
+    A Python rule remembers the digest of the measurements and is refused beside others.
+    """
+    measures = Path("tests/park/measures/park-measures.wasm")
+    built = [measures, *sorted(OUT.glob("*.rs.wasm"))]
+    assert len(built) == 13
+    for module in built:
+        assert b"kinds.rs" not in module.read_bytes(), f"{module} names Cargo's build folder"
+    with TemporaryDirectory() as where:
+        root = Path(where)
+        for file in subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")[:-1]:
+            if Path(file).is_file():
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, root / file)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("MAKE")}
+        one = OUT / "chute_band.rs.wasm"  # It reads a required drawing.
+        for command in (
+            [sys.executable, ".github/scripts/version.py", "set", "9.8.7"],
+            ["make", "-s", "measures"],
+            ["make", "-s", "foreign-plain", f"rule={FOLDER}/rules/chute_band.rs", "profiling=.", "profiled=other"],
+        ):
+            subprocess.run(command, cwd=root, env=env, check=True)
+        assert (root / measures).read_bytes() == measures.read_bytes()
+        assert (root / "other.plain.wasm").read_bytes() == one.read_bytes()
+    print("Another version in another folder gives the same bytes")
+
+
 def main() -> None:
     use = Use(FOLDER)
     schema = OUT / "schema.json"
@@ -151,3 +181,4 @@ def main() -> None:
 if __name__ == "__main__":
     main()
     commands()
+    same_bytes()

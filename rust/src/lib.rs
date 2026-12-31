@@ -173,7 +173,7 @@ pub use serde_json::Value as Json;
 /// Engine reads panic on a native build. Never reuse a handle across calls.
 pub mod printed {
   pub use crate::declare::{Leads, Probe, Property, Said, Several, To, of_schema, plain};
-  pub use crate::drawing::required;
+  pub use crate::drawing::{drawn, required};
   pub use crate::map::{
     Held, choice_text, known, linked, maybe, maybe_linked, maybe_one_of, maybe_text, one_of, several, text,
   };

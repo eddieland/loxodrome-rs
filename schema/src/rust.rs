@@ -246,14 +246,15 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     );
     if one.geometry().is_some() {
       let number = layout.number(name, one).0;
-      let (gives, suffix) = if one.required {
-        (holds.clone(), ".expect(\"required geometry\")")
+      let read = format!("{holds}::read(self.0, {number})");
+      let (gives, read) = if one.required {
+        (holds.clone(), format!("printed::drawn({read})"))
       } else {
-        (format!("Option<{holds}>"), "")
+        (format!("Option<{holds}>"), read)
       };
       let _ = writeln!(
         out,
-        "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
+        "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {read}\n  }}",
         one.comment()
       );
       continue;
