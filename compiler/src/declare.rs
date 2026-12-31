@@ -191,6 +191,38 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     _ => (vec![kind_of(each)?], None),
   };
+  if let Some(pair) = argument(rule, " pair", usize::MAX) {
+    let first = &world.kinds[kinds[0]];
+    let second = &world.kinds[kind_of(pair)?];
+    for kind in [first, second] {
+      if ![crate::types::POINT, crate::types::LINE, crate::types::AREA]
+        .iter()
+        .any(|&base| kind.kinds.is(base))
+      {
+        return Err(Problem::new(
+          pair.at,
+          format!(
+            "{} has no drawing in the schema. Give pairs a kind with a drawing",
+            kind.name
+          ),
+        ));
+      }
+    }
+    if first.kinds != second.kinds && (first.kinds.is(second.kinds.number()) || second.kinds.is(first.kinds.number())) {
+      let parent = if first.kinds.is(second.kinds.number()) {
+        second
+      } else {
+        first
+      };
+      return Err(Problem::new(
+        pair.at,
+        format!(
+          "{} and {} overlap. Use pairs({}, within=…)",
+          first.name, second.name, parent.name
+        ),
+      ));
+    }
+  }
   let plain = |amount: &Amount| match &amount.kind {
     Type::Quantity(one) => {
       let quantity = &world.quantities[one.number];

@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from loxodrome.rules import core
+from loxodrome.rules import Schema, core
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.pieces import Pieces
 from loxodrome.rules.run import Judge, Map
@@ -134,12 +134,12 @@ def load(name: str, src: str, setting: str) -> Loaded:
     return Loaded(module, source)
 
 
-def compile_rules(rules: list[Loaded]) -> list[Path]:
-    LAYOUT.write_text(PARK.schema.layout)
+def compile_rules(rules: list[Loaded], schema: Schema) -> list[Path]:
+    LAYOUT.write_text(schema.layout)
     modules = []
     for rule in rules:
         said = OUT / f"{rule.file.stem}.json"
-        said.write_text(rule.said(PARK.schema))
+        said.write_text(rule.said(schema))
         path = said.with_suffix(".wasm")
         if core.command("compile", [str(rule.file), str(said), str(path), str(rule.times)]):
             raise AssertionError(rule.file)
@@ -161,12 +161,15 @@ def decisions(section: dict[str, Any]) -> Answers:
 
 
 class Hosts:
-    def __init__(self, rules: list[Loaded], paths: list[Path], page: subprocess.Popen[str], judge: Path) -> None:
+    def __init__(
+        self, schema: Schema, rules: list[Loaded], paths: list[Path], page: subprocess.Popen[str], judge: Path
+    ) -> None:
+        self.schema = schema
         self.judge = judge
         self.paths = paths
         self.page = page
-        self.judges = [Judge(PARK.schema, rule) for rule in rules]
-        self.split = Pieces(PARK.schema.layout, [p.read_bytes() for p in [*paths, MEASURES]], record_passes=True)
+        self.judges = [Judge(schema, rule) for rule in rules]
+        self.split = Pieces(schema.layout, [p.read_bytes() for p in paths], record_passes=True)
         self.split_count = self.count = self.replayed = 0
 
     def interpret_pieces(self, work: dict[str, Any], expected: dict[str, Any]) -> None:
@@ -188,7 +191,7 @@ class Hosts:
             jobs: dict[int, list[str]] = {}
             for job in piece["jobs"]:
                 jobs.setdefault(job["rule"], []).append(job["first"])
-            with closing(Map.of_rows(PARK.schema, rows)):
+            with closing(Map.of_rows(self.schema, rows)):
                 for index, names in jobs.items():
                     judge = self.judges[index]
                     subjects = [n for n in core.subjects(judge.judges) if core.id_of(n) in names]
@@ -222,7 +225,7 @@ class Hosts:
         self.page.stdin.write(json.dumps(dict(data=data, cuts=cuts)) + "\n")
         self.page.stdin.flush()
         native = subprocess.run(
-            [self.judge, "--record-passes", LAYOUT, path, *self.paths, MEASURES],
+            [self.judge, "--record-passes", LAYOUT, path, *self.paths],
             capture_output=True,
             text=True,
             timeout=45,
@@ -248,7 +251,7 @@ class Hosts:
             ):
                 assert expected.get(section) == other.get(section), (section, expected.get(section), other.get(section))
         self.interpret_pieces(work, expected)
-        on = Map.of_rows(PARK.schema, rows)
+        on = Map.of_rows(self.schema, rows)
         try:
             answers: Answers = Counter()
             for trial in (False, True):
@@ -287,20 +290,28 @@ class Hosts:
 
 
 @contextmanager
-def hosts(long: bool = False, rules: list[Loaded] | None = None) -> Generator[Hosts]:
+def hosts(
+    long: bool = False,
+    rules: list[Loaded] | None = None,
+    *,
+    schema: Schema = PARK.schema,
+    measures: Path | None = MEASURES,
+) -> Generator[Hosts]:
     OUT.mkdir(exist_ok=True, parents=True)
     if rules is None:
         rules = [*PARK.rules, *generated()]
-    paths = compile_rules(rules)
+    paths = compile_rules(rules, schema)
     print(f"Checking {len(rules)} rules", flush=True)
     with subprocess.Popen(
-        ["node", "tests/hunt/page.mjs", ENGINE, LAYOUT, MEASURES, *paths],
+        ["node", "tests/hunt/page.mjs", ENGINE, LAYOUT, measures or "", *paths],
         text=True,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as node:
         try:
-            runner = Hosts(rules, paths, node, Path("target") / ("release" if long else "debug") / "lox-judge")
+            if measures:
+                paths.append(measures)
+            runner = Hosts(schema, rules, paths, node, Path("target") / ("release" if long else "debug") / "lox-judge")
             try:
                 yield runner
             finally:

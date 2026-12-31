@@ -314,6 +314,9 @@ fn table(name: &str) -> String {
 }
 
 fn known(name: &str) -> Option<&'static str> {
+  if name == "m" {
+    return Some("meters");
+  }
   LOX.iter().find(|one| **one == name).copied()
 }
 

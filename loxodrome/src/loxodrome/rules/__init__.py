@@ -16,6 +16,7 @@ from loxodrome.rules.measurement import (
 )
 from loxodrome.rules.order import in_order, reachable
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
+from loxodrome.rules.quantities import meters as m
 from loxodrome.rules.rule import (
     Above,
     AtLeast,
@@ -49,6 +50,7 @@ from loxodrome.rules.rule import (
     limit,
     logarithm,
     no_verdict,
+    pairs,
     rule,
     setting,
     square_root,
@@ -120,6 +122,7 @@ __all__ = [
     "incoming",
     "line_through",
     "measurement",
+    "m",
     "meters",
     "mm",
     "near",
@@ -128,6 +131,7 @@ __all__ = [
     "nearest_gap",
     "no_verdict",
     "paired_gap",
+    "pairs",
     "position",
     "reachable",
     "reverse",

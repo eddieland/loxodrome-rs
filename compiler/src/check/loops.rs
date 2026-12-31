@@ -76,14 +76,17 @@ impl Body<'_, '_> {
   pub(super) fn go_through(&mut self, target: &Expr, list: &Expr, body: &[Statement], out: &mut Vec<Op>) -> Done {
     self.forget_stored(body, Some(target));
     let before = self.known.clone();
+    let mut owner = None;
     let source = if let Kind::Call(function, values, named) = &list.kind
       && let Kind::Name(name) = &function.kind
       && !self.hides(name)
       && let Some(crate::world::Item::Known(mode @ ("near" | "near_drawn"))) = self.item(name)
     {
-      self
-        .search(mode, values, named, list.at, out)
-        .map(|(list, of)| Source::Nearby(list, self.local(ValType::F64), of))
+      let mode = if name == " near" { "near_pair" } else { mode };
+      self.search(mode, values, named, list.at, out).map(|(list, of, from)| {
+        owner = from;
+        Source::Nearby(list, self.local(ValType::F64), of)
+      })
     } else {
       self.source(list, out)
     };
@@ -94,6 +97,14 @@ impl Body<'_, '_> {
     }
     let source = source?;
     self.each(&source, list.at, out, |own, kind, out| {
+      if let Some(from) = owner {
+        // Test before binding the loop variable. A skipped neighbour never
+        // becomes the target.
+        let other = own.local(ValType::I32);
+        out.extend([set(other), get(from), get(other)]);
+        Self::word("precedes", out);
+        out.extend([Op::W(W::I32Eqz), Op::W(W::BrIf(0)), get(other)]);
+      }
       own.unpack(target, kind, out)?;
       own.block(body, out)
     })?;

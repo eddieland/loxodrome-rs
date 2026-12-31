@@ -85,6 +85,7 @@ pub const WORDS: &[Word] = &[
   word("near_place", &[I, I, F], I),
   word("near_place_drawn", &[I, I, F], I),
   word("near_thing_if_covered", &[I, I, F], I),
+  word("near_pair", &[I, I, F], I),
   word("near_thing", &[I, I, F], I),
   word("near_thing_drawn", &[I, I, F], I),
   word("list_new", &[], I),

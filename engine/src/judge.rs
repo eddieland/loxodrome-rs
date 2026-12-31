@@ -273,7 +273,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "examples": section.examples.len(),
       "measures": section.measures,
       "reach_um": rule.reach,
-      "horizon":section.rule.horizon,
+      "horizon": section.bound_horizon(),
       "has_place": has_place,
       "version": section.rule.version,
       "rerun": rule.settings.numbers.iter().filter(|n| n.stricter == 0).map(|n|&n.name).collect::<Vec<_>>(),
@@ -1659,7 +1659,7 @@ impl Rule {
     let checking =
       drawn && !readings.is_empty() && (!own.numbers.is_empty() || rule.limit.as_ref().is_some_and(|l| l.break_at));
     let (bound, unlocated, local) = with(|s| (s.call.bound.take(), s.call.unlocated, s.call.local_search));
-    if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
+    if bound.as_ref().is_some_and(|b| b.at_horizon) && self.section.bound_horizon().is_none() {
       return Err("declare the horizon on the rule".into());
     }
     let mut verdict = if readings.is_empty() {

@@ -229,12 +229,20 @@ impl Subject {
 impl Rule {
   // Like Judge.some, keep the complete map available to the search.
   fn selected(&mut self, id: &str) -> Result<Value, String> {
-    let thing = session::with(|s| s.map()?.ids.find(id)).ok_or("unknown selection")?;
+    let (thing, kind) = session::with(|s| {
+      let map = s.map()?;
+      let thing = map.ids.find(id)?;
+      Some((thing, map.kind(thing)))
+    })
+    .ok_or("unknown selection")?;
+    // Match Judge.some. Rejected rows still go to judge_begin for their gap.
+    let eligible = kind == loxodrome_engine::map::NOT_HERE || self.first_kinds().contains(&kind);
+    let selection: Vec<_> = eligible.then_some(thing).into_iter().collect();
     judge::judge_passes(self.number, 1);
     judge::judge_skips(self.number, 1);
     self.start()?;
-    session::with(|s| s.enter(self.number, Some(vec![thing])))?;
-    let done = self.on_things(vec![thing]);
+    session::with(|s| s.enter(self.number, Some(selection.clone())))?;
+    let done = self.on_things(selection);
     judge::judge_leave(self.number);
     let said = judge::judge_said(self.number);
     done.and(said)

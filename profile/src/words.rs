@@ -167,6 +167,11 @@ const ALL: &[Word] = &[
     "which things lie near a place if surveyed",
     &[Place, Other, Other],
   ),
+  asks(
+    "near_pair",
+    "which things form a pair with this one",
+    &[Thing, Other, Other],
+  ),
   asks("near_thing", "which things lie near a thing", &[Thing, Other, Other]),
   asks(
     "near_thing_drawn",
