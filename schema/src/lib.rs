@@ -49,6 +49,8 @@ mod module;
 mod numbers;
 mod python;
 mod rust;
+#[cfg(test)]
+mod schema_tests;
 mod tables;
 mod typescript;
 
