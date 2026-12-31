@@ -13,7 +13,10 @@ use super::{CHANGES, One, Report, work_of};
 use crate::report::round;
 
 /// Goes up when a field goes or means something else.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
+/// Beside `covers_only_first`, for whoever reads the JSON.
+pub const COVERS: &str =
+  "Everything here but calls, and what each rule found, covers only the first searches, as many as covers_only_first.";
 /// Groups of rules that ask the same are listed up to so many.
 const GROUPS: usize = 12;
 
@@ -75,7 +78,9 @@ impl Report {
       },
       "options": options.collect::<Value>(),
       "searches": {
-        "calls": self.repeats.calls,
+        "calls": self.repeats.calls + self.left_out,
+        "covers_only_first": (self.left_out > 0).then_some(self.repeats.calls),
+        "covers": (self.left_out > 0).then_some(COVERS),
         "again_in_one_rule": self.repeats.within_rule,
         "again_in_another_rule": self.repeats.between_rules,
         "for_the_same_thing": self.repeats.same_thing,
@@ -348,10 +353,17 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
 fn write_searches(out: &mut String, report: &Value) -> std::fmt::Result {
   let searches = &report["searches"];
   writeln!(out, "\nSEARCHES")?;
+  write!(out, "  {} in all. ", searches["calls"])?;
+  if let Some(first) = searches["covers_only_first"].as_u64() {
+    write!(
+      out,
+      "The rest here, and what each rule found, covers only the first {first} searches.\n  "
+    )?;
+  }
   writeln!(
     out,
-    "  {} in all. {} start from a thing, or a place on it, that another one starts from. These are {} things.",
-    searches["calls"], searches["from_shared_things"], searches["shared_things"]
+    "{} start from a thing, or a place on it, that another one starts from. These are {} things.",
+    searches["from_shared_things"], searches["shared_things"]
   )?;
   writeln!(
     out,

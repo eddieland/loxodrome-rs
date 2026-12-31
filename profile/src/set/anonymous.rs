@@ -104,6 +104,8 @@ const REPORT: Keep = Fields(&[
     "searches",
     Fields(&[
       ("calls", Number),
+      ("covers_only_first", Number),
+      ("covers", Ours),
       ("again_in_one_rule", Number),
       ("again_in_another_rule", Number),
       ("for_the_same_thing", Number),
@@ -131,7 +133,8 @@ const REPORT: Keep = Fields(&[
 
 /// Texts that this crate writes itself, besides the words of the engine and
 /// what [`CHANGES`] says.
-const TEXTS: [&str; 11] = [
+const TEXTS: [&str; 12] = [
+  super::shown::COVERS,
   // What a rule judges.
   "things",
   "links",

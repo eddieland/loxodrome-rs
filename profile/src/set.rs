@@ -46,6 +46,8 @@ pub struct Options {
   pub map: String,
   /// Files of rules that did not build and are missing here.
   pub set_aside: Vec<String>,
+  /// So many searches of the set are compared with each other.
+  pub most: usize,
 }
 
 impl Default for Options {
@@ -54,6 +56,7 @@ impl Default for Options {
       runs: 9,
       map: String::new(),
       set_aside: Vec::new(),
+      most: MOST,
     }
   }
 }
@@ -222,6 +225,8 @@ pub struct Report {
   split: Split,
   words: Vec<(u64, f64)>,
   repeats: Repeats,
+  /// Searches that came after those.
+  left_out: u64,
   /// What the searches took that ask what another one asked.
   again: Time,
   shared: Vec<Shared>,
@@ -288,6 +293,7 @@ pub fn look(
     map,
     idle,
     runs: options.runs,
+    most: options.most,
   }
   .all(&mut plain, &mut watched, codes);
   session::drop_map(map);
@@ -391,6 +397,7 @@ struct Runs {
   map: i32,
   idle: Idle,
   runs: usize,
+  most: usize,
 }
 
 /// What a rule says when nobody looks on.
@@ -456,7 +463,7 @@ impl Runs {
       // One that stopped would only do so again, and that can take a minute.
       if let Some(expected) = expected {
         rule.count();
-        let room = MOST - searches.iter().map(Vec::len).sum::<usize>();
+        let room = self.most - searches.iter().map(Vec::len).sum::<usize>();
         let (said, seen) = count::counts(room, || rule.all_recording(true));
         same(rule, &said?, &expected.passes)?;
         counts = seen;
@@ -492,7 +499,7 @@ impl Runs {
     for round in 0..=self.runs {
       self.idle.round()?;
       self.clean(plain, &order, round, &mut clean)?;
-      Self::clocked(watched, &answers, &ones, &compared, &mut clocked)?;
+      self.clocked(watched, &answers, &ones, &compared, &mut clocked)?;
       if round == 0 {
         // That was to warm up.
         (clean, clocked) = new();
@@ -530,6 +537,7 @@ impl Runs {
 
   /// Judge once with a clock around each word.
   fn clocked(
+    &self,
     watched: &mut [Rule],
     answers: &[Option<Answer>],
     ones: &[One],
@@ -542,7 +550,7 @@ impl Runs {
       if let Some(expected) = &answers[at] {
         let words = one.counts.words.iter().zip(WORDS);
         let asked: u64 = words.filter(|(_, word)| is_search(word)).map(|(count, _)| count).sum();
-        let (said, mut times) = count::times(asked.min(MOST as u64) as usize, || rule.all());
+        let (said, mut times) = count::times(asked.min(self.most as u64) as usize, || rule.all());
         same(rule, &said?, &expected.said)?;
         searches = std::mem::take(&mut times.searches);
         out.passes[at].push(times);
@@ -664,6 +672,7 @@ impl Runs {
       split,
       words,
       repeats,
+      left_out,
       again,
       shared,
       ceilings,
@@ -994,6 +1003,10 @@ about = "Where the leaves are."
   }
 
   fn report() -> Value {
+    report_of(MOST)
+  }
+
+  fn report_of(most: usize) -> Value {
     let (schema, rules, rows) = dens();
     look(
       &schema,
@@ -1005,6 +1018,7 @@ about = "Where the leaves are."
         runs: 3,
         map: "quokkas.json".to_owned(),
         set_aside: vec!["rules/quokka_broken.py".to_owned()],
+        most,
       },
     )
     .expect("a report")
@@ -1139,10 +1153,36 @@ about = "Where the leaves are."
   }
 
   #[test]
+  fn searches_that_nobody_compared_are_in_the_total_and_said() {
+    let sentence = "The rest here, and what each rule found, covers only the first 5 searches.";
+    // As many as there is room for are all of them.
+    let whole = report_of(16);
+    assert_eq!(
+      (&whole["searches"]["calls"], &whole["searches"]["covers_only_first"]),
+      (&json!(16), &Value::Null)
+    );
+    assert!(!text(&whole).contains("covers only"));
+    let named = report_of(5);
+    for report in [&named, &anonymous(&named)] {
+      let searches = &report["searches"];
+      assert_eq!(
+        (&searches["calls"], &searches["covers_only_first"]),
+        (&json!(16), &json!(5))
+      );
+      let words = report["words"].as_array().expect("the words");
+      let asked = words.iter().filter(|one| one["work"] == "search");
+      assert_eq!(asked.filter_map(|one| one["calls"].as_u64()).sum::<u64>(), 16);
+      assert!(searches["covers"].is_string(), "{searches}");
+      let text = text(report);
+      assert!(text.contains("  16 in all. ") && text.contains(sentence), "{text}");
+    }
+  }
+
+  #[test]
   fn the_json_has_the_shape_that_others_read() {
     let report = report();
     let shared = anonymous(&report);
-    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(4)));
+    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(5)));
     assert_eq!(
       shared["set"],
       json!({"rules": 4, "stopped": 0, "set_aside": 1, "things": 4})
