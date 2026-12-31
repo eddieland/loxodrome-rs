@@ -10,7 +10,7 @@ use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
 use crate::helpers::ORDERING;
 use crate::types::{AREA, LINE, POINT, Type};
-use crate::units::{ANGLE, AREA_SIZE, SLOPE, SPEED};
+use crate::units::{ANGLE, AREA_SIZE, OF_NEW, SLOPE, SPEED};
 use crate::words::{FROM, MEASURE};
 use crate::world::Item;
 use crate::{Problem, hint};
@@ -812,7 +812,12 @@ impl Body<'_, '_> {
     // Python works this out once, when it imports the file.
     let shared = self.constants > 0 || self.default;
     let of_new = shared && world.new_files.get(self.file).is_some_and(|new| *new);
-    let old = first && world.form == crate::plain::Form::Legacy && !of_new;
+    let legacy = first && world.form == crate::plain::Form::Legacy;
+    let old = legacy && !of_new;
+    let refused = |text: String| {
+      let text = if legacy { OF_NEW.to_owned() } else { text };
+      Err(Problem::new(count.at, text))
+    };
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -859,7 +864,7 @@ impl Body<'_, '_> {
         && let Err(near) = written(n, factor)
         && let Kind::Text(symbol) = &unit.kind
       {
-        return Err(Problem::new(count.at, not_held(n, symbol, near)));
+        return refused(not_held(n, symbol, near));
       }
       out.truncate(last.unwrap_or_default());
       if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
@@ -888,7 +893,7 @@ impl Body<'_, '_> {
       let text = format!(
         "Rules that return Measured round this value and can share it. To keep every digit, write {one} * the number."
       );
-      return Err(Problem::new(count.at, text));
+      return refused(text);
     }
     if self.shared.checked_units {
       self.quantity_number(&kind, count.at, out);

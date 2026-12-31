@@ -14,6 +14,9 @@ pub const ANGLE: usize = 5;
 pub const BEARING_ADVICE: &str = "Use a.turn_to(b) for the signed turn between bearings.";
 pub const UNIT_PRODUCT: &str = "Give each unit a number before multiplying, as in m(5) * m(2).";
 
+/// Python keeps every digit there, and the module of an old rule would not.
+pub const OF_NEW: &str = "This value comes from the file of a rule that returns Result, and a rule that returns Measured would round it. Put it into a helper file of its own, or rewrite the old rule to return Result.";
+
 /// Kinds that 0.1.1 does not have. A schema's own `Angle` is another one.
 pub fn is_new(quantity: usize) -> bool {
   (DURATION..=ANGLE).contains(&quantity)
@@ -337,11 +340,7 @@ def some(post: Post) -> Measured:
       ] {
         // An ordinary helper is rounded in both.
         assert_eq!(beside(false, made, default), None, "{made}");
-        let refused = beside(true, made, default).unwrap();
-        assert!(
-          refused.contains("To keep every digit") || refused.contains("cannot hold"),
-          "{made}: {refused}"
-        );
+        assert_eq!(beside(true, made, default).as_deref(), Some(OF_NEW), "{made}");
       }
       for made in ["mm(10 / 4)", "mm(1.5)", "mm(1) * (10 / 7)"] {
         assert_eq!(beside(true, made, default), None, "{made}");
