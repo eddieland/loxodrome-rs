@@ -6,9 +6,11 @@ import sys
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz import reference
 from loxodrome.rules.fuzz.reference import Reference
 
 LOX = Path(".venv/bin/lox")
@@ -47,10 +49,34 @@ def run(program: Path, *options: str, status: int, cases: int = 1) -> dict[str, 
 def test_slow_start_once_for_twenty_maps(tmp_path: Path) -> None:
     program = tmp_path / "slow reference.py"
     starts = tmp_path / "starts"
-    program.write_text(f"import time\nopen({str(starts)!r}, 'a').write('x')\ntime.sleep(3.5)\n" + EXAMPLE)
+    # Start a real stream, charging it more than the default allowance
+    # for a one-shot command before writing even the first request.
+    program.write_text(EXAMPLE)
+    command = Reference([sys.executable, str(program)], True, None)
+    with patch.object(reference, "monotonic", side_effect=lambda: 3.5 if command.process else 0.0):
+        try:
+            command.ask({"slide": [], "net": []}, 60.0, "")
+            command.finish(60.0)
+        finally:
+            command.close()
+
+    program.write_text(f"open({str(starts)!r}, 'a').write('x')\n" + EXAMPLE)
     report = run(program, "--seconds", "60", cases=20, status=0)
     assert report["checks"]["against"] == 20
     assert starts.read_text() == "x"
+
+
+def test_starting_a_command_counts_against_both_limits() -> None:
+    command = Reference([sys.executable, "-c", "print('[]')"], False, None)
+    with patch.object(reference, "monotonic", side_effect=[0.0, 3.5]):
+        with pytest.raises(SchemaError, match="timed out"):
+            command.ask({}, 60.0, "")
+    command = Reference(command.args, False, 6.0)
+    with patch.object(reference, "monotonic", side_effect=[0.0, 3.5]):
+        command.ask({}, 60.0, "")
+    with patch.object(reference, "monotonic", side_effect=[0.0, 3.5]):
+        with pytest.raises(SchemaError, match="timed out"):
+            command.ask({}, 3.0, "")
 
 
 @pytest.mark.parametrize(

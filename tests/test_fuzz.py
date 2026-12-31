@@ -351,14 +351,18 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["rules"][0]["checks"]["against"] == 1
 
-    program.write_text("import time\ntime.sleep(3.5)\n" + program.read_text())
+    # A blocked command cannot race the timeout. The exact cutoffs on
+    # either side of 3.5 seconds are checked with a controlled clock.
+    reply = program.read_text()
+    program.write_text("import signal\nsignal.pause()\n")
     short = subprocess.run(args, text=True, capture_output=True)
     assert short.returncode == 2
     assert "timed out" in json.loads(short.stdout)["rules"][0]["error"]
+    program.write_text(reply)
     longer = subprocess.run([*args, "--tolerance-mm", "1", "--reference-seconds", "6"], text=True, capture_output=True)
     assert longer.returncode == 0, longer.stdout + longer.stderr
 
-    program.write_text("import time\ntime.sleep(60)\n")
+    program.write_text("import signal\nsignal.pause()\n")
     stopped = subprocess.run([*args, "--seconds", "1"], text=True, capture_output=True, timeout=6)
     assert stopped.returncode == 2
     reply = json.loads(stopped.stdout)["rules"][0]
