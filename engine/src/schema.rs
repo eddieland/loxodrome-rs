@@ -204,6 +204,13 @@ impl Schema {
             kind.name, one.name
           ));
         }
+        if one.link.is_empty()
+          && schema.newer_units.contains(&one.holds.as_str())
+          && let Some(text) =
+            loxodrome_digest::units::no_column(&one.holds, one.unit.as_deref(), &format!("{}.{}", kind.name, one.name))
+        {
+          return Err(format!("{}.{} {text}", kind.name, one.name));
+        }
         properties.push(Property {
           of: kind.name.clone(),
           to: if one.link.is_empty() {

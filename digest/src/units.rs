@@ -30,6 +30,23 @@ pub fn scales(name: &str) -> Option<&'static [Scale]> {
   QUANTITIES.iter().find(|q| q.0 == name).map(|q| q.1)
 }
 
+/// Why no column of a map can hold one of these, except for a length. A map
+/// rounds a column to whole base units when it is read, so 5.04 pct would
+/// pass a limit of 5. A quantity of the schema's own keeps its name and units.
+///
+/// ```
+/// let says = loxodrome_digest::units::no_column("Slope", Some("pct"), "chute.grade").unwrap();
+/// assert!(says.ends_with("Record holds = \"number\" and write pct(chute.grade) in the rule"));
+/// ```
+pub fn no_column(name: &str, unit: Option<&str>, column: &str) -> Option<String> {
+  let scales = scales(name).filter(|_| name != QUANTITIES[0].0)?;
+  let named = scales.iter().find(|scale| Some(scale.0) == unit).or(scales.last())?;
+  let word = named.0.replace('/', "_per_");
+  Some(format!(
+    "holds {name}, which a column cannot do yet. Record holds = \"number\" and write {word}({column}) in the rule"
+  ))
+}
+
 /// Base units of a count in some unit. Nothing is rounded: this is
 /// `count * factor`. Only when a whole number of base units is this very
 /// count, as 1001 mm is 1.001 m, take that and not the float beside it.

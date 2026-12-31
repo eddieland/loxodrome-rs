@@ -455,8 +455,10 @@ source digests because `map_digest` hashes the original bytes.
 
 A quantity still occupies one base-unit f64. For a quantity absent from
 the layout, use the [default scales](digest/src/units.rs). Explicit
-tables keep their meaning. A column or measurement using a default type
-includes its units in the printed layout. A rule using the type alone
+tables keep their meaning. A measurement using a default type
+includes its units in the printed layout. A column can hold a length or a
+quantity of the schema's own. Refuse a schema or a layout whose column holds
+another default type, since a map rounds a column to whole base units. A rule using the type alone
 needs no new layout entry. The module still records the named units it
 uses. A rule with a unit, a kind of quantity or an operation that 0.1.1
 does not know declares format 4, so that 0.1.1 refuses it at the header.

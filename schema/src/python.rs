@@ -225,12 +225,59 @@ mod tests {
     let plain = read("park", header).unwrap();
     assert_eq!(plain.quantities.len(), 1);
     let chute = "[kind.Chute]\nabout='A slide.'\n[kind.Chute.grade]\nabout='Slope.'\nholds='Slope'\nunit='pct'";
-    let implicit = read("park", &format!("{header}{chute}")).unwrap();
+    let measure = "[measure.steepness]\nabout='How steep.'\ntakes={line='Line'}\ngives='Slope'\n";
+    let implicit = read("park", &format!("{header}{measure}")).unwrap();
     assert_eq!(implicit.quantities["Slope"]["pct"], 10.);
     assert!(print(&implicit).contains("Schema, Slope, Thing"));
     assert!(!print(&implicit).contains("class Slope"));
     let own = read("park", &format!("{header}[quantity.Slope]\nunits={{pct=1}}\n{chute}")).unwrap();
     assert_eq!(own.quantities["Slope"]["pct"], 1.);
     assert!(print(&own).contains("class Slope(Quantity)"));
+  }
+
+  /// A map rounds a column to whole base units, so 5.04 pct would pass 5.
+  #[test]
+  fn no_column_holds_a_later_quantity() {
+    let read_with = |own: &str, holds: &str, unit: &str| {
+      read(
+        "park",
+        &format!(
+          "name='park'\nversion=1\ncrs='OGC:CRS84'\n{own}[kind.Chute]\nabout='A slide.'\n\
+           [kind.Chute.grade]\nabout='Its survey.'\nholds='{holds}'\nunit='{unit}'\n"
+        ),
+      )
+    };
+    let measure = "[measure.some]\nabout='Some.'\ntakes={line='Line'}\ngives=";
+    for (name, scales) in loxodrome_digest::units::QUANTITIES {
+      for (unit, _) in scales {
+        if name == "Length" {
+          assert!(read_with("", name, unit).is_ok());
+          continue;
+        }
+        let word = unit.replace('/', "_per_");
+        let says = format!(
+          "Chute.grade holds {name}, which a column cannot do yet. \
+           Record holds = \"number\" and write {word}(chute.grade) in the rule"
+        );
+        // Also when a measurement brings the table of this kind.
+        for own in [String::new(), format!("{measure}'{name}'\n")] {
+          let refused = read_with(&own, name, unit).unwrap_err();
+          assert!(refused.contains(&says), "{refused}");
+        }
+        let own = format!("[quantity.{name}]\nunits={{small=1, '{unit}'=7}}\n");
+        let park = read_with(&own, name, unit).unwrap();
+        assert_eq!(park.quantities[name][*unit], 7.);
+        // The engine refuses a layout from elsewhere that leaves the table out.
+        let mut layout: serde_json::Value = serde_json::from_str(&park.json()).unwrap();
+        layout["quantities"].as_object_mut().unwrap().remove(name);
+        layout["digest"] = loxodrome_digest::of_layout(&layout).into();
+        let says = says.replace("Chute.", "chute.");
+        assert_eq!(
+          loxodrome_engine::schema::Schema::read(&layout.to_string()).err(),
+          Some(says)
+        );
+      }
+    }
+    assert!(read_with("[quantity.Angle]\n", "Angle", "deg").is_ok());
   }
 }

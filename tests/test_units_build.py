@@ -1,11 +1,14 @@
 """Exercise rule declarations, measurements and arithmetic as Python and Wasm."""
 
+import importlib
 import json
+import re
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError, core, settings
+from loxodrome.rules import Angle, AreaSize, Duration, Quantity, SchemaError, Slope, Speed, core, settings
 from loxodrome.rules.check import check
+from loxodrome.rules.schema import schema_of
 
 from tests.test_plain_build import SCHEMA, compile_rule
 
@@ -133,8 +136,6 @@ def test_step_that_misses_the_limit(tmp_path: Path) -> None:
 
 
 def test_guide(tmp_path: Path) -> None:
-    import re
-
     guide = Path("docs/units.md").read_text()
     assert guide.count("5 * m") == 1
     examples, ride = re.findall(r"^```python\n(.*?)^```", guide, re.M | re.S)
@@ -183,25 +184,44 @@ EXAMPLES = [
     assert "cannot mix" in command(tmp_path, "check", ".", "--text", status=1)
 
 
-def test_schema_columns(tmp_path: Path) -> None:
-    from loxodrome.rules import Angle, AreaSize, Duration, Length, Slope, Speed
-
+@pytest.mark.parametrize("kind", [Duration, AreaSize, Speed, Slope, Angle])
+def test_no_column_of_a_later_kind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: type[Quantity]) -> None:
+    """A map rounds a column when it is read, so a rule gives such a number its unit."""
     from tests.test_schema import _loaded
 
-    schema = """name = "park"
+    name, unit = kind.__name__, list(kind.units)[-1]
+    schema = f"""name = "park"
 version = 1
 crs = "OGC:CRS84"
 [kind.Ramp]
 about = "An invented ramp."
+[kind.Ramp.reading]
+about = "Survey."
+holds = "{name}"
+unit = "{unit}"
 """
-    kinds = [Length, AreaSize, Duration, Speed, Slope, Angle]
-    for kind in kinds:
-        name = kind.__name__
-        schema += (
-            f'[kind.Ramp.reading_{name.lower()}]\nabout="Survey."\nholds="{name}"\nunit="{next(iter(kind.units))}"\n'
-        )
-    loaded = _loaded(schema, tmp_path)
-    assert [one.type for one in loaded.properties] == kinds
+    advice = (
+        f"Ramp.reading holds {name}, which a column cannot do yet. "
+        f'Record holds = "number" and write {unit.replace("/", "_per_")}(ramp.reading) in the rule'
+    )
+    with pytest.raises((SchemaError, ValueError), match=re.escape(advice)):
+        _loaded(schema, tmp_path)
+    # Neither can a module of kinds written by hand.
+    kinds = f"""from loxodrome.rules import {name}, Schema, Thing, value
+SCHEMA = Schema("park", version=1, limits_by=())
+class Ramp(Thing):
+    "An invented ramp."
+    reading: {name} = value(unit="{unit}")
+    "Survey."
+"""
+    (tmp_path / f"later_{name}.py").write_text(kinds)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(SchemaError, match=re.escape(advice)):
+        schema_of(importlib.import_module(f"later_{name}"))
+    own = schema.replace("[kind.Ramp]", f'[quantity.{name}]\nunits = {{ small = 1, "{unit}" = 7 }}\n[kind.Ramp]', 1)
+    loaded = _loaded(own, tmp_path)
+    [column] = loaded.properties
+    assert column.type is not kind and column.type.units[unit] == 7
 
 
 @pytest.mark.parametrize(
