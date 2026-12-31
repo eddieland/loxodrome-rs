@@ -148,11 +148,11 @@ every other case the Python code is right.
 | Path of a module in `stopped` | `target/try/FOLDER/x.wasm`, or `FOLDER/rules/x.py` for two rules with one id | `FOLDER/rules/x.wasm` | It is judged where it lies |
 | Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
 | Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
-| On Python 3.12.3, `find . --words crosses itself` and an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept both, and then nothing differs |
+| On Python 3.12.3, an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept it, and then nothing differs |
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
 | A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
-| A module in `rules/` that cannot be read | left out by `explain`, `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass |
+| A module in `rules/` that cannot be read | named by `explain` in `left_out`, left out by `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
@@ -234,7 +234,7 @@ has only the features `std`, `help`, `usage`, `error-context` and
   that judge does not run.
 - **`explain` counts the rules that judge takes**, in both programs. A module
   in `rules/` speaks for the Rust or TypeScript source beside it. Without that
-  module nobody can know its id, so it refuses no call. The answer names such
+  module, or with one that says no id, nobody can know its id, so it refuses no call. The answer names such
   files in `left_out` and in the text, also beside a pass. Any other module in
   a folder with sources is left over and does not count, so its key is that of
   an unknown rule. Name such a module with `--rule`. `lox report` still
