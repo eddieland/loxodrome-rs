@@ -1,0 +1,12 @@
+# A pair already has a partner
+# line 11: pairs sends each answer. Return a check instead of calling emit
+# seen by mypy: no
+from loxodrome.rules import AtLeast, Done, emit, Length, Result, check, distance, limit, m, mm, pairs, rule
+from tests.park.kinds import Post
+
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)), severity="error")
+def spacing(post: Post, other: Post,
+            min_mm: AtLeast[Length] = limit(mm(1000), exact=True, why="Leave room")) -> Result:
+    """Keep posts apart."""
+    emit(other, check(distance(post, other) >= min_mm))
+    return Done()

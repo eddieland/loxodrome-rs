@@ -1,0 +1,11 @@
+# The function itself as each
+# line 7: call pairs with a kind and a distance, such as pairs(Post, within=m(1))
+# seen by mypy: yes
+from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+from tests.park.kinds import Post
+
+@rule("post.pair", version=1, each=pairs, severity="error")
+def spacing(post: Post, other: Post,
+            min_mm: AtLeast[Length] = limit(mm(1000), exact=True, why="Leave room")) -> Result:
+    """Keep posts apart."""
+    return check(distance(post, other) >= min_mm)

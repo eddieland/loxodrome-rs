@@ -174,6 +174,7 @@ impl Reads {
         // A table can contain an imported word. Its operands are unknown.
         match word {
           "near_thing"
+          | "near_pair"
           | "near_place"
           | "near_place_drawn"
           | "near_place_if_covered"
@@ -237,6 +238,7 @@ impl Reads {
               if matches!(
                 word,
                 "near_thing"
+                  | "near_pair"
                   | "near_place"
                   | "near_place_drawn"
                   | "near_place_if_covered"
@@ -264,6 +266,7 @@ impl Reads {
                 }
                 "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
                 "near_thing"
+                | "near_pair"
                 | "near_place"
                 | "near_place_drawn"
                 | "near_place_if_covered"

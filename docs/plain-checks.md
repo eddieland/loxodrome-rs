@@ -92,3 +92,99 @@ or shared limits, move the settings including severity and exceptions to
 TOML. Leave `limit(exact=True)` or `limit(round_to=mm(1))` in the signature,
 `limit()` for a count and `setting()` for an input. Profiles override the same
 names as before. Existing `Measured` rules and forbidden bands continue to work.
+
+## Judge a pair
+
+Use `each=pairs(…)` when the answer belongs to two neighbours. For a
+[frame and one of its linked posts](../tests/plain/rules/post_tether.py), keep
+`each=Frame.posts`. The link supplies the second argument there.
+
+```python
+from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+from kinds import Post
+
+
+@rule("post.pair", version=1, each=pairs(Post, within=m(2)), severity="error")
+def post_pair(
+    post: Post,
+    other: Post,
+    min_apart_mm: AtLeast[Length] = limit(
+        mm(1000), round_to=mm(1), range=(mm(500), mm(1500)), why="Leave room to walk."
+    ),
+) -> Result:
+    """Posts stand far enough apart."""
+    return check(distance(post, other) >= min_apart_mm, at=post, beside=other)
+```
+
+Two different posts at most two metres apart get one check, even if they
+stand at the same spot. The smaller map id comes first, in UTF-8 byte order.
+For posts B and A, the key is `post.pair/A@B`. The pin is on A and `beside`
+points to B. When replacing a loop, keep any existing witness name, such
+as `other=other` in the [tested rule](../tests/plain/rules/post_pair.py).
+That rule leaves out `at=post` so `explain` still shows the default pin.
+A lone post has no comparison and earns no pass.
+
+`within` chooses which pairs the rule judges, including the boundary.
+A pair farther apart gets no verdict. `m(2)` means `meters(2)` and supplies
+the rule's reach. For `could_grow=Gap("horizon", other)`, `within` also
+supplies the horizon. Leave out the `reach` and `horizon` decorator options.
+
+For two posts the engine searches a little wider, then measures in each
+post's local plane. The shorter distance decides membership and gives
+the same reading for `distance(post, other)` and `distance(other, post)`.
+Changing ids can move the pin but leaves that distance alone.
+
+A loop using `near` measures from the searching post's plane. Moving a rule
+from a loop to `pairs` can change a verdict right at the search or rounding
+boundary. The pair distance can differ from `post.distance_to(other)` by
+about a micrometre. For example, at `[0, 45000000000]` and
+`[6355, 45000007782]` the loop starting at the first post measures
+999.500184 mm and the pair measures 999.499319 mm. Rounded to millimetres,
+the loop passes a 1000 mm minimum and the pair fails.
+
+The build and profiles check only limits compared directly with
+`distance(post, other)` in either order. Defaults, range ends and exceptions
+must all fit within the radius.
+For a rounded `>` or `<=`, allow another half step. For instance, 1000.094 mm
+rounds to 1000 mm and fails `> 1000`, so use at least `within=m(1.0005)`
+when rounding to millimetres. For `>=` or `<` the change happens below
+the limit. Exact comparisons need no rounding allowance.
+
+A 2000 mm height difference limit is fine with a one-metre radius.
+The guard skips calculations such as `distance(a, b) - mm(250) >= min_mm`,
+so set `within` wide enough to cover the extra 250 mm.
+
+For `each=pairs(Post, Slide, within=m(2))`, take `post: Post, slide: Slide`.
+Every post gets each slide within two metres of it, even a slide with a
+smaller id. The order follows the two kinds. The kinds must be disjoint.
+Since every slide is a frame, use `pairs(Frame, within=m(2))` to check all
+frames, including slides, once per pair.
+
+Each kind must declare a drawing in the schema. Optional drawings work
+as in `near`. A post without its drawing cannot start the search and gets
+a `missing_value` gap. An undrawn neighbour leaves known matches available.
+A breach still stands, but a pass or an empty answer becomes a gap naming
+the undrawn neighbour.
+
+Return a check for each pair. `Skip("same support")` moves on to the next
+partner. A gap has the same scope as in a loop that computes the reading
+before calling `emit`. A search
+across the survey edge gives the searching post an `outside_coverage` gap.
+Selecting B alone can leave an `owner_not_selected` gap on A@B. For a gap
+local to one partner, use a loop with `emit(other, lambda: check(…))`.
+
+### When to keep the loop
+
+To count **all** neighbours of each post, use ordinary `near(Post, post, m(2))`.
+For a loop that only visits pairs owned by this post, use the following form.
+Here the first matching partner ends the search.
+
+```python
+for other in near(Post, post, m(2), once_per_pair=True):
+    emit(other, check(distance(post, other) >= min_apart_mm, other=other))
+    break
+return Done()
+```
+
+Use this option directly in a `for` loop over the same kind. It yields only
+larger ids, nearest first. Existing `post.precedes(other)` guards still work.

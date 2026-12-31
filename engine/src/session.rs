@@ -161,6 +161,9 @@ pub(crate) struct Judgement {
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
   pub(crate) home: Option<Home>,
+  // For an unordered pair, both membership and the reading must use
+  // the same distance, even when the other end owns it after a rename.
+  pair_distances: BTreeMap<Thing, f64>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
   /// Preserve the first missing dependency even if a module ignores the
@@ -529,6 +532,7 @@ impl Session {
     self.emission_format(false, 0);
     self.call.touched.clear();
     self.call.home = None;
+    self.call.pair_distances.clear();
     self.call.reach = None;
     self.call.blocked = None;
     self.call.unlocated = None;
@@ -807,6 +811,7 @@ macro_rules! each_word {
       unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32;
       why() -> i32;
       vertex_turn_deg(line: i32, spot: i32) -> f64;
+      near_pair(thing: i32, kinds: i32, within: f64) -> i32;
     }
   };
 }

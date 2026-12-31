@@ -88,5 +88,10 @@ See [the two joins and a middle pin](docs/python/write.md#join-places).
 For park examples, language differences, Rust, TypeScript, custom
 measurements and large nightly runs see [RULES.md](RULES.md).
 
+For [one check per nearby pair](docs/plain-checks.md#judge-a-pair), use
+`each=pairs(Post, within=m(2))` with two post parameters. Give two kinds
+in argument order for a post and a slide. Choose `within` to cover the pairs
+you want to judge. Use ordinary `near` to count all neighbours of a post.
+
 For a stable list use `in_order(walk.beside)`. Check repeats, ties and missing targets.
 For connected things use `reachable(one, lambda w: w.beside)`. Test cycles and missing branches.
