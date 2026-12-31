@@ -89,6 +89,7 @@ class Outcome:
         #: things that got no verdict for it.
         self.not_in_data: dict[tuple[str, str], int] = {}
         #: Absent starting tables and the rules that would judge their rows.
+        #: The list is empty for an absent table that only a choice by id named.
         self.missing_tables: dict[str, list[str]] = {}
 
     def add(self, other: Outcome) -> None:
@@ -415,11 +416,28 @@ class Judge:
         self._batch([thing], selected=True)
         return self.said()
 
-    def some(self, things: Iterable[int], *, record_passes: bool = False, record_skips: bool = False) -> None:
-        """Judge selected internal thing numbers. Collect the result with `said()`.
+    def some(
+        self,
+        things: Iterable[int] | Mapping[str, Iterable[str]],
+        *,
+        record_passes: bool = False,
+        record_skips: bool = False,
+    ) -> None:
+        """Judge chosen rows against the whole map. Collect the result with `said()`.
 
-        Skip numbers outside this rule's current subjects. Named rejected
-        rows still contribute gaps. Repeated numbers are judged repeatedly.
+        Give map ids by table, as in `judge.some({"post": ["A"]})`. The other
+        rows stay visible to the rule and start no judgement. Each chosen row
+        is judged once, even if its id is repeated. Rows in tables where this
+        rule does not start are skipped, so one choice serves several rules.
+        A rule on links starts from the row that names them. A rule on pairs
+        of two kinds starts from the first.
+        An unknown table or an id that is not on the map raises SchemaError
+        before anything is judged and leaves the pending answers alone. An
+        absent table is named in `missing_tables` instead.
+
+        Internal thing numbers work too. Skip numbers outside this rule's
+        current subjects. Repeated numbers are judged repeatedly.
+        Named rejected rows contribute gaps either way.
         Set `record_skips=True` to include explicit skips and their reasons.
         Set `record_passes=True` to retain passing comparisons as in `all`.
         Each call also notes which starting tables the map leaves out, even
@@ -433,10 +451,43 @@ class Judge:
         Selection can leave a symmetric pair without its owning end.
         """
         self._check_selection_mode(record_passes, record_skips)
+        absent: dict[str, list[str]] = {}
         # Iteration may fail before we start, or run another selection on this judge.
-        selected = list(map(operator.index, things))
+        if isinstance(things, Mapping) and any(isinstance(table, str) for table in things):
+            selected, absent = self._by_id(things)  # type: ignore[arg-type]
+        else:
+            selected = [operator.index(thing) for thing in things]  # type: ignore[arg-type]
         self._check_selection_mode(record_passes, record_skips)
         self._batch(selected, selected=True, record_passes=record_passes, record_skips=record_skips)
+        self._selected_missing = absent | self._selected_missing
+
+    def _by_id(self, chosen: Mapping[str, Iterable[str]]) -> tuple[list[int], dict[str, list[str]]]:
+        """Numbers of the chosen rows on which this rule starts, and chosen tables that the map leaves out."""
+        numbers = {kind.table: number for number, kind in enumerate(self.kinds)}
+        wanted: dict[str, list[str]] = {}
+        for table, ids in chosen.items():
+            if table not in numbers:
+                raise SchemaError(f"{table}: expected a table of {', '.join(numbers)}")
+            some = list(ids) if isinstance(ids, Iterable) and not isinstance(ids, str) else None
+            if some is None or not all(isinstance(id, str) for id in some):
+                raise SchemaError(f"{table}: give a list of ids, and an id is a text")
+            if some:
+                wanted[table] = some
+        self._require_map()
+        absent = core.missing_tables([("", [numbers[table] for table in wanted])])
+        things: dict[int, None] = {}
+        strangers = []
+        for table, ids in wanted.items():
+            if table in absent:
+                continue
+            # A rejected row counts as well. It has a number and gives its gap.
+            rows = {core.id_of(thing): thing for thing in core.subjects([numbers[table]])}
+            strangers += [f"{table} {id}" for id in dict.fromkeys(ids) if id not in rows]
+            if numbers[table] in self.judges:
+                things.update((rows[id], None) for id in ids if id in rows)
+        if strangers:
+            raise SchemaError(f"not on the map: {', '.join(strangers)}")
+        return list(things), {table: [] for table in absent}
 
     def _check_selection_mode(self, record_passes: bool, record_skips: bool) -> None:
         if self._selected_passes is not None and self._selected_skips != record_skips:
