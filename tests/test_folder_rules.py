@@ -1,6 +1,7 @@
 """Folder commands share checks and never judge stale or ambiguous builds."""
 
 import json
+import os
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -25,10 +26,14 @@ def garden(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run(path: Path, *args: str, code: int = 0) -> str:
-    result = subprocess.run(
+def invoke(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", *args], cwd=path, capture_output=True, text=True
     )
+
+
+def run(path: Path, *args: str, code: int = 0) -> str:
+    result = invoke(path, *args)
     assert result.returncode == code, (result.stderr, result.stdout)
     return result.stdout
 
@@ -312,3 +317,120 @@ def test_try_releases_map(garden: Path) -> None:
         assert not core.select(core.selected())
     finally:
         core.select(previous)
+
+
+def test_check_rejects_python_only_rules(garden: Path) -> None:
+    power = garden / "rules/a.py"
+    power.write_text(power.read_text().replace("swing.seats == 0", "float(swing.seats) ** 2 == 0"))
+    bad = garden / "rules/b.py"
+    bad.write_text(bad.read_text() + '\nx: int = "bad"\n')
+    for command in (["check", "."], ["judge", ".", "--map", "map.json"]):
+        result = invoke(garden, *command)
+        assert result.returncode == 1, result
+        if command[0] == "check":
+            assert "ok    swing.c" in result.stdout
+            assert "FAILS swing.a" in result.stdout and "FAILS swing.b" in result.stdout
+            assert "ok    swing.a" not in result.stdout and "ok    swing.b" not in result.stdout
+        assert "rules/a.py:" in result.stderr and "write `x * x`" in result.stderr
+        assert "rules/b.py:" in result.stdout + result.stderr and "assignment" in result.stdout + result.stderr
+
+
+def test_check_reports_each_compiler_refusal(garden: Path) -> None:
+    expressions = ["[swing.seats].pop()", "sum([float(swing.seats)])", "_copy(swing.seats)"]
+    for name, expression in zip("abc", expressions):
+        source = garden / f"rules/{name}.py"
+        source.write_text(source.read_text().replace("swing.seats == 0", f"{expression} == 0"))
+    path = garden / "rules/c.py"
+    path.write_text(
+        path.read_text()
+        + "\n\ndef _copy(n: int) -> int:\n    if n <= 0:\n        return n\n    return 1 + _copy(n - 1)\n"
+    )
+    result = invoke(garden, "check", ".")
+    assert result.returncode == 1 and result.stdout.count("FAILS") == 3 and "ok " not in result.stdout
+    for name, reason in zip("abc", ["pop", "add floats in a loop", "calls itself"]):
+        assert any(f"rules/{name}.py:" in line and reason in line for line in result.stderr.splitlines()), result
+
+
+def test_check_types_after_ruff(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    path.write_text("from typing import Literal\n" + path.read_text() + "\nCOUNT = 1  # type: Literal[1]\n")
+    checked = run(garden, "check", ".", code=1)
+    assert "import Literal" not in path.read_text()
+    assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
+
+
+def test_check_repeats_selectors_in_order(garden: Path) -> None:
+    checked = run(garden, "check", ".", "swing.b", "rules/a.py", "rules/b.py", "swing.b")
+    assert [line.split()[1] for line in checked.splitlines()[1:]] == ["swing.b:", "swing.a:", "swing.b:", "swing.b:"]
+
+
+def test_check_filter_does_not_edit_neighbours(garden: Path) -> None:
+    neighbour = garden / "rules/c.py"
+    before = "import os\n" + neighbour.read_text()
+    neighbour.write_text(before)
+    assert "ok    swing.b" in run(garden, "check", ".", "swing.b")
+    assert neighbour.read_text() == before
+
+
+def test_filtered_duplicate_is_a_setup_error(garden: Path) -> None:
+    path = garden / "rules/c.py"
+    path.write_text(path.read_text().replace("swing.c", "swing.a"))
+    for name in ("swing.a", "rules/a.py", "swing.b"):
+        assert run(garden, "check", ".", name, code=2) == ""
+    output = run(garden, "check", ".", code=1).splitlines()
+    assert output[1].startswith("FAILS rules/a.py: two rules are called swing.a")
+    assert output[2].startswith("FAILS rules/c.py: two rules are called swing.a")
+    assert output[3] == "ok    swing.b: 7 examples"
+
+
+def test_dangling_rule_is_not_skipped(garden: Path) -> None:
+    (garden / "rules/gone.py").symlink_to("../missing.py")
+    checked = run(garden, "check", ".", code=1)
+    assert "gone.py" in checked and checked.count("ok   ") == 3
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["file"] == "rules/gone.py"
+
+
+def test_check_against_release(garden: Path) -> None:
+    """Everything the released command said is still there. Only the judge's refusals are new."""
+    release = os.environ.get("LOX_011", "")
+    if not release:
+        pytest.skip("set LOX_011 to the absolute path of the released command")
+
+    def compare(label: str, *args: str) -> None:
+        def call(*cli: str) -> tuple[int, list[str]]:
+            result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True, text=True)
+            return result.returncode, result.stdout.splitlines()
+
+        (before, old), (after, new) = call(release), call(sys.executable, "-m", "loxodrome.rules.command")
+        assert before == after and set(old) <= set(new), (label, args, old, new)
+
+    file = garden / "rules/c.py"
+    for args in (
+        (".",),
+        (str(garden), str(file)),
+        (".", "swing.b", "rules/a.py", "swing.b"),
+        (".", "missing"),
+        (".", "rules/gone.py"),
+        ("missing",),
+    ):
+        compare("selectors", *args)
+    source = file.read_text()
+    settings = file.with_suffix(".toml")
+    original = settings.read_text()
+    for label, text in (
+        ("syntax", "def broken(\n"),
+        ("import", "import missing_helper\n" + source),
+        ("exception", "raise RuntimeError('broken')\n"),
+        ("no rule", ""),
+        ("duplicate", source.replace("swing.c", "swing.a")),
+        ("examples", source.partition("EXAMPLES =")[0] + "EXAMPLES = 1\n"),
+        ("wrong", source.replace("mm(1_199)", "mm(1_198)")),
+        ("settings", source),
+    ):
+        file.write_text(text)
+        settings.write_text("[" if label == "settings" else original)
+        for selectors in ((), ("swing.b",), ("swing.c",), ("rules/c.py",)):
+            compare(label, ".", *selectors)

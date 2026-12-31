@@ -23,8 +23,8 @@ uv run lox check .
 uv run lox try rules/tree_load.py --map data/rows.json
 ```
 
-`check` runs the Python examples. `try` also builds the rule and tries
-the map. Check each `wrong` against the original requirement. Review
+`check` runs the Python examples and builds the rule as `judge` does.
+`try` also runs the examples in the built module and tries the map. Check each `wrong` against the original requirement. Review
 each `look` even if the command succeeds. Work on trusted files only.
 A build may reformat the source.
 

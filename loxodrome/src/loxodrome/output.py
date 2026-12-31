@@ -43,6 +43,7 @@ def example_problem(text: str, file: str, rule: str) -> Record:
         issue["action"] = "Correct the reported line and rerun lox check ."
         return issue
     if not sep:
+        issue["action"] = "Fix the diagnostic and rerun lox check ."
         return issue
     import ast
     from pathlib import Path

@@ -24,6 +24,9 @@ in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `di
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
+Watch leaves the project alone, so it runs neither mypy nor Ruff. It can show
+findings of a rule that `judge` sets aside. Run `lox check` before you commit.
+
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
 waits one quiet interval. If the settings file is empty, watch waits
 200 ms before reading it in case a save is still in progress.

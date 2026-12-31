@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -329,12 +330,25 @@ def _dispatch(given: argparse.Namespace) -> int:
 
 
 def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules import build
     from loxodrome.rules.check import check
 
+    folder = build._relative(given.use)
+    names = [os.path.relpath(name) if name.endswith(".py") else name for name in given.rule]
+    judged = build.checked(folder, names)
     errors: dict[Path, str] = {}
-    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
-    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
-    schema = use.schema
+    if names or judged.errors or not judged.rules:
+        # Load what judge refuses too. Its own message can be the better advice.
+        use = Use(folder) if names else Use.collect(folder, errors)
+        rules, ids, schema = [use.rule(name) for name in names] or use.rules, use.ids, use.schema
+    else:
+        rules, ids, schema = list(judged.rules.values()), judged.ids, judged.schema
+
+    def add_refusal(file: Path, wrong: list[str]) -> list[str]:
+        """Only what passed the judge's own loader, type checker and compiler can be ok."""
+        why = "" if file in judged.rules else judged.errors.get(file, "not checked, give its path")
+        return [*wrong, why] if why and why not in wrong else wrong
+
     given.result = dict(
         schema=dict(
             name=schema.name, version=schema.version, kinds=len(schema.kinds), properties=len(schema.properties)
@@ -347,9 +361,8 @@ def _check(given: argparse.Namespace) -> int:
             flush=True,
         )
     for file, why in errors.items():
-        given.issues.append(
-            output.problem(why, "Fix the declaration and run lox check .", str(file), use.ids.get(file))
-        )
+        why = "\n      ".join(add_refusal(file, [why]))
+        given.issues.append(output.problem(why, "Fix the declaration and run lox check .", str(file), ids.get(file)))
         if not given.structured:
             print(f"FAILS {file}: {why}")
     failed = len(errors)
@@ -362,7 +375,7 @@ def _check(given: argparse.Namespace) -> int:
                 print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
             failed += 1
             continue
-        wrong = check(use.schema, rule)
+        wrong = add_refusal(rule.file, check(schema, rule))
         given.result["rules"].append(
             dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
         )

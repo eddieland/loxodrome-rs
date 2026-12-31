@@ -27,7 +27,8 @@ def test_file_is_supported_and_a_missing_value_still_fails(tmp_path: Path) -> No
     file = park(tmp_path, "post_tether")
     args = [sys.executable, "-m", "loxodrome.rules.command", "check", str(PARK)]
     result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, check=True)
-    assert "ok    post.tether" in result.stdout and not result.stderr
+    assert "ok    post.tether" in result.stdout
+    assert result.stderr.startswith("Ruff may rewrite") and result.stderr.count("\n") == 1
     file.with_suffix(".toml").unlink()
     wrong = command(tmp_path, "check", PARK, status=1)
     assert "max_tether_mm" in wrong and "value=" in wrong and "post_tether.toml" in wrong
@@ -46,7 +47,9 @@ def test_subclass_with_its_own_value(tmp_path: Path, name: str) -> None:
     file.write_text(
         file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", f"limit={name}(value=")
     )
-    assert "ok    frame.posts" in command(tmp_path, "check", PARK)
+    said = json.loads(command(tmp_path, "said", PARK, "frame.posts"))
+    assert said["rule"]["limit"]["value"] == 2
+    check_refusal(tmp_path, "frame.posts")
 
 
 # Compare hand-written settings with the published park files.
@@ -123,9 +126,11 @@ def test_same_declaration(tmp_path: Path, name: str) -> None:
 def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
     code = file.read_text().replace(old, new, 1)
-    line = code[: code.index(new)].count("\n") + 1
     file.write_text(code)
-    assert f"{file.name}:{line}:" in command(tmp_path, "check", PARK, status=1)
+    error = command(tmp_path, "check", PARK, status=1)
+    code = file.read_text()  # Ruff can move the literal before the rule is loaded.
+    line = code[: code.index(new)].count("\n") + 1
+    assert f"{file.name}:{line}:" in error
 
 
 @pytest.mark.parametrize(
@@ -321,8 +326,9 @@ def test_received_settings_at_the_literal(tmp_path: Path, change: str, field: st
     setup = "from loxodrome.rules import Below, meters\noriginal, condition, declare, extra = mm, When, rule, Input\n"
     source = source.replace("@rule(", f"{setup}{change}\n@rule(")
     file.write_text(source)
-    line = source[: source.index(field, source.index("@rule("))].count("\n") + 1
     error = command(tmp_path, "check", PARK, status=1)
+    source = file.read_text()
+    line = source[: source.index(field, source.index("@rule("))].count("\n") + 1
     assert f"{file.name}:{line}:" in error and before in error and after in error and "received" in error, error
 
 
@@ -340,9 +346,21 @@ def When(where, *, limits):
 """
     source = file.read_text().replace("@rule(", helper + "@rule(")
     file.write_text(source + f'\ncaptured["max_gap_mm"] = {later}\n')
-    result = command(tmp_path, "check", PARK, status=int(restore))
     if restore:
+        result = command(tmp_path, "check", PARK, status=1)
         assert "200 in the source" in result and "received 1900" in result
+    else:
+        said = json.loads(command(tmp_path, "said", PARK, "post.near"))
+        assert said["rule"]["exceptions"][0]["limit"]["count"] == 200
+        check_refusal(tmp_path, "post.near")
+
+
+def check_refusal(tmp_path: Path, name: str) -> None:
+    # These Python declarations work, but the fixtures fail strict typing or Ruff.
+    checked = command(tmp_path, "check", PARK, status=1)
+    judged = command(tmp_path, "judge", PARK, "--map", (PARK / "results.json").resolve(), "--json", status=1)
+    [stop] = json.loads(judged)["stopped"]
+    assert stop["rule"] == name and f"FAILS {name}:" in checked and stop["why"] in checked
 
 
 def test_compare_before_compile_and_cache_reuse(tmp_path: Path) -> None:

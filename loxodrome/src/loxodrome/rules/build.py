@@ -12,7 +12,7 @@ from pathlib import Path
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Use, python_folder, schema_at
+from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -261,6 +261,32 @@ def run(args: argparse.Namespace) -> int:
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 
+def checked(use: Path, names: list[str]) -> folder.Folder:
+    """Load, type check and compile Python rules as judge does, all of them or those with these ids or paths.
+
+    Only rules that pass are left. Their modules are where judge looks for them.
+    """
+    files = _rules(use, suffixes=(".py",), allow_empty=True)
+    python_folder(use)
+    schema_at(use)
+    if names:
+        # Ruff need not edit the neighbours. An id that no source spells out can be in any file.
+        known = {file: {str(file), _declared_id(file)} for file in files}
+        if set(names) <= set().union(*known.values()):
+            files = [file for file in files if known[file] & set(names)]
+    batch = folder.Folder(use, files, _validate_twice)
+    work = Path("target", "try", use)
+    work.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        if file not in batch.errors:
+            try:
+                batch.compile(file, work / file.stem, work / f"{file.stem}.wasm", False)
+            except (ValueError, SchemaError) as error:
+                batch.errors[file] = str(error)
+    batch.rules = {file: batch.rules[file] for file in files if file not in batch.errors}
+    return batch
+
+
 def _relative(path: Path) -> Path:
     try:
         return path.resolve().relative_to(Path.cwd().resolve())
@@ -368,6 +394,13 @@ def _validate(files: list[Path]) -> int:
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0
+
+
+def _validate_twice(files: list[Path]) -> int:
+    """Judge comes later, so it type checks what Ruff leaves here."""
+    before = [file.read_bytes() for file in files]
+    status = _validate(files)
+    return status if status or before == [file.read_bytes() for file in files] else _validate(files)
 
 
 def _compile(
