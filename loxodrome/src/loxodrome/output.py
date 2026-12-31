@@ -95,7 +95,8 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
         next_step = "lox check ."
     if args and status in (0, 4):
         if command == "judge":
-            findings = data.get("findings") or data.get("gaps") or data.get("tried", {}).get("findings")
+            current = args.review["outstanding"] if hasattr(args, "review") else data.get("findings")
+            findings = current or data.get("gaps") or data.get("tried", {}).get("findings")
             if findings and args.keep:
                 next_step = shlex.join(["lox", "explain", findings[0]["key"], str(args.keep)])
             elif findings and not args.packed:
@@ -174,6 +175,8 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
             )
         )
     cli: Record = dict(command=command, version=version(), ok=status == 0, exit=status, problems=issues, next=next_step)
+    if args and hasattr(args, "review"):
+        cli["review"] = args.review
     if status == 4:
         cli["status"] = "findings"
     if args and getattr(args, "limit", None) is not None:
@@ -184,7 +187,7 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
 def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
     start, limit = args.offset, args.limit
     totals = {}
-    for prefix, obj in [("", data), ("tried.", data.get("tried", {}))]:
+    for prefix, obj in [("", data), ("tried.", data.get("tried", {})), ("cli.review.", cli.get("review", {}))]:
         for name in (
             "findings",
             "passed",
@@ -193,6 +196,8 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
             "gaps",
             "rules",
             "measurements",
+            "accepted",
+            "outstanding",
             "unused",
             "builds",
             "stopped",

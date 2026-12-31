@@ -91,6 +91,7 @@ count = 2
 
 ```sh
 lox shadow park candidate --map park.json --accepted accepted.toml --json
+lox judge park --map park.json --accepted accepted.toml --json
 ```
 
 The list applies independently to each side. The full comparison and both
@@ -98,6 +99,12 @@ judge reports stay intact. Read `review.active` and `review.candidate` for
 `accepted` and `outstanding` findings and `unused` allowances. Only an
 outstanding regular finding on the active side gives exit 4. Stops and
 refusals still take precedence. The command never updates the list.
+
+With one folder, `lox judge --accepted` applies the same test. Read
+`cli.review.outstanding` in JSON or use `--text` for the remaining list.
+The original `findings` stay in the report. Both spellings of `--json`
+give CLI metadata with this option. A kept run records the full judgement
+without the allowances. Review needs the report in memory, so omit `--spill`.
 
 * Copy the exact escaped key, limit name and value, and the finding's unit
   (empty string for a count). Include any nonempty `where` and any

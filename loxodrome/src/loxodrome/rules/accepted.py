@@ -2,16 +2,49 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import tomllib
 from collections import defaultdict
+from copy import copy
 from pathlib import Path
 from typing import Any
 
 from loxodrome.rules.errors import SchemaError
 
 Record = dict[str, Any]
+
+
+def judge(args: argparse.Namespace) -> int:
+    """Apply review after judge and keep have recorded the original findings."""
+    from loxodrome.rules import build
+    from loxodrome.rules.shadow.display import label_for, notices, review_lines
+
+    if args.spill:
+        raise SchemaError("Review needs the whole report in memory. Omit --spill with --accepted.")
+    if args.keep and args.keep.resolve() == args.accepted.resolve():
+        raise SchemaError("Keep the run separate from the accepted findings.")
+    entries = load(args.accepted)
+    full = copy(args)
+    full.structured, full.json, full.force_text = True, True, False
+    status = build.run(full)
+    if "findings" not in full.result:
+        return status
+    args.result = full.result
+    args.review = review(full.result, entries)
+    if not args.structured:
+        for line in notices("active", full.result):
+            print(line)
+        for line in review_lines("active", args.review):
+            print(line)
+        for role, part in (("active", full.result), ("trial", full.result["tried"])):
+            for field, state in (("gaps", "gap"), ("skipped", "skipped"), ("findings", "finding")):
+                if field == "findings" and role == "active":
+                    continue
+                for item in part.get(field, []):
+                    print(f"{role}  {item['key']}  {label_for([dict(item, state=state)])}")
+    return 0 if status == 4 and not args.review["outstanding"] else status
 
 
 def load(file: Path) -> list[Record]:

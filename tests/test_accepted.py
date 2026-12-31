@@ -126,3 +126,27 @@ def test_only_unaccepted_active_findings_set_exit_four(
     assert "candidate · accepted 0 · outstanding 1" in text
     assert "outstanding  post.near/B/P  1494 mm" in text
     assert command.run(["shadow", "1494", "1493", *flags], "text", "--text") == 4
+
+
+def test_review_judge_keeps_the_evidence_and_exit_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from argparse import Namespace
+
+    from loxodrome.rules import build, command
+
+    file = tmp_path / "park.toml"
+    file.write_text(POSTS)
+    report = dict(findings=[POST], missing_tables={"net": ["post.near"]}, gaps=[], tried={})
+
+    def run(args: Namespace) -> int:
+        assert args.json and args.structured
+        args.result = report
+        return _code
+
+    monkeypatch.setattr(build, "run", run)
+    for _code, expected in [(4, 0), (1, 1), (3, 3), (2, 2)]:
+        assert command.run(["judge", "park", "--accepted", str(file)], "text", "--text") == expected
+        text = capsys.readouterr().out
+        assert "missing_tables" in text and "accepted 1" in text and KEY not in text.split("unused")[0]
+        assert report["findings"] == [POST]

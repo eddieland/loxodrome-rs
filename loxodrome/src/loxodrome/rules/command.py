@@ -307,6 +307,10 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules.upgrade import run as apply_edits
 
         return apply_edits(given.use, given.write, given.result if given.structured else None)
+    if given.command == "judge" and given.accepted:
+        from loxodrome.rules import accepted
+
+        return accepted.judge(given)
     if given.command == "shadow":
         from loxodrome.rules import shadow
 

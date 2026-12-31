@@ -136,8 +136,9 @@ def _format(flags: list[str]) -> tuple[str, str]:
         return "legacy", "default"
     formats = [word for word in flags if word in ("--text", "--json")]
     paging = any(word.partition("=")[0] in ("--limit", "--offset", "--full") for word in flags)
+    reviewed = flags[:1] == ["judge"] and any(word.partition("=")[0] == "--accepted" for word in flags)
     if formats:
-        if flags[0] in _LOCAL_JSON and not paging and "--text" not in formats:
+        if flags[0] in _LOCAL_JSON and not paging and not reviewed and "--text" not in formats:
             return "legacy", "local --json"
         return formats[-1][2:], formats[-1]
     if paging:
@@ -145,6 +146,8 @@ def _format(flags: list[str]) -> tuple[str, str]:
     setting = os.getenv("LOX_OUTPUT")
     if setting in ("json", "text"):
         return setting, "LOX_OUTPUT=" + setting
+    if reviewed and ("--record-passes" in flags or "--record-skips" in flags):
+        return "json", "--accepted"
     if sys.stdout.isatty():
         return "legacy", "terminal"
     if flags[0] in _FILE_OUTPUT or (flags[0] == "judge" and "--record-passes" in flags):

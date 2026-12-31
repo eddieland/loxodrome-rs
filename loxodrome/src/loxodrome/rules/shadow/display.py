@@ -19,19 +19,24 @@ def lines(result: Record) -> Iterator[str]:
             f"{role} · judge exit {report['cli']['exit']} · findings {len(report['findings'])}"
             f" · gaps {len(report['gaps'])} · stopped {len(report['stopped'])}"
         )
-        for label, part in ((role, report), (role + " trial", report.get("tried", {}))):
-            for problem in part.get("problems", []):
-                yield f"  {label} refused map · {problem['text']}"
-            for stop in part.get("stopped", []):
-                yield f"  {label} stopped {stop.get('rule') or stop.get('file')} · {stop['why']}"
-            for field in ("missing_tables", "not_in_data", "unmeasured"):
-                if part.get(field):
-                    yield f"  {label} {field} · {json.dumps(part[field], ensure_ascii=False)}"
+        yield from notices(role, report)
         if "review" in result:
             yield from review_lines(role, result["review"][role])
     for row in result["changes"]:
         trial = "trial " if row["trial"] else ""
         yield f"{trial}{row['change']}  {row['key']}  {label_for(row['active'])} → {label_for(row['candidate'])}"
+
+
+def notices(role: str, report: Record) -> Iterator[str]:
+    """Identify refusals and incomplete coverage even without keyed results."""
+    for label, part in ((role, report), (role + " trial", report.get("tried", {}))):
+        for problem in part.get("problems", []):
+            yield f"  {label} refused map · {problem['text']}"
+        for stop in part.get("stopped", []):
+            yield f"  {label} stopped {stop.get('rule') or stop.get('file')} · {stop['why']}"
+        for field in ("missing_tables", "not_in_data", "unmeasured"):
+            if part.get(field):
+                yield f"  {label} {field} · {json.dumps(part[field], ensure_ascii=False)}"
 
 
 def review_lines(role: str, review: Record) -> Iterator[str]:
