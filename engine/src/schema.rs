@@ -28,8 +28,7 @@ pub enum Answer {
 ///   r#""OGC:CRS84""#
 /// );
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub enum Crs {
   /// Longitude, then latitude, in whole nanodegrees.
   #[default]
@@ -44,7 +43,30 @@ pub enum Crs {
     resolution_um: u64,
   },
 }
+// A derived reader takes `{"OGC:CRS84":null}` for the text too, and the digest
+// leaves out what is null. It also names Rust types and enlarges the page.
+impl<'de> Deserialize<'de> for Crs {
+  fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+    let said = Value::deserialize(reader)?;
+    if said == "OGC:CRS84" {
+      return Ok(Self::Wgs84);
+    }
+    match (said["flat"].as_str(), said["resolution_um"].as_u64(), said.as_object()) {
+      (Some(flat), Some(resolution_um), Some(all)) if all.len() == 2 => Ok(Self::Flat {
+        flat: flat.to_owned(),
+        resolution_um,
+      }),
+      _ => Err(serde::de::Error::custom(
+        r#"for crs write "OGC:CRS84" or a flat frame such as {"flat":"mower","resolution_um":1000}"#,
+      )),
+    }
+  }
+}
 impl Crs {
+  /// Ends the refusal of each flat schema, until flat maps are built. No other
+  /// build of the schema or a rule can help.
+  pub const NOT_BUILT: &str = "Flat maps are not built yet. Use a schema with crs = \"OGC:CRS84\"";
+
   /// One count is no longer than a drawing may reach from its first vertex.
   const COARSEST_UM: u64 = crate::grid::MAX_EXTENT_M as u64 * 1_000_000;
 
@@ -220,8 +242,9 @@ impl Schema {
       && !cfg!(feature = "flat-maps")
     {
       return Err(format!(
-        "The schema {} uses the flat frame {flat:?}. Flat maps are not built yet. Use a schema with crs = \"OGC:CRS84\"",
-        schema.name
+        "The schema {} uses the flat frame {flat:?}. {}",
+        schema.name,
+        Crs::NOT_BUILT
       ));
     }
     if schema.digest != loxodrome_digest::of_layout(&loxodrome_digest::json::read(text).map_err(wrong)?) {
@@ -532,6 +555,28 @@ mod tests {
       );
     }
     assert_eq!(read(json!("OGC:CRS84")).unwrap().crs, Crs::Wgs84);
+  }
+
+  /// The digest leaves out what is null, so it does not cover the first one.
+  #[test]
+  fn another_crs_is_refused_with_what_to_write() {
+    for crs in [
+      json!({"OGC:CRS84": null}),
+      json!({"Wgs84": null}),
+      json!("EPSG:4326"),
+      json!(null),
+      json!(["OGC:CRS84"]),
+      json!({}),
+      json!({"flat": "mower"}),
+      json!({"resolution_um": 1000}),
+      json!({"flat": "mower", "resolution_um": "1 mm"}),
+      json!({"flat": "mower", "resolution_um": 1000, "origin": null}),
+    ] {
+      let said = read(crs.clone()).unwrap_err();
+      let example = r#"write "OGC:CRS84" or a flat frame such as {"flat":"mower","resolution_um":1000}"#;
+      assert!(said.contains(example), "{crs}: {said}");
+      assert!(!said.contains("Crs ") && !said.contains("variant"), "{crs}: {said}");
+    }
   }
 
   #[test]
