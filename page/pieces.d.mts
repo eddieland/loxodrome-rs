@@ -35,7 +35,7 @@ export interface Plan {
   rules: Inputs[];
   pieces: Manifest[];
 }
-type Said = Pick<Results, "passed" | "pass_readings" | "findings" | "gaps" | "not_in_data">;
+type Said = Pick<Results, "passed" | "skipped" | "pass_readings" | "findings" | "gaps" | "not_in_data">;
 export interface Answer {
   ordinal: number;
   rule: number;
@@ -56,6 +56,7 @@ export class Pieces {
   constructor(core: object, layout: string, modules: Uint8Array[], options?: {
     profile?: string;
     recordPasses?: boolean;
+    recordSkips?: boolean;
     files?: Record<string, string>;
     times?: Record<string, number>;
   });

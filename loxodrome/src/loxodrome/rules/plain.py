@@ -1,4 +1,4 @@
-"""Read numeric rule signatures and check every use before loading trusted examples."""
+"""Read plain rule signatures and check every use before loading trusted examples."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NoReturn
 
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 
 
@@ -50,6 +51,10 @@ class Amount:
     word: str
     count: int | float
     unit: str
+
+    def ratio(self) -> tuple[int, int]:
+        """Reduce the written decimal step, avoiding the binary expansion of a float."""
+        return Decimal(str(self.count)).as_integer_ratio()
 
     def __str__(self) -> str:
         if self.word in UNITS:
@@ -102,6 +107,7 @@ class Literals:
     locations: dict[str, int] = field(default_factory=dict)
     millimetres: set[str] | None = None
     decimals: list[ast.Constant] = field(default_factory=list)
+    steps: set[ast.expr] = field(default_factory=set)
 
     def refused(self, line: int) -> SchemaError:
         """The repair for a computed value on a legacy decorator."""
@@ -117,10 +123,14 @@ class Literals:
             value = node.value
             assert isinstance(value, float)
             try:
+                if node in self.steps and Decimal(digits) == Decimal(str(value)):
+                    continue
                 if abs(value) < 2**53 and value.is_integer() and Decimal(digits) == int(value):
                     continue
             except InvalidOperation:
                 pass
+            if node in self.steps:
+                raise SchemaError(f"{self.file}:{node.lineno}: give an exact decimal step, {digits} loses precision")
             raise SchemaError(
                 f"{self.file}:{node.lineno}: got {digits}. Give a whole number or a quantity "
                 "in whole units with magnitude below 2^53"
@@ -197,6 +207,8 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         if option.arg not in ("exact", "round_to", "range", "why") or option.arg in given:
             no(option.value, f"{key}: write each of exact, round_to, range and why at most once")
         given[option.arg] = literal(option.value, key)
+        if option.arg == "round_to" and isinstance(option.value, ast.Call) and option.value.args:
+            literal.steps.add(option.value.args[0])
     value = literal(default.args[0], key) if default.args else None
     number = Number(kind, of, value, arg, default, **given)
     if not default.args:
@@ -217,11 +229,12 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         step = number.round_to
         if not matches(key, number, step):
             no(arg, f"{key}: round_to must use the quantity and unit of the limit")
+        if step.count >= 2**53 or max(step.ratio()) >= 2**53:
+            no(arg, f"{key}: give a rounding step with numerator and denominator below 2^53")
+        # Settings are whole, so a reduced step divides them exactly when its numerator does.
         for one in [value, *(number.range or ())]:
-            if one is not None and base(one) % number.round_to.count:
+            if one is not None and base(one) % step.ratio()[0]:
                 no(arg, f"{key}: {one} is no multiple of its step {step}, so the rounded reading could never equal it")
-        if step.count != 1:
-            no(arg, f"{key}: format 3 can round only to one {step.unit}. Use exact=True or a step of one unit")
     return number
 
 
@@ -295,7 +308,7 @@ def check_changes(changes: Any, numbers: dict[str, Number], where: str) -> None:
         why = f"{where}: the exception for {key}"
         if not matches(key, number, value):
             raise SchemaError(f"{why} needs a number of the same kind")
-        if number.round_to and base(value) % number.round_to.count:
+        if number.round_to and base(value) % number.round_to.ratio()[0]:
             raise SchemaError(f"{why}: {value} is no multiple of its step {number.round_to}")
         if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
             raise SchemaError(f"{why}: {value} lies outside its range")
@@ -328,6 +341,17 @@ class Checker:
 
     def run(self) -> None:
         """Start at the rule. Helpers follow from the calls that hand them a limit."""
+        # A call can discard an answer even inside a helper that returns an
+        # ordinary value. Check placement before following the returned calls.
+        answering = {
+            word
+            for word, helper in self.helpers.items()
+            if name(helper.returns) in ("Result", "Checked", *ANSWERS)
+            or any(isinstance(part, ast.Return) and is_call(part.value, *ANSWERS) for part in ast.walk(helper))
+        }
+        for node in self.up:
+            if isinstance(node, ast.Call) and name(node.func) in answering:
+                self.placement(node)
         self.visit(self.judge, self.limits)
         for key, number in self.numbers.items():
             if key not in self.used:
@@ -343,10 +367,13 @@ class Checker:
         self.scopes[function.name] = limits
         nodes = [node for one in function.body for node in ast.walk(one)]
         emits = any(is_call(node, "emit") for node in nodes)
+        if emits and function is not self.judge:
+            no(function, "emit in the rule itself and return one answer from the helper")
         for node in nodes:
             if isinstance(node, ast.Return):
                 self.answer(node, emits)
-                self.returns.append(node)
+                if node.value is not None:
+                    self.returns.append(node)
         for node in nodes:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 no(node, "write the helper beside the rule")
@@ -432,15 +459,33 @@ class Checker:
         self.placement(call)
         self.visit(helper, inside)
 
-    def placement(self, node: ast.Call) -> None:
-        """Require a result to go directly to return or to the answer position of emit."""
+    def destination(self, node: ast.Call) -> ast.Return | ast.Call | None:
+        """Find the return or emission that consumes this answer."""
         parent = self.up[node]
-        if isinstance(parent, ast.Return):
-            return
         answer: ast.AST = node
+        while isinstance(parent, ast.IfExp) and parent.test is not answer:
+            answer, parent = parent, self.up[parent]
+        if isinstance(parent, ast.Return):
+            return parent
         if isinstance(parent, ast.Lambda):
             answer, parent = parent, self.up[parent]
         if isinstance(parent, ast.Call) and name(parent.func) == "emit" and parent.args[1:2] == [answer]:
+            return parent
+        return None
+
+    def placement(self, node: ast.Call) -> None:
+        """Require a result to go directly to return or to the answer position of emit."""
+        parent = self.destination(node)
+        if isinstance(parent, ast.Return):
+            return
+        word = name(node.func)
+        if word in self.helpers:
+            if not parent or not isinstance(parent.args[1], ast.Lambda):
+                no(node, f"return {word}(…) or send its answer with emit(other, lambda: {word}(…))")
+            return
+        if parent:
+            if word == "Gap" and not isinstance(parent.args[1], ast.Lambda):
+                no(node, "keep this gap on the other thing with emit(other, lambda: Gap(…))")
             if name(node.func) == "check" and len(node.args) > 1:
                 no(node, "return a check with several readings from a helper before emitting it")
             return
@@ -451,12 +496,27 @@ class Checker:
         """Require a nonempty literal reason."""
         match node.args:
             case [ast.Constant(str() as why)] if why.strip():
+                if any(0xD800 <= ord(c) <= 0xDFFF for c in why) or not core.valid_reason(why):
+                    no(
+                        node,
+                        "give a visible literal reason on one line, up to 512 UTF-8 bytes without control characters",
+                    )
                 return
         no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
 
     def call(self, node: ast.Call, limits: dict[str, str]) -> None:
         """Check one answer."""
         word = name(node.func)
+        if word in self.helpers and self.destination(node):
+            if any(name(arg) in limits for arg in node.args):
+                self.hand_over(node, limits)
+            else:
+                helper = self.helpers[word]
+                if name(helper.returns) != "Result":
+                    no(helper, f"write -> Result on {word} to return a decision, skip or gap")
+                if len(node.args) != len(helper.args.args) or node.keywords or helper.args.defaults:
+                    no(node, "pass each helper argument once in order")
+                self.visit(helper, {})
         if word == "check":
             self.check(node, limits)
         if word in ("Skip", "Fail"):
@@ -464,17 +524,26 @@ class Checker:
         if word in ("Pass", "Fail"):
             # Still diagnose a misplaced comparison or an unchecked limit first.
             self.unnumbered = self.unnumbered or node
-            return
+            if word == "Pass" and (node.args or node.keywords):
+                no(node, "Pass takes no arguments. Write Pass()")
+            if word == "Fail" and any(k.arg in (None, "could_grow", "self") for k in node.keywords):
+                no(node, "give Fail a reason and named places")
+        if word == "Skip" and node.keywords:
+            no(node, "Skip takes only a literal reason")
         parent = self.up[node]
-        if word == "Gap" and isinstance(parent, ast.keyword) and parent.arg == "could_grow":
-            return
+        if word == "Gap":
+            if len(node.args) != 2 or node.keywords:
+                no(node, "give Gap a literal reason and the thing it is about")
+            reason = node.args[0]
+            if not isinstance(reason, ast.Constant) or not isinstance(reason.value, str) or not reason.value.strip():
+                no(node, 'give Gap a literal reason, such as Gap("cannot_measure", chute)')
+            if isinstance(parent, ast.keyword) and parent.arg == "could_grow":
+                return
         if word == "emit":
             if not isinstance(parent, ast.Expr) or len(node.args) < 2:
                 no(node, "write emit(other, answer) on its own line")
-            if any(is_call(part, "Pass", "Fail") for part in ast.walk(node.args[1])):
-                return
             if (node.keywords or len(node.args) > 2) and not isinstance(node.args[1], ast.Lambda):
-                no(node, "format 3 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
+                no(node, "format 4 needs a lambda at a station. Write emit(other, lambda: check(…), along=place)")
         if word in ANSWERS:
             self.placement(node)
 
@@ -513,8 +582,10 @@ class Checker:
     def answer(self, node: ast.Return, emits: bool) -> None:
         """Check one return."""
         if node.value is None:
+            if emits:
+                return
             no(node, "this path returns no answer")
-        if emits and not is_call(node.value, "Done", "Gap", "Skip"):
+        if emits and not is_call(node.value, "Done", "Gap"):
             no(node, "this rule sends its answers with emit(…), so end it with Done()")
         if is_call(node.value, "Done") and not emits:
             no(node, "Done() says that answers were sent with emit(…), and none were")
@@ -562,19 +633,31 @@ def read(
         checker.pair = {arg.arg for arg in judge.args.args[:2]}
         for node in checker.up:
             if isinstance(node, ast.Call) and name(node.func) == "emit":
-                no(node, "pairs sends each answer. Return a check instead of calling emit")
+                if checker.limits:
+                    no(node, "pairs sends each answer. Return a check instead of calling emit")
+                partner = judge.args.args[1].arg
+                if not node.args or name(node.args[0]) != partner:
+                    no(node, f"send this pair's answer to its partner with emit({partner}, …)")
     checker.run()
-    if checker.unnumbered:
-        no(checker.unnumbered, "format 3 needs a number. Pass and Fail without a number are not supported")
-    if not any(one.kind for one in numbers.values()):
-        no(judge, "format 3 needs a limit in the signature")
+    if checker.unnumbered and checker.limits:
+        no(checker.unnumbered, "a rule with limits must return check(…). Pass or Fail would bypass a comparison")
+    if not checker.limits and not checker.unnumbered:
+        no(judge, "give a decision with Pass() or Fail(…) or declare a limit for check(…)")
+    if not checker.limits and any(k.arg == "horizon" for k in decorator.keywords):
+        no(decorator, "a decision has no limit for a horizon")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
         no(judge, "write @rule above a function returning Result")
     _imports(tree, judge, numbers, checker.up, paired)
+
+    def valid(value: ast.expr | None) -> bool:
+        if isinstance(value, ast.IfExp):
+            return valid(value.body) and valid(value.orelse)
+        return is_call(value, *ANSWERS, *checker.scopes)
+
     for answer in checker.returns:
-        if not is_call(answer.value, *ANSWERS, *checker.scopes):
-            no(answer, "return a check, a gap, a skip, Done() or a helper that checks the limits")
-    # Format 3 puts the primary first, then additional limits, then inputs.
+        if not valid(answer.value):
+            no(answer, "return a check, a decision, a gap, a skip, Done() or a helper that checks the limits")
+    # Format 4 puts the primary first, then additional limits, then inputs.
     return dict(sorted(numbers.items(), key=lambda item: item[1].kind is None))
 
 

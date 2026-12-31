@@ -195,8 +195,8 @@ function bindSteps() {
 
 const included = (n,all)=>n===all?n:n+" of "+all;
 function ruleSize(rule) {
-  if (section==="Trial") return ["findings","gaps","stopped"].reduce((n,k)=>n+byRule(rule,run.tried,k),0);
-  return byRule(rule,run,section==="Passes"?"passed":section.toLowerCase());
+  if (section==="Trial") return ["findings","gaps","stopped",...(run.tried.skipped?["skipped"]:[])].reduce((n,k)=>n+byRule(rule,run.tried,k),0);
+  return byRule(rule,run,section==="Passes"?"passed":section==="Skips"?"skipped":section.toLowerCase());
 }
 function notice() {
   const coverage = missing.length + Object.keys(run.not_in_data).length + Object.keys(run.tried.not_in_data).length;
@@ -208,6 +208,7 @@ function notice() {
     case "Stopped": return "No results kept for a stopped rule.";
     case "Trial": return html`Excluded · ${plural(size(run.tried.counts.findings),"finding")} · ${plural(size(run.tried.counts.gaps),"gap")} · ${size(run.tried.counts.stopped)} stopped
       ${run.tried.passed?html`<button class="jump" id="trialPass">${plural(size(run.tried.counts.passed),"trial pass")}</button>`:""}${note}`;
+    case "Skips": return "The rule does not apply.";
     case "Passes": return run.pass_readings?.length
       ? "Readings are shown for rules with exact limits."
       : "Only comparison keys were recorded.";

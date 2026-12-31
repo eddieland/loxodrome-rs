@@ -9,8 +9,9 @@ use std::cell::RefCell;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::FORMAT;
 use crate::judge::{globals, numbers_of};
-use crate::rule::{FORMAT, WORDS};
+use crate::rule::WORDS;
 use crate::schema::Schema;
 
 /// What such a module says about itself, in its section `measures`. What it

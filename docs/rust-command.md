@@ -15,12 +15,12 @@ is already Rust or could be. A folder of compiled rules is what
 
 | Command | Options of its own | Python | What it needs it for |
 | --- | --- | --- | --- |
-| `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
+| `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--record-skips` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
 | `replay FILE` | `--jobs` | None | |
 | `layout FOLDER` | | None | |
 | `describe FOLDER` | | None | Today it imports the generated `kinds.py` |
 | `types FOLDER` | | None | As `describe` |
-| `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
+| `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--record-skips` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
 | `explain KEY [FOLDER or RUN.lox]` | `--map` `--profile` `--rule` `--report` `--html` | None on `.wasm` and kept runs | Rule, built with answer locations |
 | `find [FOLDER] [TERM…]` | `--any` `--without` `--only` `--words` `--measurements` `--like` `--unused` | None on compiled rules | Rule. Python signatures come from the installed library |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |

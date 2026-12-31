@@ -1,4 +1,4 @@
-"""Exercise format 3 with generated rows and real compiled judgements."""
+"""Exercise format 4 with generated rows and real compiled judgements."""
 
 import json
 import random
@@ -106,7 +106,7 @@ EXAMPLES = []
 
 def test_two_clearances_beside_an_unknown_partner() -> None:
     engine = fuzz(PARK / "rules/chute_crossings.py")
-    assert json.loads(engine.sections())[0]["format"] == 3
+    assert json.loads(engine.sections())[0]["format"] == 4
     rows, said = sample(engine, 0)
     first, missing, other = (row["id"] for row in rows["chute"])
     [gap] = said["gaps"]

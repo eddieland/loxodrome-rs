@@ -77,10 +77,14 @@ function draw({ kinds }, rows, said) {
   }
   for (const [told, more] of [[said, ""], [said.tried, ", on trial"]]) {
     for (const { rule, why } of told.stopped) lines.push([`stopped${more}: ${rule ?? "a file"}: ${why}`]);
-    for (const { rule, subjects, measured, bound, unit, severity, limit, at, detail, no_place } of told.findings) {
+    for (const { rule, subjects, measured, bound, unit, severity, limit, at, detail, reason, no_place } of told.findings) {
       for (const id of subjects) look(id, severity);
       if (detail) {
         lines.push([`${severity}: ${rule}: ${subjects.join(", ")}: ${detail}`, at && [at.lon_ndeg,at.lat_ndeg]]);
+        continue;
+      }
+      if (reason) {
+        lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${reason}`, at && [at.lon_ndeg, at.lat_ndeg]]);
         continue;
       }
       const [found, allowed] = [measured, limit.value].map((value) => `${value} ${unit}`.trim());
@@ -88,6 +92,7 @@ function draw({ kinds }, rows, said) {
       const what = limit.certain ? "the limit" : "a possible limit";
       lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${no_place ? "no place: " : ""}${prefix}${found}, ${what} is ${describeLimit(limit, allowed)}`, at && [at.lon_ndeg, at.lat_ndeg]]);
     }
+    for (const { key, reason } of told.skipped ?? []) lines.push([`skipped${more}: ${key}: ${reason}`]);
     for (const { rule, subjects, reason, about } of told.gaps) {
       for (const id of subjects) look(id, "unknown");
       lines.push([`no verdict${more}: ${rule}: ${subjects.join(", ")}: ${reason}${about ? ` (${about})` : ""}`, begins.get(subjects[0])]);

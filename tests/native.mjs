@@ -66,6 +66,20 @@ for (const [group, why] of [
   const said = stops("target/fills.json", "post_fills.ts", why);
   if (!said.includes('["post.fills"] with times = 10')) wrong.push(said);
 }
+// A kept 0.1.1 run includes the entire stop, including its budget advice.
+// Use the park module without the extra allowance in budgets.toml.
+const slow = stops("tests/park/three.json", "post_counts.ts", "it takes more than", "Q");
+const previous = [
+  "post.counts: it stopped at Q: it takes more than 100000000 steps for each thing, on average:",
+  "5200000000 steps in 2 calls, on a map with 2 things. Check for repeated work.",
+  "With reachable, each start searches afresh. Use fewer starts if the rule allows,",
+  "or compute component sizes once for a complete two-way network.",
+  "It used 1299999874 steps for this thing and 1 MB of memory.",
+  "If it has a reason to take so much, ask for more in budgets.toml beside the schema,",
+  'where a reviewer sees it: ["post.counts"] with times = 10 and why = "…". Then build it again',
+].join(" ");
+if (slow !== previous) wrong.push(`post.counts changed its stop: ${slow}`);
+
 // Rules that call measurements in a module of their own.
 const tell = (...given) => spawnSync("target/debug/lox-judge", given, { encoding: "utf8" });
 writeFileSync("target/stops.json", JSON.stringify(STOPS));

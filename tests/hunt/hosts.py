@@ -123,10 +123,13 @@ EXAMPLES=[
     )
 
 
-def load(name: str, src: str, setting: str) -> Loaded:
+def load(name: str, src: str, setting: str = "") -> Loaded:
     source = OUT / f"hunt_{name}.py"
     source.write_text(src)
-    source.with_suffix(".toml").write_text(f'severity = "warning"\n{setting}\nwhy = "One count at a time"\n')
+    settings = 'severity = "warning"\n'
+    if setting:
+        settings += f'{setting}\nwhy = "One count at a time"\n'
+    source.with_suffix(".toml").write_text(settings)
     module = ModuleType(f"hunt_{name}")
     module.__file__ = str(source)
     sys.modules[module.__name__] = module
@@ -154,7 +157,12 @@ def decisions(section: dict[str, Any]) -> Answers:
     assert not section.get("stopped"), section["stopped"]
     result: Answers = Counter(("pass", k) for k in section["passed"])
     for item in section["findings"]:
-        result["finding", item["key"], item["measured"], item["unit"], item.get("bound")] += 1
+        if "reason" in item:
+            result["finding", item["key"], item["reason"]] += 1
+        else:
+            result["finding", item["key"], item["measured"], item["unit"], item.get("bound")] += 1
+    for item in section.get("skipped", []):
+        result["skip", item["key"], item["reason"]] += 1
     for item in section["gaps"]:
         result["gap", item["key"], item["reason"], item["about"]] += 1
     return result
@@ -169,7 +177,7 @@ class Hosts:
         self.paths = paths
         self.page = page
         self.judges = [Judge(schema, rule) for rule in rules]
-        self.split = Pieces(schema.layout, [p.read_bytes() for p in paths], record_passes=True)
+        self.split = Pieces(schema.layout, [p.read_bytes() for p in paths], record_passes=True, record_skips=True)
         self.split_count = self.count = self.replayed = 0
 
     def interpret_pieces(self, work: dict[str, Any], expected: dict[str, Any]) -> None:
@@ -198,6 +206,7 @@ class Hosts:
                     assert len(subjects) == len(names), (index, names)
                     core.rule_texts(judge.number)
                     core.judge_passes(judge.number, 1)
+                    core.judge_skips(judge.number, 1)
                     try:
                         # Unlike a user selection, the other owners will
                         # also run. Do not request owner_not_selected.
@@ -205,6 +214,7 @@ class Hosts:
                         said = judge.said()[0]
                     finally:
                         core.judge_passes(judge.number, 0)
+                        core.judge_skips(judge.number, 0)
                     answers[judge.trial].update(decisions(vars(said)))
                     for (_, column), count in said.not_in_data.items():
                         columns[judge.trial][column] += count
@@ -225,7 +235,7 @@ class Hosts:
         self.page.stdin.write(json.dumps(dict(data=data, cuts=cuts)) + "\n")
         self.page.stdin.flush()
         native = subprocess.run(
-            [self.judge, "--record-passes", LAYOUT, path, *self.paths],
+            [self.judge, "--record-passes", "--record-skips", LAYOUT, path, *self.paths],
             capture_output=True,
             text=True,
             timeout=45,
@@ -243,6 +253,7 @@ class Hosts:
                 "findings",
                 "gaps",
                 "passed",
+                "skipped",
                 "pass_readings",
                 "not_in_data",
                 "tried",
@@ -265,7 +276,7 @@ class Hosts:
                     python.update(decisions(dict(findings=on.findings, gaps=[], passed=[])))
                 for judge in self.judges:
                     if judge.trial == trial:
-                        result = judge.all(record_passes=True)
+                        result = judge.all(record_passes=True, record_skips=True)
                         python.update(decisions(vars(result)))
                         readings.extend(result.pass_readings)
                         modes.extend(
