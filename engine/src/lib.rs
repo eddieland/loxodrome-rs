@@ -61,10 +61,14 @@ pub mod measures;
 pub mod meet;
 pub mod nearby;
 pub mod rows;
+#[cfg(test)]
+mod rows_tests;
 pub mod rule;
 pub mod schema;
 pub mod session;
 pub mod settings;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(target_arch = "wasm32")]
