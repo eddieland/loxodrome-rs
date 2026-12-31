@@ -174,7 +174,7 @@ def run(args: argparse.Namespace) -> int:
         if exact:
             found = [word for word in found if word.name == exact]
     if args.json:
-        response = dict(
+        response: dict[str, object] = dict(
             format=1,
             rules=hits,
             measurements=[asdict(word) for word in found],
