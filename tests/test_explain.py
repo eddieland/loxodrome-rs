@@ -197,7 +197,7 @@ def lox(code: int, *args: str) -> str:
 BIN = ("explain", "bin.fill/B", ".", "--map", "map.json", "--text")
 
 
-@pytest.mark.parametrize("second", ["ts", "py", "constant", "ts alone"])
+@pytest.mark.parametrize("second", ["ts", "py", "constant"])
 def test_a_shared_id_is_not_explained(bins: Path, second: str) -> None:
     """The first rule alone says Pass, and the other one has a finding."""
     rules = Path("rules")
@@ -208,16 +208,70 @@ def test_a_shared_id_is_not_explained(bins: Path, second: str) -> None:
     if second == "ts":
         (rules / "z.ts").write_text(foreign)
         shutil.copy(bins / "m800.wasm", rules / "z.wasm")
-    elif second == "ts alone":
-        (rules / "z.ts").write_text(foreign)
     else:
         (rules / "z.py").write_text(text.replace('@rule("bin.fill"', "@rule(NAME") if second == "constant" else text)
-    other = {"ts": "z.wasm", "ts alone": "z.ts"}.get(second, "z.py")
+    other = "z.wasm" if second == "ts" else "z.py"
     said = lox(2, *BIN)
     assert f"The id bin.fill is not clear because rules/a.wasm and rules/{other} share it." in said
     assert "Pass" in lox(0, *BIN, "--rule", "rules/a.wasm")
-    if second != "ts alone":
-        assert "Finding" in lox(0, *BIN, "--rule", f"rules/{other}")
+    assert "Finding" in lox(0, *BIN, "--rule", f"rules/{other}")
+    assert "Not compiled" not in lox(0, *BIN, "--rule", "rules/a.wasm")
+
+
+ONE = (
+    "Not compiled: rules/{}. This answer leaves it out. It could be another rule with this id. "
+    "The wheel compiles Python rules. For Rust or TypeScript use make in a checkout."
+)
+
+
+def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
+    """Whatever its text says. The answer names it and stands."""
+    rules, form = Path("rules"), ("--json", *BIN[:-1])
+    (rules / "bin_fill.py").write_text(LIDS.replace("LIMIT", "800"))
+    (rules / "bin_low.ts").write_text('// Stricter than `bin.fill`\nexport default rule({ id: "bin.low" });\n')
+    for chosen in ((), ("--rule", "rules/bin_fill.py")):
+        said = lox(0, *BIN, *chosen)
+        assert said.startswith("Finding") and said.count(f"\nWarning · {ONE.format('bin_low.ts')}\n") == 1
+    left = json.loads(lox(0, *form))["left_out"]
+    assert left == {"files": ["rules/bin_low.ts"], "why": ONE.format("bin_low.ts")}
+    # The id of this one is a constant from elsewhere, and its limit would find B.
+    (rules / "bin_low.ts").unlink()
+    (rules / "bin_fill.py").unlink()
+    Path("ids.ts").write_text('export const FILL = "bin.fill";\n')
+    (rules / "a.ts").write_text('import { FILL } from "../ids";\nexport default rule({ id: FILL });\n')
+    (rules / "z.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    shutil.copy(bins / "m900.wasm", rules / "z.wasm")
+    said = lox(0, *BIN, "--html", "page.html")
+    assert said.startswith("Pass") and said.count(ONE.format("a.ts")) == 1
+    assert Path("page.html").read_text().count(ONE.format("a.ts")) == 1
+    assert json.loads(lox(0, *form))["left_out"]["files"] == ["rules/a.ts"]
+    # With no module at all no rule is known, and that is no pass either.
+    (rules / "z.wasm").unlink()
+    said = lox(0, *BIN)
+    assert said.startswith("Unknown rule") and "This is not a pass." in said
+    assert "Not compiled: rules/a.ts, rules/z.ts. This answer leaves them out. One could be" in said
+    assert "use make explain in a checkout" in lox(2, *BIN, "--rule", "rules/a.ts")
+
+
+def test_a_source_that_make_cannot_build_is_named(bins: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Path("rules/bin_fill.py").write_text(LIDS.replace("LIMIT", "900"))
+    Path("rules/z.rs").write_text("no rust")
+
+    def broken(self: Builds, target: str, path: Path, *, explain: bool = False) -> None:
+        raise subprocess.CalledProcessError(2, ["make", target, str(path)])
+
+    monkeypatch.setattr(Builds, "_make", broken)
+    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    assert result["status"] == "pass" and result["left_out"]["files"] == ["rules/z.rs"]
+    assert "Not compiled: rules/z.rs." in result["left_out"]["why"]
+    assert result["left_out"]["why"].endswith("See the errors above.")
+    # Alone it is unknown, and with settings beside it the error of the build stands.
+    Path("rules/bin_fill.py").unlink()
+    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    assert result["status"] == "unknown_rule" and result["left_out"]["files"] == ["rules/z.rs"]
+    Path("rules/z.toml").write_text('severity = "error"\n')
+    with pytest.raises(subprocess.CalledProcessError):
+        explain("bin.fill/B", Path(), Path("map.json"), make=True)
 
 
 @pytest.mark.parametrize("limit", [800, 900])
