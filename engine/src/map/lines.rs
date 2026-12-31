@@ -29,6 +29,16 @@ pub(crate) struct Failure {
 }
 
 impl Survey {
+  /// The rows of this batch come after so many others of their table.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn move_rows(&mut self, offset: usize) {
+    for failure in self.failures.values_mut().flatten() {
+      if let Some(row) = failure.finding["row"].as_u64() {
+        failure.finding["row"] = (row + offset as u64).into();
+      }
+    }
+  }
+
   pub(crate) fn fail(
     &mut self,
     row: usize,
