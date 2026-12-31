@@ -8,6 +8,7 @@ use loxodrome_engine::schema::Schema;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
 
 #[derive(FromPyObject)]
 pub(crate) struct Positions {
@@ -36,7 +37,7 @@ pub(crate) struct Columns {
   #[pyo3(default)]
   table: Option<Source>,
   number: u8,
-  ids: Vec<String>,
+  ids: Vec<PyBackedStr>,
   names: BTreeMap<String, String>,
   #[pyo3(default)]
   units: BTreeMap<String, String>,
@@ -249,7 +250,7 @@ impl Columns {
     let n = self.ids.len();
     let mut batch = Batch {
       kind: self.number,
-      ids: self.ids.iter().map(String::as_str).collect(),
+      ids: self.ids.iter().map(PyBackedStr::as_str).collect(),
       ..Batch::default()
     };
     for (number, values) in self.numbers.drain(..) {

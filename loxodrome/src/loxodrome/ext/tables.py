@@ -506,10 +506,16 @@ def _json_cell(value: Any) -> Any:
     return value
 
 
+# Allow 64 digits, or a minus sign and 63 digits.
+_ID_MIN = -(10**63)
+_ID_MAX = 10**64
+
+
 def _id(value: Any, where: str) -> str:
     if type(value) is int or (isinstance(value, Integral) and not isinstance(value, bool)):
-        if -(10**63) < int(value) < 10**64:
-            return str(int(value))
+        number = int(value)
+        if _ID_MIN < number < _ID_MAX:
+            return str(number)
     if not isinstance(value, str) or not re.fullmatch("[!-~]{1,64}", value):
         raise SchemaError(
             f"{where}: expected a whole number or an id of 1 to 64 printable ASCII characters without spaces"
