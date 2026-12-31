@@ -62,8 +62,8 @@ To check a passing reading use the explain command above on the kept
 run. Check `status`, `readings` and pin for each entry in `occurrences`.
 Here A passes at 800 mm. The short list in `try` (`map.nearly_fail`)
 can show the reading before rounding and omits other passes.
-For an expected skip, check the row and look for `off`
-or `no_comparison`. A missing row or rule needs investigation.
+For an expected skip, check the row and look for `skip` with its reason,
+`off` or `no_comparison`. A missing row or rule needs investigation.
 With `each`, a known empty list can schedule zero jobs. Explain on
 the first id can say `not_judged`. Check the list and all link keys
 before concluding there was nothing to compare.

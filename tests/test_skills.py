@@ -8,6 +8,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import textwrap
 from collections import Counter
 from pathlib import Path
 
@@ -73,9 +74,9 @@ def _earlier_report(folder: Path) -> bytes:
     folder.mkdir()
     _examples(folder)
     rule = folder / "rules/bin_fill.py"
-    rule.write_text(rule.read_text().replace('"max_level_mm": 700', '"max_level_mm": 750'))
     # At 751 mm an open bin spills. With no flag the verdict is unknown.
     rule.write_text(rule.read_text().replace("mm(701)", "mm(751)").replace("mm(750)", "mm(751)"))
+    rule.write_text(rule.read_text().replace('"max_level_mm": mm(700)', '"max_level_mm": mm(750)'))
     report = _run(folder, "judge", ".", "--map", "map.json", "--json", "--record-passes", status=4)
     assert "bin.fill/F" in json.loads(report)["passed"]
     return report.encode()
@@ -171,9 +172,8 @@ def test_gap_example(tmp_path: Path) -> None:
 
 def test_rule_fragments(tmp_path: Path) -> None:
     """Compile the short expressions from the pages in complete rules too."""
-    snippets: list[str] = []
-    for page in SKILLS.glob("lox-*/**/*.md"):
-        snippets.extend(re.findall(r"`([^`\n]+)`", FENCE.sub("", page.read_text())))
+    choices = (SKILLS / "lox-write/references/choices.md").read_text()
+    snippets: list[str] = re.findall(r"`([^`\n]+)`", FENCE.sub("", choices))
 
     def fragment(start: str) -> str:
         (code,) = [s for s in snippets if s.startswith(start)]
@@ -204,24 +204,23 @@ about = "Spine."
 """)
     folder = tmp_path / "rules"
     folder.mkdir()
-    # Exercise the separate link, target and ordinary keys. The same band
+    # Exercise the separate link, target and ordinary keys. The same limit
     # applies whether the height comes from a link or an emission.
     for name in ("linked", "emitted", "counted", "followed"):
         key = "S/B" if name == "linked" else "S@B"
         examples = f"""
     Example("Low", [S, draw(Book, "B", height=mm(100))]),
     Example("Over", [S, draw(Book, "B", height=mm(101))], fails("{key}", mm(101), at=(0, 0))),
-    Example("Under", [S, draw(Book, "B", height=mm(499))], fails("{key}", mm(499), at=(0, 0))),
-    Example("High", [S, draw(Book, "B", height=mm(500))]),"""
+"""
         each = ""
         params = "shelf: Shelf"
-        limit = fragment("Band(")
+        limit = 'max_height_mm: AtMost[Length] = limit(mm(100), round_to=mm(1), why="Low shelf")'
         exceptions = ""
         if name == "linked":
             params = fragment("shelf: Shelf,")
-            each = fragment("each=") + ", "
+            each = fragment("each=Shelf") + ", "
             exceptions = fragment('exceptions=[When({"staffed"') + ", "
-            measure = fragment("return Measured(other.height)")
+            measure = fragment("return check(other.height")
             examples += f"""
     Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, {fragment("books=")}),
             draw(Book, "B", height=mm(101))], fails("S/B", mm(101), at=(0, 0)), fails("S/B", mm(101), at=(0, 0))),
@@ -229,23 +228,24 @@ about = "Spine."
             draw(Book, "B", height=mm(101))],
             fails("S/B", mm(101), at=(0, 0)), {fragment('no_verdict("S/X"')}, fails("S/B", mm(101), at=(0, 0))),"""
         elif name == "emitted":
-            measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Measured.')}"
+            measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Done()')}"
             examples += """
     Example("One unknown", [draw(Shelf, "S", [(0, 0)], books=["X", "B"]), draw(Book, "X"),
             draw(Book, "B", height=mm(101))], no_verdict("S@X", "missing_value"), fails("S@B", mm(101), at=(0, 0))),"""
         else:
-            limit = fragment('AtMost("max_bags"')
+            limit = fragment("max_bags: ")
             expr = fragment("shelf.written(" if name == "counted" else "len(shelf.")
-            measure = f"return Measured({expr})"
+            measure = f"return check({expr} <= max_bags)"
             examples = """
     Example("Empty", [draw(Shelf, "S", [(0, 0)], books=[])]),
     Example("Over", [S, draw(Book, "B", height=mm(101))], fails("S", 1, at=(0, 0))),"""
         rule = folder / f"{name}.py"
-        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, When, draw, emit, fails, mm, no_verdict, rule
+        rule.write_text(f'''from loxodrome.rules import AtMost, Done, Example, Length, Result, When
+from loxodrome.rules import check, draw, emit, fails, limit, mm, no_verdict, rule
 from kinds import Book, Shelf
 
-@rule("shelf.{name}", version=1, severity="warning", {each}{exceptions}limit={limit})
-def {name}({params}) -> Measured:
+@rule("shelf.{name}", version=1, severity="warning", {each}{exceptions})
+def {name}({params}, {limit}) -> Result:
     """Check the shelf."""
     {measure}
 
@@ -261,15 +261,23 @@ def test_warning_and_error_share_one_edge(tmp_path: Path) -> None:
     _examples(tmp_path)
     choices = (SKILLS / "lox-write/references/choices.md").read_text()
     rules = tmp_path / "rules"
-    source = (rules / "bin_fill.py").read_text().split("EXAMPLES =")[0]
-    source = source.replace("import AtMost,", "import Band, Below,")
+    # A band has only the older form. A rule of the other form can stand beside it.
+    imports = "from loxodrome.rules import Band, Below, Example, Length, Measured, Result, check, draw, fails, limit, mm, rule"
+    source = f'{imports}\n\nfrom kinds import Bin\n\n\n@RULE\n    """Is the bin too full?"""\n    RETURN\n\n\n'
     for name, word, level, failures in (
         ("fill", "Band", "warning", (101, 499)),
         ("stop", "Below", "error", (500,)),
     ):
-        [limit] = re.findall(rf"`({word}\(.*?\))`", choices)
-        decorator = f'@rule("bin.{name}", version=1, severity="{level}", limit={limit})'
-        rule = re.sub(r"@rule\(.*?\n\)", decorator, source, flags=re.S)
+        decorator = f'@rule("bin.{name}", version=1, severity="{level}"'
+        if word == "Band":
+            [limit] = re.findall(r"`(Band\(.*?\))`", choices)
+            head = f"{decorator}, limit={limit})\ndef judge(bin: Bin) -> Measured:"
+            answer = "return Measured(bin.level)"
+        else:
+            [limit] = re.findall(r"`(high_mm: Below.*?\))`", choices)
+            head = f"{decorator})\ndef judge(bin: Bin, {limit}) -> Result:"
+            answer = "return check(bin.level < high_mm)"
+        rule = source.replace("@RULE", head).replace("RETURN", answer)
         examples = []
         for depth in (100, 101, 499, 500):
             expect = f', fails("X", mm({depth}), at=(0, 0))' if depth in failures else ""
@@ -335,16 +343,18 @@ about = "Plan."
 """)
     folder = tmp_path / "rules"
     folder.mkdir()
-    (folder / "bend.py").write_text(f'''from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+    (
+        folder / "bend.py"
+    ).write_text(f'''from loxodrome.rules import AtMost, Example, Result, check, draw, fails, limit, rule
 from kinds import Angle, Kerb, turns
 
-@rule("kerb.bend", version=1, {fragment("severity=")}, {fragment("limit=")})
-def bend(line: Kerb) -> Measured:
+@rule("kerb.bend", version=1, {fragment("severity=")})
+def bend(line: Kerb, {fragment("max_bend_deg: ")}) -> Result:
     """The sharpest corner."""
     {fragment("worst = Angle")}
     {fragment("for _, turn")}
         {fragment("worst = max")}
-    return Measured(worst)
+    {fragment("return check(worst")}
 
 EXAMPLES = [
     Example("Straight", [draw(Kerb, "K", [(0, 0), (10, 0)])]),
@@ -352,3 +362,36 @@ EXAMPLES = [
 ]
 ''')
     _run(tmp_path, "try", "rules/bend.py")
+
+
+def _indented(page: str) -> str:
+    [code] = re.findall(r"\n\n((?:    .*\n|\n)*    .*\n)", (SKILLS / page).read_text())
+    return textwrap.dedent(code)
+
+
+def test_the_old_form_and_the_port_give_the_same_answers(tmp_path: Path) -> None:
+    """Hold the unfenced rules against the rule that the skill builds."""
+    _examples(tmp_path)
+    rule = tmp_path / "rules" / "bin_fill.py"
+    new = rule.read_text()
+    answers = []
+    old = _indented("lox-write/references/rewrite.md")
+    examples = new[new.index("EXAMPLES") :]
+    imports = "from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule\n"
+    for source in (f"{imports}\nfrom kinds import Bin\n\n\n{old}\n\n{examples}", new):
+        rule.write_text(source)
+        text = _run(tmp_path, "judge", ".", "--map", "map.json", "--record-passes", "--json", status=4)
+        (tmp_path / f"{len(answers)}.json").write_text(text)
+        answers.append(json.loads(text))
+    said = subprocess.check_output([sys.executable, "same.py", "0.json", "1.json"], cwd=tmp_path, text=True)
+    assert said.endswith("the same\n") and answers[0]["findings"] and answers[0]["passed"] and answers[0]["gaps"]
+
+    rule.write_text(_indented("lox-port/references/python.md"))
+    _run(tmp_path, "try", "rules/bin_fill.py")
+
+
+def test_the_guide_and_the_skill_have_one_script() -> None:
+    guide = (ROOT / "docs/rewrite-0.2.md").read_text()
+    skill = (SKILLS / "lox-write/references/rewrite.md").read_text()
+    [script] = [code for lang, code in FENCE.findall(skill) if lang == "python"]
+    assert script in guide

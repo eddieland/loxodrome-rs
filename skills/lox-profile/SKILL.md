@@ -22,7 +22,9 @@ for a noisy run or a suspected hot loop.
 
 Change one thing. A repeated lookup may move out of a loop only if it
 would be read on the same paths. With an empty list a new read can
-turn a pass into a gap. Keep the order of uncertain reads.
+turn a pass into a gap. Keep the order of uncertain reads. Bringing an
+old `Measured` rule to `check` is a change of its own. Do it with lox-write
+and never in the same step.
 
 ```sh
 lox try rules/bin_fill.py --map map.json

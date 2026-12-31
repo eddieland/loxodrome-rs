@@ -19,7 +19,8 @@ A trailing `--json` on judge keeps the portable report. Put `--json` before `jud
 with the same inputs for a full response with CLI metadata. Automatic harness output may
 show only ten items per list. Read `cli.page.totals` and append `cli.page.more`
 for another page. Check `cli.problems`, `cli.next` and `unmeasured`.
-An empty return provides no evidence of a pass.
+An empty return provides no evidence of a pass. Add `--record-skips` to
+list each `Skip` with its reason under `skipped`.
 
 Judge runs the folder. Read its status in this order.
 
@@ -42,6 +43,8 @@ occurrence. Verify the row, units and drawing against the source.
 Follow a gap's `cause` to any schema finding. Compute the reading by
 hand. Check whether the limit uses the rounded or full reading.
 Verify the applied limit, exception and profile against the requirement.
+A yes or no rule has no reading. Its finding carries a `reason` such as
+`not signed`. Check that against the row.
 Bad input needs correction. A wrong reading or policy needs a rule or
 settings fix. Report a real violation only when the input, measurement
 and policy all hold.

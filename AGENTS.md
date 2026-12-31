@@ -7,6 +7,10 @@ Ruff can edit them. Search for an existing rule first. Before adding a
 measurement, try `lox find . --words crosses itself` with your own question.
 See [Find a measurement](docs/python/write.md#find-a-measurement).
 
+Write a new Python rule as [plain checks](docs/plain-checks.md). To rewrite
+one from 0.1.1 that returns `Measured`, follow
+[old and new side by side](docs/rewrite-0.2.md).
+
 Agree what the rule should say before writing it. For Python, put literal
 settings on the decorator. Use TOML for shared numbers, shared rules or
 independent review. Work out examples by hand. An unknown value stays

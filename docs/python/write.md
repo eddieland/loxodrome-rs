@@ -5,6 +5,10 @@ kind of thing at a time. The schema gives that thing its fields.
 The Python function measures it. The decorator sets the limit and explains
 why it matters.
 
+If you have rules from 0.1.1, they still work.
+[Old and new side by side](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md)
+shows how to write them as plain checks.
+
 ## Find a measurement
 
 Run `lox find . --words crosses itself` beside `schema.toml`. With a line

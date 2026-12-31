@@ -16,7 +16,8 @@ Two things to know even if you rewrite nothing.
 - Whatever 0.2.0 builds has module format 4, old source included.
   A 0.1.1 host sets it aside. Update every host that judges your compiled
   rules first.
-- No command rewrites a rule. Old and new rules can stand in one folder,
+- No command rewrites a rule. `lox upgrade` only repairs what old examples
+  expect. Old and new rules can stand in one folder,
   so take one rule at a time.
 
 ## The words
@@ -397,7 +398,9 @@ If not one verdict may change, keep the loop. Leave `near`, `reach` and
 `emit(other, check(post.distance_to(other) >= min_apart_mm, other=other))`
 and end with `Done()`. Keep the loop too if the old one stops at the first
 partner, counts neighbours, or has no `precedes`. Without it both ends
-report, and `pairs` reports once.
+report, and `pairs` reports once. And keep it if the old one reads a field
+inside a `lambda`. There a gap stays on one partner. In `pairs` it takes
+[all answers of the first post](plain-checks.md#judge-a-pair).
 
 ### A gap
 
@@ -582,7 +585,8 @@ missing = old["builds"].keys() ^ new["builds"].keys()
 assert not missing, f"only one folder judged {', '.join(sorted(missing))}. See problems in its report"
 same = True
 for part in ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data", "tried"):
-    was, now = (list(one[part].items()) if isinstance(one[part], dict) else one[part] for one in (old, new))
+    was, now = (one.get(part, []) for one in (old, new))
+    was, now = (list(one.items()) if isinstance(one, dict) else one for one in (was, now))
     print(part, len(was), len(now))
     for sign, these, others in (("-", was, now), ("+", now, was)):
         for one in these:
@@ -601,8 +605,19 @@ grep -c "post.depth/" before.json
 ```
 
 **6. Compare on invented maps too.** `lox fuzz` draws maps around the
-limits. Save this as `before.py` in `park/`. It judges each drawn map with
-the old folder.
+limits. Build the old rule and hold the new one against it. This compares
+findings, gaps and passes.
+
+```sh
+cd before
+lox compile rules/post_depth.py --out ../park/old/post_depth.wasm
+cd ../park
+lox fuzz rules/post_depth.py --against old/post_depth.wasm
+```
+
+It counts each new `Skip` and `Fail` as a difference. For a rule with a `Skip`
+save this as `before.py` in `park/` instead. It judges each drawn map with
+the old folder and compares only findings.
 
 ```python
 """Judge one map from `lox fuzz` with the old folder. Print what it found for one rule."""
@@ -621,13 +636,11 @@ print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{
 
 ```sh
 cd park
-lox fuzz rules/post_depth.py --against 'cmd:python before.py ../before post.depth' --seconds 100
+lox fuzz rules/chute_run.py --against 'cmd:python before.py ../before chute.run' --seconds 100
 ```
 
-It compares findings, not gaps or passes, so it comes on top of step 4. Look at
-`cases` in the answer. Read [the fuzz guide](fuzz.md) before you trust a
-short run. A compiled old rule in `--against` also works, but it counts each
-new `Skip` as a difference.
+Look at `cases` in the answer. Read [the fuzz guide](fuzz.md) before you
+trust a short run. For a rule that now says `Fail`, step 4 has to do.
 
 **7. Go on with the next file.** Commit one rule at a time. When all are
 done, run steps 3 and 4 once more for the whole folder and with every

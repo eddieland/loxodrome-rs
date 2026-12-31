@@ -1,0 +1,140 @@
+# Rewrite a rule from 0.1.1
+
+An old rule returns `Measured` and has its limits on `@rule`. It keeps
+working on 0.2.0 with the same answers, so nothing forces a rewrite. No
+command does it for you. Change the form only. The id, version, names of
+numbers, examples and every verdict stay. A rule that looks wrong is a
+question to its owner, not part of the rewrite.
+
+The [bin rule](bin.md) once read like this.
+
+    @rule(
+        "bin.fill",
+        version=1,
+        severity="warning",
+        limit=AtMost("max_level_mm", Length, value=800, range=(700, 900), why="Leave room to shut the lid."),
+        exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+    )
+    def bin_fill(bin: Bin) -> Measured:
+        """Is the bin too full?"""
+        return Measured(bin.level)
+
+## The words
+
+| Old | New |
+| --- | --- |
+| `limit=AtMost("max_mm", Length, value=300, why="…")` | Parameter `max_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), why="…")` |
+| The same with `exact=True` | `limit(mm(300), exact=True, why="…")` |
+| `limit=AtMost("max_posts", value=2, why="…")` | `max_posts: AtMost[int] = limit(2, why="…")` |
+| `numbers=[AtMost("max_end_mm", …)]` with `also("max_end_mm", end)` | A second parameter, and `check(start <= max_start_mm, end <= max_end_mm)` |
+| `numbers=[Input("min_run_mm", …)]` with `setting("min_run_mm", Length)` | `min_run_mm: Length = setting(mm(1000), why="…")` and the name itself |
+| `range=(700, 900)`, `limits={"max_mm": 450}` | `range=(mm(700), mm(900))`, `limits={"max_mm": mm(450)}` |
+| `-> Measured` and `return Measured(reading)` | `-> Result` and `return check(reading <= max_mm)` |
+| `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
+| `return Measured.nothing()` before any `emit` | `return Skip("short ride")` |
+| `return Measured.nothing()` after `emit` | `return Done()` |
+| `emit(other, lambda: Measured(reading), place)` | `emit(other, lambda: check(reading <= max_mm), along=place)` |
+| `raise NoVerdict("cannot_measure", bin)` | `return Gap("cannot_measure", bin)` |
+| `Measured(n).lower_bound("missing_value", bin)` | `check(n <= max_n, could_grow=Gap("missing_value", bin))` |
+| `Measured(int(not permit.signed))` against 0 | No limit, and `Pass()` or `Fail("not signed")` |
+| `near` with `post.precedes(other)` | `each=pairs(Post, within=m(2))`, or keep the loop |
+| A helper that returns `Measured` | It returns `Checked` and takes the limit as `most: AtMost[Length]` |
+| Numbers in a TOML file | The file stays. Write `limit(round_to=mm(1))`, `limit(exact=True)`, `limit()` for a count or `setting()` |
+
+`AtMost` compares with `<=`, `AtLeast` with `>=`, `Below` with `<` and
+`Above` with `>`. Leave a rule in the old form if it uses `Band`,
+`upper_bound` or `so_far`, or if one of its paths compares only some of
+the limits. The new form has no words for these.
+
+## Keep the verdicts
+
+- **Rounding.** An old limit without a word about it rounds to one unit
+  of its name. Write `round_to=mm(1)` for `_mm` and `round_to=m(1)` for `_m`.
+  Use `exact=True` only if the old rule or `[comparison]` in its file did.
+- **Order.** The limit from `limit=` comes first in the signature. Read the
+  values in the old order. The first one missing names the gap.
+- **Pin.** No `.at(…)` before means no `at=` now. Never measure to the pin.
+- **Lambda.** Keep each `lambda` in `emit`. It keeps a gap on its own target.
+- **Skip or gap.** A skip stays a skip and a gap stays a gap.
+- **Heights.** Keep the reading, `chute.geometry.height_at(place)` included.
+- **A yes or no** changes the report. The finding has a `reason` and no
+  `measured`, and `fails("P", 1)` becomes `fails("P", "not signed")`. If somebody
+  reads the number or a profile sets it, keep the count.
+- **Pairs** measure the shorter way of the two ends. That can move a reading
+  by about a micrometre, and a gap on one pair takes all answers of its
+  first thing. If no verdict may move or the old rule reads a field inside
+  the `lambda`, keep `near` and `precedes` and change only the answer.
+
+## One rule at a time
+
+Judge the untouched folder on a real map first. Exit 4 means findings.
+Keep the old rule as a module too.
+
+```sh
+lox judge . --map map.json --record-passes --json > before.json
+lox compile rules/bin_fill.py --out old/bin_fill.wasm
+```
+
+Rewrite one file. The first command here names the line of a mistake, the
+second runs the examples. Then judge the same map again.
+
+```sh
+lox check .
+lox try rules/bin_fill.py --map map.json
+lox judge . --map map.json --record-passes --json > after.json
+lox fuzz rules/bin_fill.py --against old/bin_fill.wasm --seed 17
+```
+
+Compare the two reports with `python same.py before.json after.json`.
+
+`same.py`
+
+```python
+"""Compare two reports about one map. Print every difference."""
+
+import json
+import sys
+
+old, new = (json.load(open(name)) for name in sys.argv[1:])
+assert old["map_digest"] == new["map_digest"], "judge the same map with both"
+missing = old["builds"].keys() ^ new["builds"].keys()
+assert not missing, f"only one folder judged {', '.join(sorted(missing))}. See problems in its report"
+same = True
+for part in ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data", "tried"):
+    was, now = (one.get(part, []) for one in (old, new))
+    was, now = (list(one.items()) if isinstance(one, dict) else one for one in (was, now))
+    print(part, len(was), len(now))
+    for sign, these, others in (("-", was, now), ("+", now, was)):
+        for one in these:
+            if one not in others:
+                same = False
+                print(sign, json.dumps(one, ensure_ascii=False))
+print("the same" if same else "different")
+sys.exit(not same)
+```
+
+It has to end with `the same`. Only a rule that now says `Fail` may show its
+own keys with a reason in place of the number. Look for your rule in
+`before.json`. A map without a finding, a gap and a pass for it proves little.
+
+Fuzz draws maps around the limits and compares findings, gaps and passes.
+It counts a new `Skip` or `Fail` as a difference. For those the guide below
+has an adapter that compares findings alone.
+
+## What the refusals mean
+
+- “say how it compares”. The limit lacks `round_to` or `exact=True`.
+- “`and` would drop a comparison”. Put a comma between the two.
+- “Each check needs every limit of its rule”. Name them all in one `check`.
+- “is no yes or no”. An `if` compares with a limit. Return the `check`.
+- “keep the numbers in one place”. `limit=` or `numbers=` is still on
+  `@rule`, or a TOML file still has the numbers.
+- “is declared and never checked”. A `return Measured(…)` is left.
+- “end it with Done()”. The rule sends its answers with `emit`.
+- “write the literal value here”. `-> Result` is missing.
+- “import distance above @rule and keep that name”. A local variable has
+  the name of a word such as `distance`, `limit`, `check` or `m`. Rename it.
+- “needs a number of the same kind”. Give the limit in `When` its unit.
+
+Every shape stands old beside new in the guide,
+<https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md>.

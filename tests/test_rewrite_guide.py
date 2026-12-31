@@ -7,6 +7,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import loxodrome.rules
 import pytest
@@ -46,10 +47,9 @@ def lox(folder: Path, *args: str, status: int = 0) -> str:
 def script(name: str) -> str:
     """The text of `same.py` or `before.py` as the guide shows it."""
     start = {"same.py": '"""Compare two reports', "before.py": '"""Judge one map from'}[name]
-    [found] = [
-        one for one in re.findall(r"^```python\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M) if one.startswith(start)
-    ]
-    return found
+    found: list[str] = re.findall(r"^```python\n(.*?)^```\n", GUIDE.read_text(), re.S | re.M)
+    [code] = [one for one in found if one.startswith(start)]
+    return code
 
 
 def write_rules(folder: Path, side: int) -> None:
@@ -121,14 +121,20 @@ def test_only_the_new_rules_name_their_skips(place: Path) -> None:
     assert not json.loads(text)["skipped"]
 
 
-def fuzz(root: Path, rule: str, status: int) -> dict:
+def fuzz(root: Path, rule: str, status: int) -> dict[str, Any]:
     against = f"cmd:{sys.executable} before.py ../before {rule}"
     file = f"rules/{rule.replace('.', '_')}.py"
     text = lox(
         root / "park", "--json", "fuzz", file, "--against", against, "--seed", "17", "--cases", "6", status=status
     )
-    [said] = json.loads(text)["rules"]
-    return said
+    said: list[dict[str, Any]] = json.loads(text)["rules"]
+    return said[0]
+
+
+def test_fuzz_compares_with_the_old_module(place: Path) -> None:
+    lox(place / "before", "compile", "rules/post_depth.py", "--out", "../park/old/post_depth.wasm")
+    against = ("fuzz", "rules/post_depth.py", "--against", "old/post_depth.wasm", "--seed", "17")
+    assert not json.loads(lox(place / "park", "--json", *against))["rules"][0]["faulty"]
 
 
 def test_fuzz_compares_with_the_old_folder(place: Path, monkeypatch: pytest.MonkeyPatch) -> None:
