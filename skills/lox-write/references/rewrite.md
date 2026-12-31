@@ -177,10 +177,19 @@ Report it and go on with `--skip` and the name of that check.
 - “is declared and never checked”. A `return Measured(…)` is left.
 - “end it with Done()”. The rule uses `emit`, so none of its paths returns `Skip`.
 - “and none were”. The `emit` stands in a helper. Move it into the rule.
-- “write the literal value here”. `-> Result` is missing.
+- “write the literal value here”. `-> Result` is missing, or a `When` lacks
+  `limits={…}`.
 - “import distance above @rule and keep that name”. A local variable has
   the name of a word such as `distance`, `limit`, `check` or `m`. Rename it.
 - “needs a number of the same kind”. Give the limit in `When` its unit.
+- “is no limit, so write setting(…)”. The type is wrong if a `check` compares
+  with it. Write `AtMost[Length]`, not `setting`.
+- “at most once”. The number comes first and without `value=`.
+- “is not returned, so nobody sees it”. `.at(…)` or `.show(…)` stands after
+  the `check`. Write `at=place` inside.
+- “it needs `severity`”. Take it from the old file, not from the message.
+- “in place of the number”. The rule says `Fail`, so the example expects its
+  reason, `fails("P", "not signed")`.
 
 Every shape stands old beside new in the guide,
 <https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md>.

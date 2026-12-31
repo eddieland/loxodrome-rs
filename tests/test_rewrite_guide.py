@@ -187,6 +187,14 @@ WRONG = [
     ("post_pair", "return check", "emit(other, check(distance(post, other) >= min_apart_mm))\n    return check"),
     ("post_pair", "within=m(2))", "within=m(2)), reach=m(2)"),
     ("post_pair", "within=m(2))", "within=m(1))"),
+    ("chute_rope", "AtMost[Length]", "Length"),
+    ("chute_rope", "limit(m(10)", "limit(value=m(10)"),
+    ("chute_run", 'limits={"max_end_mm": mm(450)}', "max_end_mm=mm(450)"),
+    ("chute_run", "< min_run_mm", '< setting("min_run_mm", Length)'),
+    ("chute_rope", ', severity="warning"', ""),
+    ("post_pair", "within=m(2))", "within=2)"),
+    ("chute_rope", 'fails("C", meters(11)', 'fails("C", 11'),
+    ("permit_signed", 'fails("P", "not signed")', 'fails("P", 1)'),
     ("permit_signed", "-> Result", "-> Measured"),
 ]
 
@@ -200,7 +208,9 @@ def _send(frame: Frame, answer: Callable[[], Checked]) -> None:
 
 def test_the_refusals_in_the_guide_are_the_words_of_lox_check(place: Path, tmp_path: Path) -> None:
     [table] = re.findall(r"^\| You wrote \|.*\n\| --- .*\n((?:\|.*\n)+)", GUIDE.read_text(), re.M)
-    said = [row.rsplit(" | ", 1)[1].removesuffix(" |").strip("`").strip() for row in table.splitlines()]
+    said = [row.split(" | ")[1].strip("`").strip() for row in table.splitlines()]
+    # A word at either end can have its own backticks, inside three of them.
+    said = [one if one.count("`") % 2 == 0 else f"`{one}" for one in said]
     assert len(said) == len(WRONG)
 
     def check(at: int) -> str:

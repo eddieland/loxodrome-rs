@@ -475,8 +475,14 @@ impl Unit {
           of.to_owned()
         }
       };
+      let hint = match (&*self.of, &*of) {
+        ("Length", "") => format!(". Give it the unit: {}({value})", self.name),
+        (quantity, "") => format!(". Give it the unit: {quantity}({value}, \"{}\")", self.name),
+        ("", _) => ". Write the number alone".to_owned(),
+        _ => String::new(),
+      };
       return Err(format!(
-        "the limit is a {}, and this is a {}: {value}",
+        "the limit is a {}, and this is a {}: {value}{hint}",
         says(&self.of),
         says(&of)
       ));

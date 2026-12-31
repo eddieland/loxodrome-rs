@@ -103,10 +103,15 @@ impl Example {
             || limit.is_some()
             || tolerance.is_some()
           {
-            return Err(format!("{on}: expect a reason alone for a decision"));
+            return Err(format!(
+              "{on}: the rule answers with a reason and measures nothing. Expect that reason in place of the number, \
+               such as fails(\"{on}\", \"not signed\")"
+            ));
           }
         } else if reason.is_some() || value.is_none() {
-          return Err(format!("{on}: expect a value for a numeric finding"));
+          return Err(format!(
+            "{on}: the rule measures, so expect the reading in place of a reason, such as fails(\"{on}\", 3)"
+          ));
         }
       }
     }
@@ -466,7 +471,10 @@ impl Example {
           let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
           if let Some(reason) = reason {
             if reason.trim().is_empty() || value.is_some() || limit.is_some() || tolerance.is_some() {
-              return Err(format!("{on}: expect a reason alone for a decision"));
+              return Err(format!(
+                "{on}: the rule answers with a reason and measures nothing. Expect that reason in place of the number, \
+               such as fails(\"{on}\", \"not signed\")"
+              ));
             }
           } else {
             let value = value.as_ref().ok_or("expect a value or a failure reason")?;
@@ -530,7 +538,10 @@ impl Example {
               &found["shown"][name]
             };
             if there.is_null() {
-              return Err(format!("{on}: the finding does not show {name}"));
+              return Err(format!(
+                "{on}: the finding does not show {name}. The rule gives a place its name, \
+                 as in check(…, {name}=place) or .show({name}=place)"
+              ));
             }
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
             if apart > NEAR_UM {
