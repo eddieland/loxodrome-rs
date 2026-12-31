@@ -31,14 +31,15 @@ The [bin rule](bin.md) once read like this.
 | `range=(700, 900)`, `limits={"max_mm": 450}` | `range=(mm(700), mm(900))`, `limits={"max_mm": mm(450)}` |
 | `-> Measured` and `return Measured(reading)` | `-> Result` and `return check(reading <= max_mm)` |
 | `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
-| `return Measured.nothing()` before any `emit` | `return Skip("short ride")` |
-| `return Measured.nothing()` after `emit` | `return Done()` |
+| `return Measured.nothing()` in a rule without `emit` | `return Skip("short ride")` |
+| `return Measured.nothing()` in a rule with `emit`, on every path | `return Done()` |
 | `emit(other, lambda: Measured(reading), place)` | `emit(other, lambda: check(reading <= max_mm), along=place)` |
-| `raise NoVerdict("cannot_measure", bin)` | `return Gap("cannot_measure", bin)` |
+| `raise NoVerdict("cannot_measure", bin)` | `return Gap("cannot_measure", bin)`. In a helper that returns a number or a place the `raise` stays |
 | `Measured(n).lower_bound("missing_value", bin)` | `check(n <= max_n, could_grow=Gap("missing_value", bin))` |
 | `Measured(int(not permit.signed))` against 0 | No limit, and `Pass()` or `Fail("not signed")` |
 | `near` with `post.precedes(other)` | `each=pairs(Post, within=m(2))`, or keep the loop |
 | A helper that returns `Measured` | It returns `Checked` and takes the limit as `most: AtMost[Length]` |
+| A helper that calls `emit` | Move the `emit` into the rule. The helper returns `Checked` |
 | Numbers in a TOML file | The file stays. Write `limit(round_to=mm(1))`, `limit(exact=True)`, `limit()` for a count or `setting()` |
 
 `AtMost` compares with `<=`, `AtLeast` with `>=`, `Below` with `<` and
@@ -50,12 +51,16 @@ the limits. The new form has no words for these.
 
 - **Rounding.** An old limit without a word about it rounds to one unit
   of its name. Write `round_to=mm(1)` for `_mm` and `round_to=m(1)` for `_m`.
-  Use `exact=True` only if the old rule or `[comparison]` in its file did.
+  With a quantity of the schema write one of its units, `Weight(1, "kg")`
+  for `_kg`. Use `exact=True` only if the old rule or `[comparison]` in its file did.
 - **Order.** The limit from `limit=` comes first in the signature. Read the
   values in the old order. The first one missing names the gap.
 - **Pin.** No `.at(…)` before means no `at=` now. Never measure to the pin.
 - **Lambda.** Keep each `lambda` in `emit`. It keeps a gap on its own target.
 - **Skip or gap.** A skip stays a skip and a gap stays a gap.
+- **Numbers in a file** stay there, with ranges, exceptions and shared names.
+- **Everything else** stays, `frame.name_in_finding()` included. A constant
+  reading such as `mm(0)` goes into `check` like any other.
 - **Heights.** Keep the reading, `chute.geometry.height_at(place)` included.
 - **A yes or no** changes the report. The finding has a `reason` and no
   `measured`, and `fails("P", 1)` becomes `fails("P", "not signed")`. If somebody
@@ -67,7 +72,8 @@ the limits. The new form has no words for these.
 
 ## One rule at a time
 
-Judge the untouched folder on a real map first. Exit 4 means findings.
+Copy `schema.toml`, `rules/` and any `measures/` into a new folder `old/`
+first. Then judge the untouched rules on a real map. Exit 4 means findings.
 Keep the old rule as a module too.
 
 ```sh
@@ -114,12 +120,37 @@ sys.exit(not same)
 ```
 
 It has to end with `the same`. Only a rule that now says `Fail` may show its
-own keys with a reason in place of the number. Look for your rule in
+own keys with a reason in place of the number. Give both runs the same
+options. Put a rule that is refused back in its old form before you go on. Look for your rule in
 `before.json`. A map without a finding, a gap and a pass for it proves little.
 
 Fuzz draws maps around the limits and compares findings, gaps and passes.
-It counts a new `Skip` or `Fail` as a difference. For those the guide below
-has an adapter that compares findings alone.
+It counts a new `Skip` or `Fail` as a difference. For a rule with a `Skip` save
+this beside `schema.toml`. It judges each drawn map with the folder `old/`
+and compares findings alone. A new `Fail` has only the reports to go by.
+
+`before.py`
+
+```python
+"""Judge one map from `lox fuzz` with the old folder. Print what it found for one rule."""
+
+import json
+import subprocess
+import sys
+
+folder, rule = sys.argv[1:]
+with open(f"{folder}/fuzz.json", "wb") as file:
+    file.write(sys.stdin.buffer.read())
+judge = ["lox", "judge", ".", "--map", "fuzz.json", "--json", "--make"]
+report = json.loads(subprocess.run(judge, cwd=folder, check=True, stdout=subprocess.PIPE).stdout)
+print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{rule}/")]))
+```
+
+```sh
+lox fuzz rules/bin_fill.py --against 'cmd:python before.py old bin.fill' --cases 12
+```
+
+Give a longer search more time with `--seconds 100`.
 
 ## What the refusals mean
 
@@ -130,7 +161,8 @@ has an adapter that compares findings alone.
 - “keep the numbers in one place”. `limit=` or `numbers=` is still on
   `@rule`, or a TOML file still has the numbers.
 - “is declared and never checked”. A `return Measured(…)` is left.
-- “end it with Done()”. The rule sends its answers with `emit`.
+- “end it with Done()”. The rule uses `emit`, so none of its paths returns `Skip`.
+- “and none were”. The `emit` stands in a helper. Move it into the rule.
 - “write the literal value here”. `-> Result` is missing.
 - “import distance above @rule and keep that name”. A local variable has
   the name of a word such as `distance`, `limit`, `check` or `m`. Rename it.

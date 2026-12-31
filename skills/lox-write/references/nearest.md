@@ -43,7 +43,6 @@ from loxodrome.rules import (
     fails,
     limit,
     m,
-    meters,
     mm,
     near,
     no_verdict,
@@ -54,7 +53,7 @@ from loxodrome.rules import (
 from bank.kinds import Gauge, Walk
 
 
-@rule("gauge.deck", version=1, severity="warning", reach=meters(5))
+@rule("gauge.deck", version=1, severity="warning", reach=m(5))
 def gauge_deck(
     gauge: Gauge,
     min_height_mm: AtLeast[Length] = limit(mm(300), round_to=mm(1), why="Keep the entrance above high water."),

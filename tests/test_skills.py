@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -11,6 +12,8 @@ import sys
 import textwrap
 from collections import Counter
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -82,7 +85,7 @@ def _earlier_report(folder: Path) -> bytes:
     return report.encode()
 
 
-def test_commands(tmp_path: Path) -> None:
+def test_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commands = _examples(tmp_path)
     assert commands
     saved = tmp_path / "original.json"
@@ -94,6 +97,10 @@ def test_commands(tmp_path: Path) -> None:
     shutil.copyfile(FIXTURES / "old.py", tmp_path / "old.py")
     for file in (tmp_path / "rules").glob("*.py"):
         _run(tmp_path, "compile", str(file.relative_to(tmp_path)))
+    # The page about old rules asks for a copy of the folder. Its adapter calls `python` and `lox`.
+    shutil.copytree(tmp_path / "rules", tmp_path / "old/rules")
+    shutil.copy(tmp_path / "schema.toml", tmp_path / "old")
+    monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}")
     for program, command, *args in commands:
         assert program == "lox"
         output = None
@@ -390,8 +397,17 @@ def test_the_old_form_and_the_port_give_the_same_answers(tmp_path: Path) -> None
     _run(tmp_path, "try", "rules/bin_fill.py")
 
 
-def test_the_guide_and_the_skill_have_one_script() -> None:
+def test_the_guide_and_the_skill_have_the_same_scripts() -> None:
     guide = (ROOT / "docs/rewrite-0.2.md").read_text()
     skill = (SKILLS / "lox-write/references/rewrite.md").read_text()
-    [script] = [code for lang, code in FENCE.findall(skill) if lang == "python"]
-    assert script in guide
+    scripts = [code for lang, code in FENCE.findall(skill) if lang == "python"]
+    assert len(scripts) == 2 and all(script in guide for script in scripts)
+
+
+def test_the_starter_is_the_example_of_the_skill(tmp_path: Path) -> None:
+    _examples(tmp_path)
+    _run(tmp_path, "init", "mill")
+    files = [path for path in (tmp_path / "mill").rglob("*") if path.is_file()]
+    assert len(files) == 3
+    for file in files:
+        assert file.read_text() == (tmp_path / file.relative_to(tmp_path / "mill")).read_text()

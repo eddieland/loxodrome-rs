@@ -29,7 +29,7 @@ Two things to know even if you rewrite nothing.
 | Other numbers | `numbers=[Input(…)]` and `setting("name", Length)` | `name: Length = setting(mm(5), why="…")` |
 | Answer | `Measured(reading)` | `check(reading <= max_mm)` |
 | Pin | `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
-| Nothing to compare | `Measured.nothing()` | `Skip("reason")`, or `Done()` after `emit` |
+| Nothing to compare | `Measured.nothing()` | `Skip("reason")`. In a rule that uses `emit`, always `Done()` |
 | Yes or no | A count of 0 or 1 | `Pass()` or `Fail("reason", at=place)` |
 | No evidence | `raise NoVerdict("reason", thing)` | `return Gap("reason", thing)` |
 | Unfinished count | `.lower_bound("reason", thing)` | `check(…, could_grow=Gap("reason", thing))` |
@@ -91,7 +91,8 @@ The old form rounds unless you say otherwise. The new form makes you say it.
 | `exact=True` or `"exact"` under `[comparison]` | `exact=True` | The full reading |
 | A count | Neither | The whole number |
 
-For a name in metres that is `m(1)`. A rope of 10.4 m passes in both
+For a name in metres that is `m(1)`. For a quantity of your own schema it is
+one of its units, `Weight(1, "kg")` for `_kg` and `Angle(1, "deg")` for `_deg`. A rope of 10.4 m passes in both
 of these and would fail with `exact=True`.
 
 Old
@@ -176,7 +177,8 @@ def chute_run(
 - **Settings.** A setting takes neither `round_to` nor `exact`. Compare it as
   the old rule did. If that said `.rounded("mm")`, keep it.
 - **Exceptions.** `When` stays, and its limits get units too.
-- **Skips.** Each `Measured.nothing()` before any `emit` becomes a `Skip`.
+- **Skips.** Each `Measured.nothing()` becomes a `Skip`. Only a rule that uses
+  `emit` [says `Done()`](#findings-on-several-things) there.
   `--record-skips` lists them. Neither form counts as a pass.
 
 ### Numbers in a file
@@ -211,8 +213,11 @@ Keep the file for a number that [the schema shares](numbers.md#share-a-number)
 or that rules in other languages use. Then write `limit(round_to=mm(1))`,
 `limit(exact=True)`, `limit()` for a count and `setting()`, all without a
 number. Leave `[comparison]` out of the file or let it say the same.
-Otherwise move everything into the rule, severity and exceptions too,
-and delete the file.
+A file that already works can simply stay, with its ranges, exceptions and
+shared names. That is the smallest rewrite. To drop it, move everything into
+the rule, severity and exceptions too, and delete the file. Keep the order
+of the exceptions. An entry `{ where = { corner = "old" }, off = true }` of the
+file is `When({"corner": "old"}, off=True)` on `@rule`.
 
 ### A count or a whole number
 
@@ -311,7 +316,10 @@ def post_room(
     return Done()
 ```
 
-End with `Done()`, not `Skip`. Keep each `lambda`, because it keeps a gap
+End with `Done()`, not `Skip`. The same goes for every early way out of such
+a rule, so `if not chute.is_wet:` is followed by `return Done()` too. `emit` has
+to stand in the rule itself. If a helper sent the answers, move the `emit`
+into the rule and let the helper return `Checked`. Keep each `lambda`, because it keeps a gap
 on its own frame. For one answer at each of several places, a third argument
 `emit(frame, lambda: …, place)` becomes `along=place`. A check with several
 limits goes into a [helper](#a-helper) first.
@@ -441,7 +449,8 @@ def chute_wet(
 
 Do not turn a skip into a gap or a gap into a skip on the way, even where
 the old choice looks wrong. That changes the rule, and its owner decides it.
-`raise NoVerdict(…)` still works in a helper that returns a number.
+`raise NoVerdict(…)` still works in a helper that returns a number or a place.
+Leave it there.
 
 ### A count that could be larger
 
@@ -488,7 +497,8 @@ def post_signs(post: Post, max_signs: AtMost[int] = limit(1, why="More than one 
 
 ### A helper
 
-A helper that only measures stays as it is. One that returned `Measured`
+A helper that only measures stays as it is. So does a call such as
+`frame.name_in_finding()`. One that returned `Measured`
 returns `Checked` and takes the limit, with the same type as in the rule.
 
 Old
@@ -597,6 +607,9 @@ print("the same" if same else "different")
 sys.exit(not same)
 ```
 
+Give both runs the same options. Put a rule that is refused back in its old form
+before you go on, because the script wants the same rules on both sides.
+
 **5. See whether the map says anything about your rule.** Two reports
 without a finding, a gap and a pass for it are equal and prove little.
 
@@ -684,7 +697,8 @@ and [raise the version](rule-changes.md).
 | `return Measured.nothing()` left in | `return a check, a decision, a gap, a skip, Done() or a helper that checks the limits` |
 | `Pass()` beside a limit | `a rule with limits must return check(…). Pass or Fail would bypass a comparison` |
 | `Skip()` | `Skip needs its reason as a text: Skip("…")` |
-| `Skip` at the end after `emit` | `this rule sends its answers with emit(…), so end it with Done()` |
+| `Skip` anywhere in a rule with `emit` | `this rule sends its answers with emit(…), so end it with Done()` |
+| `emit` only in a helper | `Done() says that answers were sent with emit(…), and none were` |
 | `check(…).show(end=place)` | `this check(…) is not returned, so nobody sees it` |
 | `distance = post.distance_to(other)` | `write from loxodrome.rules import distance above @rule and keep that name` |
 | `most: int` in a helper | `max_posts is AtMost[int]. Give most in _posts(…) that type to pass it on` |

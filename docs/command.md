@@ -16,7 +16,7 @@ lox explain bin.fill/B --map map.json
 ```
 
 The starter writes three files in an empty or new folder. Its Python rule
-puts settings directly on `@rule`. Use `lox said . bin.fill` to read them.
+is a [plain check](plain-checks.md) with its limit in the signature. Use `lox said . bin.fill` to read them.
 Shared rules can keep [settings in TOML](settings-decorator.md) instead.
 B has 801 mm
 of grain and a limit of 800 mm. Judge exits 4. F lacks a lid flag, so it has

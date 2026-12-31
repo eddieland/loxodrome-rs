@@ -175,6 +175,7 @@ WRONG = [
     ("chute_run", 'Skip("short ride")', "Pass()"),
     ("chute_run", 'Skip("short ride")', "Skip()"),
     ("post_room", "Done()", 'Skip("no frame")'),
+    ("post_room", "emit(", "_send("),
     ("post_room", "at=frame.nearest(post.place()))", "at=frame.nearest(post.place())).show(end=post.place())"),
     ("chute_rope", "return check(chute", "distance = chute.length()\n    return check(chute"),
     ("frame_ends", "most: AtMost[int]", "most: int"),
@@ -183,6 +184,13 @@ WRONG = [
     ("post_pair", "within=m(2))", "within=m(1))"),
     ("permit_signed", "-> Result", "-> Measured"),
 ]
+
+
+SEND = """
+
+def _send(frame: Frame, answer: Callable[[], Checked]) -> None:
+    emit(frame, answer)
+"""
 
 
 def test_the_refusals_in_the_guide_are_the_words_of_lox_check(place: Path, tmp_path: Path) -> None:
@@ -198,8 +206,12 @@ def test_the_refusals_in_the_guide_are_the_words_of_lox_check(place: Path, tmp_p
         if name == "post_load":
             shutil.copy(place / "park" / "rules" / "post_load.toml", folder / "rules")
         _, _, rest = (place / "park" / "rules" / f"{name}.py").read_text().partition("\n\n\n@rule")
-        assert rest.count(right) == 1, (name, right)
-        (folder / "rules" / f"{name}.py").write_text(source("@rule" + rest.replace(right, wrong)))
+        if right == "emit(":
+            rest = rest.replace(right, "_send(") + SEND
+        else:
+            assert rest.count(right) == 1, (name, right)
+            rest = rest.replace(right, wrong)
+        (folder / "rules" / f"{name}.py").write_text(source("@rule" + rest))
         return " ".join(lox(folder, "--text", "check", ".", status=1).split())
 
     with ThreadPoolExecutor(2) as pool:
