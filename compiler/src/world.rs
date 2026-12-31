@@ -117,8 +117,7 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 /// Everything that the files of a rule say.
 #[derive(Debug, Default)]
 pub struct World {
-  /// The Python rule declares its numbers in the signature.
-  pub plain: bool,
+  pub form: crate::plain::Form,
   is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.
@@ -181,11 +180,13 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 70] = [
+const LOX: [&str; 72] = [
   "distance",
   "height_at",
   "knows_height",
   " point",
+  " decision",
+  " gap",
   "is_drawn",
   "GeoLine",
   "GeoLineZ",

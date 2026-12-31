@@ -15,12 +15,12 @@ is already Rust or could be. A folder of compiled rules is what
 
 | Command | Options of its own | Python | What it needs it for |
 | --- | --- | --- | --- |
-| `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
+| `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--record-skips` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
 | `replay FILE` | `--jobs` | None | |
 | `layout FOLDER` | | None | |
 | `describe FOLDER` | | None | Today it imports the generated `kinds.py` |
 | `types FOLDER` | | None | As `describe` |
-| `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
+| `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--record-skips` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
 | `explain KEY [FOLDER or RUN.lox]` | `--map` `--profile` `--rule` `--report` `--html` | None on `.wasm` and kept runs | Rule, built with answer locations |
 | `find [FOLDER] [TERM…]` | `--any` `--without` `--only` `--words` `--measurements` `--like` `--unused` | None on compiled rules | Rule. Python signatures come from the installed library |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |
@@ -107,6 +107,11 @@ exit code.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
 - `layout`, `describe` and `types` on six schemas.
+- Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
+  which pass, fail with a reason or skip without a number, judge pairs and
+  round to a step, with `--record-skips` in the report, its pages and `replay`.
+  Also `explain`, `report`, `find` and `schema-change` on them, and the page of
+  a kept run or a saved report that recorded skips or did not.
 - Every finding and gap of the starter written out by hand, because a fault in
   the host would give the same wrong bytes twice.
 

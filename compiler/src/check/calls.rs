@@ -130,10 +130,35 @@ impl Body<'_, '_> {
         out.extend([Op::W(W::I32Const(1)), Op::W(W::I32Eq)]);
         return Ok(Type::Bool);
       }
+      Some(Item::Known(" gap")) => {
+        self.raise(&values[0], out)?;
+        return Ok(Type::Measured);
+      }
+      Some(Item::Known(" decision")) => {
+        let Kind::Int(status) = values[0].kind else {
+          unreachable!()
+        };
+        let reason = match values.get(1).map(|v| &v.kind) {
+          Some(Kind::Text(text)) => {
+            let Op::Text(index) = self.text(text) else {
+              unreachable!()
+            };
+            index as i32
+          }
+          _ => -1,
+        };
+        let address = self.new_measured(1, at, out);
+        for (to, n) in [(crate::code::STATUS, status as i32), (VALUE, reason)] {
+          out.extend([get(address), Op::W(W::I32Const(n)), Op::W(W::I32Store(offset(to, 2)))]);
+        }
+        out.push(get(address));
+        return Ok(Type::Measured);
+      }
       Some(Item::Known(" point")) => {
         let kind = self.value(&values[0], out)?;
         return match &kind {
           Type::Thing(kinds) if kinds.is(POINT) => self.ask(&kind, "place", at, out),
+          Type::Thing(kinds) if kinds.is(LINE) => self.ask(&kind, "start", at, out),
           _ if kind.fits(&Type::Ground) => Ok(kind),
           _ => Err(Problem::new(at, "give a place or a point")),
         };
@@ -157,7 +182,7 @@ impl Body<'_, '_> {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
         };
         let pair = name == " emit";
-        if !pair && self.shared.world.item(0, " emit").is_some() {
+        if !pair && self.shared.limit != Type::Nothing && self.shared.world.item(0, " emit").is_some() {
           return Err(Problem::new(
             at,
             "pairs sends each answer. Return a check instead of calling emit",
@@ -725,11 +750,28 @@ impl Body<'_, '_> {
     }
     out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
     if pair {
-      // Skip applies to this partner alone. Explicit emit still requires a
-      // value.
+      // Done after explicit emissions has no further answer for this partner.
       out.push(Op::W(W::BrIf(0)));
     } else {
       self.fail_if(code(Fault::Measured, at), out);
+    }
+    // Preserve the target across the branch for either kind of answer.
+    let decisions = self.shared.world.form == crate::plain::Form::Decisions;
+    if decisions {
+      let target = self.local(ValType::I32);
+      out.extend([
+        set(target),
+        get(address),
+        Op::W(W::I32Load(offset(crate::code::STATUS, 2))),
+        Op::W(W::If(BlockType::Result(ValType::I32))),
+        get(target),
+      ]);
+      for field in [crate::code::STATUS, VALUE, AT] {
+        out.extend([get(address), Op::W(W::I32Load(offset(field, 2)))]);
+      }
+      out.push(Op::Mark(Some(address)));
+      Self::word("emit_decided", out);
+      out.extend([Op::W(W::Else), get(target)]);
     }
     self.send_bound(address, at, out);
     out.push(get(address));
@@ -741,6 +783,9 @@ impl Body<'_, '_> {
     out.extend([get(address), Op::W(W::I32Load(offset(AT, 2)))]);
     out.push(Op::Mark(Some(address)));
     Self::word("emit", out);
+    if decisions {
+      out.push(Op::W(W::End));
+    }
     self.fail_if(code(Fault::Measured, at), out);
 
     let list = self.local(ValType::I32);
@@ -858,8 +903,16 @@ impl Body<'_, '_> {
 
   /// It lies in memory, so that `at` and `show` change it wherever it is known.
   fn new_measured(&mut self, is: i32, at: Span, out: &mut Vec<Op>) -> u32 {
-    out.push(Op::W(W::I32Const(MEASURED)));
+    let decisions = self.shared.world.form == crate::plain::Form::Decisions;
+    out.push(Op::W(W::I32Const(if decisions { MEASURED + 8 } else { MEASURED })));
     let address = self.help(Helper::Alloc, at, out);
+    if decisions {
+      out.extend([
+        get(address),
+        Op::W(W::I32Const(0)),
+        Op::W(W::I32Store(offset(crate::code::STATUS, 2))),
+      ]);
+    }
     for (to, value) in [(IS, is), (AT, -1), (SHOWN, 0), (DIRECTION, 0)] {
       out.extend([
         get(address),

@@ -144,9 +144,11 @@ impl Generator {
         }
       }
       result.selectors.extend(spec.limits_by.iter().cloned());
-      result
-        .texts
-        .extend(list(&section["texts"]).filter_map(Value::as_str).map(String::from));
+      result.texts.extend(
+        list(&section["texts"])
+          .filter_map(|s| s.as_str().or_else(|| s["literal"].as_str()))
+          .map(String::from),
+      );
       for kind in list(&section["kinds"]).filter_map(Value::as_str) {
         result.kinds.extend(result.schema.below(kind)?);
       }

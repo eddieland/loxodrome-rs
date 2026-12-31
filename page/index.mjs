@@ -14,7 +14,7 @@ async function bundled() {
 }
 
 /** Check the examples and judge a whole map. Only load modules you trust. */
-export async function judge(layout, rows, modules, { profile = "", engine, recordPasses = false } = {}) {
+export async function judge(layout, rows, modules, { profile = "", engine, recordPasses = false, recordSkips = false } = {}) {
   const core = await loadCore(engine ?? await bundled());
   const measures = [], sources = [], rules = [], refused = [];
   for (const bytes of modules) {
@@ -46,11 +46,12 @@ export async function judge(layout, rows, modules, { profile = "", engine, recor
     openMap(core, layout, rows);
   } catch (error) {
     const refused = ask(core, "fatal", JSON.stringify([layout, rows, error.message]));
+    if (recordSkips) { refused.skipped = []; refused.tried.skipped = []; }
     if (recordPasses) {
       refused.passed = [];
       refused.tried.passed = [];
     }
     return refused;
   }
-  return report(core, rules, profile, refused, { recordPasses });
+  return report(core, rules, profile, refused, { recordPasses, recordSkips });
 }

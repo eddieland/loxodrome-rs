@@ -12,7 +12,7 @@ const [plain, split] = await Promise.all([engine, engine].map(path => loadCore(r
 const modules = paths.map(path => readFileSync(path));
 const own = measurements ? [readFileSync(measurements)] : [];
 const measures = own.map(bytes => new Measures(plain, schema, bytes));
-const options = { recordPasses: true };
+const options = { recordPasses: true, recordSkips: true };
 const rules = modules.map(bytes => new Rule(plain, schema, bytes, measures));
 const worker = new Pieces(split, schema, [...modules, ...own], options);
 for await (const line of createInterface({ input: process.stdin })) {
