@@ -7,6 +7,10 @@ Ruff can edit them. Search for an existing rule first. Before adding a
 measurement, try `lox find . --words crosses itself` with your own question.
 See [Find a measurement](docs/python/write.md#find-a-measurement).
 
+Write a new Python rule as [plain checks](docs/plain-checks.md). To rewrite
+one from 0.1.1 that returns `Measured`, follow
+[old and new side by side](docs/rewrite-0.2.md).
+
 Agree what the rule should say before writing it. For Python, put literal
 settings on the decorator. Use TOML for shared numbers, shared rules or
 independent review. Work out examples by hand. An unknown value stays
@@ -72,6 +76,10 @@ The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
 For [free text](RULES.md#text-on-notices), try `"SLOW" in notice.words`. Check case, empty and missing text separately.
+
+For [units in plain checks](docs/units.md), compare a length with
+`Length.zero()`. Use `slope(fall, run)` for a grade limit. Dividing one
+length by another gives a plain number and a zero divisor leaves a gap.
 
 For [bends](docs/geometry.md#turns-at-corners), try `lox find FOLDER --words signed turn at each corner`.
 Use `lox find FOLDER angle` to find rules that measure angles.

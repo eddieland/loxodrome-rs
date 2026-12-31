@@ -40,6 +40,10 @@ pub struct Compiled {
 pub struct Code {
   /// `judge` is the first.
   pub functions: Vec<Compiled>,
+  pub order_subject: bool,
+  pub checked_units: bool,
+  /// Such a rule needs format 4.
+  pub newer_units: bool,
   /// What `judge` takes: one kind, or two for a link.
   pub judges: Vec<Type>,
   /// Texts that the code names by number.
@@ -79,6 +83,9 @@ struct Signature {
 
 struct Shared<'a> {
   world: &'a World,
+  checked_units: bool,
+  /// It has a unit or an operation that 0.1.1 does not know.
+  newer_units: bool,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -96,6 +103,10 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
+  fn new_units(&mut self) {
+    (self.checked_units, self.newer_units) = (true, true);
+  }
+
   /// What a function takes and gives. It is compiled later.
   fn signature(&mut self, number: usize) -> Done<Signature> {
     if let Some(known) = self.signatures.get(&number) {
@@ -163,8 +174,14 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
+  compile(world, limit, numbers, world.form != crate::plain::Form::Legacy)
+}
+
+fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
   let mut shared = Shared {
     world,
+    checked_units,
+    newer_units: false,
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -176,6 +193,10 @@ pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> 
     measures: Vec::new(),
     left: BUDGET,
   };
+  let of = |kind: &Type| matches!(kind, Type::Quantity(one) if crate::units::is_new(one.number));
+  if of(&shared.limit) || numbers.iter().any(|one| of(&one.kind)) {
+    shared.new_units();
+  }
   let judge = world.rule()?;
   let signature = shared.signature(judge)?;
   let (at, name) = (
@@ -201,8 +222,17 @@ pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> 
     functions.push(whole(&mut shared, number, function)?);
   }
   no_circle(world, &shared.calls)?;
+  // An old import can be used in a new way, even in the last helper.
+  // Re-emit earlier operations with guards too. A genuine legacy rule
+  // keeps its original instructions and digest.
+  if !checked_units && shared.checked_units {
+    return compile(world, shared.limit, numbers, true);
+  }
   Ok(Code {
     functions,
+    checked_units: shared.checked_units,
+    newer_units: shared.newer_units,
+    order_subject: shared.checked_units && world.orders,
     judges: signature.takes,
     texts: shared.texts,
     labels: shared.labels,
@@ -253,11 +283,14 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
     // give a list, and Python would remember what comes into it.
     let unit = |name: &Expr| match &name.kind {
       Kind::Name(name) => match world.item(file, name) {
-        Some(Item::Quantity(_)) => true,
-        Some(Item::Known(name)) => ["mm", "meters", "sqrt", "ceil", "floor"].contains(name),
+        Some(Item::Quantity(_) | Item::Unit(..)) => true,
+        Some(Item::Known(name)) => ["sqrt", "ceil", "floor", "bearing", "Bearing"].contains(name),
         None => ["abs", "bool", "float", "int", "max", "min", "round"].contains(&name.as_str()),
         _ => false,
       },
+      Kind::Attribute(class, word) if word == "zero" => {
+        matches!(&class.kind, Kind::Name(q) if matches!(world.item(file, q), Some(Item::Quantity(_))))
+      }
       _ => false,
     };
     if fails(part) && wrong.is_none() {
@@ -343,6 +376,8 @@ struct Body<'s, 'a> {
   above: u32,
   /// How many constants are being worked out now, one for the other.
   constants: usize,
+  /// Whether it is the default of a parameter.
+  default: bool,
   /// What the next instructions are written for.
   at: Span,
 }
@@ -450,6 +485,7 @@ impl<'s, 'a> Body<'s, 'a> {
       file,
       above: u32::MAX,
       constants: 0,
+      default: false,
       at,
     }
   }
@@ -774,9 +810,32 @@ impl<'s, 'a> Body<'s, 'a> {
   fn factor(&mut self, quantity: usize, unit: &Expr) -> Done<f64> {
     let known = &self.shared.world.quantities[quantity];
     let names = || known.units.iter().map(|one| one.0.as_str());
-    let Kind::Text(name) = &unit.kind else {
-      return Err(Problem::new(unit.at, "write the unit in quotes"));
+    let name = match &unit.kind {
+      Kind::Text(name) => name.as_str(),
+      Kind::Name(word) if let Some(Item::Unit(q, symbol, _)) = self.item(word) => {
+        if *q != quantity {
+          let of = &self.shared.world.quantities[*q].name;
+          let message = if *of == known.name {
+            format!("the schema's {of} and the built-in {of} cannot mix")
+          } else {
+            format!("{word} measures {of}, not {}", known.name)
+          };
+          return Err(Problem::new(unit.at, message));
+        }
+        let symbol = *symbol;
+        self.shared.new_units();
+        symbol
+      }
+      _ => {
+        return Err(Problem::new(
+          unit.at,
+          "write the unit in quotes or use an imported unit",
+        ));
+      }
     };
+    if crate::units::is_new(quantity) {
+      self.shared.new_units();
+    }
     let Some((name, factor)) = known.units.iter().find(|one| one.0 == *name) else {
       let known = names().collect::<Vec<_>>().join(", ");
       let text = format!(
@@ -1239,7 +1298,16 @@ impl<'s, 'a> Body<'s, 'a> {
       return Ok(());
     }
     if !got.fits(wanted) {
+      if let Some(repair) = crate::units::repair(got, wanted) {
+        return Err(Problem::new(at, repair));
+      }
       let more = match (got, wanted) {
+        (Type::Quantity(a), Type::Quantity(b)) if a.name == b.name => {
+          return Err(Problem::new(
+            at,
+            format!("the schema's {} and the built-in {} cannot mix", a.name, b.name),
+          ));
+        }
         (Type::Ground, Type::Place) => ". Get Place from the thing itself, as in `slide.nearest(post.place())`",
         (Type::Int | Type::Float, Type::Quantity(_)) => ". Give the number a unit, such as mm(300)",
         (Type::Int | Type::Bool, Type::Float) => ". In Python it stays a whole number: write `2.0` or `float(…)`",

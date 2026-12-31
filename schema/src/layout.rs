@@ -25,6 +25,9 @@ pub struct Layout {
   /// Factors from a named unit to its smallest count. For length, one
   /// millimetre is 1,000 micrometres.
   pub quantities: IndexMap<String, Units>,
+  /// Python imports these types for measurements without an explicit quantity
+  /// table.
+  pub implicit: Vec<String>,
   /// By the name in the data, such as `rope_net`.
   pub kinds: IndexMap<String, Kind>,
   /// Digests of adjacent `words.*` files, sorted by file name.
@@ -231,18 +234,10 @@ pub const BUILT_IN: [&str; 1] = ["Length"];
 
 /// The units of one of these.
 pub fn built_in(name: &str) -> Option<Units> {
-  let units: &[(&str, f64)] = match name {
-    "Length" => &[
-      ("um", 1.0),
-      ("mm", 1e3),
-      ("cm", 1e4),
-      ("m", 1e6),
-      ("km", 1e9),
-      ("in", 25_400.0),
-      ("ft", 304_800.0),
-    ],
-    _ => return None,
-  };
+  if !BUILT_IN.contains(&name) {
+    return None;
+  }
+  let units = loxodrome_digest::units::scales(name)?;
   Some(units.iter().map(|&(unit, count)| (unit.to_owned(), count)).collect())
 }
 
@@ -501,10 +496,19 @@ impl Layout {
     for (name, units) in &self.quantities {
       about(name, Self::check_units(name, units))?;
     }
-    for kind in self.kinds.values() {
+    for (table, kind) in &self.kinds {
       about(&kind.class, self.check_kind(kind))?;
       for (name, one) in &kind.properties {
         let class = format!("{}.{name}", kind.class);
+        let own = self.quantities.contains_key(&one.holds) && !self.implicit.contains(&one.holds);
+        if one.link.is_empty()
+          && !own
+          && !self.kinds.values().any(|kind| kind.class == one.holds)
+          && let Some(text) =
+            loxodrome_digest::units::no_column(&one.holds, one.unit.as_deref(), &format!("{table}.{name}"))
+        {
+          return Err((class.clone(), format!("{class} {text}")));
+        }
         about(&class, self.check_one(one).map_err(|error| format!("{class} {error}")))?;
       }
     }

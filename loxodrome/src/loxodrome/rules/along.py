@@ -158,7 +158,7 @@ def _side(lines: _Side) -> int:
 
 def _um(length: Length) -> float:
     if type(length) is not Length or not math.isfinite(length._base):
-        raise TypeError("a profile takes a finite length, such as mm(850) or meters(2)")
+        raise TypeError("a profile takes a finite length, such as mm(850) or m(2)")
     return length._base
 
 

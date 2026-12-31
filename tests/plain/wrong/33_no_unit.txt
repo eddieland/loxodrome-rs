@@ -1,5 +1,5 @@
 # a quantity without a unit
-# line 14: max_tether_mm is a Length, so give the number its unit, such as mm(1500)
+# line 14: max_tether_mm is a Length, so give the number its unit: mm(1500)
 # seen by mypy: yes
 from loxodrome.rules import Length, mm
 

@@ -1,6 +1,7 @@
 //! What `@rule(…)` says, to compare with what Python says about it, and the
 //! type that a rule measures.
 
+use loxodrome_digest::units::{not_held, written};
 use serde_json::{Value, json};
 
 use crate::Problem;
@@ -61,6 +62,27 @@ impl Reader<'_> {
     }
   }
 
+  /// A limit or input stores only the name of its quantity. Two different
+  /// scales under that name would make the same slot mean different things.
+  fn declared_quantity(&self, q: usize, at: Span) -> Done<usize> {
+    let current = &self.world.quantities[q];
+    if crate::units::quantity(&current.name) == Some(q)
+      && let Some(file) = self.world.schema
+      && let Some(Item::Quantity(own)) = self.world.item(file, &current.name)
+      && *own != q
+    {
+      let units = &self.world.quantities[*own].units;
+      if units.len() != current.units.len() || !units.iter().all(|u| current.units.contains(u)) {
+        let name = &current.name;
+        return Err(Problem::new(
+          at,
+          format!("the schema's {name} and the built-in {name} cannot mix"),
+        ));
+      }
+    }
+    Ok(q)
+  }
+
   /// The value behind a name at the top of the file.
   fn named<'e>(&'e self, value: &'e Expr) -> &'e Expr {
     if let Kind::Name(name) = &value.kind
@@ -89,34 +111,48 @@ impl Reader<'_> {
 
   fn amount(&self, value: &Expr) -> Done<Amount> {
     let value = self.named(value);
-    let Kind::Call(function, values, _) = &value.kind else {
-      let whole = !matches!(value.kind, Kind::Float(_));
-      return Ok(Amount {
-        kind: if whole { Type::Int } else { Type::Float },
-        base: self.number(value)?,
-      });
+    let (function, values) = match &value.kind {
+      Kind::Call(function, values, _) => (function, values.as_slice()),
+      Kind::Math("*", count, unit) => (unit, std::slice::from_ref(count.as_ref())),
+      _ => {
+        return Ok(Amount {
+          kind: if matches!(value.kind, Kind::Float(_)) {
+            Type::Float
+          } else {
+            Type::Int
+          },
+          base: self.number(value)?,
+        });
+      }
     };
     let wrong = || Problem::new(value.at, "a compiled rule needs a length such as `mm(300)`");
-    let name = self.known(function);
-    let (quantity, unit) = match name {
-      "mm" => (0, "mm".into()),
-      "meters" => (0, "m".into()),
-      _ => {
-        let Kind::Name(name) = &function.kind else {
-          return Err(wrong());
-        };
-        let Some(Item::Quantity(number)) = self.world.item(self.file, name) else {
-          return Err(wrong());
-        };
-        (*number, self.text(values.get(1).ok_or_else(wrong)?)?)
-      }
+    let Kind::Name(name) = &function.kind else {
+      return Err(wrong());
+    };
+    let (quantity, unit, direct, new) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit, new)) => (*q, (*unit).to_owned(), true, *new),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false, false),
+      _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
+    let raw = direct && factor == 1.;
+    let base = if raw { count } else { whole(count * factor) };
+    // A rule of the first words keeps its reach, as it was rounded before.
+    if !raw
+      && (self.world.form != crate::plain::Form::Legacy || new)
+      && base.abs() < loxodrome_digest::LARGEST
+      && let Err(near) = written(count, factor)
+    {
+      return Err(Problem::new(value.at, not_held(count, &unit, near)));
+    }
+    if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
+      return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
+    }
     Ok(Amount {
       kind: self.world.quantity_type(quantity),
-      base: whole(count * factor),
+      base,
     })
   }
 }
@@ -277,7 +313,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     let of = match of.map(|value| (value.at, &value.kind)) {
       None => None,
       Some((at, Kind::Name(name))) => match world.item(0, name) {
-        Some(Item::Quantity(number)) => Some(*number),
+        Some(Item::Quantity(number)) => Some(read.declared_quantity(*number, at)?),
         _ => {
           return Err(Problem::new(
             at,
@@ -331,7 +367,7 @@ pub fn rule(world: &World) -> Done<Rule> {
         None => None,
         Some(value) => match &value.kind {
           Kind::Name(n) => match world.item(0, n) {
-            Some(Item::Quantity(q)) => Some(*q),
+            Some(Item::Quantity(q)) => Some(read.declared_quantity(*q, value.at)?),
             _ => return Err(wants("numbers")),
           },
           _ => {

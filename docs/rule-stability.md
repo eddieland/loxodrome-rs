@@ -60,6 +60,12 @@ Keep `lox check FOLDER`, `lox compile FILE --out FILE.wasm` (writes
 `schema.json` beside the module) and `lox try FILE` for Python.
 Zero means success. Read diagnostics on failure.
 
+## Rules written for 0.1.1
+
+A rule that returns `Measured` builds on 0.2.0 without an edit and gives the
+same answers. Its new module has format 4, so update every host first.
+To write it as a plain check, see [old and new side by side](rewrite-0.2.md).
+
 ## Python 3.10 and 3.11
 
 Version 0.2.0 needs Python 3.12 or newer. On 3.10 or 3.11 do one of these.

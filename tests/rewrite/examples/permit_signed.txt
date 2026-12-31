@@ -1,0 +1,5 @@
+EXAMPLES = [
+    Example("Signed", [draw(Permit, "P", signed=True)]),
+    Example("Not signed", [draw(Permit, "P", signed=False)], fails("P", 1)),
+    Example("Unknown", [draw(Permit, "P")], no_verdict("P", "missing_value")),
+]

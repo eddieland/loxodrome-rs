@@ -31,7 +31,7 @@ Try a 19 km bank and a very short edge near the 17.1 km mark. Use the park's sli
 ```bash
 uv run python - <<'PY'
 from pathlib import Path
-from loxodrome.rules import core, meters, nearest_gap
+from loxodrome.rules import core, m, nearest_gap
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Map
 
@@ -45,7 +45,7 @@ rows = {"crs": "OGC:CRS84", "slide": [
 on = Map.of_rows(schema, rows)
 first, second = core.things(schema.kinds.index(Slide))
 core.begin(first, -1)
-reading = nearest_gap(Slide(first), Slide(second)).at(meters(17100))
+reading = nearest_gap(Slide(first), Slide(second)).at(m(17100))
 print("Profile", round(reading.value.count("mm"), 3), "mm")
 print("Between pins", round(reading.at.distance_to(reading.beside).count("mm"), 3), "mm")
 on.close()

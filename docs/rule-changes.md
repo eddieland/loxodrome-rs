@@ -4,6 +4,8 @@ Append one line when a stable promise changes. Use the form below. Include a
 command for every edit that can be automated. Keep the old entries.
 
 Run `lox upgrade FOLDER` to see a diff. Only `--write` edits files.
+It repairs what examples expect. To bring a rule from 0.1.1 to plain checks
+by hand, see [old and new side by side](rewrite-0.2.md).
 It reads source without importing it. Check the drawing before applying a
 change. A rule may give a reason on purpose.
 
@@ -37,4 +39,5 @@ cannot make. To check a committed change locally, run
 - A search can no longer pass silently with undrawn neighbours because their distance is unknown. Update only rules meant to consider the drawn subset, by choosing `near_drawn` or `nearDrawn` by hand. [Old modules get the correction too](rule-stability.md#repaired-wrong-pass-in-011).
 - Update hosts before rebuilding rules for 0.2.0 because 0.1.1 sets a format 4 module aside with `Rule format 4 is unsupported, rebuild for format 3.` On a kept run with such a module, 0.1.1 replay reports a different answer and exits 1. Its `explain` says `Unknown rule` and exits 0. This is no pass. If the run recorded skips, 0.1.1 refuses the kept settings and exits 2. A new host can still replay format 3.
 - Rebuild every pair rule in format 4, including numeric checks. The 0.1.1 host cannot load the `near_pair` import or the `distance_limits` declaration. The new host still reads and replays format 3 rules from 0.1.1.
+- A rule that returns `Result` never rounds a recorded number to whole base units because a rounded number could pass an exact limit, while a rule written for 0.1.1 keeps its rounding and its verdicts when you build it again.
 - Update report readers to check for `"measured" in finding` before reading `finding["measured"]` because a decision without a number omits that key. Display `finding["reason"]` for the failed decision.

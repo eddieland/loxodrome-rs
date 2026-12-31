@@ -1,6 +1,6 @@
 # no number in either place
 # beside it, a .toml file with: nothing
-# line 15: max_tether_mm has no number, here or in a .toml file
+# line 15: max_tether_mm has no number, here or in a .toml file. Take number and why from the old rule or its file in version control and write limit(mm(…), round_to=mm(1), why="…")
 # seen by mypy: no
 from loxodrome.rules import Length
 

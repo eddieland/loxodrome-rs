@@ -23,6 +23,8 @@ Start with the short trace. Follow the first difference.
   single gap on its parent. Breaches on other targets stand.
 - Wrong reading? Check selected row, units, rounding and pin. Read
   unknown fields directly. A zero fallback can turn a gap into a pass.
+- No reading? A rule can answer `Fail("not signed")` without a number. The
+  finding has a `reason`. Expect that text in `fails`.
 - Right reading? Check the winning limit's file and line. A profile
   overrides map settings. Examples keep the defaults.
 

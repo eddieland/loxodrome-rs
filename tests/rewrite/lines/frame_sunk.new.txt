@@ -1,0 +1,17 @@
+@rule("frame.sunk", version=1, severity="warning", reach=meters(1))
+def frame_sunk(frame: Frame, min_depth_mm: AtLeast[Length] = limit(mm(600), round_to=mm(1), why="Below the frost")) -> Result:
+    """Does each post under a frame reach deep enough?"""
+    for post in near(Post, frame, meters(1)):
+        if not post.knows(Post.depth):
+            return Gap("cannot_measure", post)
+        emit(post, check(post.depth >= min_depth_mm, at=post.place()))
+    return Done()
+
+
+FRAME = draw(Frame, "F", [(0, 0), (4, 0)])
+LOW = draw(Post, "P", [(1, 0)], depth=mm(599))
+EXAMPLES = [
+    Example("Deep", [FRAME, draw(Post, "P", [(1, 0)], depth=mm(600))]),
+    Example("Low", [FRAME, LOW], fails("F@P", mm(599), at=(1, 0))),
+    Example("One unknown", [FRAME, LOW, draw(Post, "Q", [(3, 0)])], no_verdict("F", "cannot_measure")),
+]

@@ -94,7 +94,13 @@ def compile_rule(
 class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
-    def __init__(self, use: Path, files: list[Path], validate: Callable[[list[Path]], int]) -> None:
+    def __init__(
+        self,
+        use: Path,
+        files: list[Path],
+        validate: Callable[[list[Path]], int],
+        load: Callable[[Path, dict[Path, str]], Use] = Use.collect,
+    ) -> None:
         self.errors: dict[Path, str] = {}
         self.reused = 0
         self.compiler = _digest(Path(_loxodrome_rs.__file__))
@@ -105,7 +111,7 @@ class Folder:
             for start in range(0, len(python), _BATCH):
                 _check(python[start : start + _BATCH], validate, self.errors)
             with redirect_stdout(sys.stderr):
-                loaded = Use.collect(use, self.errors)
+                loaded = load(use, self.errors)
             # Only a Python rule asks for it.
             self.schema = loaded.schema  # pyrefly: ignore[possibly-uninitialized-attribute]
             self.rules = {r.file: r for r in loaded.rules}

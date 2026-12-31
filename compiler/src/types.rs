@@ -51,6 +51,10 @@ pub enum Type {
   Int,
   Float,
   Bool,
+  /// A direction in millidegrees. Only a turn has an ordering.
+  Bearing,
+  /// A level above the datum, in micrometres.
+  Height,
   /// A number of base units.
   Quantity(Named),
   /// Number of a text on the map, or below 0 for one that is only in the rule.
@@ -121,7 +125,7 @@ impl Type {
   pub fn slots(&self) -> Vec<ValType> {
     match self {
       Self::Int => vec![ValType::I64],
-      Self::Float | Self::Quantity(_) => vec![ValType::F64],
+      Self::Float | Self::Bearing | Self::Height | Self::Quantity(_) => vec![ValType::F64],
       Self::Tuple(all) => all.iter().flat_map(Self::slots).collect(),
       Self::Maybe(of) => [vec![ValType::I32], of.slots()].concat(),
       Self::Nothing | Self::Unknown => vec![],
@@ -185,7 +189,7 @@ impl Type {
 
   /// Whether one value of it can come before another.
   pub const fn has_order(&self) -> bool {
-    matches!(self, Self::Int | Self::Float | Self::Quantity(_))
+    matches!(self, Self::Int | Self::Float | Self::Height | Self::Quantity(_))
   }
 
   /// The type that holds values of both, if there is one.

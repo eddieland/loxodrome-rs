@@ -88,7 +88,7 @@ def swing_room(swing: Swing) -> Measured:
 Add a gap case to the rule's examples when you add a property it reads. In this case `draw_swing` leaves the `seats` field out when its third argument is `None`.
 
 ```python
-Example("Nobody counted the seats", [draw_swing("A", meters(1), None)], no_verdict("A", "missing_value"))
+Example("Nobody counted the seats", [draw_swing("A", m(1), None)], no_verdict("A", "missing_value"))
 ```
 
 The playground already has this property, rule and example. From the repository root run the line for your language to see the result.
@@ -147,6 +147,13 @@ A parent kind has no row table or kind number. In [`tests/park`](https://github.
 Use the names in the current schema. When a name changes, update the maps, profiles and rules together. A property outside the schema rejects its row, since ignoring a spelling mistake could change a verdict. An unknown kind refuses the snapshot. A newer schema may change which rules or reverse links cover a whole table. See [[Engine]].
 
 **The check of the schema is stricter than any one language.** Names must work in all three languages. Reserved words and names that collide in camel case are refused. The `about` text becomes the comment above the generated type. Each quantity has exactly one unit that counts 1, the smallest. Values are kept in that one.
+
+A column holding Duration, AreaSize, Speed, Slope or Angle can use the
+[default units](https://github.com/eddieland/loxodrome-rs/blob/main/docs/units.md).
+An explicit quantity table takes precedence. The reader includes default
+tables used by columns and measurement signatures in the layout. For a
+rule alone it supplies missing tables after checking the layout digest.
+That keeps the serialized layout of existing maps unchanged.
 
 **A decimal half step can move when the unit changes.** The engine reads a row number as a binary floating-point value, multiplies by the unit factor and rounds to the nearest whole base unit. An exact half goes away from zero. For example, `500.5 um` gives 501 µm. Both `0.5005 mm` and `0.0005005 m` give a product just below 500.5 and round to 500 µm. The same happens with the opposite sign. If the decimal tie must be exact, round once in decimal before writing the row and supply `501` in `um`.
 

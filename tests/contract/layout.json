@@ -1,0 +1,155 @@
+{
+  "format": 3,
+  "crs": "OGC:CRS84",
+  "name": "yard",
+  "version": 3,
+  "limits_by": ["age_group"],
+  "shared": {},
+  "quantities": {
+    "Length": {"um": 1.0, "mm": 1000.0, "cm": 10000.0, "m": 1000000.0, "km": 1000000000.0, "in": 25400.0, "ft": 304800.0},
+    "Weight": {"g": 1.0, "kg": 1000.0}
+  },
+  "kinds": [
+    {
+      "name": "post",
+      "class": "Post",
+      "number": 0,
+      "about": "It stands in the ground.",
+      "is": [],
+      "properties": [
+        {
+          "number": 0,
+          "name": "geometry",
+          "type": "point",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "Where it stands.",
+          "required": true,
+          "severity": "error"
+        },
+        {
+          "number": 1,
+          "name": "carries",
+          "type": "swing",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "several",
+          "at_least": 0,
+          "reverse_of": "posts",
+          "about": "What hangs from it."
+        }
+      ]
+    },
+    {
+      "name": "swing",
+      "class": "Swing",
+      "number": 1,
+      "about": "It hangs between posts.",
+      "is": [],
+      "properties": [
+        {
+          "number": 2,
+          "name": "geometry",
+          "type": "line",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "Its bar.",
+          "required": true,
+          "severity": "error"
+        },
+        {
+          "number": 3,
+          "name": "posts",
+          "type": "post",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "several",
+          "at_least": 1,
+          "reverse_of": null,
+          "about": "What it hangs from."
+        },
+        {
+          "number": 4,
+          "name": "age_group",
+          "type": "str",
+          "unit": null,
+          "optional": true,
+          "choices": ["toddlers", "all"],
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "Who it is made for."
+        },
+        {
+          "number": 5,
+          "name": "seats",
+          "type": "int",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "How many can sit."
+        },
+        {
+          "number": 6,
+          "name": "load",
+          "type": "Weight",
+          "unit": "kg",
+          "optional": true,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "What hung from it as a test."
+        }
+      ]
+    },
+    {
+      "name": "mat",
+      "class": "Mat",
+      "number": 2,
+      "about": "It lies below a swing.",
+      "is": [],
+      "properties": [
+        {
+          "number": 7,
+          "name": "geometry",
+          "type": "polygon",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "What it covers, if anybody drew it.",
+          "required": false,
+          "severity": "error"
+        }
+      ]
+    }
+  ],
+  "digest": "03f8da6f56b12168",
+  "words": {},
+  "measures": {
+    "sag": {
+      "takes": ["Swing", "whole number"],
+      "gives": "Length",
+      "may_be_none": true,
+      "names": ["swing", "seats"],
+      "about": "How far its bar bends.",
+      "edition": "5b1e0c9d7a3f2468"
+    }
+  }
+}

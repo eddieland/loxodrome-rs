@@ -1,0 +1,16 @@
+@rule("chute.beside", version=1, each=pairs(Chute, within=m(2)), severity="warning")
+def chute_beside(
+    chute: Chute,
+    other: Chute,
+    min_gap_mm: AtLeast[Length] = limit(mm(1000), round_to=mm(1), why="Room to walk between"),
+) -> Result:
+    """Is there room between two chutes?"""
+    gap = nearest_gap(chute, other).min()
+    return check(gap.value >= min_gap_mm, at=gap.at)
+
+
+A = draw(Chute, "A", [(0, 0), (4, 0)])
+EXAMPLES = [
+    Example("Room", [A, draw(Chute, "B", [(2, 1), (2, 5)])]),
+    Example("Too close", [A, draw(Chute, "B", [(2, 0.9), (2, 5)])], fails("A@B", mm(900), at=(2, 0))),
+]

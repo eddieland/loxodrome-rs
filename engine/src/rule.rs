@@ -475,8 +475,16 @@ impl Unit {
           of.to_owned()
         }
       };
+      let hint = match (&*self.of, &*of) {
+        // Python has a word of its own for these two. Any other unit is written
+        // out.
+        ("Length", "") if ["mm", "m"].contains(&&*self.name) => format!(". Give it the unit: {}({value})", self.name),
+        (quantity, "") => format!(". Give it the unit: {quantity}({value}, \"{}\")", self.name),
+        ("", _) => ". Write the number alone".to_owned(),
+        _ => String::new(),
+      };
       return Err(format!(
-        "the limit is a {}, and this is a {}: {value}",
+        "the limit is a {}, and this is a {}: {value}{hint}",
         says(&self.of),
         says(&of)
       ));
@@ -568,7 +576,7 @@ impl Section {
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
     if format == FORMAT {
       for example in &section.examples {
-        example.check_findings(section.rule.limit.is_none())?;
+        example.check_findings(section.rule.limit.as_ref())?;
       }
       let pair = section.pair_search();
       if pair && section.rule.reach.is_none() {
@@ -653,6 +661,17 @@ impl Section {
         return Err(format!(
           "{id} was built with another edition of the measurement {name}, so rebuild it."
         ));
+      }
+    }
+    if section.format == 3 {
+      let limit = section.rule.limit.as_ref().and_then(|limit| limit.value["of"].as_str());
+      let numbers = section.rule.numbers.iter().filter_map(|number| number.of.as_deref());
+      if let Some(of) = limit
+        .into_iter()
+        .chain(numbers)
+        .find(|of| schema.newer_units.contains(of))
+      {
+        return Err(format!("{of} is a new kind of unit and needs rule format 4"));
       }
     }
     section.rule.check_numbers(schema)?;

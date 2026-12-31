@@ -22,6 +22,26 @@ fn on() -> Value {
   signed(schema)
 }
 
+#[test]
+fn a_bare_number_gets_a_unit_that_can_be_written() {
+  let schema = crate::schema::Schema::default();
+  for (name, of, says) in [
+    ("mm", "Length", "mm(3)"),
+    ("m", "Length", "m(3)"),
+    ("cm", "Length", "Length(3, \"cm\")"),
+    ("ft", "Length", "Length(3, \"ft\")"),
+    ("kg", "Weight", "Weight(3, \"kg\")"),
+  ] {
+    let unit = crate::rule::Unit {
+      name: name.into(),
+      of: of.into(),
+      factor: 1.0,
+    };
+    let said = unit.count(&schema, &json!(3)).unwrap_err();
+    assert!(said.ends_with(&format!(". Give it the unit: {says}")), "{said}");
+  }
+}
+
 /// Things are wide enough. In the corner of `z` others will do.
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
@@ -881,9 +901,7 @@ fn damaged_rules_are_refused_and_nothing_breaks() {
     "\"mm\"",
     "true",
   ];
-  let mut opened = 0;
-  // The stricter section format refuses more mutations before they can be
-  // judged.
+  let mut damaged = Vec::new();
   for _ in 0..5000 {
     let mut all: Vec<&str> = whole.split_inclusive([',', ':', '[', '{', '}', ']']).collect();
     for _ in 0..=next(2) {
@@ -894,18 +912,35 @@ fn damaged_rules_are_refused_and_nothing_breaks() {
         _ => parts[next(parts.len())],
       };
     }
-    let Ok(rule) = open_rule(&on().to_string(), &all.concat(), "", "") else {
-      continue;
-    };
-    opened += 1;
-    let _ = rule_facts(rule);
-    for at in 0..example_count(rule).unwrap_or(8) {
-      if example_open(rule, at).is_ok() {
-        judge(rule, &[0, 2, 3], width);
-        let _ = example_differs(rule, at);
+    damaged.push(all.concat());
+  }
+  // The stricter section format refuses more mutations before they can be
+  // judged.
+  let opened = |damaged: &[String]| {
+    let mut opened = 0;
+    for text in damaged {
+      let Ok(rule) = open_rule(&on().to_string(), text, "", "") else {
+        continue;
+      };
+      opened += 1;
+      let _ = rule_facts(rule);
+      for at in 0..example_count(rule).unwrap_or(8) {
+        if example_open(rule, at).is_ok() {
+          judge(rule, &[0, 2, 3], width);
+          let _ = example_differs(rule, at);
+        }
       }
     }
-  }
+    opened
+  };
+  // Each thread has an engine of its own.
+  let opened: i32 = std::thread::scope(|threads| {
+    let parts: Vec<_> = damaged
+      .chunks(1250)
+      .map(|part| threads.spawn(|| opened(part)))
+      .collect();
+    parts.into_iter().map(|part| part.join().unwrap()).sum()
+  });
   assert!(opened > 50, "{opened}");
 }
 
