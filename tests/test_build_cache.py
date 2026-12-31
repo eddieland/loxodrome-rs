@@ -202,3 +202,28 @@ def test_make_reuses_the_measurements_until_their_source_changes(
         assert calls == expected
         if not expected:
             source.write_text("sand and rope")
+
+
+def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:
+    shutil.copy("Makefile", tmp_path)
+    for path in ("pnpm-lock.yaml", "node_modules/.modules.yaml", "park/rules/post_clear.ts"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).touch()
+    (tmp_path / "target/debug").mkdir(parents=True)
+    (tmp_path / "target/try/park").mkdir(parents=True)
+    for tool in ("cargo", "node", "target/debug/lox-schema", "target/debug/lox-compile"):
+        script = tmp_path / tool
+        script.write_text('#!/bin/sh\necho "${0##*/} $1" >> calls\n')
+        script.chmod(0o755)
+    subprocess.run(
+        ["make", "-s", "foreign", "rule=park/rules/post_clear.ts"],
+        cwd=tmp_path,
+        env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}"),
+        check=True,
+    )
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert [line for line in calls if line.startswith("cargo ")] == ["cargo build"]
+    assert [line for line in calls if line.startswith("lox-schema ")] == [
+        f"lox-schema {step}" for step in ("typescript", "layout", "python", "fill", "times")
+    ]
+    assert calls[-1].startswith("lox-compile ")

@@ -3,7 +3,7 @@ WASM := target/wasm32-unknown-unknown/small
 # Compile fixtures with the same command that builds a user's rule.
 module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
-times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
+times = $(schema) times $(1)/schema.toml $(2)
 rule_settings = $(1)/rules/$(2).toml
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
 # A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
@@ -20,11 +20,12 @@ measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-
 # The same from a rule in TypeScript: `build.mjs` checks it and reads it, and the compiler of rules in Python does the
 # rest. The folder, the name of the file, what to write, what the files between are called, and `--lines` or nothing.
 schema = cargo run -q --locked -p loxodrome-schema --
+ts_compiler = cargo run -q --locked -p loxodrome-compiler --
 typescript = $(schema) layout $(1)/schema.toml > $(4).schema.json && $(schema) python $(1)/schema.toml > $(4).kinds.py \
 	&& node typescript/build.mjs $(4).schema.json $(1) $(1)/rules/$(2).ts $(4) \
 	&& $(schema) fill $(1)/schema.toml $(4).said.json $(call rule_settings,$(1),$(2)) > $(4).ts.json \
 	&& times=$$($(call times,$(1),$(4).ts.json)) \
-	&& cargo run -q --locked -p loxodrome-compiler -- $(5) $(4).tree.json $(4).kinds.py $(4).ts.json $(3) $$times
+	&& $(ts_compiler) $(5) $(4).tree.json $(4).kinds.py $(4).ts.json $(3) $$times
 script = $(call typescript,$(1),$(2),$(3),target/$(2))
 
 # One rule: its folder, the name of its file, a map for that folder, and the crate with the measurements of its schema.
@@ -72,6 +73,10 @@ foreign-plain:
 	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
 	@$(call measures,$(use),$(own))
+# For a TypeScript edit, ask Cargo once for both tools. The schema,
+# declaration, budget and compiler must all come from that build.
+foreign foreign-try foreign-lines: private schema = target/debug/lox-schema
+foreign foreign-try foreign-lines: private ts_compiler = target/debug/lox-compile
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
 foreign-try: profiled = $(trying)/$(one)
@@ -148,7 +153,8 @@ node_modules/.modules.yaml: pnpm-lock.yaml
 
 .PHONY: kinds
 kinds: node_modules/.modules.yaml
-	@test ! -f "$(rule)" || $(schema) typescript $(use)/schema.toml > $(use)/kinds.ts
+	@test ! -f "$(rule)" || { cargo build -q --locked --target-dir target -p loxodrome-schema -p loxodrome-compiler --bins \
+	  && target/debug/lox-schema typescript $(use)/schema.toml > $(use)/kinds.ts; }
 
 .PHONY: types
 types: node_modules/.modules.yaml ## Print the kinds for TypeScript, and check the types of its rules
