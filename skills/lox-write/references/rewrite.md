@@ -73,9 +73,10 @@ A distance that can only shrink was `upper_bound`, so `could_grow` is wrong for 
 - **Everything else** stays, `frame.name_in_finding()` included. A constant
   reading goes into `check` like any other, `check(mm(0) >= min_room_mm)`.
 - **Measurements** stay, `chute.geometry.height_at(place)`, `nearest_gap`, `heights`
-  and `.distance_to(…)` included. `height_at(chute, place)` gives a `Height` for
-  `AtMost[Height]`, or `.above_datum()` for a length. Two subtracted are a length. So do `reach=`, `horizon=` and an `emit`
+  and `.distance_to(…)` included. So do `reach=`, `horizon=` and an `emit`
   without a `lambda`.
+- **Heights** need no change. The new `height_at(chute, place)` gives a `Height`
+  for `AtMost[Height]`, or with `.above_datum()` a length. Two subtracted are a length.
 - **A yes or no** changes the report. The finding has a `reason` and no
   `measured`, and `fails("P", 1)` becomes `fails("P", "not signed")`. If somebody
   reads the number or a profile sets it, keep the count.

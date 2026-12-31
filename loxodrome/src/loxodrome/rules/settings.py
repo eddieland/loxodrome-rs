@@ -272,7 +272,9 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 _check_imports(file, tree, call, imports)
                 literal.millimetres = set()
-                if not numbers and any(plain.is_call(node, "check", "Pass", "Fail") for node in ast.walk(judge)):
+                if not numbers and any(
+                    plain.is_call(node, "check", "Pass", "Fail") and node.func.id in imports for node in ast.walk(judge)
+                ):
                     raise SchemaError(f"{file}:{judge.lineno}: a plain check returns Result. Write -> Result here")
                 return _inline(literal, call, numbers)
         if len(calls) > 1:

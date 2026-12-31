@@ -1,5 +1,5 @@
 # a unit that the name does not end in
-# line 14: max_tether_mm is given in m. Write it in the unit of its name, mm(…), because reports show the bare number. Another unit rounds differently and needs a name ending in _m
+# line 14: max_tether_mm is given in m. Write it in the unit of its name, mm(1500), because reports show the bare number. Another unit rounds differently and needs a name ending in _m
 # seen by mypy: no
 from loxodrome.rules import Length, meters, mm
 

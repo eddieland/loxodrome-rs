@@ -5,7 +5,7 @@
 | Cannot import `kinds` | With `from kinds import Bin`, run in the folder with `schema.toml`. For `from park.kinds import Bin`, run in its parent with paths starting at `park/`. Use the same directory for every command. |
 | Build error | Check the schema, generated imports, id, settings names and compiler's suggested replacement. Rebuild matching modules and measurements together. |
 | “must return check(…)”, “is no yes or no” or “would drop a comparison” | A limit in the signature is only compared inside the returned `check`, all limits in one call with commas. Remove the `if`, `and`, `Pass()` or `Measured` that the line names. |
-| “say how it compares” | Add `round_to=mm(1)` to round the reading as older rules did, or `exact=True`. |
+| “say how it compares” | Add `round_to=` one step in the unit of the name, such as `mm(1)`, to round the reading as older rules did, or `exact=True`. |
 | Example differs | Check expected key, pin and reading independently. A `look` can mean another limit still passes. Add the nearest failure. |
 | Example says `everything passes` | A pass and a skip can both say this. The wrong expectation stops the rule. Follow the steps below. |
 | No comparison | Check kind, job, rejected row, disabled exception and empty search. Copy the exact key including target and station. |
