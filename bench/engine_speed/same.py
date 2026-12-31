@@ -1,10 +1,10 @@
-"""Judge every map of the repository, and invented ones, with two builds of lox-judge. Each report must have the same bytes.
+"""Judge every map of the repository, and invented ones, with two builds of lox-judge. The bytes must be the same.
 
-    make types measures
-    .venv/bin/python bench/engine_speed/same.py OLD NEW [COUNT]
+    make measures
+    uv run --locked python -m bench.engine_speed.same OLD NEW [COUNT]
 
 COUNT is how many parks to take from tests/hunt/maps.py, whole and with damage. Passes with their readings are in every
-report. Each map runs with one worker, and in turn with four workers, with batches on disk and with a low limit of steps.
+report. Each map runs with one worker, and in turn with four workers, batches on disk, a low limit of steps or as text.
 """
 
 import itertools
@@ -15,21 +15,30 @@ import sys
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 from loxodrome.rules import core
-from loxodrome.rules.load import Use
+from loxodrome.rules.load import Loaded, Use
 
 from tests.hunt.maps import park_map
 
 FOLDERS = ["tests/park", "tests/frozen", "tests/survey", "tests/notices", "example/playground", "example/nightly"]
+PLAIN = "tests/plain"
 OUT = Path("target/speed/same")
 
 
 def modules(folder: str) -> tuple[Path, list[str]]:
     """Compile the Python rules of a folder once."""
-    use = Use(Path(folder))
+    if folder == PLAIN:
+        # They have the names of rules of the park, so they get runs of their own.
+        use = copy(Use(Path("tests/park")))
+        files = sorted(Path(PLAIN, "rules").glob("*.py"))
+        use.rules = [Loaded(import_module(".".join(one.with_suffix("").parts)), one) for one in files]
+    else:
+        use = Use(Path(folder))
     out = OUT / folder.replace("/", "_")
     out.mkdir(parents=True, exist_ok=True)
     (out / "schema.json").write_text(use.schema.layout)
@@ -37,8 +46,9 @@ def modules(folder: str) -> tuple[Path, list[str]]:
     for one in use.rules:
         said, module = out / f"{one.file.stem}.json", out / f"{one.file.stem}.wasm"
         said.write_text(one.said(use.schema))
-        if not core.command("compile", [str(one.file), str(said), str(module), "1"]):
-            built.append(str(module))
+        if core.command("compile", ["--kinds", use.schema.module.__name__, str(one.file), str(said), str(module), "1"]):
+            raise SystemExit(f"{one.file} does not compile")
+        built.append(str(module))
     return out / "schema.json", built
 
 
@@ -74,6 +84,8 @@ def main() -> None:
             file.write_text(json.dumps(rows))
             maps["tests/park"].append(str(file))
     maps["tests/park"] += [str(one) for one in sorted(Path("target/bench").glob("*[a-z].json")) if "." not in one.stem]
+    maps["tests/park"].append("bench/history/dangling.json")
+    maps[PLAIN] = maps["tests/park"]
     ways = itertools.cycle([["--jobs", "4"], ["--spill"], ["--rule-steps", "20000"], ["--text"]])
     todo = []
     for folder, files in maps.items():
@@ -95,7 +107,7 @@ def main() -> None:
         return folder, file, way, run(old, way, rest), run(new, way, rest)
 
     with ThreadPoolExecutor(4) as pool:
-        for folder, file, way, one, other in pool.map(both, todo):
+        for _, file, way, one, other in pool.map(both, todo):
             if one != other:
                 (OUT / "old").write_bytes(one[1] + one[2])
                 (OUT / "new").write_bytes(other[1] + other[2])

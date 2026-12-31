@@ -24,7 +24,16 @@ RULES = sorted((USE / "modules").glob("*.wasm"))
 
 def once(program: str, path: str, jobs: str, more: list[str]) -> dict[str, float | str]:
     """One process, from its start to its end."""
-    command = [*shlex.split(program), "--timings", "--jobs", jobs, *more, str(USE / "schema.json"), path, *map(str, RULES)]
+    command = [
+        *shlex.split(program),
+        "--timings",
+        "--jobs",
+        jobs,
+        *more,
+        str(USE / "schema.json"),
+        path,
+        *map(str, RULES),
+    ]
     start = time.monotonic()
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     # Read on another thread than the one that waits, since either pipe can fill up.
@@ -86,7 +95,9 @@ def main() -> None:
                 print(row, flush=True)
             for part in filter(None, os.environ.get("PARTS", "").split(",")):
                 keys = [key for key in said[names[0]][0] if key.startswith(part)]
-                table = {k: [statistics.median(float(one[k]) for one in said[name]) * 1e3 for name in names] for k in keys}
+                table = {
+                    k: [statistics.median(float(one[k]) for one in said[name]) * 1e3 for name in names] for k in keys
+                }
                 for key, row in sorted(table.items(), key=lambda item: -max(item[1]))[:14]:
                     print(f"    {key:28}" + "".join(f"{ms:9.0f} ms" for ms in row), flush=True)
 
