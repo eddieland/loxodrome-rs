@@ -83,6 +83,22 @@ struct Drawn {
   malformed: Option<Box<Value>>,
 }
 
+impl From<Value> for Drawn {
+  fn from(row: Value) -> Self {
+    match row {
+      Value::Object(mut values) => Self {
+        id: values.remove("id").unwrap_or_default(),
+        values,
+        malformed: None,
+      },
+      other => Self {
+        malformed: Some(Box::new(other)),
+        ..Self::default()
+      },
+    }
+  }
+}
+
 /// The original fields except the id. Keep the named drawing verbatim:
 /// an invalid height and an unmeasured sample share a storage sentinel.
 pub(crate) type Repair = Row;
@@ -384,6 +400,17 @@ fn numbers(
   Cells::Numbers(values.iter().enumerate().map(number).collect())
 }
 
+/// No claimant of an id is the right one, whichever comes first.
+fn refuse_repeated(batch: &Batch<'_>, bad: &mut Defects, is_repeated: impl Fn(&str) -> bool) {
+  for (i, &id) in batch.ids.iter().enumerate() {
+    if !id.is_empty() && is_repeated(id) {
+      bad
+        .rows
+        .insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
+    }
+  }
+}
+
 /// How many of the smallest unit one declared unit represents.
 fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> {
   let known = |units: &std::collections::HashMap<String, f64>| {
@@ -413,26 +440,30 @@ pub(crate) fn whole(count: f64) -> f64 {
 /// Things that changed, and those that rows came for.
 pub type Changed = (Vec<Thing>, Vec<Thing>);
 
-/// Open a native JSON snapshot, batching clean rows on large mixed maps.
-/// Observe link rebuilding as in [edit_observed]. A failed attempt never
-/// becomes visible to a caller.
+/// Open a native JSON snapshot. Of a large one, rows become JSON values only
+/// a batch at a time, also next to defects. Observe link rebuilding as in
+/// [edit_observed]. A failed attempt never becomes visible to a caller.
 ///
 /// # Errors
 /// As [Map::new] or [edit].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce() -> F) -> Result<Map, String> {
   let mut map = Map::new(schema)?;
-  if text.len() >= 1 << 20 && map.schema.properties.iter().any(|p| !p.geometry()) {
-    if snapshot::read(&mut map, text).is_some() {
+  if text.len() >= 1 << 20 {
+    // Tables of plain lines have a faster reader, which takes no defects.
+    if map.schema.properties.iter().all(Property::geometry)
+      && let Some(given) = named::simple(&map.schema, text)
+    {
+      apply(&mut map, &Input::default(), given, before_links)?;
+      return Ok(map);
+    }
+    if let Some(mut map) = snapshot::open(&map.schema, text) {
       map.edit = 1;
       let after_links = before_links();
       map.connect();
       after_links();
       return Ok(map);
     }
-    let schema = (*map.schema).clone();
-    drop(map);
-    map = Map::new(schema)?;
   }
   edit_observed(&mut map, text, before_links)?;
   Ok(map)
@@ -502,21 +533,26 @@ pub fn edit_observed<F: FnOnce()>(
     all.header.values_mut().for_each(Value::sort_all_objects);
     read(&map.schema, &all)?
   };
+  apply(map, &all, given, before_links)
+}
+
+fn window(map: &Map, claim: &Value) -> Result<Option<crate::map::Window>, String> {
+  if claim.is_null() {
+    return Ok(None);
+  }
+  let window = crate::map::Window::read(map, claim).map_err(|why| format!("covers: {why}"))?;
+  Ok(Some(window))
+}
+
+fn apply<F: FnOnce()>(
+  map: &mut Map,
+  all: &Input,
+  given: Given<'_>,
+  before_links: impl FnOnce() -> F,
+) -> Result<Changed, String> {
   // An omitted header leaves a live window alone. Replace it atomically
   // with the edit, or explicitly return to a complete map with null.
-  let window = all
-    .header
-    .get("covers")
-    .map(|value| {
-      if value.is_null() {
-        Ok(None)
-      } else {
-        crate::map::Window::read(map, value)
-          .map(Some)
-          .map_err(|why| format!("covers: {why}"))
-      }
-    })
-    .transpose()?;
+  let window = all.header.get("covers").map(|claim| window(map, claim)).transpose()?;
   let Given { mut tables, removed } = given;
   let mut edited = HashSet::with_capacity(tables.iter().map(|(t, _)| t.ids.len()).sum());
   let mut repeated = HashSet::new();
@@ -529,13 +565,7 @@ pub fn edit_observed<F: FnOnce()>(
   }
   if !repeated.is_empty() {
     for (batch, bad) in &mut tables {
-      for (i, &id) in batch.ids.iter().enumerate() {
-        if repeated.contains(id) && !id.is_empty() {
-          bad
-            .rows
-            .insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
-        }
-      }
+      refuse_repeated(batch, bad, |id| repeated.contains(id));
     }
   }
   // Nothing can fail after this point.
