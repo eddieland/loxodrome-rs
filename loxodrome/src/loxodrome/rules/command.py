@@ -9,8 +9,9 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Sequence
+from contextlib import chdir
 from pathlib import Path
-from typing import NoReturn, override
+from typing import TYPE_CHECKING, NoReturn, override
 
 from loxodrome import output
 from loxodrome.completion import SHELLS, script
@@ -18,6 +19,9 @@ from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
+
+if TYPE_CHECKING:
+    from loxodrome.rules.unwritten import Unwritten
 
 
 class _ShowHelp(Exception):
@@ -248,7 +252,7 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "Use zsh in place of bash, or lox completion fish --text | source.\n"
         )
     if name == "watch":
-        prefix = "JSON writes one document per line for each save. Use --once for one answer.\n"
+        prefix = f"{parser.epilog}\nJSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
@@ -330,12 +334,19 @@ def _dispatch(given: argparse.Namespace) -> int:
 
 
 def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules.unwritten import unwritten
+
+    with unwritten() as judge:
+        return _checked(given, judge)
+
+
+def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
     from loxodrome.rules import build
     from loxodrome.rules.check import check
 
     folder = build._relative(given.use)
     names = [os.path.relpath(name) if name.endswith(".py") else name for name in given.rule]
-    judged = build.checked(folder, names)
+    judged = judge.checked(folder, names)
     errors: dict[Path, str] = {}
     if names or judged.errors or not judged.rules:
         # Load what judge refuses too. Its own message can be the better advice.
@@ -347,7 +358,10 @@ def _check(given: argparse.Namespace) -> int:
     def add_refusal(file: Path, wrong: list[str]) -> list[str]:
         """Only what passed the judge's own loader, type checker and compiler can be ok."""
         why = "" if file in judged.rules else judged.errors.get(file, "not checked, give its path")
-        return [*wrong, why] if why and why not in wrong else wrong
+        if why:
+            after = " (after Ruff rewrites the file)" if file in judge.texts else ""
+            wrong = [*(text for text in wrong if text != why), why + after]
+        return [judge.named(text) for text in wrong]
 
     given.result = dict(
         schema=dict(
@@ -379,7 +393,9 @@ def _check(given: argparse.Namespace) -> int:
         given.result["rules"].append(
             dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
         )
-        given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
+        with chdir(judge.project):
+            # Find an example's line in the author's text.
+            given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
         failed += bool(wrong)
         if given.structured:
             continue

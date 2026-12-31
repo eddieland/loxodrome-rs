@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -124,6 +126,7 @@ CASES = {
     "hyphen": Case({"shared.py": "level = 800"}, filename="bin-fill.py"),
 }
 CLI = [sys.executable, "-m", "loxodrome.rules.command"]
+AFTER = " (after Ruff rewrites the file)"
 JUDGE = ["judge", ".", "--map", "map.json", "--json"]
 
 
@@ -150,7 +153,9 @@ def prepare(folder: Path, case: Case, tool: list[str]) -> None:
 
 def verdicts(folder: Path, tool: list[str] = CLI) -> tuple[dict[str, bool], dict[str, Any]]:
     """What check says of each rule once judge has said the same, and the judge's report."""
+    before = {file: file.read_bytes() for file in folder.rglob("*.py")}
     checked = subprocess.run([*tool, "--json", "check", "."], cwd=folder, capture_output=True, text=True)
+    assert before == {file: file.read_bytes() for file in before}
     answer = json.loads(checked.stdout)
     said = {rule["id"]: rule["ok"] for rule in answer["rules"]}
     judged = subprocess.run([*tool, *JUDGE], cwd=folder, capture_output=True, text=True)
@@ -158,7 +163,9 @@ def verdicts(folder: Path, tool: list[str] = CLI) -> tuple[dict[str, bool], dict
     assert said == dict.fromkeys(report["builds"], True) | {stop["rule"]: False for stop in report["stopped"]}
     assert checked.returncode == int(bool(report["stopped"]))
     for stop in report["stopped"]:
-        assert stop["why"] in [p["message"] for p in answer["cli"]["problems"] if p["file"] == stop["file"]]
+        told = [p["message"] for p in answer["cli"]["problems"] if p["file"] == stop["file"]]
+        # Check names the author's line, and judge the line in the file that it let Ruff rewrite.
+        assert re.sub(r"\d+", "", stop["why"]) in [re.sub(r"\d+", "", m.removesuffix(AFTER)) for m in told], told
     return said, report
 
 
@@ -255,3 +262,80 @@ def test_missing_import_in_script(tmp_path: Path) -> None:
         helper.write('\nif __name__ == "__main__":\n    import absent_from_this_project\n')
     said, report = verdicts(tmp_path)
     assert said == {"bin.fill": False} and "import-not-found" in report["stopped"][0]["why"]
+
+
+# Judge lets Ruff repair these before it loads and compiles the rule.
+REPAIRED = {
+    "nothing": ("", ""),
+    "tabs": ("    ", "\t"),
+    "semicolon": ("\n\n@rule(", "\nLEFT = 1; RIGHT = 2\n\n@rule("),
+    "twice": ("from kinds import Bin\n", "from kinds import Bin\nfrom kinds import Bin\n"),
+    "missing": ("from kinds import Bin\n", "from kinds import Bin\nimport absent_thing  # type: ignore\n"),
+    "raises": ("from kinds import Bin\n", "from kinds import Bin\nfrom broken import x\n"),
+    "inside": ("    return Measured", "    import os\n    return Measured"),
+}
+
+
+@pytest.mark.parametrize("name", REPAIRED)
+def test_ruff_repairs_a_rule_for_judge(tmp_path: Path, name: str) -> None:
+    prepare(tmp_path, Case({"broken.py": "x = 1\nassert x == 2\n"}, "", "800"), CLI)
+    rule = tmp_path / "rules/bin_fill.py"
+    text = rule.read_text().strip() + "\n"
+    rule.write_text(text)
+    run(tmp_path, *JUDGE, code=4)  # Start from what Ruff leaves.
+    rule.write_text(rule.read_text().replace(*REPAIRED[name]))
+    text = rule.read_text()
+    for _ in ("warm", "fresh"):
+        result = subprocess.run([*CLI, "check", "."], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == 0 and rule.read_text() == text, result
+        assert result.stderr.count("judge will let Ruff rewrite rules/bin_fill.py") == int(name != "nothing"), result
+        assert name != "nothing" or not result.stderr
+        assert verdicts(tmp_path)[0] == {"bin.fill": True}
+        rule.write_text(text)
+        forget(tmp_path)
+
+
+def test_ruff_moves_a_type_ignore(tmp_path: Path) -> None:
+    """Judge accepts this rule once, rewrites it, and refuses it from then on."""
+    prepare(tmp_path, Case({}, "", "800"), CLI)
+    rule = tmp_path / "rules/bin_fill.py"
+    helper = '\n\ndef _first(a: int, b: int) -> int:\n    """Take the first."""\n    return a\n\n\n'
+    text = rule.read_text() + helper + f'ONE = _first(1, "{"x" * 110}")  # type: ignore[arg-type]\n'
+    rule.write_text(text)
+    refused = run(tmp_path, "check", ".", code=1)
+    assert f"bin_fill.py:{text.count(chr(10))}: error" in refused and AFTER in refused
+    assert rule.read_text() == text
+    run(tmp_path, *JUDGE, code=4)
+    assert "[arg-type]" in run(tmp_path, *JUDGE, code=1)
+
+
+@pytest.mark.parametrize("command", [["check", "."], JUDGE])
+@pytest.mark.parametrize("where", ["rules/bin_fill.py", "shared.py"])
+def test_type_error_of_the_same_size_in_the_same_second(tmp_path: Path, where: str, command: list[str]) -> None:
+    """mypy keeps only whole seconds. Check must not leave it an answer for the second that still runs."""
+    prepare(tmp_path, Case({"shared.py": "level = 800\n"}), CLI)
+    file = tmp_path / where
+    with file.open("a") as source:
+        source.write("\n\nCOUNT: int = 123\n")
+    good = file.read_text()
+    time.sleep(1.01 - time.time() % 1)
+    file.write_text(good)
+    run(tmp_path, "check", ".")
+    file.write_text(good.replace("123", '"1"'))
+    for _ in range(2):
+        assert "[assignment]" in run(tmp_path, *command, code=1)
+
+
+def test_read_only_checkout(tmp_path: Path) -> None:
+    prepare(tmp_path, Case({}, "", "800"), CLI)
+    run(tmp_path, "layout", ".")  # Only kinds.py has to be there.
+    folders = [tmp_path, *(folder for folder in tmp_path.rglob("*") if folder.is_dir())]
+    try:
+        for folder in folders:
+            folder.chmod(0o555)
+        if os.access(tmp_path, os.W_OK):
+            pytest.skip("this user can write everywhere")
+        assert "ok    bin.fill" in run(tmp_path, "check", ".")
+    finally:
+        for folder in folders:
+            folder.chmod(0o755)

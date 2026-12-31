@@ -34,8 +34,17 @@ Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nurs
 
 `lox check` builds Python rules with the loader, type checker and compiler of
 `judge`, in the same place, so `judge` can reuse the modules. With ids or paths
-it checks and formats only those files. It does not run the built modules.
-Those examples run in `try` and `judge`.
+it checks only those files. It never changes a rule file. If Ruff would, `check`
+tests the text that `judge` will get and names the file, still with exit 0.
+The compiler's lines on stderr then count from that text.
+On a read-only checkout with an up-to-date `kinds.py` it builds in a temporary directory.
+
+mypy takes a source of the same size and the same whole second for unchanged.
+If you saved a source in the current second, `check` first waits for it to end,
+at most one second.
+
+`check` does not run the built modules. Those examples run in `try` and `judge`.
+A local `math.py` that hides Python's own can differ only there, so use `lox try`.
 
 One process loads a folder. It checks types and formats up to 64 files at a time.
 If one fails it checks the survivors again. It remembers successful compiles

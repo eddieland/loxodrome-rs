@@ -7,12 +7,18 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
+from loxodrome.rules.load import Use, python_folder, schema_at
+
+WATCH = (
+    "Watch runs neither mypy nor Ruff. It can show findings of a rule that judge sets aside.\n"
+    "Run lox check before you commit."
+)
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -34,6 +40,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")
             parser.add_argument("--spill", type=Path, metavar="DIR", help="batch JSON output on disk without --keep")
         if name == "watch":
+            parser.epilog = WATCH
             parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
             parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
         if name == "explain":
@@ -261,32 +268,6 @@ def run(args: argparse.Namespace) -> int:
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 
-def checked(use: Path, names: list[str]) -> folder.Folder:
-    """Load, type check and compile Python rules as judge does, all of them or those with these ids or paths.
-
-    Only rules that pass are left. Their modules are where judge looks for them.
-    """
-    files = _rules(use, suffixes=(".py",), allow_empty=True)
-    python_folder(use)
-    schema_at(use)
-    if names:
-        # Ruff need not edit the neighbours. An id that no source spells out can be in any file.
-        known = {file: {str(file), _declared_id(file)} for file in files}
-        if set(names) <= set().union(*known.values()):
-            files = [file for file in files if known[file] & set(names)]
-    batch = folder.Folder(use, files, _validate_twice)
-    work = Path("target", "try", use)
-    work.mkdir(parents=True, exist_ok=True)
-    for file in files:
-        if file not in batch.errors:
-            try:
-                batch.compile(file, work / file.stem, work / f"{file.stem}.wasm", False)
-            except (ValueError, SchemaError) as error:
-                batch.errors[file] = str(error)
-    batch.rules = {file: batch.rules[file] for file in files if file not in batch.errors}
-    return batch
-
-
 def _relative(path: Path) -> Path:
     try:
         return path.resolve().relative_to(Path.cwd().resolve())
@@ -336,7 +317,15 @@ def _settings_error(files: list[Path]) -> bool:
     return False
 
 
-def _validate(files: list[Path]) -> int:
+def _rewrite(ruff: list[str], files: list[Path]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([*ruff, *files], capture_output=True, text=True)
+
+
+def _validate(
+    files: list[Path],
+    run_ruff: Callable[[list[str], list[Path]], subprocess.CompletedProcess[str]] = _rewrite,
+    shadows: Sequence[str] = (),
+) -> int:
     # Give the author's line before Ruff can move it or discard an unused import.
     for file in files:
         source = file.read_bytes()
@@ -349,7 +338,10 @@ def _validate(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
+        [
+            *(*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"),
+            *(*shadows, *files),
+        ],
         capture_output=True,
         text=True,
     )
@@ -372,13 +364,14 @@ def _validate(files: list[Path]) -> int:
     config = Path(__file__).with_name("rule.toml")
     ruff = [*run, "ruff", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
+    if run_ruff is _rewrite:
+        print(
+            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
     for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
-        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
+        result = run_ruff([*ruff, *step], files)
         if result.returncode:
             # The formatter reports parse errors on stderr. Keep the file and
             # location so a bad rule can be set aside like a lint violation.
@@ -394,13 +387,6 @@ def _validate(files: list[Path]) -> int:
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0
-
-
-def _validate_twice(files: list[Path]) -> int:
-    """Judge comes later, so it type checks what Ruff leaves here."""
-    before = [file.read_bytes() for file in files]
-    status = _validate(files)
-    return status if status or before == [file.read_bytes() for file in files] else _validate(files)
 
 
 def _compile(

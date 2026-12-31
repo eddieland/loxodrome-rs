@@ -5,6 +5,9 @@ lox watch tests/park/rules/post_clear.py --map tests/park/results.json
 lox explain 'post.clear/P' tests/park --map tests/park/results.json
 ```
 
+Watch leaves the project alone, so it runs neither mypy nor Ruff. It can show
+findings of a rule that `judge` sets aside. Run `lox check` before you commit.
+
 Run `lox watch RULE [FOLDER]` on trusted code. Give a file under `rules/` or its
 filename and folder. Rust and TypeScript need a checkout. Map selection and
 `--profile FILE` work as in `judge`. Use the same files for [explain](explain.md).
@@ -23,9 +26,6 @@ Keep the report from that build for [explain](explain.md).
 in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `diff`.
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
-
-Watch leaves the project alone, so it runs neither mypy nor Ruff. It can show
-findings of a rule that `judge` sets aside. Run `lox check` before you commit.
 
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
 waits one quiet interval. If the settings file is empty, watch waits

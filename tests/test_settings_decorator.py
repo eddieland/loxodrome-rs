@@ -27,8 +27,7 @@ def test_file_is_supported_and_a_missing_value_still_fails(tmp_path: Path) -> No
     file = park(tmp_path, "post_tether")
     args = [sys.executable, "-m", "loxodrome.rules.command", "check", str(PARK)]
     result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, check=True)
-    assert "ok    post.tether" in result.stdout
-    assert result.stderr.startswith("Ruff may rewrite") and result.stderr.count("\n") == 1
+    assert "ok    post.tether" in result.stdout and not result.stderr
     file.with_suffix(".toml").unlink()
     wrong = command(tmp_path, "check", PARK, status=1)
     assert "max_tether_mm" in wrong and "value=" in wrong and "post_tether.toml" in wrong
@@ -126,11 +125,9 @@ def test_same_declaration(tmp_path: Path, name: str) -> None:
 def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
     code = file.read_text().replace(old, new, 1)
-    file.write_text(code)
-    error = command(tmp_path, "check", PARK, status=1)
-    code = file.read_text()  # Ruff can move the literal before the rule is loaded.
     line = code[: code.index(new)].count("\n") + 1
-    assert f"{file.name}:{line}:" in error
+    file.write_text(code)
+    assert f"{file.name}:{line}:" in command(tmp_path, "check", PARK, status=1)
 
 
 @pytest.mark.parametrize(
@@ -321,14 +318,15 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
 )
 def test_received_settings_at_the_literal(tmp_path: Path, change: str, field: str, before: str, after: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
-    source = file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500)")
+    source = (
+        file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500),\n    ")
+    )
     source = source.replace("], limits=", "],\n        limits=")
     setup = "from loxodrome.rules import Below, meters\noriginal, condition, declare, extra = mm, When, rule, Input\n"
     source = source.replace("@rule(", f"{setup}{change}\n@rule(")
     file.write_text(source)
-    error = command(tmp_path, "check", PARK, status=1)
-    source = file.read_text()
     line = source[: source.index(field, source.index("@rule("))].count("\n") + 1
+    error = command(tmp_path, "check", PARK, status=1)
     assert f"{file.name}:{line}:" in error and before in error and after in error and "received" in error, error
 
 

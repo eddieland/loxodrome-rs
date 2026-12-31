@@ -353,11 +353,15 @@ def test_check_reports_each_compiler_refusal(garden: Path) -> None:
 
 def test_check_types_after_ruff(garden: Path) -> None:
     path = garden / "rules/a.py"
-    path.write_text("from typing import Literal\n" + path.read_text() + "\nCOUNT = 1  # type: Literal[1]\n")
+    text = "from typing import Literal\n" + path.read_text() + "\nCOUNT = 1  # type: Literal[1]\n"
+    path.write_text(text)
     checked = run(garden, "check", ".", code=1)
-    assert "import Literal" not in path.read_text()
+    assert path.read_text() == text  # Ruff would take the import for unused.
     assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
-    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    # Judge itself notices only the next time.
+    for code in (4, 1):
+        report = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=code))
+    [stop] = report["stopped"]
     assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
 
 
@@ -366,12 +370,18 @@ def test_check_repeats_selectors_in_order(garden: Path) -> None:
     assert [line.split()[1] for line in checked.splitlines()[1:]] == ["swing.b:", "swing.a:", "swing.b:", "swing.b:"]
 
 
-def test_check_filter_does_not_edit_neighbours(garden: Path) -> None:
-    neighbour = garden / "rules/c.py"
-    before = "import os\n" + neighbour.read_text()
-    neighbour.write_text(before)
-    assert "ok    swing.b" in run(garden, "check", ".", "swing.b")
-    assert neighbour.read_text() == before
+def test_check_names_what_judge_would_rewrite(garden: Path) -> None:
+    rules = [garden / f"rules/{name}.py" for name in "abc"]
+    for file in rules[1:]:
+        file.write_text("import os\n" + file.read_text())
+    before = [file.read_text() for file in rules]
+    for names, told in (((), "rules/b.py, rules/c.py"), (("swing.b",), "rules/b.py"), (("rules/a.py",), "")):
+        result = invoke(garden, "check", ".", *names)
+        assert result.returncode == 0 and result.stdout.count("ok   ") == (len(names) or 3), result
+        assert ([line.split("rewrite ")[1].split(" to ")[0] for line in result.stderr.splitlines()]) == [told] * bool(
+            told
+        )
+    assert [file.read_text() for file in rules] == before
 
 
 def test_filtered_duplicate_is_a_setup_error(garden: Path) -> None:
@@ -402,7 +412,7 @@ def test_check_against_release(garden: Path) -> None:
     def compare(label: str, *args: str) -> None:
         def call(*cli: str) -> tuple[int, list[str]]:
             result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True, text=True)
-            return result.returncode, result.stdout.splitlines()
+            return result.returncode, result.stdout.replace(" (after Ruff rewrites the file)", "").splitlines()
 
         (before, old), (after, new) = call(release), call(sys.executable, "-m", "loxodrome.rules.command")
         assert before == after and set(old) <= set(new), (label, args, old, new)
