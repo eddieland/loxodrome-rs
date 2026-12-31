@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from tests.test_pairs import LOOP, ONCE, PAIR
+
 LOX = Path(sys.executable).with_name("lox")
 RUST = Path("target/debug/lox-rs").resolve()
 PARK = Path("tests/park").resolve()
@@ -609,6 +611,55 @@ def _keys(report: dict[str, Any]) -> list[str]:
             key = item if isinstance(item, str) else item["key"]
             found.setdefault((part, key.split("/")[0]), key)
     return [*found.values()]
+
+
+def test_rules_about_pairs(tmp_path: Path) -> None:
+    """Written with pairs, with once_per_pair and as a loop. Each judges a pair once."""
+    pair = Pair(tmp_path, "tests/park")
+    rules = pair.python / "tests/park/rules"
+    rules.mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", rules.parent)
+    maps = [file for file in sorted(PARK.glob("*.json")) if b'"post"' in file.read_bytes()]
+    for file in maps:
+        shutil.copy(file, rules.parent)
+    for name, text in (("pair", PAIR), ("once", ONCE), ("loop", LOOP)):
+        (rules / f"post_{name}.py").write_text(text.replace("post.pair", f"post.{name}"))
+    posts = [dict(id=id, geometry=[x, 0]) for id, x in (("C", 13500), ("B", 4500), ("A", 0), ("D", 17000))]
+    # The survey ends 2 to 3 dm from the posts, so another one can stand beyond.
+    shell = [[-2000, -2000], [20000, -2000], [20000, 2000], [-2000, 2000]]
+    for name, more in (("near", {}), ("edge", {"covers": {"shell": shell}})):
+        (rules.parent / f"{name}.json").write_text(json.dumps(dict(crs="OGC:CRS84", post=posts, **more)))
+    pair.build()
+    seen = set()
+    for file in (*maps, Path("edge.json"), Path("near.json")):
+        said = pair.any(f"judge tests/park --map tests/park/{file.name} --record-passes --json")
+        report = json.loads(
+            rust("judge", "tests/park", "--map", f"tests/park/{file.name}", "--json", cwd=pair.rust, code=said).stdout
+        )
+        seen.update(part for part in ("findings", "gaps") if report[part])
+    assert seen == {"findings", "gaps"}
+    found = {item["key"]: item["measured"] for item in report["findings"]}
+    # A and B stand 4500 nanodegrees apart, 111.3 km to a degree.
+    assert found == {
+        f"post.{name}/{key}": mm for name in ("pair", "once", "loop") for key, mm in (("A@B", 501), ("C@D", 390))
+    }
+    pair.same("judge tests/park --map tests/park/near.json --keep run.lox", 4)
+    pair.same("replay run.lox", 0)
+    # From here on both read the modules.
+    shutil.rmtree(pair.python)
+    shutil.copytree(pair.rust, pair.python)
+    use = "tests/park --map tests/park/near.json"
+    for name in ("pair", "once", "loop"):
+        for key in ("A@B", "B@A", "B@C", "C@D", "D"):
+            for form in ("explain post.{}/{} {} --text", "explain post.{}/{} {} --json"):
+                pair.same(form.format(name, key, use), 0)
+        pair.same(f"explain post.{name}/A@B run.lox", 0)
+        pair.same(f"explain post.{name}/A tests/park --map tests/park/edge.json", 0)
+    pair.same(f"report {use} --time now --out page.html", 4)
+    assert (pair.python / "page.html").read_bytes() == (pair.rust / "page.html").read_bytes()
+    for terms in ("Post", "search:Post", "search:near_pair", "near_pair", "--words pair", "--measurements", "--unused"):
+        pair.same(f"find tests/park {terms}", 0)
+        pair.same(f"find tests/park {terms} --json", 0)
 
 
 @pytest.mark.xdist_group("built")

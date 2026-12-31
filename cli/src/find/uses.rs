@@ -9,7 +9,8 @@ use crate::schemas::{Schema, is_drawing, possible, selectors, text};
 use crate::spelling::truthy;
 
 const HEIGHT: [&str; 3] = ["geometry_height", "knows_height", "vertex_height"];
-const SEARCH: [&str; 6] = [
+const SEARCH: [&str; 7] = [
+  "near_pair",
   "near_place",
   "near_place_drawn",
   "near_place_if_covered",
