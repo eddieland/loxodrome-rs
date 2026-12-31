@@ -443,6 +443,10 @@ mod files {
   }
 
   pub fn begin(dir: &Path, need: u64) -> Result<(), String> {
+    open(dir, need, keeps_reserved)
+  }
+
+  fn open(dir: &Path, need: u64, reserved: fn(i64) -> bool) -> Result<(), String> {
     let name = CString::new(dir.as_os_str().as_bytes()).map_err(|_| "has no valid name")?;
     // SAFETY: `name` ends in zero, and `about` is as large as statfs writes.
     let folder = unsafe {
@@ -450,7 +454,7 @@ mod files {
       if libc::statfs(name.as_ptr(), &raw mut about) != 0 {
         return Err("is not there".into());
       }
-      if !keeps_reserved(about.f_type as i64) {
+      if !reserved(about.f_type as i64) {
         return Err("is not on ext4 or xfs".into());
       }
       if about.f_bavail.saturating_mul(about.f_bsize as u64) < need {
