@@ -1,0 +1,182 @@
+# Flat maps
+
+**Planned, not built.** Schemas and maps with a flat frame are refused today.
+This page holds the design, the order of work and what to review.
+
+Some surveys only agree with themselves. A mower measures posts from where
+it stands. A shed has a floor plan and no known corner on Earth. Giving
+either a made-up longitude puts false places in the report. It also moves
+each point to a grid of about 0.1 mm that the survey never had.
+
+## What it should do
+
+The schema names the frame and the size of one count.
+
+```toml
+crs = { flat = "mower", resolution = "1 mm" }
+```
+
+The map names the same frame and says which origin it was measured from.
+Positions are `[x, y]` in whole counts of the resolution.
+
+```json
+{"crs": {"flat": "mower", "origin": "round-42/001715"}, "post": [{"id": "A", "geometry": [1500, 0]}]}
+```
+
+| Question | Answer |
+| --- | --- |
+| Which rules run on which map? | One schema per frame, one frame and one origin per map. The schema digest already ties a rule to its schema, including `crs`. A map with another frame is refused with exit 3. It never gives an empty list of findings. |
+| Why an origin? | Two rounds of the mower share the name `mower` and no position. Edits and pieces must repeat the origin of their map. Reports and kept runs record it. |
+| What may the resolution be? | A whole number of micrometres, at least one. An inch is 25,400. A sixteenth of an inch is 1587.5 and is refused. |
+| Where is it measured? | On the 1 µm plane the engine already uses. Counts convert exactly. Crossings, nearest points and other new places round to 1 µm, whatever the resolution. |
+| Which way is north? | Nowhere. y lies 90° to the left of x. Turns, angles between lines and sides work. `direction_deg` and `line_direction_deg` are refused. |
+| How far does it reach? | Coordinates stay within ±500 km, because the map stores each in five bytes. A feature stays within 20 km of its first point and a search reaches 20 km, as now. |
+| How does it meet other maps? | It does not. A loader brings data into one frame first and uses the rules of that frame. The engine transforms nothing. |
+
+Resolution is the step of the numbers, not the accuracy of the survey. A
+survey good to 2 cm still needs that room in its limits.
+
+### Tolerances
+
+Three allowances assume the grid of longitude and latitude.
+
+| Allowance | Now | On a flat map |
+| --- | --- | --- |
+| [A line that runs back on itself](../engine/src/meet.rs) (`RETRACE_UM`) | 100 µm | follows the resolution |
+| [Nearly tied places](../engine/src/measure.rs) (`PIN_TIE_UM`) | 320 µm | follows the resolution |
+| [A pin beside its line](../engine/src/session/geometry.rs) (`GRID_UM`) | 200 µm | follows the 1 µm grid |
+
+E1 derives each factor from how far rounding can move a vertex and tests it
+at that distance. The first can change a verdict.
+
+### To settle in review
+
+These are proposals. The owner settles 1 to 3 before P3 merges, 4 before E2
+and 5 before E3.
+
+1. The spelling of `crs` in the schema, and `resolution` as text with a unit.
+2. No default resolution. Leaving it out is an error.
+3. No bearings in a flat frame, instead of a declared north.
+4. `origin` is required, with the characters allowed in an id.
+5. A finding on a flat map gives `at` as `x_um` and `y_um`. `lon_ndeg` and
+   `lat_ndeg` never hold anything but nanodegrees.
+
+## Order of work
+
+Each row is one pull request. Start it when everything under "After" has
+merged. Rows that are ready can run side by side, because no two of them
+change the same part of a file.
+
+### Stage 1: make room
+
+No change to any answer. These touch the busy files once, so that later
+work can stay in files of its own.
+
+| | Title | After | Files |
+| --- | --- | --- | --- |
+| P1 | Keep the shape of the Earth in one module | | new `engine/src/space.rs`, then `frame`, `grid`, `measure`, `geometry`, `along`, `made`, `meet`, `map`, `map/window/outline`, `session`, `session/geometry`, `example`, `fuzz`, `fuzz/scenarios` in `engine/src/`, `profile/src/explain.rs`, `python/src/lib.rs` |
+| P2 | Write every pin in one place | #108 | new `engine/src/pin.rs`, then `judge`, `judge/explain/reads`, `map/omitted`, `rows/named` in `engine/src/` |
+| P3 | Read a flat frame in the schema | | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs` |
+
+- **P1** gives the map a `Space` with one variant, WGS84. It checks
+  coordinates, places them, makes the local plane, divides a segment and
+  holds the three tolerances. The name `Ground` is taken by the rule
+  libraries. #108 also adds a few lines to `map.rs`, so merge that first
+  if it is ready.
+- P1 and P2 each add a module line to `engine/src/lib.rs`. Nothing else overlaps.
+- **P3** makes `crs` a type in the layout. The text `OGC:CRS84` keeps its
+  JSON and its digest. The engine still refuses to open a flat schema.
+  This refusal is the gate that E7 lifts. Until then only tests inside the
+  engine crate can pass it.
+
+### Stage 2: judge a flat map
+
+| | Title | After | Files |
+| --- | --- | --- | --- |
+| E1 | Measure on a flat plane | P1, P3 | `engine/src/space.rs`, `engine/src/frame.rs` and new tests |
+| E2 | Read the frame and origin of a map | P1, P2, P3 | `engine/src/rows.rs`, `rows/named`, `rows/refusal`, `rows/snapshot`, `map`, `host/src/diagnostics.rs`, and `tests/geometry.mjs` and `tests/test_geometry.py`, which expect today's message |
+| E3 | Give flat pins and the origin in a report | E2 | `engine/src/pin.rs`, `engine/src/judge.rs` and where each host puts its report together: `host/src/lib.rs`, `host/src/judging.rs`, `page/rules.mjs`, `loxodrome/src/loxodrome/rules/run.py` |
+| E4 | Try the examples of a rule on a flat plane | E1 | `engine/src/example.rs` |
+| E5 | Refuse bearings in a flat frame | P3 | `engine/src/rule.rs`, `engine/src/measures.rs`, the message in `compiler/` |
+| E6 | Refuse flat maps where a tool cannot read them yet | P1, P2, P3 | one guard in each tool of stage 3 |
+| E7 | Judge flat maps | E1 to E6 | the gate in `engine/src/schema.rs`, new `tests/mower/`, `Makefile`, `contract.md`, `docs/geometry.md`, `docs/rule-stability.md` |
+
+- **E1** adds the second variant of `Space`. A flat point is `[x, y, 0]` in
+  metres, so straight distances and the search tree need no other code.
+- **E3** compares the hosts only once E7 opens the gate. Until then it tests
+  each one alone.
+- **E4** draws examples at several origins and at quarter turns. Those stay
+  exact on any resolution. A drawn point between two counts is an error.
+- **E5** reads the `reads` that a compiled module records. A module without
+  them is refused on a flat schema.
+- **E6** comes before the gate opens, so no tool can show a flat count as a
+  longitude. Each guard says which tool cannot read flat maps yet.
+- **E7** is the first change that a user can see. Its test folder has the
+  same rules in Python, TypeScript and Rust and compares the hosts. It also
+  tries another frame, another origin in an edit, and a CRS84 map.
+
+### Stage 3: the tools
+
+All start after E7, and T1 also waits for T5. Paths that start with `rules/`
+are in `loxodrome/src/loxodrome/`. Each lane removes its own guard from E6,
+owns its files and updates its own page. No lane edits `contract.md`,
+`README.md` or `AGENTS.md`. If one needs to, it says so in its pull request
+and that text goes into Z.
+
+| | Title | Files | Page |
+| --- | --- | --- | --- |
+| T1 | Explain and draw flat findings | `engine/src/judge/explain/`, `profile/src/explain.rs`, `rules/explain/` and `rules/report/` | `docs/explain.md`, `docs/report-file.md` |
+| T2 | Open flat tables | `loxodrome/src/loxodrome/ext/` | `docs/tables.md` |
+| T3 | Fuzz rules on flat maps | `engine/src/fuzz.rs`, `engine/src/fuzz/`, `rules/fuzz/`, `fuzz_xy` in `python/src/lib.rs` | `docs/fuzz.md` |
+| T4 | Window and cut flat maps | `engine/src/map/window.rs`, `engine/src/map/window/`, `engine/src/judge/pieces.rs`, `host/src/pieces.rs`, `rules/pieces.py` | `docs/coverage.md`, `docs/large-maps.md` |
+| T5 | Keep and pack flat maps | `engine/src/map/snapshot.rs`, `engine/src/rows/packed.rs`, `host/src/keep.rs`, `rules/keep.py` | `docs/keep.md` |
+| T6 | Show flat maps in the page | `page/show.mjs`, `rules/describe.py` | `page/README.md` |
+
+- **T1** explains kept runs from the snapshot that T5 changes.
+- **T4** cuts the original map and keeps its header, so each piece already
+  carries the origin. Joining must refuse replies from another origin.
+- **T5** has two formats without room for an origin. The snapshot refuses
+  unknown fields and a packed map starts with only the schema digest. Old
+  CRS84 files must still open.
+- **T2** writes no longitude, latitude or CRS84 label for a flat finding.
+
+### Stage 4: tell a new reader
+
+**Z. Say how to judge a flat map.** After T1 to T6. `README.md`, `AGENTS.md`, `skills/`, the
+wiki pages on the engine, exact positions and hosts, and this page, which
+then describes what there is.
+
+### Left for later
+
+- **Features longer than 20 km.** The limit bounds the error of a plane on a
+  curved Earth, so a flat map does not need it. Lifting it needs proof that
+  the integer products in `engine/src/meet.rs` and
+  `engine/src/along/nearest.rs` cannot overflow.
+- **Several frames in one map,** transforms, units finer than 1 µm and a
+  declared north.
+
+## Reviews
+
+Every pull request needs a reader who did not write it. Give them this page
+and the diff, without the author's conclusions.
+
+| Always ask | How to find out |
+| --- | --- |
+| Can a flat map pass a rule that did not run? | Try a wrong frame, a wrong origin, no resolution and a missing table. |
+| Did an answer on a CRS84 map change? | Compare whole reports before and after. In P1 and P2 every byte stays. |
+| Do all hosts still agree? | `make test-native` |
+| Do old modules, layouts and kept runs still open? | `make test-frozen` and the digest tests |
+| Can a flat count be read as a longitude? | Search the output for `lon_ndeg`, `lat_ndeg` and `CRS84`. |
+
+| Pull request | Look hardest at | Second reader |
+| --- | --- | --- |
+| P1 | Speed (`make bench`), and calls that still go around `Space` | geometry |
+| P3 | The spelling, which is hard to change later | the owner |
+| E1 | Factors of the tolerances, a coarse grid, the ±500 km edge where five bytes would wrap | geometry |
+| E2 | Every reader in `engine/src/rows/` gives the same refusal, also for an edit | |
+| E7 | Everything above on the merged result, before the gate opens | the owner |
+| T4 | A lost row or a mixed origin in a joined report | pieces |
+| T5 | Old files, and a file whose origin is missing | |
+
+The owner reviews P3, E2, E3 and E7, because they set what others will write
+and read.
