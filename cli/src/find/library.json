@@ -104,7 +104,7 @@
   {
    "spelling": "near",
    "name": "near",
-   "signature": "near(kind: type[T], to: Place | Thing, within: Length, /) -> Sequence[T]",
+   "signature": "near(kind: type[T], to: Place | Thing, within: Length, /, *, once_per_pair: bool = False) -> Iterable[T]",
    "about": "Find things of this kind within a plan distance, nearest first.",
    "unit": "none",
    "types": [
