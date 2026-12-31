@@ -17,7 +17,7 @@ pub fn judge(chute: Chute) -> Judged<Angle> {
   let at_end = line_direction_deg(chute, chute.end())?;
   let turn = angle_between(0.0, whole)?.max(angle_between(0.0, at_end)?);
   // Keep this rule's original rounding to whole millidegrees.
-  Ok(measured(Angle::new(turn.count("mdeg"), "mdeg")).at(chute.end()))
+  Ok(measured(Angle::new(turn.count("mdeg").round(), "mdeg")).at(chute.end()))
 }
 
 pub fn examples() -> Vec<Example> {

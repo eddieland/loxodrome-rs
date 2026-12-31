@@ -7,6 +7,7 @@ import { Pieces } from "../../page/pieces.mjs";
 import { build, compile, interpret, plain } from "./build.mjs";
 import { compiled } from "../same.mjs";
 import { count } from "./examples.mjs";
+import { side, sizes } from "./recorded.mjs";
 
 export async function compare(rules, reducing = false) {
   return check(await build(rules), reducing);
@@ -60,7 +61,7 @@ async function check({ layout, cases }, reducing) {
           if (lang === "py") {
             answers.push(whole);
             stage = "park witnesses";
-            if (!reducing && i === (r.family === "height" ? 1 : 0)) witnesses(r, whole);
+            if (!reducing && i === (["height", "recorded"].includes(r.family) ? 1 : 0)) witnesses(r, whole);
           }
           stage = `${lang} shared ${i}`;
           if (r.family === "halves" || r.family === "division") {
@@ -158,6 +159,15 @@ function witnesses(r, { findings, gaps }) {
       assert.ok(gap("flag", "missing_value"));
       assert.ok(r.vertex ? seen("unsurveyed") : gap("unsurveyed", "missing_height"));
       assert.equal(gap("bare", "cannot_measure"), r.guard === "gap");
+      break;
+    case "recorded":
+      // Not only the same in each language, but the side on which the number is.
+      for (const [id, size] of sizes(r)) {
+        const f = found.find(f => f.subjects[0] === id);
+        if (size === undefined) assert.ok(gap(id, "missing_value"));
+        else if (r.gap) assert.equal(side(f.measured / r.gap), side(size), id);
+        else assert.equal(f.measured, side(size), id);
+      }
       break;
     default:
       for (const n of [1, 2, 3, 4]) {

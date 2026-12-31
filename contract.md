@@ -467,9 +467,10 @@ A base count must have magnitude strictly below 2⁵³. Check the scaled
 count before wrapping a bearing and check the result of each quantity
 operation, including each addition in a sum. Test `abs(value) < 2^53`
 so that infinities and NaN fail too. In plain checks and rules using
-new units or operations, use [fault 15](digest/src/module.rs) to stop the
-call. A new operation such as dividing two lengths, even inside a helper,
-requires checks throughout the rule. Rules using only 0.1.1 syntax and
+new units or operations, and in a format 4 rule that gives a unit to a
+recorded number, use [fault 15](digest/src/module.rs) to stop the call.
+A new operation such as dividing two lengths, even inside a helper,
+requires checks throughout the rule. Other rules using only 0.1.1 syntax and
 operations keep their original Wasm instructions and checks. An unused
 import leaves those checks alone. The Python judge uses the same choice. A non-finite
 `in_order` key still gives an arithmetic gap on the first affected thing,
@@ -484,9 +485,16 @@ says it for every host. A number written in the source, also as a named
 constant, must have such a whole count. Otherwise refuse the build and
 name the nearest number that has one. A constant worked out by arithmetic,
 as in `deg(360 / 7)`, keeps its fraction like a recorded number. Calling a
-base unit directly, as in `um(0.5)`, may write a fraction. Rules using only
-0.1.1 syntax and operations round to whole base units, halfway away from
-zero, and keep their Wasm instructions.
+base unit directly, as in `um(0.5)`, may write a fraction.
+
+0.1.1 had `mm`, `meters`, `Length` and the quantities of a schema, and these
+rounded to whole base units, halfway away from zero. A module of format 3
+keeps that, and so does the compiler for a declaration of format 3. In
+format 4 they follow the rule above. A Python or TypeScript rule in the
+words of 0.1.1 that reads no recorded number and works out a count, as in
+`mm(line.length().count("cm"))`, keeps its Wasm instructions and so the
+rounding. The Rust library cannot tell a literal from a recorded number, so
+it rounds none and refuses none.
 
 Two built-in quantities of the same kind divide to give a plain f64.
 For built-in slopes, speeds, areas and angles, both spellings of a unit

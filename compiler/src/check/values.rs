@@ -1066,6 +1066,7 @@ impl Body<'_, '_> {
       });
     }
     out.push(get(value));
+    self.shared.reads_number |= wanted.is_number() && wanted != Type::Bool;
     match wanted {
       Type::Int => out.push(Op::W(W::I64TruncSatF64S)),
       Type::Bool => out.extend([float(0.0), Op::W(W::F64Ne)]),

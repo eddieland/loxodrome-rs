@@ -12,9 +12,9 @@ export abstract class Quantity<Name extends string, Unit extends string> {
   /** In the smallest unit. */
   readonly base: number;
 
-  /** Rounded to the smallest unit. Without `unit`: so many of the smallest, as they are. */
+  /** One unit times the count. Nothing is rounded: that is for the limit. Without `unit`: so many of the smallest. */
   constructor(count: number, unit?: Unit) {
-    this.base = unit === undefined ? count : whole(count * unitsOf(this)[unit]!);
+    this.base = unit === undefined ? count : held(count, unitsOf(this)[unit]!);
   }
   valueOf(): number {
     return this.base;
@@ -62,8 +62,12 @@ export abstract class Quantity<Name extends string, Unit extends string> {
 
 const unitsOf = (quantity: object) => (quantity.constructor as unknown as { units: Record<string, number> }).units;
 
-/** Half away from zero. */
-const whole = (count: number): number => Math.sign(count) * Math.round(Math.abs(count));
+/** `count * factor`, or the whole number that is this very count: 1001 mm is 1.001 m. Each language counts like this. */
+const held = (count: number, factor: number): number => {
+  const base = count * factor;
+  const near = Math.round(base);
+  return near !== base && near / factor === count ? near : base;
+};
 
 type LengthUnit = "um" | "mm" | "cm" | "m" | "km" | "in" | "ft";
 
@@ -71,7 +75,7 @@ type LengthUnit = "um" | "mm" | "cm" | "m" | "km" | "in" | "ft";
 export class Length extends Quantity<"Length", LengthUnit> {
   static readonly units = { um: 1, mm: 1e3, cm: 1e4, m: 1e6, km: 1e9, in: 25_400, ft: 304_800 };
 
-  /** Only for drawing a survey. Keep a fraction lost on conversion to micrometres. */
+  /** Only for drawing a survey. Keep the count as it was written. */
   readonly _given?: { count: number; unit: LengthUnit; of: "Length" };
   constructor(count: number, unit?: LengthUnit) {
     super(count, unit);

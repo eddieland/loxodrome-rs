@@ -817,14 +817,24 @@ impl Body<'_, '_> {
       _ => None,
     };
     let base = |n: f64| if raw { n } else { whole(n * factor) };
-    if let Some((n, base)) = literal.map(|n| (n, base(n))).filter(|(_, base)| base.abs() < EXACT) {
-      if self.shared.checked_units
-        && !raw
-        && let Err(near) = written(n, factor)
-        && let Kind::Text(symbol) = &unit.kind
-      {
-        return Err(Problem::new(count.at, not_held(n, symbol, near)));
-      }
+    // TypeScript keeps the minus before a literal apart.
+    let below = match &count.kind {
+      Kind::Minus(n) => match n.kind {
+        Kind::Int(n) => Some(-(n as f64)),
+        Kind::Float(n) => Some(-n),
+        _ => None,
+      },
+      _ => None,
+    };
+    if !raw
+      && (self.shared.checked_units || !self.shared.world.format_three)
+      && let Some(n) = literal.or(below).filter(|n| base(*n).abs() < EXACT)
+      && let Err(near) = written(n, factor)
+      && let Kind::Text(symbol) = &unit.kind
+    {
+      return Err(Problem::new(count.at, not_held(n, symbol, near)));
+    }
+    if let Some(base) = literal.map(base).filter(|base| base.abs() < EXACT) {
       out.truncate(last.unwrap_or_default());
       if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
         && let Kind::Text(name) = &unit.kind
@@ -844,6 +854,10 @@ impl Body<'_, '_> {
       let locals = [(); 3].map(|()| self.local(ValType::F64));
       out.extend(crate::units::held(factor, locals));
     } else if !raw {
+      // Whole numbers of a whole factor stay whole either way.
+      self.shared.rounds |= kind != Type::Int || factor.fract() != 0.;
+      // Arithmetic on written numbers has nothing of the map to round.
+      self.shared.reads_number |= self.recorded(count, Some(self.file));
       out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
     }
     self.exact(count.at, out);

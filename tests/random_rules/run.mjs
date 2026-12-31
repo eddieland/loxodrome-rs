@@ -8,9 +8,18 @@ import { join } from "node:path";
 import { compare, onParks } from "./compare.mjs";
 import { folder } from "./build.mjs";
 import { generate, simpler } from "./generate.mjs";
+import { recorded } from "./recorded.mjs";
 
 const [first, next, name] = process.argv.slice(2);
-if (first === "--shrink") {
+if (first === "--recorded") {
+  const results = await compare(recorded);
+  assert.equal(results.length, recorded.length);
+  for (const r of results.filter(r => r.stage)) {
+    console.error(`${r.seed}, ${r.stage} ${r.where}\n${r.difference}`);
+    process.exitCode = 1;
+  }
+  if (!process.exitCode) console.log(`${results.length} constructors keep a recorded number in Python, TypeScript and Rust`);
+} else if (first === "--shrink") {
   assert.ok(Number.isSafeInteger(Number(next)) && Number(next) >= 0);
   assert.match(name, /^[a-z][a-z0-9_]*$/);
   await shrink(generate(Number(next)), name);
@@ -22,6 +31,7 @@ if (first === "--shrink") {
   }
 } else {
   if (first === undefined) {
+    child(["--recorded"]);
     for (const file of readdirSync(import.meta.dirname).filter(name => name.endsWith(".case.json")).sort()) {
       console.log(`Replaying ${file}`);
       child(["--replay", join(import.meta.dirname, file)]);

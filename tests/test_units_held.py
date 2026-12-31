@@ -242,3 +242,51 @@ def test_new_units_belong_to_format_four(tmp_path: Path) -> None:
     older = wasm.replace(b'{"format":4,', b'{"format":3,')
     with pytest.raises(ValueError, match="Slope is a new kind of unit and needs rule format 4"):
         core.WatchRule(PARK.layout, older, [], 1)
+
+
+FIRST = '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, meters, mm, rule
+from {folder}.kinds import Ramp
+
+
+def made(count: float) -> Length:
+    return {made}
+
+
+@rule(
+    "ramp.first",
+    version=1,
+    limit=AtMost("max_mm", Length, value={five}, exact=True, why="Gentle"),
+    severity="error",
+)
+def ramp_first(ramp: Ramp) -> Measured:
+    """In the words of 0.1.1, through a local and a helper."""
+    size = ramp.size
+    return Measured(made(size))
+
+
+EXAMPLES = [Example("Over", [draw(Ramp, "A", size=6.0)], fails("A", {over}))]
+'''
+
+
+@pytest.mark.parametrize("made, scale", [("mm({})", 1e3), ("meters({})", 1e6), ('Length({}, "ft")', 304_800)])
+def test_first_constructors_round_only_in_format_three(tmp_path: Path, folder: Path, made: str, scale: float) -> None:
+    """0.1.1 rounded a recorded number. A module declared for it still does, and a new build is exact."""
+    five = f"{5 * scale / 1e3:g}"
+    source = FIRST.format(folder=folder, made=made.format("count"), five=five, over=made.format("6"))
+    file = folder / "rules/ramp_first.py"
+    file.write_text(source)
+    sizes = [5 + sign * part / scale for part in (0.4, 0.6) for sign in (-1, 1)]
+    for report in judged(tmp_path, folder, sizes):
+        assert [f["key"] for f in report["findings"]] == ["ramp.first/R1", "ramp.first/R3"]
+
+    use = Use(folder)
+    said, wasm = json.loads(use.rules[0].said(use.schema)), tmp_path / "three.wasm"
+    said["format"] = 3
+    (tmp_path / "three.json").write_text(json.dumps(said))
+    kinds = ["--kinds", use.schema.module.__name__]
+    assert core.command("compile", [*kinds, str(file), str(tmp_path / "three.json"), str(wasm)]) == 0
+    assert wasm.read_bytes().count(b'{"format":3,') == 1
+    ramps = [dict(id=f"R{i}", size=size) for i, size in enumerate(sizes)]
+    with closing(Map.of_rows(use.schema, json.dumps({"crs": "OGC:CRS84", "ramp": ramps}))) as on:
+        report = json.loads(compiled(on, "", [("ramp_first.wasm", wasm.read_bytes(), "", "")]))
+    assert [f["key"] for f in report["findings"]] == ["ramp.first/R3"]

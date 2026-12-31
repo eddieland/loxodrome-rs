@@ -61,6 +61,10 @@ base unit itself keeps a fraction. So does arithmetic in a module constant,
 as in `TURN = deg(360 / 7)`. Python works out `EXAMPLES`, which can
 expect `pct(5.04)`.
 
+The constructors of 0.1.1 (`mm`, `meters`, `Length` and those of your schema)
+rounded a recorded number. A module of format 3 still does. Rebuilt in
+format 4 the rule keeps every digit.
+
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.
 
