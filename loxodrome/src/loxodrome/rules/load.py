@@ -575,7 +575,7 @@ class _ImportedRules(MetaPathFinder):
         for finder in sys.meta_path:
             if finder is not self and (spec := finder.find_spec(fullname, path, target)):
                 if isinstance(spec.loader, SourceLoader):
-                    spec.loader.exec_module = partial(_alone, rounds, spec.loader.exec_module)
+                    spec.loader.exec_module = partial(_alone, rounds, spec.loader.exec_module)  # pyrefly: ignore[method-assign]
                 return spec
         return None
 
