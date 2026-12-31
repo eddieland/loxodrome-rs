@@ -18,6 +18,7 @@ pub use self::facts::{limits, list};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
+use crate::left::left_out;
 use crate::spelling::{Dump, path, read_file, truthy};
 use crate::{Done, Failure, replay};
 
@@ -174,7 +175,13 @@ impl Call<'_> {
     let (mut modules, mut times) = (Vec::new(), 1);
     let mut current = Map::new();
     let schema_rule = selected.starts_with("schema.");
-    if !schema_rule && let Some((file, module)) = find(&folder, &selected, chosen)? {
+    let found = if schema_rule {
+      None
+    } else {
+      find(&folder, &selected, chosen)?
+    };
+    let answered: Vec<_> = found.iter().map(|_| selected.clone()).collect();
+    if let Some((file, module)) = found {
       let beside = Path::new(&file).with_extension("toml").display().to_string();
       if Path::new(&beside).is_file() {
         files["override"] = source(&beside)?;
@@ -200,9 +207,8 @@ impl Call<'_> {
       &mut result,
       json!({"format":1,"key":self.key,"map":map,"profile":self.profile}),
     );
-    let left = folder.uncompiled()?;
-    if !schema_rule && !left.is_empty() {
-      result["left_out"] = left_out(&left);
+    if !schema_rule && let Some(left) = left_out(&folder.path, &[], &answered, Some(&selected))? {
+      result["left_out"] = left;
     }
     if let Some(report) = self.report.as_ref().filter(|_| !current.is_empty()) {
       let before = |name: &str| previous.get(name).filter(|value| !value.is_null());
@@ -250,21 +256,6 @@ impl Call<'_> {
   }
 }
 
-/// Rules without a module could have any id, so an answer has to name them.
-fn left_out(files: &[&String]) -> Value {
-  let names: Vec<_> = files.iter().map(|file| file.as_str()).collect();
-  let (it, one) = if names.len() == 1 {
-    ("it", "It")
-  } else {
-    ("them", "One")
-  };
-  let why = format!(
-    "Not compiled: {}. This answer leaves {it} out. {one} could be another rule with this id. The wheel compiles Python rules. For Rust or TypeScript use make in a checkout.",
-    names.join(", ")
-  );
-  json!({"files":names,"why":why})
-}
-
 fn update(result: &mut Value, fields: Value) {
   if let (Value::Object(result), Value::Object(fields)) = (result, fields) {
     result.extend(fields);
@@ -286,7 +277,7 @@ fn find(folder: &Folder, selected: &str, chosen: Option<&str>) -> Result<Option<
     let rules = join(&folder.path, "rules");
     return Err(format!("{rules} has no rules. Add a Python rule with settings").into());
   }
-  let named = folder.called(selected)?;
+  let named = folder.called(selected);
   let file = match (chosen, &named[..]) {
     (Some(file), _) => file,
     (None, []) => return Ok(None),

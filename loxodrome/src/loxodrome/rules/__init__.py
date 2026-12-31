@@ -4,7 +4,7 @@ from loxodrome.rules.along import Profile, Reading, height_above, heights, neare
 from loxodrome.rules.check import check as _check_examples  # noqa: F401
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Ground, Place, position
+from loxodrome.rules.measure import Ground, Place, area, position
 from loxodrome.rules.measurement import (
     engine_word,
     incoming,
@@ -15,8 +15,36 @@ from loxodrome.rules.measurement import (
     near_if_covered,
 )
 from loxodrome.rules.order import in_order, reachable
-from loxodrome.rules.quantities import Length, Quantity, meters, mm
-from loxodrome.rules.quantities import meters as m
+from loxodrome.rules.quantities import (
+    Angle,
+    AreaSize,
+    Bearing,
+    Duration,
+    Height,
+    Length,
+    Quantity,
+    Slope,
+    Speed,
+    Unit,
+    bearing,
+    cm,
+    deg,
+    dm2,
+    km,
+    m,
+    m2,
+    m_per_s,
+    mdeg,
+    meters,
+    mm,
+    mm_per_m,
+    mm_per_s,
+    ms,
+    pct,
+    s,
+    slope,
+    um,
+)
 from loxodrome.rules.rule import (
     Above,
     AtLeast,
@@ -59,6 +87,31 @@ from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, is_d
 from loxodrome.rules.settings import When
 
 __all__ = [
+    "Angle",
+    "AreaSize",
+    "area",
+    "Bearing",
+    "bearing",
+    "Duration",
+    "Height",
+    "Speed",
+    "Slope",
+    "Unit",
+    "um",
+    "cm",
+    "m",
+    "km",
+    "ms",
+    "s",
+    "dm2",
+    "m2",
+    "mm_per_s",
+    "m_per_s",
+    "mm_per_m",
+    "pct",
+    "mdeg",
+    "deg",
+    "slope",
     "Checked",
     "Comparison",
     "Done",
@@ -122,7 +175,6 @@ __all__ = [
     "incoming",
     "line_through",
     "measurement",
-    "m",
     "meters",
     "mm",
     "near",

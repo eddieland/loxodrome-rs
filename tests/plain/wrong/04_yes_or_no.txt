@@ -1,5 +1,5 @@
 # used as yes or no: `if`, `while`, `not`, `x if … else y`, `assert`
-# line 20: a comparison with the limit max_tether_mm is no yes or no. Return check(…) and let the engine decide
+# line 20: a comparison with the limit max_tether_mm is no yes or no. Return check(…) and let the engine decide, without Pass or Fail
 # seen by mypy: no
 from loxodrome.rules import Length, mm
 

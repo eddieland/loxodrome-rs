@@ -1,0 +1,64 @@
+{
+  "format": 4,
+  "words_of_core": 3,
+  "requires_optional_drawings": true,
+  "schema": "03f8da6f56b12168",
+  "words": {},
+  "measures": {"sag": "5b1e0c9d7a3f2468"},
+  "properties": [["swing", "seats"]],
+  "kinds": [],
+  "texts": [],
+  "labels": [],
+  "files": ["rules/swing_bend.py", "kinds.py"],
+  "reads": ["line_length", "number_of", "rule_bound", "search_bound", "why"],
+  "rule": {
+    "id": "swing.bend",
+    "version": 1,
+    "text": "The bar hardly bends, with 1 mm/m more for each seat.",
+    "kind": "swing",
+    "link": null,
+    "limit": {
+      "name": "max_bend_pct",
+      "value": {"count": 3, "unit": "pct", "of": "Slope"},
+      "shared": null,
+      "stricter": 1,
+      "upper": null,
+      "break_at": false,
+      "why": "A steep bar lets a child slide to one side",
+      "exact": true
+    },
+    "numbers": [],
+    "exceptions": [
+      {
+        "where": {"age_group": "toddlers"},
+        "limit": {"count": 2, "unit": "pct", "of": "Slope"},
+        "off": null,
+        "severity": "warning",
+        "why": null
+      }
+    ],
+    "severity": "error",
+    "range": [1, 5],
+    "comparison": {"max_bend_pct": "exact"}
+  },
+  "examples": [
+    {
+      "name": "One seat and 7 cm on 2 m",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 1, "age_group": "all"}}],
+      "expect": [
+        {
+          "on": "A",
+          "value": {"count": 34, "unit": "mm/m", "of": "Slope"},
+          "tolerance": {"count": 1, "unit": "mm/m", "of": "Slope"},
+          "at": [0, 0],
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "Nobody can say how far it bends",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 0, "age_group": "all"}}],
+      "expect": [{"on": "A", "reason": "cannot_measure"}]
+    }
+  ]
+}

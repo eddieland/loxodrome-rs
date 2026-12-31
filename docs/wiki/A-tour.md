@@ -56,7 +56,7 @@ def post_clear(post: Post) -> Measured:
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
     # On a tie, near visits frames in id order. The first free frame gets the pin.
-    for frame in near(Frame, post, meters(2)):
+    for frame in near(Frame, post, m(2)):
         if frame.links_to(Frame.posts, post):
             continue
         frame.name_in_finding()

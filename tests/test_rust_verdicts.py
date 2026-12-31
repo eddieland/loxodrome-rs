@@ -320,12 +320,13 @@ def test_find_and_schema_change_without_a_number(shed: Pair) -> None:
             ('unit = "mm"', 'unit = "m"'),
             ("limits_by", "# limits_by"),
             ('"yes or no"', '"text"'),
-            ('holds = "text"', 'holds = "text"\nchoices = ["", "rye"]'),
+            # The rule compares with an empty text, which no choice can be.
+            ('holds = "text"', 'choice = ["rye", "oats"]'),
         )
     ):
         shed.write(f"new{n}.toml", SCHEMA.replace(before, after).encode())
         for form in ("schema-change . {}", "schema-change . {} --json", "--json schema-change . {}"):
-            shed.any(form.format(f"new{n}.toml"))
+            assert shed.any(form.format(f"new{n}.toml")) in (0, 1), (after, "is no schema")
 
 
 def test_tab_offers_keys_without_a_number(shed: Pair) -> None:

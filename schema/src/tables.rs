@@ -147,6 +147,25 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
     })?;
     layout.measures.insert(name, one);
   }
+  // Only materialize additional tables for measurement signatures. A column
+  // cannot hold these kinds. Old layouts, including an opt-in Angle, must keep
+  // their exact digests.
+  let measures = layout
+    .measures
+    .values()
+    .flat_map(|m| m.takes.values().chain([&m.gives]))
+    .map(|h| &h.what);
+  for name in measures {
+    if !layout.quantities.contains_key(name)
+      && !layout.kinds.values().any(|kind| kind.class == *name)
+      && let Some(scales) = loxodrome_digest::units::scales(name)
+    {
+      layout.implicit.push(name.clone());
+      layout
+        .quantities
+        .insert(name.clone(), scales.iter().map(|&(s, f)| (s.to_owned(), f)).collect());
+    }
+  }
   Ok((layout, lines))
 }
 

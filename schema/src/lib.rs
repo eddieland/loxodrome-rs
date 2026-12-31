@@ -44,12 +44,16 @@
 
 mod angles;
 mod budgets;
+#[cfg(test)]
+mod contract_tests;
 mod layout;
 mod module;
 mod numbers;
 mod python;
 mod rows;
 mod rust;
+#[cfg(test)]
+mod schema_tests;
 mod tables;
 mod typescript;
 

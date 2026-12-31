@@ -1,5 +1,8 @@
 //! One start of the module of a rule, with the measurements that it calls.
 
+#[cfg(test)]
+mod contract_tests;
+
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 

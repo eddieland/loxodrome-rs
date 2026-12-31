@@ -200,7 +200,8 @@ function ruleSize(rule) {
 }
 function notice() {
   const coverage = missing.length + Object.keys(run.not_in_data).length + Object.keys(run.tried.not_in_data).length;
-  const note = coverage ? html`<button class="jump" id="missing">Missing tables or columns (${coverage})</button>` : "";
+  const what = [leftOut ? `Files left out (${leftOut.files.length})` : "", coverage ? `Missing tables or columns (${coverage})` : ""];
+  const note = leftOut || coverage ? html`<button class="jump" id="missing">${what.filter(Boolean).join(" · ")}</button>` : "";
   switch(section) {
     case "Findings": return html`<span>${breakdown()}</span>
       ${schemaRows.length ? html`<button class="jump" id="bad">${schemaRows.length} schema · ${plural(rejected.length,"rejected row")}${embedded && omitted?" shown":""}</button>`:""}${note}`;

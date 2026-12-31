@@ -16,6 +16,7 @@ from pathlib import Path
 from loxodrome.rules import core
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.left import left_out, module_id
 from loxodrome.rules.load import shared
 
 from .data import Record, snapshot
@@ -40,10 +41,13 @@ def write(
     louvre.check_options(args)
     inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
     separate(args.out, use, rules + modules, inputs, "report")
-    stopped, left = _shared(use, rules, modules)
-    aside = {entry["file"] for entry in stopped} | left
+    stopped, old, ids = _shared(use, rules, modules)
+    aside = {entry["file"] for entry in stopped} | old
     for entry in stopped:
         print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
+    left = left_out(use, ids, set(ids.values()))
+    if left:
+        print("Warning · " + left["why"], file=sys.stderr)
     modules = [module for rule, module in zip(rules, modules, strict=True) if str(rule) not in aside]
     files = [*flags, "--", *map(str, [layout, rows, *modules, *measures])]
     saved = _read(args.report) if args.report else None
@@ -70,28 +74,22 @@ def write(
     declared = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
     data = snapshot(run, schema, {} if refused else json.loads(raw), declared)
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
+    if left:
+        data["left_out"] = left
     return _finish(args, data, run)
 
 
-def _shared(use: Path, rules: list[Path], modules: list[Path]) -> tuple[list[Record], set[str]]:
-    """Rules that share an id, as judge sets them aside, and old modules of a rule that judge takes."""
+def _shared(use: Path, rules: list[Path], modules: list[Path]) -> tuple[list[Record], set[str], dict[Path, str]]:
+    """Rules that share an id, as judge sets them aside, old modules of a rule that judge takes, and all ids."""
     from loxodrome.rules.build import judged
 
-    ids = {rule: name for rule, module in zip(rules, modules, strict=True) if (name := _id(module.read_bytes()))}
+    ids = {rule: name for rule, module in zip(rules, modules, strict=True) if (name := module_id(module))}
     taken = set(judged(use).values())
     names = {name for rule, name in ids.items() if rule in taken}
-    left = {rule for rule, name in ids.items() if rule not in taken and name in names}
-    reasons = shared({rule: name for rule, name in sorted(ids.items()) if rule not in left})
+    old = {rule for rule, name in ids.items() if rule not in taken and name in names}
+    reasons = shared({rule: name for rule, name in sorted(ids.items()) if rule not in old})
     stopped = [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())]
-    return stopped, set(map(str, left))
-
-
-def _id(module: bytes) -> str | None:
-    try:
-        name = json.loads(core.rule_section(module))["rule"]["id"]
-    except (ValueError, KeyError, TypeError):
-        return None  # The host has the words for it.
-    return name if isinstance(name, str) else None
+    return stopped, set(map(str, old)), ids
 
 
 def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) -> int:
@@ -118,6 +116,8 @@ def _finish(args: argparse.Namespace, data: Record, run: Record) -> int:
     args.result = dict(
         file=str(args.out), findings=len(run["findings"]), stopped=run["stopped"], problems=run["problems"]
     )
+    if "left_out" in data:
+        args.result["left_out"] = data["left_out"]
     status = 3 if run["problems"] else 1 if run["stopped"] else 4 if run["findings"] else 0
     return louvre.send(args, data, status) if args.to == "louvre" else status
 

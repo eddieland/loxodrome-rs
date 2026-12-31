@@ -52,6 +52,10 @@ pub struct Schema {
   pub properties: Vec<Property>,
   #[serde(skip)]
   tables: Vec<usize>,
+  /// Kinds of units that only a rule of format 4 can use, as no table of the
+  /// layout has them.
+  #[serde(skip)]
+  pub(crate) newer_units: Vec<&'static str>,
 }
 #[doc = "Check argument types and order with [`fits`](../../loxodrome_digest/module/fn.fits.html)."]
 #[derive(Debug, Clone, Deserialize)]
@@ -167,6 +171,15 @@ impl Schema {
         schema.name
       ));
     }
+    // Rule-only quantities need no extra tables in the serialized layout.
+    // Keep the digest and the meaning of every existing table unchanged.
+    for (name, scales) in &loxodrome_digest::units::QUANTITIES[1..] {
+      if !schema.quantities.contains_key(*name) {
+        let scales = scales.iter().map(|&(unit, factor)| (unit.to_owned(), factor)).collect();
+        schema.quantities.insert((*name).to_owned(), scales);
+        schema.newer_units.push(name);
+      }
+    }
     let mut names = HashSet::new();
     for (at, kind) in schema.kinds.iter().enumerate() {
       if !names.insert(&kind.name) {
@@ -190,6 +203,13 @@ impl Schema {
             "{}.{}: properties are numbered from 0 in their order",
             kind.name, one.name
           ));
+        }
+        if one.link.is_empty()
+          && schema.newer_units.contains(&one.holds.as_str())
+          && let Some(text) =
+            loxodrome_digest::units::no_column(&one.holds, one.unit.as_deref(), &format!("{}.{}", kind.name, one.name))
+        {
+          return Err(format!("{}.{} {text}", kind.name, one.name));
         }
         properties.push(Property {
           of: kind.name.clone(),

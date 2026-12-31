@@ -10,7 +10,8 @@ use loxodrome_host::keep::report_in;
 
 use crate::commands::{self, SHELLS};
 use crate::explain::list;
-use crate::folder::{files, id_in};
+use crate::folder::files;
+use crate::left::declared;
 use crate::python;
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::{shell as quote, truthy};
@@ -297,7 +298,7 @@ fn ids(folder: &str) -> Vec<String> {
   let id = |file: &String| {
     // Never wait for a pipe.
     let bytes = Path::new(file).is_file().then(|| fs::read(file).ok())??;
-    id_in(&bytes)
+    declared(&bytes)
   };
   modules.iter().filter_map(id).collect()
 }

@@ -39,12 +39,16 @@
 pub mod branches;
 pub mod command;
 mod compare;
+#[cfg(test)]
+mod compare_tests;
 mod cost;
 pub mod expectations;
 pub mod explain;
 mod flame;
 mod growth;
 mod hints;
+#[cfg(test)]
+mod hints_tests;
 mod lines;
 pub mod literals;
 mod look;
