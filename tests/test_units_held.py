@@ -290,3 +290,12 @@ def test_first_constructors_round_only_in_format_three(tmp_path: Path, folder: P
     with closing(Map.of_rows(use.schema, json.dumps({"crs": "OGC:CRS84", "ramp": ramps}))) as on:
         report = json.loads(compiled(on, "", [("ramp_first.wasm", wasm.read_bytes(), "", "")]))
     assert [f["key"] for f in report["findings"]] == ["ramp.first/R3"]
+
+
+def test_usual_limit_rounds_a_first_constructor_once(tmp_path: Path, folder: Path) -> None:
+    """0.1.1 took 5.4996 mm to 5.5 mm and then to 6, so this finding is a pass now."""
+    source = FIRST.format(folder=folder, made="mm(count)", five=5, over="mm(6)").replace(", exact=True", "")
+    (folder / "rules/ramp_first.py").write_text(source)
+    for report in judged(tmp_path, folder, [5.4996, 5.5]):
+        assert report["passed"] == ["ramp.first/R0"]
+        assert [(f["key"], f["measured"]) for f in report["findings"]] == [("ramp.first/R1", 6)]
