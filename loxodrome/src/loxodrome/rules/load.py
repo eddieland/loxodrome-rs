@@ -68,11 +68,35 @@ def _legacy_imports(file: Path) -> bool:
 
 
 def _reads_new(file: Path) -> bool:
-    """Whether it imports from the file of a rule that returns Result. Python rounds nothing there."""
-    others = core.compiler_sources(str(file))[1:]
-    return any(
-        settings.read(Path(*name.split(".")).with_suffix(".py"), text.encode()).subjects for name, text in others
-    )
+    """Whether it imports from the file of a rule that returns Result. Python rounds nothing there.
+
+    The compiler reads no further than an import that it refuses, so follow all of them here.
+    """
+    left, seen = [file], {file}
+    while left:
+        at = left.pop()
+        try:
+            tree = ast.parse(at.read_bytes())
+        except SyntaxError:
+            continue
+        names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names |= {item.name for item in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                above = at.with_suffix("").parts[: -node.level] if node.level else ()
+                owner = ".".join([*above, *([node.module] if node.module else [])])
+                names |= {owner} | {f"{owner}.{item.name}" for item in node.names}
+        for name in names:
+            path = Path(*name.split("."))
+            for other in (path.with_suffix(".py"), path / "__init__.py"):
+                if other in seen or not other.is_file():
+                    continue
+                seen.add(other)
+                if settings.read(other, other.read_bytes()).subjects:
+                    return True
+                left.append(other)
+    return False
 
 
 class Loaded:
