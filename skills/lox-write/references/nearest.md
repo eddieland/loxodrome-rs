@@ -33,14 +33,16 @@ about = "From the entrance, with heights above the park datum."
 ```python
 from loxodrome.rules import (
     AtLeast,
+    Done,
     Example,
-    Input,
     Length,
-    Measured,
+    Result,
+    check,
     draw,
     emit,
     fails,
-    meters,
+    limit,
+    m,
     mm,
     near,
     no_verdict,
@@ -51,22 +53,19 @@ from loxodrome.rules import (
 from bank.kinds import Gauge, Walk
 
 
-@rule(
-    "gauge.deck",
-    version=1,
-    severity="warning",
-    limit=AtLeast("min_height_mm", Length, value=300, why="Keep the entrance above high water."),
-    reach=meters(5),
-    numbers=[Input("radius_m", Length, value=5, why="The gauge covers this stretch of bank.")],
-)
-def gauge_deck(gauge: Gauge) -> Measured:
+@rule("gauge.deck", version=1, severity="warning", reach=m(5))
+def gauge_deck(
+    gauge: Gauge,
+    min_height_mm: AtLeast[Length] = limit(mm(300), round_to=mm(1), why="Keep the entrance above high water."),
+    radius_m: Length = setting(m(5), why="The gauge covers this stretch of bank."),
+) -> Result:
     """Is the nearest boardwalk high enough at its entrance?"""
-    for walk in near(Walk, gauge, setting("radius_m", Length)):
+    for walk in near(Walk, gauge, radius_m):
         deck = walk.deck
         start = deck.start()
-        emit(walk, lambda: Measured(deck.height_at(start)).at(start))
+        emit(walk, lambda: check(deck.height_at(start) >= min_height_mm, at=start))
         break
-    return Measured.nothing()
+    return Done()
 
 
 G = draw(Gauge, "G", [(0, 0)])
@@ -109,6 +108,7 @@ on the original map and explain the key. Keep any difference for review.
 The callback keeps a missing height on the chosen pair. At the first
 vertex only that height matters. Between vertices both ends matter.
 `break` keeps just the first partner. Remove it to check each walk.
+`Done()` ends a rule that sends its answers, also when it sent none.
 
 For plan distance use `gauge.distance_to(walk)` on the two rows.
 For signed rise use `deck.height_at(deck.end()) - deck.height_at(start)`.

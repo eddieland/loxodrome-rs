@@ -1,0 +1,25 @@
+# A helper that can also skip returns Result.
+@rule(
+    "frame.held",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_near", value=1, why="One post for each end"),
+    reach=meters(1),
+)
+def frame_held(frame: Frame) -> Measured:
+    """How many posts stand at the start of a frame?"""
+    return _near(frame.start())
+
+
+def _near(end: Place) -> Measured:
+    if not near(Post, end, meters(1)):
+        return Measured.nothing()
+    return Measured(len(near(Post, end, meters(1)))).at(end)
+
+
+FRAME = draw(Frame, "F", [(0, 0), (5, 0)])
+EXAMPLES = [
+    Example("None", [FRAME]),
+    Example("One", [FRAME, draw(Post, "P", [(0.5, 0)])]),
+    Example("Two", [FRAME, draw(Post, "P", [(0.5, 0)]), draw(Post, "Q", [(-0.5, 0)])], fails("F", 2, at=(0, 0))),
+]

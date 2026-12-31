@@ -43,7 +43,7 @@ Use at least two distinct positions for a line. Keep longitude in [−180°, 180
 and latitude in [−90°, 90°]. Use longitude zero at a pole. Keep all vertices
 within 20 km of the first. In Python, `position()` checks the combined east
 and north offset against the same 20 km bound. An omitted or different
-coordinate system refuses the map. Flat coordinates are reserved for later.
+coordinate system refuses the map. [Flat coordinates](flat-maps.md) are planned, not built.
 
 | holds | data for one vertex | type of a height in Python |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ why = "West is fenced off"
 ## Optional drawings
 
 With `required = false`, pass the **thing** to plan operations such as
-`place_along(edging, meters(1))` and `nearest_gap(edging, other)`.
+`place_along(edging, m(1))` and `nearest_gap(edging, other)`.
 A point still has `place()` and an area still has `holds(spot)`.
 Without a drawing these reads give a `missing_value` gap naming the
 property on the judged thing or the id of another thing.
@@ -318,7 +318,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 ```
 
 - Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
-  Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
+  Use `position(lon_deg, lat_deg, m(3), m(4))` for a point 3 m east and 4 m north of a park landmark.
   Include `"crs":"OGC:CRS84"` on every map and edit.
 - Whole numbers can have a decimal point in rows, examples, table columns, settings and profiles. A surveyed height of `2000.0` means `2000`. For `2000.5` mm, use `2000500` with a survey declared in `um` or round before import. Keep whole counts strictly between −2^53 and 2^53. [Input limits and ids](../contract.md#whole-numbers-on-input)
 - If a decimal half step matters for a quantity, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
@@ -347,13 +347,13 @@ The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
-    after = place_along(chute, length_before(chute, place) + meters(1))
+    after = place_along(chute, length_before(chute, place) + m(1))
 ```
 
 `near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
 
 ```python
-@rule("post.clear", version=5, limit=AtLeast("min_room_mm", Length), reach=meters(2), horizon=meters(2))
+@rule("post.clear", version=5, limit=AtLeast("min_room_mm", Length), reach=m(2), horizon=m(2))
 def post_clear(post: Post) -> Measured:
     """A post stands apart from other posts and from what it does not carry."""
     place = post.place()
@@ -361,7 +361,7 @@ def post_clear(post: Post) -> Measured:
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
     # On a tie, near visits frames in id order. The first free frame gets the pin.
-    for frame in near(Frame, post, meters(2)):
+    for frame in near(Frame, post, m(2)):
         if frame.links_to(Frame.posts, post):
             continue
         frame.name_in_finding()
@@ -496,9 +496,9 @@ over that distance. An example tolerance never relaxes the limit.
 A garden stream opens from a point. How much of its first 12 m is narrower than 850 mm? Take what there is if the stream is shorter. Leave out a meter at each end of that stretch, where the banks meet the garden walls.
 
 ```python
-from loxodrome.rules import meters, mm, nearest_gap
+from loxodrome.rules import m, mm, nearest_gap
 
-water = nearest_gap(stream.left, stream.right).up_to(meters(12)).trim(meters(1))
+water = nearest_gap(stream.left, stream.right).up_to(m(12)).trim(m(1))
 share = water.share_below(mm(850))
 ```
 
@@ -506,7 +506,7 @@ Walk the left bank. At every place, `nearest_gap` measures to the closest place 
 
 Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length. Multiply the share by `water.length()` for the total length below the threshold across all narrow patches.
 
-If all 12 m must be there, write `.first(meters(12))` in place of `.up_to(meters(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(meters(2)).after` is 3 m from the original start.
+If all 12 m must be there, write `.first(m(12))` in place of `.up_to(m(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(m(2)).after` is 3 m from the original start.
 
 For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The values are computed in a local plane. Remeasuring the displayed places can differ on long edges. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
 

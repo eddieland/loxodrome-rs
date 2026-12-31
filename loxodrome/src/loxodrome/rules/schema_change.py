@@ -8,6 +8,9 @@ from pathlib import Path
 from loxodrome.rules import expectations
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
+from loxodrome.rules.quantities import Angle, AreaSize, Duration, Slope, Speed
+
+_DEFAULTS = {kind.__name__: kind.units for kind in (Duration, AreaSize, Speed, Slope, Angle)}
 
 _FITS = "FITS"
 _LOOK = "LOOK AT IT"
@@ -270,7 +273,7 @@ class _Rule:
             if isinstance(value, dict):
                 self.units.add((value["of"], value["unit"]))
             elif of := limit.get("of"):
-                for unit in old.layout["quantities"][of]:
+                for unit in old.layout["quantities"].get(of, _DEFAULTS.get(of, {})):
                     if limit["name"].endswith("_" + unit.replace("/", "_per_").lower()):
                         self.units.add((of, unit))
             if shared := limit.get("shared"):
@@ -293,10 +296,10 @@ class _Rule:
                 self.note(self.new.at(key, "", f"Limits now follow {key}. Check the enclosing place."))
 
     def conversion(self, quantity: str, unit: str) -> None:
-        a = self.old.layout["quantities"].get(quantity, {}).get(unit)
+        a = self.old.layout["quantities"].get(quantity, _DEFAULTS.get(quantity, {})).get(unit)
         if a is None:
             raise SchemaError(f"unknown unit {quantity}.{unit} in the old build")
-        b = self.new.layout["quantities"].get(quantity, {}).get(unit)
+        b = self.new.layout["quantities"].get(quantity, _DEFAULTS.get(quantity, {})).get(unit)
         if b is None:
             self.note(
                 self.old.at(quantity, "units", f"Restore {quantity}.{unit} or convert the value and rename the unit."),

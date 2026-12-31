@@ -1,5 +1,5 @@
 # a range without units
-# line 14: max_tether_mm: write its range like its number, such as mm(1000)
+# line 14: max_tether_mm: write its range like its number: range=(mm(1000), mm(2000))
 # seen by mypy: yes
 from loxodrome.rules import Length, mm
 

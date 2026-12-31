@@ -1,6 +1,6 @@
 {
   "name": "@eddieland/loxodrome",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publishConfig": { "access": "public" },
   "description": "Check map data in a browser or Node with Loxodrome rules compiled to WebAssembly.",
   "keywords": ["map-validation", "geospatial", "gis", "data-quality", "rules", "webassembly"],

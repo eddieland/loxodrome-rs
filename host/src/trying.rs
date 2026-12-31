@@ -848,9 +848,23 @@ impl Tried<'_> {
     if let Some(choices) = rule.get_mut("comparison").and_then(Value::as_object_mut) {
       choices.remove(&old_name);
     }
+    // A limit on the distance of a pair must lie within the search. The one
+    // of this probe lies beyond every reading on purpose, so it is none.
+    if let Some(near) = rule.get_mut("distance_limits").and_then(Value::as_array_mut) {
+      near.retain(|name| *name != old_name);
+    }
     // Probe in the smallest unit, independently of the declared step.
     rule["limit"].as_object_mut().unwrap().remove("round_to");
-    rule["limit"]["name"] = json!(self.smallest());
+    // The rule can have another number of that name.
+    let taken = |name: &str| {
+      let others = ["numbers", "ends"].map(|key| rule[key].as_array().into_iter().flatten());
+      others.into_iter().flatten().any(|one| one["name"] == name)
+    };
+    let mut probe = self.smallest();
+    while taken(&probe) {
+      probe.insert(0, '_');
+    }
+    rule["limit"]["name"] = json!(probe);
     rule["limit"]["shared"] = Value::Null;
     // This probe forces a failure on every reading. A real upper end
     // would hide the readings that pass above the band.
@@ -970,9 +984,18 @@ impl Tried<'_> {
   }
 
   fn count(&self, value: &Value) -> f64 {
-    let units = &self.layout["quantities"][text(&value["of"])];
+    let of = text(&value["of"]);
+    let units = &self.layout["quantities"][of];
+    let symbol = text(&value["unit"]);
+    let factor = if units.is_null() {
+      loxodrome_digest::units::scales(of)
+        .and_then(|all| all.iter().find(|u| u.0 == symbol))
+        .map(|u| u.1)
+    } else {
+      units[symbol].as_f64()
+    };
     let count = value["count"].as_f64().or_else(|| value.as_f64());
-    count.unwrap_or(0.0) * units[text(&value["unit"])].as_f64().unwrap_or(1.0)
+    count.unwrap_or(0.0) * factor.unwrap_or(1.0)
   }
 
   /// Whether what the engine says of an example is off by very little: what
@@ -1099,12 +1122,18 @@ struct Unit {
 
 impl Unit {
   fn of(layout: &Value, limit: &Value) -> Self {
-    let units = layout["quantities"][text(&limit["value"]["of"])].as_object();
+    let of = text(&limit["value"]["of"]);
+    let units = layout["quantities"][of].as_object();
     let mut all: Vec<(String, f64)> = units
       .into_iter()
       .flatten()
       .map(|(name, factor)| (name.clone(), factor.as_f64().unwrap_or(1.0)))
       .collect();
+    if units.is_none()
+      && let Some(scales) = loxodrome_digest::units::scales(of)
+    {
+      all.extend(scales.iter().map(|&(s, f)| (s.to_owned(), f)));
+    }
     all.sort_by(|one, other| one.1.total_cmp(&other.1));
     let named = all.iter().find(|(name, _)| text(&limit["name"]).ends_with(&end(name)));
     let (name, factor) = named.cloned().unwrap_or((String::new(), 1.0));

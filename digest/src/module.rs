@@ -4,11 +4,12 @@
 use serde_json::Value;
 
 /// What the 0.1.1 rule reader can express. The writer also knows whether
-/// the code can return a decision or skip directly, without any import.
+/// the code can return a decision or skip directly, without any import, or
+/// counts in a unit that 0.1.1 does not have. Both are `newer`.
 ///
 /// # Errors
 /// The first feature that requires a newer rule format.
-pub fn check_format_three(section: &Value, decisions: bool) -> Result<(), &'static str> {
+pub fn check_format_three(section: &Value, newer: bool) -> Result<(), &'static str> {
   let rule = &section["rule"];
   if rule.get("limit").is_none() {
     return Err("A format 3 rule needs a limit");
@@ -30,18 +31,18 @@ pub fn check_format_three(section: &Value, decisions: bool) -> Result<(), &'stat
       return Err("Pair searches and emitted decisions need rule format 4");
     }
   }
-  if decisions {
-    return Err("A decision or skip needs rule format 4");
+  if newer {
+    return Err("A decision, a skip or a new kind of unit needs rule format 4");
   }
   Ok(())
 }
 
 /// Finish the declaration after lowering, when the actual imports are known.
 /// Keep an older declaration only when the older host can read the result.
-pub fn finish_rule(section: &mut Value, mut reads: Vec<impl Ord + Into<String>>, decisions: bool) {
+pub fn finish_rule(section: &mut Value, mut reads: Vec<impl Ord + Into<String>>, newer: bool) {
   reads.sort_unstable();
   section["reads"] = reads.into_iter().map(|s| Value::String(s.into())).collect();
-  if section["format"] == 3 && check_format_three(section, decisions).is_err() {
+  if section["format"] == 3 && check_format_three(section, newer).is_err() {
     section["format"] = 4.into();
   }
 }
@@ -128,7 +129,12 @@ pub enum Fault {
   Reach = 13,
   /// A temporary path needs two or more places.
   ShortLine = 14,
+  /// A quantity cannot retain its base-unit precision.
+  Quantity = 15,
 }
+
+/// Shared by the compiler, native host and page.
+pub const QUANTITY_RANGE: &str = "Keep the magnitude of a quantity below 2^53 base units.";
 
 /// Explain the high byte of a stopped call from the Python and TypeScript
 /// compiler.
@@ -173,6 +179,7 @@ pub fn fault(number: u32, file: &str) -> String {
       "invalid measurement. Check the value and type returned by the measurement",
     ),
     (ShortLine, "a line needs at least two places"),
+    (Quantity, QUANTITY_RANGE),
     (Reach, "the search exceeds reach. Increase reach or shorten the search"),
   ];
   reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(

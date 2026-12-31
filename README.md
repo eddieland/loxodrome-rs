@@ -11,13 +11,12 @@ When you rewrite a map check in different languages for a browser editor, a nigh
 
 Describe the map in a schema and write each rule once. The same compiled rule runs in all three places. If it can’t decide, Loxodrome reports a gap.
 
-**Are the posts at least a metre apart?** In this Python loop, `precedes` compares IDs so each pair is checked once.
+**Are the posts at least a metre apart?** This Python rule checks a pair of posts up to a metre apart only once.
 
 ```python
-for other in near(Post, post, meters(1)):
-    if post.precedes(other):
-        distance = post.distance_to(other)
-        emit(other, Measured(distance).show(other=other.place()))
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(post: Post, other: Post, min_apart_mm: AtLeast[Length] = limit(round_to=mm(1))) -> Result:
+    return check(distance(post, other) >= min_apart_mm, other=other)
 ```
 
 <picture>
@@ -38,7 +37,7 @@ In an empty folder with [uv](https://docs.astral.sh/uv/) on [Linux or Apple sili
 
 ```sh
 uv init --bare --name park --python 3.12
-uv add loxodrome==0.1.1
+uv add loxodrome==0.2.0
 mkdir rules data
 cat > schema.toml <<'EOF'
 name = "park"
@@ -52,17 +51,13 @@ required = true
 about = "The centre of the post."
 EOF
 cat > rules/post_pair.py <<'EOF'
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
+from loxodrome.rules import AtLeast, Example, Length, Result, check, distance, draw, fails, limit, m, mm, pairs, rule
 from kinds import Post
 
-@rule("post.pair", version=1, limit=AtLeast("min_apart_mm", Length), reach=meters(1), horizon=meters(1))
-def post_pair(post: Post) -> Measured:
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def post_pair(post: Post, other: Post, min_apart_mm: AtLeast[Length] = limit(round_to=mm(1))) -> Result:
     """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, meters(1)):
-        if post.precedes(other):
-            distance = post.distance_to(other)
-            emit(other, Measured(distance).show(other=other.place()))
-    return Measured.nothing()
+    return check(distance(post, other) >= min_apart_mm, other=other)
 
 A = draw(Post, "A", [(0, 0)])
 EXAMPLES = [
@@ -95,14 +90,8 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works
 
-- [Measure bends](docs/geometry.md#turns-at-corners) with `turns(line)` or compare two bearings with `angle_between(a, b)`. Set a limit in degrees or millidegrees.
-- [Require a link](RULES.md#links-and-searches) when every walk must name a kerb. The schema flags broken rows before rules run.
-- [Count links or distinct sources](docs/geometry.md#what-a-reverse-list-holds) when porting a rule.
-- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short. See how to [pin a finding at equal distances](docs/nearest.md).
-- [Check a partly surveyed map](docs/geometry.md#optional-drawings). An unlocated post could be the closest one. A missing optional drawing gives a gap if the rule needs it for a pin. See how to [import drawings from tables](docs/tables.md#when-a-drawing-is-missing).
-- An [unsigned permit](tests/park/rules/permit_signed.py) gives a finding without a map pin. Use `fails("P", 1)` when no kind in the key declares geometry.
+- [Draw examples](docs/geometry.md) in metres beside a rule. Test a pair exactly a metre apart and one a millimetre short.
 - [Change a limit](docs/limits.md) without editing the function. Keep the search wide enough for every allowed limit.
-- [Compare a port](docs/fuzz.md) with the old check on generated maps. The default search includes extra maps for later exceptions. Check schema refusals and any unreached exceptions.
 - [Inspect the evidence](docs/explain.md) for one finding by key, such as `post.pair/A@B`.
 - [Compile once to WebAssembly](page/README.md). The same map, settings and module give the same verdicts across [hosts](docs/wiki/Three-hosts.md).
 
@@ -114,7 +103,7 @@ See [the command guide](docs/command.md) for shell completion and exit codes.
 
 Loxodrome checks the data you supply. It cannot verify conditions on the ground. A map can span a country. In the rule engine, each [feature](docs/geometry.md#a-map) must stay within 20 km of its first point, and searches reach at most 20 km.
 
-**Status** · [PyPI](https://pypi.org/project/loxodrome/) and npm (`@eddieland/loxodrome@0.1.1`) carry the same release.
+**Status** · [PyPI](https://pypi.org/project/loxodrome/) and npm (`@eddieland/loxodrome@0.2.0`) carry the same release.
 We know of no users outside the project. Keep rule sources, settings, examples and schemas. [Generated files, host interfaces and some answers at rounding limits can change](docs/rule-stability.md).
 
 ## Where next?
@@ -127,6 +116,3 @@ We know of no users outside the project. Keep rule sources, settings, examples a
 | Run checks | [Nightly run](docs/in-and-out.md) · <a name="judge-a-map-in-pieces"></a>[Split a map](docs/large-maps.md#judge-a-map-in-pieces) | [Results](docs/results.md) · [Inspection report](docs/report-file.md) |
 | Measure features | <a name="what-the-engine-measures"></a>[Geometry](docs/geometry.md#what-the-engine-measures) · <a name="a-value-all-along-a-line"></a>[Along a line](docs/geometry.md#a-value-all-along-a-line) | [Join places with `line_through`](docs/python/write.md#join-places) · <a name="measurements-for-all-three"></a>[Custom measurements](docs/geometry.md#measurements-for-all-three) |
 | Build on the engine | [Node and browser](page/README.md) · <a name="when-a-rule-runs"></a>[Browser timing](docs/packages.md#when-a-rule-runs) | [Contract](contract.md) · [Source tour](CONTRIBUTING.md) |
-
-Take the [first by id](RULES.md#first-by-id) with `in_order(walk.beside)`. A reading can come first, with id breaking ties.
-Follow [connected walks](RULES.md#connected-walks) with `reachable(walk, lambda w: w.beside)`, excluding the start.

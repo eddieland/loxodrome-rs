@@ -1,5 +1,5 @@
 # `return` with nothing
-# line 14: this path returns no answer
+# line 14: this path returns no answer. Write return Skip("why there is nothing to compare")
 # seen by mypy: yes
 from tests.park.kinds import Chute
 from loxodrome.rules import AtMost, Result, check, height_at, limit, rule

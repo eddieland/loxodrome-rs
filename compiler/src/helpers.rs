@@ -51,6 +51,8 @@ pub const FAILED: u32 = 0;
 pub const STEPS_LEFT: u32 = 1;
 /// First free byte of the memory.
 pub const HEAP: u32 = 2;
+/// Thing whose in_order key is being read, or -1 outside a key.
+pub const ORDERING: u32 = 3;
 /// Most bytes of the values of one list, more than any module has. Beyond it,
 /// an address could begin again at zero.
 const LARGEST: i64 = 1 << 31;

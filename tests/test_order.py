@@ -87,11 +87,25 @@ def test_order_and_input(tmp_path: Path, expression: str, expected: str) -> None
 
 
 @pytest.mark.parametrize(
-    "key", ["w.pace * 1e308 * 0.0", "w.pace * 1e308", "-w.pace * 1e308", "w.length() * ((w.pace - 1) * 1e308)"]
+    "key",
+    [
+        "w.pace * 1e308 * 0.0",
+        "w.pace * 1e308",
+        "-w.pace * 1e308",
+        "w.length() * ((w.pace - 1) * 1e308)",
+        "m(1) * ((w.pace - 1) * 1e308)",
+        "reading(w)",
+    ],
 )
 def test_nonfinite_key_names_the_first_bad_reading(tmp_path: Path, key: str) -> None:
     # Keep the calibration examples finite. Only C in the survey overflows.
     code = PROBE.replace("pace=2", "pace=1").format(expression=f"in_order(links, lambda w: {key})")
+    if key == "reading(w)":
+        code = "from loxodrome.rules import Length, m\n" + code.replace(
+            "@rule", "def reading(w: Walk) -> Length:\n    return m(1) * ((w.pace - 1) * 1e308)\n\n@rule"
+        )
+    elif "m(1)" in key:
+        code = "from loxodrome.rules import m\n" + code
     rule, worker = probe(tmp_path, code)
     line = [[0, 0], [1000, 0]]
     for links in ("BC", "CB", "C"):

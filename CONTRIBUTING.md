@@ -167,6 +167,7 @@ make test-page   # drags a swing in Chromium and compares with Python. Needs pnp
 - Tests need no network and no large data, and give the same each time. All maps here are invented.
 - Never commit a secret.
 - A change is finished when its text says the same as the code: the README, `AGENTS.md`, [`contract.md`](contract.md), and the page of the [wiki](docs/wiki/Home.md#where-to-begin) on the part that you change. A merge publishes that folder.
+- The README is for someone who has never seen the project: what it is for, one example, how to install it, and whether it fits. A new feature goes on its page in [`docs/`](docs) or in [`RULES.md`](RULES.md), not into the README. Change the README when one of its own sentences stops being true, or when a page needs a place in its table.
 - The message of a commit says what changed and why. No trailers and no links to where it was made.
 
 ## What has to stay true
