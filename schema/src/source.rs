@@ -4,14 +4,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use loxodrome_digest::targets::Expression;
-use loxodrome_schema::Layout;
 use proc_macro2::Span;
 use serde_json::{Value, json};
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Item, Lit, Pat, UnOp};
 use wasm_encoder::{CustomSection, Section};
 
-pub(super) fn guide(layout: &Layout, settings: &std::path::Path, module: &mut Vec<u8>) {
+use crate::Layout;
+
+/// Append optional drawing targets to a finished Rust module. Without
+/// readable Rust beside the settings, keep the module as it is.
+pub fn add_fuzz_targets(layout: &Layout, settings: &std::path::Path, module: &mut Vec<u8>) {
   let file = settings.with_extension("rs");
   let Some(name) = file.file_name().and_then(|s| s.to_str()) else {
     return;

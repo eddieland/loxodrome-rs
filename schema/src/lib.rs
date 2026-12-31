@@ -53,6 +53,7 @@ mod python;
 mod rust;
 #[cfg(test)]
 mod schema_tests;
+mod source;
 mod tables;
 mod typescript;
 
@@ -62,6 +63,7 @@ use std::path::Path;
 pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times};
 pub use layout::{Held, Kind, Layout, Measure, Property};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
+pub use source::add_fuzz_targets;
 
 /// Load the schema and digest neighbouring `words.*` files. Read
 /// `measures/*.wasm` in path order. A missing directory is fine.
