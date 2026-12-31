@@ -1,6 +1,6 @@
 """Replay edits against freshly opened park maps. Run python -m bench.incremental_walk."""
 
-import sys
+import argparse
 from collections import Counter
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -15,7 +15,7 @@ from bench.incremental import CRS, RULES
 Row = dict[str, Any]
 
 
-def walk(steps: int, seed: int) -> None:
+def walk(steps: int, seed: int, *, record: bool = True) -> None:
     """Keep the order of incoming links. Reinserting a removed row appends it."""
     park = Use(Path("tests/park"))
     rules = [park.rule(name) for name in (*RULES, "post.entries", "post.pair", "post.tether")]
@@ -47,14 +47,14 @@ def walk(steps: int, seed: int) -> None:
     def snapshot() -> Row:
         return {"crs": CRS, **{kind: list(rows.values()) for kind, rows in tables.items()}}
 
+    ids = [("post", f"P{i}") for i in range(64)] + [("slide", f"S{i}") for i in range(10)] + [("net", "N")]
     with ExitStack() as stack:
         on = stack.enter_context(closing(Map.of_rows(park.schema, snapshot())))
-        live = Live(on, rules, record_passes=True, record_skips=True)
+        live = Live(on, rules, record_passes=record, record_skips=record)
         for judge in live.judges:
             stack.callback(judge.close)
         for step in range(steps):
             edit: Row = {"crs": CRS, "removed": []}
-            ids = [("post", f"P{i}") for i in range(64)] + [("slide", f"S{i}") for i in range(10)] + [("net", "N")]
             for kind, name in pick.sample(ids, pick.choice([1, 1, 2, 4])):
                 table = tables[kind]
                 if name in table and (kind != "post" or int(name[1:]) >= 40) and pick.randrange(3) == 0:
@@ -63,9 +63,13 @@ def walk(steps: int, seed: int) -> None:
                     counts["deleted"] += 1
                 else:
                     counts["replaced" if name in table else "new"] += 1
-                    counts["linked"] += kind != "post"
-                    table[name] = draw(kind, name)
-                    edit.setdefault(kind, []).append(table[name])
+                    row = draw(kind, name)
+                    if name in table and table[name]["geometry"] != row["geometry"]:
+                        counts["moved"] += 1
+                    if row.get("posts"):
+                        counts["linked"] += 1
+                    table[name] = row
+                    edit.setdefault(kind, []).append(row)
 
             live.change(edit)
             got = live.outcome()
@@ -74,7 +78,7 @@ def walk(steps: int, seed: int) -> None:
                 whole.findings.extend(fresh.findings)
                 for rule in rules:
                     with closing(Judge(park.schema, rule)) as judge:
-                        whole.add(judge.all(record_passes=True, record_skips=True))
+                        whole.add(judge.all(record_passes=record, record_skips=record))
                 for key, value in vars(whole.sorted()).items():
                     if getattr(got, key) != value:
                         raise AssertionError((seed, step, edit, key, getattr(got, key), value))
@@ -83,4 +87,9 @@ def walk(steps: int, seed: int) -> None:
 
 
 if __name__ == "__main__":
-    walk(int(sys.argv[1]) if len(sys.argv) > 1 else 4096, int(sys.argv[2]) if len(sys.argv) > 2 else 42)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("steps", type=int, nargs="?", default=4096)
+    parser.add_argument("seed", type=int, nargs="?", default=42)
+    parser.add_argument("--record", action=argparse.BooleanOptionalAction, default=True, help="keep passes and skips")
+    args = parser.parse_args()
+    walk(args.steps, args.seed, record=args.record)
