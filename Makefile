@@ -5,17 +5,15 @@ module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 rule_settings = $(1)/rules/$(2).toml
-# The version of a crate must not change the bytes of a rule, or of the measurements that a rule remembers by them.
-same_bytes = RUSTC_WORKSPACE_WRAPPER="$(CURDIR)/rust/rustc.sh"
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
 # A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
-# Trim absolute paths from panic locations in the ordinary module.
+# Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all $(same_bytes) cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(call rule_settings,$(1),$(2)) $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
-measures = $(same_bytes) cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
+measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
 	&& cargo run -q --locked -p loxodrome-schema -- measures $(1)/schema.toml measures/lib.rs \
 	  $(dir $(WASM))rule/$(subst -,_,$(2)).wasm $(1)/measures/$(2).wasm
 
@@ -449,7 +447,7 @@ fixtures = $(sort $(basename $(notdir $(wildcard $(fixed)/rules/*.toml))))
 frozen = target/frozen
 
 .PHONY: test-frozen
-test-frozen: node_modules/.modules.yaml measures ## Build the frozen rules unchanged and check their examples and maps
+test-frozen: node_modules/.modules.yaml ## Build the frozen rules unchanged and check their examples and maps
 	@mkdir -p $(frozen)
 	@$(schema) typescript $(fixed)/schema.toml > $(fixed)/kinds.ts
 	@uv sync -q --locked

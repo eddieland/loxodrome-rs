@@ -228,12 +228,3 @@ pub fn required<T: Held>(thing: i32, property: i32) -> T {
   assert!(count.is_finite(), "invalid required column");
   T::held(count)
 }
-
-/// Unwrap a required drawing after schema validation. A panic in the printed
-/// kinds would put Cargo's build folder into the module, so it stands here.
-///
-/// # Panics
-/// A missing drawing violates that promise.
-pub fn drawn<T>(shape: Option<T>) -> T {
-  shape.expect("required geometry")
-}

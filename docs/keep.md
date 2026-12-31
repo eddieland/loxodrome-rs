@@ -29,8 +29,8 @@ alone leaves the answer unchanged.
 
 The releases 0.1.0, 0.1.1 and 0.2.0 all wrote engine `0.0.1` into a kept run.
 A later engine replays such a run and adds `Different engine (saved 0.0.1, now …)`.
-That field cannot say which of the three kept it. The rules in the file can tell
-0.2.0 from the others: it builds them in format 4, and 0.1.0 and 0.1.1 in format 3.
+That field cannot say which of the three kept it. A rule in format 4 in the file can:
+of these three only 0.2.0 reads that format.
 
 [Report](report-file.md) checks the answer before writing the offline page.
 [Explain](explain.md) traces the selected comparison with the saved modules.
