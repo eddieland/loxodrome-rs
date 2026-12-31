@@ -736,6 +736,7 @@ impl Body<'_, '_> {
       (Type::Quantity(_), "*" | "/", b) if b.is_number() => one.clone(),
       (a, "*", Type::Quantity(_)) if a.is_number() => two.clone(),
       (Type::Quantity(a), "*", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => {
+        self.shared.checked_units = true;
         out.append(&mut second);
         out.extend([Op::W(W::F64Mul), float(1e10), Op::W(W::F64Div)]);
         self.exact(at, out);
@@ -748,6 +749,7 @@ impl Body<'_, '_> {
             "For a schema quantity, write one.part_of(other) for a ratio.",
           ));
         }
+        self.shared.checked_units = true;
         if percent {
           return Err(Problem::new(
             at,
@@ -766,6 +768,7 @@ impl Body<'_, '_> {
         ));
       }
       (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && b.number == DURATION => {
+        self.shared.checked_units = true;
         self.shared.world.quantity_type(SPEED)
       }
       (Type::Quantity(_), "/", Type::Quantity(_)) => {
@@ -785,7 +788,7 @@ impl Body<'_, '_> {
       self.whole(helper, at, out);
       return Ok(result);
     }
-    let check_quantity = self.checked_units() && matches!(result, Type::Quantity(_));
+    let check_quantity = self.shared.checked_units && matches!(result, Type::Quantity(_));
     if check_quantity {
       self.quantity_number(&one, left.at, out);
       self.quantity_number(&two, right.at, &mut second);

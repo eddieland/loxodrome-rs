@@ -619,7 +619,7 @@ impl Body<'_, '_> {
       out.extend([get(amount), get(new)]);
       if matches!(total, Type::Quantity(_)) {
         out.push(Op::W(W::F64Add));
-        if own.checked_units() {
+        if own.shared.checked_units {
           own.exact(values.at, out);
         }
       } else {

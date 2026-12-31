@@ -112,8 +112,19 @@ EXAMPLES = [
 """
 
 
-def test_legacy_imports_with_new_division(tmp_path: Path) -> None:
-    rule, wasm = compile_rule(tmp_path, LEGACY, 'severity="error"\nmax_count=0\nwhy="Precision"')
+@pytest.mark.parametrize(
+    "test",
+    [
+        '(a + Length(1, "um")) / a > 1',
+        "a * mm(0) == mm(0) * mm(0)",
+        "a.count(mm) > 0",
+        "a > 1 * mm",
+        "a > Length.zero()",
+    ],
+)
+def test_legacy_imports_with_new_operations(tmp_path: Path, test: str) -> None:
+    source = LEGACY.replace('(a + Length(1, "um")) / a > 1', test)
+    rule, wasm = compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
     with closing(Map.of_rows(SCHEMA, ROWS)) as on, closing(Judge(SCHEMA, rule)) as judge:
         on.use()
         with pytest.raises(SchemaError, match=r"below 2\^53"):

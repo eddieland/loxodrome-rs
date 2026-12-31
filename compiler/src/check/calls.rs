@@ -708,6 +708,7 @@ impl Body<'_, '_> {
       let text = format!("a quantity needs a number, and this is {}", kind.shown());
       return Err(Problem::new(count.at, text));
     }
+    self.shared.checked_units |= product.is_some();
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
     let raw = direct && factor == 1.;
@@ -731,7 +732,7 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
-    if self.checked_units() {
+    if self.shared.checked_units {
       self.quantity_number(&kind, count.at, out);
     } else {
       self.number_as_float(&kind, count.at, out);
@@ -763,7 +764,7 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    let fault = if self.checked_units() {
+    let fault = if self.shared.checked_units {
       Fault::Quantity
     } else {
       Fault::Whole
@@ -1133,8 +1134,10 @@ impl Body<'_, '_> {
           return Ok(Type::Measured);
         }
         Some(Item::Quantity(q)) if name == "zero" && values.is_empty() && named.is_empty() => {
+          let q = *q;
+          self.shared.checked_units = true;
           out.push(float(0.));
-          return Ok(self.shared.world.quantity_type(*q));
+          return Ok(self.shared.world.quantity_type(q));
         }
         Some(Item::Kind(_) | Item::Quantity(_)) => {
           return Err(Problem::new(

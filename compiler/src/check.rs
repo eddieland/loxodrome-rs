@@ -79,6 +79,7 @@ struct Signature {
 
 struct Shared<'a> {
   world: &'a World,
+  checked_units: bool,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -163,8 +164,13 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
+  compile(world, limit, numbers, world.plain || world.map_units)
+}
+
+fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
   let mut shared = Shared {
     world,
+    checked_units,
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -201,6 +207,12 @@ pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> 
     functions.push(whole(&mut shared, number, function)?);
   }
   no_circle(world, &shared.calls)?;
+  // An old import can be used in a new way, even in the last helper.
+  // Re-emit earlier operations with guards too. A genuine legacy rule
+  // keeps its original instructions and digest.
+  if !checked_units && shared.checked_units {
+    return compile(world, shared.limit, numbers, true);
+  }
   Ok(Code {
     functions,
     judges: signature.takes,
@@ -789,7 +801,9 @@ impl<'s, 'a> Body<'s, 'a> {
           };
           return Err(Problem::new(unit.at, message));
         }
-        *symbol
+        let symbol = *symbol;
+        self.shared.checked_units = true;
+        symbol
       }
       _ => {
         return Err(Problem::new(
@@ -1242,12 +1256,6 @@ impl<'s, 'a> Body<'s, 'a> {
   }
 
   // Types.
-
-  /// Keep the 0.1.1 instruction sequence (and stored module digests) for
-  /// Measured rules using only the old vocabulary.
-  fn checked_units(&self) -> bool {
-    self.shared.world.plain || self.shared.world.map_units
-  }
 
   /// A value of exactly this type.
   fn fitting(&mut self, value: &Expr, wanted: &Type, what: &str, out: &mut Vec<Op>) -> Done {
