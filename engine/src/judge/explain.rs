@@ -8,7 +8,7 @@ use std::cell::RefCell;
 
 use serde_json::{Value, json};
 
-use super::verdict::{Breach, Reading};
+use super::verdict::Reading;
 use super::{Answer, Gap, Rule, Target, id, on};
 use crate::session::Bound;
 
@@ -198,6 +198,32 @@ impl Rule {
     self.trace.as_mut().unwrap().fallback = note;
   }
 
+  pub(super) fn explain_decision(
+    &mut self,
+    emitted: Option<Target<'_>>,
+    status: &str,
+    reason: Option<usize>,
+    pin: Option<(&super::Pin, bool)>,
+  ) {
+    let Some(trace) = self.focus() else { return };
+    let Some((first, second)) = self.now else { return };
+    let (key, subjects) = self.identity(first, second, emitted);
+    if key != trace.key {
+      return;
+    }
+    let mut note = json!({"status":status,"subjects":subjects,"ends":trace.ends.borrow().clone()});
+    if let Some((pin, explicit)) = pin {
+      pin.clone().attach(&mut note);
+      note["explicit"] = explicit.into();
+      note["shown"] = json!(self.shown);
+    }
+    if let Some(index) = reason {
+      note["reason"] = self.section.texts[index].clone().into();
+    }
+    trace.reads.attach(&mut note, emitted);
+    self.trace.as_mut().unwrap().answers.push(note);
+  }
+
   pub(super) fn explain_empty(&mut self) {
     if let Some(t) = self.trace.as_mut()
       && !t.key.contains('@')
@@ -237,7 +263,7 @@ impl Rule {
     &self,
     readings: &[Reading<'_>],
     bound: Option<&Bound>,
-    verdict: &Result<Option<Breach>, Gap>,
+    verdict: &Result<Option<super::Violation>, Gap>,
     place: i32,
     emitted: Option<Target<'_>>,
   ) -> Option<Value> {
@@ -270,7 +296,7 @@ impl Rule {
   fn describe(&self, trace: &Trace, note: &mut Value, readings: &[Reading<'_>], bound: Option<&Bound>, measured: bool) {
     let mut ends = trace.ends.borrow().clone();
     let mut values = Vec::new();
-    let show_mode = readings.iter().any(|r| r.exact);
+    let show_mode = readings.iter().any(Reading::needs_detail);
     for (slot, r) in readings.iter().enumerate() {
       values.push(r.describe(measured, show_mode));
       for (end, output) in self.ends.iter().zip(&mut ends) {
@@ -279,7 +305,7 @@ impl Rule {
             case["off"] = true.into();
             continue;
           };
-          let mut limit = trace.limit(self, r.name, held.by, json!(held.limit as i64));
+          let mut limit = trace.limit(self, r.name, held.by, json!(held.threshold() as i64));
           if let (Some((high, by)), Some((name, _))) = (held.upper, r.upper) {
             limit["upper"] = trace.limit(self, name, by, json!(high as i64));
           }
@@ -307,11 +333,11 @@ impl Rule {
     for (slot, r) in readings.iter().enumerate() {
       let mut candidates = Vec::new();
       for h in self.ends.iter().flat_map(|e| e.choices(slot)).flatten() {
-        for edge in std::iter::once(h.limit).chain(h.upper.map(|u| u.0)) {
+        for edge in std::iter::once(h.threshold()).chain(h.upper.map(|u| u.0)) {
           let at = edge * r.scale;
           // A band can have adjacent whole ends. Stay inside even when
           // the setting uses the smallest unit.
-          let step = if r.exact { (r.scale / 2.).min(1.) } else { 1. };
+          let step = if r.exact { (r.scale / 2.).min(1.) } else { r.step };
           candidates.extend([at - step, at, at + step]);
         }
       }

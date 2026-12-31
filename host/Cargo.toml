@@ -26,5 +26,8 @@ loxodrome-schema = { path = "../schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 wat = "1"

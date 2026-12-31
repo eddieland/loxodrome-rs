@@ -195,9 +195,9 @@ class Drawing:
         return not owners
 
     def _finding(self, finding: Record) -> str:
-        unit, number = finding.get("unit"), finding["measured"]
-        value = str(number)
-        if unit:
+        unit, number = finding.get("unit"), finding.get("measured")
+        value = _quote(finding["reason"]) if "reason" in finding else str(number)
+        if unit and number is not None:
             quantity = next((q for q, units in self.layout.units.items() if unit in units), "")
             if quantity:
                 value = self._quantity(number, unit, quantity)

@@ -2,6 +2,7 @@
 // in. `node tests/wasm.mjs`, from the folder above.
 
 import assert from "node:assert/strict";
+import "./verdicts.mjs";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -398,7 +399,8 @@ for (const [text, write] of [
   ["a property that there is not", (put, count) => passes(put, count) ?? (put(36, 2), put(44, 7), 2)],
   ["a place without a name", (put, count) => passes(put, count) ?? (put(28, 64), put(64, 1), put(72, 80), put(80, 5), 0)],
   ["bounds", (put, count) => passes(put, count) ?? (put(28, 1 << 30), 0)],
-  ["it answered 3,", (put, count) => passes(put, count) ?? 3],
+  ["a rule with limits must return a reading", (put, count) => passes(put, count) ?? 3],
+  ["it answered 6,", (put, count) => passes(put, count) ?? 6],
   ["the rule ran out of steps", (put, count) => passes(put, count) ?? -(3 << 24)],
 ]) {
   const one = answers(write);

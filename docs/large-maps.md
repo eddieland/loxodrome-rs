@@ -44,6 +44,64 @@ prove a repair. Keep the inputs, settings, binaries and report together.
 Rejudge the full snapshot after edits. [Selective replay](../bench/full-size.md#second-night)
 has only been checked for a limited set of replacements.
 
+## When the map is larger than the memory
+
+In memory a map takes up to two and a half times the size of its file. If the
+kernel kills a run for want of memory, ask it to page on 64-bit Linux:
+
+```sh
+LOX_PAGING=always lox judge . --map map.json --spill /var/tmp --json
+```
+
+The columns of the map then lie in scratch files, and the kernel moves pages
+in and out as the rules read them. The report is the same. `--spill` does this
+for findings, gaps and passes. Leave it out if there are few of them. Without
+it each worker of `--jobs` keeps its answers in memory.
+
+* Nothing pages without `LOX_PAGING=always`, so other runs need no disk.
+* The files go to the `--spill` folder, else to `TMPDIR` or `/tmp`, else to
+  `/var/tmp`. It must be on ext4 or XFS and have four times the size of the map
+  free. Other file systems, such as Btrfs, tmpfs or the overlay of a
+  container, cannot promise that a page still fits on a full disk. Mount a
+  volume there.
+* If no folder will do, or it fills up, the rest stays in memory. A line on
+  stderr that starts with `note:` says so. With `--timings` it is a JSON line
+  with the stage `note`.
+* The files have no names and vanish with the process, even a killed one. In
+  a Python process that goes on, a few MiB can stay for the next run.
+* It takes longer: 13.0 s instead of 8.9 s for one million rows in 120 MiB on a
+  fast local disk. A slow disk, or rules that jump across the map, can take
+  much longer.
+* A JSON map that needs the general reader still needs many times its size in
+  memory. A row with a defect, a `covers` window or `units` after the tables
+  are enough for that. Mend the row, put `units` first, or use a packed map.
+* `--keep`, `--text` output, `lox watch` and a map opened in Python or in a
+  page keep what they hold in memory.
+
+### Measured with less memory
+
+A cgroup limits the memory of the whole process, including its file pages, and
+the kernel kills what cannot stay below. One million rows as JSON (266 MiB),
+sixty rules, `--jobs 4` where the table does not say otherwise.
+
+| Limit MiB | `LOX_PAGING` | Passes | `--spill` | Wall s | Peak MiB | Scratch MiB |
+| ---: | --- | --- | --- | ---: | ---: | ---: |
+| none | | no | no | 8.9 | 646 | 0 |
+| 400 | | no | no | killed | 400 | 0 |
+| 400 | `always` | no | no | 10.6 | 400 | 808 |
+| 200 | `always` | no | no | 11.8 | 200 | 804 |
+| 120 | `always` | no | no | 13.0 | 120 | 804 |
+| none | | yes | no | 9.1 | 1,259 | 0 |
+| 400 | `always` | yes | no | killed | 400 | 804 |
+| 400, one job | `always` | yes | no | 17.1 | 400 | not measured |
+| 200 | `always` | yes | yes | 16.4 | 200 | 804 |
+
+Reports with the same options had the same bytes. Scratch counts the files of
+the map only. One sample each on a fast virtual disk. An earlier prototype
+judged ten million rows as JSON in 1 GiB in 101 s, against 97 s and 6,183 MiB
+in memory, also with the same bytes. It wrote the answers with `--spill` in
+both runs. A slower disk has not been measured.
+
 ## When it takes too long
 
 * Sort the `rule` lines in `times.jsonl` by `wall_s`. Check the calls and

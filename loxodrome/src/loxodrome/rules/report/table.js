@@ -23,7 +23,7 @@ function renderList(rows,groups) {
     refresh(false);
     $("#fold").focus();
   };
-  const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
+  const heads = Object.entries(columns).slice(0,rows.some(f=>f.limit)?6:3);
   const head = heads.map(([key,label])=>{
     const active = key===sortKey;
     return html`<th aria-sort="${active?(direction>0?"ascending":"descending"):"none"}"><button data-sort="${key}"

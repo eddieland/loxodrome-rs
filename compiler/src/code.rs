@@ -85,6 +85,8 @@ pub const PROPERTY: u64 = 44;
 /// In what `Measured(…)` makes: whether it is something, and where the place
 /// lies. The value and the list of shown places follow.
 pub const IS: u64 = 0;
+/// Plain answers carry their return code independently of the debug location.
+pub const STATUS: u64 = 32;
 pub const MEASURED_AT: u64 = 4;
 /// The judged handle for comparisons inside list operations.
 pub const FIRST: u64 = 60;
