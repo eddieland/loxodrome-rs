@@ -37,9 +37,8 @@ impl Rule {
       return Err("invalid decision".into());
     }
     let index = reason as usize;
-    let text = self.section.texts.get(index).ok_or("unknown reason in rule texts")?;
-    if !loxodrome_digest::module::valid_reason(text) {
-      return Err("give a nonempty reason of at most 512 UTF-8 bytes without control characters".into());
+    if index >= self.section.texts.len() {
+      return Err("unknown reason in rule texts".into());
     }
     Ok(if status == 5 {
       Outcome::Skip(index)

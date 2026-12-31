@@ -68,8 +68,9 @@ distinguishes a finding from a gap, including when the pin is null.
 Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
 into the rule's own `texts` (−1 for a pass), independent of map text
 numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
-and contain no control characters. Whitespace and invisible formatting
-characters alone are empty. Use bytes 24 and 28 as for a reading, with
+and contain no control characters or line breaks. Whitespace and invisible
+formatting characters alone are empty. In format 4 every entry of `texts`
+must meet these requirements, including unused entries. Use bytes 24 and 28 as for a reading, with
 −1 and 0 for a pass. Call `judge_decided(rule, code, reason, place)`.
 For an emission use `emit_decided(other, code, reason, place)` with four
 i32 arguments and the same result and station rules as `emit`.
@@ -107,9 +108,13 @@ they can load the module but stop the rule on its first unplaced failure.
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Rebuild all rule sources for 0.2.0. A numeric rule has a primary limit.
-A decision uses format 4 and omits that field. A null limit is invalid. The layout
-and measurement modules stay at format 3 and core words at revision 3.
+Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
+older declaration may retain format 3 only for rules that 0.1.1 can load.
+Decisions, explicit skips, rounding steps and pair searches require format 4.
+A numeric rule has a primary limit. A decision omits that field. Omit
+`limit`, `range` and `horizon` when absent. Format 4 refuses null for
+any of these fields. The layout and measurement modules stay at format 3
+and core words at revision 3.
 A 0.1.x host rejects format 4 at the header. Upgrade the host before
 loading a new rule. Format 3 rules retain their original numeric meaning,
 including on replay. A rebuild changes the module digest. Keep the original

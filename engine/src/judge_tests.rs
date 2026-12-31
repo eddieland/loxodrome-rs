@@ -2816,7 +2816,7 @@ fn revision_three_keeps_old_reads_and_pins() {
 fn decision() -> Value {
   let mut s = section();
   s["format"] = json!(4);
-  s["texts"] = json!(["survey missing", "", "another survey", "\u{200b}"]);
+  s["texts"] = json!(["survey missing", "another survey"]);
   s["rule"].as_object_mut().unwrap().remove("limit");
   s["rule"]["exceptions"] = json!([{"where":{"sort":"x"},"severity":"error"}]);
   s["examples"] = json!([]);
@@ -2836,7 +2836,7 @@ fn a_decision_has_a_reason_instead_of_a_reading() {
   begin(rule, 0);
   assert_eq!(judge_decided(rule, 4, 0, -1), 1);
   begin(rule, 1);
-  assert_eq!(emit_decided(0, 4, 2, -1), 0);
+  assert_eq!(emit_decided(0, 4, 1, -1), 0);
   assert_eq!(emit_decided(1, 3, -1, -1), 0);
   assert_eq!(judge_emitted(rule), 1);
   let report = judge_said(rule).unwrap();
@@ -2863,7 +2863,7 @@ fn a_decision_has_a_reason_instead_of_a_reading() {
   assert_eq!(report["findings"].as_array().unwrap().len(), 1);
   assert_eq!(report["findings"][0]["severity"], "info");
   assert_eq!(report["findings"][0]["reason"], "another survey");
-  for reason in [-1, 1, 3, 4] {
+  for reason in [-1, 2, i32::MAX] {
     begin(rule, 0);
     judge_decided(rule, 4, reason, -1);
     assert!(judge_said(rule).is_err());

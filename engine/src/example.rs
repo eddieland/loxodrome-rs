@@ -85,6 +85,35 @@ enum Expected {
   },
 }
 
+impl Example {
+  pub(crate) fn check_findings(&self, decision: bool) -> Result<(), String> {
+    for expected in &self.expect {
+      if let Expected::Finding {
+        on,
+        value,
+        reason,
+        limit,
+        tolerance,
+        ..
+      } = expected
+      {
+        if decision {
+          if !reason.as_deref().is_some_and(loxodrome_digest::module::valid_reason)
+            || value.is_some()
+            || limit.is_some()
+            || tolerance.is_some()
+          {
+            return Err(format!("{on}: expect a reason alone for a decision"));
+          }
+        } else if reason.is_some() || value.is_none() {
+          return Err(format!("{on}: expect a value for a numeric finding"));
+        }
+      }
+    }
+    Ok(())
+  }
+}
+
 /// At the source boundary the original count is still available. Inspect
 /// only surveyed vertices. Quantities in other fields keep their rounding.
 pub(crate) fn check_heights(schema: &Schema, examples: &Value) -> Result<(), String> {

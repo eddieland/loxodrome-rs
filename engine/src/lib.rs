@@ -43,6 +43,8 @@ pub const FORMAT: u32 = 3;
 mod along;
 pub mod example;
 mod fill;
+#[cfg(test)]
+mod format_four;
 pub mod frame;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fuzz;

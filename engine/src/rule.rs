@@ -495,14 +495,17 @@ impl Unit {
 }
 
 impl Section {
-  /// A pair's search stops at `within`. This supplies a horizon for a
-  /// bound without imposing the primary limit check on unrelated readings.
-  pub(crate) fn bound_horizon(&self) -> Option<&Value> {
-    if self
+  fn pair_search(&self) -> bool {
+    self
       .reads
       .as_ref()
       .is_some_and(|ops| ops.iter().any(|op| op == "near_pair"))
-    {
+  }
+
+  /// A pair's search stops at `within`. This supplies a horizon for a
+  /// bound without imposing the primary limit check on unrelated readings.
+  pub(crate) fn bound_horizon(&self) -> Option<&Value> {
+    if self.pair_search() {
       self.rule.reach.as_ref()
     } else {
       self.rule.horizon.as_ref()
@@ -531,20 +534,39 @@ impl Section {
     if raw["rule"].get("limit").is_some_and(Value::is_null) {
       return Err("Omit limit for a decision or declare the numeric limit".into());
     }
-    let section: Self = serde_json::from_value(raw).map_err(wrong)?;
-    if format == 3 && section.rule.limit.is_none() {
-      return Err("A format 3 rule needs a limit".into());
+    if format == 3 {
+      loxodrome_digest::module::check_format_three(&raw, false)?;
+    } else {
+      // Serde's Option treats an explicit null like an absent field.
+      for field in ["range", "horizon"] {
+        if raw["rule"].get(field).is_some_and(Value::is_null) {
+          return Err(format!("Omit {field} or give it a value"));
+        }
+      }
     }
-    if format == 3
-      && (section.rule.limit.as_ref().is_some_and(|l| l.round_to.is_some())
-        || section
-          .rule
-          .numbers
-          .iter()
-          .chain(&section.rule.ends)
-          .any(|n| n.round_to.is_some()))
-    {
-      return Err("A rounding step needs rule format 4".into());
+    let section: Self = serde_json::from_value(raw).map_err(wrong)?;
+    if format == FORMAT {
+      // The code can select any literal by index, including on a branch
+      // that none of the examples exercise.
+      if let Some(i) = section
+        .texts
+        .iter()
+        .position(|text| !loxodrome_digest::module::valid_reason(text))
+      {
+        return Err(format!(
+          "texts[{i}] needs visible text on one line of at most 512 UTF-8 bytes without control characters"
+        ));
+      }
+      for example in &section.examples {
+        example.check_findings(section.rule.limit.is_none())?;
+      }
+      let pair = section.pair_search();
+      if pair && section.rule.reach.is_none() {
+        return Err("A pair search needs reach".into());
+      }
+      if !pair && !section.rule.distance_limits.is_empty() {
+        return Err("distance_limits needs a pair search".into());
+      }
     }
     let id = &section.rule.id;
     if id == "shared" {
@@ -689,6 +711,21 @@ impl Declared {
     }
     let Some(limit) = &rule.limit else { return Ok(()) };
     let unit = rule.unit(schema)?;
+    for (i, name) in rule.distance_limits.iter().enumerate() {
+      let length = if name == &limit.name {
+        unit.of == "Length"
+      } else {
+        rule
+          .numbers
+          .iter()
+          .any(|n| &n.name == name && n.stricter != 0 && n.unit.of == "Length")
+      };
+      if !length || rule.distance_limits[..i].contains(name) {
+        return Err(format!(
+          "distance_limits must name each pair distance limit once: {name}"
+        ));
+      }
+    }
     if limit.break_at && limit.upper.is_some() {
       return Err("Use break_at on a single limit".into());
     }

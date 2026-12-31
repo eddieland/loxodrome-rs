@@ -40,6 +40,23 @@ ROWS = {
 }
 
 
+def test_format_four_checks_the_whole_declaration_before_judging(tmp_path: Path) -> None:
+    _, wasm = compile_rule(tmp_path, SURVEY)
+    section = core.rule_section(wasm)
+    description = '"text":"Check the survey at the start of a ride."'
+    for before, after, field in [
+        (description, '"text":"Survey","range":null', "range"),
+        (description, '"text":"Survey","horizon":null', "horizon"),
+        ('"short ride"', '"          "', "texts"),
+    ]:
+        changed = section.replace(before, after.ljust(len(before)))
+        assert changed != section and len(changed) == len(section)
+        with pytest.raises(ValueError, match=field):
+            core.open_rule(SCHEMA.layout, changed, "", "")
+        with pytest.raises(ValueError, match=field):
+            core.WatchRule(SCHEMA.layout, wasm.replace(section.encode(), changed.encode()), [], 1)
+
+
 def test_survey(tmp_path: Path) -> None:
     rule, wasm = compile_rule(tmp_path, SURVEY)
     assert not check(SCHEMA, rule)
