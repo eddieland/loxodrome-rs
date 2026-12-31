@@ -7,6 +7,7 @@ import json
 import shlex
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn, override
 
@@ -22,7 +23,24 @@ class _ShowHelp(Exception):
     """Let argparse resolve help, including unambiguous abbreviations."""
 
 
-class _Parser(argparse.ArgumentParser):
+class _Ordered(argparse.ArgumentParser):
+    """Take the words after an option as current Python does.
+
+    Python 3.12.3 gives an optional word up as empty at the first option. It
+    then refuses `find . --words crosses itself` and `explain KEY --map M FOLDER`.
+    """
+
+    @override
+    def _match_arguments_partial(self, actions: Sequence[argparse.Action], arg_strings_pattern: str) -> list[int]:
+        counts = super()._match_arguments_partial(actions, arg_strings_pattern)
+        # O is an option. What matched nothing before it can still match after it.
+        if arg_strings_pattern[sum(counts) :].startswith("O"):
+            while counts and not counts[-1]:
+                counts.pop()
+        return counts
+
+
+class _Parser(_Ordered):
     @override
     def print_help(self, file: object = None) -> NoReturn:
         raise _ShowHelp
@@ -141,7 +159,7 @@ def _unknown(what: str, word: str, choices: list[str]) -> str:
 def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     root = argparse.ArgumentParser(prog="lox", description=__doc__)
     root.epilog = "Start in an empty folder with lox init, then lox check . For examples, run lox help COMMAND."
-    parser_type = argparse.ArgumentParser if legacy else _Parser
+    parser_type: type[argparse.ArgumentParser] = _Ordered if legacy else _Parser
     commands = root.add_subparsers(dest="command", required=True, parser_class=parser_type)
 
     def command(name: str, text: str) -> argparse.ArgumentParser:

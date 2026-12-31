@@ -417,6 +417,30 @@ class Post(Point):
   const BODY: &str = "def some(post: Post) -> Measured:\n    \"\"\"Some.\"\"\"\n    return Measured(mm(1))\n";
 
   #[test]
+  fn pairs_compile_to_a_search_on_the_first_kind() {
+    let source = r#"from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+from kinds import Post
+
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)))
+def spacing(post: Post, other: Post, min_mm: AtLeast[Length] = limit(round_to=mm(1))) -> Result:
+    return check(distance(post, other) >= min_mm, other=other)
+"#;
+    let files = [("rules.spacing".into(), source.into()), ("kinds".into(), KINDS.into())];
+    let world = read(&files, None).unwrap();
+    let rule = declare::rule(&world).unwrap();
+    assert_eq!(rule.each.len(), 1);
+    assert_eq!(rule.said["kind"], "post");
+    assert_eq!(rule.said["link"], Value::Null);
+    assert_eq!(rule.said["reach"]["count"], 1_000_000.0);
+    assert!(rule.said.get("horizon").is_none());
+    let said = json!({"rule": rule.said, "plain_source": loxodrome_digest::digest(source)});
+    for build in [Build::Normal, Build::Lines, Build::Explain] {
+      let module = made(&files, &said, 1, build, None).unwrap();
+      wasmparser::validate(&module).unwrap();
+    }
+  }
+
+  #[test]
   fn a_python_file_may_be_called_like_another_ending() {
     assert_eq!(path("rules.ts"), "rules/ts.py");
   }

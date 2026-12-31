@@ -163,7 +163,14 @@ impl Body<'_, '_> {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
         };
-        return self.emit(other, measured, rest, at, out);
+        let pair = name == " emit";
+        if !pair && self.shared.world.item(0, " emit").is_some() {
+          return Err(Problem::new(
+            at,
+            "pairs sends each answer. Return a check instead of calling emit",
+          ));
+        }
+        return self.emit(other, measured, rest, at, pair, out);
       }
       Some(Item::Known(word @ ("setting" | "also"))) => {
         let Some(Expr {
@@ -766,7 +773,18 @@ impl Body<'_, '_> {
   }
 
   /// Stage the same value and shown places that a single return would give.
-  fn emit(&mut self, other: &Expr, measured: &Expr, rest: &[Expr], at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  fn emit(
+    &mut self,
+    other: &Expr,
+    measured: &Expr,
+    rest: &[Expr],
+    at: Span,
+    pair: bool,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    if pair {
+      out.push(Op::W(W::Block(BlockType::Empty)));
+    }
     let Type::Thing(kind) = self.value(other, out)? else {
       return Err(Problem::new(
         other.at,
@@ -825,7 +843,13 @@ impl Body<'_, '_> {
       out.push(set(address));
     }
     out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
-    self.fail_if(code(Fault::Measured, at), out);
+    if pair {
+      // Skip applies to this partner alone. Explicit emit still requires a
+      // value.
+      out.push(Op::W(W::BrIf(0)));
+    } else {
+      self.fail_if(code(Fault::Measured, at), out);
+    }
     self.send_bound(address, at, out);
     out.push(get(address));
     if self.shared.limit == Type::Int {
@@ -879,7 +903,7 @@ impl Body<'_, '_> {
       Op::W(W::End),
       Op::W(W::End),
     ]);
-    if scoped {
+    if scoped || pair {
       out.push(Op::W(W::End));
     }
     Ok(Type::Nothing)

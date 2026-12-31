@@ -41,6 +41,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     search: has("near_thing_drawn")
       || has("near_place_drawn")
       || has("near_thing")
+      || has("near_pair")
       || has("near_place")
       || has("near_thing_if_covered")
       || has("near_place_if_covered"),
