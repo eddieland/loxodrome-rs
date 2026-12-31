@@ -4,14 +4,110 @@
 mod tests;
 
 use loxodrome_digest::LARGEST;
-use loxodrome_engine::grid::NDEG;
+use loxodrome_engine::grid::{MAX_EXTENT_M, NDEG};
 use serde_json::{Map, Value, json};
 
 use crate::{Kind, Layout, Property};
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
-const CHECKS: &str = "The loader checks for repeated ids and checks that link targets exist and have the right kind when coverage permits. \
-  It checks geometry extent (20 km from the first position), distinct line positions and quantities after conversion to base units.";
+const CHECKS: &str = "The loader checks for repeated ids. Where coverage permits, it checks that links \
+  point to existing rows of the right kind. \
+  It checks geometry extent (20 km from the first position), distinct line positions \
+  and quantities after conversion to base units.";
+
+impl Layout {
+  /// Draft 2020-12 for a JSON map snapshot. Each entry of `$defs` also
+  /// validates a row without the surrounding map. Loading the map and
+  /// inspecting validation findings remains necessary for cross-row and
+  /// geometric checks.
+  pub fn json_schema(&self) -> Value {
+    let mut fields = json!({
+      "crs": {"const": self.crs},
+      "covers": self.coverage(),
+      "removed": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+    });
+    let mut rows = Map::new();
+    let mut units = json!({});
+    let mut checks = Vec::new();
+    for (name, kind) in self.tables() {
+      rows.insert(name.clone(), self.row_schema(kind));
+      fields[name] = json!({"type": "array", "items": {"$ref": format!("#/$defs/{name}")}});
+      let mut columns = json!({});
+      for (key, p) in &kind.properties {
+        if p.geometry().is_some() || !p.link.is_empty() || p.required || p.holds == "str" {
+          continue;
+        }
+        // The loader looks up the unit only at a non-null value. Even an
+        // unused, unknown unit on a missing table is harmless.
+        columns[key] = json!(true);
+        if let Some(scales) = self.quantities.get(&p.holds) {
+          checks.push(unit_check(name, key, scales.keys().collect()));
+        }
+      }
+      units[name] = json!({"type": "object", "properties": columns, "additionalProperties": false});
+    }
+    fields["units"] = json!({"type": "object", "properties": units, "additionalProperties": false});
+    let mut schema = json!({
+      "$schema": DRAFT, "title": format!("{} map (version {})", self.name, self.version),
+      "description": format!("Supply [] for a known empty table. Omit an unknown table. {CHECKS}"),
+      "type": "object", "properties": fields, "required": ["crs"], "additionalProperties": false,
+      "$defs": rows
+    });
+    if !checks.is_empty() {
+      schema["allOf"] = checks.into();
+    }
+    schema
+  }
+
+  fn coverage(&self) -> Value {
+    let mut incoming = json!({});
+    for (_, _, p) in self.all_properties() {
+      if let Some(name) = &p.reverse_of
+        && let Some(forward) = self.kinds.get(&p.holds).and_then(|k| k.properties.get(name))
+      {
+        incoming[format!("{}.{name}", forward.of)] = json!({"type": "number", "minimum": 0, "maximum": MAX_EXTENT_M});
+      }
+    }
+    let names: Vec<_> = self.tables().map(|(name, _)| name).collect();
+    let keys = if names.is_empty() {
+      json!(false)
+    } else {
+      json!({"enum": names})
+    };
+    json!({
+      "type": ["object", "null"],
+      "description": "The loader checks that coverage outlines are simple and within 600 km of their first corner.",
+      "properties": {
+        "shell": shell(),
+        "kinds": {
+          "type": "object", "propertyNames": keys,
+          "additionalProperties": {"anyOf": [{"const": "world"}, polygon()]}
+        },
+        "incoming_m": {"type": "object", "properties": incoming, "additionalProperties": false}
+      },
+      "required": ["shell"], "additionalProperties": false
+    })
+  }
+}
+
+fn unit_check(table: &str, name: &str, units: Vec<&String>) -> Value {
+  json!({
+    "if": {
+      "required": [table],
+      "properties": {(table): {"contains": {
+        "required": [name], "properties": {(name): {"type": "number"}}
+      }}}
+    },
+    "then": {
+      "required": ["units"],
+      "properties": {"units": {
+        "required": [table], "properties": {(table): {
+          "required": [name], "properties": {(name): {"enum": units}}
+        }}
+      }}
+    }
+  })
+}
 
 impl Layout {
   /// Standalone JSON Schemas for the rows of concrete tables, keyed by
@@ -115,9 +211,7 @@ fn links(p: &Property) -> Value {
 fn drawing(p: &Property) -> Value {
   match p.holds.as_str() {
     "point" => position(None),
-    "polygon" => json!({
-      "type": "object", "properties": {"shell": shell()}, "required": ["shell"], "additionalProperties": false
-    }),
+    "polygon" => polygon(),
     _ => {
       let height = p.unit.as_deref().map(|unit| {
         let scale: i64 = match unit {
@@ -138,6 +232,12 @@ fn drawing(p: &Property) -> Value {
       json!({"type": "array", "minItems": 2, "items": position(height)})
     }
   }
+}
+
+fn polygon() -> Value {
+  json!({
+    "type": "object", "properties": {"shell": shell()}, "required": ["shell"], "additionalProperties": false
+  })
 }
 
 fn shell() -> Value {
