@@ -200,13 +200,13 @@ fn distance(map: &Map, home: &Home, from: &Place, other: Thing, what: Distance) 
   // Keep the same half-micrometer allowance as a search at maximum reach.
   let limit = if far { MAX_EXTENT_M * 1e6 + 0.5 } else { f64::INFINITY };
   if matches!(what, Distance::ToBorder) {
-    return nearest_edge(map, frame, other, frame.project(from.ecef))
+    return nearest_edge(map, frame, other, from.ecef, limit)
       .map(|foot| foot.distance_um)
       .filter(|&d| d <= limit)
       .ok_or(TooShort(other));
   }
   let own = (frame.project_all(positions), whole && map.is_area(from.thing));
-  to_thing_um(map, &frame, &own, other, limit).ok_or(TooShort(other))
+  to_thing_um(map, &frame, (&own, positions), other, limit).ok_or(TooShort(other))
 }
 
 #[doc = include_str!("docs/geometry-distance_to_thing.md")]

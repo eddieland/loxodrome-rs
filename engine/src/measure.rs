@@ -258,10 +258,12 @@ fn project_place(map: &Map, home: &Home, line: Thing, from: &Place, choice: Choi
     return None;
   }
   let frame = home.plane_from(from);
-  let foot = select_edge(map, frame, line, frame.project(from.ecef), choice)?;
+  let here = (frame.project(from.ecef), from.ecef);
+  let foot = select_edge(map, frame, line, here, f64::INFINITY, choice)?;
   Some(foot.place(map, line))
 }
 /// Retain the distance before converting the fraction to a grid position.
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Foot {
   pub distance_um: f64,
   index: usize,
@@ -284,12 +286,80 @@ impl Foot {
     }
   }
 }
-/// The closest edge of a drawing, including the closing edge of an area.
-pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint) -> Option<Foot> {
-  select_edge(map, frame, line, here, Choice::Closest)
+/// The closest edge of a drawing, including the closing edge of an area. It
+/// can say `None` if every edge is farther than `within`.
+pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, from: Ecef, within: f64) -> Option<Foot> {
+  select_edge(map, frame, line, (frame.project(from), from), within, Choice::Closest)
 }
 
-fn select_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint, choice: Choice) -> Option<Foot> {
+/// A plane shortens a length by less than a part in 1,000, and rounds to a
+/// micrometre. The tree of the map allows as much.
+fn in_space_m(plane_um: f64) -> f64 {
+  plane_um / 1e6 * 1.001 + 0.01
+}
+
+/// Whether these positions, and what lies between them, can be so near.
+fn can_be_near(points: &[Ecef], from: Ecef, most_m: f64) -> bool {
+  let mut apart = 0.0;
+  for axis in 0..3 {
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+    for point in points {
+      low = low.min(point[axis]);
+      high = high.max(point[axis]);
+    }
+    let beside = (low - from[axis]).max(from[axis] - high).max(0.0);
+    apart += beside * beside;
+  }
+  apart <= most_m * most_m
+}
+
+/// Project only the parts of a line that can be near. The answer is that of
+/// all edges, also on a tie, or `None` if all are farther than `within`.
+fn edge_in_space(
+  map: &Map,
+  frame: &LocalFrame,
+  line: Thing,
+  (here, from): (PlanePoint, Ecef),
+  within: f64,
+) -> Option<Foot> {
+  let drawn = map.ecef(line);
+  let mut most_m = in_space_m(within);
+  let last = drawn.len() - 1;
+  let project = |index: usize| frame.project_drawn(drawn[index], || map.vertex(line, index));
+  let mut best: Option<Foot> = None;
+  let blocks = (0..last)
+    .step_by(BLOCK)
+    .map(|start| start..=(start + BLOCK).min(last))
+    .chain(map.is_area(line).then_some(last..=last + 1));
+  for block in blocks {
+    let (start, end) = (*block.start(), *block.end());
+    let closing = [drawn[last], drawn[0]];
+    let points = if end > last { &closing } else { &drawn[block] };
+    if !can_be_near(points, from, most_m) {
+      continue;
+    }
+    let mut before = project(start);
+    for index in start..end {
+      let after = project(if index == last { 0 } else { index + 1 });
+      let foot = Foot::on(here, index, &[before, after]);
+      if best.as_ref().is_none_or(|best| foot.distance_um < best.distance_um) {
+        most_m = most_m.min(in_space_m(foot.distance_um));
+        best = Some(foot);
+      }
+      before = after;
+    }
+  }
+  best
+}
+
+fn select_edge(
+  map: &Map,
+  frame: LocalFrame,
+  line: Thing,
+  (here, from): (PlanePoint, Ecef),
+  within: f64,
+  choice: Choice,
+) -> Option<Foot> {
   let drawn = map.ecef(line);
   if drawn.len() < 2 {
     return Some(Foot {
@@ -299,8 +369,32 @@ fn select_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint, choi
       whole: 1,
     });
   }
+  // A made line can grow between two questions.
+  if choice == Choice::Closest && drawn.len() > BLOCK && line < crate::made::FIRST {
+    let mut found = map.found.borrow_mut();
+    if (found.frame, found.here) != (Some(frame), here) {
+      *found = Found {
+        frame: Some(frame),
+        here,
+        feet: Vec::new(),
+      };
+    }
+    // After a search a rule asks how far it is, and then where.
+    if let Some(&(_, foot)) = found.feet.iter().find(|one| one.0 == line) {
+      return Some(foot);
+    }
+    if within.is_finite() {
+      let foot = edge_in_space(map, &frame, line, (here, from), within).filter(|foot| foot.distance_um <= within);
+      found.feet.extend(foot.map(|foot| (line, foot)));
+      return foot;
+    }
+  }
   let project = || {
-    let mut points = frame.project_all(drawn);
+    let mut points: Vec<_> = drawn
+      .iter()
+      .enumerate()
+      .map(|(index, &point)| frame.project_drawn(point, || map.vertex(line, index)))
+      .collect();
     if map.is_area(line) {
       points.extend(points.first().copied());
     }
@@ -358,6 +452,14 @@ pub(crate) struct Projected {
   points: Vec<PlanePoint>,
   boxes: Vec<[PlanePoint; 2]>,
   last: usize,
+}
+
+/// What the last search from one point in one plane found on longer lines.
+#[derive(Debug, Default)]
+pub(crate) struct Found {
+  frame: Option<LocalFrame>,
+  here: PlanePoint,
+  feet: Vec<(Thing, Foot)>,
 }
 
 impl Projected {
@@ -536,7 +638,16 @@ mod tests {
             .map(|(i, edge)| (i, nearest_on_segment(here, edge)))
             .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
             .unwrap();
-          let distance = nearest_edge(&map, frame, 0, here).unwrap().distance_um;
+          let distance = nearest_edge(&map, frame, 0, from.ecef, f64::INFINITY)
+            .unwrap()
+            .distance_um;
+          // A search skips parts of the line and must not miss a tie.
+          for within in [0.0, distance.next_down(), distance, distance + 1e6, 40e6] {
+            map.found.take();
+            let foot = nearest_edge(&map, frame, 0, from.ecef, within);
+            let foot = foot.map(|foot| (foot.index, foot.distance_um, foot.along, foot.whole));
+            assert_eq!(foot, (distance <= within).then_some((index, distance, along, whole)));
+          }
           let expected = Place::between(&map, 0, index, along, whole);
           let found = nearest(&map, &home, 0, &from).unwrap();
           let exact = |p: Place| (p.index, p.part.to_bits(), p.position);

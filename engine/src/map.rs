@@ -18,7 +18,7 @@ pub(crate) use window::Window;
 use crate::frame::{Ecef, chord_m, ecef};
 use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
 use crate::made::{self, Made};
-use crate::measure::Projected;
+use crate::measure::{Found, Projected};
 use crate::nearby::Tree;
 use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
@@ -252,6 +252,7 @@ impl PackedPosition {
 pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
+  pub(crate) found: RefCell<Found>,
   pub(crate) made: Made,
   pub(crate) delivery: Option<Box<crate::pieces::Delivery>>,
 }
@@ -332,6 +333,7 @@ impl Map {
     Self {
       data: Arc::clone(&shared.0),
       projected: RefCell::default(),
+      found: RefCell::default(),
       made: Made::default(),
       delivery: None,
     }
@@ -348,6 +350,7 @@ impl Map {
         ..Columns::default()
       }),
       projected: RefCell::default(),
+      found: RefCell::default(),
       made: Made::default(),
       delivery: None,
     })
@@ -730,6 +733,7 @@ impl Map {
 
   fn insert_rows(&mut self, batch: &Batch<'_>, defects: Defects, offset: usize) -> Vec<Thing> {
     self.projected.take();
+    self.found.take();
     self.store_rows(batch, defects, offset)
   }
 }
@@ -989,6 +993,7 @@ impl Map {
   pub(crate) fn publish(&mut self, loaded: Self) {
     self.data = loaded.data;
     self.projected.take();
+    self.found.take();
   }
 
   pub(crate) fn check_positions(&self, batch: &Batch<'_>) -> Result<(), String> {
@@ -1187,6 +1192,7 @@ impl Map {
   pub fn remove(&mut self, ids: &[&str]) -> Vec<Thing> {
     self.tree.take();
     self.projected.take();
+    self.found.take();
     let mut gone: Vec<Thing> = ids.iter().filter_map(|id| self.ids.find(id)).collect();
     gone.retain(|&thing| self.take_away(thing));
     gone

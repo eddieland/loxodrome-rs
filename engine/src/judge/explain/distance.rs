@@ -36,7 +36,7 @@ pub(super) fn segment(
   // both directions, keeping the endpoints in the order of the call.
   let mut best = None;
   let mut try_from = |at: Place, line, reverse| {
-    let foot = nearest_edge(map, frame, line, frame.project(at.ecef))?;
+    let foot = nearest_edge(map, frame, line, at.ecef, f64::INFINITY)?;
     if best.as_ref().is_none_or(|(d, _, _)| foot.distance_um < *d) {
       let to = foot.place(map, line);
       let (a, b) = if reverse { (to, at) } else { (at, to) };

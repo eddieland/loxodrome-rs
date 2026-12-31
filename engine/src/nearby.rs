@@ -239,16 +239,24 @@ pub type Shape = (Vec<PlanePoint>, bool);
 /// Project the drawing to micrometres. The flag closes an area. A missing
 /// drawing gives an empty vector. Use the same frame for both operands.
 pub fn shape(map: &Map, frame: &LocalFrame, thing: Thing) -> Shape {
-  (frame.project_all(map.ecef(thing)), map.is_area(thing))
+  let project = |(index, &point)| frame.project_drawn(point, || map.vertex(thing, index));
+  let points = map.ecef(thing).iter().enumerate().map(project).collect();
+  (points, map.is_area(thing))
 }
 
 /// Both searches and direct distances use this test. A single point needs
 #[doc = "only the closest edge of a line, so it can reuse the projection and boxes\nused to find a pin."]
-pub(crate) fn to_thing_um(map: &Map, frame: &LocalFrame, own: &Shape, other: Thing, within: f64) -> Option<f64> {
-  if let [here] = own.0.as_slice()
+pub(crate) fn to_thing_um(
+  map: &Map,
+  frame: &LocalFrame,
+  (own, positions): (&Shape, &[Ecef]),
+  other: Thing,
+  within: f64,
+) -> Option<f64> {
+  if let [here] = positions
     && !map.is_area(other)
   {
-    let distance = nearest_edge(map, *frame, other, *here)?.distance_um;
+    let distance = nearest_edge(map, *frame, other, *here, within)?.distance_um;
     return (distance <= within).then_some(distance);
   }
   apart_um(own, &shape(map, frame, other), within)

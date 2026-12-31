@@ -418,10 +418,16 @@ impl Session {
       if thing as i32 == but || on == Some(thing) || !is_wanted(thing) {
         continue;
       }
-      let mut distance = to_thing_um(map, &frame, &own, thing, within);
+      let mut distance = to_thing_um(map, &frame, (&own, &positions), thing, within);
       if unordered {
         let back = LocalFrame::at(Place::vertex(map, thing, 0).position);
-        let reverse = to_thing_um(map, &back, &shape(map, &back, thing), from.thing, within);
+        let reverse = to_thing_um(
+          map,
+          &back,
+          (&shape(map, &back, thing), map.ecef(thing)),
+          from.thing,
+          within,
+        );
         distance = shorter(distance, reverse);
       }
       if let Some(apart) = distance {

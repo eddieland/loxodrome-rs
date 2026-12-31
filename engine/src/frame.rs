@@ -99,6 +99,27 @@ impl LocalFrame {
   /// [the comparison test](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs).
   /// This test gives no bound at 20 km.
   pub fn project(&self, point: Ecef) -> PlanePoint {
+    self.project_from(point, || {
+      let at = to_grid(point);
+      (ecef(at.lat_ndeg, at.lon_ndeg) == point).then_some(at)
+    })
+  }
+
+  /// The same for a position of the map. It knows where it is on the grid,
+  /// so near a tie nobody has to find that again. At 180 degrees and at a
+  /// pole one place has several names: there it asks as before.
+  pub(crate) fn project_drawn(&self, point: Ecef, at: impl FnOnce() -> GridPosition) -> PlanePoint {
+    self.project_from(point, || {
+      let at = at();
+      if at.lon_ndeg.abs() < 180 * NDEG && at.lat_ndeg.abs() < 90 * NDEG {
+        return Some(at);
+      }
+      let at = to_grid(point);
+      (ecef(at.lat_ndeg, at.lon_ndeg) == point).then_some(at)
+    })
+  }
+
+  fn project_from(&self, point: Ecef, grid: impl FnOnce() -> Option<GridPosition>) -> PlanePoint {
     let d = [
       point[0] - self.origin[0],
       point[1] - self.origin[1],
@@ -109,11 +130,10 @@ impl LocalFrame {
     // Subtraction of two Earth-sized coordinates can lose nanometres.
     // At a rounding boundary recompute from the original angular steps.
     // Keep synthetic points (e.g. a split survey arc) off the map grid.
-    if um.iter().any(|x| (x - x.round()).abs() >= 0.48) {
-      let at = to_grid(point);
-      if ecef(at.lat_ndeg, at.lon_ndeg) == point {
-        return self.displacement(at).map(|m| (m * 1e6).round() as i64);
-      }
+    if um.iter().any(|x| (x - x.round()).abs() >= 0.48)
+      && let Some(at) = grid()
+    {
+      return self.displacement(at).map(|m| (m * 1e6).round() as i64);
     }
     um.map(|v| v.round() as i64)
   }
