@@ -65,10 +65,16 @@ for a complete rule and its examples.
 
 .. data:: Result
 
-   Write ``-> Result`` on the rule. Each path returns the :class:`Checked`
-   answer from :func:`check`, a :class:`Skip`, a :class:`Gap` or :class:`Done`.
+   Write ``-> Result`` on the rule. With limits, return the :class:`Checked`
+   answer from :func:`check`. Without limits, return :class:`Pass` or
+   :class:`Fail`. Either kind of rule can return :class:`Skip` or
+   :class:`Gap`, or finish with :class:`Done` after using :func:`emit`.
 
 .. autoclass:: Checked
+
+.. autoclass:: Pass
+
+.. autoclass:: Fail
 
 .. autoclass:: Skip
 

@@ -22,6 +22,11 @@ pub fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
   value[name].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// The limit of a rule and its other numbers. A decision has no limit.
+pub fn limits(rule: &Value) -> impl Iterator<Item = &Value> {
+  rule.get("limit").into_iter().chain(list(rule, "numbers"))
+}
+
 /// The same to change them. Never adds a field that is not there.
 pub fn list_mut<'a>(value: &'a mut Value, name: &str) -> &'a mut [Value] {
   let all = value.get_mut(name).and_then(Value::as_array_mut);

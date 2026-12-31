@@ -9,6 +9,25 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
+A [decision](plain-checks.md#decide-without-a-number) can fail without a
+reading. This is one entry in `findings` for an unsurveyed park chute.
+
+```json
+{"key":"chute.survey/C","rule":"chute.survey","version":1,"subjects":["C"],"at":{"lat_ndeg":0,"lon_ndeg":0},"reason":"survey missing","severity":"error","shown":{}}
+```
+
+Compare the literal `reason` on each occurrence of the key. Omit numeric
+columns for these findings. A gap can also have a reason. Keep its array
+separate because it says the rule could not decide.
+
+Use `--record-skips` on judge or report to request `skipped` in both
+the active and trial results. Each explicit skip has a key, rule, subjects
+and reason. An absent list means it was never requested. Pass recording is
+independent. A skip cannot prove a fix. Use `record_skips=True` in Python,
+`recordSkips: true` in JavaScript or `Recording { passes: false, skips: true }`
+in the Rust host. Keep the run to replay the same lists. Explain can also
+show an explicit skip from the rule even without a saved list.
+
 The text from `lox judge --text` gives each finding’s `at` in degrees, longitude first. An [unsigned permit](../tests/park/rules/permit_signed.py) says `no place`. Its JSON has `"at": null, "no_place": true`. Keep the key and reading in lists, comparisons and print. Draw no pin. A null `at` alone means the position is unknown, for example on a rejected drawing.
 Use [`lox report`](report-file.md) for an offline list, map and printed inspection sheet.
 
@@ -189,7 +208,7 @@ rule open. Check `stopped` for the interrupted rule and call count.
 
 ## Which limit broke?
 
-A finding means every possible setting breaks at least one limit. Prefer a
+A numeric finding means every possible setting breaks at least one limit. Prefer a
 limit that always fails, then declaration order. `limit.certain` says whether
 that named limit always breaks. `limit.alternatives` lists the other limits
 that can break. Severity is the highest among possible failures. See the

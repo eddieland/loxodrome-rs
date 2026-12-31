@@ -13,12 +13,12 @@ use flate2::write::ZlibEncoder;
 use loxodrome_digest::digest;
 use loxodrome_host::judging::{Known, outcome};
 use loxodrome_host::keep::Run;
-use loxodrome_host::says;
+use loxodrome_host::{Recording, says};
 use serde_json::{Map, Value, json};
 
 use self::data::snapshot;
 use crate::envelope::Answer;
-use crate::explain::list;
+use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
 use crate::spelling::{Dump, path, tags};
 use crate::{Done, Failure, brand, replay, spelling};
@@ -39,7 +39,10 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   let word = |name: &str| given.get_one::<String>(name).map(|word| path(word));
   let use_ = word("folder").unwrap_or(".".into());
   let (map, saved, profile) = (word("map"), word("report"), word("profile"));
-  let passes = given.get_flag("record-passes");
+  let asked = Recording {
+    passes: given.get_flag("record-passes"),
+    skips: given.get_flag("record-skips"),
+  };
   let is_given = |name: &str| given.value_source(name) == Some(ValueSource::CommandLine);
   let call = Call {
     out: word("out").unwrap_or("report.html".into()),
@@ -50,7 +53,7 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   if let Some(file) = replay::is_named(&use_, saved.as_deref()) {
     let alone = map.is_none() && profile.is_none() && (saved.is_none() || use_ == ".");
     let run = replay::alone(&file, alone, Some(&call.out))?;
-    return call.kept(&file, &run, passes);
+    return call.kept(&file, &run, asked);
   }
   let map = match (map, &saved) {
     (Some(map), _) => map,
@@ -67,13 +70,20 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
   let aside = folder.set_aside()?;
   let saved = saved.map(|file| read(&file)).transpose()?;
-  let passes = saved.as_ref().map_or(passes, |saved| saved.contains_key("passed"));
+  // A saved report decides what this run records.
+  let holds = |name: &str, asked: bool| saved.as_ref().map_or(asked, |saved| saved.contains_key(name));
+  let (passes, skips) = (holds("passed", asked.passes), holds("skipped", asked.skips));
+  if asked.skips && !skips {
+    return Err("This report was saved without --record-skips.".to_owned().into());
+  }
 
   let mut flags = Vec::new();
   for (option, file) in [("--budgets", &budgets), ("--profile", &profile)] {
     flags.extend(file.iter().flat_map(|file| [option.to_owned(), file.clone()]));
   }
-  flags.extend(passes.then(|| "--record-passes".to_owned()));
+  for (option, on) in [("--record-passes", passes), ("--record-skips", skips)] {
+    flags.extend(on.then(|| option.to_owned()));
+  }
   flags.extend(["--".to_owned(), folder.schema.clone(), map.clone()]);
   flags.extend(folder.left(&aside).cloned());
   let known = Known {
@@ -129,7 +139,7 @@ impl Call {
 
   /// Draw only live rows. The original ordinals include rejected rows and
   /// edits.
-  fn kept(&self, file: &str, run: &Run, passes: bool) -> Result<Done, Failure> {
+  fn kept(&self, file: &str, run: &Run, asked: Recording) -> Result<Done, Failure> {
     let inside = |error: String| format!("Could not inspect the kept run. {error}");
     let fresh = run.replay_with(1)?;
     let (same, line) = run.compare(&fresh);
@@ -137,8 +147,13 @@ impl Call {
       return Err(line.into());
     }
     self.check()?;
-    if passes && fresh.get("passed").is_none() {
-      return Err("This run was kept without --record-passes.".to_owned().into());
+    for (list, option, on) in [
+      ("skipped", "--record-skips", asked.skips),
+      ("passed", "--record-passes", asked.passes),
+    ] {
+      if on && fresh.get(list).is_none() {
+        return Err(format!("This run was kept without {option}.").into());
+      }
     }
     let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|error| inside(error.to_string()));
     let mut source = json!({});
@@ -318,7 +333,7 @@ fn declarations<'a>(modules: impl Iterator<Item = &'a [u8]>, builds: &Value) -> 
     if builds[id]["module"] != digest(module) {
       continue;
     }
-    let limits = std::iter::once(&rule["limit"]).chain(list(&rule, "numbers"));
+    let limits = limits(&rule);
     let sense = limits.map(|one| {
       (
         one["name"].as_str().unwrap_or_default().to_owned(),

@@ -13,8 +13,8 @@ use loxodrome_host::says;
 use loxodrome_profile::explain::{kept, run as judge};
 use serde_json::{Map, Value, json};
 
-pub use self::facts::list;
 use self::facts::list_mut;
+pub use self::facts::{limits, list};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};

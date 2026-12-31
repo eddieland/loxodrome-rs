@@ -65,7 +65,7 @@ def sample(data: Record, places: int, *, drawings: bool = True) -> Record:
 def _subjects(main: Record, trial: Record) -> set[str]:
     wanted: set[str] = set()
     for part in (main, trial):
-        for f in part["findings"] + part["gaps"]:
+        for f in part["findings"] + part["gaps"] + part.get("skipped", []):
             wanted.update(f["subjects"])
         for key in part.get("passed", []):
             wanted.update(_parts(key)[1])
@@ -82,7 +82,7 @@ def _share(groups: dict[str, list[int]], budget: int) -> Iterator[int]:
 
 def _select(run: Record, places: int | None = None) -> Record:
     part: Record = {"counts": {}, "omitted": 0, "not_in_data": run["not_in_data"]}
-    for name in ("findings", "gaps", "stopped", "passed"):
+    for name in ("findings", "gaps", "stopped", "passed", "skipped"):
         if name not in run:
             continue
         source = run[name]

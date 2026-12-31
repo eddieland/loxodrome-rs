@@ -4,7 +4,7 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 3, "words_of_core": 3,
+//! {"format": 4, "words_of_core": 3,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
@@ -21,7 +21,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use crate::FORMAT;
+/// Current rule module format. Layouts and measurements version separately.
+pub const FORMAT: u32 = 4;
 use crate::example::Example;
 use crate::grid::MAX_EXTENT_M;
 use crate::rows::whole;
@@ -36,7 +37,7 @@ pub const WORDS: u32 = 3;
 #[serde(deny_unknown_fields)]
 pub struct Section {
   #[serde(rename = "format")]
-  _format: u32,
+  pub(crate) format: u32,
   words_of_core: u32,
   #[serde(default)]
   pub(crate) requires_optional_drawings: bool,
@@ -85,7 +86,7 @@ pub(crate) struct Declared {
   pub kind: String,
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
-  pub limit: Limit,
+  pub limit: Option<Limit>,
   /// Choices from the rule file, separate from choices fixed in code.
   #[serde(default)]
   pub comparison: BTreeMap<String, Comparison>,
@@ -144,6 +145,62 @@ pub(crate) enum Comparison {
   Rounded,
 }
 
+/// Format 4 records a reduced fraction in the named unit of the limit.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Step {
+  count: u64,
+  #[serde(default = "Step::one", skip_serializing_if = "Step::whole")]
+  denominator: u64,
+  pub unit: String,
+  ties: Ties,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Ties {
+  AwayFromZero,
+}
+
+impl Step {
+  // Absence selects the default. An explicit null is not a step.
+  fn read<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
+    let step = Self::deserialize(input)?;
+    let ratio = loxodrome_digest::module::step_ratio(step.count.into(), step.denominator.into());
+    if ratio != Some((step.count, step.denominator)) {
+      return Err(serde::de::Error::custom(
+        "give the rounding step as a reduced positive fraction with both parts below 2^53",
+      ));
+    }
+    Ok(Some(step))
+  }
+
+  fn one() -> u64 {
+    1
+  }
+
+  fn whole(denominator: &u64) -> bool {
+    *denominator == 1
+  }
+
+  pub fn size(step: Option<&Self>) -> f64 {
+    step.map_or(1., |s| s.count as f64 / s.denominator as f64)
+  }
+
+  pub fn fits(&self, value: f64) -> bool {
+    // Settings are whole and the fraction is reduced. Taking a remainder
+    // against the decimal step itself would reject e.g. 3 as a multiple of 0.1.
+    value % self.count as f64 == 0.
+      && (value / self.count as f64 * self.denominator as f64).abs() < crate::rows::TOO_LARGE
+  }
+
+  pub fn rounded(step: Option<&Self>, raw: f64, factor: f64) -> f64 {
+    let Some(step) = step else { return whole(raw / factor) };
+    let (n, d) = (step.count as f64, step.denominator as f64);
+    whole(raw * d / (factor * n)) * n / d
+  }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Limit {
@@ -157,6 +214,8 @@ pub(crate) struct Limit {
   #[serde(default)]
   pub break_at: bool,
   pub exact: Option<bool>,
+  #[serde(default, deserialize_with = "Step::read", skip_serializing_if = "Option::is_none")]
+  pub round_to: Option<Step>,
   why: String,
 }
 
@@ -173,6 +232,8 @@ pub(crate) struct Number {
   pub break_at: bool,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub exact: Option<bool>,
+  #[serde(default, deserialize_with = "Step::read", skip_serializing_if = "Option::is_none")]
+  pub round_to: Option<Step>,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -186,6 +247,9 @@ impl Number {
     self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
     if self.exact.is_some() && self.stricter == 0 {
       return Err(format!("Choose exact on a limit, not input {name}"));
+    }
+    if self.round_to.is_some() && self.stricter == 0 {
+      return Err(format!("Choose round_to on a limit, not input {name}"));
     }
     if self.break_at && (self.stricter == 0 || self.upper.is_some()) {
       return Err(format!("Use break_at on a single limit, not {name}"));
@@ -228,7 +292,7 @@ pub(crate) fn check_names<'a>(primary: &'a str, numbers: impl IntoIterator<Item 
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
-  if reserved.contains(&primary) || primary.trim().is_empty() {
+  if reserved.contains(&primary) || !primary.is_empty() && primary.trim().is_empty() {
     return Err(format!(
       "Rename the primary limit `{primary}` because its name is empty or reserved."
     ));
@@ -431,14 +495,17 @@ impl Unit {
 }
 
 impl Section {
-  /// A pair's search stops at `within`. This supplies a horizon for a
-  /// bound without imposing the primary limit check on unrelated readings.
-  pub(crate) fn bound_horizon(&self) -> Option<&Value> {
-    if self
+  fn pair_search(&self) -> bool {
+    self
       .reads
       .as_ref()
       .is_some_and(|ops| ops.iter().any(|op| op == "near_pair"))
-    {
+  }
+
+  /// A pair's search stops at `within`. This supplies a horizon for a
+  /// bound without imposing the primary limit check on unrelated readings.
+  pub(crate) fn bound_horizon(&self) -> Option<&Value> {
+    if self.pair_search() {
       self.rule.reach.as_ref()
     } else {
       self.rule.horizon.as_ref()
@@ -457,14 +524,60 @@ impl Section {
       format: u32,
     }
     let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
-    let raw = loxodrome_digest::json::read(text).map_err(wrong)?;
+    let mut raw = loxodrome_digest::json::read(text).map_err(wrong)?;
     let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
-    if format != FORMAT {
+    if format != FORMAT && format != 3 {
       return Err(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
+    if raw["rule"].get("limit").is_some_and(Value::is_null) {
+      return Err("Omit limit for a decision or declare the numeric limit".into());
+    }
+    if format == 3 {
+      loxodrome_digest::module::check_format_three(&raw, false)?;
+    } else {
+      // Serde's Option treats an explicit null like an absent field.
+      for field in ["range", "horizon"] {
+        if raw["rule"].get(field).is_some_and(Value::is_null) {
+          return Err(format!("Omit {field} or give it a value"));
+        }
+      }
+    }
+    if format == FORMAT
+      && let Some(texts) = raw.get_mut("texts").and_then(Value::as_array_mut)
+    {
+      for (i, entry) in texts.iter_mut().enumerate() {
+        use loxodrome_digest::module::valid_reason;
+        if entry.as_str().is_some_and(valid_reason) {
+          continue;
+        }
+        if let Some(obj) = entry.as_object_mut()
+          && obj.len() == 1
+          && let Some(literal) = obj.get_mut("literal")
+          && literal.as_str().is_some_and(|s| !valid_reason(s))
+        {
+          *entry = literal.take();
+          continue;
+        }
+        return Err(format!(
+          "texts[{i}] needs visible text on one line of at most 512 UTF-8 bytes without control characters"
+        ));
+      }
+    }
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
+    if format == FORMAT {
+      for example in &section.examples {
+        example.check_findings(section.rule.limit.is_none())?;
+      }
+      let pair = section.pair_search();
+      if pair && section.rule.reach.is_none() {
+        return Err("A pair search needs reach".into());
+      }
+      if !pair && !section.rule.distance_limits.is_empty() {
+        return Err("distance_limits needs a pair search".into());
+      }
+    }
     let id = &section.rule.id;
     if id == "shared" {
       return Err("Choose another rule id because [shared] holds folder settings".into());
@@ -480,10 +593,30 @@ impl Section {
         "{id} does not say what it measures: begin its file with a text"
       ));
     }
-    if section.rule.limit.why.trim().is_empty() {
+    let Some(limit) = &section.rule.limit else {
+      let rule = &section.rule;
+      if rule.horizon.is_some()
+        || !rule.distance_limits.is_empty()
+        || rule.range.is_some()
+        || !rule.ends.is_empty()
+        || !rule.comparison.is_empty()
+        || rule.numbers.iter().any(|n| n.stricter != 0 || n.upper.is_some())
+        || rule
+          .exceptions
+          .iter()
+          .any(|e| e.limit.is_some() || !e.numbers.is_empty())
+      {
+        return Err(format!("{id}: a decision has no limits"));
+      }
+      return Ok(section);
+    };
+    if limit.name.is_empty() {
+      return Err("Give the limit a name".into());
+    }
+    if limit.why.trim().is_empty() {
       return Err(format!("{id}: say with `why` where the limit comes from"));
     }
-    if ![-1, 1].contains(&section.rule.limit.stricter) {
+    if ![-1, 1].contains(&limit.stricter) {
       return Err(format!("{id}: `stricter` is 1 or -1"));
     }
     Ok(section)
@@ -535,17 +668,25 @@ impl Declared {
     number: Option<&Number>,
     limits: impl IntoIterator<Item = f64>,
   ) -> Result<(), String> {
-    let primary = &self.limit;
-    let (name, stricter, break_at, exact) = match number {
-      Some(n) => (&n.name, n.stricter, n.break_at, n.exact),
-      None => (&primary.name, primary.stricter, primary.break_at, primary.exact),
+    let (name, stricter, break_at, exact, step) = match number {
+      Some(n) => (&n.name, n.stricter, n.break_at, n.exact, n.round_to.as_ref()),
+      None => {
+        let Some(limit) = &self.limit else { return Ok(()) };
+        (
+          &limit.name,
+          limit.stricter,
+          limit.break_at,
+          limit.exact,
+          limit.round_to.as_ref(),
+        )
+      }
     };
     if self.distance_limits.contains(name) {
       let radius = self.reach(schema)?.ok_or("pairs needs within")?;
       // For > and <=, readings up to half a step above the limit
       // still round to it. For >= and < the boundary is below it.
       let pad = match (exact, stricter, break_at) {
-        (Some(false), -1, true) | (Some(false), 1, false) => 0.5,
+        (Some(false), -1, true) | (Some(false), 1, false) => Step::size(step) / 2.,
         _ => 0.,
       };
       if let Some(v) = limits.into_iter().find(|&v| (v + pad) * unit.factor > radius) {
@@ -574,18 +715,33 @@ impl Declared {
 
   pub fn check_numbers(&mut self, schema: &Schema) -> Result<(), String> {
     let rule = self;
-    check_names(&rule.limit.name, rule.numbers.iter().chain(&rule.ends))?;
+    check_names(rule.primary(), rule.numbers.iter().chain(&rule.ends))?;
     for number in rule.numbers.iter_mut().chain(&mut rule.ends) {
       number.check(schema)?;
     }
+    let Some(limit) = &rule.limit else { return Ok(()) };
     let unit = rule.unit(schema)?;
-    if rule.limit.break_at && rule.limit.upper.is_some() {
+    for (i, name) in rule.distance_limits.iter().enumerate() {
+      let length = if name == &limit.name {
+        unit.of == "Length"
+      } else {
+        rule
+          .numbers
+          .iter()
+          .any(|n| &n.name == name && n.stricter != 0 && n.unit.of == "Length")
+      };
+      if !length || rule.distance_limits[..i].contains(name) {
+        return Err(format!(
+          "distance_limits must name each pair distance limit once: {name}"
+        ));
+      }
+    }
+    if limit.break_at && limit.upper.is_some() {
       return Err("Use break_at on a single limit".into());
     }
     let mut ends = rule.ends.iter();
-    for (name, upper, direction, unit) in
-      std::iter::once((&rule.limit.name, &rule.limit.upper, rule.limit.stricter, &unit))
-        .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
+    for (name, upper, direction, unit) in std::iter::once((&limit.name, &limit.upper, limit.stricter, &unit))
+      .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
     {
       if let Some(upper) = upper {
         let end = ends
@@ -595,6 +751,7 @@ impl Declared {
           || end.stricter != -1
           || end.break_at
           || end.exact.is_some()
+          || end.round_to.is_some()
           || end.upper.is_some()
           || end.name != *upper
           || unit.name != end.unit.name
@@ -627,7 +784,14 @@ impl Declared {
 
   /// The unit of the limit.
   pub fn unit(&self, schema: &Schema) -> Result<Unit, String> {
-    Unit::of(schema, &self.limit)
+    self
+      .limit
+      .as_ref()
+      .map_or_else(|| Ok(Unit::default()), |l| Unit::of(schema, l))
+  }
+
+  pub fn primary(&self) -> &str {
+    self.limit.as_ref().map_or("", |l| &l.name)
   }
 
   pub fn exceptions(&self, schema: &Schema, unit: &Unit) -> Result<Vec<Exception>, String> {

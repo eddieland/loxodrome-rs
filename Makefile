@@ -214,7 +214,7 @@ cli-bin: ## Build lox-rs, the command for compiled rules without Python
 	cargo build -q --locked -p loxodrome-cli
 test-command: cli-bin ## Compare lox-rs with the Python command, byte for byte
 	uv sync -q --locked
-	.venv/bin/pytest -q -n 4 --dist loadgroup tests/test_rust_command.py tests/test_rust_folders.py
+	.venv/bin/pytest -q -n 4 --dist loadgroup tests/test_rust_*.py
 
 .PHONY: library
 library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules

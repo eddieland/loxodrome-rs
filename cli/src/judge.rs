@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
+use loxodrome_host::Recording;
 use loxodrome_host::judging::{Known, outcome, spill_summary, workers};
 use loxodrome_host::keep::{Build, Input, Run, new_file, save_file};
 use serde_json::{Map, Value};
@@ -26,6 +27,7 @@ struct Call {
   jobs: String,
   packed: bool,
   passes: bool,
+  skips: bool,
   /// A report as JSON, whatever the format.
   json: bool,
   text: bool,
@@ -69,6 +71,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     jobs: word("jobs").unwrap_or("1").to_owned(),
     packed: given.get_flag("packed"),
     passes: given.get_flag("record-passes"),
+    skips: given.get_flag("record-skips"),
     json: structured || format.is_local() || given.get_flag("json"),
     text: format.mode == Mode::Text || given.get_flag("text"),
     structured,
@@ -118,11 +121,12 @@ impl Call {
     ] {
       flags.extend(value.into_iter().flat_map(|value| [option, value]));
     }
-    let human = !self.json && (!self.passes || self.text);
+    let human = !self.json && (self.text || !(self.passes || self.skips));
     for (option, on) in [
       ("--coverage", self.structured || self.text),
       ("--packed", self.packed),
       ("--record-passes", self.passes),
+      ("--record-skips", self.skips),
       (if self.text { "--human" } else { "--text" }, human),
     ] {
       flags.extend(on.then_some(option));
@@ -195,9 +199,13 @@ impl Call {
       Input::Rows(&rows)
     };
     let layout = self.folder.layout.clone();
-    let run = Run::capture_with(layout, input, profile, budgets, self.passes, modules, jobs)?;
+    let recording = Recording {
+      passes: self.passes,
+      skips: self.skips,
+    };
+    let run = Run::capture_with(layout, input, profile, budgets, recording, modules, jobs)?;
     save_file(file, &run)?;
-    let (status, output) = run.output(!self.json && (self.text || !self.passes));
+    let (status, output) = run.output(!self.json && (self.text || !(self.passes || self.skips)));
     if self.structured {
       let mut data = fields(run.report);
       if !run.unmeasured.is_empty() {
