@@ -16,6 +16,7 @@ _HEIGHT = {"geometry_height", "knows_height", "vertex_height"}
 _SEARCH = {
     "near_place",
     "near_thing",
+    "near_pair",
     "near_place_drawn",
     "near_place_if_covered",
     "near_thing_drawn",

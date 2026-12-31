@@ -80,6 +80,8 @@ impl Reads {
     let (x, y, z) = (arg(0), arg(1), arg(2));
     let got = v as i32;
     let flag = || (got >= 0).then_some(got != 0);
+    // The evidence remains a search on a thing, including for pairs.
+    let op = if op == "near_pair" { "near_thing" } else { op };
     let mut row = match op {
       "emit_begin" => {
         self.start = Some(self.events.len());
