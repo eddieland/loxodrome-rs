@@ -411,7 +411,6 @@ class Judge:
         """
         thing = operator.index(thing)
         self._require_collected()
-        self._selected_missing = {}
         core.judge_reads(self.number, 1)
         self._batch([thing], selected=True)
         return self.said()
@@ -459,6 +458,7 @@ class Judge:
         if self._selected_passes:
             core.judge_passes(self.number, 0)
         self._selected_passes = None
+        self._selected_missing = {}
         if self._selected_skips:
             core.judge_skips(self.number, 0)
             self._selected_skips = False
@@ -534,14 +534,14 @@ class Judge:
         check gaps and `missing_tables` before treating an empty finding list
         as success. The notice names each starting table that was absent when
         a selection was judged. A supplied empty table gets none. Without a
-        selection, nothing was judged and the outcome is empty. If a rule
-        stops, the pending answers are lost and only this notice is kept.
+        selection, nothing was judged and the outcome is empty.
         Calling it while this judge is running raises SchemaError.
         """
         self._require_idle()
         return self._collect()
 
     def _collect(self) -> tuple[Outcome, list[int]]:
+        missing = self._selected_missing
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
@@ -556,8 +556,7 @@ class Judge:
         _source_ids(out.findings)
         _source_ids(out.gaps)
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
-        # A rule that stops loses its answers, but what the map lacked still holds.
-        out.missing_tables, self._selected_missing = self._selected_missing, {}
+        out.missing_tables = missing
         return out, said.get("reads", [])
 
     def _plain(self, things: tuple[Thing, ...]) -> Measured:

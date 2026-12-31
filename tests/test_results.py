@@ -164,31 +164,22 @@ def test_a_selection_refuses_a_map_with_another_schema() -> None:
                     run()
 
 
-def test_a_stopped_selection_keeps_the_notice_of_an_earlier_one(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nothing_of_a_stopped_selection_reaches_the_next_map(monkeypatch: pytest.MonkeyPatch) -> None:
     def stop(frame: object) -> None:
         raise RuntimeError("interrupted")
 
     use, crs = Use(PARK), {"crs": "OGC:CRS84"}
     slide = {"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": []}
-    with (
-        closing(Map.of_rows(use.schema, {**crs, "slide": [slide]})) as on,
-        closing(Judge(use.schema, use.rule("frame.posts"))) as judge,
-    ):
-        judge.some([])
-        with monkeypatch.context() as patch:
+    with closing(Judge(use.schema, use.rule("frame.posts"))) as judge:
+        with closing(Map.of_rows(use.schema, {**crs, "slide": [slide]})), monkeypatch.context() as patch:
             patch.setattr(judge.rule, "judge", stop)
+            judge.some([])
             with pytest.raises(SchemaError, match="interrupted"):
                 judge.some(core.subjects(judge.judges))
-        assert judge.said()[0].missing_tables == {"net": ["frame.posts"]}
-        assert judge.said()[0].missing_tables == {}  # Collected once.
-
-        with monkeypatch.context() as patch:
-            patch.setattr(judge.rule, "judge", stop)
-            with pytest.raises(SchemaError, match="interrupted"):
-                judge.some(core.subjects(judge.judges))
-        on.change({**crs, "net": []})
-        # Unlike some(), again() starts anew.
-        assert judge.again(core.subjects(judge.judges)[0])[0].missing_tables == {}
+        with closing(Map.of_rows(use.schema, {**crs, "net": [], "slide": []})):
+            assert vars(judge.said()[0]) == vars(Outcome())
+            judge.some([])
+            assert vars(judge.said()[0]) == vars(judge.all()) == vars(Outcome())
 
 
 def test_selections_of_several_rules_name_each_absent_table() -> None:
