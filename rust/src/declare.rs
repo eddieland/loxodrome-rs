@@ -437,3 +437,6 @@ impl Example {
     self.expect(json!({"on": on, "reason": reason}))
   }
 }
+
+#[cfg(all(test, feature = "contract-tests"))]
+mod contract_tests;
