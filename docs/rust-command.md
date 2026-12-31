@@ -127,6 +127,8 @@ in the same compiled park.
 - `report` as bytes of the page, for maps and kept runs.
 - `schema-change` with 38 edits of the park schema and between schemas
   that have nothing in common.
+- Rules about pairs, written with `pairs`, with `once_per_pair` and as a loop,
+  with all of the commands above.
 - `find` with every kind of term, `--words`, `--like`, `--unused` and
   `--measurements`, as text, JSON and pages of the envelope.
 
