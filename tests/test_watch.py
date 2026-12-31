@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 from argparse import Namespace
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,22 +38,58 @@ def limit(mm: int) -> str:
     return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n'
 
 
+class Answers:
+    """Keep whole lines already read from the pipe, even if the writer has gone quiet."""
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.pending = bytearray()
+
+    def __call__(self, burst: range | None = None) -> Record:
+        deadline = time.monotonic() + 180
+        while True:
+            while b"\n" not in self.pending:
+                left = deadline - time.monotonic()
+                assert left > 0 and select.select([self.fd], [], [], left)[0], "no answer"
+                chunk = os.read(self.fd, 65536)
+                assert chunk, f"watch ended with {self.pending!r}"
+                self.pending.extend(chunk)
+            line, _, self.pending = self.pending.partition(b"\n")
+            reply = dict(json.loads(line))
+            if burst is None:
+                return reply
+            # A save may settle before the next one. Every answer must advance through the edits.
+            value = reply["judge"]["findings"][0]["limit"]["value"]
+            assert value in burst, reply
+            if value == burst[-1]:
+                return reply
+            burst = burst[burst.index(value) + 1 :]
+
+
+def test_burst_already_in_the_pipe() -> None:
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as incoming, os.fdopen(write, "wb") as outgoing:
+
+        def line(value: int) -> bytes:
+            return json.dumps({"judge": {"findings": [{"limit": {"value": value}}]}}).encode() + b"\n"
+
+        outgoing.write(line(1301) + line(1306) + line(1309) + line(1250))
+        outgoing.flush()
+        answer = Answers(incoming.fileno())
+        assert answer(range(1300, 1310)) == json.loads(line(1309))
+        assert answer() == json.loads(line(1250))
+
+
 @contextmanager
-def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Callable[[], Record]]:
+def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Answers]:
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))
     args: list[str | Path] = ["--json", "watch", source, PARK] if structured else ["watch", source, PARK, "--json"]
-    with subprocess.Popen([LOX, *args, "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
-
-        def answer() -> Record:
-            assert proc.stdout and select.select([proc.stdout], [], [], 180)[0], "no answer"
-            line = proc.stdout.readline()
-            assert line, proc.poll()
-            return dict(json.loads(line))
-
+    with subprocess.Popen([LOX, *args, "--map", MAP], cwd=root, env=env, stdout=subprocess.PIPE) as proc:
+        assert proc.stdout
         try:
-            yield answer
+            yield Answers(proc.stdout.fileno())
         finally:
             if proc.poll() is None:
                 proc.send_signal(signal.SIGINT)
@@ -309,17 +345,31 @@ def test_save_during_judging(
     assert "behind" in err
 
 
-def test_save_paused_after_truncation(tmp_path: Path) -> None:
+def test_save_paused_after_truncation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     park(tmp_path)
-    path = tmp_path / SETTINGS
-    with watching(tmp_path) as answer:
-        assert answer()["calls"] == 4
-        with path.open("w") as out:
-            time.sleep(3 * watch.POLL)
-            out.write(limit(1250))
-        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
-        path.write_text("")
-        assert "min_room_mm" in answer()["build"]["error"]
+    monkeypatch.chdir(tmp_path)
+    # The writer pauses for three polls, then later leaves the file empty.
+    # Advance the watch clock through every edit, however long the build takes.
+    edits = [(2, ""), (5, limit(1250)), (10, "")]
+    elapsed = 0.0
+
+    def tick(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+        while edits and edits[0][0] * watch.POLL <= elapsed:
+            SETTINGS.write_text(edits.pop(0)[1])
+        if elapsed >= 20 * watch.POLL:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
+    args = Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)
+    assert watch.run(args) == 130
+    first, saved, empty = map(json.loads, capsys.readouterr().out.splitlines())
+    assert first["calls"] == 4
+    assert saved["judge"]["findings"][0]["limit"]["value"] == 1250
+    assert "min_room_mm" in empty["build"]["error"]
 
 
 def test_burst_replace_and_branch(tmp_path: Path) -> None:
@@ -345,10 +395,10 @@ def test_burst_replace_and_branch(tmp_path: Path) -> None:
     git("commit", "-qam", "Move the posts")
     with watching(tmp_path) as answer:
         assert answer()["calls"] == 4
-        for i in range(10):
-            (tmp_path / SETTINGS).write_text(limit(1300 + i))
-            time.sleep(0.005)
-        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1309
+        edits = range(1300, 1310)
+        for value in edits:
+            (tmp_path / SETTINGS).write_text(limit(value))
+        assert answer(edits)["judge"]["findings"][0]["limit"]["value"] == 1309
         other = tmp_path / "next"
         other.write_text(limit(1250))
         other.replace(tmp_path / SETTINGS)
@@ -357,7 +407,6 @@ def test_burst_replace_and_branch(tmp_path: Path) -> None:
         assert answer()["judge"]["findings"][0]["limit"]["value"] == 1500
         (tmp_path / RULE).write_text("def broken(")
         assert "error" in answer()["build"]
-        time.sleep(0.2)
         (tmp_path / RULE).write_text(RULE.read_text())
         assert not answer()["diff"]
     assert not (tmp_path / "target").exists()
