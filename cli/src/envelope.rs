@@ -8,10 +8,11 @@ use serde_json::{Map, Value, json};
 use crate::spelling;
 
 /// Lists of a result that `--limit` cuts.
-const LISTS: [&str; 13] = [
+const LISTS: [&str; 14] = [
   "findings",
   "passed",
   "pass_readings",
+  "skipped",
   "gaps",
   "rules",
   "measurements",

@@ -67,6 +67,7 @@ pub fn root(paging: bool) -> Command {
     .arg(option("jobs", "N|auto", "Judge whole rules on N workers").default_value("1"))
     .arg(flag("packed", "Read a LOXROW1 map with --map"))
     .arg(option("spill", "DIR", "Batch JSON output on disk without --keep"))
+    .arg(flag("record-skips", "Include explicit skips and their reasons"))
     .arg(flag("record-passes", "Include passing comparison keys"))
     .arg(flag("text", "Print the report for people").conflicts_with("json"))
     .arg(flag("json", "Print the full report as JSON"))

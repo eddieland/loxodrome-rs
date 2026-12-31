@@ -101,6 +101,9 @@ exit code.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
 - `layout`, `describe` and `types` on six schemas.
+- Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
+  which pass, fail with a reason or skip without a number, judge pairs and
+  round to a step, with `--record-skips` in the report, its pages and `replay`.
 
 ## What differs, and why
 
