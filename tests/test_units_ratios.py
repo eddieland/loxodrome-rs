@@ -73,3 +73,83 @@ def test_percentage_points_and_ratios_are_distinct(tmp_path: Path) -> None:
 def test_named_percentage_constructor() -> None:
     with pytest.raises(TypeError, match=FIX):
         Slope(mm(60) / m(1), "pct")
+
+
+@pytest.mark.parametrize(
+    "constructor,advice",
+    [
+        ("pct({})", "slope(fall, run)"),
+        ("mm_per_m({})", "slope(fall, run)"),
+        ("({}) * pct", "slope(fall, run)"),
+        ('Slope({}, "pct")', "slope(fall, run)"),
+        ('Slope({}, "mm/m")', "slope(fall, run)"),
+        ("deg({})", "turn_to"),
+        ("mdeg({})", "turn_to"),
+        ('Angle({}, "deg")', "turn_to"),
+        ("m_per_s({})", "distance / duration"),
+        ("mm_per_s({})", "distance / duration"),
+        ('Speed({}, "m/s")', "distance / duration"),
+        ("dm2({})", "length * width"),
+        ("m2({})", "length * width"),
+        ('AreaSize({}, "m2")', "length * width"),
+    ],
+)
+def test_arithmetic_before_a_constructor(tmp_path: Path, constructor: str, advice: str) -> None:
+    from loxodrome.rules import core
+
+    imports = (
+        "from loxodrome.rules import Angle, AreaSize, Speed, mdeg, m2, mm_per_s\nfrom math import floor, ceil, sqrt\n"
+    )
+    for op in (
+        "r",
+        "abs(r)",
+        "-r",
+        "float(r)",
+        "int(r)",
+        "r - 0.0",
+        "r + r",
+        "(r + r) / 2",
+        "r * 100",
+        "min(r, 0.5)",
+        "max(r, 0.5)",
+        "round(r)",
+        "floor(r)",
+        "ceil(r)",
+        "sqrt(r)",
+        "int(r) // 2",
+        "int(r) % 2",
+        "sum([int(r)])",
+        "r if chute.is_wet else 0.0",
+    ):
+        body = "    r = mm(60) / m(1)\n    value = " + constructor.format(op)
+        path = tmp_path / "dual.py"
+        path.write_text(imports + grade(body, "mm_per_m(0)"))
+        with pytest.raises(ValueError) as stopped:
+            core.check_plain(str(path), "")
+        assert advice in str(stopped.value), (op, stopped.value)
+
+
+def test_literals_constants_and_recorded_numbers(tmp_path: Path) -> None:
+    source = grade(
+        "    n = 2\n    width = mm(2 * n) + m(n * 0.5)",
+        "pct(POINTS) + pct(-2) + pct(chute.pace)",
+        "FEW = 2\nPOINTS = FEW + 3\n",
+    )
+    source = (
+        source.replace("Chute", "Walk")
+        .replace("chute.is_wet", "chute.pace > 2")
+        .replace("import Walk", "import Kerb, Walk")
+        .replace("[draw(Walk", '[draw(Kerb, "K", [(0,3),(1,3)]), draw(Walk')
+        .replace("is_wet=False", 'pace=1, kerb=["K"]')
+        .replace("is_wet=True", 'pace=3, kerb=["K"]')
+    )
+    both(tmp_path, source)
+
+
+def test_measured_source_checks_the_same_constructors(tmp_path: Path) -> None:
+    from tests.test_units_range import LEGACY
+
+    source = IMPORTS + LEGACY.replace("a = mm(1) * 10000000000000", "a = mm(60) / m(1)")
+    source = source.replace('(a + Length(1, "um")) / a > 1', "pct(abs(a)) > pct(5)")
+    with pytest.raises(SchemaError, match=r"slope\(fall, run\)"):
+        compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
