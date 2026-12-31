@@ -10,8 +10,13 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Any
 
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
+
+
+def _reason(text: object) -> bool:
+    return isinstance(text, str) and not any(0xD800 <= ord(c) <= 0xDFFF for c in text) and core.valid_reason(text)
 
 
 def findings(report: Any, default_unit: str) -> Record:
@@ -28,15 +33,9 @@ def findings(report: Any, default_unit: str) -> Record:
             raise SchemaError("each finding needs a key")
         if "reason" in item:
             reason = item["reason"]
-            if (
-                not isinstance(reason, str)
-                or not reason.strip()
-                or len(reason.encode("utf-8", "surrogatepass")) > 512
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF for c in reason)
-                or {"unit", "measured", "limit", "bound", "delta"} & item.keys()
-            ):
+            if not _reason(reason) or {"unit", "measured", "limit", "bound", "delta"} & item.keys():
                 raise SchemaError("a decision finding needs a reason alone, up to 512 UTF-8 bytes")
-            entry = {"key": item["key"], "reason": reason}
+            entry: Record = {"key": item["key"], "reason": reason}
         elif _number(item.get("measured")) and isinstance(item.get("unit", ""), str):
             entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
         else:
@@ -260,7 +259,7 @@ def allowed(value: Any) -> list[Record]:
                 isinstance(v, list)
                 and len(v) == 2
                 and isinstance(v[0], str)
-                and (_number(v[1]) or (v[0] in ("fail", "skip") and isinstance(v[1], str) and bool(v[1].strip())))
+                and (_number(v[1]) or (v[0] in ("fail", "skip") and _reason(v[1])))
                 for v in entry["actual"] + entry["expected"]
             )
         ):

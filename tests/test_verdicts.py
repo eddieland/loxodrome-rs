@@ -388,6 +388,17 @@ def test_one_line_reason(tmp_path: Path, separator: str, message: str) -> None:
     assert not core.valid_reason(reason)
 
 
+@pytest.mark.parametrize("reason", ["\u200b", "dry\u2028wet", "dry\u2029wet", "\ud800"])
+def test_fuzz_requires_the_same_one_line_reasons(reason: str) -> None:
+    from loxodrome.rules.fuzz.compare import allowed, findings
+
+    key = "chute.survey/C"
+    with pytest.raises(SchemaError, match="reason"):
+        findings([{"key": key, "reason": reason}], "mm")
+    with pytest.raises(SchemaError, match="reported difference"):
+        allowed([{"key": key, "actual": [["skip", reason]], "expected": []}])
+
+
 def test_lambda_keeps_the_helper_gap_on_the_emission(tmp_path: Path) -> None:
     source = with_helper(
         "emit(c, lambda: decide(c))\n    return Done()", 'Gap("cannot_measure", c) if c.is_wet else Fail("dry")'

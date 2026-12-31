@@ -737,7 +737,7 @@ class Fail(Measured):
     """Return a finding with a reason in a rule without limits.
 
     Write a literal such as `Fail("survey missing", at=chute)`. The reason
-    must contain more than whitespace, fit in 512 UTF-8 bytes and contain
+    must be visible on one line, fit in 512 UTF-8 bytes and contain
     no control characters. A line pins its start. Use a place to choose
     another pin or a named argument such as `end=chute.end()` to show a witness.
     """
@@ -747,7 +747,9 @@ class Fail(Measured):
     ) -> None:
         super().__init__(None)
         if not core.valid_reason(reason):
-            raise SchemaError("Fail needs a visible reason of at most 512 UTF-8 bytes without control characters")
+            raise SchemaError(
+                "Fail needs a visible reason on one line, up to 512 UTF-8 bytes without control characters"
+            )
         self.why = reason
         if at is not None:
             self.at(_point(at))
@@ -764,7 +766,9 @@ class Skip(Measured):
 
     def __init__(self, why: str) -> None:
         if not core.valid_reason(why):
-            raise SchemaError("Skip needs a visible reason of at most 512 UTF-8 bytes without control characters")
+            raise SchemaError(
+                "Skip needs a visible reason on one line, up to 512 UTF-8 bytes without control characters"
+            )
         super().__init__(None)
         self.why = why
 

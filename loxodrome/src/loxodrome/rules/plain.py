@@ -489,7 +489,10 @@ class Checker:
         match node.args:
             case [ast.Constant(str() as why)] if why.strip():
                 if any(0xD800 <= ord(c) <= 0xDFFF for c in why) or not core.valid_reason(why):
-                    no(node, "give a visible literal reason of at most 512 UTF-8 bytes without control characters")
+                    no(
+                        node,
+                        "give a visible literal reason on one line, up to 512 UTF-8 bytes without control characters",
+                    )
                 return
         no(node, f'{name(node.func)} needs its reason as a text: {name(node.func)}("…")')
 
