@@ -97,7 +97,7 @@ function draw({ kinds }, rows, said) {
       for (const id of subjects) look(id, "unknown");
       lines.push([`no verdict${more}: ${rule}: ${subjects.join(", ")}: ${reason}${about ? ` (${about})` : ""} [${code}]`, begins.get(subjects[0])]);
     }
-    for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
+    for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what} [${told.not_in_data_code}]`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);
   }
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);

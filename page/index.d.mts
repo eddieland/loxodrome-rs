@@ -70,6 +70,7 @@ export interface Results {
     limits: { value: number; upper?: number }[];
   }[] }[];
   not_in_data: Record<string, number>;
+  not_in_data_code?: string;
   stopped: { rule: string | null; why: string; code: string }[];
 }
 export interface Report extends Results {

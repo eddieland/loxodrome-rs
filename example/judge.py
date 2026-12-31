@@ -123,6 +123,7 @@ class Lists:
             "gaps": self.out.gaps,
             "stopped": self.stopped,
             "not_in_data": absent,
+            **({"not_in_data_code": core.diagnostic("NotInData")} if absent else {}),
         }
 
 

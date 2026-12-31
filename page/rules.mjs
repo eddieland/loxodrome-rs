@@ -165,6 +165,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
     return name ? byCodePoint(one[name] ?? "", other[name] ?? "") : 0;
   };
   for (const said of [out, out.tried]) {
+    if (Object.keys(said.not_in_data).length) said.not_in_data_code = diagnostic(core, "NotInData");
     if (recordPasses) said.passed.sort(byCodePoint);
     said.skipped?.sort((a, b) => byCodePoint(a.key, b.key));
     said.pass_readings?.sort((a, b) => byCodePoint(a.key, b.key));

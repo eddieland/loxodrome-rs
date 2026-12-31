@@ -18,6 +18,10 @@ the end of the line for `[S022]`. In a source check, read
 `cli.problems[].code` beside `message`. A single entry with several
 errors keeps the whole explanation and the code of the first error.
 
+When the whole column is absent, the judge can count affected rows
+instead of emitting one gap per row. Read `not_in_data_code` (`G006`)
+beside the original `not_in_data` counts when they are nonempty.
+
 Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 

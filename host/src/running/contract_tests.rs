@@ -230,6 +230,9 @@ fn what_is_not_in_the_data_is_counted_over_all_rules() {
   other["id"] = json!("T");
   rows["swing"].as_array_mut().unwrap().push(other);
   let said = report(LAYOUT, &rows.to_string(), &mut rules, "").unwrap();
+  for part in [&said, &said["tried"]] {
+    assert_eq!(part["not_in_data_code"], "G006");
+  }
   assert_eq!(said["not_in_data"], json!({"shade": 4, "bark": 2}));
   assert_eq!(said["tried"]["not_in_data"], json!({"shade": 2}));
 }
