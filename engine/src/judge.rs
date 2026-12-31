@@ -706,6 +706,18 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
   answers(number, Output::Report { last: true })
 }
 
+/// Drain a live judgement. Return its sorted, distinct reads separately
+/// even when it contributes nothing to a report. Enable [`judge_reads`]
+/// before judging to collect those dependencies.
+///
+/// # Errors
+/// As for [`judge_said`]. A failed judgement never gives a partial answer.
+pub fn judge_live(number: i32) -> Result<(Option<Value>, Vec<Thing>), String> {
+  let mut reads = Vec::new();
+  let said = answers(number, Output::Live(&mut reads))?;
+  Ok(((!said.is_null()).then_some(said), reads))
+}
+
 /// Drain a batch after a complete first subject. Only commit it after
 /// [`judge_said`] confirms that the entire rule succeeded. Leave any
 #[doc = "pending rule error for that final check, just like an in-memory run.\n\n# Errors\nThe rule is not open."]
@@ -714,7 +726,8 @@ pub fn judge_batch(number: i32) -> Result<Value, String> {
   answers(number, Output::Report { last: false })
 }
 
-enum Output {
+enum Output<'a> {
+  Live(&'a mut Vec<Thing>),
   Report { last: bool },
   Example,
 }
@@ -723,7 +736,7 @@ pub(crate) fn example_answers(number: i32) -> Result<Value, String> {
   answers(number, Output::Example)
 }
 
-fn answers(number: i32, output: Output) -> Result<Value, String> {
+fn answers(number: i32, output: Output<'_>) -> Result<Value, String> {
   on(number, |rule| {
     rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
@@ -758,6 +771,18 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
         *cache = reuse::Cache::default();
       }
       return Err(format!("{}: {wrong}", rule.section.rule.id));
+    }
+    if let Output::Live(dependencies) = output {
+      *dependencies = reads.take().unwrap_or_default();
+      if findings.is_empty()
+        && gaps.is_empty()
+        && not_in_data.is_empty()
+        && passed.as_ref().is_none_or(Vec::is_empty)
+        && pass_readings.is_empty()
+        && skipped.as_ref().is_none_or(Vec::is_empty)
+      {
+        return Ok(Value::Null);
+      }
     }
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
     findings.sort_by_cached_key(|one| text(one, "key"));

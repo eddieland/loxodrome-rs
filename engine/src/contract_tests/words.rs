@@ -271,6 +271,67 @@ fn looking(id: &str) -> (i32, i32, i32) {
 }
 
 #[test]
+fn an_empty_live_answer_still_knows_which_posts_it_read() {
+  use crate::judge::{judge_live, judge_passes, judge_reads};
+
+  row_of_posts(&[("P", 0.), ("Q", 2.)]);
+  let (rule, first, kinds) = looking("P");
+  judge_reads(rule, 1);
+  assert_eq!(ids(near_thing(first, kinds, 3e6)), ["Q"]);
+  judge_measured(rule, 2e6, -1);
+  assert_eq!(judge_live(rule).unwrap(), (None, vec![0, 1]));
+
+  // A recorded pass does contribute to the report.
+  judge_passes(rule, 1);
+  judge_begin(rule, first);
+  judge_at(rule, first, 0);
+  judge_measured(rule, 2e6, -1);
+  let (said, reads) = judge_live(rule).unwrap();
+  assert_eq!(reads, [0]);
+  assert_eq!(said.unwrap()["passed"].as_array().unwrap().len(), 1);
+  assert_eq!(judge_live(rule).unwrap(), (None, vec![]));
+}
+
+#[test]
+fn live_drains_the_same_findings_and_errors_as_a_whole_run() {
+  use crate::judge::{judge_gap_said, judge_live, judge_reads, judge_said};
+
+  row_of_posts(&[("P", 0.)]);
+  let (rule, first, _) = looking("P");
+  judge_measured(rule, 1e6, -1);
+  let expected = judge_said(rule).unwrap();
+  assert_eq!(expected["findings"].as_array().unwrap().len(), 1);
+
+  judge_reads(rule, 1);
+  judge_begin(rule, first);
+  judge_at(rule, first, 0);
+  judge_measured(rule, 1e6, -1);
+  assert_eq!(judge_live(rule).unwrap(), (Some(expected), vec![0]));
+
+  // A count alone matters even with no findings or gaps.
+  for reason in ["not_in_data", "missing_value"] {
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    judge_gap_said(rule, reason, "age_group").unwrap();
+    let expected = judge_said(rule).unwrap();
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    judge_gap_said(rule, reason, "age_group").unwrap();
+    let (said, reads) = judge_live(rule).unwrap();
+    let mut actual = said.unwrap();
+    actual["reads"] = json!(reads);
+    assert_eq!(actual, expected);
+  }
+
+  judge_begin(rule, first);
+  judge_at(rule, first, 0);
+  near_thing(first, list_new(), 6e6);
+  judge_measured(rule, 2e6, -1);
+  assert!(judge_live(rule).is_err());
+  assert_eq!(judge_live(rule).unwrap(), (None, vec![]));
+}
+
+#[test]
 fn what_is_near_comes_nearest_first_and_then_by_its_id() {
   row_of_posts(&[("M", 10.0), ("b", 12.0), ("a", 8.0), ("c", 11.0), ("far", 16.0)]);
   let (_, first, kinds) = looking("M");
