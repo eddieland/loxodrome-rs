@@ -14,7 +14,7 @@ from typing import Any, NoReturn
 import pytest
 from loxodrome.rules import core
 from loxodrome.rules.check import check
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.errors import Diagnostic, SchemaError
 from loxodrome.rules.load import Loaded, Use
 from loxodrome.rules.measure import Place, position
 from loxodrome.rules.quantities import Length, meters, mm
@@ -350,7 +350,7 @@ def test_a_rule_whose_examples_do_not_hold_judges_nothing() -> None:
     use.rules = [_with(USE.rules[0], examples=[])]
     said = judge(use, {"crs": "OGC:CRS84"})
     assert said["stopped"] == [
-        {"rule": "swing.room", "why": "there is no example. Write one that passes and one that fails"}
+        {"rule": "swing.room", "why": "there is no example. Write one that passes and one that fails", "code": "E002"}
     ]
 
 
@@ -371,15 +371,16 @@ def test_a_rule_that_stops_is_set_aside_and_the_others_go_on() -> None:
     said = judge(use, json.loads(Path("example/data/playground.json").read_text()))
     assert [one["key"] for one in said["findings"]] == ["swing.room/by-the-gate"]
     [stopped] = said["stopped"]
+    assert stopped["code"] == "S024"
     assert "it stopped at" in stopped["why"] and "never seen" in stopped["why"]
 
 
 def test_the_next_rule_judges_the_same_map(monkeypatch: pytest.MonkeyPatch) -> None:
-    def stopped_in_the_middle(schema: Schema, _: Loaded) -> list[str]:
+    def stopped_in_the_middle(schema: Schema, _: Loaded) -> list[Diagnostic]:
         Map.of_rows(schema, {"crs": "OGC:CRS84"})
         return []
 
-    monkeypatch.setattr("example.judge.check", stopped_in_the_middle)
+    monkeypatch.setattr("example.judge.diagnostics", stopped_in_the_middle)
     said = judge(USE, json.loads(Path("example/data/playground.json").read_text()))
     assert [one["key"] for one in said["findings"]] == ["swing.room/by-the-gate"]
 

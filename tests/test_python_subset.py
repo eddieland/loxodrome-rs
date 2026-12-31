@@ -395,7 +395,7 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     )
     run = _lox("compile", "subset_refused")
     said = {
-        int(at): text
+        int(at): text.removesuffix(" [C008]")
         for at, text in re.findall(
             # The folder can set a file aside at strict type checking.
             # It keeps the compiler's explanation of the same operation.
@@ -405,6 +405,9 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             re.MULTILINE,
         )
     }
+    for message in run.stderr.splitlines():
+        if ": set aside: subset_refused/" in message:
+            assert message.endswith(" [C008]"), message
     wrong = [(row.code, said.get(at)) for at, row in enumerate(rows) if said.get(at) != row.says[0]]
     assert wrong == [], run.stderr
     assert [code for at, code in enumerate(codes) if at not in said] == [], run.stderr

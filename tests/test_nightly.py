@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from loxodrome.rules import core
+from loxodrome.rules.errors import Diagnostic
 from loxodrome.rules.load import Use
 
 from example.judge import judge
@@ -207,14 +208,16 @@ def test_no_credit_for_a_stopped_rule_or_changed_terms(tmp_path: Path, monkeypat
     changed["versions"]["rules"]["pit.depth"]["version"] += 1
     assert not compare(first, changed)["fixed"]
 
-    def stop(*args: Any) -> list[str]:
-        return ["broken example"]
+    def stop(*args: Any) -> list[Diagnostic]:
+        return [Diagnostic("broken example", "E004")]
 
-    monkeypatch.setattr("example.judge.check", stop)
+    monkeypatch.setattr("example.judge.diagnostics", stop)
     stopped = night(source, tmp_path, NOW + 2)
     assert not ready(stopped)
     run = json.loads(stopped.read_text())
     assert run["report"]["stopped"] and run["report"]["tried"]["stopped"]
+    for part in (run["report"], run["report"]["tried"]):
+        assert all(stop["code"] == "E004" for stop in part["stopped"])
     assert not compare(first, run)["fixed"]
 
 
