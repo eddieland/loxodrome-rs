@@ -6,6 +6,7 @@ import argparse
 import ast
 import json
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
         ("report", "Judge a map and write one offline HTML file"),
-        ("profile", "Measure where one rule spends its time"),
+        ("profile", "Measure where one rule spends its time, or a folder of them (experimental)"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
         parser.set_defaults(structured=False, force_text=False)
@@ -83,10 +84,17 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument(
                 "rule",
                 type=Path,
-                help="Python file under rules/" + (" or a folder" if name in ("compile", "try") else ""),
+                help="Python file under rules/" + (" or a folder" if name in ("compile", "try", "profile") else ""),
             )
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
+            parser.add_argument(
+                "--share", type=Path, metavar="FILE", help="with a folder, write a new file without names and print it"
+            )
+            parser.add_argument("--anonymous", action="store_true", help="with a folder, leave names out of --json")
+            parser.add_argument(
+                "--key", type=Path, metavar="FILE", help="for yourself, a new file with the rule behind each number"
+            )
         if name == "report":
             from loxodrome.rules.report.louvre import arguments as publish_arguments
 
@@ -113,6 +121,65 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
+    if args.command != "profile":
+        return _run(args)
+    if args.against if args.rule.is_dir() else args.share or args.anonymous or args.key:
+        raise SchemaError(
+            "--against compares one rule." if args.against else "--share, --anonymous and --key take a folder."
+        )
+    if args.anonymous and not args.json:
+        raise SchemaError("--anonymous goes with --json. For a file without names give --share FILE.")
+    if args.key and not (args.share or args.anonymous):
+        raise SchemaError("--key goes with --share or --anonymous. The usual report has the names.")
+    return _nameless(args) if args.share or args.anonymous else _run(args)
+
+
+def _nameless(args: argparse.Namespace) -> int:
+    """Say only which step failed. The reasons name rules, kinds, files and lines.
+
+    A rule file can print whenever it likes, even while Python ends. So one process builds the rules with
+    its output closed, and this one, which never runs a rule file, measures and prints.
+    """
+    without = f"run the same command without {'--share' if args.share else '--anonymous'}."
+    args.step, args.given, args.unbuilt = "The folder could not be read", None, 0
+    # The other process may end before it can tidy up, so all that it puts aside is in here.
+    with TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        said = Path(temp, "said.json")
+        subprocess.run(
+            [sys.executable, "-c", f"import sys; sys.path[:] = {sys.path!r}; from {__name__} import _apart; _apart()"],
+            input=pickle.dumps((args, said)),
+            env=dict(os.environ, TMPDIR=temp, TEMP=temp, TMP=temp),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        # A rule file can also end the process, before that says anything.
+        ended = ("The rules could not be built", None, 0)
+        step, given, unbuilt = json.loads(said.read_text()) if said.is_file() else ended
+    if given is None:
+        args.issues.append(output.problem(f"{step}.", f"To see why, {without}"))
+        print(f"lox: {step}. To see why, {without}", file=sys.stderr)
+        return 2
+    # The native command keeps names to itself.
+    with output.native(args):
+        status = core.command("profile", given)
+    if unbuilt:
+        print(f"Rules that did not build: {unbuilt}. To see them, {without}", file=sys.stderr)
+    return status
+
+
+def _apart() -> None:
+    """Build for [_nameless] and leave there what to measure, or the step that failed."""
+    args, said = pickle.load(sys.stdin.buffer)
+    try:
+        _run(args)
+    except BaseException:
+        args.given = None
+    said.write_text(json.dumps([args.step, args.given, args.unbuilt]))
+    # Threads and exit handlers of a rule file have no say in how this ends.
+    os._exit(0)
+
+
+def _run(args: argparse.Namespace) -> int:
     if args.command == "judge" and args.keep and args.spill:
         raise SchemaError("--keep needs the whole report in memory. Omit --spill to save a run.")
     export = args.command == "report"
@@ -121,8 +188,8 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError("Give the map to judge with --map FILE.")
         args.map = args.report.with_name("map.json")
     multi = args.command == "judge" or export
-    lines = args.command == "profile"
-    directory = args.command in ("compile", "try") and args.rule.is_dir()
+    directory = args.command in ("compile", "try", "profile") and args.rule.is_dir()
+    lines = args.command == "profile" and not directory
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
     if multi or directory:
         if not (use / "schema.toml").is_file():
@@ -133,6 +200,7 @@ def run(args: argparse.Namespace) -> int:
         if rule.parent.name != "rules" or not rule.is_file():
             raise SchemaError(f"{rule}: give a file in rules/ beside schema.toml")
         files = [rule]
+    args.step = "The schema was refused"
     for file in files:
         if file.suffix == ".py":
             python_folder(use)
@@ -143,6 +211,8 @@ def run(args: argparse.Namespace) -> int:
     work = Path("target", "profile" if lines else "try", use)
     if directory and args.command == "try":
         work = work / "examples"
+    if directory and args.command == "profile":
+        work = Path("target", "profile", use, "set")
     out = work
     if args.command == "compile" and args.out:
         if directory:
@@ -153,16 +223,20 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError("--out needs a .wasm filename")
         else:
             out = args.out.parent
+    args.step = "The map was not found"
     rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
+    args.step = "The measurements could not be built"
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     if args.make and (use / "measures/Cargo.toml").is_file():
         _make("own-measures", f"use={use}")
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
+    args.step = "The schema was refused"
     schema = schema_at(use)
+    args.step = "The rules could not be built"
     batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
@@ -273,6 +347,24 @@ def run(args: argparse.Namespace) -> int:
         return 0 if args.make and not args.structured and status == 4 else status
     if args.json:
         flags.append("--json")
+    if directory:
+        assert batch
+        if not modules:
+            raise SchemaError(f"{use / 'rules'} has no rule that builds.")
+        flags.insert(0, "--set")
+        for path in batch.errors:
+            flags.extend(["--set-aside", str(path)])
+        if args.anonymous:
+            flags.append("--anonymous")
+        for flag, file in [("--share", args.share), ("--key", args.key)]:
+            if file:
+                flags.extend([flag, str(file)])
+        given = [*flags, str(layout), *loaded, str(rows)]
+        if args.share or args.anonymous:
+            args.given, args.unbuilt = given, len(batch.errors)
+            return 0
+        with output.native(args):
+            return core.command("profile", given)
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 
