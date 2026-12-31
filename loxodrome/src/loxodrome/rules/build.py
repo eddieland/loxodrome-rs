@@ -238,6 +238,7 @@ def _run(args: argparse.Namespace) -> int:
     schema = schema_at(use)
     args.step = "The rules could not be built"
     batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
+    cache = batch.cache if batch else folder.Cache(use)
     modules = []
     sources = {}
     for file in files:
@@ -257,7 +258,7 @@ def _run(args: argparse.Namespace) -> int:
                 if batch:
                     batch.compile(file, base, module, args.command == "try")
                 else:
-                    status = _compile(use, file, base, module, lines, coverage=args.command == "try")
+                    status = _compile(use, file, base, module, lines, coverage=args.command == "try", cache=cache)
                     if status:
                         return status
             elif export:
@@ -287,7 +288,7 @@ def _run(args: argparse.Namespace) -> int:
             args.result = dict(
                 modules=list(map(str, modules)),
                 schema=str(layout),
-                reused=batch.reused if batch else 0,
+                reused=cache.reused,
                 stopped=batch.stopped() if batch else [],
             )
             return int(bool(batch and batch.errors))
@@ -295,7 +296,7 @@ def _run(args: argparse.Namespace) -> int:
             for module in modules:
                 print(module)
             print(
-                f"{layout} ({len(modules) - batch.reused} built, {batch.reused} reused, {len(batch.errors)} set aside)"
+                f"{layout} ({len(modules) - cache.reused} built, {cache.reused} reused, {len(batch.errors)} set aside)"
             )
             return int(bool(batch.errors))
         if not args.make:
@@ -541,15 +542,26 @@ def _validate(
 
 
 def _compile(
-    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+    use: Path,
+    file: Path,
+    base: Path,
+    module: Path,
+    lines: bool,
+    *,
+    explain: bool = False,
+    coverage: bool = False,
+    cache: folder.Cache | None = None,
 ) -> int:
     if not lines and (status := _validate([file])):
         return status
     loaded = Use(use, file)
     one = loaded.rule(str(file))
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    flags.extend(["--kinds", loaded.schema.module.__name__])
-    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
+    # Profile and explanation builds live in private trees. A single file
+    # can also be rebuilt in place without permission to create a stamp.
+    if lines or not os.access(base.parent, os.W_OK):
+        cache = None
+    return folder.compile_rule(one, loaded.schema, base, module, flags, cache)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:

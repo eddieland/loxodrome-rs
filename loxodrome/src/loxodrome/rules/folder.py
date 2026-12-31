@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
@@ -16,10 +15,10 @@ from stat import S_IMODE
 from typing import Any
 from uuid import uuid4
 
-from loxodrome import _loxodrome_rs
-from loxodrome.rules import core
+from loxodrome.rules import core, inputs
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.schema import Schema
 
 # Bound the type checker's working set and the size of a retry after a bad file.
 _BATCH = 64
@@ -72,18 +71,44 @@ def write_text(path: Path, text: str) -> None:
         temporary.publish()
 
 
+class Cache:
+    """Count hits only after verifying the module at the requested destination."""
+
+    def __init__(self, use: Path) -> None:
+        self.inputs = inputs.Inputs(use)
+        self.reused = 0
+
+    def current(self, base: Path, module: Path, key: str) -> bool:
+        """A missing file, damaged stamp or replaced module calls for a fresh build."""
+        stamp = Path(f"{base}.cache")
+        if not stamp.is_file() or not module.is_file():
+            return False
+        if stamp.read_bytes() != (key + inputs.digest(module)).encode():
+            return False
+        self.reused += 1
+        return True
+
+
 def compile_rule(
-    file: Path, base: Path, module: Path, declared: str, times: int, flags: list[str], key: str | None = None
+    one: Loaded, schema: Schema, base: Path, module: Path, flags: list[str], cache: Cache | None = None
 ) -> int:
     """Compile our own declaration and stamp the bytes we built, even if another build finishes first."""
+    declared = one.said(schema)
+    flags = [*flags, "--kinds", schema.module.__name__]
+    key = None
+    if cache:
+        key = cache.inputs.python(one, declared, flags)
+        if cache.current(base, module, key):
+            return 0
     said = Path(f"{base}.said.json")
     with pending(said) as declaration, pending(module) as built:
         declaration.path.write_text(declared + "\n", encoding="utf-8")
-        status = core.command("compile", [*flags, str(file), str(declaration.path), str(built.path), str(times)])
+        args = [*flags, str(one.file), str(declaration.path), str(built.path), str(one.times)]
+        status = core.command("compile", args)
         if status:
             return status
         if key is not None:
-            key += _digest(built.path)
+            key += inputs.digest(built.path)
         declaration.publish()
         built.publish()
         if key is not None:
@@ -102,8 +127,7 @@ class Folder:
         load: Callable[[Path, dict[Path, str]], Use] = Use.collect,
     ) -> None:
         self.errors: dict[Path, str] = {}
-        self.reused = 0
-        self.compiler = _digest(Path(_loxodrome_rs.__file__))
+        self.cache = Cache(use)
         python = [f for f in files if f.suffix == ".py"]
         self.rules: dict[Path, Loaded] = {}
         self.ids: dict[Path, str] = {}
@@ -119,19 +143,8 @@ class Folder:
 
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
-        one = self.rules[file]
-        declared = one.said(self.schema)
         flags = ["--lines"] if lines else []
-        flags.extend(["--kinds", self.schema.module.__name__])
-        inputs = [self.compiler, core.compiler_sources(str(file)), declared, one.times, flags]
-        if one.rule._received:
-            inputs.append("compared decorator settings v1")
-        key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
-        stamp = Path(f"{base}.cache")
-        if stamp.is_file() and module.is_file() and stamp.read_bytes() == (key + _digest(module)).encode():
-            self.reused += 1
-            return
-        if compile_rule(file, base, module, declared, one.times, flags, key):
+        if compile_rule(self.rules[file], self.schema, base, module, flags, self.cache):
             raise SchemaError("compilation failed, see compiler diagnostic")
 
     def stopped(self) -> list[dict[str, str | None]]:
@@ -139,14 +152,6 @@ class Folder:
         return [
             {"file": str(path), "rule": self.ids.get(path), "why": why} for path, why in sorted(self.errors.items())
         ]
-
-
-def _digest(module: Path) -> str:
-    digest = hashlib.sha256()
-    with module.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:

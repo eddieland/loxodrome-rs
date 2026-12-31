@@ -49,8 +49,9 @@ at most one second.
 A local `math.py` that hides Python's own can differ only there, so use `lox try`.
 
 One process loads a folder. It checks types and formats up to 64 files at a time.
-If one fails it checks the survivors again. It remembers successful compiles
-under `target/try`. It checks the compiler, sources including helpers and
+If one fails it checks the survivors again. A single file and a folder share
+successful compiles under `target/try`. The key covers the compiler, Python,
+mypy and Ruff versions, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
 local to a trusted checkout. Use a separate checkout for concurrent builds.
