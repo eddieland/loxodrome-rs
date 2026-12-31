@@ -197,6 +197,14 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
   })
 }
 
+/// Keep a failure from the rule distinct from a closed handle.
+pub(crate) fn on_diagnostic<T>(
+  number: i32,
+  call: impl FnOnce(&mut Rule) -> Result<T, Diagnostic>,
+) -> Result<T, Diagnostic> {
+  on(number, |rule| Ok(call(rule))).map_err(|e| Code::Answer.error(e))?
+}
+
 /// The same for what a rule answers. If that cannot be, [`judge_said`] says so,
 /// also to a host that does not look at what this gives.
 fn answered<T>(number: i32, kind: Code, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
@@ -749,12 +757,12 @@ enum Output {
   Example,
 }
 
-pub(crate) fn example_answers(number: i32) -> Result<Value, String> {
-  answers(number, Output::Example).map_err(String::from)
+pub(crate) fn example_answers(number: i32) -> Result<Value, Diagnostic> {
+  answers(number, Output::Example)
 }
 
 fn answers(number: i32, output: Output) -> Result<Value, Diagnostic> {
-  on(number, |rule| {
+  on_diagnostic(number, |rule| {
     rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
     if reads.is_none() {
@@ -787,9 +795,7 @@ fn answers(number: i32, output: Output) -> Result<Value, Diagnostic> {
       if let Some(cache) = &mut rule.cache {
         *cache = reuse::Cache::default();
       }
-      return Ok(Err(
-        wrong.code.error(format!("{}: {}", rule.section.rule.id, wrong.message)),
-      ));
+      return Err(wrong.code.error(format!("{}: {}", rule.section.rule.id, wrong.message)));
     }
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
     findings.sort_by_cached_key(|one| text(one, "key"));
@@ -813,9 +819,8 @@ fn answers(number: i32, output: Output) -> Result<Value, Diagnostic> {
     if let Some(reads) = reads {
       said["reads"] = json!(reads);
     }
-    Ok(Ok(said))
+    Ok(said)
   })
-  .map_err(|e| Code::Answer.error(e))?
 }
 
 /// What lies so near to a thing that the rule can have looked from there and

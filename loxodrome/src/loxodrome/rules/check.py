@@ -39,17 +39,14 @@ def _check(schema: Schema, rule: Loaded) -> list[Diagnostic]:
         return [Diagnostic.of(wrong, "Declaration")]
     differences: dict[int, Diagnostic] = {}
     try:
-        try:
-            count = core.example_count(judge.number)
-        except ValueError as error:
-            return [Diagnostic.of(error, "NoFailure" if judge.examples else "EmptySuite")]
+        count = core.example_count(judge.number)
         for at in range(count):
             example = at * judge.examples // count
             # Once is enough to say for each.
             if example not in differences and (said := _differs(judge, at)):
                 differences[example] = said
     except ValueError as error:
-        return [Diagnostic.of(error, "ExampleRun")]
+        return [Diagnostic(str(error), getattr(error, "code", None) or core.diagnostic("ExampleRun"))]
     finally:
         judge.close()
     return list(differences.values())

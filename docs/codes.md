@@ -148,7 +148,7 @@ Give a list of examples in EXAMPLES.
 
 ### E002
 
-There is no example. Write one that passes and one that fails.
+there is no example. Write one that passes and one that fails
 
 **Example**  Set `EXAMPLES = []` in the shed rule.
 
@@ -156,7 +156,7 @@ There is no example. Write one that passes and one that fails.
 
 ### E003
 
-No example fails, so nothing shows that the rule finds anything.
+no example fails, so nothing shows that the rule finds anything
 
 **Example**  Only draw mowers with ample clearance.
 

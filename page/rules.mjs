@@ -287,12 +287,7 @@ export class Rule {
     const { core, number } = this;
     const before = core.selected();
     const wrong = new Map();
-    let count;
-    try {
-      count = ask(core, "example_count", "", number);
-    } catch (error) {
-      throw refusal(core, this.facts.examples ? "NoFailure" : "EmptySuite", error.message);
-    }
+    const count = checked(ask(core, "example_suite", "", number));
     for (let at = 0; at < count; at += 1) {
       let map;
       try {
@@ -304,7 +299,7 @@ export class Rule {
         this.start();
         for (const backwards of [false, true]) {
           this.everything(backwards);
-          const problem = ask(core, "example_problem", JSON.stringify([number, at]));
+          const problem = checked(ask(core, "example_problem", JSON.stringify([number, at])));
           if (problem) {
             const [message, code] = problem;
             if (!wrong.has(message)) wrong.set(message, { message, code });

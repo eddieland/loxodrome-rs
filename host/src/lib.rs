@@ -783,14 +783,7 @@ impl Rule {
   }
 
   fn problems(&mut self) -> Result<Vec<(usize, Diagnostic)>, Diagnostic> {
-    let count = example::example_count(self.number).map_err(|e| {
-      let code = if self.examples.is_empty() {
-        Code::EmptySuite
-      } else {
-        Code::NoFailure
-      };
-      code.error(e)
-    })?;
+    let count = example::suite(self.number)?;
     self.check_drawings(count, |_| {})
   }
 
@@ -808,7 +801,7 @@ impl Rule {
           .into_iter()
           .map(|backwards| {
             self.everything(backwards)?;
-            example::difference(self.number, at).map_err(|e| Code::ExampleRun.error(e))
+            example::difference(self.number, at)
           })
           .collect::<Result<Vec<_>, _>>()
       });

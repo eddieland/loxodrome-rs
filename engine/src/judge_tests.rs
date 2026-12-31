@@ -3025,3 +3025,19 @@ fn incompatible_builds_keep_their_codes_and_original_sentences() {
     assert_eq!(error.message, open(&decl).unwrap_err());
   }
 }
+
+#[test]
+fn a_suite_refusal_is_the_same_for_every_host() {
+  let mut declaration = section();
+  for example in declaration["examples"].as_array_mut().unwrap() {
+    example["expect"] = json!([]);
+  }
+  for id in ["E003", "E002"] {
+    let rule = open(&declaration).unwrap();
+    let error = crate::example::suite(rule).unwrap_err();
+    assert_eq!(error.code.id(), id);
+    assert_eq!(error.message, example_count(rule).unwrap_err());
+    drop_rule(rule);
+    declaration["examples"] = json!([]);
+  }
+}

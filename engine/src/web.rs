@@ -169,10 +169,12 @@ unsafe extern "C" fn text_call(
     "open_diagnostic" => answer(two(&given).map(|[schema, rule, file, profile]: [String; 4]| {
       judge::open_diagnostic(&schema, &rule, &file, &profile).map_err(|e| (e.message, e.code.id()))
     })),
-    "example_problem" => answer(
-      two(&given)
-        .and_then(|(rule, at)| example::difference(rule, at).map(|problem| problem.map(|e| (e.message, e.code.id())))),
-    ),
+    "example_suite" => answer(Ok(example::suite(number).map_err(|e| (e.message, e.code.id())))),
+    "example_problem" => answer(two(&given).map(|(rule, at)| {
+      example::difference(rule, at)
+        .map(|problem| problem.map(|e| (e.message, e.code.id())))
+        .map_err(|e| (e.message, e.code.id()))
+    })),
     "open_rule" => answer(
       two(&given)
         .and_then(|[schema, rule, file, profile]: [String; 4]| judge::open_rule(&schema, &rule, &file, &profile)),

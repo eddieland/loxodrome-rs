@@ -112,11 +112,11 @@ catalogue! {
     "Set `EXAMPLES = 3` in the mower rule.",
     "Give a list or tuple of examples.";
   EmptySuite "E002",
-    "There is no example. Write one that passes and one that fails.",
+    "there is no example. Write one that passes and one that fails",
     "Set `EXAMPLES = []` in the shed rule.",
     "Draw at least one failing case and one passing case.";
   NoFailure "E003",
-    "No example fails, so nothing shows that the rule finds anything.",
+    "no example fails, so nothing shows that the rule finds anything",
     "Only draw mowers with ample clearance.",
     "Add one mower closer to the shed than allowed and expect a finding.";
   Drawing "E004",

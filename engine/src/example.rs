@@ -182,7 +182,15 @@ pub(crate) fn check_heights(schema: &Schema, examples: &Value) -> Result<(), Str
 /// # Errors
 /// The rule is closed, the suite is empty or no example expects a finding.
 pub fn example_count(rule: i32) -> Result<usize, String> {
-  drawings(rule, true)
+  suite(rule).map_err(String::from)
+}
+
+/// Count the drawings for an ordinary check, keeping the refusal code.
+///
+/// # Errors
+/// A closed rule, an empty suite or no expected finding.
+pub fn suite(rule: i32) -> Result<usize, Diagnostic> {
+  count(rule, true)
 }
 
 /// Start a fresh run. Fuzz can probe a work in progress before its author
@@ -190,15 +198,19 @@ pub fn example_count(rule: i32) -> Result<usize, String> {
 /// # Errors
 /// Refuses an unknown rule or, if requested, an incomplete suite.
 pub fn drawings(rule: i32, require_finding: bool) -> Result<usize, String> {
-  on(rule, |rule| {
+  count(rule, require_finding).map_err(String::from)
+}
+
+fn count(rule: i32, require_finding: bool) -> Result<usize, Diagnostic> {
+  crate::judge::on_diagnostic(rule, |rule| {
     let all = &rule.section.examples;
     if require_finding && all.is_empty() {
-      return Err("there is no example. Write one that passes and one that fails".to_owned());
+      return Err(Code::EmptySuite.error(Code::EmptySuite.sentence()));
     }
     rule.edges.clear();
     let mut expected = all.iter().flat_map(|one| &one.expect);
     if require_finding && !expected.any(|one| matches!(one, Expected::Finding { .. })) {
-      return Err("no example fails, so nothing shows that the rule finds anything".to_owned());
+      return Err(Code::NoFailure.error(Code::NoFailure.sentence()));
     }
     Ok(all.len() * HOMES.len())
   })
@@ -264,7 +276,7 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
 ///
 /// # Errors
 /// An invalid handle, drawing index or rule answer.
-pub fn difference(rule: i32, number: usize) -> Result<Option<Diagnostic>, String> {
+pub fn difference(rule: i32, number: usize) -> Result<Option<Diagnostic>, Diagnostic> {
   let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
@@ -300,6 +312,7 @@ pub fn difference(rule: i32, number: usize) -> Result<Option<Diagnostic>, String
     }
     Ok(differs.map(|error| error.code.error(example.about(number, &error.message))))
   })
+  .map_err(|e| Code::ExampleRun.error(e))
 }
 
 impl crate::judge::Rule {

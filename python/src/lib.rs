@@ -902,7 +902,7 @@ mod rules {
   /// How many maps there are to judge for the examples of a rule.
   #[pyfunction]
   fn example_count(rule: i32) -> PyResult<usize> {
-    example::example_count(rule).map_err(PyValueError::new_err)
+    example::suite(rule).map_err(diagnostic_error)
   }
 
   /// Draw one of them. Gives the number of the map and selects it.
@@ -916,7 +916,7 @@ mod rules {
   fn example_problem(rule: i32, number: usize) -> PyResult<Option<(String, &'static str)>> {
     example::difference(rule, number)
       .map(|problem| problem.map(|error| (error.message, error.code.id())))
-      .map_err(PyValueError::new_err)
+      .map_err(diagnostic_error)
   }
 
   /// What the example expects and the rule did not say. Empty if all is well.
