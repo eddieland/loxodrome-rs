@@ -5,16 +5,25 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import shutil
 import subprocess
 import sys
+import zlib
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
+
+WATCH = (
+    "Watch runs neither mypy nor Ruff. It can show findings of a rule that judge sets aside.\n"
+    "Run lox check before you commit."
+)
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -36,6 +45,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")
             parser.add_argument("--spill", type=Path, metavar="DIR", help="batch JSON output on disk without --keep")
         if name == "watch":
+            parser.epilog = WATCH
             parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
             parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
         if name == "explain":
@@ -336,11 +346,20 @@ def _emitting_returns(tree: ast.Module, source: bytes) -> bytes | None:
     return b"".join(lines)
 
 
-def _validate(files: list[Path]) -> int:
+def _rewrite(ruff: list[str], files: list[Path]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([*ruff, *files], capture_output=True, text=True)
+
+
+def _validate(
+    files: list[Path],
+    run_ruff: Callable[[list[str], list[Path]], subprocess.CompletedProcess[str]] = _rewrite,
+    texts: Mapping[Path, bytes] = MappingProxyType({}),
+) -> int:
     # Give the author's line before Ruff can move it or discard an unused import.
-    shadows: dict[Path, bytes] = {}
+    # Check gives the texts that Ruff would leave.
+    shadows = dict(texts)
     for file in files:
-        source = file.read_bytes()
+        source = texts[file] if file in texts else file.read_bytes()
         if b"Result" in source or b"limit(" in source:
             try:
                 tree = settings.read(file, source).tree
@@ -356,6 +375,8 @@ def _validate(files: list[Path]) -> int:
         for i, (file, data) in enumerate(shadows.items()):
             path = Path(temp, f"rule{i}.py")
             path.write_bytes(data)
+            # mypy keeps the time and size of this text for the real file. Only the same text may match.
+            os.utime(path, (0, zlib.crc32(data)))
             args.extend(["--shadow-file", str(file), str(path)])
         checked = subprocess.run([*args, *files], capture_output=True, text=True)
     # mypy puts source diagnostics on stdout, even for syntax errors (exit 2).
@@ -377,13 +398,14 @@ def _validate(files: list[Path]) -> int:
     config = Path(__file__).with_name("rule.toml")
     ruff = [*run, "ruff", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
+    if run_ruff is _rewrite:
+        print(
+            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
     for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
-        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
+        result = run_ruff([*ruff, *step], files)
         if result.returncode:
             # The formatter reports parse errors on stderr. Keep the file and
             # location so a bad rule can be set aside like a lint violation.

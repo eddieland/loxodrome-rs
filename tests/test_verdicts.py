@@ -263,6 +263,7 @@ def test_lox_check_finds_the_emitting_rule_after_a_decorated_helper(tmp_path: Pa
 
 @cache
 def label() -> str:
+    \"\"\"Name the park.\"\"\"
     return "park"
 
 
