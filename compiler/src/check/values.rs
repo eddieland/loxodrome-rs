@@ -142,9 +142,6 @@ impl Body<'_, '_> {
     let around = std::mem::replace(&mut self.at, value.at);
     out.push(Op::At(value.at));
     let kind = self.written(value, out);
-    if let Ok(kind) = &kind {
-      self.shared.ratios.expression(self.number, value, kind);
-    }
     self.at = around;
     // What follows belongs to the expression around this one again.
     out.push(Op::At(around));
@@ -392,7 +389,6 @@ impl Body<'_, '_> {
         let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
         let old = (self.file, self.above);
         (self.file, self.above) = (*file, constant.at.line);
-        self.shared.ratios.copy(constant.value.at, at);
         let kind = self.value(&constant.value, out);
         self.constants -= 1;
         (self.file, self.above) = old;
@@ -644,7 +640,7 @@ impl Body<'_, '_> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
       && !self.hides(name)
-      && let Some(Item::Unit(q, symbol)) = self.item(name)
+      && let Some(Item::Unit(q, symbol, _)) = self.item(name)
     {
       if let Kind::Name(other) = &left.kind
         && !self.hides(other)
@@ -722,10 +718,9 @@ impl Body<'_, '_> {
       (Type::Height, _, _) | (_, _, Type::Height) => return Err(Problem::new(at, HEIGHT_ADVICE)),
       (Type::Bearing, "+", Type::Quantity(q)) if q.number == ANGLE => {
         out.append(&mut second);
-        out.extend([float(1e6), Op::W(W::F64Mul)]);
-        self.bearing(at, out);
+        self.bearing(1e6, at, out);
         out.push(Op::W(W::F64Add));
-        self.bearing(at, out);
+        Self::wrap_bearing(out);
         return Ok(Type::Bearing);
       }
       (Type::Bearing, _, _) | (_, _, Type::Bearing) => return Err(Problem::new(at, BEARING_ADVICE)),
@@ -750,7 +745,6 @@ impl Body<'_, '_> {
           ));
         }
         self.shared.checked_units = true;
-        self.shared.ratios.sources.push(at);
         Type::Float
       }
       (a, "/", Type::Quantity(b)) if a.is_number() => {

@@ -5,7 +5,7 @@ use crate::Problem;
 /// Location within one input file. File indices start at zero.
 /// Line and column start at one for parsed source. A default span
 /// has zeros throughout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
   /// One-based source line. The top of a file is line 1.
   pub line: u32,

@@ -235,6 +235,12 @@ mod rules {
     rule_compiler::command::check_plain(file, kinds).map_err(PyValueError::new_err)
   }
 
+  /// The source digest and the compiler’s choice of arithmetic.
+  #[pyfunction]
+  fn check_source(file: &str, kinds: &str) -> PyResult<(String, bool)> {
+    rule_compiler::command::check_source(file, kinds).map_err(PyValueError::new_err)
+  }
+
   /// Which library methods can take a field in the compiled layout.
   #[pyfunction]
   fn property_words(link: &str, reverse: bool) -> &'static [&'static str] {

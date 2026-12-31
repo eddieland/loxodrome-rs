@@ -85,8 +85,8 @@ EXAMPLES = [
     "expression",
     [
         "slope(mm(1), Length.zero())",
-        "mm_per_m(mm(1) / Length.zero())",
-        "mm_per_m((mm(1) / s(0)).count(m_per_s))",
+        "mm_per_m(1) * (mm(1) / Length.zero())",
+        "mm_per_m(1) * ((mm(1) / s(0)).count(m_per_s))",
     ],
 )
 def test_zero_run(tmp_path: Path, expression: str) -> None:
@@ -109,7 +109,7 @@ def test_fractional_reach(tmp_path: Path, value: str, base: float) -> None:
 def test_scale_first(tmp_path: Path, fall: int, run: int) -> None:
     new = GRADE.replace("READING", f"slope(um({fall}), um({run}))")
     both(tmp_path, new.replace("EXPECT", 'fails("C", mm_per_m(501), at=(0, 0))'))
-    old = GRADE.replace("READING", f'mm_per_m(round(um({fall}).count("mm") / um({run}).count("m")))')
+    old = GRADE.replace("READING", f'mm_per_m(1) * round(um({fall}).count("mm") / um({run}).count("m"))')
     both(tmp_path, old.replace("EXPECT", ""))
 
 
@@ -207,7 +207,7 @@ def test_compiler_rejects_mixed_units(tmp_path: Path, reading: str, reason: str)
 
 
 def test_part_of_still_returns_zero(tmp_path: Path) -> None:
-    both(tmp_path, GRADE.replace("READING", "mm_per_m(mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
+    both(tmp_path, GRADE.replace("READING", "mm_per_m(1) * (mm(1).part_of(Length.zero()))").replace("EXPECT", ""))
 
 
 @pytest.mark.parametrize("reading", ["mm(1)", "s(1)", "dm2(1)", "m_per_s(1)", "mm_per_m(1)", "deg(1)"])
@@ -215,7 +215,7 @@ def test_ratios(tmp_path: Path, reading: str) -> None:
     imports = "from loxodrome.rules import dm2, deg\n"
     source = imports + GRADE
     for factor, expect in [(1, 'fails("C", mm_per_m(501), at=(0, 0))'), (0, 'no_verdict("C", "arithmetic")')]:
-        ratio = f"mm_per_m(({reading} * 501) / ({reading} * {factor}))"
+        ratio = f"mm_per_m(1) * (({reading} * 501) / ({reading} * {factor}))"
         both(tmp_path, source.replace("READING", ratio).replace("EXPECT", expect))
 
 
@@ -235,7 +235,9 @@ def test_grade_and_bearings(tmp_path: Path, reading: str) -> None:
     source = "from loxodrome.rules import bearing, deg, m, mdeg\n" + GRADE
     both(
         tmp_path,
-        source.replace("READING", f"mm_per_m({reading})").replace("EXPECT", 'fails("C", mm_per_m(501), at=(0,0))'),
+        source.replace("READING", f"mm_per_m(1) * ({reading})").replace(
+            "EXPECT", 'fails("C", mm_per_m(501), at=(0,0))'
+        ),
     )
 
 
@@ -263,7 +265,7 @@ def test_advice(tmp_path: Path, expression: str, advice: str) -> None:
 
 def test_unit_product_precedence(tmp_path: Path) -> None:
     source = "from loxodrome.rules import m\n" + GRADE
-    reading = "mm_per_m((6 / 2 * m).count(m) + (5 * m).count(m) + 493)"
+    reading = "mm_per_m(1) * ((6 / 2 * m).count(m) + (5 * m).count(m) + 493)"
     both(tmp_path, source.replace("READING", reading).replace("EXPECT", 'fails("C", mm_per_m(501), at=(0, 0))'))
 
 
@@ -283,7 +285,6 @@ def test_schema_keeps_part_of(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("expression", "advice"),
     [
-        ("pct(mm(60) / m(1))", "write slope(mm(60), m(1))"),
         ("m(5) < deg(2)", "angles with deg(5)"),
         ("m(2) * m(3) > m(1)", "compare the area with m2(5)"),
         ("slope(mm(60), m(1)) > 5", "pct(5)"),

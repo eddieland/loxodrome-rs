@@ -8,7 +8,6 @@ mod calls;
 mod loops;
 mod measures;
 mod order;
-mod ratios;
 mod reach;
 mod script;
 mod values;
@@ -42,6 +41,7 @@ pub struct Code {
   /// `judge` is the first.
   pub functions: Vec<Compiled>,
   pub order_subject: bool,
+  pub checked_units: bool,
   /// What `judge` takes: one kind, or two for a link.
   pub judges: Vec<Type>,
   /// Texts that the code names by number.
@@ -82,7 +82,6 @@ struct Signature {
 struct Shared<'a> {
   world: &'a World,
   checked_units: bool,
-  ratios: ratios::Ratios,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -167,14 +166,13 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
-  compile(world, limit, numbers, world.plain || world.map_units)
+  compile(world, limit, numbers, world.plain)
 }
 
 fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
   let mut shared = Shared {
     world,
     checked_units,
-    ratios: ratios::Ratios::default(),
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -211,7 +209,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     functions.push(whole(&mut shared, number, function)?);
   }
   no_circle(world, &shared.calls)?;
-  shared.ratios.verify()?;
   // An old import can be used in a new way, even in the last helper.
   // Re-emit earlier operations with guards too. A genuine legacy rule
   // keeps its original instructions and digest.
@@ -220,6 +217,7 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   }
   Ok(Code {
     functions,
+    checked_units: shared.checked_units,
     order_subject: shared.checked_units && world.orders,
     judges: signature.takes,
     texts: shared.texts,
@@ -797,7 +795,7 @@ impl<'s, 'a> Body<'s, 'a> {
     let names = || known.units.iter().map(|one| one.0.as_str());
     let name = match &unit.kind {
       Kind::Text(name) => name.as_str(),
-      Kind::Name(word) if let Some(Item::Unit(q, symbol)) = self.item(word) => {
+      Kind::Name(word) if let Some(Item::Unit(q, symbol, _)) = self.item(word) => {
         if *q != quantity {
           let of = &self.shared.world.quantities[*q].name;
           let message = if *of == known.name {
@@ -944,10 +942,7 @@ impl<'s, 'a> Body<'s, 'a> {
       Do::Return(value) => {
         let gives = self.gives.clone();
         match value {
-          Some(value) => {
-            self.shared.ratios.returned(self.number, value.at);
-            self.fitting(value, &gives, "this function returns", out)?;
-          }
+          Some(value) => self.fitting(value, &gives, "this function returns", out)?,
           None if gives == Type::Nothing => {}
           None if matches!(gives, Type::Maybe(_)) => zeros(&gives, out),
           None => return Err(Problem::new(at, format!("return a value: {}", gives.shown()))),
@@ -1093,7 +1088,6 @@ impl<'s, 'a> Body<'s, 'a> {
   }
 
   fn assign(&mut self, target: &Expr, kind: Option<&Expr>, value: &Expr, out: &mut Vec<Op>) -> Done {
-    self.shared.ratios.assign(self.number, target, value);
     if let Kind::Index(list, index) = &target.kind {
       let got = self.value(value, out)?;
       let slots = self.keep(&got, out);

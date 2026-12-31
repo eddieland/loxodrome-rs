@@ -43,16 +43,22 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 
 Divide two built-in quantities of the same kind for a plain number. A zero
 divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
-Use `slope(fall, run)` for a grade. The argument to `pct` counts percentage
-points, so `pct(6)` means 6%. If a fraction could reach `pct`, even through
-a helper or list, the compiler asks for `slope`. To convert a fraction
-explicitly, write `pct(r * 100)`. For schema quantities, keep using `part_of`.
+For schema quantities, keep using `part_of`.
+
+Write the limit as `pct(5)` and measure with `slope(fall, run)`. A fall of
+50.4 mm in 1 m gives 5.04%, over an exact 5% limit. Converting through
+`pct` would round to tenths of a percentage point and lose that difference.
+Slope, speed, area and angle units take a literal, a module constant made
+of numeric literals or a number column read directly. For calculations,
+use the operations in the table. Lengths and durations can take calculations
+such as `mm(2 * n)`.
+
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.
 
 Keep magnitudes below 2⁵³ in the base unit (first in each row). Bearings
-round to the nearest nanodegree before wrapping. A tie goes to the even
-nanodegree, so shifting by a full turn keeps the same direction. A product or ratio holds about
+wrap into one turn before rounding to the nearest nanodegree. A tie goes
+to the even nanodegree. A product or ratio holds about
 15 digits, so an area of 10,000 m² is indistinguishable from one a square
 micrometre smaller, and a slope times a length can fall a hair beside a half.
 

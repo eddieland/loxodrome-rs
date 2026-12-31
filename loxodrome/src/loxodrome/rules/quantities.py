@@ -11,6 +11,7 @@ not mix. A schema adds its own kind in three lines:
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite
 from typing import ClassVar, Generic, TypeVar, overload, override
@@ -45,6 +46,7 @@ class Unit(Generic[_Own]):
         raise TypeError("Give each unit a number before multiplying, as in m(5) * m(2).")
 
 
+_checked_units = ContextVar("checked_units", default=True)
 _RANGE = "Keep the magnitude of a quantity below 2^53 base units."
 
 
@@ -54,7 +56,7 @@ class _NonfiniteQuantity(OverflowError):
 
 def _checked(value: float) -> float:
     """Every integer strictly inside these bounds is exact in a binary64."""
-    if not abs(value) < 2**53:
+    if not abs(value) < 2**53 and _checked_units.get():
         if isinstance(value, float) and not isfinite(value):
             raise _NonfiniteQuantity(_RANGE)
         raise OverflowError(_RANGE)
@@ -62,10 +64,6 @@ def _checked(value: float) -> float:
 
 
 _Map = TypeVar("_Map", "Length", "Duration", "AreaSize", "Speed", "Slope", "Angle")
-
-
-class _Ratio(float):
-    """A plain float whose immediate use as a percentage would lose a factor of 100."""
 
 
 class _Threshold:
@@ -160,8 +158,6 @@ class Quantity(_Ordered):
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
-        if type(self) is Slope and unit == "pct" and isinstance(count, _Ratio):
-            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         self._base = _checked(whole(_checked(count * self.factor(unit))))
 
     @classmethod
@@ -246,7 +242,7 @@ class Quantity(_Ordered):
             self._need(parts, "divide")
             if type(self) not in _BUILTINS:
                 raise TypeError("For a schema quantity, write one.part_of(other) for a ratio.")
-            return _Ratio(self._base / parts._base)
+            return self._base / parts._base
         return self.of_base(self._base / parts)
 
     def __rtruediv__(self, number: Never) -> object:
@@ -437,9 +433,11 @@ class Bearing(_Reading):
     __slots__ = ()
 
     def __init__(self, direction: float | Angle) -> None:
-        value = direction._base * 1_000_000 if isinstance(direction, Angle) else direction * 1_000_000_000
-        # Ties to even commute with adding any whole number of turns.
-        self._base = round(_checked(value)) % 360_000_000_000
+        value, scale = (direction._base, 1_000_000) if isinstance(direction, Angle) else (direction, 1_000_000_000)
+        _checked(value * scale)
+        # Wrap before scaling so that a change of turn does not create a tie.
+        wrapped = value % (360_000_000_000 // scale)
+        self._base = round(wrapped * scale) % 360_000_000_000
 
     @overload
     def count(self, unit: str) -> float: ...

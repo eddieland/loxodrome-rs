@@ -19,11 +19,49 @@ from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
 from typing import override
 
-from loxodrome.rules import core, settings
+from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
+from loxodrome.rules.quantities import _checked_units
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
+
+
+def _legacy_imports(file: Path) -> bool:
+    """When compilation failed, only old imports may fall back to Python alone."""
+    new = (
+        set(plain.UNITS)
+        | {unit.kind.__name__ for unit in plain.UNITS.values()}
+        | {"area", "bearing", "Bearing", "slope"}
+    )
+    new -= {"Length", "mm", "meters"}
+    for _, source in core.compiler_sources(str(file)):
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            # Preserve the compiler diagnostic and let the other rules load.
+            return False
+        modules = {"loxodrome.rules", "loxodrome.rules.quantities"}
+        names: set[str] = set()
+        star = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Import | ast.ImportFrom):
+                continue
+            owner = node.module if isinstance(node, ast.ImportFrom) else None
+            for item in node.names:
+                if owner in modules:
+                    if item.name in new:
+                        return False
+                    star |= item.name == "*"
+                path = f"{owner}.{item.name}" if owner else item.name
+                if path in modules:
+                    names.add(item.asname or item.name)
+        for node in ast.walk(tree):
+            if star and isinstance(node, ast.Name) and node.id in new:
+                return False
+            if isinstance(node, ast.Attribute) and node.attr in new and ast.unparse(node.value) in names:
+                return False
+    return True
 
 
 class Loaded:
@@ -42,15 +80,22 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.signature:
+        self.checked_units = False
+        if source is not None:
             try:
-                checked = core.check_plain(str(file), kinds)
+                checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                raise SchemaError(str(wrong)) from None
-            if checked != self.source or checked != self._settings.digest:
-                raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+                if self._settings.signature or not _legacy_imports(file):
+                    raise SchemaError(str(wrong)) from None
+            else:
+                if checked != self.source or (self._settings.signature and checked != self._settings.digest):
+                    raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
         if module is None:
-            module = _import(file)
+            token = _checked_units.set(self.checked_units)
+            try:
+                module = _import(file)
+            finally:
+                _checked_units.reset(token)
         found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")

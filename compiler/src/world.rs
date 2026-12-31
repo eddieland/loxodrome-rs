@@ -23,7 +23,9 @@ pub enum Item {
   Constant(usize),
   Kind(usize),
   Quantity(usize),
-  Unit(usize, &'static str),
+  /// Kind, symbol and whether calling it is new since 0.1.1 (m and meters share
+  /// a symbol).
+  Unit(usize, &'static str, bool),
   /// A name of `loxodrome.rules`, `math` or `typing`.
   Known(&'static str),
   /// A compiled rule has no use for it, and says so where it is used.
@@ -122,8 +124,6 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 pub struct World {
   /// The Python rule declares its numbers in the signature.
   pub plain: bool,
-  /// Direct imports from the unit vocabulary introduced after 0.1.1.
-  pub map_units: bool,
   /// A helper called from an ordering key may have to name its subject.
   pub orders: bool,
   is_script: bool,
@@ -440,16 +440,10 @@ impl World {
     for (number, (_, file)) in files.iter().enumerate() {
       for (from, name, at, here) in &file.imports {
         self.orders |= from == "loxodrome.rules" && name == "in_order";
-        if from == "loxodrome.rules"
-          && !matches!(name.as_str(), "meters" | "mm" | "Length")
-          && (crate::units::unit(name).is_some()
-            || crate::units::quantity(name).is_some()
-            || matches!(name.as_str(), "bearing" | "Bearing" | "slope" | "area"))
-        {
-          self.map_units = true;
-        }
         let item = match from.as_str() {
-          "loxodrome.rules" if let Some((q, symbol)) = crate::units::unit(name) => Item::Unit(q, symbol),
+          "loxodrome.rules" if let Some((q, symbol)) = crate::units::unit(name) => {
+            Item::Unit(q, symbol, !matches!(name.as_str(), "mm" | "meters"))
+          }
           "loxodrome.rules" if let Some(q) = crate::units::quantity(name) => Item::Quantity(q),
           "typing" | "math" | "__future__" | "loxodrome.rules" | "collections.abc" => known(name)
             .filter(|name| (from == "math") == MATH.contains(name))
