@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-profile"
 description = "Says where rules spend their time on a map, whatever language they are written in."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

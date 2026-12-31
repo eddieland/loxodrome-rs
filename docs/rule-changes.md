@@ -41,3 +41,4 @@ cannot make. To check a committed change locally, run
 - Rebuild every pair rule in format 4, including numeric checks. The 0.1.1 host cannot load the `near_pair` import or the `distance_limits` declaration. The new host still reads and replays format 3 rules from 0.1.1.
 - A rule that returns `Result` never rounds a recorded number to whole base units because a rounded number could pass an exact limit, while a rule written for 0.1.1 keeps its rounding and its verdicts when you build it again.
 - Update report readers to check for `"measured" in finding` before reading `finding["measured"]` because a decision without a number omits that key. Display `finding["reason"]` for the failed decision.
+- The frozen crate now has the version of the workspace because every crate takes it from there. Update no rule. Rebuilt Rust modules can get another digest with each release, since Cargo's hash of the build folder stands in a panic path. Their code and answers stay the same.
