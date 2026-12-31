@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
@@ -26,6 +27,7 @@ PARK = Path("tests/park")
 RESULTS = PARK / "results.json"
 MORE = PARK / "say-more.json"
 RIDES = PARK / "rides.json"
+LOX = Path(sys.executable).with_name("lox")
 CROSSING = "chute.crossings/C@B#0:20000:0"
 
 
@@ -157,6 +159,84 @@ def test_report_builds_and_old_report(tmp_path: Path, monkeypatch: pytest.Monkey
     saved.write_text(json.dumps(report))
     old = subprocess.check_output([lox, "explain", key, folder, "--map", rows, "--report", saved, "--json"], text=True)
     assert json.loads(old)["status"] == "finding" and "no recorded build" in old and "different build" not in old
+
+
+LIDS = """from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, rule
+from kinds import Bin
+
+NAME = "bin.fill"
+
+@rule("bin.fill", version=1, severity="error", limit=AtMost("max_mm", Length, value=LIMIT, why="Shut the lid."))
+def lid(bin: Bin) -> Measured:
+    \"\"\"Is the bin too full?\"\"\"
+    return Measured(bin.level)
+
+EXAMPLES = [Example("Over", [draw(Bin, "X", [(0, 0)], level=mm(950))], fails("X", mm(950), at=(0, 0)))]
+"""
+
+
+@pytest.fixture
+def bins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The starter without its rule. Bin B reads 801 mm, so 800 finds it and 900 does not."""
+    monkeypatch.chdir(tmp_path)
+    subprocess.run([LOX, "init"], check=True, capture_output=True)
+    Path("rules/bin_fill.py").unlink()
+    for limit in (800, 900):
+        Path(f"rules/m{limit}.py").write_text(LIDS.replace("LIMIT", str(limit)))
+        lox(0, "compile", f"rules/m{limit}.py")
+        Path(f"rules/m{limit}.py").unlink()
+    return tmp_path / "target/try"
+
+
+def lox(code: int, *args: str) -> str:
+    done = subprocess.run([LOX, *args], capture_output=True, text=True)
+    assert done.returncode == code, (args, done.stdout, done.stderr)
+    return done.stdout + done.stderr
+
+
+BIN = ("explain", "bin.fill/B", ".", "--map", "map.json", "--text")
+
+
+@pytest.mark.parametrize("second", ["ts", "py", "constant", "ts alone"])
+def test_a_shared_id_is_not_explained(bins: Path, second: str) -> None:
+    """The first rule alone says Pass, and the other one has a finding."""
+    rules = Path("rules")
+    foreign = 'export default rule({ id: "bin.fill" });\\n'
+    (rules / "a.ts").write_text(foreign)
+    shutil.copy(bins / "m900.wasm", rules / "a.wasm")
+    text = LIDS.replace("LIMIT", "800")
+    if second == "ts":
+        (rules / "z.ts").write_text(foreign)
+        shutil.copy(bins / "m800.wasm", rules / "z.wasm")
+    elif second == "ts alone":
+        (rules / "z.ts").write_text(foreign)
+    else:
+        (rules / "z.py").write_text(text.replace('@rule("bin.fill"', "@rule(NAME") if second == "constant" else text)
+    other = {"ts": "z.wasm", "ts alone": "z.ts"}.get(second, "z.py")
+    said = lox(2, *BIN)
+    assert f"The id bin.fill is not clear because rules/a.wasm and rules/{other} share it." in said
+    assert "Pass" in lox(0, *BIN, "--rule", "rules/a.wasm")
+    if second != "ts alone":
+        assert "Finding" in lox(0, *BIN, "--rule", f"rules/{other}")
+
+
+@pytest.mark.parametrize("limit", [800, 900])
+def test_a_left_over_module_is_no_rule(bins: Path, limit: int) -> None:
+    """Judge takes the source alone, whatever the module beside it says."""
+    Path("rules/bin_fill.py").write_text(LIDS.replace("LIMIT", str(limit)))
+    shutil.copy(bins / f"m{1700 - limit}.wasm", "rules/bin_fill_old.wasm")
+    code, word = (4, "Finding") if limit == 800 else (0, "Pass")
+    Path("run.json").write_text(
+        subprocess.run([LOX, "judge", ".", "--map", "map.json", "--json"], capture_output=True, text=True).stdout
+    )
+    assert len(json.loads(Path("run.json").read_text())["findings"]) == (limit == 800)
+    assert word in lox(0, *BIN)
+    for saved in ((), ("--report", "run.json")):
+        assert "set aside" not in lox(code, "report", ".", "--map", "map.json", *saved)
+    # Only a module that says so is left over. Without the source both count.
+    Path("rules/bin_fill.py").unlink()
+    shutil.copy(bins / f"m{limit}.wasm", "rules/bin_fill.wasm")
+    assert "rules/bin_fill.wasm and rules/bin_fill_old.wasm share it" in lox(2, *BIN)
 
 
 def test_exact_profile_and_measured_segment(tmp_path: Path) -> None:

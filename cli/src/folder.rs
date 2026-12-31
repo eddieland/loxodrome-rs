@@ -24,8 +24,8 @@ pub struct Folder {
   pub modules: Vec<String>,
   /// How many of the modules are rules.
   count: usize,
-  /// A Rust or TypeScript rule has no module beside it.
-  pub has_sources: bool,
+  /// Rust and TypeScript rules, whether or not a module lies beside them.
+  sources: Vec<String>,
 }
 
 impl Folder {
@@ -82,8 +82,6 @@ impl Folder {
       .push(file);
     }
     let count = modules.len();
-    let compiled = |source: &str| modules.contains(&Path::new(source).with_extension("wasm").display().to_string());
-    let has_sources = sources.iter().any(|source| !compiled(source));
     modules.append(&mut measures);
     let (schema, layout) = if from_toml {
       let layout = loxodrome_schema::open(&toml)?.json();
@@ -98,12 +96,51 @@ impl Folder {
       schema,
       modules,
       count,
-      has_sources,
+      sources,
     })
   }
 
   pub fn rules(&self) -> &[String] {
     &self.modules[..self.count]
+  }
+
+  /// The rules that `lox judge` takes: of a folder with sources only their
+  /// modules. Any other is left over, as from a rule with a new name.
+  pub fn judged(&self) -> Vec<&String> {
+    let has_source = |file: &String| self.sources.iter().any(|source| beside(source, "wasm") == *file);
+    let all = self.rules().iter();
+    all.filter(|file| self.sources.is_empty() || has_source(file)).collect()
+  }
+
+  /// Rust and TypeScript rules without a module, one for each name.
+  pub fn uncompiled(&self) -> Vec<&String> {
+    let is_compiled = |source: &String| self.rules().contains(&beside(source, "wasm"));
+    let mut left: Vec<_> = self.sources.iter().filter(|source| !is_compiled(source)).collect();
+    left.dedup_by_key(|source| beside(source, "wasm"));
+    left
+  }
+
+  /// The rules that have this id, in the order of the files. Without its
+  /// module only the text of a source is there.
+  pub fn called(&self, id: &str) -> Result<Vec<&String>, String> {
+    let mut found = Vec::new();
+    for file in self.judged() {
+      if declared(file)?.as_deref() == Some(id) {
+        found.push(file);
+      }
+    }
+    for file in self.uncompiled() {
+      let text = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+      let text = String::from_utf8_lossy(&text);
+      if ['"', '\'', '`']
+        .iter()
+        .any(|mark| text.contains(&format!("{mark}{id}{mark}")))
+      {
+        found.push(file);
+      }
+    }
+    found.sort();
+    Ok(found)
   }
 
   pub fn measures(&self) -> &[String] {
@@ -115,15 +152,11 @@ impl Folder {
   pub fn twins(&self) -> Result<Vec<Value>, String> {
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     // The words name them in the order of the files, as in lox.
-    let mut files: Vec<&String> = self.rules().iter().collect();
+    let mut files = self.judged();
     files.sort();
     for file in files {
-      let bytes = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
-      // The host has the words for a module without an id.
-      let section = single_section(&bytes, "rule").ok().flatten();
-      let said = section.and_then(|text| serde_json::from_slice::<Value>(text).ok());
-      if let Some(id) = said.as_ref().and_then(|said| said["rule"]["id"].as_str()) {
-        named.entry(id.to_owned()).or_default().push(file);
+      if let Some(id) = declared(file)? {
+        named.entry(id).or_default().push(file);
       }
     }
     let mut twins = Vec::new();
@@ -192,6 +225,14 @@ impl Folder {
     let none = || format!("there is no map. Add --map FILE, or put one into {data}");
     maps.into_iter().next().ok_or_else(none)
   }
+}
+
+/// The id of a compiled rule. The host has the words for a module without one.
+fn declared(file: &str) -> Result<Option<String>, String> {
+  let bytes = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+  let section = single_section(&bytes, "rule").ok().flatten();
+  let said = section.and_then(|text| serde_json::from_slice::<Value>(text).ok());
+  Ok(said.and_then(|said| said["rule"]["id"].as_str().map(str::to_owned)))
 }
 
 pub fn join(folder: &str, name: &str) -> String {
