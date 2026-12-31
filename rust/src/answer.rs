@@ -419,7 +419,7 @@ fn put<T>(_: usize, _: T) {
   unreachable!("only a WebAssembly module has answer memory")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "contract-tests"))]
 mod contract_tests;
 
 #[cfg(test)]

@@ -886,6 +886,7 @@ dependencies = [
 name = "loxodrome-rules"
 version = "0.0.1"
 dependencies = [
+ "loxodrome-rules",
  "serde_json",
 ]
 
