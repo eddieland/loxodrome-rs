@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use loxodrome_engine::VERSION;
@@ -18,7 +19,41 @@ fn by_key(report: &Value) -> BTreeMap<&str, Vec<(&str, &str, &Value)>> {
   keys
 }
 
-pub(super) fn answers(old: &Value, new: &Value, engine: &str) -> (bool, String) {
+// An older writer did not know these fields. Only disregard additions
+// in their exact positions. If the saved report has a code it must match.
+fn as_saved<'a>(old: &Value, new: &'a Value) -> Cow<'a, Value> {
+  let mut result = Cow::Borrowed(new);
+  for path in ["", "/tried"] {
+    let (Some(before), Some(after)) = (old.pointer(path), new.pointer(path)) else {
+      continue;
+    };
+    if before.get("not_in_data_code").is_none()
+      && after.get("not_in_data_code").is_some()
+      && let Some(part) = result.to_mut().pointer_mut(path).and_then(Value::as_object_mut)
+    {
+      part.remove("not_in_data_code");
+    }
+    for field in ["stopped", "gaps"] {
+      let (Some(saved), Some(current)) = (before[field].as_array(), after[field].as_array()) else {
+        continue;
+      };
+      for (i, (a, b)) in saved.iter().zip(current).enumerate() {
+        if a.get("code").is_none()
+          && b.get("code").is_some()
+          && let Some(part) = result.to_mut().pointer_mut(path)
+          && let Some(entry) = part[field][i].as_object_mut()
+        {
+          entry.remove("code");
+        }
+      }
+    }
+  }
+  result
+}
+
+pub(super) fn answers(old: &Value, fresh: &Value, engine: &str) -> (bool, String) {
+  let comparable = as_saved(old, fresh);
+  let new = comparable.as_ref();
   let same = old == new;
   let mut line = if same {
     "Same answer".to_owned()
@@ -84,6 +119,23 @@ pub(super) fn answers(old: &Value, new: &Value, engine: &str) -> (bool, String) 
 #[cfg(test)]
 mod tests {
   use serde_json::json;
+
+  #[test]
+  fn old_reports_can_lack_codes_but_existing_fields_still_count() {
+    let old = json!({"not_in_data":{"shed.height":2},"gaps":[{"key":"mower/M","reason":"missing_value"}],
+      "tried":{"stopped":[{"rule":"shed","why":"stopped"}]}});
+    let mut fresh = old.clone();
+    fresh["gaps"][0]["code"] = json!("G001");
+    fresh["not_in_data_code"] = json!("G006");
+    fresh["tried"]["stopped"][0]["code"] = json!("S018");
+    assert!(super::answers(&old, &fresh, "earlier").0);
+    assert!(!super::answers(&fresh, &old, "earlier").0);
+    let current = fresh.clone();
+    fresh["gaps"][0]["code"] = json!("G002");
+    assert!(!super::answers(&current, &fresh, "earlier").0);
+    fresh["tried"]["stopped"][0]["why"] = json!("stopped elsewhere");
+    assert!(!super::answers(&old, &fresh, "earlier").0);
+  }
 
   #[test]
   fn a_pass_is_not_a_trial_and_repeats_count() {

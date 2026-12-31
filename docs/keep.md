@@ -25,7 +25,9 @@ Replay judges again. Its one line says whether the full report agrees,
 which keys or report fields differ, and whether the engine version changed.
 Exit 0 means the answers agree, even for the same refusal. Exit 1 means
 they differ. Exit 2 means replay could not run. A different engine version
-alone leaves the answer unchanged.
+alone leaves the answer unchanged. Replay accepts a newly supplied
+diagnostic code when the saved report predates codes. A saved code
+must still match, as must the original sentence and gap reason.
 
 [Report](report-file.md) checks the answer before writing the offline page.
 [Explain](explain.md) traces the selected comparison with the saved modules.
