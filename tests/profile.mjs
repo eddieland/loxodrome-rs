@@ -16,7 +16,7 @@ writeFileSync("target/profile/park.json", JSON.stringify({ crs: "OGC:CRS84", sli
 
 const wrong = [];
 const run = (rule, map = "park") =>
-  JSON.parse(execFileSync("make", ["-s", "profile", `rule=${rule}`, `map=target/profile/${map}.json`, "json=1", "against=clean", `fast=${process.env.fast ?? ""}`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 }));
+  JSON.parse(execFileSync("make", ["-s", "--no-print-directory", "profile", `rule=${rule}`, `map=target/profile/${map}.json`, "json=1", "against=clean", `fast=${process.env.fast ?? ""}`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 }));
 const same = new Set();
 const buildFolders = [process.cwd(), process.env.HOME, process.env.CARGO_HOME].filter(Boolean).map((folder) => resolve(folder));
 for (const end of ["py", "rs", "ts"]) {
