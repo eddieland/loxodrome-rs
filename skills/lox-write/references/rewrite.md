@@ -84,8 +84,8 @@ Copy `schema.toml`, `rules/` and any `measures/` into a new folder `old/`
 first. Then judge the untouched rules on a real map. Exit 4 means findings.
 Keep the old rule as a module too. The guide puts this copy beside your folder
 and calls it `before/`. One copy is enough. If the rules import from a package, as
-in `from mill.kinds import Bin`, copy the folder above `mill/` and run
-`lox judge mill` there. Inside `mill/` the import is not found.
+in `from mill.kinds import Bin`, copy the folder above `mill/`. Judge there, with
+`mill` in place of `.`. Inside `mill/` the import is not found.
 
 ```sh
 lox judge . --map map.json --record-passes --json > before.json
