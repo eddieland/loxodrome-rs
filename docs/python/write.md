@@ -5,6 +5,10 @@ kind of thing at a time. The schema gives that thing its fields.
 The Python function measures it. The decorator sets the limit and explains
 why it matters.
 
+If you have rules from 0.1.1, they still work.
+[Old and new side by side](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md)
+shows how to write them as plain checks.
+
 ## Find a measurement
 
 Run `lox find . --words crosses itself` beside `schema.toml`. With a line
@@ -44,7 +48,13 @@ Keep the measurement separate, as in
 `Measured(place.distance_to(line)).at(nearest_pin(line, place))`.
 Measuring again to the pin can change the verdict.
 
-For angles, add `[quantity.Angle]` to the schema and import `Angle`,
+For directions, import `bearing` and `deg` from `loxodrome.rules`.
+Use `bearing(-1)` for 359° or `bearing(359).turn_to(bearing(1))` for +2°.
+Add a turn with `bearing(350) + deg(20)` to face 10°.
+For [a chute rule with units](https://github.com/eddieland/loxodrome-rs/blob/main/docs/units.md),
+use `slope(fall, run)` and compare it with a `Slope` limit.
+
+For the generated corner helpers, add `[quantity.Angle]` to the schema and import `Angle`,
 `turns` and `angle_between` from `kinds`. In `for corner, turn in turns(line):`
 right is positive, left negative and a reversal +180°. Compare `abs(turn)`
 for a limit on either side. For two bearings in degrees,
@@ -150,19 +160,19 @@ about = "Its position when surveyed."
 
 ```python
 from seats.kinds import Post, Seat
-from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, near, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, m, near, no_verdict, rule
 
 
 @rule(
     "seat.room",
     version=1,
     severity="warning",
-    reach=meters(1),
+    reach=m(1),
     limit=AtMost("max_nearby", value=0, why="Keep seats more than a metre apart."),
 )
 def seat_room(seat: Seat) -> Measured:
     """Count other seats within a metre."""
-    return Measured(len(near(Seat, seat, meters(1))))
+    return Measured(len(near(Seat, seat, m(1))))
 
 
 P = draw(Post, "P")

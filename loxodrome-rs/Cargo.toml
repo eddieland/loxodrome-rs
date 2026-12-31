@@ -2,7 +2,7 @@
 description = "Measure distances and bearings on Earth and compare sets of points, paths and polygon boundaries."
 license = "MIT"
 name = "loxodrome-rs"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 repository = "https://github.com/eddieland/loxodrome-rs"
 readme = "README.md"

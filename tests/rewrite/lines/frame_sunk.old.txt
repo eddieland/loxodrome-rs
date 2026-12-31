@@ -1,0 +1,18 @@
+# A gap in the loop of the rule itself takes back what was sent.
+@rule("frame.sunk", version=1, severity="warning", limit=AtLeast("min_depth_mm", Length, value=600, why="Below the frost"), reach=meters(1))
+def frame_sunk(frame: Frame) -> Measured:
+    """Does each post under a frame reach deep enough?"""
+    for post in near(Post, frame, meters(1)):
+        if not post.knows(Post.depth):
+            raise NoVerdict("cannot_measure", post)
+        emit(post, Measured(post.depth).at(post.place()))
+    return Measured.nothing()
+
+
+FRAME = draw(Frame, "F", [(0, 0), (4, 0)])
+LOW = draw(Post, "P", [(1, 0)], depth=mm(599))
+EXAMPLES = [
+    Example("Deep", [FRAME, draw(Post, "P", [(1, 0)], depth=mm(600))]),
+    Example("Low", [FRAME, LOW], fails("F@P", mm(599), at=(1, 0))),
+    Example("One unknown", [FRAME, LOW, draw(Post, "Q", [(3, 0)])], no_verdict("F", "cannot_measure")),
+]

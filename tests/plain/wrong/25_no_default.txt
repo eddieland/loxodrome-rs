@@ -1,5 +1,5 @@
 # no number
-# line 14: max_tether_mm has no number. Give it a default: limit(…)
+# line 14: max_tether_mm has no number. Write max_tether_mm: AtMost[Length] = limit(mm(…), round_to=mm(1), why="…")
 # seen by mypy: no
 from loxodrome.rules import Length
 

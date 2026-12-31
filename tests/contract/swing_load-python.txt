@@ -1,0 +1,19 @@
+from loxodrome.rules import AtLeast, AtMost, Gap, Length, Result, Skip, check, limit, rule, setting
+
+from kinds import Swing, Weight
+
+
+@rule("swing.load", version=2)
+def swing_load(
+    swing: Swing,
+    min_bar_mm: AtLeast[Length] = limit(exact=True),
+    max_load_kg: AtMost[Weight] = limit(round_to=Weight(2.5, "kg")),
+    min_seats: int = setting(),
+) -> Result:
+    """The bar is long enough for what hung from it."""
+    if swing.seats < min_seats:
+        return Skip("nobody can sit")
+    load = swing.load
+    if load is None:
+        return Gap("cannot_measure", swing)
+    return check(swing.length() >= min_bar_mm, load <= max_load_kg)

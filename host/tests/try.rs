@@ -454,7 +454,10 @@ fn what_a_map_shows_about_a_rule() {
 
 #[test]
 fn a_rule_that_stops_on_the_map_only() {
-  let body = format!("{DEPTH} (loop $on (br_if $on (f64.eq (local.get $depth) (f64.const 250000)))) (i32.const 0)");
+  let body = format!(
+    "{DEPTH} (loop $on (drop (call $name (i32.const 0)))
+      (br_if $on (f64.eq (local.get $depth) (f64.const 250000)))) (i32.const 0)"
+  );
   let told = tried("stops", ("min_depth_mm", 200), &sound(), &body, &SOME);
   says(&told, "wrong", &["it stopped at pit-1: it takes more than"]);
 }
@@ -677,10 +680,8 @@ fn a_link_to_what_is_not_on_the_map() {
   );
 }
 
-/// Each of 600 things, one after the other, with the whole example again: that
-/// took ten minutes.
-#[test]
-fn an_example_with_very_many_things() {
+/// Two examples with 300 things and the one that they are about.
+fn crowds() -> [Value; 2] {
   let crowd = |name: &str, one: Value| {
     let mut one = one;
     let things = one["things"].as_array_mut().expect("it is a list");
@@ -689,25 +690,32 @@ fn an_example_with_very_many_things() {
     one["name"] = json!(name);
     one
   };
-  let examples = [
+  [
     crowd("Many", example(200, false)),
     crowd("Many, and one fails", example(199, true)),
-  ];
-  let begun = std::time::Instant::now();
+  ]
+}
+
+/// Each of 600 things, one after the other, with the whole example again: that
+/// took ten minutes. `takings_tests` counts the tries.
+#[test]
+fn an_example_with_very_many_things() {
   let told = tried(
     "crowd",
     ("min_depth_mm", 200),
-    &examples,
+    &crowds(),
     &format!("{DEPTH} (i32.const 0)"),
     &SOME,
   );
   says(&told, "look", &[]);
-  // Some seconds, and minutes if each of them is tried.
-  assert!(begun.elapsed().as_secs() < 60, "{:?}", begun.elapsed());
+}
+
+#[test]
+fn a_guess_is_found_among_very_many_things() {
   let told = tried(
     "crowd-guessed",
     ("min_depth_mm", 200),
-    &examples,
+    &crowds(),
     &format!(
       "{} (i32.const 0)",
       DEPTH.replace("(return (i32.const 2))", "(return (i32.const 1))")
@@ -718,6 +726,7 @@ fn an_example_with_very_many_things() {
 }
 
 /// The value of each of them is tried, but not against each finding.
+/// `takings_tests` counts these too.
 #[test]
 fn an_example_with_very_many_findings() {
   let mut many = example(199, true);
@@ -730,7 +739,6 @@ fn an_example_with_very_many_findings() {
     one
   };
   many["expect"] = ids.iter().map(on).collect();
-  let begun = std::time::Instant::now();
   let told = tried(
     "all-fail",
     ("min_depth_mm", 200),
@@ -739,28 +747,29 @@ fn an_example_with_very_many_findings() {
     &SOME,
   );
   says(&told, "wrong", &[]);
-  assert!(begun.elapsed().as_secs() < 60, "{:?}", begun.elapsed());
 }
 
 #[test]
 fn a_rule_that_is_slow_for_each_thing() {
   let after = |name: &str, times: i64| {
     let body = format!(
-      "(local $n i32) {DEPTH} (loop $on (local.set $n (i32.add (local.get $n) (i32.const 1)))
+      "(local $n i32) {DEPTH} (loop $on (drop (call $name (i32.const 0)))
+      (local.set $n (i32.add (local.get $n) (i32.const 1)))
       (br_if $on (i32.lt_u (local.get $n) (i32.const {times})))) (i32.const 0)"
     );
     tried(name, ("min_depth_mm", 200), &sound(), &body, &SOME)
   };
+  // A word counts as 5,000 steps, so few turns are many steps.
   // It can be a long line, so everything else is looked at too.
-  let told = after("slow", 5_000_000);
+  let told = after("slow", 7_000);
   says(&told, "wrong", &[]);
   says(&told, "look", &["steps for one thing. Along lines"]);
   assert_eq!(told["map"]["judged"], 4, "{told:#}");
-  let told = after("too-slow", 30_000_000);
+  let told = after("too-slow", 42_000);
   says(&told, "wrong", &["hours for 1,000,000"]);
   says(&told, "wrong", &["[\"pit.deep\"] with times = 10 and why"]);
   // Somebody has said why, so the rest is looked at.
-  let told = after("too-slow-and-why", 30_000_000);
+  let told = after("too-slow-and-why", 42_000);
   says(&told, "wrong", &[]);
   says(&told, "look", &[]);
   assert_eq!(told["budget"], json!({"times": 10, "why": "All pairs."}));

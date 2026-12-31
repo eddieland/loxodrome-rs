@@ -1,9 +1,13 @@
 # Which Python compiles
 
-A rule file is ordinary Python. `lox check` runs the examples in Python.
-For {ref}`plain checks <plain-checks>`, it first reads the signature
+A rule file is ordinary Python. `lox check` runs the examples in Python,
+and says `ok` only if the rule also passes the type check, Ruff and the
+compiler of `lox judge`. For {ref}`plain checks <plain-checks>`, it first reads the signature
 and checks the rule with the same reader as the compiler. A plain rule
 can therefore fail to load even if no example takes the offending path.
+`lox check` can miss a computed `pct` reached through a second name for a
+module (`q = lr`), which `lox judge` stops. It refuses an old rule with
+`import *` and a variable called `s`, so import its names one by one.
 
 `lox try` and `lox judge` compile the rule to WebAssembly. The compiler
 knows only part of Python. It compiles the function under `@rule`, the
@@ -23,7 +27,7 @@ Python. Each row can use these names. `bench` is the thing being judged.
 
 ```python
 count = bench.seats  # 3
-slope = bench.slope  # 2.5
+grade = bench.slope  # 2.5
 sign = bench.sign  # the text "WET PAINT"
 painted = bench.painted  # a year, or None as here
 posts = bench.posts  # links to two posts
@@ -37,23 +41,26 @@ total = 0
 | For | Write |
 | --- | --- |
 | Names | `size = count + 1`, `size: int = count`, `first, last = seats[0], seats[-1]`, `first, *rest = seats` |
-| Changing a number | `total += count`, `total -= 1`, `total *= 2`, `total //= 2`, `total %= 2`, `slope /= 2` |
+| Changing a number | `total += count`, `total -= 1`, `total *= 2`, `total //= 2`, `total %= 2`, `grade /= 2` |
 | Changing a list | `seats.append(4)`, `seats.sort()`, `seats[0] = 9`, `seats[0] += 1` |
 | Conditions | `if count > 2: total = 1`, `count if count > 2 else 0`, `0 < count < 5` |
-| Joining conditions | `count > 2 and slope > 1.0`, `count > 9 or not seats` |
+| Joining conditions | `count > 2 and grade > 1.0`, `count > 9 or not seats` |
 | A value that can be `None` | `painted is None`, `painted is not None and painted > 2000`, `painted or 2026` |
 | `for` | `for seat in seats: total += seat`, `for at in range(count): total += at`, `for at in range(10, 0, -3): total += at` |
 | `for` over pairs | `for at, seat in enumerate(seats): total += at * seat`, `list(zip(seats, posts, strict=False))` |
 | `while` | `while total < count: total += 1` |
 | Lists | `len(seats)`, `seats[1:]`, `seats[-2:]`, `seats[::-1]`, `seats + [4]`, `2 in seats`, `bench.posts[0] in posts` |
 | Making a list | `[seat * 2 for seat in seats if seat > 1]`, `list(range(count))`, `list(reversed(seats))`, `sorted(seats)` |
-| Tuples | `(count, slope)[1]`, `count in (1, 2, 3)`, `(size, wide), total = (1, 2.0), 3` |
+| Tuples | `(count, grade)[1]`, `count in (1, 2, 3)`, `(size, wide), total = (1, 2.0), 3` |
 | Over a list | `any(seat > 2 for seat in seats)`, `all(seat > 0 for seat in seats)`, `sum(seats)`, `sum([gap, gap], mm(0))` |
 | Smallest and largest | `min(seats)`, `max(1, count)`, `min(seats, default=0)`, `max(seats, key=lambda seat: -seat)` |
-| Numbers | `abs(-count)`, `round(slope)`, `int(slope)`, `float(count)`, `bool(count)` |
-| From `math` | `ceil(slope)`, `floor(slope)`, `sqrt(slope)` |
+| Numbers | `abs(-count)`, `round(grade)`, `int(grade)`, `float(count)`, `bool(count)` |
+| From `math` | `ceil(grade)`, `floor(grade)`, `sqrt(grade)` |
 | Quantities | `gap + mm(150)`, `gap * 2`, `gap / 2`, `gap > mm(300)`, `abs(gap)`, `gap.count("mm")`, `gap.part_of(mm(1700))` |
 | Text | `sign == "DRY"`, `sign in ("WET PAINT", "DRY")`, `"PAINT" in sign`, `sign.startswith("WET")`, `sign.endswith("PAINT")` |
+| Units | `m(5)`, `mm(300)`, `gap.count(mm)`, `gap / cm(25)`, `m2(2) / m2(1)`, `gap * m(3)`, `gap / s(2)` |
+| Collections | `sum([gap, gap], Length.zero())`, `min([gap, m(1)])`, `max([gap, m(1)])`, `sorted([m(1), gap])` |
+| Directions | `bearing(-1).count(deg)`, `bearing(359).turn_to(bearing(1))`, `(bearing(350) + deg(20)).count(deg)`, `mm_per_m(50).over(m(1))` |
 | Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
 
 The conditions above compare ordinary values. In a plain rule, write
@@ -89,7 +96,7 @@ the rule file must declare `-> Result` for the rule to return its answer.
 | Things and quantities | `def _room(bench: Bench) -> Length: return bench.length() / bench.seats` |
 | Lists and tuples | `def _ends(seats: list[int]) -> tuple[int, int]: return seats[0], seats[-1]` |
 | Nothing found | `def _large(size: int) -> int \| None: return size if size > 5 else None` |
-| Defaults and names | `def _steep(slope: float, *, most: float = 2.0) -> bool: return slope > most` |
+| Defaults and names | `def _steep(grade: float, *, most: float = 2.0) -> bool: return grade > most` |
 
 This `words.py` compiles as part of any rule that says
 `from words import longest`. Call it as `longest(posts)`.
@@ -146,8 +153,9 @@ A rule with a good reason can ask for more in `budgets.toml`.
 | `count * 4_000_000_000_000_000_000` | 12000000000000000000 | whole number out of range. Check the size of the calculation |
 | `float(count + 9_007_199_254_740_990)` | 9007199254740992.0 | whole number out of range. Check the size of the calculation |
 | `while count > 0: total += 1` | never ends | the rule ran out of steps |
-| `sqrt(slope - 3)` | ValueError | arithmetic |
-| `square_root(slope - 3, bench)` | arithmetic | arithmetic |
+| `sqrt(grade - 3)` | ValueError | arithmetic |
+| `square_root(grade - 3, bench)` | arithmetic | arithmetic |
+| `gap / Length.zero()` | arithmetic | arithmetic |
 | `count // (count - 3)` | arithmetic | arithmetic |
 | `raise NoVerdict("cannot_measure", bench)` | cannot_measure | cannot_measure |
 | `seats[3]` | IndexError | index out of bounds. Check the length before indexing |
@@ -172,16 +180,30 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `sign.startswith(("WET", "DRY"))` | test each text separately. Write `text.startswith("A") or text.startswith("B")` | `sign.startswith("WET") or sign.startswith("DRY")` |
 | `str(count)` | a compiled rule has no `str`. Run the file as plain Python to look at values | return the number |
 | `print(count)` | a compiled rule has no `print`. Run the file as plain Python to look at values | look at readings with [explain](commands.rst) |
-| `sum([slope, slope])` | add floats in a loop. Python's `sum` corrects for rounding, so its last digits can differ | `for part in [slope, slope]: slope += part` |
+| `sum([grade, grade])` | add floats in a loop. Python's `sum` corrects for rounding, so its last digits can differ | `for part in [grade, grade]: grade += part` |
 | `sorted(seats, reverse=True)` | `sorted` has no `reverse=` in a compiled rule. Write a loop | `sorted(seats)[::-1]` |
 | `sorted(posts, key=lambda post: post.place().distance_to(bench.start()))` | `sorted` has no `key=` in a compiled rule. Write a loop | `in_order(posts, key=lambda post: post.place().distance_to(bench.start()))` |
-| `round(slope, 1)` | `round` takes one value in a compiled rule | `round(slope * 10) / 10` |
-| `slope // 1` | `//` does not work with float and int. Both have to be int. For floats write `floor(a / b)` | `floor(slope / 1)` |
+| `round(grade, 1)` | `round` takes one value in a compiled rule | `round(grade * 10) / 10` |
+| `grade // 1` | `//` does not work with float and int. Both have to be int. For floats write `floor(a / b)` | `floor(grade / 1)` |
 | `wide: float = count` | `wide` is float, and this is int. In Python it stays a whole number: write `2.0` or `float(…)` | `wide: float = float(count)` |
-| `min(count, slope)` | `min` cannot mix int and float | `min(float(count), slope)` |
-| `[count, slope]` | a list holds values of one type, and here are int and float | `[float(count), slope]` |
+| `min(count, grade)` | `min` cannot mix int and float | `min(float(count), grade)` |
+| `[count, grade]` | a list holds values of one type, and here are int and float | `[float(count), grade]` |
 | `seats == [3, 1, 2]` | list[int] cannot be compared with list[int] | `all(a == b for a, b in zip(seats, [3, 1, 2], strict=True))` |
-| `count and slope` | as a value, `and` joins only what is true or false. So does `or` after such a value. Write `… if … else …` | `slope if count else 0.0` |
+| `count and grade` | as a value, `and` joins only what is true or false. So does `or` after such a value. Write `… if … else …` | `grade if count else 0.0` |
+| `6 / (2 * m)` | A number divided by Length gives an inverse unit. Divide two quantities of the same kind for a ratio. | `m(6 / 2)` |
+| `gap / 2 * m` | This is already a Length, leave out * m. | `gap / 2` |
+| `m * m` | Give each unit a number before multiplying, as in m(5) * m(2). | `m(5) * m(2)` |
+| `bearing(350) < bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) > deg(0)` |
+| `bearing(350) - bearing(10)` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(10).turn_to(bearing(350))` |
+| `bearing(350) * 2` | Use a.turn_to(b) for the signed turn between bearings. | `bearing(350).turn_to(bearing(10)) * 2` |
+| `gap.count()` | Give count a unit, as in d.count(mm) for millimetres. | `gap.count(mm)` |
+| `m(5) < deg(2)` | Compare lengths with m(5) and angles with deg(5). | `m(5) < m(2)` |
+| `m(3) * m(2) > m(5)` | Use one side for a length, or compare the area with m2(5). | `m(3) * m(2) > m2(5)` |
+| `mm_per_m(10) > 5` | Compare a Slope with pct(5) for five percent, or use slope(fall, run). | `mm_per_m(10) > pct(5)` |
+| `pct(mm(60) / m(1))` | Give a literal, a constant made of literals or a number column. For a grade, write slope(fall, run). | `slope(mm(60), m(1))` |
+| `gap > 0` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `gap > Length.zero()` |
+| `m(2) == 2` | Length cannot be compared with int. Give the number a unit, such as mm(300). For zero use Length.zero() | `m(2) == m(2)` |
+| `m(1) + 2` | `+` does not work with Length and int. Give the number a unit, such as mm(300) | `m(1) + m(2)` |
 | `not gap` | Length is neither true nor false. Compare it with another one | `gap == mm(0)` |
 | `count & 1` | the line should end here. Here is `&` | `count % 2` |
 | `seats[::2]` | a compiled rule has only `[a:b]` and `[::-1]` | `[seats[at] for at in range(0, len(seats), 2)]` |
@@ -194,7 +216,7 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `size = wide = count` | give each name its value in a line of its own. Here is `=` | `size = count` |
 | `(size := count)` | a compiled rule has no such use of `:=` | `size = count` |
 | `isinstance(count, int)` | a compiled rule knows no function `isinstance` | leave it out: each type is known |
-| `sin(slope)` | a compiled rule cannot use `sin` of `math` | a [measurement](write.md#find-a-measurement) |
+| `sin(grade)` | a compiled rule cannot use `sin` of `math` | a [measurement](write.md#find-a-measurement) |
 | `assert count > 2` | a rule ends with a value or with `raise NoVerdict(…)` | raise NoVerdict |
 | `raise ValueError("count")` | a rule raises only `NoVerdict("missing_link", "ladder")` | raise NoVerdict |
 | `bench.seats = 4` | a rule changes nothing on the map. Give the value a name of its own | `size = 4` |
@@ -204,7 +226,7 @@ Any other message stops the whole rule. So does an error in Python, which is why
 | `def _most(*sizes: int) -> int: return max(sizes)` | a compiled rule takes no `*` with a name: name each argument. Here is `sizes` | `def _most(seats: list[int]) -> int: return max(seats)` |
 | `def _all(posts: tuple[Post, ...]) -> int: return len(posts)` | a compiled rule cannot use `tuple[Post, ...]`. For a list of links, import `Links` from `loxodrome.rules` and write `Links[Post]` | `def _all(posts: Links[Post]) -> int: return len(posts)` |
 | `def _kind(x: int) -> Literal["small"]: return "small"` | this function returns Literal["small"], and this is str | `def _kind(x: int) -> str: return "small"` |
-| `class _Size(NamedTuple): seats: int` | a compiled rule knows classes with one base: a kind of thing, or `Quantity` | `(count, slope)` |
+| `class _Size(NamedTuple): seats: int` | a compiled rule knows classes with one base: a kind of thing, or `Quantity` | `(count, grade)` |
 
 Also refused: `try`, `with`, `del`, `global`, `match`, `yield`, `@dataclass`,
 a `def` inside a function and `else` after a loop.

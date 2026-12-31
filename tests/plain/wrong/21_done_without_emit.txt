@@ -1,5 +1,5 @@
 # `Done()` without `emit`
-# line 19: Done() says that answers were sent with emit(…), and none were
+# line 19: Done() ends a rule that calls emit(…) itself, not in a helper. If a helper has it, write emit(other, lambda: helper(…)) here. With nothing to compare write return Skip("why there is nothing to compare")
 # seen by mypy: no
 from tests.park.kinds import Post
 from loxodrome.rules import Below, Done, Result, limit, rule

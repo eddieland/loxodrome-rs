@@ -19,7 +19,7 @@ uv add loxodrome
 mkdir rules data
 ```
 
-To install **loxodrome 0.1.1** alongside the matching npm package, use `uv add loxodrome==0.1.1` for the install step.
+To install **loxodrome 0.2.0** alongside the matching npm package, use `uv add loxodrome==0.2.0` for the install step.
 
 ## Rules on a map of your own
 
@@ -102,6 +102,7 @@ Remove `trial = true` to count the finding. The judge then exits with 4.
 
 ## Next steps
 
+- Rules written for 0.1.1 still work. [Rewrite them as plain checks](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rewrite-0.2.md) with old and new side by side.
 - <a name="change-the-example"></a>[Change the example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md#change-the-example) or [check a folder of rules](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md).
 - <a name="read-and-write-results"></a>[Read and write results](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md) or [bring data from tables](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
 - [Compile for Node or a browser](https://github.com/eddieland/loxodrome-rs/blob/main/page/README.md). Building rules in Rust or TypeScript requires the [checkout](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md).

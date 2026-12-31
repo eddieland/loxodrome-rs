@@ -1,13 +1,16 @@
 //! Calls: functions and words of the files, functions of Python, and what can
 //! be measured on anything.
 
+use loxodrome_digest::units::{not_held, written};
 use wasm_encoder::{BlockType, Instruction as W, ValType};
 
 use super::{Body, Done, Fault, code, float, get, gets, set, tee};
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
-use crate::types::{AREA, LENGTH, LINE, POINT, Type};
+use crate::helpers::ORDERING;
+use crate::types::{AREA, LINE, POINT, Type};
+use crate::units::{ANGLE, AREA_SIZE, OF_NEW, SLOPE, SPEED};
 use crate::words::{FROM, MEASURE};
 use crate::world::Item;
 use crate::{Problem, hint};
@@ -51,7 +54,14 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         }
       }
     }
-    Type::Quantity(_) => add("Quantity", &["count", "rounded", "part_of"]),
+    Type::Quantity(one) => {
+      add("Quantity", &["count", "rounded", "part_of"]);
+      if one.number == SLOPE {
+        add("Slope", &["over"]);
+      }
+    }
+    Type::Height => add("Height", &["above_datum"]),
+    Type::Bearing => add("Bearing", &["count", "turn_to"]),
     Type::Profile => add(
       "Profile",
       &[
@@ -175,7 +185,15 @@ impl Body<'_, '_> {
           at: first.at,
           kind: Kind::Attribute(Box::new(first.clone()), "geometry".into()),
         };
-        return self.method(&owner, word, rest, named, at, out);
+        let kind = self.method(&owner, word, rest, named, at, out)?;
+        return Ok(if word == "height_at" { Type::Height } else { kind });
+      }
+      Some(Item::Known("Height")) => {
+        let ([level], []) = (values, named) else {
+          return Err(Problem::new(at, "Write Height(m(250)) for a level above the datum."));
+        };
+        self.fitting(level, &Type::length(), "Height takes", out)?;
+        return Ok(Type::Height);
       }
       Some(Item::Known("emit")) => {
         let ([other, measured, rest @ ..], []) = (values, named) else {
@@ -236,7 +254,11 @@ impl Body<'_, '_> {
         let [_, value] = values else {
           return Err(Problem::new(at, format!("also needs a measurement for {key}")));
         };
-        if self.value(value, out)? != kind {
+        let got = self.value(value, out)?;
+        if got != kind {
+          if let Some(repair) = crate::units::repair(&got, &kind) {
+            return Err(Problem::new(value.at, repair));
+          }
           return Err(Problem::new(at, format!("{key} needs {}", kind.shown())));
         }
         if kind == Type::Int {
@@ -252,19 +274,60 @@ impl Body<'_, '_> {
         };
         return self.measured(value, out);
       }
-      Some(Item::Known(unit @ ("mm" | "meters"))) => {
+      Some(Item::Unit(q, symbol, new)) => {
+        if new {
+          self.shared.new_units();
+        }
         let ([value], []) = (values, named) else {
-          return Err(Problem::new(at, format!("`{unit}` takes one number")));
+          return Err(Problem::new(at, format!("`{name}` takes one number")));
         };
-        let (quantity, unit) = match unit {
-          "mm" => (LENGTH, "mm"),
-          _ => (LENGTH, "m"),
+        return self.in_unit((q, symbol, new), value, at, None, out);
+      }
+      Some(Item::Known("bearing" | "Bearing")) => {
+        self.shared.new_units();
+        let ([value], []) = (values, named) else {
+          return Err(Problem::new(at, "write bearing(350) or bearing(deg(350))"));
         };
-        let unit = Expr {
-          at,
-          kind: Kind::Text(unit.into()),
+        let kind = self.value(value, out)?;
+        if kind.is_number() {
+          self.quantity_number(&kind, value.at, out);
+          self.bearing(1e9, at, out);
+        } else {
+          self.convert(
+            &kind,
+            &self.shared.world.quantity_type(ANGLE),
+            "bearing takes",
+            value.at,
+            out,
+          )?;
+          self.bearing(1e6, at, out);
+        }
+        self.shared.used.calls.insert("bearing".to_owned());
+        return Ok(Type::Bearing);
+      }
+      Some(Item::Known("area")) => {
+        self.shared.new_units();
+        let ([polygon], []) = (values, named) else {
+          return Err(Problem::new(at, "write area(pit) for the plan area of a polygon"));
         };
-        return self.amount(quantity, value, &unit, out);
+        self.method(polygon, "square_meters", &[], named, at, out)?;
+        out.extend([float(100.), Op::W(W::F64Mul)]);
+        self.exact(at, out);
+        return Ok(self.shared.world.quantity_type(AREA_SIZE));
+      }
+      Some(Item::Known("slope")) => {
+        self.shared.new_units();
+        let ([fall, run], []) = (values, named) else {
+          return Err(Problem::new(at, "write `slope(fall, run)` with two lengths"));
+        };
+        self.fitting(fall, &Type::length(), "the fall is", out)?;
+        out.extend([float(1000.), Op::W(W::F64Mul)]);
+        self.fitting(run, &Type::length(), "the run is", out)?;
+        self.nonzero(at, out);
+        out.push(Op::W(W::F64Div));
+        self.exact(at, out);
+        self.shared.used.calls.insert("slope".to_owned());
+        return Ok(self.shared.world.quantity_type(SLOPE));
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
       Some(Item::Known(math @ ("square_root" | "logarithm"))) => {
@@ -474,10 +537,10 @@ impl Body<'_, '_> {
       // A default sees the names of its file, not those of this function.
       // Python works it out where the function begins, with what stands above.
       let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
-      let before = (self.file, self.above);
-      (self.file, self.above) = (word.file, function.at.line);
+      let before = (self.file, self.above, self.default);
+      (self.file, self.above, self.default) = (word.file, function.at.line, true);
       let done = self.fitting(default, &takes[place], &format!("`{}` is", parameter.name), out);
-      ((self.names, self.own), (self.file, self.above)) = (names, before);
+      ((self.names, self.own), (self.file, self.above, self.default)) = (names, before);
       done?;
     }
     // Helpers in the generated schema share imports with hand-written
@@ -626,28 +689,192 @@ impl Body<'_, '_> {
         format!("write a number and a unit: `{name}(1, \"…\")`"),
       ));
     };
-    self.amount(number, count, unit, out)
+    if !matches!(unit.kind, Kind::Text(_)) {
+      return Err(Problem::new(unit.at, "write the unit in quotes"));
+    }
+    let first = !crate::units::is_new(number);
+    self.amount(number, count, unit, None, (false, first), out)
   }
 
-  /// A number of a unit, in whole base units.
-  fn amount(&mut self, number: usize, count: &Expr, unit: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+  pub(super) fn in_unit(
+    &mut self,
+    (number, symbol, new): (usize, &str, bool),
+    count: &Expr,
+    at: Span,
+    product: Option<&str>,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    self.amount(
+      number,
+      count,
+      &Expr {
+        at,
+        kind: Kind::Text(symbol.into()),
+      },
+      product,
+      (true, !new && product.is_none()),
+      out,
+    )
+  }
+
+  /// Only module constants may combine literal numbers, also inside of a
+  /// quantity: `K = deg(360 / 7)`. A numeric attribute here is a column,
+  /// checked by attribute(). Never follow a local or call.
+  fn recorded(&self, value: &Expr, file: Option<usize>) -> bool {
+    let world = self.shared.world;
+    let file = file.or((self.constants > 0).then_some(self.file));
+    match &value.kind {
+      Kind::Int(_) | Kind::Float(_) => true,
+      Kind::Attribute(..) => file.is_none(),
+      Kind::Minus(n) if file.is_none() => matches!(n.kind, Kind::Int(_) | Kind::Float(_)),
+      Kind::Minus(n) => self.recorded(n, file),
+      Kind::Math(_, a, b) if file.is_some() => self.recorded(a, file) && self.recorded(b, file),
+      Kind::Name(name) => {
+        let item = file.map_or_else(|| self.item(name), |file| world.item(file, name));
+        let Some(Item::Constant(i)) = item else { return false };
+        let (file, constant) = &world.constants[*i];
+        self.recorded(&constant.value, Some(*file))
+      }
+      _ => false,
+    }
+  }
+
+  /// The value of arithmetic on written numbers. None if it is anything else
+  /// or leaves the whole numbers that a float holds.
+  fn folded(&self, value: &Expr, file: usize) -> Option<f64> {
+    let world = self.shared.world;
+    let done = match &value.kind {
+      Kind::Int(n) => *n as f64,
+      Kind::Float(n) => *n,
+      Kind::Minus(n) => -self.folded(n, file)?,
+      Kind::Math(sign, a, b) => {
+        let (a, b) = (self.folded(a, file)?, self.folded(b, file)?);
+        match *sign {
+          "+" => a + b,
+          "-" => a - b,
+          "*" => a * b,
+          "/" => a / b,
+          _ => return None,
+        }
+      }
+      Kind::Name(name) => {
+        let Some(Item::Constant(i)) = world.item(file, name) else {
+          return None;
+        };
+        let (file, constant) = &world.constants[*i];
+        self.folded(&constant.value, *file)?
+      }
+      _ => return None,
+    };
+    Some(done).filter(|n| n.abs() < EXACT)
+  }
+
+  /// The operator form of a calculated count, such as `deg(360) / n` for
+  /// `deg(360 / n)`. It needs no exception, since `deg(360)` is written.
+  fn scaled(&self, number: usize, count: &Expr, unit: &Expr, direct: bool) -> Option<String> {
+    let Kind::Math(sign @ ("*" | "/"), a, b) = &count.kind else {
+      return None;
+    };
+    let literal = |value: &Expr| match &value.kind {
+      Kind::Int(n) => Some(n.to_string()),
+      Kind::Float(n) => Some(n.to_string()),
+      _ => None,
+    };
+    let (amount, by) = match (literal(a), literal(b)) {
+      (Some(amount), _) => (amount, b),
+      (None, Some(amount)) if *sign == "*" => (amount, a),
+      _ => return None,
+    };
+    let (Kind::Text(symbol), quantity) = (&unit.kind, &self.shared.world.quantities[number]) else {
+      return None;
+    };
+    let factor = quantity.units.iter().find(|one| one.0 == *symbol)?.1;
+    if !(direct && factor == 1.) {
+      written(amount.parse().ok()?, factor).ok()?;
+    }
+    let by = match &by.kind {
+      Kind::Name(name) => name.clone(),
+      _ => literal(by).unwrap_or_else(|| "n".into()),
+    };
+    let amount = if direct {
+      format!("{}({amount})", symbol.replace('/', "_per_"))
+    } else {
+      format!("{}({amount}, \"{symbol}\")", quantity.name)
+    };
+    Some(format!(" To scale a known amount, write {amount} {sign} {by}."))
+  }
+
+  /// A number of a unit, in base units. The constructors that 0.1.1 had
+  /// (`first`) round it to whole ones in a rule that returns `Measured`, also
+  /// in the helpers that it calls. All others keep every digit.
+  fn amount(
+    &mut self,
+    number: usize,
+    count: &Expr,
+    unit: &Expr,
+    product: Option<&str>,
+    (direct, first): (bool, bool),
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
     let kind = self.value(count, out)?;
+    let world = self.shared.world;
+    // Python works this out once, when it imports the file.
+    let shared = self.constants > 0 || self.default;
+    let of_new = shared && world.new_files.get(self.file).is_some_and(|new| *new);
+    let legacy = first && world.form == crate::plain::Form::Legacy;
+    let old = legacy && !of_new;
+    let refused = |text: String| {
+      let text = if legacy { OF_NEW.to_owned() } else { text };
+      Err(Problem::new(count.at, text))
+    };
+    if let Some(word) = product
+      && let Type::Quantity(q) = &kind
+    {
+      let name = &q.name;
+      let word = word.replace('/', "_per_");
+      return Err(Problem::new(
+        count.at,
+        format!("This is already a {name}, leave out * {word}."),
+      ));
+    }
     if !kind.is_number() {
       let text = format!("a quantity needs a number, and this is {}", kind.shown());
       return Err(Problem::new(count.at, text));
     }
+    let advice = match number {
+      SLOPE => "For a grade, write slope(fall, run).",
+      ANGLE => "For a turn, write a.turn_to(b).",
+      SPEED => "For a speed, write distance / duration.",
+      AREA_SIZE => "For an area, write length * width or area(polygon).",
+      _ => "",
+    };
+    if !advice.is_empty() && (kind == Type::Bool || !self.recorded(count, None)) {
+      let scaled = self.scaled(number, count, unit, direct).unwrap_or_default();
+      let text = format!("Give a literal, a constant made of literals or a number column. {advice}{scaled}");
+      return Err(Problem::new(count.at, text));
+    }
+    if product.is_some() || crate::units::is_new(number) {
+      self.shared.new_units();
+    }
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
+    // `um(0.5)` keeps its fraction. A larger unit needs whole base units.
+    let raw = direct && factor == 1.;
     let last = crate::code::last(out);
-    let written = match last.map(|at| &out[at]) {
+    let literal = match last.map(|at| &out[at]) {
       Some(Op::W(W::I64Const(count))) if count.unsigned_abs() < 1 << 53 => Some(*count as f64),
       Some(Op::W(W::F64Const(count))) => Some(f64::from_bits(count.bits())),
       _ => None,
     };
-    if let Some(base) = written
-      .map(|count| whole(count * factor))
-      .filter(|base| base.abs() < EXACT)
-    {
+    let base = |n: f64| if raw { n } else { whole(n * factor) };
+    if let Some((n, base)) = literal.map(|n| (n, base(n))).filter(|(_, base)| base.abs() < EXACT) {
+      if !old
+        && !raw
+        && let Err(near) = written(n, factor)
+        && let Kind::Text(symbol) = &unit.kind
+      {
+        return refused(not_held(n, symbol, near));
+      }
       out.truncate(last.unwrap_or_default());
       if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
         && let Kind::Text(name) = &unit.kind
@@ -658,14 +885,52 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
-    self.number_as_float(&kind, count.at, out);
-    out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
+    // Rules of either style can read it.
+    if first
+      && !old
+      && shared
+      && self
+        .folded(count, self.file)
+        .is_none_or(|n| written(n, factor).is_err())
+    {
+      let of = &self.shared.world.quantities[number].name;
+      let one = match &unit.kind {
+        Kind::Text(symbol) if direct => format!("{}(1)", if symbol == "m" { "meters" } else { symbol }),
+        Kind::Text(symbol) => format!("{of}(1, \"{symbol}\")"),
+        _ => format!("{of}(1, …)"),
+      };
+      let text = format!(
+        "Rules that return Measured round this value and can share it. To keep every digit, write {one} * the number."
+      );
+      return refused(text);
+    }
+    if self.shared.checked_units {
+      self.quantity_number(&kind, count.at, out);
+    } else {
+      self.number_as_float(&kind, count.at, out);
+    }
+    if !raw && !old {
+      let locals = [(); 3].map(|()| self.local(ValType::F64));
+      out.extend(crate::units::held(factor, locals));
+    } else if !raw {
+      out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
+    }
     self.exact(count.at, out);
     Ok(gives)
   }
 
-  /// End the call if a whole number is too large for a float to hold it.
-  fn exact(&mut self, at: Span, out: &mut Vec<Op>) {
+  /// Like Python's arithmetic with a float, convert an integer scalar
+  /// first. Check the magnitude of the resulting quantity in base units.
+  pub(super) fn quantity_number(&mut self, kind: &Type, at: Span, out: &mut Vec<Op>) {
+    if *kind == Type::Int {
+      out.push(Op::W(W::F64ConvertI64S));
+    } else {
+      self.number_as_float(kind, at, out);
+    }
+  }
+
+  /// Also reject NaN and infinities before they can reach a comparison.
+  pub(super) fn exact(&mut self, at: Span, out: &mut Vec<Op>) {
     let kept = self.local(ValType::F64);
     out.extend([
       tee(kept),
@@ -674,7 +939,41 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    self.fail_if(code(Fault::Whole, at), out);
+    let fault = if self.shared.checked_units {
+      Fault::Quantity
+    } else {
+      Fault::Whole
+    };
+    if self.shared.checked_units && self.shared.world.orders {
+      // Preserve in_order's arithmetic gap on the first non-finite key.
+      // A finite value beyond the exact range is still a range fault.
+      out.extend([
+        W::If(BlockType::Empty).into(),
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(-1).into(),
+        W::I32Ne.into(),
+        get(kept),
+        W::F64Abs.into(),
+        float(f64::INFINITY),
+        W::F64Lt.into(),
+        W::I32Eqz.into(),
+        W::I32And.into(),
+        W::If(BlockType::Empty).into(),
+      ]);
+      self.miss(
+        "arithmetic",
+        ABOUT_THING,
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(0).into(),
+        at,
+        out,
+      );
+      out.push(W::End.into());
+      self.fail(code(fault, at), out);
+      out.push(W::End.into());
+    } else {
+      self.fail_if(code(fault, at), out);
+    }
     out.push(get(kept));
   }
 
@@ -881,6 +1180,9 @@ impl Body<'_, '_> {
     let kind = self.value(value, out)?;
     let limit = self.shared.limit.clone();
     if kind != limit {
+      if let Some(repair) = crate::units::repair(&kind, &limit) {
+        return Err(Problem::new(value.at, repair));
+      }
       let more = match &kind {
         Type::Maybe(_) => ". It can be None: test it first with `is not None`",
         Type::Bool => ". Write `int(…)`",
@@ -998,8 +1300,9 @@ impl Body<'_, '_> {
 
   fn sort(&mut self, list: u32, of: &Type, at: Span, out: &mut Vec<Op>) -> Done {
     let helper = match of {
+      Type::Bearing => return Err(Problem::new(at, crate::units::BEARING_ADVICE)),
       Type::Int => Helper::SortInt,
-      Type::Float | Type::Quantity(_) => Helper::SortFloat,
+      Type::Float | Type::Height | Type::Quantity(_) => Helper::SortFloat,
       Type::Unknown => return Ok(()),
       other => {
         let text = format!("a compiled rule sorts numbers and quantities, not {}", other.shown());
@@ -1023,6 +1326,41 @@ impl Body<'_, '_> {
     Ok(())
   }
 
+  /// Reduce the input to one turn before rounding to whole nanodegrees.
+  pub(super) fn bearing(&mut self, scale: f64, at: Span, out: &mut Vec<Op>) {
+    // Check the original magnitude. Scaling before wrapping can turn a
+    // value just below a half nanodegree into a tie on the next turn.
+    let turn = 360_000_000_000. / scale;
+    let input = self.local(ValType::F64);
+    out.extend([tee(input), float(scale), Op::W(W::F64Mul)]);
+    self.exact(at, out);
+    out.extend([
+      Op::W(W::Drop),
+      get(input),
+      get(input),
+      float(turn),
+      Op::W(W::F64Div),
+      Op::W(W::F64Floor),
+      float(turn),
+      Op::W(W::F64Mul),
+      Op::W(W::F64Sub),
+      float(scale),
+      Op::W(W::F64Mul),
+      Op::W(W::F64Nearest),
+    ]);
+    Self::wrap_bearing(out);
+  }
+
+  // The rounded direction or the sum of two directions is in [0, 720°).
+  pub(super) fn wrap_bearing(out: &mut Vec<Op>) {
+    out.extend([
+      Op::W(W::I64TruncF64S),
+      Op::W(W::I64Const(360_000_000_000)),
+      Op::W(W::I64RemS),
+      Op::W(W::F64ConvertI64S),
+    ]);
+  }
+
   // Words.
 
   pub(super) fn method(
@@ -1043,6 +1381,12 @@ impl Body<'_, '_> {
           let address = self.new_measured(0, at, out);
           out.push(get(address));
           return Ok(Type::Measured);
+        }
+        Some(Item::Quantity(q)) if name == "zero" && values.is_empty() && named.is_empty() => {
+          let q = *q;
+          self.shared.new_units();
+          out.push(float(0.));
+          return Ok(self.shared.world.quantity_type(q));
         }
         Some(Item::Kind(_) | Item::Quantity(_)) => {
           return Err(Problem::new(
@@ -1094,6 +1438,12 @@ impl Body<'_, '_> {
       return self.own(number, true, (values, named), at, out);
     }
     let Some((base, _)) = words_of(&kind).into_iter().find(|&(_, word)| word == name) else {
+      if name == "above_datum" {
+        return Err(Problem::new(
+          at,
+          "Use height_at(line, place) for a height, or declare a length limit with AtMost[Length].",
+        ));
+      }
       return Err(self.unknown_word(&kind, name, at));
     };
     self.shared.used.calls.insert(format!("{base}.{name}"));
@@ -1202,13 +1552,23 @@ impl Body<'_, '_> {
       (Type::Thing(_), "nearest" | "holds") => &[Type::Place],
       (Type::Measured, "at") | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
-      (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
+      (Type::Bearing, "count") => &[Type::Text],
+      (Type::Quantity(_), "over") => &[Type::length()],
+      (Type::Quantity(_), "part_of") | (Type::Bearing, "turn_to") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
       _ => &[],
     };
     if let Some((word, value)) = named.first() {
       let more = if name == "sort" { " in a compiled rule" } else { "" };
       return Err(Problem::new(value.at, format!("`{name}` has no `{word}=`{more}")));
+    }
+    if name == "count" && values.is_empty() {
+      let text = if kind == Type::Bearing {
+        "Give count a unit, as in direction.count(deg)."
+      } else {
+        "Give count a unit, as in d.count(mm) for millimetres."
+      };
+      return Err(Problem::new(at, text));
     }
     if values.len() != takes.len() {
       let text = if takes.is_empty() {
@@ -1219,6 +1579,46 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     match (&kind, name) {
+      (Type::Quantity(_), "over") => {
+        self.fitting(&values[0], &Type::length(), "over takes", out)?;
+        out.extend([Op::W(W::F64Mul), float(1000.), Op::W(W::F64Div)]);
+        self.exact(at, out);
+        return Ok(Type::length());
+      }
+      (Type::Height, "above_datum") => return Ok(Type::length()),
+      (Type::Bearing, "count") => {
+        let factor = 1e6 * self.factor(ANGLE, &values[0])?;
+        out.extend([float(factor), Op::W(W::F64Div)]);
+        return Ok(Type::Float);
+      }
+      (Type::Bearing, "turn_to") => {
+        let before = self.keep(&kind, out)[0];
+        self.fitting(&values[0], &kind, "turn_to takes", out)?;
+        let change = self.local(ValType::F64);
+        out.extend([
+          get(before),
+          Op::W(W::F64Sub),
+          tee(change),
+          float(360e9),
+          Op::W(W::F64Sub),
+          get(change),
+          get(change),
+          float(180e9),
+          Op::W(W::F64Gt),
+          Op::W(W::Select),
+          tee(change),
+          float(360e9),
+          Op::W(W::F64Add),
+          get(change),
+          get(change),
+          float(-180e9),
+          Op::W(W::F64Le),
+          Op::W(W::Select),
+          float(1e6),
+          Op::W(W::F64Div),
+        ]);
+        return Ok(self.shared.world.quantity_type(ANGLE));
+      }
       (Type::Quantity(one), "count") => {
         let factor = self.factor(one.number, &values[0])?;
         out.extend([float(factor), Op::W(W::F64Div)]);
