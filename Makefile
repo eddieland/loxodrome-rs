@@ -208,7 +208,7 @@ test-rust:
 # before any of the three pytest workers starts collecting tests.
 ci-python: workers = 3
 ci-python: lint-python
-test-python ci-python: check measures
+test-python ci-python: check measures node_modules/.modules.yaml
 	uv run lox check --text tests/park
 	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
 

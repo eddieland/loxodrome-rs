@@ -19,6 +19,11 @@ PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def typescript() -> None:
+    subprocess.run(["make", "-s", "--no-print-directory", "node_modules/.modules.yaml"], check=True)
+
+
 def run(name: str, *args: str, status: int = 0) -> dict[str, Any]:
     command = [str(LOX), "fuzz", str(PARK / "rules" / name), "--json", *args]
     result = subprocess.run(command, text=True, capture_output=True)
@@ -45,8 +50,6 @@ def test_omit_may_be_the_point() -> None:
 
 
 def run_copy(path: Path, source: str, *, text: bool = False, seed: int = 1) -> subprocess.CompletedProcess[str]:
-    if path.suffix == ".ts" and not Path("node_modules/typescript").is_dir():
-        pytest.skip("TypeScript tools are installed by make types")
     Path("target").mkdir(exist_ok=True)
     with TemporaryDirectory(dir="target", prefix="fuzz_") as temp:
         root = Path(temp).resolve().relative_to(Path.cwd())
@@ -186,8 +189,6 @@ def test_partner_and_limit_are_part_of_the_decision() -> None:
 @pytest.mark.parametrize("language", ["py", "ts"])
 def test_search_must_cover_the_declared_range(language: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TMPDIR", str(tmp_path))
-    if language == "ts" and not Path("node_modules/typescript").is_dir():
-        pytest.skip("TypeScript tools are installed by make types")
     report = run("post_pair." + language, "--cases", "8")
     assert not list(tmp_path.iterdir())
     [search] = report["literals"]["numbers"]
