@@ -74,11 +74,8 @@ fn the_map_printer_reads_just_the_toml_and_references_the_concrete_rows() {
   draft202012::meta::validate(&schema).unwrap();
   assert_eq!(schema["properties"]["post"]["items"]["$ref"], "#/$defs/post");
   assert_eq!(schema["$defs"]["post"]["title"], "Post");
-  let notes = schema["description"].as_str().unwrap();
-  for check in ["repeated ids", "links", "extent"] {
-    assert!(notes.contains(check), "{notes}");
-  }
   let validator = draft202012::new(&schema).unwrap();
+  let engine = Schema::read(&park().json()).unwrap();
   for good in [
     json!({"crs":"OGC:CRS84"}),
     json!({"crs":"OGC:CRS84","post":[],"covers":null,"removed":["P"]}),
@@ -86,6 +83,7 @@ fn the_map_printer_reads_just_the_toml_and_references_the_concrete_rows() {
       "shell":[[0,0],[1,0],[1,1]],"kinds":{"slide":"world"},"incoming_m":{"frame.posts":3}
     }}),
   ] {
+    assert!(findings(&engine, &good.to_string()).is_empty(), "{good}");
     validator.validate(&good).unwrap();
   }
   for bad in [
@@ -103,19 +101,25 @@ fn the_map_printer_reads_just_the_toml_and_references_the_concrete_rows() {
 
 #[test]
 fn only_a_supplied_quantity_needs_a_valid_unit() {
-  let validator = draft202012::new(&park().json_schema()).unwrap();
+  let layout = park();
+  let engine = Schema::read(&layout.json()).unwrap();
+  let validator = draft202012::new(&layout.json_schema()).unwrap();
+  let agrees = |map: &Value, expected| {
+    assert_eq!(findings(&engine, &map.to_string()).is_empty(), expected, "{map}");
+    assert_eq!(validator.is_valid(map), expected, "{map}");
+  };
   let mut map = json!({"crs":"OGC:CRS84","net":[{"id":"N","geometry":[[0,0],[1,0]]}]});
-  validator.validate(&map).unwrap();
+  agrees(&map, true);
   map["units"] = json!({"net":{"tested_with":"mm"}});
-  validator.validate(&map).unwrap();
+  agrees(&map, true);
   map["net"][0]["tested_with"] = json!(0.5);
-  assert!(!validator.is_valid(&map));
+  agrees(&map, false);
   for unit in ["g", "kg"] {
     map["units"]["net"]["tested_with"] = json!(unit);
-    validator.validate(&map).unwrap();
+    agrees(&map, true);
   }
   map.as_object_mut().unwrap().remove("units");
-  assert!(!validator.is_valid(&map));
+  agrees(&map, false);
 }
 
 fn findings(schema: &Schema, text: &str) -> Vec<Value> {
@@ -130,17 +134,17 @@ fn every_park_map_and_each_of_its_rows_passes_including_the_upright_chute() {
   let engine = Schema::read(&layout.json()).unwrap();
   let document = layout.json_schema();
   let validator = draft202012::new(&document).unwrap();
-  let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/park");
-  let mut maps = 0;
-  for file in std::fs::read_dir(folder).unwrap() {
-    let path = file.unwrap().path();
-    if !path.extension().is_some_and(|ext| ext == "json") {
-      continue;
-    }
+  // This folder can also contain a local .lox-find.json index.
+  let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/park");
+  for name in [
+    "bends", "chutes", "empty", "permits", "results", "rides", "say-more", "single", "strip", "tethers", "three",
+    "walks",
+  ] {
+    let path = folder.join(format!("{name}.json"));
     let text = std::fs::read_to_string(&path).unwrap();
     let map: Value = serde_json::from_str(&text).unwrap();
     let problems = findings(&engine, &text);
-    if path.ends_with("results.json") {
+    if name == "results" {
       assert_eq!(problems.len(), 1, "{problems:?}");
       assert_eq!(problems[0]["rule"], "schema.geometry");
       assert_eq!(problems[0]["subjects"], json!(["upright"]));
@@ -156,14 +160,47 @@ fn every_park_map_and_each_of_its_rows_passes_including_the_upright_chute() {
         }
       }
     }
-    maps += 1;
   }
-  assert!(maps >= 12);
+}
+
+#[test]
+fn resolving_ids_and_measuring_extent_still_need_the_loader() {
+  let layout = park();
+  let engine = Schema::read(&layout.json()).unwrap();
+  let schema = layout.json_schema();
+  let notes = schema["description"].as_str().unwrap();
+  for check in ["repeated ids", "links", "extent"] {
+    assert!(notes.contains(check), "{notes}");
+  }
+  let validator = draft202012::new(&schema).unwrap();
+  for (rule, map) in [
+    (
+      "schema.duplicate_id",
+      json!({"crs":"OGC:CRS84","corner":[{"id":"A"}],"permit":[{"id":"A"}]}),
+    ),
+    (
+      "schema.missing_target",
+      json!({"crs":"OGC:CRS84","corner":[{"id":"A","part_of":"B"}]}),
+    ),
+    (
+      "schema.geometry",
+      json!({"crs":"OGC:CRS84","slide":[{"id":"S","geometry":[[0,0],[1000000000,0]]}]}),
+    ),
+  ] {
+    validator.validate(&map).unwrap();
+    let problems = findings(&engine, &map.to_string());
+    assert!(problems.iter().any(|p| p["rule"] == rule), "{map} {problems:?}");
+  }
 }
 
 const MOWER: &str = r#"
 [kind.Mower]
 about = "A park mower."
+[kind.Mower.track]
+about = "The last cut."
+holds = "line_z"
+unit = "um"
+datum = "park-bench-1"
 [kind.Mower.shed]
 about = "Where it stays."
 link = "Shed"
@@ -210,6 +247,7 @@ fn generated_rows_agree_on_structural_errors_and_accept_every_clean_load() {
     [0,90000000000_i64], [1,90000000000_i64], [0,-90000000001_i64],
     [[0,0]], [[0,0],[1,0]], [[0,0,null],[1,0,0]], [[0,0,0],[1,0]], [[0,0,0.5],[1,0,0]],
     [[0,0,-2147483648_i64],[1,0,2147483647]], [[0,0,2147483648_i64],[1,0,null]],
+    [[0,0,-2147483648000_i64],[1,0,2147483647000_i64]], [[0,0,0],[1,0,2147483647001_i64]],
     {"shell":[[0,0],[1,0],[1,1]]}, {"shell":[[0,0],[1,0]]}, {"shell":[[0,0],[1,0],[1,1]], "holes":[]}
   ]);
   let (mut clean, mut refused) = (0, 0);
