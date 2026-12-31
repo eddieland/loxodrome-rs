@@ -40,8 +40,11 @@ mod lines;
 mod module;
 mod parse;
 mod plain;
+#[cfg(test)]
+mod rule_tests;
 mod tree;
 mod types;
+mod units;
 mod words;
 mod world;
 
@@ -139,9 +142,10 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
+  let new_files = trees.iter().map(|(_, file)| plain::is_new(file)).collect();
   let form = plain::lower(&mut trees[0].1)?;
   let mut world = World::read(&trees, false, generated)?;
-  world.form = form;
+  (world.form, world.new_files) = (form, new_files);
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
   let any = decorated.iter().any(|(_, above)| above.iter().any(is_rule));
@@ -286,7 +290,12 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
 }
 
 fn checked(world: &World, rule: &declare::Rule) -> Result<check::Code, Problem> {
-  let code = check::check(world, rule.limit_type.clone(), &rule.numbers)?;
+  let code = check::check(world, rule.limit_type.clone(), &rule.numbers).map_err(|mut problem| {
+    if world.form == plain::Form::Legacy && problem.text == units::HEIGHT_ADVICE {
+      problem.text = units::OLD_HEIGHT_ADVICE.into();
+    }
+    problem
+  })?;
   let each = rule.each.iter().zip(&code.judges);
   if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
     return Err(Problem::new(

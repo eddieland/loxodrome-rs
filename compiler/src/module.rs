@@ -200,6 +200,9 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   global(ValType::I32, &ConstExpr::i32_const(0));
   global(ValType::I64, &ConstExpr::i64_const(0));
   global(ValType::I32, &ConstExpr::i32_const(START));
+  if code.order_subject {
+    global(ValType::I32, &ConstExpr::i32_const(-1));
+  }
   let mut exports = ExportSection::new();
   exports.export("judge", ExportKind::Func, (first + code.functions.len()) as u32);
   exports.export("memory", ExportKind::Memory, 0);
@@ -213,7 +216,8 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   let mut needs = needs.clone();
   let mut reads: Vec<_> = words.iter().map(|&word| WORDS[word].name).collect();
   reads.extend(code.measures.iter().filter(|m| m.from == FROM).map(|m| m.name.as_str()));
-  loxodrome_digest::module::finish_rule(&mut needs, reads, world.form == crate::plain::Form::Decisions);
+  let newer = code.newer_units || world.form == crate::plain::Form::Decisions;
+  loxodrome_digest::module::finish_rule(&mut needs, reads, newer);
   loxodrome_digest::module::mark_map_literals(&mut needs);
   module.section(&CustomSection {
     name: Cow::Borrowed("rule"),
@@ -364,6 +368,9 @@ fn entry(code: &Code, steps: i64, marked: bool, decisions: bool) -> Body {
     W::I32Const(START),
     W::GlobalSet(HEAP),
   ];
+  if code.order_subject {
+    ops.extend([W::I32Const(-1), W::GlobalSet(crate::helpers::ORDERING)]);
+  }
   if code.used.calls.contains("in_order") || code.used.calls.contains("reachable") {
     ops.extend([
       // Keep the judged handle for comparisons inside helpers, even after

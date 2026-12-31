@@ -1,0 +1,10 @@
+def _ride(end: int, staffed: bool = False) -> Drawn:
+    return draw(Chute, "C", geometry=[(0, 0, mm(2000)), (2, 0, mm(end))], staffed=staffed, into="P")
+
+
+EXAMPLES = [
+    Example("At the limit", [_ride(500), draw(Pit, "P", [(2, 0)], sand=mm(300))]),
+    Example("Too high", [_ride(501), draw(Pit, "P", [(2, 0)], sand=mm(300))], fails("C", mm(201), at=(2, 0))),
+    Example("A mat", [_ride(900), draw(Pit, "P", [(2, 0)], sand=None)]),
+    Example("Staff", [_ride(500, True), draw(Pit, "P", [(2, 0)], sand=mm(300))], no_verdict("C", "cannot_measure")),
+]

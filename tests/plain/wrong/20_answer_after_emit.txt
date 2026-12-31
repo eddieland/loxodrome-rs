@@ -1,5 +1,5 @@
 # `check`, `Pass` or `Fail` returned after `emit`
-# line 23: this rule sends its answers with emit(…), so end it with Done()
+# line 23: this rule sends its answers with emit(…), so write return Done() on every path, also an early one
 # seen by mypy: no
 from loxodrome.rules import meters, near
 

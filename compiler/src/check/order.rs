@@ -7,6 +7,7 @@ use super::{Body, Done, float, get, set, tee};
 use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, FIRST, Helper, Op, VALUES, at as offset};
+use crate::helpers::ORDERING;
 use crate::types::Type;
 
 impl Body<'_, '_> {
@@ -64,7 +65,22 @@ impl Body<'_, '_> {
         if let Some(key) = key {
           let thing = own.local(ValType::I32);
           out.extend([tee(thing), get(thing)]);
+          // Non-finite quantities can stop inside a helper, before the
+          // ordinary key check below. Save the previous key for nesting.
+          let saved = (own.shared.checked_units && own.shared.world.orders).then(|| {
+            let saved = own.local(ValType::I32);
+            out.extend([
+              W::GlobalGet(ORDERING).into(),
+              set(saved),
+              get(thing),
+              W::GlobalSet(ORDERING).into(),
+            ]);
+            saved
+          });
           let by = own.unary(key, item, out)?;
+          if let Some(saved) = saved {
+            out.extend([get(saved), W::GlobalSet(ORDERING).into()]);
+          }
           if !by.has_order() {
             return Err(Problem::new(key.at, "order by a number or quantity"));
           }

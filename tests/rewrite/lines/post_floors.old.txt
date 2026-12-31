@@ -1,0 +1,21 @@
+# A count as a setting, and a constant reading.
+@rule(
+    "post.floors",
+    version=1,
+    severity="warning",
+    limit=AtLeast("min_depth_mm", Length, value=600, why="Below the frost"),
+    numbers=[Input("min_frames", value=1, why="An empty post carries nothing")],
+)
+def post_floors(post: Post) -> Measured:
+    """Does a post that carries something reach deep enough?"""
+    if len(post.carries) < setting("min_frames"):
+        return Measured(mm(0))
+    return Measured(post.depth)
+
+
+FRAME = draw(Frame, "F", [(0, 0), (4, 0)], posts=["P"])
+EXAMPLES = [
+    Example("Deep", [FRAME, draw(Post, "P", [(0, 0)], depth=mm(600))]),
+    Example("Low", [FRAME, draw(Post, "P", [(0, 0)], depth=mm(599))], fails("P", mm(599), at=(0, 0))),
+    Example("Empty", [draw(Post, "P", [(0, 0)], depth=mm(600))], fails("P", mm(0), at=(0, 0))),
+]
