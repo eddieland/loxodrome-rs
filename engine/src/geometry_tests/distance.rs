@@ -112,12 +112,25 @@ fn the_near_ends_can_be_close_when_the_starts_are_far_apart() {
 
 #[test]
 fn a_hundred_thousand_pairs_in_random_parks() {
+  // Each thread has an engine of its own.
+  std::thread::scope(|threads| {
+    for first in [0, 250, 500, 750] {
+      threads.spawn(move || pairs_in_random_parks(first..first + 250));
+    }
+  });
+}
+
+fn pairs_in_random_parks(parks: std::ops::Range<usize>) {
   let mut state = 17_u64;
   let mut random = |n: i64| {
     state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
     ((state >> 1) as i64) % n
   };
-  for park in 0..1000 {
+  // Each park draws 256 numbers, so that all of them follow one another.
+  for _ in 0..parks.start * 256 {
+    random(1);
+  }
+  for park in parks {
     let mut map = open();
     let mut rows = json!({"crs":"OGC:CRS84","left":[],"line":[],"ring":[]});
     for i in 0..11 {

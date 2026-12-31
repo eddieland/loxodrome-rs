@@ -33,7 +33,8 @@ fn rule_from(id: &str, body: &str, count: i64, pages: usize) -> Vec<u8> {
   });
   let text = section.to_string().replace('"', "\\\"");
   let module = format!(
-    r#"(module (memory (export "memory") {pages}) (global $calls (mut i32) (i32.const 0))
+    r#"(module (import "core" "name" (func $name (param i32) (result i32)))
+      (memory (export "memory") {pages}) (global $calls (mut i32) (i32.const 0))
       (func (export "judge") (param i32 i32) (result i32) (local $n i32)
         (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
         (f64.store (i32.const 16) (f64.const 1000)) (i32.store (i32.const 24) (i32.const -1))
@@ -204,9 +205,8 @@ fn two_rules_with_one_name() {
 #[test]
 fn a_rule_that_is_slow_everywhere() {
   // So many turns for each thing are allowed for one, and not for all.
-  let body = "(loop $on (local.set $n (i32.add (local.get $n) (i32.const 1)))
-    (br_if $on (i32.lt_u (local.get $n) (i32.const 100000000))))";
-  let (report, ended_well) = judged("slow", 40, &[rule("post.slow", body, 1), rule("post.sound", "", 1)]);
+  let body = loops("140000");
+  let (report, ended_well) = judged("slow", 40, &[rule("post.slow", &body, 1), rule("post.sound", "", 1)]);
   let why = report["stopped"][0]["why"].as_str().unwrap_or_default();
   assert!(why.contains("steps for each thing, on average"), "{report:#}");
   assert!(why.contains("reachable") && why.contains("fewer starts"), "{why}");
@@ -218,8 +218,8 @@ fn a_rule_that_is_slow_everywhere() {
 fn the_order_of_the_map_does_not_matter() {
   // Five times as many steps as on average, for the first 20 of 100 posts: more
   // than they may take on average, and all in all less than the map may.
-  let body = "(loop $on (local.set $n (i32.add (local.get $n) (i32.const 1)))
-    (br_if $on (i32.and (i32.lt_s (global.get $calls) (i32.const 21)) (i32.lt_u (local.get $n) (i32.const 40000000)))))";
+  let body = "(loop $on (drop (call $name (i32.const 0))) (local.set $n (i32.add (local.get $n) (i32.const 1)))
+    (br_if $on (i32.and (i32.lt_s (global.get $calls) (i32.const 21)) (i32.lt_u (local.get $n) (i32.const 56000)))))";
   let (report, ended_well) = judged("first", 100, &[rule("post.first", body, 1)]);
   assert_eq!(report["stopped"], json!([]));
   assert!(ended_well);
@@ -233,10 +233,11 @@ fn grows(pages: usize) -> String {
   )
 }
 
-/// So many times the loop, which takes some six steps each time.
+/// So many times the loop. It asks a word, which counts as 5,000 steps, so that
+/// many steps take little time.
 fn loops(times: &str) -> String {
   format!(
-    "(loop $on (local.set $n (i32.add (local.get $n) (i32.const 1)))
+    "(loop $on (drop (call $name (i32.const 0))) (local.set $n (i32.add (local.get $n) (i32.const 1)))
       (br_if $on (i32.lt_u (local.get $n) (i32.const {times}))))"
   )
 }
@@ -245,7 +246,7 @@ fn loops(times: &str) -> String {
 fn a_rule_that_says_why_may_take_more() {
   let budgets = "[\"post.bad\"]\ntimes = 4\nwhy = \"It looks at all pairs.\"";
   for (name, body, posts, pages) in [
-    ("more-steps", loops("40000000"), 60, 1),
+    ("more-steps", loops("56000"), 60, 1),
     ("more-memory", grows(999), 1, 1),
     ("more-from-the-start", String::new(), 1, 1_000),
   ] {
