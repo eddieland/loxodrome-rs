@@ -40,7 +40,7 @@ from loxodrome.rules import (
     draw,
     emit,
     fails,
-    meters,
+    m,
     mm,
     near,
     no_verdict,
@@ -56,7 +56,7 @@ from bank.kinds import Gauge, Walk
     version=1,
     severity="warning",
     limit=AtLeast("min_height_mm", Length, value=300, why="Keep the entrance above high water."),
-    reach=meters(5),
+    reach=m(5),
     numbers=[Input("radius_m", Length, value=5, why="The gauge covers this stretch of bank.")],
 )
 def gauge_deck(gauge: Gauge) -> Measured:

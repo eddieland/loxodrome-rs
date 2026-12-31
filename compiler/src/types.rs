@@ -51,6 +51,8 @@ pub enum Type {
   Int,
   Float,
   Bool,
+  /// A direction in millidegrees. Only a turn has an ordering.
+  Bearing,
   /// A number of base units.
   Quantity(Named),
   /// Number of a text on the map, or below 0 for one that is only in the rule.
@@ -121,7 +123,7 @@ impl Type {
   pub fn slots(&self) -> Vec<ValType> {
     match self {
       Self::Int => vec![ValType::I64],
-      Self::Float | Self::Quantity(_) => vec![ValType::F64],
+      Self::Float | Self::Bearing | Self::Quantity(_) => vec![ValType::F64],
       Self::Tuple(all) => all.iter().flat_map(Self::slots).collect(),
       Self::Maybe(of) => [vec![ValType::I32], of.slots()].concat(),
       Self::Nothing | Self::Unknown => vec![],

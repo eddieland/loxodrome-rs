@@ -128,6 +128,7 @@ and 302.5 mm to 305 mm. Half steps round away from zero. Use a positive
 step in the named unit. For a half millimetre write `round_to=mm(0.5)`.
 Give the limit, range endpoints, exceptions and profile values in whole
 units that are multiples of the step.
+See [units](units.md) for slope, area and speed limits.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 

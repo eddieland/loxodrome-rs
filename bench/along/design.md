@@ -39,7 +39,7 @@ Three readers tried method chains, a function taking several questions, and nest
 The question as it reads now, with the full 12 m required, is
 
 ```python
-paired_gap(left, right).first(meters(12)).trim(meters(1)).share_below(mm(850))
+paired_gap(left, right).first(m(12)).trim(m(1)).share_below(mm(850))
 ```
 
 For a shorter bank, `first` gives no verdict. Replace it with `up_to` (`upTo` in TypeScript) to take as much as there is. Both apply to the current walk and leave the original matches alone. If trimming leaves nothing the result is `too_short` either way.

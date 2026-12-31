@@ -32,6 +32,10 @@ export function examples(r, lang) {
       return [{ name: "On the other post", things: [post, thing("post", "Q", [10, 0]), slide("Q")],
         expect: failure("P@S", mm(r.offset), origin, origin) }];
     case "key": case "remainder": return [];
+    case "recorded":
+      return [{ name: "Exactly five", things: [thing("ramp", "R", [origin, end], { size: 5 })], expect: [] },
+        { name: "One more", things: [thing("ramp", "R", [origin, end], { size: 6 })],
+          expect: failure("R", r.gap ? mm(6 * r.gap) : 1, at, other) }];
     default: return [{ name: "One post", things: [post, slide("P")],
       expect: failure("S", count(r, lang, 1), at, other) }];
   }

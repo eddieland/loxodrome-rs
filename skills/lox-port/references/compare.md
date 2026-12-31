@@ -16,9 +16,9 @@ Here the origin is 0° east, 0° north and the point is 3 m east, 4 m north.
 ```python
 import json
 
-from loxodrome.rules import meters, position
+from loxodrome.rules import m, position
 
-print(json.dumps(position(0, 0, meters(3), meters(4))))
+print(json.dumps(position(0, 0, m(3), m(4))))
 ```
 
 This gives longitude then latitude in integer nanodegrees for

@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NoReturn
 
-from loxodrome.rules import core
+from loxodrome.rules import core, quantities
 from loxodrome.rules.errors import SchemaError
 
 
@@ -41,7 +41,7 @@ SIGNS: dict[type[ast.cmpop], str] = {
     ast.NotEq: "!=",
 }
 ANSWERS = ("check", "Pass", "Fail", "Skip", "Gap", "Done")
-UNITS = {"mm": "mm", "meters": "m", "m": "m"}
+UNITS = {word: unit for word, unit in vars(quantities).items() if isinstance(unit, quantities.Unit)}
 
 
 @dataclass(frozen=True)
@@ -165,7 +165,9 @@ class Literals:
                 return pairs
             case ast.Call(ast.Name(word), [arg], []) if key and word in UNITS:
                 if self.millimetres is None or (word == "mm" and key in self.millimetres):
-                    return self._amount(node, word, arg, UNITS[word], key)
+                    return self._amount(node, word, arg, UNITS[word].symbol, key)
+            case ast.BinOp(arg, ast.Mult(), ast.Name(word)) if key and word in UNITS and self.millimetres is None:
+                return self._amount(node, word, arg, UNITS[word].symbol, key)
             case ast.Call(ast.Name(word), [arg, ast.Constant(str() as unit)], []) if key and self.millimetres is None:
                 return self._amount(node, word, arg, unit, key)
         if self.millimetres is not None or path:
@@ -173,6 +175,8 @@ class Literals:
         no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
 
     def _amount(self, node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
+        if word in ("pct", "mm_per_m", "Slope") and isinstance(arg, ast.BinOp):
+            no(arg, "For a grade, write slope(fall, run). For a five percent limit, write pct(5).")
         count = self(arg, key)
         if type(count) not in (int, float):
             raise self.refused(node.lineno)
@@ -209,6 +213,8 @@ def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, lit
         given[option.arg] = literal(option.value, key)
         if option.arg == "round_to" and isinstance(option.value, ast.Call) and option.value.args:
             literal.steps.add(option.value.args[0])
+        elif option.arg == "round_to" and isinstance(option.value, ast.BinOp):  # 0.5 * mm
+            literal.steps.add(option.value.left)
     value = literal(default.args[0], key) if default.args else None
     number = Number(kind, of, value, arg, default, **given)
     if not default.args:
@@ -249,7 +255,7 @@ def matches(key: str, number: Number, value: Any) -> bool:
         return type(value) is int
     if not isinstance(value, Amount):
         return False
-    of = "Length" if value.word in UNITS else value.word
+    of = UNITS[value.word].kind.__name__ if value.word in UNITS else value.word
     return number.of == of and key.endswith(suffix(value.unit))
 
 
@@ -266,7 +272,10 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
         if not isinstance(value, int):
             no(arg, f"{key} is a count, so write a whole number")
     elif not isinstance(value, Amount):
-        no(arg, f"{key} is a {number.of}, so give the number its unit, such as mm({value})")
+        unit = {"Slope": "pct", "AreaSize": "m2", "Angle": "deg", "Speed": "m_per_s", "Duration": "s"}.get(
+            number.of, "mm"
+        )
+        no(arg, f"{key} is a {number.of}, so give the number its unit, such as {unit}({value})")
     elif not key.endswith(suffix(unit := value.unit)):
         why = "profiles and reports show the bare number under that name"
         no(arg, f"{key} is given in {unit}, so its name must end in {suffix(unit)}: {why}")
@@ -665,10 +674,13 @@ def _imports(
     tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], parents: dict[ast.AST, ast.AST], paired: bool
 ) -> None:
     """Only lower direct imports whose names still mean what the author wrote."""
-    reserved = {*UNITS, *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
+    # A short name such as s can still be an unrelated local in an old rule.
+    symbols = {node.id for expr in judge.args.defaults for node in ast.walk(expr) if isinstance(node, ast.Name)}
+    reserved = {"mm", "meters", *KINDS, *WORDS, *ANSWERS, "rule", "limit", "setting", "Result", "Checked"}
+    reserved.update(UNITS.keys() & symbols)
     reserved.update(("emit", "distance", "height_at", "knows_height", "When", "Length"))
-    if not any(is_call(node, "m") for node in parents):
-        reserved.remove("m")
+    if any(is_call(node, "m") for node in parents):
+        reserved.add("m")
     if paired:
         reserved.add("pairs")
     direct: set[str] = set()
@@ -680,10 +692,16 @@ def _imports(
             key = item.asname or item.name
             if key == "*":
                 no(statement, "name the imports of a plain check")
+            if ours and (item.name in UNITS or item.name in {unit.kind.__name__ for unit in UNITS.values()}):
+                reserved.add(item.name)
             if key in reserved:
                 if not ours or item.asname or key in direct or statement.lineno > judge.lineno:
                     no(statement, f"write from loxodrome.rules import {key} above @rule, without an alias")
                 direct.add(key)
+    for number in numbers.values():
+        for amount in (number.value, number.round_to, *(number.range or ())):
+            if isinstance(amount, Amount) and amount.word in UNITS and number.of not in direct:
+                no(number.arg, f"the schema's {number.of} and the built-in {number.of} cannot mix")
     for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
             if node.id not in direct or not isinstance(node.ctx, ast.Load):

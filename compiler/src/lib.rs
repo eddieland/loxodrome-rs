@@ -44,6 +44,7 @@ mod plain;
 mod rule_tests;
 mod tree;
 mod types;
+mod units;
 mod words;
 mod world;
 
@@ -141,9 +142,10 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     }
     trees.push((name.clone(), parse::parse(&source, number as u32)?));
   }
+  let new_files = trees.iter().map(|(_, file)| plain::is_new(file)).collect();
   let form = plain::lower(&mut trees[0].1)?;
   let mut world = World::read(&trees, false, generated)?;
-  world.form = form;
+  (world.form, world.new_files) = (form, new_files);
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
   let any = decorated.iter().any(|(_, above)| above.iter().any(is_rule));

@@ -21,7 +21,7 @@ from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
-from loxodrome.rules.quantities import Length, Quantity, _Threshold
+from loxodrome.rules.quantities import AreaSize, Length, Quantity, Slope, _Threshold
 from loxodrome.rules.schema import Area, Line, Point, Property, Schema, Thing
 from loxodrome.rules.settings import Settings, Severity, Timing, When, snapshot
 
@@ -935,6 +935,10 @@ def check(
             raise SchemaError("give check(…) one comparison per limit")
         if pair.reading is None:
             raise SchemaError(f"{pair.limit.name} needs a reading. Test for None before check(…)")
+        if pair.limit.of is Slope and isinstance(pair.reading, (float, int)):
+            raise SchemaError("A Slope limit needs slope(fall, run) for a grade, or pct(5) for five percent.")
+        if pair.limit.of is Length and isinstance(pair.reading, AreaSize):
+            raise SchemaError("Use one side for a length, or compare the area with m2(5).")
         values[pair.limit.name] = pair.reading
     for key in additional:
         if key not in values:
@@ -1195,6 +1199,11 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
 
     def declaration(n: Limit) -> dict[str, Any]:
+        if n.of is not None:
+            name = n.of.__name__
+            own = getattr(schema.module, name, None)
+            if isinstance(own, type) and issubclass(own, Quantity) and own is not n.of and own.units != n.of.units:
+                raise SchemaError(f"{n.name}: the schema's {name} and the built-in {name} cannot mix")
         data: dict[str, Any] = dict(
             name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__
         )

@@ -6,7 +6,7 @@ from math import isfinite
 from typing import TypeVar
 
 from loxodrome.rules.errors import NoVerdict
-from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.quantities import Quantity, _NonfiniteQuantity
 from loxodrome.rules.schema import Thing, _judged
 
 _T = TypeVar("_T", bound=Thing)
@@ -22,7 +22,10 @@ def in_order(things: Sequence[_T], key: Callable[[_T], float | Quantity] | None 
     def reading(thing: _T) -> float:
         if key is None:
             return 0
-        value = key(thing)
+        try:
+            value = key(thing)
+        except _NonfiniteQuantity as wrong:
+            raise NoVerdict("arithmetic", thing) from wrong
         number = value._base if isinstance(value, Quantity) else value
         if isinstance(number, float) and not isfinite(number):
             raise NoVerdict("arithmetic", thing)

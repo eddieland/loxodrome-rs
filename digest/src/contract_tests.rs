@@ -123,6 +123,19 @@ fn measurements_without_kinds_fit_every_schema_that_declares_them() {
   assert_eq!(fits(&layout(), &said), Ok(()));
 }
 
+#[test]
+fn a_unit_without_a_table_in_the_layout_has_this_scale() {
+  let page = read(include_str!("../../tests/contract/units-4.json"));
+  assert_eq!(page.as_object().unwrap().len(), crate::units::QUANTITIES.len());
+  for (name, scales) in crate::units::QUANTITIES {
+    let ours: serde_json::Map<_, _> = scales
+      .iter()
+      .map(|&(unit, factor)| (unit.to_owned(), json!(factor as i64)))
+      .collect();
+    assert_eq!(page[name], Value::Object(ours), "{name}");
+  }
+}
+
 /// The code points of the page: what no reason has, and what is no reason
 /// alone.
 fn invisible() -> [Vec<std::ops::RangeInclusive<u32>>; 2] {

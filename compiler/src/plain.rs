@@ -92,35 +92,31 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
         )),
         None,
       ) => true,
-      (
-        None,
-        Some((
-          _,
-          Expr {
-            kind: Kind::Call(unit, values, keys),
-            ..
-          },
-        )),
-      ) if keys.is_empty() => {
-        let unit = match (name(unit), values.as_slice()) {
-          ("mm", [_]) if of == "Length" => "mm",
-          ("meters" | "m", [_]) if of == "Length" => "m",
-          (
-            q,
+      (None, Some((_, step))) => {
+        let symbol = |word: &Expr| {
+          crate::units::unit(name(word))
+            .filter(|(q, _)| Some(*q) == crate::units::quantity(of))
+            .map(|(_, u)| u)
+        };
+        let (value, unit) = match &step.kind {
+          Kind::Math("*", value, word) => (&**value, symbol(word).ok_or_else(wrong)?),
+          Kind::Call(word, args, keys) if keys.is_empty() => match args.as_slice() {
+            [value] => (value, symbol(word).ok_or_else(wrong)?),
             [
-              _,
+              value,
               Expr {
                 kind: Kind::Text(u), ..
               },
-            ],
-          ) if q == of => u.as_str(),
+            ] if name(word) == of => (value, u.as_str()),
+            _ => return Err(wrong()),
+          },
           _ => return Err(wrong()),
         };
         let suffix = format!("_{}", unit.replace('/', "_per_").to_lowercase());
         if !arg.name.ends_with(&suffix) {
-          return Err(Problem::new(at, "round_to must use the unit of the limit"));
+          return Err(Problem::new(at, "round_to must use the quantity and unit of the limit"));
         }
-        named.push((" step".into(), values[0].clone()));
+        named.push((" step".into(), value.clone()));
         named.push((
           " unit".into(),
           Expr {
@@ -180,13 +176,22 @@ pub(super) enum Form {
   Decisions,
 }
 
-pub(super) fn lower(file: &mut File) -> Done<Form> {
+/// Whether this file has a rule that returns Result. Python works out the
+/// constants of such a file without rounding.
+pub(super) fn is_new(file: &File) -> bool {
   // Measured imported as Result still declares a legacy rule.
-  if !file
-    .imports
-    .iter()
-    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Result" && here == "Result")
-  {
+  let result = |(from, word, _, here): &(String, String, _, String)| {
+    from == "loxodrome.rules" && word == "Result" && here == "Result"
+  };
+  file.imports.iter().any(result)
+    && file.inside.functions.iter().any(|f| {
+      f.returns.as_ref().is_some_and(|e| name(e) == "Result")
+        && matches!(&f.decorator, Some(Expr { kind: Kind::Call(word, ..), .. }) if name(word) == "rule")
+    })
+}
+
+pub(super) fn lower(file: &mut File) -> Done<Form> {
+  if !is_new(file) {
     return Ok(Form::Legacy);
   }
   let functions = &mut file.inside.functions;

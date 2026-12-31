@@ -59,7 +59,7 @@ def snapshot(values: dict[str, Any], units: dict[str, Any] | None = None) -> dic
             if value.word == "mm":
                 result[path] = f"{int(value.count) * 1000} um"
             else:
-                kind = Length if value.word in plain.UNITS else units[value.word]
+                kind = plain.UNITS[value.word].kind if value.word in plain.UNITS else units[value.word]
                 visit(path, kind(value.count, value.unit))
         elif type(value) is Length:
             base = value._base

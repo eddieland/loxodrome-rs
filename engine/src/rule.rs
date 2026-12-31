@@ -655,6 +655,17 @@ impl Section {
         ));
       }
     }
+    if section.format == 3 {
+      let limit = section.rule.limit.as_ref().and_then(|limit| limit.value["of"].as_str());
+      let numbers = section.rule.numbers.iter().filter_map(|number| number.of.as_deref());
+      if let Some(of) = limit
+        .into_iter()
+        .chain(numbers)
+        .find(|of| schema.newer_units.contains(of))
+      {
+        return Err(format!("{of} is a new kind of unit and needs rule format 4"));
+      }
+    }
     section.rule.check_numbers(schema)?;
     Ok(section)
   }
