@@ -408,7 +408,8 @@ so that infinities and NaN fail too. In plain checks and rules using
 new units or operations, use [fault 15](digest/src/module.rs) to stop the
 call. A new operation such as dividing two lengths, even inside a helper,
 requires checks throughout the rule. Rules using only 0.1.1 syntax and
-operations keep their original Wasm instructions and checks. A non-finite
+operations keep their original Wasm instructions and checks. An unused
+import leaves those checks alone. The Python judge uses the same choice. A non-finite
 `in_order` key still gives an arithmetic gap on the first affected thing,
 including when a helper computes the key. A finite key outside the quantity
 range stops the rule under the new checks.
@@ -418,9 +419,11 @@ larger units round to whole base units, halfway away from zero. Calling
 a base unit directly, as in `um(0.5)`, preserves a fractional reading.
 
 Two built-in quantities of the same kind divide to give a plain f64.
-Before emitting a module, reject a ratio that can reach a percentage
-constructor, including through names, containers, choices and calls.
-Arithmetic such as multiplying by 100 produces a fresh number.
+For built-in slopes, speeds, areas and angles, both spellings of a unit
+and the two-argument constructor accept only numeric literals, module
+constants built from literals by arithmetic, or numeric columns read
+directly. Check the argument at its use, before emitting a module.
+Lengths and durations still take computed counts.
 Schema quantities keep `part_of` for ratios. For a slope in mm/m,
 multiply the signed fall in µm by 1000 before dividing by the horizontal
 run in µm. For the fall in µm multiply the slope in mm/m by the run in
@@ -431,8 +434,9 @@ Division by either signed zero leaves an arithmetic gap. The existing
 `part_of` keeps its zero fallback.
 
 A bearing is a direction in [0°, 360°), stored locally as whole
-nanodegrees. Multiply degrees by 10⁹ or an angle in millidegrees by 10⁶.
-Check the range, round to nearest with ties to even and reduce modulo
+nanodegrees. Check the range after multiplying degrees by 10⁹ or an
+angle in millidegrees by 10⁶. Wrap the original input into one turn
+before scaling it, round to nearest with ties to even and reduce modulo
 360,000,000,000 to a nonnegative remainder. To add a turn, reduce the
 turn first, then reduce the sum. For `a.turn_to(b)`, subtract a from b.
 Subtract one circle above 180,000,000,000 or add one circle at or below
