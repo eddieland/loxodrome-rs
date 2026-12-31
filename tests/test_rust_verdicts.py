@@ -138,6 +138,7 @@ def _map(*ids: str) -> bytes:
 def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     assert RUST.is_file(), "Run make cli-bin first"
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
         yield
 
@@ -339,3 +340,21 @@ def test_tab_offers_keys_without_a_number(shed: Pair) -> None:
         assert "bin.lid/C" not in found  # Skipped, so there is nothing to look at.
     for command in ("judge", "report"):
         assert same(f"{command} --rec") == ["--record-passes", "--record-skips"]
+
+
+def test_sources_without_a_number_are_handed_over(yard: Pair) -> None:
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+    for line, code in (
+        ("judge . --map map.json --record-skips", 4),
+        ("--json judge . --map map.json --record-skips --limit 2", 4),
+        ("judge . --map skips.json --record-skips --text", 0),
+        ("explain bin.lid/B . --map map.json", 0),
+        ("explain bin.pair/A@C . --map map.json --json", 0),
+        ("report . --map map.json --record-skips --time now --out page.html", 4),
+    ):
+        done = [
+            subprocess.run([program, *line.split()], cwd=yard.python, env=env, capture_output=True)
+            for program in (LOX, RUST)
+        ]
+        assert [run.returncode for run in done] == [code, code], (line, done)
+        assert done[0].stdout == done[1].stdout and done[0].stderr == done[1].stderr
