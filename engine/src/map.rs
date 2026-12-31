@@ -220,6 +220,22 @@ pub struct TableId {
   /// Restore an integer in the report instead of quoting the suffix.
   pub integer: bool,
 }
+
+impl TableId {
+  /// The source spelling, if the prefix fits and an integer id has decimal
+  /// digits.
+  pub fn original(self, id: &str) -> Option<&str> {
+    let value = id.get(usize::from(self.prefix_bytes)..)?;
+    if self.integer {
+      let digits = value.strip_prefix('-').unwrap_or(value);
+      if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+      }
+    }
+    Some(value)
+  }
+}
+
 /// A forward id without a row. Only a complete survey can establish a fault.
 #[derive(Clone, Debug)]
 enum MissingTarget {

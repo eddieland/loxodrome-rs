@@ -92,6 +92,28 @@ pub(crate) fn sheds() -> Schema {
 }
 
 #[test]
+fn a_text_id_marked_as_an_integer_cannot_spoil_a_finding() {
+  use crate::map::TableId;
+
+  let mut map = Map::new(sheds()).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","shed":[{"id":"S:west"},{"id":"S:-5"}]}"#,
+  )
+  .unwrap();
+  let source = TableId {
+    kind: 0,
+    prefix_bytes: 2,
+    integer: true,
+  };
+  map.table_ids = vec![Some(source); 2];
+  let mut report = json!({"findings":map.validation("").unwrap().findings});
+  map.sources(&mut report);
+  assert_eq!(report["findings"][1]["sources"], json!([null]));
+  assert_eq!(report["findings"][0]["sources"][0]["id"], "-5");
+}
+
+#[test]
 fn a_fractional_door_count_cannot_change_when_the_map_is_kept() {
   use crate::map::{Batch, Cells, UNKNOWN};
 

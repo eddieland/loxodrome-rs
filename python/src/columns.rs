@@ -83,6 +83,25 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
     if table.integer_ids.len() != table.ids.len() {
       return Err(PyValueError::new_err("one source type per table id"));
     }
+    for (id, &integer) in table.ids.iter().zip(&table.integer_ids) {
+      // Recovery leaves a blank slot for an unreadable id.
+      if id.is_empty() && !integer {
+        continue;
+      }
+      let source = TableId {
+        kind: table.number,
+        prefix_bytes: table.prefix_bytes,
+        integer,
+      };
+      if source.original(id).is_none() {
+        let advice = if integer {
+          "Give a decimal integer after the prefix or mark the id as text."
+        } else {
+          "Check the length of the id prefix."
+        };
+        return Err(PyValueError::new_err(format!("Invalid source id {id:?}. {advice}")));
+      }
+    }
   }
   Ok(())
 }
