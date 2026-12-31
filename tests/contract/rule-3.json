@@ -1,0 +1,73 @@
+{
+  "format": 3,
+  "words_of_core": 3,
+  "schema": "981a5e89e111653a",
+  "words": {},
+  "measures": {"sag": "5b1e0c9d7a3f2468"},
+  "properties": [["swing", "seats"], ["swing", "age_group"]],
+  "kinds": ["post"],
+  "texts": ["toddlers"],
+  "labels": ["post"],
+  "files": ["rules/swing_room.py", "kinds.py"],
+  "reads": [
+    "line_length",
+    "list_add",
+    "list_at",
+    "list_new",
+    "near_thing",
+    "number_of",
+    "place_on",
+    "rule_bound",
+    "search_bound",
+    "text_of",
+    "why"
+  ],
+  "rule": {
+    "id": "swing.room",
+    "version": 1,
+    "text": "Seats hang far enough apart.",
+    "kind": "swing",
+    "link": null,
+    "limit": {
+      "name": "min_room_mm",
+      "value": {"count": 1200, "unit": "mm", "of": "Length"},
+      "shared": null,
+      "stricter": -1,
+      "upper": null,
+      "break_at": false,
+      "why": "Two children who swing side by side do not touch"
+    },
+    "numbers": [],
+    "reach": {"count": 5000000, "unit": "um", "of": "Length"},
+    "exceptions": [
+      {
+        "where": {"age_group": "toddlers"},
+        "limit": {"count": 900, "unit": "mm", "of": "Length"},
+        "off": null,
+        "severity": "warning",
+        "why": null
+      }
+    ],
+    "severity": "error",
+    "range": [500, 3000],
+    "trial": true,
+    "when": "instant"
+  },
+  "examples": [
+    {
+      "name": "Two seats on 2 m",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2, "age_group": "all"}}],
+      "expect": [{"on": "A", "value": {"count": 1, "unit": "m", "of": "Length"}, "at": [0, 0], "shown": {}}]
+    },
+    {
+      "name": "Two toddlers on 2 m",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2, "age_group": "toddlers"}}],
+      "expect": []
+    },
+    {
+      "name": "Nobody counted the seats",
+      "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "age_group": "all"}}],
+      "expect": [{"on": "A", "reason": "missing_value"}]
+    }
+  ]
+}

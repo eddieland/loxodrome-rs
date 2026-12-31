@@ -44,6 +44,8 @@
 
 mod angles;
 mod budgets;
+#[cfg(test)]
+mod contract_tests;
 mod layout;
 mod module;
 mod numbers;

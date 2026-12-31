@@ -1,0 +1,52 @@
+"""What follows from schema.toml, for a rule in Python."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from loxodrome.rules import GeoLine, GeoPoint, Length, Line, Links, Point, Quantity, Schema, link, measurement, reverse, value
+
+SCHEMA = Schema("yard", version=3, limits_by=("age_group",))
+
+
+class Weight(Quantity):
+    """A quantity of this schema."""
+
+    units = {"g": 1, "kg": 1000}
+
+
+class Post(Point):
+    """It stands in the ground."""
+
+    geometry: GeoPoint = value()
+    "Where it stands."
+
+    # Each source once, in ascending map ID byte order.
+    carries: Links[Swing] = reverse(lambda: Swing.posts)
+    "What hangs from it."
+
+
+class Swing(Line):
+    """It hangs between posts."""
+
+    geometry: GeoLine = value()
+    "Its bar."
+
+    # Forward links in written order, including repeats.
+    posts: Links[Post] = link(at_least=1)
+    "What it hangs from."
+
+    age_group: Literal["toddlers", "all"] | None = value()
+    "Who it is made for."
+
+    seats: int = value()
+    "How many can sit."
+
+    load: Weight | None = value(unit="kg")
+    "What hung from it as a test."
+
+
+@measurement
+def sag(swing: Swing, seats: int) -> Length | None:
+    """How far its bar bends."""
+    raise NotImplementedError

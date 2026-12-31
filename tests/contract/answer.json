@@ -1,0 +1,45 @@
+{
+  "answers": {"measured": 0, "end of call": 1, "no verdict": 2},
+  "memory": {
+    "value": 16,
+    "place": 24,
+    "shown": 28,
+    "reason": 32,
+    "about": 36,
+    "subject": 40,
+    "property": 44,
+    "stopped": 48,
+    "why": 52
+  },
+  "list of shown places": {"count": 0, "entries": 8, "bytes of an entry": 16, "label": 0, "place": 8},
+  "reasons": [
+    "missing_value",
+    "missing_link",
+    "missing_thing",
+    "missing_height",
+    "too_short",
+    "not_in_data",
+    "as a measurement said",
+    "beyond_reach",
+    "arithmetic",
+    "cannot_measure",
+    "horizon"
+  ],
+  "about": ["a text", "a thing", "a thing that lacks a property"],
+  "stops": [
+    "Index",
+    "Zero",
+    "Steps",
+    "Memory",
+    "Empty",
+    "Root",
+    "Whole",
+    "Unequal",
+    "Missing",
+    "Count",
+    "NoNumber",
+    "Measured",
+    "Reach",
+    "ShortLine"
+  ]
+}

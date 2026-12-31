@@ -1,0 +1,56 @@
+# The yard of the examples in this folder. A test on the side that writes a
+# thing and one on the side that reads it hold the same example.
+name = "yard"
+version = 3
+crs = "OGC:CRS84"
+limits_by = ["age_group"]
+
+[quantity.Weight]
+units = { g = 1, kg = 1000 }
+
+[kind.Post]
+about = "It stands in the ground."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "Where it stands."
+
+[kind.Post.carries]
+links = "Swing"
+reverse = "posts"
+about = "What hangs from it."
+
+[kind.Swing]
+about = "It hangs between posts."
+
+[kind.Swing.geometry]
+holds = "line"
+required = true
+about = "Its bar."
+
+[kind.Swing.posts]
+links = "Post"
+at_least = 1
+about = "What it hangs from."
+
+[kind.Swing.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who it is made for."
+
+[kind.Swing.seats]
+holds = "whole number"
+about = "How many can sit."
+
+[kind.Swing.load]
+holds = "Weight"
+unit = "kg"
+may_be_none = true
+about = "What hung from it as a test."
+
+[measure.sag]
+about = "How far its bar bends."
+takes = { swing = "Swing", seats = "whole number" }
+gives = "Length"
+may_be_none = true
