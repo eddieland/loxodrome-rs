@@ -477,6 +477,10 @@ impl Body<'_, '_> {
       all.push((place, value));
     }
     for (place, value) in all {
+      self
+        .shared
+        .ratios
+        .parameter(number, &function.parameters[place].name, value.at);
       let what = format!("`{}` is", function.parameters[place].name);
       self.fitting(value, &takes[place], &what, out)?;
       given[place] = Some(if simple {
@@ -493,6 +497,7 @@ impl Body<'_, '_> {
       let Some(default) = &parameter.default else {
         return Err(Problem::new(at, format!("`{name}` needs `{}`", parameter.name)));
       };
+      self.shared.ratios.parameter(number, &parameter.name, default.at);
       // A default sees the names of its file, not those of this function.
       // Python works it out where the function begins, with what stands above.
       let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
@@ -508,6 +513,7 @@ impl Body<'_, '_> {
       self.shared.used.calls.insert(format!("kinds.{name}"));
     }
     self.shared.calls.entry(self.number).or_default().insert(number);
+    self.shared.ratios.call(number, at);
     out.push(Op::Function(number));
     self.pass_on(out);
     Ok(gives)
@@ -686,14 +692,10 @@ impl Body<'_, '_> {
     direct: bool,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let kind = if number == SLOPE
-      && matches!(&unit.kind, Kind::Text(word) if word == "pct")
-      && let Kind::Math("/", left, right) = &count.kind
-    {
-      self.math("/", left, right, count.at, true, out)?
-    } else {
-      self.value(count, out)?
-    };
+    let kind = self.value(count, out)?;
+    if number == SLOPE && matches!(&unit.kind, Kind::Text(word) if word == "pct") {
+      self.shared.ratios.percentages.push(count.at);
+    }
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -1377,6 +1379,7 @@ impl Body<'_, '_> {
         return Ok(kind);
       }
       (Type::List(of), "append") => {
+        self.shared.ratios.store(values[0].at);
         let list = self.keep(&kind, out)[0];
         let got = self.value(&values[0], out)?;
         self.holds(owner, &kind, &got);

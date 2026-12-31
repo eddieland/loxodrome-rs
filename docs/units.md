@@ -44,7 +44,9 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 Divide two built-in quantities of the same kind for a plain number. A zero
 divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
 Use `slope(fall, run)` for a grade. The argument to `pct` counts percentage
-points, so `pct(6)` means 6%. For quantities in a schema, keep using `part_of`.
+points, so `pct(6)` means 6%. If a fraction could reach `pct`, even through
+a helper or list, the compiler asks for `slope`. To convert a fraction
+explicitly, write `pct(r * 100)`. For schema quantities, keep using `part_of`.
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.
 

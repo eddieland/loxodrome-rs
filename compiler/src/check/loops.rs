@@ -74,6 +74,7 @@ impl Body<'_, '_> {
   }
 
   pub(super) fn go_through(&mut self, target: &Expr, list: &Expr, body: &[Statement], out: &mut Vec<Op>) -> Done {
+    self.shared.ratios.bind(self.number, target, list.at);
     self.forget_stored(body, Some(target));
     let before = self.known.clone();
     let mut owner = None;
@@ -274,6 +275,9 @@ impl Body<'_, '_> {
       && let Kind::Name(name) = &function.kind
       && self.is_built_in(name)
     {
+      for value in values {
+        self.shared.ratios.copy(value.at, list.at);
+      }
       match (name.as_str(), values.as_slice(), named.as_slice()) {
         ("range", [_] | [_, _] | [_, _, _], []) => return self.range(values, out).map(Some),
         ("enumerate", [inner], _) | ("enumerate", [inner, _], []) => {
@@ -422,7 +426,11 @@ impl Body<'_, '_> {
   /// the next value of the call.
   pub(super) fn stream(&mut self, values: &Expr, out: &mut Vec<Op>) -> Done<Source> {
     match &values.kind {
-      Kind::Each(each) => self.source(&each.list, out),
+      Kind::Each(each) => {
+        self.shared.ratios.bind(self.number, &each.target, each.list.at);
+        self.shared.ratios.copy(each.value.at, values.at);
+        self.source(&each.list, out)
+      }
       _ => self.source(values, out),
     }
   }
@@ -656,6 +664,7 @@ impl Body<'_, '_> {
       own.hints.remove(word);
       own.forget(word);
       gets(&new, out);
+      own.shared.ratios.parameter(own.number, word, values.at);
       own.unpack(
         &Expr {
           at: *word_at,

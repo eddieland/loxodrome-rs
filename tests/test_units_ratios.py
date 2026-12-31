@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import SchemaError, Slope, m, mm
 
 from tests.test_plain_build import compile_rule
 from tests.test_units_build import GRADE, both
@@ -49,6 +49,14 @@ def test_saved_ratio(tmp_path: Path, division: str) -> None:
         ("    r = 4.0\n    if not chute.is_wet:\n        r = mm(60) / m(1)", "pct(r)", ""),
         ("    r = mm(60) / m(1)", "r * pct", ""),
         ("    r = mm(60) / m(1)", "pct(min(r, 4.0))", ""),
+        ("    r = mm(60) / m(1)", 'Slope(r, "pct")', ""),
+        ("    rs = [4.0]\n    alias = rs\n    alias.append(mm(60) / m(1))", "pct(rs[1])", ""),
+        ("    rs = [4.0]\n    rs[0] = mm(60) / m(1)", "pct(rs[0])", ""),
+        ("    rs = [mm(60) / m(1)]", "pct(min(r for r in rs))", ""),
+        ("    r = 4.0\n    for i, v in enumerate([mm(60) / m(1)]):\n        r = v", "pct(r)", ""),
+        ("    r = 4.0\n    for x, y in ((4.0, mm(60) / m(1)), (4.0, 5.0)):\n        r = y", "pct(r)", ""),
+        ("    rs = [r for r in [mm(60) / m(1)]]", "pct(rs[0])", ""),
+        ("    first, r = pair()", "pct(r)", "def pair() -> tuple[float, float]:\n    return (4.0, mm(60) / m(1))\n"),
     ],
 )
 def test_ratio_reaches_percent(tmp_path: Path, body: str, expression: str, helper: str) -> None:
@@ -60,3 +68,8 @@ def test_percentage_points_and_ratios_are_distinct(tmp_path: Path) -> None:
     body = "    r, points = (mm(60) / m(1), 5.0)"
     helper = "def points_of(r: float) -> float:\n    return r * 100\n"
     both(tmp_path, grade(body, "pct(points) + pct(points_of(r)) + pct(6 / 2)", helper))
+
+
+def test_named_percentage_constructor() -> None:
+    with pytest.raises(TypeError, match=FIX):
+        Slope(mm(60) / m(1), "pct")

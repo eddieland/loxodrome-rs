@@ -404,14 +404,18 @@ uses. Format 3 supports exact comparison or rounding to one named unit.
 A base count must have magnitude strictly below 2⁵³. Check the scaled
 count before wrapping a bearing and check the result of each quantity
 operation, including each addition in a sum. Test `abs(value) < 2^53`
-so that infinities and NaN fail too. In plain checks and rules importing
-the new units, use [fault 15](digest/src/module.rs) to stop the call.
-Old-style rules using only the original names keep their 0.1.1 Wasm
-instructions and checks. The two-argument quantity constructor and
+so that infinities and NaN fail too. In plain checks and rules using
+new units or operations, use [fault 15](digest/src/module.rs) to stop the
+call. A new operation such as dividing two lengths, even inside a helper,
+requires checks throughout the rule. Rules using only 0.1.1 syntax and
+operations keep their original Wasm instructions and checks. The two-argument quantity constructor and
 larger units round to whole base units, halfway away from zero. Calling
 a base unit directly, as in `um(0.5)`, preserves a fractional reading.
 
 Two built-in quantities of the same kind divide to give a plain f64.
+Before emitting a module, reject a ratio that can reach a percentage
+constructor, including through names, containers, choices and calls.
+Arithmetic such as multiplying by 100 produces a fresh number.
 Schema quantities keep `part_of` for ratios. For a slope in mm/m,
 multiply the signed fall in µm by 1000 before dividing by the horizontal
 run in µm. For the fall in µm multiply the slope in mm/m by the run in

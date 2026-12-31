@@ -30,8 +30,6 @@ class Unit(Generic[_Own]):
 
     def __call__(self, count: float) -> _Own:
         """Make a quantity. A direct base-unit count can retain fractions."""
-        if self.symbol == "pct" and isinstance(count, _Ratio):
-            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         if self.kind.factor(self.symbol) == 1:
             return self.kind.of_base(count)
         return self.kind(count, self.symbol)
@@ -122,6 +120,8 @@ class Quantity(_Reading):
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
+        if type(self) is Slope and unit == "pct" and isinstance(count, _Ratio):
+            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         self._base = _checked(whole(_checked(count * self.factor(unit))))
 
     @classmethod
