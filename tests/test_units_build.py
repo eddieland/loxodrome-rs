@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import Angle, AreaSize, Duration, Quantity, SchemaError, Slope, Speed, core, settings
+from loxodrome.rules import Angle, AreaSize, Duration, Length, Quantity, SchemaError, Slope, Speed, core, settings
 from loxodrome.rules.check import check
 from loxodrome.rules.schema import schema_of
 
@@ -142,6 +142,12 @@ def test_guide(tmp_path: Path) -> None:
     assert "m(5)" in examples and "5 * m" not in examples
     exec(examples, {})
     both(tmp_path, ride)
+
+
+def test_the_scales_are_those_of_the_contract() -> None:
+    """The engine reads the same list, where a layout has no table."""
+    page = json.loads(Path("tests/contract/units-4.json").read_text())
+    assert page == {kind.__name__: kind.units for kind in (Length, Duration, AreaSize, Speed, Slope, Angle)}
 
 
 def test_schema_keeps_its_own_slope(tmp_path: Path) -> None:

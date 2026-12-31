@@ -58,6 +58,39 @@ fn a_rule_of_each_format_opens() {
   }
 }
 
+/// The rule with a limit in pct.
+fn bend() -> Value {
+  read(RULES[2].1)
+}
+
+#[test]
+fn a_unit_of_the_library_needs_no_table_in_the_layout() {
+  assert_eq!(read(LAYOUT)["quantities"].get("Slope"), None);
+  yard();
+  let rule = open(&bend()).unwrap();
+  // In mm/m, the smallest unit: 3 pct is 30, for toddlers 2 pct is 20.
+  let judged = |id: &str, value: f64| {
+    let first = thing(id);
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    judge_measured(rule, value, -1)
+  };
+  for (id, value, is_finding) in [("S", 30.0, 0), ("S", 30.04, 1), ("T", 20.0, 0), ("T", 20.04, 1)] {
+    assert_eq!(judged(id, value), is_finding, "{id} {value}");
+  }
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["limit"]["value"], 3);
+  assert_eq!(said["findings"][0]["measured"], 3.004);
+}
+
+#[test]
+fn a_rule_of_format_3_has_no_unit_that_it_did_not_know() {
+  let mut section = bend();
+  section["format"] = json!(3);
+  let error = open(&section).unwrap_err();
+  assert!(error.contains("Slope") && error.contains("format 4"), "{error}");
+}
+
 #[test]
 fn a_rule_says_to_its_host_what_the_page_names() {
   let mut facts = rule_facts(open(&rule()).unwrap()).unwrap();

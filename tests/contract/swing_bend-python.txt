@@ -1,0 +1,12 @@
+from loxodrome.rules import AtMost, Gap, Result, Slope, check, limit, mm_per_m, rule, slope
+
+from kinds import Swing, sag
+
+
+@rule("swing.bend", version=1)
+def swing_bend(swing: Swing, max_bend_pct: AtMost[Slope] = limit(exact=True)) -> Result:
+    """The bar hardly bends, with 1 mm/m more for each seat."""
+    bend = sag(swing, swing.seats)
+    if bend is None:
+        return Gap("cannot_measure", swing)
+    return check(slope(bend, swing.length()) - mm_per_m(swing.seats) <= max_bend_pct)

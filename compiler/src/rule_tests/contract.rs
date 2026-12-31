@@ -23,6 +23,12 @@ const RULES: &[(&str, &str, &str)] = &[
     include_str!("../../../tests/contract/swing_load-python.txt"),
     include_str!("../../../tests/contract/rule-4.json"),
   ),
+  // Its limit has a unit without a table in the layout.
+  (
+    "rules.swing_bend",
+    include_str!("../../../tests/contract/swing_bend-python.txt"),
+    include_str!("../../../tests/contract/rule-4-units.json"),
+  ),
 ];
 const KINDS: &str = include_str!("../../../tests/contract/kinds-python.txt");
 
