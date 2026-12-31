@@ -270,29 +270,32 @@ def _relative(path: Path) -> Path:
         ) from None
 
 
-def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False) -> list[Path]:
+def _rules(
+    use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False, links: bool = False
+) -> list[Path]:
     """Choose one file per stem in the caller's order of preference."""
     folder = use / "rules"
     by_name: dict[str, Path] = {}
     for suffix in suffixes:
         for file in folder.glob(f"*{suffix}"):
-            if file.name != "__init__.py" and file.is_file():
+            if file.name != "__init__.py" and (file.is_file() or (links and suffix != ".py")):
                 by_name.setdefault(file.stem, file)
     if not by_name and not allow_empty:
         raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
     return [by_name[name] for name in sorted(by_name)]
 
 
-def judged(use: Path, *, make: bool = False) -> dict[Path, Path]:
+def judged(use: Path, *, make: bool = False, allow_empty: bool = False) -> dict[Path, Path]:
     """The rules of a folder that judge takes, each with the file that says which rule it is.
 
     A module says so for its Rust or TypeScript source, unless make builds that
     again. Any other module is left over, as from a rule with a new name, and
-    counts only in a folder without sources.
+    counts only in a folder without sources. A link to nothing counts too, except
+    for Python: without it an answer would hide that a rule is missing.
     """
-    sources = _rules(use, allow_empty=True)
+    sources = _rules(use, allow_empty=True, links=True)
     if not sources:
-        return {file: file for file in _rules(use, suffixes=(".wasm",))}
+        return {file: file for file in _rules(use, suffixes=(".wasm",), allow_empty=allow_empty, links=True)}
     found = {}
     for file in sources:
         module = file.with_suffix(".wasm")

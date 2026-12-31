@@ -253,25 +253,81 @@ def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
     assert "use make explain in a checkout" in lox(2, *BIN, "--rule", "rules/a.ts")
 
 
+@pytest.mark.parametrize("fault", ["empty", "cut off", "no rule", "link to nothing"])
+def test_a_module_without_an_id_is_no_module(bins: Path, fault: str) -> None:
+    rules = Path("rules")
+    text = {"empty": b"", "cut off": (bins / "m800.wasm").read_bytes()[:300], "no rule": b"\0asm\1\0\0\0"}
+
+    def broken(file: Path) -> None:
+        file.unlink(missing_ok=True)
+        if fault in text:
+            file.write_bytes(text[fault])
+        else:
+            file.symlink_to("nowhere")
+
+    (rules / "a.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    (rules / "z.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    shutil.copy(bins / "m900.wasm", rules / "a.wasm")
+    broken(rules / "z.wasm")
+    for chosen in ((), ("--rule", "rules/a.wasm")):
+        said = lox(0, *BIN, *chosen)
+        assert said.startswith("Pass") and said.count(ONE.format("z.ts")) == 1
+    # The same without any source, where the module is all there is.
+    (rules / "a.ts").rename("a.ts")
+    (rules / "z.ts").unlink()
+    said = lox(0, *BIN)
+    assert said.startswith("Pass") and said.count(ONE.format("z.wasm")) == 1
+    # It does not stand in the way of a rule in Python.
+    (rules / "z.wasm").unlink()
+    Path("a.ts").rename(rules / "a.ts")
+    broken(rules / "a.wasm")
+    (rules / "z.py").write_text(LIDS.replace("LIMIT", "800"))
+    said = lox(0, *BIN)
+    assert said.startswith("Finding") and said.count(ONE.format("a.ts")) == 1
+
+
+def test_a_source_that_is_a_link_to_nothing_is_named(bins: Path) -> None:
+    shutil.copy(bins / "m900.wasm", "rules/a.wasm")
+    Path("rules/a.ts").write_text("")
+    Path("rules/gone.ts").symlink_to("nowhere")
+    said = lox(0, *BIN)
+    assert said.startswith("Pass") and said.count(ONE.format("gone.ts")) == 1
+
+
+def test_a_chosen_module_needs_no_rules_beside_it(bins: Path) -> None:
+    shutil.copy(bins / "m800.wasm", "one.wasm")
+    assert lox(0, *BIN, "--rule", "one.wasm").startswith("Finding")
+    assert "rules has no rules" in lox(2, *BIN)
+
+
 def test_a_source_that_make_cannot_build_is_named(bins: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    Path("rules/bin_fill.py").write_text(LIDS.replace("LIMIT", "900"))
-    Path("rules/z.rs").write_text("no rust")
+    """No rule in Python here: this process would keep its modules for the tests after it."""
+    for name in ("a", "z"):
+        Path(f"rules/{name}.rs").write_text("")
+        Path(f"rules/{name}.toml").write_text('severity = "error"\n')
 
-    def broken(self: Builds, target: str, path: Path, *, explain: bool = False) -> None:
-        raise subprocess.CalledProcessError(2, ["make", target, str(path)])
+    def make(self: Builds, target: str, path: Path, *, explain: bool = False) -> None:
+        if path.stem == "z":
+            raise subprocess.CalledProcessError(2, ["make", target, str(path)])
+        shutil.copy(bins / "m900.wasm", self.out / f"{path.name}.wasm")
 
-    monkeypatch.setattr(Builds, "_make", broken)
+    before = set(sys.modules)
+    monkeypatch.setattr(Builds, "_make", make)
     result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
-    assert result["status"] == "pass" and result["left_out"]["files"] == ["rules/z.rs"]
-    assert "Not compiled: rules/z.rs." in result["left_out"]["why"]
-    assert result["left_out"]["why"].endswith("See the errors above.")
-    # Alone it is unknown, and with settings beside it the error of the build stands.
-    Path("rules/bin_fill.py").unlink()
-    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
-    assert result["status"] == "unknown_rule" and result["left_out"]["files"] == ["rules/z.rs"]
-    Path("rules/z.toml").write_text('severity = "error"\n')
+    assert result["status"] == "pass"
+    assert result["left_out"] == {
+        "files": ["rules/z.rs"],
+        "why": "Not compiled: rules/z.rs. This answer leaves it out. It could be another rule with this id. "
+        "make could not build it.",
+    }
+    # Alone the error of the build stands, or without settings beside it the rule is unknown.
+    Path("rules/a.rs").unlink()
     with pytest.raises(subprocess.CalledProcessError):
         explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    Path("rules/z.toml").unlink()
+    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    assert result["status"] == "unknown_rule" and result["left_out"]["files"] == ["rules/z.rs"]
+    assert not {name for name in set(sys.modules) - before if name.split(".")[0] in ("kinds", "rules")}
 
 
 @pytest.mark.parametrize("limit", [800, 900])

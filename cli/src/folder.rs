@@ -112,16 +112,30 @@ impl Folder {
     all.filter(|file| self.sources.is_empty() || has_source(file)).collect()
   }
 
-  /// Rust and TypeScript rules without a module, one for each name. Nobody
-  /// can know their ids.
-  pub fn uncompiled(&self) -> Vec<&String> {
-    let is_compiled = |source: &String| self.rules().contains(&beside(source, "wasm"));
-    let mut left: Vec<_> = self.sources.iter().filter(|source| !is_compiled(source)).collect();
-    left.dedup_by_key(|source| beside(source, "wasm"));
+  /// Neither a source nor a module.
+  pub fn is_empty(&self) -> bool {
+    self.sources.is_empty() && self.rules().is_empty()
+  }
+
+  /// Rules without a module that says which one they are, one for each name.
+  /// Without any source these are the modules themselves.
+  pub fn uncompiled(&self) -> Result<Vec<&String>, String> {
+    let mut all: Vec<_> = self.sources.iter().collect();
+    all.dedup_by_key(|source| beside(source, "wasm"));
     // As in lox, a Python rule stands before the others of its name.
-    left.retain(|source| !source.ends_with(".py"));
+    all.retain(|source| !source.ends_with(".py"));
+    if self.sources.is_empty() {
+      all.extend(self.rules());
+    }
+    let mut left = Vec::new();
+    for rule in all {
+      let module = beside(rule, "wasm");
+      if !self.rules().contains(&module) || declared(&module)?.is_none() {
+        left.push(rule);
+      }
+    }
     left.sort();
-    left
+    Ok(left)
   }
 
   /// The compiled rules that have this id, in the order of the files.
