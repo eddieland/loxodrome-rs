@@ -44,7 +44,7 @@ def test_first_steps() -> None:
     assert invoke("judge --help").stdout.startswith("usage: lox judge")
     for name in COMMANDS:
         help_text = invoke("help " + name).stdout
-        assert help_text.startswith("Output: raw JSON" if name in ("said", "layout") else "Output: text")
+        assert help_text.startswith("Output: raw JSON" if name in ("said", "layout", "schema") else "Output: text")
         assert help_text.count("\n  lox ") >= 2
         assert "Exit 0" in help_text and "Next  lox " in help_text
     assert "invalid choice" in invoke("jduge", 2).stderr
@@ -92,7 +92,7 @@ def test_explicit_folders() -> None:
 
 def test_schema_examples() -> None:
     invoke("init")
-    for command in ("describe", "types", "layout"):
+    for command in ("describe", "types", "layout", "schema"):
         guide = invoke(f"help {command}").stdout
         for example in [line.strip() for line in guide.splitlines() if line.startswith("  lox ")]:
             subprocess.run(example, shell=True, check=True, capture_output=True)
@@ -115,6 +115,7 @@ def test_results() -> None:
         "said": ". bin.fill",
         "describe": ".",
         "layout": ".",
+        "schema": "json .",
         "types": ".",
         "compile": ".",
         "find": ". Bin.level",
@@ -152,6 +153,27 @@ def test_results() -> None:
     os.chdir("rules")
     assert machine("--json check .", 2)["cli"]["problems"]
     assert machine("--json upgrade .", 2)["cli"]["problems"]
+
+
+def test_json_schema_needs_only_the_toml() -> None:
+    pack = Path("park")
+    pack.mkdir()
+    schema = pack / "schema.toml"
+    schema.write_bytes((Path(__file__).parent / "park/schema.toml").read_bytes())
+    measures = pack / "measures"
+    measures.mkdir()
+    (measures / "stale.wasm").write_bytes(b"unbuilt")
+    raw = invoke("schema json park", CODEX_THREAD_ID="test")
+    document = json.loads(raw.stdout)
+    assert document["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert document["$defs"]["post"]["title"] == "Post"
+    assert not raw.stderr and "cli" not in document and not (pack / "kinds.py").exists()
+    result = machine("--json schema json park")
+    assert result.pop("cli")["command"] == "schema"
+    assert result == document
+    schema.write_text("[")
+    error = invoke("schema json park", 2)
+    assert not error.stdout and "park/schema.toml" in error.stderr
 
 
 def test_find_schema_terms() -> None:
@@ -435,6 +457,7 @@ def test_markers_preserve_redirected_files() -> None:
     for args in (
         "types .",
         "layout .",
+        "schema json .",
         "describe .",
         "said . bin.fill",
         "schema-change . schema.toml",
