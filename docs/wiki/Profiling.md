@@ -39,7 +39,7 @@ The report separates rule code, measurements, engine calls, startup and overhead
 
 ## A whole folder
 
-**This is an experiment, and it can change or go.** Give `lox profile` a folder to see what its rules ask twice on one map, and the most that sharing searches, batching or fewer modules could save.
+**This is an experiment, and it can change or go.** Give `lox profile` a folder to see what its rules ask twice on one map, and how much time sharing searches, batching or fewer modules could take away. Each number names what it counts and the one change that it limits.
 
 ```bash
 lox profile park --map map.json --text
