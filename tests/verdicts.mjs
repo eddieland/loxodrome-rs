@@ -101,18 +101,20 @@ EXAMPLES = [
   assert.deepEqual(graded.passed, ["chute.grade/A"]);
   assert.equal(graded.findings[0].limit.round_to, 0.1);
   assert.equal(graded.findings[0].measured, 3.1);
-  // Keep the custom section length unchanged when damaging the fraction.
+  // Keep the custom section length unchanged when damaging the declaration.
   for (const [original, changed, why] of [
     ['"denominator":10', '"denominator": 0', /fraction/],
     ['"denominator":10', '"denominator":-1', /u64/],
     ['"denominator":10', '"denominator":""', /u64/],
     ['"count":1,"unit"', '"count":2,"unit"', /fraction/],
     ['"format":4', '"format":3', /format 4/],
+    ['"text":"Check the grade of the ride."', '"text":"Grade","range":null', /range/],
+    ['"text":"Check the grade of the ride."', '"text":"Grade","horizon":null', /horizon/],
   ]) {
     const bad = Buffer.from(grade);
     const start = bad.indexOf(original);
     assert.ok(start >= 0, original);
-    bad.write(changed, start);
+    bad.write(changed.padEnd(original.length), start);
     const refused = await judge(layout, slopes, [bad]);
     assert.deepEqual(refused.findings, []);
     assert.match(refused.stopped[0].why, why);
@@ -133,6 +135,18 @@ EXAMPLES = [
     {id:"D", geometry:[[0,0,0],[20000,0,0]]},
     {id:"S", geometry:[[0,0,null],[1000,0,null]]},
   ]});
+  // Even an unused branch must have a valid reason before any map is read.
+  const blank = Buffer.from(modules[0]);
+  const start = blank.indexOf('"short ride"');
+  assert.ok(start >= 0);
+  blank.write('"          "', start);
+  const invalid = await judge(layout, JSON.stringify({crs:"OGC:CRS84", chute:[]}), [blank]);
+  assert.match(invalid.stopped[0].why, /texts\[/);
+
+  // Invalid map ids still appear in schema finding keys. UTF-16 reverses this pair.
+  const badIds = ["\u{10000}", "\ue000"].map(id => ({id, geometry:[0,0]}));
+  const rejected = await judge(layout, JSON.stringify({crs:"OGC:CRS84", post:badIds}), []);
+  assert.deepEqual(rejected.findings.map(f => f.key), ["schema.invalid_id/\ue000@id", "schema.invalid_id/\u{10000}@id"]);
   // Reject unknown property constraints before checking the digest or judging rows.
   const changed = JSON.parse(layout);
   const pace = changed.kinds.flatMap(k => k.properties).find(p => p.name === "pace");

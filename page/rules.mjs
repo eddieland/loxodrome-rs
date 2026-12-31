@@ -150,7 +150,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
   }
   const by = (...names) => (one, other) => {
     const name = names.find((name) => one[name] !== other[name]);
-    return name ? (one[name] < other[name] ? -1 : 1) : 0;
+    return name ? byCodePoint(one[name] ?? "", other[name] ?? "") : 0;
   };
   for (const said of [out, out.tried]) {
     if (recordPasses) said.passed.sort(byCodePoint);
