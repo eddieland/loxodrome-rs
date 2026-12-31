@@ -8,7 +8,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 
 **New in rules**
 - [Plain checks](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/plain-checks.md) in Python: `return check(start <= max_start_mm, end <= max_end_mm)`. Each limit says whether it compares the full reading or a rounded one.
-- `Pass()`, `Fail("not signed")` and `Skip("short ride")` for questions without a number, in Python, Rust and TypeScript. `--record-skips` lists what was skipped and why.
+- `Pass()`, `Fail("not signed")` and `Skip("short ride")` for questions without a number, in Python. Rust and TypeScript have only the old form. `--record-skips` lists what was skipped and why.
 - Rules about two neighbours with `each=pairs(Post, within=m(2))`. Each pair is judged once.
 - [Units](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/units.md) for slopes, speeds, areas, turns and bearings, and [heights](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/heights.md) that cannot be mistaken for lengths. Both are for plain checks in Python.
 - In a plain check a number that the rule gives a unit, such as `mm(post.depth_mm)`, keeps every digit, and only the limit rounds. A rule in the old style rounds it as before, so a rewrite can change a verdict close to a limit. The guide says [how to keep the old answer](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/rewrite-0.2.md#a-recorded-number-that-gets-its-unit-in-the-rule).
@@ -27,7 +27,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 - The [skills](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/skills.md) write rules in the new style and can rewrite old ones. Take them from this release.
 
 **Known limits**
-- A forbidden band and a count that stops at the edge of the survey have only the old form.
+- A forbidden band, a count that stops at the edge of the survey, a reading that could only be smaller, and an unfinished count in a rule with several limits have only the old form.
 - `lox fuzz` against a compiled old rule counts a new `Skip` as a difference. The guide has a way round it.
 - Do not give a helper file and a folder the same name, such as `words.py` beside `words/`. Python reads the folder and `lox judge` the file, so a rule can pass wrongly.
 - `lox check` compiles a rule but runs its examples as Python only. `lox try` and `lox judge` run them in the compiled rule too.

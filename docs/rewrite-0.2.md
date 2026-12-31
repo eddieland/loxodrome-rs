@@ -26,7 +26,7 @@ Two things to know even if you rewrite nothing.
 | --- | --- | --- |
 | Limit | `limit=AtMost("max_mm", Length, value=300, why="…")` | `max_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), why="…")` |
 | Further limits | `numbers=[AtMost(…)]` and `also("name", reading)` | More parameters, and one `check` with a comma |
-| Other numbers | `numbers=[Input(…)]` and `setting("name", Length)` | `name: Length = setting(mm(5), why="…")` |
+| Other numbers | `numbers=[Input(…)]` and `setting("name", Length)` | `name: Length = setting(mm(5), why="…")`, a count `floors: int = setting(1, why="…")` |
 | Answer | `Measured(reading)` | `check(reading <= max_mm)` |
 | Pin | `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
 | Nothing to compare | `Measured.nothing()` | `Skip("reason")`. In a rule that uses `emit`, always `Done()` |
@@ -249,6 +249,8 @@ def chute_run(
 - **Settings.** A setting takes neither `round_to` nor `exact`. Compare it as
   the old rule did. If that said `.rounded("mm")`, keep it, in a reading too.
 - **Exceptions.** `When` stays, and its limits get units too.
+- **A constant reading** is compared like any other. `return Measured(mm(0))` becomes
+  `return check(mm(0) >= min_room_mm)`.
 - **Skips.** Each `Measured.nothing()` becomes a `Skip`. Only a rule that uses
   `emit` [says `Done()`](#findings-on-several-things) there.
   `--record-skips` lists them. Neither form counts as a pass.
@@ -350,7 +352,7 @@ def permit_signed(permit: Permit) -> Result:
 This is the one rewrite that changes what a finding says. It carries
 `"reason": "not signed"` in place of `measured`, `unit` and `limit`, so
 change `fails("P", 1)` to `fails("P", "not signed")` in its examples. The
-number is gone from profiles and exceptions, and the `why` goes into
+number is gone, so take it out of profiles and exceptions too. The `why` goes into
 the docstring. If something still reads `measured` or sets the number,
 keep a count and write `check(int(not permit.signed) <= max_unsigned)`.
 
@@ -393,7 +395,8 @@ a rule, so `if not chute.is_wet:` is followed by `return Done()` too. `emit` has
 to stand in the rule itself. If a helper sent the answers, move the `emit`
 into the rule and let the helper return `Checked`. Keep each `lambda`, because it keeps a gap
 on its own frame. For one answer at each of several places, a third argument
-`emit(frame, lambda: …, place)` becomes `along=place`. A check with several
+`emit(frame, lambda: …, place)` becomes `along=place`. If the helper also chose the
+place, choose it in the rule: `emit(post, lambda: _deep(post, place, min_mm), along=place)`. A check with several
 limits goes into a [helper](#a-helper) first.
 
 ### A link, a pin and a second place
@@ -473,6 +476,10 @@ replaces `reach` and `horizon`. The new distance is the shorter of the two
 that the ends measure, so a reading can move by about a micrometre and a
 pair right at a limit can [change its verdict](plain-checks.md#judge-a-pair).
 
+The reading need not be `distance(…)`. With `gap = nearest_gap(post, other).min()`
+write `check(gap.value >= min_apart_mm, at=gap.at)`, and take for `within` what
+`near` had.
+
 If not one verdict may change, keep the loop. Leave `near`, `reach` and
 `post.precedes(other)` as they are, write
 `emit(other, check(post.distance_to(other) >= min_apart_mm, other=other))`
@@ -522,7 +529,9 @@ def chute_wet(
 Do not turn a skip into a gap or a gap into a skip on the way, even where
 the old choice looks wrong. That changes the rule, and its owner decides it.
 `raise NoVerdict(…)` still works in a helper that returns a number or a place.
-Leave it there.
+Leave it there. In the rule itself it becomes `return Gap(…)`, in a loop with `emit`
+too. Both take back what was sent before and leave one gap. Only a gap inside the
+`lambda` stays on its own partner.
 
 ### A count that could be larger
 
@@ -567,11 +576,22 @@ def post_signs(post: Post, max_signs: AtMost[int] = limit(1, why="More than one 
     return check(signs <= max_signs)
 ```
 
+`could_grow` is `.lower_bound(…)`: the reading can only be larger. It takes a `check`
+with one comparison. A distance to the nearest of several can only shrink when one is
+unknown. That was `.upper_bound(…)`, and it has no new form.
+
 ### A helper
 
 A helper that only measures stays as it is. So does a call such as
 `frame.name_in_finding()`. One that returned `Measured`
 returns `Checked` and takes the limit, with the same type as in the rule.
+
+- **It must stand in the file of the rule** to take a limit. One in another file
+  returns the reading and the place, `-> tuple[Length, Place]`, and the rule itself
+  says `return check(reading <= max_mm, at=place)`.
+- **`-> Result` if it can also skip or give a gap.** `Checked` promises a `check` on
+  every path.
+- **Give it each argument once and in order**, without names. It has no defaults.
 
 Old
 
@@ -612,6 +632,7 @@ nothing asks you to change them.
 
 - `Band`, a forbidden band around a level.
 - `.upper_bound(…)`, and `.so_far()` after an incomplete search.
+- `.lower_bound(…)` in a rule with several limits. `could_grow` takes one comparison.
 - A path that compares only some of the limits. A new `check` compares all
   of them each time.
 
@@ -727,7 +748,8 @@ limit has `round_to=mm(1)`, take 599.4999996 and 600.4999996.
 
 It counts each new `Skip` and `Fail` as a difference. For a rule with a `Skip`
 save this as `before.py` in `park/` instead. It judges each drawn map with
-the old folder and compares only findings.
+the old folder and compares only findings, also those of a rule on trial. If the
+old rule stops or does not build, it says so and fuzz ends with exit 2.
 
 ```python
 """Judge one map from `lox fuzz` with the old folder. Print what it found for one rule."""
@@ -736,18 +758,30 @@ import json
 import subprocess
 import sys
 
-folder, rule = sys.argv[1:]
+folder, rules, rule = sys.argv[1:]
 with open(f"{folder}/fuzz.json", "wb") as file:
     file.write(sys.stdin.buffer.read())
-judge = ["lox", "judge", ".", "--map", "fuzz.json", "--json", "--make"]
-report = json.loads(subprocess.run(judge, cwd=folder, check=True, stdout=subprocess.PIPE).stdout)
-print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{rule}/")]))
+judge = ["lox", "judge", rules, "--map", "fuzz.json", "--json", "--make"]
+report = json.loads(subprocess.run(judge, cwd=folder, stdout=subprocess.PIPE).stdout)
+# A rule with trial = true reports under `tried`.
+parts = (report, report["tried"])
+for part in parts:
+    for one in part["stopped"]:
+        if one["rule"] == rule:
+            sys.exit(f"the old {rule} stopped: {one['why']}")
+if rule not in report["builds"]:
+    sys.exit(f"{folder} has no {rule} that builds")
+print(json.dumps([one for part in parts for one in part["findings"] if one["key"].startswith(f"{rule}/")]))
 ```
 
 ```sh
 cd park
-lox fuzz rules/chute_run.py --against 'cmd:python before.py ../before chute.run' --seconds 100
+lox fuzz rules/chute_run.py --against 'cmd:python before.py ../before . chute.run' --seconds 100
 ```
+
+Its three words are the old folder, what `lox judge` takes there, and the rule. With
+imports from the package `park`, put `before.py` beside `park/`, run fuzz from there and
+write `before.py ../before park chute.run`.
 
 If fuzz finds something, look at `check` under `failure`. Only `against` speaks
 about the rewrite. For any other, run fuzz on the old rule alone. If that
@@ -816,6 +850,12 @@ The words do not always name the cause, so the last column says what to write.
 | `.at(place)` or `.show(end=place)` after `check(…)` | `this check(…) is not returned, so nobody sees it` | `check(…, at=place, end=other)`, all inside |
 | `distance = post.distance_to(other)` | `write from loxodrome.rules import distance above @rule and keep that name` | Another name for your variable. You need no import |
 | `most: int` in a helper | `max_posts is AtMost[int]. Give most in _posts(…) that type to pass it on` | `most: AtMost[int]` |
+| `_posts(end, most=max_posts)` | `write -> Result on _posts to return a decision, skip or gap` | `_posts(end, max_posts)`, each argument in order and without its name. Keep `-> Checked` |
+| `more: int = 0` in a helper that takes a limit | `pass each helper argument once in order, including its limits` | No default. Give the value in the call |
+| `posts(end, max_posts)` from another file | `max_posts is a limit. Compare a reading with it inside check(…)` | `count, place = posts(end)` and `check(count <= max_posts, at=place)` in the rule |
+| `return Skip("no post")` in a helper `-> Checked` | `Incompatible return value type (got "Skip", expected "Checked")` | `-> Result` on the helper |
+| `Gap(WHY, chute)` with a constant | `give Gap a literal reason, such as Gap("cannot_measure", chute)` | The text itself |
+| `limit(MOST, …)` with a constant | `max_rope_m: write the number itself, such as mm(1500)` | `limit(m(10), …)`. Share a number in a [file](#numbers-in-a-file) |
 | `emit(…)` in a rule about pairs | `pairs sends each answer. Return a check instead of calling emit` | `return check(…, other=other)` |
 | `reach=` beside `pairs` | `within sets the search bounds for pairs. Leave out reach and horizon` | `within` alone |
 | `within` below the limit or its range | `Increase within or lower min_apart_mm` | A larger `within` |
@@ -827,12 +867,13 @@ The words do not always name the cause, so the last column says what to write.
 | `within=2` | ``` `reach` is a length ``` | `within=m(2)` |
 | `fails("C", 11)` for a length | `Give it the unit: m(11)` | `fails("C", m(11))` |
 | `fails("P", 1)` for a `Fail` | `Expect that reason in place of the number` | `fails("P", "not signed")` |
+| `.breaking("max_unsigned")` after it | `leave out .breaking(…) and .within(…)` | The reason alone |
 | `-> Measured` on a yes or no | `write the literal value here or use a shared number` | `-> Result` |
 
 Local variables must not be called
 `limit`, `check`, `distance` or `m` either, whatever the old rule called them.
 
-Nothing stops these. Only the comparison of the reports shows them.
+No refusal stops these, and your examples can miss them. Compare the reports.
 
 - Two limits in the other order. The finding names the other one.
 - Two readings in the other order. The gap names the other thing.
@@ -843,7 +884,10 @@ Nothing stops these. Only the comparison of the reports shows them.
 - `at=` where the old rule had no pin.
 - `emit(frame, check(…))` where the old rule had a `lambda`. A gap on one
   frame then takes all answers of the post.
-- A count that became `Fail` while a profile still sets its number.
+
+A profile that still sets the number of a rule that now says `Fail` stops that rule. `lox judge` says
+``there is no `max_unsigned` here`` and ends with exit 1. Take the number out of the
+profile, or keep the count.
 
 ## Units and heights
 

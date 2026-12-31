@@ -152,6 +152,49 @@ def test_only_the_new_rules_name_their_skips(place: Path) -> None:
 needs_units = pytest.mark.skipif(not hasattr(loxodrome.rules, "pct"), reason="the new form rounds until units are here")
 
 
+COUNTS = """from loxodrome.rules import Place
+from kinds import Post
+
+
+def carried(post: Post) -> tuple[int, Place]:
+    return len(post.carries), post.place()
+"""
+
+
+def test_the_shapes_that_the_guide_only_describes(place: Path, tmp_path: Path) -> None:
+    whole = json.loads((PARK / "map.json").read_text())
+    (tmp_path / "map.json").write_text(json.dumps(whole))
+    # A post that nobody measured, at the start of the frames K and L.
+    whole["post"].append({"id": "new", "geometry": [0, 0]})
+    (tmp_path / "gap.json").write_text(json.dumps(whole))
+    names = {file.name.partition(".")[0] for file in (PARK / "lines").iterdir()}
+    said: dict[str, dict[str, Any]] = {}
+    for side in ("old", "new"):
+        folder = tmp_path / side
+        (folder / "rules").mkdir(parents=True)
+        shutil.copy(PARK / "schema.toml", folder)
+        (folder / "counts.py").write_text(COUNTS)
+        for name in names:
+            text = source((PARK / "lines" / f"{name}.{side}.txt").read_text())
+            helper = "from counts import carried\n" if name == "post_carry" else ""
+            (folder / "rules" / f"{name}.py").write_text(helper + text)
+        for name in ("map", "gap"):
+            text = lox(folder, "judge", ".", "--map", f"../{name}.json", "--record-passes", "--json", status=4)
+            (tmp_path / f"{side}.{name}.json").write_text(text)
+            said[name] = json.loads(text)
+    shutil.copy(place / "same.py", tmp_path)
+    for name, report in said.items():
+        status, text = same(tmp_path, f"old.{name}.json", f"new.{name}.json")
+        assert status == 0, text
+        assert report["builds"].keys() == {name.replace("_", ".") for name in names}
+        assert {one["rule"] for one in report["findings"]} >= report["builds"].keys() - {"frame.sunk"}
+    keys = {name: {one["key"] for one in report["findings"]} for name, report in said.items()}
+    # A gap in the loop takes back the finding on B. One inside the lambda does not.
+    assert "frame.sunk/L@B" in keys["map"] - keys["gap"]
+    assert {"frame.sunk/K", "frame.sunk/L"} <= {one["key"] for one in said["gap"]["gaps"]}
+    assert any(key.startswith("frame.foot/L@B") for key in keys["gap"])
+
+
 def findings(folder: Path) -> dict[str, float]:
     text = lox(folder, "judge", ".", "--map", "../map.json", "--json", status=4)
     said = json.loads(text)
@@ -246,14 +289,12 @@ def test_a_column_holds_only_the_kinds_of_the_last_release(tmp_path: Path, kind:
     assert result.returncode and f'holds "{kind}"' in result.stdout + result.stderr
 
 
-def fuzz(root: Path, rule: str, status: int) -> dict[str, Any]:
-    against = f"cmd:{sys.executable} before.py ../before {rule}"
-    file = f"rules/{rule.replace('.', '_')}.py"
-    text = lox(
-        root / "park", "--json", "fuzz", file, "--against", against, "--seed", "17", "--cases", "6", status=status
-    )
-    said: list[dict[str, Any]] = json.loads(text)["rules"]
-    return said[0]
+def fuzz(folder: Path, rule: str, status: int, rules: str = ".") -> dict[str, Any]:
+    against = f"cmd:{sys.executable} before.py ../before {rules} {rule}"
+    file = f"{rules}/rules/{rule.replace('.', '_')}.py"
+    text = lox(folder, "--json", "fuzz", file, "--against", against, "--seed", "17", "--cases", "6", status=status)
+    said: dict[str, Any] = json.loads(text)
+    return said["rules"][0] if status < 2 else said
 
 
 def test_fuzz_compares_with_the_old_module(place: Path) -> None:
@@ -264,15 +305,51 @@ def test_fuzz_compares_with_the_old_module(place: Path) -> None:
 
 def test_fuzz_compares_with_the_old_folder(place: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:{Path('/usr/bin')}:/bin")
-    said = fuzz(place, "chute.run", 0)
+    said = fuzz(place / "park", "chute.run", 0)
     assert said["checks"]["against"] == 6 and not said["faulty"]
     file = place / "park" / "rules" / "post_depth.py"
     right = file.read_text()
     try:
         file.write_text(right.replace("mm(600)", "mm(601)"))
-        fuzz(place, "post.depth", 1)
+        fuzz(place / "park", "post.depth", 1)
     finally:
         file.write_text(right)
+
+
+def test_fuzz_sees_a_trial_a_package_and_an_old_rule_that_stopped(
+    place: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:{Path('/usr/bin')}:/bin")
+    trial = ("version=1", "version=1, trial=True")
+
+    def lay(name: str, rules: str, *edits: tuple[str, str], old: str = "", new: str = "") -> Path:
+        """One rule in the old folder and in the new one, with the same edits in both and a line of its own in each."""
+        for side, line in (("before", old), ("park", new)):
+            folder = tmp_path / name / side / rules
+            (folder / "rules").mkdir(parents=True)
+            shutil.copy(PARK / "schema.toml", folder)
+            text = (place / side / "rules" / "post_depth.py").read_text()
+            for was, now in (*edits, ("    return ", f"{line}    return ")):
+                assert was in text
+                text = text.replace(was, now, 1)
+            (folder / "rules" / "post_depth.py").write_text(text)
+        shutil.copy(place / "park" / "before.py", tmp_path / name / "park")
+        return tmp_path / name / "park"
+
+    # The examples end at 600 mm, so both load. The old one stops at a deeper post.
+    twice = "    if post.depth > mm(600):\n        emit(post, Measured(post.depth))\n        emit(post, Measured(post.depth))\n"
+    words = ("from loxodrome.rules import ", "from loxodrome.rules import Skip, emit, ")
+    jobs = [
+        (lay("trial", ".", trial), 0, "."),
+        (lay("wrong", ".", trial, words, new='    if post.depth < mm(599):\n        return Skip("low")\n'), 1, "."),
+        (lay("package", "yard", ("from kinds", "from yard.kinds")), 0, "yard"),
+        (lay("stopped", ".", trial, words, old=twice), 2, "."),
+    ]
+    with ThreadPoolExecutor(2) as pool:
+        said = list(pool.map(lambda job: fuzz(job[0], "post.depth", job[1], job[2]), jobs))
+    assert said[0]["checks"]["against"] == said[2]["checks"]["against"] == 6
+    assert said[1]["failure"]["check"] == "against"
+    assert "the old post.depth stopped" in json.dumps(said[3])
 
 
 # The file, what stands there and what somebody writes in its place, in the order of the table in the guide.
@@ -304,6 +381,16 @@ WRONG = [
     ("post_room", "at=frame.nearest(post.place()))", "at=frame.nearest(post.place())).show(end=post.place())"),
     ("chute_rope", "return check(chute", "distance = chute.length()\n    return check(chute"),
     ("frame_ends", "most: AtMost[int]", "most: int"),
+    ("frame_ends", "max_posts)\n", "most=max_posts)\n"),
+    ("frame_ends", "most: AtMost[int])", "most: AtMost[int], more: int = 0)"),
+    ("frame_ends", "return _posts(", "return posts("),
+    (
+        "frame_ends",
+        "    return check(",
+        '    if not near(Post, end, meters(1)):\n        return Skip("no post")\n    return check(',
+    ),
+    ("chute_wet", 'Gap("cannot_measure"', "Gap(WHY"),
+    ("chute_rope", "limit(m(10)", "limit(MOST"),
     ("post_pair", "return check", "emit(other, check(distance(post, other) >= min_apart_mm))\n    return check"),
     ("post_pair", "within=m(2))", "within=m(2)), reach=m(2)"),
     ("post_pair", "within=m(2))", "within=m(1))"),
@@ -315,6 +402,7 @@ WRONG = [
     ("post_pair", "within=m(2))", "within=2)"),
     ("chute_rope", 'fails("C", meters(11)', 'fails("C", 11'),
     ("permit_signed", 'fails("P", "not signed")', 'fails("P", 1)'),
+    ("permit_signed", 'fails("P", "not signed")', 'fails("P", "not signed").breaking("max_unsigned")'),
     ("permit_signed", "-> Result", "-> Measured"),
 ]
 

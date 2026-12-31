@@ -27,25 +27,27 @@ The [bin rule](bin.md) once read like this.
 | The same with `exact=True` | `limit(mm(300), exact=True, why="…")` |
 | `limit=AtMost("max_posts", value=2, why="…")` | `max_posts: AtMost[int] = limit(2, why="…")` |
 | `numbers=[AtMost("max_end_mm", …)]` with `also("max_end_mm", end)` | A second parameter, and `check(start <= max_start_mm, end <= max_end_mm)` |
-| `numbers=[Input("min_run_mm", …)]` with `setting("min_run_mm", Length)` | `min_run_mm: Length = setting(mm(1000), why="…")` and the name itself |
+| `numbers=[Input("min_run_mm", …)]` with `setting("min_run_mm", Length)` | `min_run_mm: Length = setting(mm(1000), why="…")` and the name itself. A count is `floors: int = setting(1, why="…")` |
 | `range=(700, 900)`, `limits={"max_mm": 450}` | `range=(mm(700), mm(900))`, `limits={"max_mm": mm(450)}` |
 | `-> Measured` and `return Measured(reading)` | `-> Result` and `return check(reading <= max_mm)` |
 | `.at(place).show(end=other)` | `check(…, at=place, end=other)` |
 | `return Measured.nothing()` in a rule without `emit` | `return Skip("short ride")` |
 | `return Measured.nothing()` in a rule with `emit`, on every path | `return Done()` |
 | `emit(other, lambda: Measured(reading), place)` | `emit(other, lambda: check(reading <= max_mm), along=place)` |
-| `raise NoVerdict("cannot_measure", bin)` | `return Gap("cannot_measure", bin)`. In a helper that returns a number or a place the `raise` stays |
-| `Measured(n).lower_bound("missing_value", bin)` | `check(n <= max_n, could_grow=Gap("missing_value", bin))` |
+| `raise NoVerdict("cannot_measure", bin)` | `return Gap("cannot_measure", bin)`, in a loop with `emit` too. In a helper that returns a number or a place the `raise` stays |
+| `Measured(n).lower_bound("missing_value", bin)` | `check(n <= max_n, could_grow=Gap("missing_value", bin))`, with one limit only |
 | `Measured(int(not permit.signed))` against 0 | No limit, and `Pass()` or `Fail("not signed")` |
 | `near` with `post.precedes(other)` | `each=pairs(Post, within=m(2))`, or keep the loop |
-| A helper that returns `Measured` | It returns `Checked` and takes the limit as `most: AtMost[Length]` |
-| A helper that calls `emit` | Move the `emit` into the rule. The helper returns `Checked` |
+| A helper that returns `Measured`, in the same file | It returns `Checked` and takes the limit as `most: AtMost[Length]`. It returns `Result` if it can also skip or give a gap |
+| The same in another file | It returns the reading and the place. The rule calls `check(reading <= max_mm, at=place)` |
+| A helper that calls `emit` | Move the `emit`, and the place for `along=`, into the rule. The helper returns `Checked` |
 | Numbers in a TOML file | The file stays. Write `limit(round_to=mm(1))`, `limit(exact=True)`, `limit()` for a count or `setting()` |
 
 `AtMost` compares with `<=`, `AtLeast` with `>=`, `Below` with `<` and
 `Above` with `>`. Leave a rule in the old form if it uses `Band`,
-`upper_bound` or `so_far`, or if one of its paths compares only some of
-the limits. The new form has no words for these.
+`upper_bound` or `so_far`, `lower_bound` with several limits, or if one of its
+paths compares only some of the limits. The new form has no words for these.
+A distance that can only shrink was `upper_bound`, so `could_grow` is wrong for it.
 
 ## Keep the verdicts
 
@@ -66,7 +68,7 @@ the limits. The new form has no words for these.
 - **Skip or gap.** A skip stays a skip and a gap stays a gap.
 - **Numbers in a file** stay there, with ranges, exceptions and shared names.
 - **Everything else** stays, `frame.name_in_finding()` included. A constant
-  reading such as `mm(0)` goes into `check` like any other.
+  reading goes into `check` like any other, `check(mm(0) >= min_room_mm)`.
 - **Measurements** stay, `chute.geometry.height_at(place)`, `nearest_gap`, `heights`
   and `.distance_to(…)` included. So do `reach=`, `horizon=` and an `emit`
   without a `lambda`.
@@ -77,6 +79,7 @@ the limits. The new form has no words for these.
   by about a micrometre, and a gap on one pair takes all answers of its
   first thing. If no verdict may move or the old rule reads a field inside
   the `lambda`, keep `near` and `precedes` and change only the answer.
+  A reading from `nearest_gap` fits `pairs` too, with `at=gap.at`.
 
 ## One rule at a time
 
@@ -156,7 +159,8 @@ that gets its unit in the rule. For `Weight(bin.load_kg, "kg")` and a limit of 2
 put rows with 199.6, 200.4 and 200.5 into a copy of your map and judge it with both.
 It counts a new `Skip` or `Fail` as a difference. For a rule with a `Skip` save
 this beside `schema.toml`. It judges each drawn map with the folder `old/`
-and compares findings alone. A new `Fail` has only the reports to go by.
+and compares findings alone, also of a rule on trial. An old rule that stopped is an
+error, not an empty list. A new `Fail` has only the reports to go by.
 
 `before.py`
 
@@ -167,17 +171,28 @@ import json
 import subprocess
 import sys
 
-folder, rule = sys.argv[1:]
+folder, rules, rule = sys.argv[1:]
 with open(f"{folder}/fuzz.json", "wb") as file:
     file.write(sys.stdin.buffer.read())
-judge = ["lox", "judge", ".", "--map", "fuzz.json", "--json", "--make"]
-report = json.loads(subprocess.run(judge, cwd=folder, check=True, stdout=subprocess.PIPE).stdout)
-print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{rule}/")]))
+judge = ["lox", "judge", rules, "--map", "fuzz.json", "--json", "--make"]
+report = json.loads(subprocess.run(judge, cwd=folder, stdout=subprocess.PIPE).stdout)
+# A rule with trial = true reports under `tried`.
+parts = (report, report["tried"])
+for part in parts:
+    for one in part["stopped"]:
+        if one["rule"] == rule:
+            sys.exit(f"the old {rule} stopped: {one['why']}")
+if rule not in report["builds"]:
+    sys.exit(f"{folder} has no {rule} that builds")
+print(json.dumps([one for part in parts for one in part["findings"] if one["key"].startswith(f"{rule}/")]))
 ```
 
 ```sh
-lox fuzz rules/bin_fill.py --against 'cmd:python before.py old bin.fill' --cases 12
+lox fuzz rules/bin_fill.py --against 'cmd:python before.py old . bin.fill' --cases 12
 ```
+
+Its three words are the old folder, what `judge` takes there, and the rule. With
+imports from the package `mill`, run it beside `mill/` and write `mill` for the dot.
 
 Give a longer search more time with `--seconds 100`. If fuzz fails, read
 `check` under `failure`. Only `against` speaks about the rewrite. For any
@@ -206,6 +221,14 @@ Report it and go on with `--skip` and the name of that check.
 - “is not returned, so nobody sees it”. `.at(…)` or `.show(…)` stands after
   the `check`. Write `at=place` inside.
 - “it needs `severity`”. Take it from the old file, not from the message.
+- “give Gap a literal reason”, “write the number itself”. The reason and the
+  limit stand there as written, not under the name of a constant.
+- “pass each helper argument once in order”. No names and no defaults in a call
+  that hands on a limit.
+- “is a limit. Compare a reading with it inside check(…)”. The limit goes to a helper
+  in another file. Let that return the reading.
+- “there is no `max_unsigned` here”. A profile still sets the number of a rule
+  that now says `Fail`. Take it out of the profile, or keep the count.
 - “in place of the number”. The rule says `Fail`, so the example expects its
   reason, `fails("P", "not signed")`.
 
