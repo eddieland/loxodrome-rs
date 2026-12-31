@@ -172,7 +172,8 @@ Replay compares answers. Explain diagnoses a key even when it failed a limit.
 If several rules share an id, judge and report set all of them aside with
 exit 1. Explain exits 2 and names the files, unless `--rule` chooses one.
 Beside sources a compiled module in `rules/` counts only for the Rust or
-TypeScript rule of the same name. Judge and explain ignore any other.
+TypeScript rule of the same name. Judge and explain ignore any other. Without its
+module such a rule has no known id: explain answers without it and says so.
 
 ## Design references
 

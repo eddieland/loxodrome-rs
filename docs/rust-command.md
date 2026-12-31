@@ -234,9 +234,11 @@ has only the features `std`, `help`, `usage`, `error-context` and
   that judge does not run.
 - **`explain` counts the rules that judge takes**, in both programs. A module
   in `rules/` speaks for the Rust or TypeScript source beside it. Without that
-  module a source counts if its text has the id in quotes. Any other module in
+  module nobody can know its id, so it refuses no call. The answer names such
+  files in `left_out` and in the text, also beside a pass. Any other module in
   a folder with sources is left over and does not count, so its key is that of
-  an unknown rule. Name such a module with `--rule`.
+  an unknown rule. Name such a module with `--rule`. `lox report` still
+  judges one that has an id of its own.
 - **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
   or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
   schema.

@@ -59,6 +59,9 @@ pub fn context(result: &Value) -> Vec<String> {
   if truthy(&result["warning"]) {
     out.push(format!("Warning · {}", plain(&result["warning"])));
   }
+  if truthy(&result["left_out"]) {
+    out.push(format!("Warning · {}", plain(&result["left_out"]["why"])));
+  }
   if truthy(&result["trial"]) {
     out.push("On trial. This result does not count.".into());
   }
