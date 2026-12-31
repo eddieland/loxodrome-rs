@@ -22,7 +22,12 @@ class TestLimitHint(TestCase):
                 for bad in (False, True, None, 2.5, "2"):
                     reject("pers", bad)
                 for number in ("nan", "inf", "-inf"):
-                    reject("max_gpa_mm", Length.of_base(float(number)))
+                    with self.assertRaisesRegex(OverflowError, "below 2\\^53"):
+                        Length.of_base(float(number))
+                    # Simulate a broken reading from outside the constructors.
+                    bad_gap = mm(0)
+                    bad_gap._base = float(number)
+                    reject("max_gpa_mm", bad_gap)
                 reject("pers", 0, "Did you mean 'pears'?")
                 reject("max_gpa_mm", mm(3), "Did you mean 'max_gap_mm'?")
                 reject("pers", mm(3))
@@ -32,7 +37,9 @@ class TestLimitHint(TestCase):
                 with self.assertRaisesRegex(
                     SchemaError, "^Supply a finite number for the additional reading max_gap_mm$"
                 ):
-                    also("max_gap_mm", Length.of_base(float("nan")))
+                    bad_gap = mm(0)
+                    bad_gap._base = float("nan")
+                    also("max_gap_mm", bad_gap)
                 _numbers.set((gap, AtMost("max_gas_mm", Length), Input("pears")))
                 reject("max_gaa_mm", mm(3))
                 reject("pers", 2)

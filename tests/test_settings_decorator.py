@@ -46,7 +46,9 @@ def test_subclass_with_its_own_value(tmp_path: Path, name: str) -> None:
     file.write_text(
         file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", f"limit={name}(value=")
     )
-    assert "ok    frame.posts" in command(tmp_path, "check", PARK)
+    said = json.loads(command(tmp_path, "said", PARK, "frame.posts"))
+    assert said["rule"]["limit"]["value"] == 2
+    check_refusal(tmp_path, "frame.posts")
 
 
 # Compare hand-written settings with the published park files.
@@ -316,7 +318,9 @@ def test_count_is_not_a_length_even_with_a_unit_in_its_name(tmp_path: Path) -> N
 )
 def test_received_settings_at_the_literal(tmp_path: Path, change: str, field: str, before: str, after: str) -> None:
     file = inline(park(tmp_path, "chute_run"))
-    source = file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500)")
+    source = (
+        file.read_text().replace("value=2000", "value=mm(2000)").replace("1500, 2500", "1500,\n        mm(2500),\n    ")
+    )
     source = source.replace("], limits=", "],\n        limits=")
     setup = "from loxodrome.rules import Below, meters\noriginal, condition, declare, extra = mm, When, rule, Input\n"
     source = source.replace("@rule(", f"{setup}{change}\n@rule(")
@@ -340,9 +344,21 @@ def When(where, *, limits):
 """
     source = file.read_text().replace("@rule(", helper + "@rule(")
     file.write_text(source + f'\ncaptured["max_gap_mm"] = {later}\n')
-    result = command(tmp_path, "check", PARK, status=int(restore))
     if restore:
+        result = command(tmp_path, "check", PARK, status=1)
         assert "200 in the source" in result and "received 1900" in result
+    else:
+        said = json.loads(command(tmp_path, "said", PARK, "post.near"))
+        assert said["rule"]["exceptions"][0]["limit"]["count"] == 200
+        check_refusal(tmp_path, "post.near")
+
+
+def check_refusal(tmp_path: Path, name: str) -> None:
+    # These Python declarations work, but the fixtures fail strict typing or Ruff.
+    checked = command(tmp_path, "check", PARK, status=1)
+    judged = command(tmp_path, "judge", PARK, "--map", (PARK / "results.json").resolve(), "--json", status=1)
+    [stop] = json.loads(judged)["stopped"]
+    assert stop["rule"] == name and f"FAILS {name}:" in checked and stop["why"] in checked
 
 
 def test_compare_before_compile_and_cache_reuse(tmp_path: Path) -> None:

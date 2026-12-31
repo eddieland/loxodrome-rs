@@ -1,0 +1,18 @@
+@rule("post.floors", version=1, severity="warning")
+def post_floors(
+    post: Post,
+    min_depth_mm: AtLeast[Length] = limit(mm(600), round_to=mm(1), why="Below the frost"),
+    min_frames: int = setting(1, why="An empty post carries nothing"),
+) -> Result:
+    """Does a post that carries something reach deep enough?"""
+    if len(post.carries) < min_frames:
+        return check(mm(0) >= min_depth_mm)
+    return check(post.depth >= min_depth_mm)
+
+
+FRAME = draw(Frame, "F", [(0, 0), (4, 0)], posts=["P"])
+EXAMPLES = [
+    Example("Deep", [FRAME, draw(Post, "P", [(0, 0)], depth=mm(600))]),
+    Example("Low", [FRAME, draw(Post, "P", [(0, 0)], depth=mm(599))], fails("P", mm(599), at=(0, 0))),
+    Example("Empty", [draw(Post, "P", [(0, 0)], depth=mm(600))], fails("P", mm(0), at=(0, 0))),
+]

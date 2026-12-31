@@ -59,7 +59,7 @@ def snapshot(values: dict[str, Any], units: dict[str, Any] | None = None) -> dic
             if value.word == "mm":
                 result[path] = f"{int(value.count) * 1000} um"
             else:
-                kind = Length if value.word in plain.UNITS else units[value.word]
+                kind = plain.UNITS[value.word].kind if value.word in plain.UNITS else units[value.word]
                 visit(path, kind(value.count, value.unit))
         elif type(value) is Length:
             base = value._base
@@ -117,7 +117,10 @@ class Settings:
             # The engine supplies a file template. For Python show the decorator first.
             message, template, _ = message.partition(" The smallest file is")
             if template:
-                message += ' Set value=… and why="…" on the limit and severity="warning" on @rule.'
+                hint = ' Set value=… and why="…" on the limit and severity="warning" on @rule.'
+                if "`severity`" in message:
+                    hint = " Write the severity of the old rule on @rule. It stood in its .toml file."
+                message += hint
             if not self.lines:
                 raise SchemaError(f"{source}: {message} Or use {self.path}.") from None
             # A severity in a When can differ from the default.
@@ -216,6 +219,12 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                 plain.is_call(v, "limit") for v in judge.args.defaults
             ):
                 try:
+                    for arg in judge.args.args:
+                        of = imports.get(plain.name(arg.annotation) or "")
+                        if of and of.name == "Height":
+                            plain.no(
+                                arg, f"Use Length for a setting. For a height above the datum, write Height({arg.arg})."
+                            )
                     signature = plain.read(
                         tree, judge, call, None if side is None else bool(side.text.strip()), literal
                     )
@@ -235,7 +244,11 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                                 f"{file}:{number.arg.lineno}: {key} has no number, here or in a .toml file"
                             )
                     if any(item.arg in (*OPTIONS, "exceptions") for item in call.keywords):
-                        raise SchemaError(f"{file}:{call.lineno} and {beside} both supply settings. Keep one.")
+                        raise SchemaError(
+                            f"{file}:{call.lineno} and {beside} both supply settings. "
+                            "Take severity, trial, when and exceptions off @rule, or move all of the file here and "
+                            "delete it."
+                        )
                     literal.check_decimals()
                     result = side
                 else:
@@ -259,6 +272,9 @@ def read(file: Path, source: bytes | None = None) -> Settings:
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
                 _check_imports(file, tree, call, imports)
                 literal.millimetres = set()
+                answers = {"check", "Pass", "Fail"}.intersection(imports)
+                if not numbers and any(plain.is_call(node, *answers) for node in ast.walk(judge)):
+                    raise SchemaError(f"{file}:{judge.lineno}: a plain check returns Result. Write -> Result here")
                 return _inline(literal, call, numbers)
         if len(calls) > 1:
             raise SchemaError(f"{file}:{calls[1][1].lineno}: move this @rule to its own file. Write one in each file")

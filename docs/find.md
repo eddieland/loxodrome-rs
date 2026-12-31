@@ -1,7 +1,7 @@
 # Find a rule or measurement
 
-Start with the field the rule would need. To ask about a speed limit on a lane,
-use `lox find FOLDER Lane.speed_limit`. In the invented park, try
+Start with the field the rule would need. To ask about the depth of a pit,
+use `lox find FOLDER Pit.depth`. In the invented park, try
 
 ```sh
 lox find tests/notices Notice.words text:contains

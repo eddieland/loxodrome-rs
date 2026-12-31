@@ -1,5 +1,5 @@
 # a path without an answer
-# line 18: the rule can end here without an answer. Return one on every path
+# line 18: the rule can end here without an answer. Add return Skip("why there is nothing to compare")
 # seen by mypy: yes
 from tests.park.kinds import Chute
 from loxodrome.rules import AtMost, Gap, Result, check, height_at, limit, rule

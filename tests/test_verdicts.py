@@ -242,7 +242,7 @@ def test_cannot_return_another_answer_after_emit(tmp_path: Path, end: str) -> No
     source = CROSSINGS.replace("return Done()", f"return {end}")
     file = tmp_path / "visits.py"
     file.write_text(source)
-    with pytest.raises(SchemaError, match=r"emit.*end it with Done\(\)"):
+    with pytest.raises(SchemaError, match=r"emit.*write return Done\(\)"):
         settings.read(file)
 
 
@@ -263,6 +263,7 @@ def test_lox_check_finds_the_emitting_rule_after_a_decorated_helper(tmp_path: Pa
 
 @cache
 def label() -> str:
+    \"\"\"Name the park.\"\"\"
     return "park"
 
 

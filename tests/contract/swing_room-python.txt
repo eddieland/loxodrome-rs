@@ -1,0 +1,19 @@
+from loxodrome.rules import AtLeast, Length, Measured, meters, near, rule
+
+from kinds import Post, Swing, sag
+
+
+@rule("swing.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(5))
+def swing_room(swing: Swing) -> Measured:
+    """Seats hang far enough apart."""
+    if swing.seats == 0:
+        return Measured.nothing()
+    room = swing.length() / swing.seats
+    if swing.age_group == "toddlers":
+        bend = sag(swing, swing.seats)
+        if bend is not None:
+            room = room + bend
+    answer = Measured(room)
+    for post in near(Post, swing, meters(5)):
+        return answer.show(post=post.place())
+    return answer

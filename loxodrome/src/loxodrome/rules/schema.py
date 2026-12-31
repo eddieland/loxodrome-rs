@@ -37,7 +37,7 @@ from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NEAREST, NoVerdict, SchemaError
 from loxodrome.rules.measure import Ground, Place, _distance, area_holds
-from loxodrome.rules.quantities import Length, Quantity
+from loxodrome.rules.quantities import _LATER, Length, Quantity
 
 _T = TypeVar("_T")
 
@@ -199,6 +199,13 @@ class Property:
             one = str
         if not isinstance(one, type) or not (issubclass(one, (Quantity, Geometry)) or one in (float, int, bool, str)):
             raise SchemaError(f"{where}: a value is a quantity, a float, an int, a bool, a str or a Literal, not {one}")
+        if one in _LATER:
+            units = typing.cast(type[Quantity], one).units
+            word = (self.unit if self.unit in units else list(units)[-1]).replace("/", "_per_")
+            raise SchemaError(
+                f"{where} holds {one.__name__}, which a column cannot do yet. "
+                f'Record holds = "number" and write {word}({self.column}) in the rule'
+            )
         self.type = one
         kind = typing.cast(Any, one)
         if issubclass(one, Geometry):

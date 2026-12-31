@@ -526,3 +526,30 @@ def test_second_distance_limit_must_fit(tmp_path: Path, count_first: bool) -> No
     with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule, profile + "1500")) as judge:
         [hit] = judge.all().findings
         assert hit["key"] == "post.pair/A@B" and hit["limit"]["name"] == "second_mm"
+
+
+@pytest.mark.parametrize(("kind", "compare", "worst"), [("AtLeast", ">=", "A@B"), ("AtMost", "<=", "B@C")])
+def test_try_reads_each_pair_on_a_map(tmp_path: Path, kind: str, compare: str, worst: str) -> None:
+    """It forces a failure to read every distance, with a limit that lies outside of the search."""
+    source = PAIR.replace("AtLeast", kind).replace(">=", compare)
+    # The probe must find a name of its own beside this one.
+    source = source.replace(
+        'why="Leave room"),',
+        'why="Leave room"),\n    limit_um: AtLeast[Length] = limit(um(0), round_to=um(1), why="So"),',
+    )
+    source = source.replace("min_apart_mm, at", "min_apart_mm, distance(post, other) >= limit_um, at")
+    source = source.replace(" rule,\n", " rule, um,\n").replace("AtLeast, Ex", "AtLeast, AtMost, Ex")
+    source = source.replace("    AtMost, Example", "    AtLeast, AtMost, Example")
+    if kind == "AtMost":
+        source = source[: source.index("EXAMPLES =")] + 'EXAMPLES = [Example("None", [])]\n'
+    _, wasm = compile_rule(tmp_path, source)
+    rows = [{"id": key, "geometry": [x, 0]} for key, x in zip("ABC", [0, 4500, 13500])]
+    files = [tmp_path / name for name in ("schema.json", "map.json", "rule.wasm")]
+    for file, given in zip(files, (SCHEMA.layout, json.dumps({"crs": "OGC:CRS84", "post": rows}), wasm)):
+        file.write_bytes(given.encode() if isinstance(given, str) else given)
+    said = json.loads(core.try_files([str(file) for file in files]))
+    assert "distance_limits" not in str(said), said
+    # The pairs over the limit and those just within it, with their real limit.
+    over, within = said["map"]["fail"], said["map"]["nearly_fail"]
+    assert len(over) + len(within) == 3 and over[-1][0] == worst
+    assert {one[2] for one in over} == {"1000 mm (min_apart_mm)"} and {one[2] for one in within} == {"1000 mm"}

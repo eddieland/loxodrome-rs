@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
 from collections.abc import Sequence
+from contextlib import chdir
 from pathlib import Path
-from typing import NoReturn, override
+from typing import TYPE_CHECKING, NoReturn, override
 
 from loxodrome import output
 from loxodrome.completion import SHELLS, script
@@ -17,6 +19,9 @@ from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
+
+if TYPE_CHECKING:
+    from loxodrome.rules.unwritten import Unwritten
 
 
 class _ShowHelp(Exception):
@@ -247,7 +252,7 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "Use zsh in place of bash, or lox completion fish --text | source.\n"
         )
     if name == "watch":
-        prefix = "JSON writes one document per line for each save. Use --once for one answer.\n"
+        prefix = f"{parser.epilog}\nJSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
@@ -329,12 +334,35 @@ def _dispatch(given: argparse.Namespace) -> int:
 
 
 def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules.unwritten import unwritten
+
+    with unwritten() as judge:
+        return _checked(given, judge)
+
+
+def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
+    from loxodrome.rules import build
     from loxodrome.rules.check import check
 
+    folder = build._relative(given.use)
+    names = [os.path.relpath(name) if name.endswith(".py") else name for name in given.rule]
+    judged = judge.checked(folder, names)
     errors: dict[Path, str] = {}
-    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
-    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
-    schema = use.schema
+    if names or judged.errors or not judged.rules:
+        # Load what judge refuses too. Its own message can be the better advice.
+        use = Use(folder) if names else Use.collect(folder, errors)
+        rules, ids, schema = [use.rule(name) for name in names] or use.rules, use.ids, use.schema
+    else:
+        rules, ids, schema = list(judged.rules.values()), judged.ids, judged.schema
+
+    def add_refusal(file: Path, wrong: list[str]) -> list[str]:
+        """Only what passed the judge's own loader, type checker and compiler can be ok."""
+        why = "" if file in judged.rules else judged.errors.get(file, "not checked, give its path")
+        if why:
+            after = " (after Ruff rewrites the file)" if file in judge.texts else ""
+            wrong = [*(text for text in wrong if text != why), why + after]
+        return [judge.named(text) for text in wrong]
+
     given.result = dict(
         schema=dict(
             name=schema.name, version=schema.version, kinds=len(schema.kinds), properties=len(schema.properties)
@@ -347,9 +375,8 @@ def _check(given: argparse.Namespace) -> int:
             flush=True,
         )
     for file, why in errors.items():
-        given.issues.append(
-            output.problem(why, "Fix the declaration and run lox check .", str(file), use.ids.get(file))
-        )
+        why = "\n      ".join(add_refusal(file, [why]))
+        given.issues.append(output.problem(why, "Fix the declaration and run lox check .", str(file), ids.get(file)))
         if not given.structured:
             print(f"FAILS {file}: {why}")
     failed = len(errors)
@@ -362,11 +389,13 @@ def _check(given: argparse.Namespace) -> int:
                 print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
             failed += 1
             continue
-        wrong = check(use.schema, rule)
+        wrong = add_refusal(rule.file, check(schema, rule))
         given.result["rules"].append(
             dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
         )
-        given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
+        with chdir(judge.project):
+            # Find an example's line in the author's text.
+            given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
         failed += bool(wrong)
         if given.structured:
             continue

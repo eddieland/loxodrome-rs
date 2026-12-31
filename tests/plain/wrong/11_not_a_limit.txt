@@ -1,5 +1,5 @@
 # something that is no comparison with a limit
-# line 20: check(…) takes comparisons with a limit from the signature, and this is none
+# line 20: check(…) takes comparisons with a limit from the signature, and this is none. Write check(reading <= max_tether_mm)
 # seen by mypy: yes
 from loxodrome.rules import Length, mm
 

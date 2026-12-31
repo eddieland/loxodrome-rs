@@ -1,0 +1,13 @@
+def _ride(start: int, end: int, staffed: bool) -> Drawn:
+    return draw(Chute, "C", geometry=[(0, 0, mm(start)), (2, 0, mm(end))], staffed=staffed)
+
+
+EXAMPLES = [
+    Example("At both limits", [_ride(2000, 300, False)]),
+    Example("Both high", [_ride(2001, 301, False)], fails("C", mm(2001), at=(0, 0)).breaking("max_start_mm")),
+    Example("High end", [_ride(2000, 301, False)], fails("C", mm(301), at=(0, 0)).breaking("max_end_mm")),
+    Example("With staff", [_ride(2000, 450, True)]),
+    Example("High even with staff", [_ride(2000, 451, True)], fails("C", mm(451), at=(0, 0)).breaking("max_end_mm")),
+    Example("Short step", [draw(Chute, "C", [(0, 0), (0.9, 0)])]),
+    Example("No heights", [draw(Chute, "C", [(0, 0), (2, 0)])], no_verdict("C", "missing_height")),
+]

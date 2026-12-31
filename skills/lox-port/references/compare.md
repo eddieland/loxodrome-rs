@@ -16,9 +16,9 @@ Here the origin is 0° east, 0° north and the point is 3 m east, 4 m north.
 ```python
 import json
 
-from loxodrome.rules import meters, position
+from loxodrome.rules import m, position
 
-print(json.dumps(position(0, 0, meters(3), meters(4))))
+print(json.dumps(position(0, 0, m(3), m(4))))
 ```
 
 This gives longitude then latitude in integer nanodegrees for
@@ -62,8 +62,8 @@ To check a passing reading use the explain command above on the kept
 run. Check `status`, `readings` and pin for each entry in `occurrences`.
 Here A passes at 800 mm. The short list in `try` (`map.nearly_fail`)
 can show the reading before rounding and omits other passes.
-For an expected skip, check the row and look for `off`
-or `no_comparison`. A missing row or rule needs investigation.
+For an expected skip, check the row and look for `skip` with its reason,
+`off` or `no_comparison`. A missing row or rule needs investigation.
 With `each`, a known empty list can schedule zero jobs. Explain on
 the first id can say `not_judged`. Check the list and all link keys
 before concluding there was nothing to compare.
