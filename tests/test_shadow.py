@@ -165,7 +165,7 @@ def test_changed_evidence_is_visible_when_readings_match() -> None:
     active = dict(cli=dict(exit=4), findings=[POST], gaps=[], stopped=[])
     candidate = dict(active, findings=[dict(POST, severity="warning")])
     result = dict(compare(active, candidate), active=active, candidate=candidate, map_digest="abc")
-    text = "\n".join(lines(result))
+    text = "\n".join(lines(result, 4))
     assert "changed" in text and "warning" in text and "error" in text
 
 

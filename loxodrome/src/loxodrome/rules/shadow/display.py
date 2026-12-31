@@ -8,9 +8,9 @@ from collections.abc import Iterator
 from .compare import Record
 
 
-def lines(result: Record) -> Iterator[str]:
+def lines(result: Record, status: int) -> Iterator[str]:
     """Show missing evidence even when neither rule produced a key."""
-    yield f"Map {result['map_digest']} · Only active findings and stops count."
+    yield f"Shadow exit {status} · Map {result['map_digest']} · Only the active judgement counts."
     if result["incomplete"]:
         yield "Comparison incomplete. Check the evidence below."
     for role in ("active", "candidate"):

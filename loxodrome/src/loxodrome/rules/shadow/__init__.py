@@ -56,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
         write_text(args.html, page(result, args.map.name, status))
         result["file"] = str(args.html)
     if not args.structured:
-        print("\n".join(lines(result)))
+        print("\n".join(lines(result, status)))
     return status
 
 

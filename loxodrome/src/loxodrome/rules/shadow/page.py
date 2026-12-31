@@ -25,7 +25,7 @@ img-src data:; style-src {_hash(style)}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · Shadow</title>{FAVICON}<style>{style}</style></head>
 <body><main><header><h1>{TITLE_MARK_SVG}Shadow · {title}</h1>
-<code>{escape(result["map_digest"])}</code><strong>Exit {status}</strong></header>
+<code>{escape(result["map_digest"])}</code><strong>Shadow exit {status}</strong></header>
 <p>Only the active judgement counts. Both folders read the same map.</p>"""
     ]
     if result["incomplete"]:

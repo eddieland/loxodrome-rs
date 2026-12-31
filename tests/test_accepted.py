@@ -122,6 +122,7 @@ def test_only_unaccepted_active_findings_set_exit_four(
     flags = ["--map", str(rows), "--accepted", str(file)]
     assert command.run(["shadow", "1493", "1494", *flags], "text", "--text") == 0
     text = capsys.readouterr().out
+    assert "Shadow exit 0" in text and "active · judge exit 4" in text
     assert "active · accepted 1 · outstanding 0" in text
     assert "candidate · accepted 0 · outstanding 1" in text
     assert "outstanding  post.near/B/P  1494 mm" in text
