@@ -94,7 +94,7 @@ fn work_of(word: &str) -> Option<Work> {
   Some(match word {
     _ if is_search(word) => Work::Search,
     "list_new" | "list_add" | "list_count" | "list_at" | "unknown" | "why" | "name" | "search_bound" | "rule_bound"
-    | "rule_also" | "emit_begin" | "emit_gap" | "emit" | "emit_show" => Work::Hand,
+    | "rule_also" | "emit_begin" | "emit_gap" | "emit" | "emit_decided" | "emit_show" => Work::Hand,
     "knows_height" | "written" | "precedes" | "kind" | "rule_input" | "number_of" | "drawing_state" | "geometry_of"
     | "geometry_vertex" | "vertex_height" | "text_of" | "text_ends_with" | "text_starts_with" | "text_contains"
     | "links_to" | "incoming" | "link_count" | "link_at" | "position_count" | "place_on" | "place_thing" => Work::Read,
@@ -909,6 +909,57 @@ about = "Where the leaves are."
     let (timed, times) = count::times(MOST, || report_open_recording(&mut watched, "", true));
     assert_eq!(timed.expect("a report"), expected);
     assert_eq!(times.searches.len(), 16);
+    session::drop_map(map);
+  }
+
+  /// It searches around each den and then passes, fails or skips in turn.
+  fn deciding(schema: &str) -> Vec<u8> {
+    let layout: Value = serde_json::from_str(schema).expect("a layout");
+    let said = json!({
+      "format": 4, "words_of_core": 3, "schema": layout["digest"], "words": {}, "properties": [],
+      "kinds": ["quokka_den"], "texts": ["a quokka said so"], "labels": [], "files": ["rules/quokka.py"],
+      "examples": [],
+      "rule": {
+        "id": "quokka.says", "version": 1, "text": "As the quokka says.", "kind": "quokka_den", "link": null,
+        "numbers": [], "reach": {"count": 2, "unit": "m", "of": "Length"}, "exceptions": [],
+      },
+    });
+    let said = said.to_string().replace('"', "\\\"");
+    wat::parse_str(format!(
+      r#"(module
+        (import "core" "list_new" (func $new (result i32)))
+        (import "core" "near_thing" (func $near (param i32 i32 f64) (result i32)))
+        (memory (export "memory") 1)
+        (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $turn i32)
+          (drop (call $near (local.get $one) (call $new) (f64.const 2000000)))
+          (local.set $turn (i32.rem_u (local.get $one) (i32.const 3)))
+          (i32.store (i32.const 24) (i32.const -1))
+          (i32.store (i32.const 32) (select (i32.const 0) (i32.const -1) (local.get $turn)))
+          (i32.add (i32.const 3) (local.get $turn)))
+        (@custom "rule" "{said}"))"#
+    ))
+    .expect("the module is sound")
+  }
+
+  #[test]
+  fn looking_on_changes_no_rule_that_decides() {
+    let (schema, _, rows) = dens();
+    let rules = [Given {
+      bytes: deciding(&schema),
+      settings: String::new(),
+    }];
+    let map = open_map(&schema, &rows).expect("the map is sound");
+    let [plain, watched] = [Host::new(), count::host()].map(|host| {
+      let host = host.expect("a host");
+      let mut open = open(&host, &schema, &rules, &[], &Budgets::new()).expect("the rule is sound");
+      count::counts(MOST, || report_open_recording(&mut open, "", true))
+    });
+    let expected = plain.0.expect("a report");
+    for (name, count) in [("findings", 1), ("gaps", 0), ("passed", 2)] {
+      assert_eq!(expected[name].as_array().map(Vec::len), Some(count), "{name}");
+    }
+    assert_eq!(watched.0.expect("a report"), expected);
+    assert_eq!((watched.1.judged, watched.1.searches.len()), (4, 4));
     session::drop_map(map);
   }
 

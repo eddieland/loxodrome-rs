@@ -45,7 +45,7 @@ The report separates rule code, measurements, engine calls, startup and overhead
 lox profile park --map map.json --text
 ```
 
-The report has the names of your rules, files, kinds and fields, on screen and with `--json`. To hand it on, add `--share set.txt`. That writes a new file with rule numbers and no names, and prints it for you to read first. It sends nothing. With `--json`, `--anonymous` leaves the names out too. Read [what the numbers say and what they cannot tell](https://github.com/eddieland/loxodrome-rs/blob/main/docs/study-set-statistics.md) before you decide anything with them.
+The report has the names of your rules, files, kinds and fields, on screen and with `--json`. To hand it on, add `--share set.txt`. That writes a new file with rule numbers and no names, and prints it for you to read first. It sends nothing. `--key key.txt` beside it keeps, for you alone, which rule has which number. With `--json`, `--anonymous` leaves the names out too. If one of these fails, it says only at which step. The same command without the option says why. Read [what the numbers say and what they cannot tell](https://github.com/eddieland/loxodrome-rs/blob/main/docs/study-set-statistics.md) before you decide anything with them.
 
 ## Back to the lines
 

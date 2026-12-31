@@ -42,7 +42,8 @@ Check `repeats_lower_bound` and `repeat_sites_limited` for incomplete counts or 
 
 Give `lox profile` a folder for [what its rules ask twice](wiki/Profiling.md#a-whole-folder).
 That form is an experiment. It names your rules. `--share FILE` writes a new file without names for
-somebody else and prints it. For JSON without names give `--json --anonymous`.
+somebody else and prints it. For JSON without names give `--json --anonymous`. If these fail, they
+say only which step did. Run the same command without the option for the reason.
 
 ## Completion for the current shell
 
