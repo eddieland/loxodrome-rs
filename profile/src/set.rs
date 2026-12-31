@@ -821,10 +821,11 @@ about = "Where the leaves are."
 "#;
 
   /// Looks so many meters around a den for others of a kind, and measures how
-  /// deep it is.
+  /// deep it is. The limit has more digits than any time in a report, so none
+  /// of these can look like it by chance.
   fn module(schema: &str, id: &str, kind: &str, meters: u32) -> Vec<u8> {
     let layout: Value = serde_json::from_str(schema).expect("a layout");
-    let limit = json!({"count": 7919, "unit": "mm", "of": "Length"});
+    let limit = json!({"count": 7_919_317, "unit": "mm", "of": "Length"});
     let said = json!({
       "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
       "properties": [["quokka_den", "quokka_depth"]], "kinds": [kind], "texts": [], "labels": [],
@@ -886,7 +887,12 @@ about = "Where the leaves are."
       }
       row
     };
-    let rows = [den(0, Some(100)), den(1, Some(9000)), den(2, None), den(3, Some(8000))];
+    let rows = [
+      den(0, Some(100)),
+      den(1, Some(9_000_000)),
+      den(2, None),
+      den(3, Some(8_000_000)),
+    ];
     let map = json!({"crs": "OGC:CRS84", "units": {"quokka_den": {"quokka_depth": "mm"}}, "quokka_den": rows});
     (schema, rules, map.to_string())
   }
@@ -1012,7 +1018,7 @@ about = "Where the leaves are."
     let anonymous = anonymous(&report);
     for form in [anonymous.to_string(), text(&anonymous)] {
       let form = form.to_lowercase();
-      for secret in [MARK, "den", "depth", "7919", "rules/", ".py", "deep"] {
+      for secret in [MARK, "den", "depth", "7919317", "rules/", ".py", "deep"] {
         assert!(
           !form
             .split(|one: char| !one.is_alphanumeric() && !"/.".contains(one))
@@ -1050,7 +1056,7 @@ about = "Where the leaves are."
       Value::Array(items) => items.iter_mut().for_each(add_to_all),
       Value::Object(fields) => {
         fields.values_mut().for_each(add_to_all);
-        fields.insert("added_later".to_owned(), json!({"quokka": 7919}));
+        fields.insert("added_later".to_owned(), json!({"quokka": 7_919_317}));
       }
       _ => {}
     }

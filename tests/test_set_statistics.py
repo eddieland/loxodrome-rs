@@ -36,7 +36,7 @@ from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, met
     version=1,
     severity="error",
     reach=meters({reach}),
-    limit=AtLeast("min_zebra_mm", Length, value=7919, why="Zebras like it"),
+    limit=AtLeast("min_zebra_mm", Length, value=7919317, why="Zebras like it"),
 )
 def zebra_{name}(pen: Zebrapen) -> Measured:
     \"\"\"Zebras dig deep.\"\"\"
@@ -51,7 +51,8 @@ EXAMPLES = [
 """
 
 # What the author or the surveyor wrote, in any case. The numbers are the limit, a reach and a longitude.
-SECRETS = re.compile(r"zebra|7919|13\.5|13500000|654321|rules/|\.py|\.toml|\.json|\.wasm", re.IGNORECASE)
+# They have more digits than any time in the report, so none of these can look like one by chance.
+SECRETS = re.compile(r"zebra|7919317|13\.5793|135793|654321|rules/|\.py|\.toml|\.json|\.wasm", re.IGNORECASE)
 
 
 @pytest.fixture(scope="module")
@@ -59,12 +60,12 @@ def park(tmp_path_factory: pytest.TempPathFactory) -> Path:
     folder = tmp_path_factory.mktemp("zebrahome")
     (folder / "schema.toml").write_text(SCHEMA)
     (folder / "rules").mkdir()
-    for name, reach in [("near", "2"), ("wide", "13.5")]:
+    for name, reach in [("near", "2"), ("wide", "13.5793")]:
         (folder / f"rules/zebra_{name}.py").write_text(DEEP.format(name=name, reach=reach))
     # This one does not build, so it is set aside by name on stderr.
     (folder / "rules/zebra_broken.py").write_text("import zebra_nowhere\n")
     pens = [
-        {"id": f"zebra-{at}", "geometry": [654321000 + at * 10_000, 0], "zebradepth": 7000 + at * 500}
+        {"id": f"zebra-{at}", "geometry": [654321000 + at * 10_000, 0], "zebradepth": (7000 + at * 500) * 1000}
         for at in range(4)
     ]
     del pens[1]["zebradepth"]
