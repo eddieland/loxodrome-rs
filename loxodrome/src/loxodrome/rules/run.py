@@ -599,6 +599,18 @@ class Judge:
             raise SchemaError(str(wrong)) from None
         finally:
             self._end_selection()
+        out = self._outcome(said)
+        out.missing_tables = missing
+        return out, said.get("reads", [])
+
+    def _live(self) -> tuple[Outcome | None, list[int]]:
+        try:
+            text, reads = core.judge_live(self.number)
+            return (self._outcome(json.loads(text)) if text is not None else None), reads
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+
+    def _outcome(self, said: Said) -> Outcome:
         out = Outcome()
         out.skipped = said.get("skipped")
         out.passed = said.get("passed")
@@ -607,8 +619,7 @@ class Judge:
         _source_ids(out.findings)
         _source_ids(out.gaps)
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
-        out.missing_tables = missing
-        return out, said.get("reads", [])
+        return out
 
     def _plain(self, things: tuple[Thing, ...]) -> Measured:
         declaration = self.rule.rule
@@ -741,6 +752,8 @@ class Live:
         self._record_skips = record_skips
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
+        # In the same order as said, but only those with something to add.
+        self._reported: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
         #: Judgements that read a thing.
         self.readers: dict[int, set[tuple[int, int]]] = {}
@@ -781,16 +794,20 @@ class Live:
         `said` leave `missing_tables` empty, because an edit can supply a
         table without any of them being judged again.
         """
+        out = self._empty()
+        out.findings.extend(self.on.findings)
+        out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
+        for said in self._reported.values():
+            out.add(said)
+        return out.sorted()
+
+    def _empty(self) -> Outcome:
         out = Outcome()
         if self._record_passes:
             out.passed = []
         if self._record_skips:
             out.skipped = []
-        out.findings.extend(self.on.findings)
-        out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
-        for said in self.said.values():
-            out.add(said)
-        return out.sorted()
+        return out
 
     def _applies(self, judge: Judge, thing: int) -> bool:
         kind = core.kind(thing)
@@ -803,6 +820,7 @@ class Live:
         for read in self.reads.pop(key, ()):
             self.readers[read].discard(key)
         self.said.pop(key, None)
+        self._reported.pop(key, None)
         judge = self.judges[index]
         if not self._applies(judge, thing):
             return
@@ -814,12 +832,16 @@ class Live:
             core.judge_passes(judge.number, 1)
         try:
             judge._batch([thing])
-            out, reads = judge.said()
+            out, reads = judge._live()
         finally:
             if self._record_skips:
                 core.judge_skips(judge.number, 0)
             if self._record_passes:
                 core.judge_passes(judge.number, 0)
+        if out is None:
+            out = self._empty()
+        else:
+            self._reported[key] = out
         self.said[key], self.reads[key] = out, reads
         for read in reads:
             self.readers.setdefault(read, set()).add(key)

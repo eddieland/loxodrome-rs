@@ -128,6 +128,12 @@ The schema, rows and report cross the boundary as text through one function, `ca
 
 The second one is easy to forget. A post that is put beside a frame was read by nobody. So the engine is asked with `judge_near`, and that works only because a rule says its `reach`. The test `test_any_edit_is_judged_like_a_new_map` makes edits at random and compares with a new map.
 
+An empty answer can still depend on a post. `judge_live` gives its reads
+even when there is nothing to add to the report. `Live` keeps every
+answer in `said`. For `outcome()` it visits only those with findings,
+gaps, missing-column counts or recorded passes or skips. It asks the
+map for schema findings and missing starting tables each time.
+
 Give an edit a new `covers` object to replace the survey window. Use `null` to restore global scope. Leaving it out preserves the existing claim. Reconsider all subjects on a coverage change, even if no row changed.
 
 If either side of an edit has rejected rows, reconsider all subjects. A repair can change an empty search or a count at a post that never saw the rejected row. Refusing a whole edit leaves the previous map intact.

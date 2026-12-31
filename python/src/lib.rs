@@ -603,6 +603,13 @@ mod rules {
     Ok(with_sources(judge::judge_said(rule).map_err(PyValueError::new_err)?))
   }
 
+  /// A live judgement can read many rows without adding to the report.
+  #[pyfunction]
+  fn judge_live(rule: i32) -> PyResult<(Option<String>, Vec<Thing>)> {
+    let (said, reads) = judge::judge_live(rule).map_err(PyValueError::new_err)?;
+    Ok((said.map(with_sources), reads))
+  }
+
   fn with_sources(mut said: serde_json::Value) -> String {
     with(|session| {
       if let Some(map) = session.map() {
