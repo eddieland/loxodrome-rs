@@ -71,7 +71,8 @@ def coverage(
     for literal in search.literals:
         key = literal["file"], literal["line"], literal["column"]
         entry = unique.setdefault(key, {k: v for k, v in literal.items() if k != "site"})
-        entry.setdefault("sites", []).append(literal["site"])
+        if "site" in literal:
+            entry.setdefault("sites", []).append(literal["site"])
     numbers = sorted(unique.values(), key=lambda n: n["first"])
     report: Record = {"total": len(numbers), "numbers": numbers, "tested": 0, "untouched": 0}
     # Skipping a map leaves a hole in its literal's five probes. Later
@@ -87,6 +88,9 @@ def coverage(
         return report
     if "against" in search.checks or search.options["faulty"]:
         report["skipped"] = "example probes run on valid maps without --against"
+        return report
+    if any("sites" not in n for n in numbers):
+        report["skipped"] = "Rust source numbers guide maps without editable instruction offsets"
         return report
     if any("constant" not in n for n in numbers):
         report["skipped"] = "rebuild this module to distinguish file constants from local numbers"

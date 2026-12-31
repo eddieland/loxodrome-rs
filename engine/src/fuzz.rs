@@ -194,16 +194,24 @@ impl Generator {
         result.add(Role::Reach, "reach_mm", "Length", reach as f64 / 1000.0, &Value::Null);
       }
       result.boundaries(&section["rule"]);
-      for site in list(&section["literals"]) {
-        let edge = Edge::literal(&result.schema, site).ok_or("invalid source number or unit in lox.literals")?;
-        if !site["file"].is_string()
-          || !site["line"].is_u64()
-          || !site["column"].is_u64()
-          || !site["site"]
+      let compiled = list(&section["literals"]).map(|site| (site, true));
+      let native = list(&section["targets"]).map(|site| (site, false));
+      for (site, compiled) in compiled.chain(native) {
+        let error = if compiled {
+          "invalid source number or unit in lox.literals"
+        } else {
+          "invalid source number or unit in lox.targets"
+        };
+        let edge = Edge::literal(&result.schema, site).ok_or(error)?;
+        let valid_site = if compiled {
+          site["site"]
             .as_array()
             .is_some_and(|pair| pair.len() == 2 && pair.iter().all(Value::is_u64))
-        {
-          return Err("invalid source number or unit in lox.literals".to_owned());
+        } else {
+          site.get("site").is_none()
+        };
+        if !site["file"].is_string() || !site["line"].is_u64() || !site["column"].is_u64() || !valid_site {
+          return Err(error.to_owned());
         }
         if !result.literals.contains(&edge) {
           result.literals.push(edge);

@@ -130,3 +130,21 @@ fn pair_one_count_with_a_length_in_the_same_row() {
     assert_eq!(row["width"], [801., 799., 800.][i as usize - 5]);
   }
 }
+
+#[test]
+fn a_native_target_has_no_patch_site_and_shares_the_settings_schedule() {
+  let mut site = literal(80., "count", "", 1.);
+  site.as_object_mut().unwrap().remove("site");
+  site["file"] = "rules/chute.rs".into();
+  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
+  let g = generator(
+    0,
+    json!({
+      "rule":{"limit":{"name":"max_hits","value":0},"exceptions":[{"where":{"staffed":true},"limit":1}]},
+      "targets":[site]
+    }),
+  );
+  assert_eq!(g.first_case(&site), Some(3));
+  assert_eq!(g.exception_cases(), vec![8]);
+  assert_eq!(map(&g, 7).height_um(0, 0), Some(800_000));
+}

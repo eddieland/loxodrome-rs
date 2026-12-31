@@ -33,7 +33,7 @@ class Search:
         self.engine = core.Fuzzer(layout, modules, measures, times)
         sections = json.loads(self.engine.sections())
         self.layout = Layout(json.loads(layout), sections)
-        self.literals = sections[0].get("literals")
+        self.literals = sections[0].get("literals", sections[0].get("targets"))
         self.exception_cases: list[int] = sections[0]["exception_cases"]
         self.probe_end = 0
         self.advice: dict[str, Record] = {}
