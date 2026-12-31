@@ -30,7 +30,8 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 ## Running it
 
 - The folder defaults to `.`. Without `--map`, the same data file is chosen as by `judge`.
-  Source commands import trusted code. Use `--rule rules/name.py` to select a particular file.
+  Source commands import trusted code. Use `--rule rules/name.py` to select a particular file,
+  even if others in `rules/` share its id. The answer does not name those that load.
   In a checkout use `make explain` for Rust or TypeScript, with `rule=…rs` or `rule=…ts`.
   With `use=FOLDER` the first language per stem wins as for `make judge`. Add `profile=FILE`,
   `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
