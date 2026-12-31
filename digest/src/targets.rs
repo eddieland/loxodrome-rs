@@ -78,14 +78,20 @@ impl Expression {
   }
 
   /// Input at equality, and the input change for one unit at the comparison.
-  pub fn target(&self, limit: f64) -> Option<Value> {
+  /// For a typed comparison, take the unit from the literal on the other side.
+  pub fn target(&self, limit: f64, bound: Option<(&str, &str)>) -> Option<Value> {
     let Self::Reading(input) = self else { return None };
+    let unit = match bound {
+      Some((of, unit)) if of == input.of && input.unit.is_empty() => unit,
+      None if !input.unit.is_empty() || input.of == "count" => &input.unit,
+      _ => return None,
+    };
     let count = (limit - input.shift) / input.scale;
     let step = input.scale.abs().recip();
     if !count.is_finite() || !step.is_finite() || step == 0. || count.abs() >= crate::LARGEST {
       return None;
     }
-    let mut result = json!({"of":input.of,"unit":input.unit,"count":count,"step":step});
+    let mut result = json!({"of":input.of,"unit":unit,"count":count,"step":step});
     if input.product {
       result["product"] = true.into();
     }

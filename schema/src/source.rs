@@ -98,6 +98,22 @@ fn text(expr: &Expr) -> Option<String> {
   None
 }
 
+fn bound(expr: &Expr) -> Option<(f64, Span, String)> {
+  if let Some((value, span)) = number(expr) {
+    return Some((value, span, String::new()));
+  }
+  let Expr::Call(call) = expr else { return None };
+  let Expr::Path(path) = &*call.func else { return None };
+  let unit = match path.path.segments.last()?.ident.to_string().as_str() {
+    "meters" => "m".to_owned(),
+    "mm" => "mm".to_owned(),
+    "new" if call.args.len() == 2 => text(call.args.last()?)?,
+    _ => return None,
+  };
+  let (value, span) = number(call.args.first()?)?;
+  Some((value, span, unit))
+}
+
 impl Reader<'_> {
   fn unit(&self, unit: &str) -> Option<(&str, f64)> {
     let mut found = self
@@ -139,6 +155,9 @@ impl Reader<'_> {
       Expr::MethodCall(e) if e.method == "count" && e.args.len() == 1 => {
         let unit = text(e.args.first()?)?;
         Some(Expression::read(self.unit(&unit)?.0, &unit))
+      }
+      Expr::MethodCall(e) if e.method == "length" || e.method == "distance_to" || e.method == "height_at" => {
+        Some(Expression::read("Length", ""))
       }
       Expr::MethodCall(e) if e.method == "square_meters" => Some(Expression::read("AreaSize", "m2")),
       Expr::MethodCall(e) if e.method == "round" => read(&e.receiver),
@@ -183,8 +202,8 @@ impl<'a> Visit<'a> for Reader<'a> {
   }
 
   fn visit_expr(&mut self, expr: &'a Expr) {
-    if let Some((n, span)) = number(expr) {
-      self.record(n, span, "", None);
+    if let Some((n, span, unit)) = bound(expr) {
+      self.record(n, span, &unit, None);
       return;
     }
     match expr {
@@ -194,18 +213,19 @@ impl<'a> Visit<'a> for Reader<'a> {
           BinOp::Lt(_) | BinOp::Gt(_) | BinOp::Le(_) | BinOp::Ge(_) | BinOp::Eq(_) | BinOp::Ne(_)
         ) =>
       {
-        for (input, bound) in [(&e.left, &e.right), (&e.right, &e.left)] {
-          let constant = match &**bound {
+        for (input, other) in [(&e.left, &e.right), (&e.right, &e.left)] {
+          let constant = match &**other {
             Expr::Path(p) => p
               .path
               .get_ident()
               .and_then(|id| self.constants.get(&id.to_string()).copied()),
-            _ => Some(&**bound),
+            _ => Some(&**other),
           };
-          if let Some((limit, span)) = constant.and_then(number)
-            && let Some(target) = self.expression(input, 20).and_then(|v| v.target(limit))
+          if let Some((limit, span, unit)) = constant.and_then(bound)
+            && let Some(expression) = self.expression(input, 20)
+            && let Some(target) = expression.target(limit, self.unit(&unit).map(|(of, _)| (of, unit.as_str())))
           {
-            self.record(limit, span, "", Some(target));
+            self.record(limit, span, &unit, Some(target));
             self.visit_expr(input);
             return;
           }
@@ -213,20 +233,7 @@ impl<'a> Visit<'a> for Reader<'a> {
       }
       Expr::Call(e) if let Expr::Path(path) = &*e.func => {
         if let Some(seg) = path.path.segments.last() {
-          let name = seg.ident.to_string();
-          self.wanted.insert(name.clone());
-          let unit = match name.as_str() {
-            "meters" => Some("m".to_owned()),
-            "mm" | "um" | "cm" | "m" | "km" => Some(name),
-            "new" if e.args.len() == 2 => e.args.last().and_then(text),
-            _ => None,
-          };
-          if let Some(unit) = unit
-            && let Some((n, span)) = e.args.first().and_then(number)
-          {
-            self.record(n, span, &unit, None);
-            return;
-          }
+          self.wanted.insert(seg.ident.to_string());
         }
       }
       Expr::Path(p) if let Some(name) = p.path.get_ident() => {
@@ -286,4 +293,28 @@ fn rust_source_guides_fuzz_without_guessing_instruction_addresses() {
   for n in [15., 18., 987., 999., 42., 777.] {
     assert!(!sites.iter().any(|s| s["count"] == n));
   }
+}
+
+#[test]
+fn rust_lengths_take_the_unit_on_the_comparison() {
+  let mut layout = Layout::default();
+  layout
+    .quantities
+    .insert("Length".into(), [("mm".into(), 1000.), ("cm".into(), 10000.)].into());
+  let sites = targets(
+    &layout,
+    "rules/chute.rs",
+    r#"
+    const LONG: Length = Length::new(120.0, "cm");
+    fn judge(chute: Chute) {
+      let run = chute.length();
+      if run * 2.0 < mm(820.) || LONG < run * 3.0 {}
+    }
+    "#,
+  );
+  let site = |n: f64| sites.iter().find(|site| site["count"] == n).unwrap();
+  assert_eq!(site(820.)["target"]["count"], 410.);
+  assert_eq!(site(820.)["unit"], "mm");
+  assert_eq!(site(120.)["target"]["count"], 40.);
+  assert_eq!(site(120.)["target"]["unit"], "cm");
 }

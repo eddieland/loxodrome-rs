@@ -30,17 +30,13 @@ impl Body<'_, '_> {
     };
     // Keep the actual site and its units for the coverage mutation.
     // The target describes the map, not a constant to patch in Wasm.
-    if let Some(mut target) = input.target(limit)
+    if let Some(Op::Literal(_, _, units, _, slot)) = ops.iter_mut().find(|op| matches!(op, Op::Literal(..)))
+      && let Some(target) = input.target(
+        limit,
+        units.as_deref().map(|(of, unit, _)| (of.as_str(), unit.as_str())),
+      )
       && (target["of"] != "count" || target["count"] != limit || target["step"] != 1.)
-      && let Some(Op::Literal(_, _, units, _, slot)) = ops.iter_mut().find(|op| matches!(op, Op::Literal(..)))
     {
-      if target["of"] == "Length" && target["unit"] == "" {
-        let Some((of, unit, _)) = units.as_deref() else { return };
-        if of != "Length" {
-          return;
-        }
-        target["unit"] = unit.as_str().into();
-      }
       *slot = Some(Box::new(target));
     }
   }
