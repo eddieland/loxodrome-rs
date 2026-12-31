@@ -36,6 +36,19 @@ def test_no_page_calls_a_flat_frame_longitude_and_latitude(lawn: Path, command: 
     assert 'the flat frame "mower"' in done.stderr
 
 
+@pytest.mark.parametrize("sides", [("earth", "lawn"), ("lawn", "earth"), ("lawn", "lawn")])
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_no_comparison_overlooks_a_flat_frame(lawn: Path, sides: tuple[str, str], flags: list[str]) -> None:
+    (lawn / "lawn.toml").write_text(SCHEMA)
+    (lawn / "earth.toml").write_text(re.sub("crs = .*", 'crs = "OGC:CRS84"', SCHEMA))
+    lox = Path(sys.executable).with_name("lox")
+    files = [f"{side}.toml" for side in sides]
+    done = subprocess.run([lox, "schema-change", *files, *flags], cwd=lawn, text=True, capture_output=True)
+    assert done.returncode == 2
+    assert "No loader changes" not in done.stdout + done.stderr
+    assert 'the flat frame "mower". lox schema-change cannot say what its positions mean yet' in done.stderr
+
+
 def test_the_engine_refuses_a_flat_schema(lawn: Path) -> None:
     layout = printed("layout", lawn / "schema.toml")
     assert json.loads(layout)["crs"] == {"flat": "mower", "resolution_um": 1000}

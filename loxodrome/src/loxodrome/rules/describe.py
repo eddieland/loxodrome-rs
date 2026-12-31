@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import SchemaError
@@ -42,10 +43,15 @@ def markdown(schema: Schema) -> str:
 
 def _refuse_flat(schema: Schema) -> None:
     """Both texts say longitude and latitude, and no engine is asked before they are written."""
-    crs = json.loads(schema.layout)["crs"] if schema.layout else "OGC:CRS84"
-    if crs != "OGC:CRS84":
+    if schema.layout:
+        refuse_flat(json.loads(schema.layout), "lox describe and lox types")
+
+
+def refuse_flat(layout: dict[str, Any], commands: str) -> None:
+    """For commands that read a layout without the engine, which would refuse it."""
+    if layout["crs"] != "OGC:CRS84":
         raise SchemaError(
-            f"The schema {schema.name} uses the flat frame {json.dumps(crs['flat'])}. lox describe and lox types "
+            f"The schema {layout['name']} uses the flat frame {json.dumps(layout['crs']['flat'])}. {commands} "
             'cannot say what its positions mean yet. Use a schema with crs = "OGC:CRS84".'
         )
 

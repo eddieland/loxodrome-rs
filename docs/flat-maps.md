@@ -89,7 +89,7 @@ work moves less of them.
 | --- | --- | --- | --- |
 | P1 | Keep the shape of the Earth in one module | | new `engine/src/space.rs`, then `frame`, `grid`, `measure`, `geometry`, `along`, `made`, `meet`, `nearby`, `rule`, `map`, `map/window/outline`, `session`, `session/geometry`, `judge/explain/distance`, `example`, `fuzz`, `fuzz/scenarios` in `engine/src/`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/lib.rs` |
 | P2 | Write every pin in one place | P1, #108 | new `engine/src/pin.rs`, then `judge`, `judge/explain/reads`, `map` (`diagnostic_pin`), `map/lines`, `map/omitted`, `map/snapshot`, `rows/named` in `engine/src/`, `profile/src/explain.rs` |
-| P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `rules/describe.py`, the test opening below |
+| P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `rules/describe.py`, `rules/schema_change.py`, the test opening below |
 
 - **P1** gives the map a `Space` with one variant, WGS84. It checks
   coordinates, places them, makes the local plane, divides a segment and
@@ -103,6 +103,9 @@ work moves less of them.
   is the gate that E7 lifts.
 - P3 also makes `lox describe` and `lox types` refuse a flat schema. They read
   it without the engine and would call it CRS84. T6 lifts this.
+- `lox schema-change` refuses a flat schema on either side. It reads both
+  without the engine and would say "No loader changes" from CRS84 to a flat
+  frame.
 - **The test opening** is a Cargo feature of the engine, `flat-maps`, off by
   default. The host, the profiler and the Python extension pass it on in
   their `Cargo.toml`. The page has none. The `Makefile` builds its engine,
