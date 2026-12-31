@@ -189,6 +189,7 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
             "findings",
             "passed",
             "pass_readings",
+            "skipped",
             "gaps",
             "rules",
             "measurements",
@@ -277,7 +278,9 @@ def machine(args: argparse.Namespace) -> Generator[None]:
                 and getattr(args, "status", 2) in (1, 2, 5)
                 and not args.result.get("stopped")
             ):
-                lines = [s for s in message.splitlines() if not s.startswith(("Ruff may rewrite", "Building "))]
+                lines = [
+                    s for s in message.splitlines() if not s.startswith(("Ruff may rewrite", "Building ", "note: "))
+                ]
                 if lines:
                     for line in lines:
                         issue = problem(line.removeprefix("lox-compile: "), "Fix the diagnostic and retry.")

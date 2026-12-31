@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import time
-import zlib
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from difflib import SequenceMatcher
@@ -68,37 +67,35 @@ class Unwritten:
         if not changed:
             return 0
         self.texts.update(changed)
-        shadows = []
-        for number, (file, text) in enumerate(changed.items()):
-            shadow = self.private / f"{number}.py"
-            shadow.write_bytes(text)
-            # mypy remembers the time and size of this text for the real file. Only the same text may match.
-            os.utime(shadow, (0, zlib.crc32(text)))
-            shadows += ["--shadow-file", str(file), str(shadow)]
-        return build._validate(files, lambda ruff, _: subprocess.CompletedProcess(ruff, 0, "", ""), shadows)
+        return build._validate(files, lambda ruff, _: subprocess.CompletedProcess(ruff, 0, "", ""), changed)
 
     def load(self, use: Path, errors: dict[Path, str]) -> Use:
         """Load, and later compile, what judge would: a rule can need Ruff's fixes for it."""
         if self.texts:
-            root = self.private / "project"
-            rules = use / "rules"
-            (root / rules).mkdir(parents=True)
+            # Keep the whole path, so that `..` leads to the same neighbours as in the project.
+            rules = self.project / use / "rules"
+            texts = {self.project / file: text for file, text in self.texts.items()}
+            self.copied(rules).mkdir(parents=True)
             for at in (rules, *rules.parents):
-                for item in at.iterdir():
-                    copy = root / item
-                    if item in self.texts:
-                        copy.write_bytes(self.texts[item])
-                    elif item.is_file() and (at == rules or item.name == "kinds.py"):
+                for item in at.iterdir() if os.access(at, os.R_OK) else ():
+                    copy = self.copied(item)
+                    if item in texts:
+                        copy.write_bytes(texts[item])
+                    elif item.is_file() and (at == rules or item == rules.with_name("kinds.py")):
                         # The loader wants these below the folder that it runs in.
                         shutil.copy2(item, copy)
                     elif not copy.exists():
-                        copy.symlink_to(self.project / item)
-            os.chdir(root)
+                        copy.symlink_to(item)
+            os.chdir(self.copied(self.project))
         return Use.collect(use, errors)
+
+    def copied(self, path: Path) -> Path:
+        """Where the private copy has this path of the project or beside it."""
+        return self.private / "copy" / path.relative_to(path.anchor)
 
     def named(self, text: str) -> str:
         """Name the project's file and the author's line, not the private ones."""
-        text = text.replace(str(self.private / "project"), str(self.project))
+        text = text.replace(str(self.copied(self.project)), str(self.project))
         for file, new in self.texts.items():
             if f"{file}:" in text:
                 both = [

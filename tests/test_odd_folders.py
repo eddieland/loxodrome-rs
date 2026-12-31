@@ -295,12 +295,87 @@ def test_ruff_repairs_a_rule_for_judge(tmp_path: Path, name: str) -> None:
         forget(tmp_path)
 
 
-def test_ruff_moves_a_type_ignore(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["nothing", "twice"])
+def test_examples_read_files_above_the_project(tmp_path: Path, name: str) -> None:
+    project = tmp_path / "town/mill"
+    (tmp_path / "town/common").mkdir(parents=True)
+    (tmp_path / "town/common/lid.json").write_text("400")
+    (tmp_path / "far.json").write_text("400")
+    reads = """import json
+from pathlib import Path
+
+NEAR = json.loads(Path("../common/lid.json").read_text())
+FAR = json.loads((Path(__file__).resolve().parents[3] / "far.json").read_text())
+"""
+    prepare(project, Case({}, "", "NEAR + FAR"), CLI)
+    rule = project / "rules/bin_fill.py"
+    text = rule.read_text().replace("\nEXAMPLES", "\n" + reads.partition("\n\n")[2] + "\nEXAMPLES")
+    rule.write_text(reads.partition("\n\n")[0] + "\n" + text)
+    run(project, *JUDGE, code=4)  # Start from what Ruff leaves.
+    rule.write_text(rule.read_text().replace(*REPAIRED[name]))
+    assert verdicts(project)[0] == {"bin.fill": True}
+
+
+BARE = '''from loxodrome.rules import Example, Fail, Pass, Result, draw, emit, fails, meters, mm, near, rule
+
+from kinds import Bin
+
+COUNT: int = 123
+
+
+@rule("bin.fill", version=1, severity="warning", reach=meters(2))
+def bin_fill(bin: Bin) -> Result:
+    """Is a bin nearby too full?"""
+    for other in near(Bin, bin, meters(2)):
+        emit(other, lambda: Pass() if other.level <= mm(800) else Fail("too full", at=other))
+    return
+
+
+LOW = draw(Bin, "A", [(0, 0)], level=mm(800), open_top=False)
+HIGH = draw(Bin, "B", [(1, 0)], level=mm(801), open_top=False)
+EXAMPLES = [
+    Example("Alone", [LOW]),
+    Example("Over", [LOW, HIGH], fails("A@B", "too full", at=(1, 0))),
+]
+'''
+
+
+@pytest.mark.parametrize("name", ["nothing", "twice", "tabs"])
+def test_bare_return_in_a_file_that_ruff_changes(tmp_path: Path, name: str) -> None:
+    """mypy gets a shadow of such a rule, from Ruff's text if that is another one."""
+    prepare(tmp_path, Case({}), CLI)
+    (tmp_path / "rules/bin_fill.py").write_text(BARE.replace(*REPAIRED[name]))
+    for _ in ("warm", "fresh"):
+        assert verdicts(tmp_path)[0] == {"bin.fill": True}
+        (tmp_path / "rules/bin_fill.py").write_text(BARE.replace(*REPAIRED[name]))
+        forget(tmp_path)
+
+
+@pytest.mark.parametrize("command", [["check", "."], JUDGE])
+@pytest.mark.parametrize("name", ["nothing", "twice"])
+def test_type_error_of_the_same_size_beside_a_bare_return(tmp_path: Path, name: str, command: list[str]) -> None:
+    """The shadow that mypy remembers is new in each run, so its time must come from its text."""
+    prepare(tmp_path, Case({}), CLI)
+    file = tmp_path / "rules/bin_fill.py"
+    good = BARE.replace(*REPAIRED[name])
+    file.write_text(good)
+    run(tmp_path, "check", ".")
+    # All shadows of a quick run fall into one second.
+    time.sleep(1.01 - time.time() % 1)
+    file.write_text(good)
+    run(tmp_path, "check", ".")
+    file.write_text(good.replace("123", '"1"'))
+    for _ in range(2):
+        assert "[assignment]" in run(tmp_path, *command, code=1)
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_ruff_moves_a_type_ignore(tmp_path: Path, bare: bool) -> None:
     """Judge accepts this rule once, rewrites it, and refuses it from then on."""
     prepare(tmp_path, Case({}, "", "800"), CLI)
     rule = tmp_path / "rules/bin_fill.py"
     helper = '\n\ndef _first(a: int, b: int) -> int:\n    """Take the first."""\n    return a\n\n\n'
-    text = rule.read_text() + helper + f'ONE = _first(1, "{"x" * 110}")  # type: ignore[arg-type]\n'
+    text = (BARE if bare else rule.read_text()) + helper + f'ONE = _first(1, "{"x" * 110}")  # type: ignore[arg-type]\n'
     rule.write_text(text)
     refused = run(tmp_path, "check", ".", code=1)
     assert f"bin_fill.py:{text.count(chr(10))}: error" in refused and AFTER in refused
@@ -328,7 +403,7 @@ def test_type_error_of_the_same_size_in_the_same_second(tmp_path: Path, where: s
 
 def test_read_only_checkout(tmp_path: Path) -> None:
     prepare(tmp_path, Case({}, "", "800"), CLI)
-    run(tmp_path, "layout", ".")  # Only kinds.py has to be there.
+    run(tmp_path, "describe", ".")  # Only kinds.py has to be there.
     folders = [tmp_path, *(folder for folder in tmp_path.rglob("*") if folder.is_dir())]
     try:
         for folder in folders:

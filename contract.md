@@ -11,7 +11,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 
 ```json
 {
-  "format": 3,
+  "format": 4,
   "words_of_core": 3,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
@@ -54,6 +54,33 @@ module digest and has no effect on execution.
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
+### Decisions
+
+A format 4 rule declares a decision by omitting `limit` from `rule`.
+Its numbers can only be inputs. Severity, trial, reach, selectors and off
+still apply. A failure needs at least one end certainly enabled. A switch
+that can change the outcome gives a gap. Use the highest possible severity.
+Passes use the usual optional keys. A failure has `reason` in place of
+`measured`, `unit` and `limit`. Expect it with
+`{"on":"C","reason":"survey missing","at":[0,0]}`. The presence of `at`
+distinguishes a finding from a gap, including when the pin is null.
+
+Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
+into the rule's own `texts` (−1 for a pass), independent of map text
+numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
+and contain no control characters or line breaks. Whitespace and invisible
+formatting characters alone are empty. Every string in format 4 `texts`
+must meet these requirements, including unused entries. A map literal
+that cannot be a reason has the single key `literal`, as in
+`["survey missing", {"literal":""}]`. The second slot supplies an empty
+string for map comparisons. Selecting it for a failure or skip stops the
+rule. Format 3 still uses plain strings throughout.
+Use bytes 24 and 28 as for a reading, with
+−1 and 0 for a pass. Call `judge_decided(rule, code, reason, place)`.
+For an emission use `emit_decided(other, code, reason, place)` with four
+i32 arguments and the same result and station rules as `emit`.
+An unanswered read still takes precedence.
+
 ### Findings without a map pin
 
 Use the ordinary default place for a permit. If **every concrete kind in
@@ -86,7 +113,23 @@ they can load the module but stop the rule on its first unplaced failure.
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Use format 3 for schema layouts, rules and measurements, with core revision 3.
+Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
+older declaration may retain format 3 only for rules that 0.1.1 can load.
+Decisions, explicit skips, rounding steps and pair searches require format 4.
+A numeric rule has a primary limit. A decision omits that field. Omit
+`limit`, `range` and `horizon` when absent. Format 4 refuses null for
+any of these fields. The layout and measurement modules stay at format 3
+and core words at revision 3.
+A 0.1.x host rejects format 4 at the header. Upgrade the host before
+loading a new rule. Format 3 rules retain their original numeric meaning,
+including on replay. A rebuild changes the module digest. Keep the original
+bytes to reproduce the build. No version selector or key suffix is required.
+
+Future schema ranges belong in the layout's property declarations and its
+digest. A changed layout needs matching rebuilt rules and measurements.
+Rules already carry the digest, so ranges need no field in a rule or change
+to its calling convention. The native and JavaScript hosts refuse unknown fields on a layout property, including `range`, until they can enforce them.
+
 Keep the layout and measurements with their rule. The author versions of the
 schema and rule are independent. New builds on a schema with optional
 drawings set `requires_optional_drawings: true` in the `rule` or `measures`
@@ -219,6 +262,21 @@ When the primary count is itself called `comparison`, the file key
 holds that count instead. Set comparisons on other limits in code.
 Refuse conflicting declarations, unknown names, inputs and separate
 choices on upper ends. An unmarked quantity rounds to the named unit.
+Format 4 can give a rounded quantity limit an explicit `round_to`,
+for example `{"count":5,"unit":"mm","ties":"away_from_zero"}` for 5 mm or
+`{"count":1,"denominator":2,"unit":"mm","ties":"away_from_zero"}` for 0.5 mm.
+The step is `count / denominator` in the limit's named unit. The denominator
+defaults to 1. Both parts must be positive integers below 2^53, in lowest
+terms. Refuse settings that need 2^53 or more steps from zero. Multiply
+the raw reading by the denominator and divide by the unit factor times
+the numerator. Round once to the nearest integer with halves away from
+zero, then multiply by the numerator and divide by the denominator.
+Omitting `round_to` keeps the one-unit step. Format 3 has no such field. Reject other tie policies and steps on
+counts, inputs, exact comparisons or upper ends. Defaults, range endpoints,
+exceptions and profile values must be multiples of the step, including
+both ends of a band. In edge examples for a rounded reading, one unit
+below or above means one rounding step.
+
 A table with only rounded choices may be omitted after validation.
 When applying a file to a compiled module, keep the stored choice for
 each limit the file leaves unmarked. Do the same on replay.
@@ -246,7 +304,7 @@ no reading slots. Both ends use the same measurement and comparison. Fail only
 when it exceeds the lower end and falls below the upper end in the same
 selector assignment. For exact quantities the lower value must be strictly
 below the upper value. Counts and rounded quantities must leave at least
-one whole value inside. Check both defaults and overrides. For rounded
+one representable reading inside. Check both defaults and overrides. For rounded
 quantities and counts examples must pass at each default end and fail
 one unit inside each. Name the band by its lower end. A finding adds
 `limit.upper` with its own `name`, `value` and `where` from the same
@@ -526,7 +584,9 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 `knows_height(ticket, place) -> i32` checks the same survey and owner as `geometry_height`. It gives 1 when the sample or interpolation exists, 0 for missing or rejected survey data, without creating a gap. A wrong ticket or foreign place is an error.
 
-Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing` and the answer uses `emit`. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`. In format 3 the optional `rule.distance_limits` lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half unit for rounded `>` and `<=` comparisons.
+Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing`. The answer uses `emit` for a reading and `emit_decided` for a decision or a recorded skip. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`.
+
+Every pair rule requires format 4. The 0.1.1 reader knows neither the `near_pair` import nor the optional `rule.distance_limits` field. The latter lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half step for rounded `>` and `<=` comparisons.
 
 For a same-kind pair the spatial index supplies candidates beyond the boundary. The shorter of the distances measured from the two ends decides membership and supplies `thing_distance` in either order within that judgement. Coverage and reach still use the declared radius. Ordinary `near_thing` and two-kind pairs keep the first end's plane.
 
@@ -752,7 +812,7 @@ On a stopped search, read `near_error()` before leaving the judgement
 missing or insufficient reach, or identifies an invalid search origin.
 Keep `beyond_reach` for a valid origin too far from the judged thing.
 
-5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
+5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For format 4 return codes 3, 4 and 5 call [`judge_decided`](#decisions). For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
 6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
@@ -868,7 +928,7 @@ Optional top-level `missing_tables` maps each absent concrete starting table to 
 
 `builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
 
-The [lox command](docs/command.md) adds a `cli` object beside the result fields for `lox --json judge` and automatic agent responses. The `cli.version` field identifies the package. The local option in `lox judge --json` keeps the portable 0.1.0 format. The optional `unmeasured` list records no calls or only empty returns. Neither `cli` nor `unmeasured` is part of portable data or kept answers. Only full reports can be compared. A response with `cli.page` is a slice.
+The [lox command](docs/command.md) adds a `cli` object beside the result fields for `lox --json judge` and automatic agent responses. The `cli.version` field identifies the package. The local `lox judge --json` writes a portable report whose decision findings omit the numeric fields that 0.1.0 readers expect. The optional `unmeasured` list records no calls or only empty returns. Neither `cli` nor `unmeasured` is part of portable data or kept answers. Only full reports can be compared. A response with `cli.page` is a slice.
 
 Source runs of `lox judge` add `map_digest`, the same digest over the exact bytes of the map file, even on refusal if the file was readable as UTF-8. This identifies an input for replay. It does not authenticate a report.
 
@@ -891,11 +951,22 @@ For a pin on a line built with `line_extend`, `constructed` gives the ordered ve
 With `no_place` or a gap for a missing default pin, it gives the vertices of the first such line in `shown` by label.
 Each vertex has `lat_ndeg` and `lon_ndeg`. The vertices do not change the key or subjects.
 
+Format 4 also permits return code 5 for an explicit skip on either kind of
+rule. Use the same reason index as for failure, with no pin or shown places.
+A skip gives neither a pass nor a gap. It cannot cancel a blocked read.
+Use `--record-skips`, `judge_skips(rule, 1)` or `recordSkips` to request
+`skipped` alongside findings in both parts of the report. Each entry gives
+`rule`, `key`, `subjects` and `reason`. Sort by key, keeping repeats in order.
+Use `record_skips` in checked inputs and kept settings, omitted when false.
+An empty return carries no reason. Explain includes an explicit skip even
+when collection was off.
+
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 
 Each passing comparison contributes exactly the key a finding would have had. This includes each linked occurrence, each emitted target with its optional station and each reading compared again under current settings. A band gives one key for a passing value. A bound contributes a pass only when every completion passes. A disabled check, an empty return with no emissions, a gap and an absent column give no key. A later rule gap cancels pending emissions. A gap comparing one completed emission leaves the others intact. Discard the entire rule's list on a stop, including results from other pieces. Schema checks never contribute keys.
 
-For a rule with any exact quantity, a finding gives `limit.comparison`
+For a rule with any exact quantity or any rounding step larger than one
+named unit, a finding gives `limit.comparison`
 as `exact`, `rounded` or `count` for the reported reading. `measured` is
 a JSON number in `unit` and may have a fraction. A recorded pass for
 such a rule adds one entry in `pass_readings` with `key` and `readings`
@@ -903,6 +974,8 @@ in declaration order. Keep repeated keys in the same order as `passed`.
 Each reading gives `name`, `sense`, `comparison`, `measured`, `unit`,
 optional `bound` and the distinct active `limits` across all cases and
 ends. Each limit gives `value` and, for a band, `upper` as numbers.
+For a step larger than one unit, the finding's `limit` and the corresponding
+pass reading each give `round_to` as a count in `unit`.
 Omit an empty `pass_readings` list. Apply the same rules to `tried`.
 
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).

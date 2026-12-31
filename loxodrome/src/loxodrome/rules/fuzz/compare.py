@@ -10,8 +10,13 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Any
 
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
+
+
+def _reason(text: object) -> bool:
+    return isinstance(text, str) and not any(0xD800 <= ord(c) <= 0xDFFF for c in text) and core.valid_reason(text)
 
 
 def findings(report: Any, default_unit: str) -> Record:
@@ -24,15 +29,17 @@ def findings(report: Any, default_unit: str) -> Record:
         raise SchemaError("refused the map or stopped")
     findings = []
     for item in report["findings"]:
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("key"), str)
-            or not item["key"]
-            or not _number(item.get("measured"))
-            or not isinstance(item.get("unit", ""), str)
-        ):
-            raise SchemaError("each finding needs a key and a finite measured number, optionally a unit")
-        entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
+        if not isinstance(item, dict) or not isinstance(item.get("key"), str) or not item["key"]:
+            raise SchemaError("each finding needs a key")
+        if "reason" in item:
+            reason = item["reason"]
+            if not _reason(reason) or {"unit", "measured", "limit", "bound", "delta"} & item.keys():
+                raise SchemaError("a decision finding needs a reason alone, up to 512 UTF-8 bytes")
+            entry: Record = {"key": item["key"], "reason": reason}
+        elif _number(item.get("measured")) and isinstance(item.get("unit", ""), str):
+            entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
+        else:
+            raise SchemaError("each finding needs a key and a finite measured number or a reason")
         if "no_place" in item:
             if item["no_place"] is not True or item.get("at", False) is not None:
                 raise SchemaError("no_place requires true and a null pin")
@@ -60,9 +67,12 @@ def differences(
 ) -> list[Record]:
     """Compare exact keys, units and multiplicity, converting only lengths."""
 
-    def readings(report: Record) -> dict[str, list[tuple[str, float]]]:
-        found: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    def readings(report: Record) -> dict[str, list[tuple[str, float | str]]]:
+        found: dict[str, list[tuple[str, float | str]]] = defaultdict(list)
         for item in report["findings"]:
+            if "reason" in item:
+                found[item["key"]].append(("fail", item["reason"]))
+                continue
             value, unit = item["measured"], item.get("unit", "")
             if unit in lengths:
                 value, unit = value * lengths[unit] / 1000, "mm"
@@ -72,20 +82,27 @@ def differences(
         if not external:
             for key in report.get("passed", []):
                 found[key].append(("passed", 0))
+            for skip in report.get("skipped", []):
+                found[skip["key"]].append(("skip", skip["reason"]))
             for gap in report["gaps"]:
                 found[gap["key"]].append((f"gap {gap['reason']}", 0))
             for column, count in report["not_in_data"].items():
                 found[f"absent {column}"].append(("count", count))
         return found
 
+    def order(pair: tuple[str, float | str]) -> tuple[str, bool, float | str]:
+        return pair[0], isinstance(pair[1], str), pair[1]
+
+    def differs(unit: str, x: float | str, y: float | str) -> bool:
+        if isinstance(x, str) or isinstance(y, str):
+            return x != y
+        return abs(x - y) > (tolerance_mm if unit in ("mm", "lower mm", "upper mm") else 0)
+
     left, right = readings(actual), readings(expected)
     wrong = []
     for key in sorted(left.keys() | right.keys()):
-        a, b = sorted(left[key]), sorted(right[key])
-        if len(a) != len(b) or any(
-            u != v or abs(x - y) > (tolerance_mm if u in ("mm", "lower mm", "upper mm") else 0)
-            for (u, x), (v, y) in zip(a, b)
-        ):
+        a, b = sorted(left[key], key=order), sorted(right[key], key=order)
+        if len(a) != len(b) or any(u != v or differs(u, x, y) for (u, x), (v, y) in zip(a, b)):
             wrong.append({"key": key, "actual": [list(x) for x in a], "expected": [list(x) for x in b]})
     return wrong
 
@@ -99,7 +116,9 @@ def answers(report: Record, undo: dict[str, str] | None = None) -> Record:
         return re.sub(r"(?<=[/@])[^/@#]+", lambda m: undo.get(m[0], m[0]), key)
 
     result: Record = {"not_in_data": report["not_in_data"], "passed": sorted(map(restore, report.get("passed", [])))}
-    for group in ("findings", "gaps"):
+    for group in ("findings", "gaps", "skipped"):
+        if group not in report:
+            continue
         items = deepcopy(report[group])
         for item in items:
             if undo is not None:
@@ -126,7 +145,13 @@ def change(before: Record, after: Record, undo: dict[str, str] | None) -> Record
         first = wrong[0]
         # Preserve pass vs gap, finding vs gap, a changed number or a duplicate.
         sides = [[entry[0] for entry in first[k]] for k in ("actual", "expected")]
-        return {"key": first["key"], "part": "measurement" if sides[0] == sides[1] else "verdict", "units": sides}
+        return {
+            "key": first["key"],
+            "part": "measurement"
+            if sides[0] == sides[1] and not {"fail", "skip"}.intersection(sides[0])
+            else "verdict",
+            "units": sides,
+        }
     if undo:
         # A tie can move pins or change the things named for a reader.
         # The key fixes the partners. Preserve the limit, its selectors,
@@ -152,7 +177,7 @@ def _part(name: str) -> str:
 
 
 def _keys(report: Record) -> set[str]:
-    return set(report["passed"]) | {x["key"] for part in ("findings", "gaps") for x in report[part]}
+    return set(report["passed"]) | {x["key"] for part in ("findings", "gaps", "skipped") for x in report.get(part, [])}
 
 
 def selections(whole: Record, rule: str) -> dict[str, set[str]]:
@@ -231,7 +256,10 @@ def allowed(value: Any) -> list[Record]:
             or not isinstance(entry["key"], str)
             or not all(isinstance(entry[k], list) for k in ("actual", "expected"))
             or not all(
-                isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and _number(v[1])
+                isinstance(v, list)
+                and len(v) == 2
+                and isinstance(v[0], str)
+                and (_number(v[1]) or (v[0] in ("fail", "skip") and _reason(v[1])))
                 for v in entry["actual"] + entry["expected"]
             )
         ):

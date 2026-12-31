@@ -36,7 +36,9 @@ Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nurs
 `judge`, in the same place, so `judge` can reuse the modules. With ids or paths
 it checks only those files. It never changes a rule file. If Ruff would, `check`
 tests the text that `judge` will get and names the file, still with exit 0.
-The compiler's lines on stderr then count from that text.
+The compiler's lines on stderr then count from that text. The rule then runs in a
+copy of the folder tree that links to the other files, so a recursive search from the project
+root that does not enter linked folders can find less than in `judge`.
 On a read-only checkout with an up-to-date `kinds.py` it builds in a temporary directory.
 
 mypy takes a source of the same size and the same whole second for unchanged.

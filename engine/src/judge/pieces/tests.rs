@@ -12,6 +12,7 @@ fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
     reach_um,
     trial: false,
     record_passes: false,
+    record_skips: false,
     schema: layout["digest"].as_str().unwrap().into(),
     edition: "test".into(),
     texts: vec![],

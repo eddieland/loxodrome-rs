@@ -1,10 +1,8 @@
-"""How check uses the judge's own checker. No type checker, compiler or build runs here."""
+"""The parts of check that need no type checker, compiler or build. test_odd_folders.py has the whole."""
 
 import os
 import sys
-import zlib
 from argparse import Namespace
-from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,126 +20,10 @@ A, B, C = (Path(f"rules/{name}.py") for name in "abc")
 
 
 @pytest.fixture
-def judged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[list[Path], Any]]:
-    """Which files the judge's checker got, and what it left."""
-    monkeypatch.chdir(tmp_path)
-    Path("rules").mkdir()
-    for file in (A, B):
-        file.write_text(f'@rule("mill.{file.stem}")\ndef judge() -> None: ...\n')
-    C.write_text('NAME = "mill.c"\n@rule(NAME)\ndef judge() -> None: ...\n')
-    monkeypatch.setattr(unwritten, "schema_at", lambda use: None)
-    monkeypatch.setattr(unwritten, "settle", lambda: None)
-    judge = Unwritten(tmp_path / "private")
-
-    def call(*names: str, errors: dict[Path, str] | None = None, refuses: Path | None = None) -> tuple[list[Path], Any]:
-        given: list[Path] = []
-
-        def compile(file: Path, base: Path, module: Path, lines: bool) -> None:
-            work = judge.project / "target/try"
-            work = work if os.access(work, os.W_OK) else judge.private
-            assert (base, module, lines) == (work / file.stem, work / f"{file.stem}.wasm", False)
-            if file == refuses:
-                raise SchemaError("no dictionaries")
-
-        def load(use: Path, files: list[Path], validate: object, load: object) -> Any:
-            assert (validate, load) == (judge.validate, judge.load)
-            given.extend(files)
-            # Judge loads the whole folder, also what nobody asked it to check.
-            return SimpleNamespace(errors=dict(errors or {}), rules=dict.fromkeys((A, B, C), "loaded"), compile=compile)
-
-        monkeypatch.setattr(unwritten.folder, "Folder", load)
-        return given, judge.checked(Path("."), list(names))
-
-    return call
-
-
-@pytest.mark.parametrize(
-    ("names", "files"),
-    [
-        ([], [A, B, C]),
-        (["mill.b"], [B]),
-        (["rules/b.py", "mill.a", "mill.b"], [A, B]),
-        (["mill.a", "mill.c"], [A, B, C]),  # No literal id says which file this is.
-    ],
-)
-def test_only_the_files_asked_for(judged: Any, names: list[str], files: list[Path]) -> None:
-    given, left = judged(*names)
-    assert given == files and list(left.rules) == files
-
-
-def test_a_refusal_leaves_the_neighbours(judged: Any) -> None:
-    _, left = judged(errors={A: "bad type"}, refuses=B)
-    assert left.errors == {A: "bad type", B: "no dictionaries"} and list(left.rules) == [C]
-
-
-def test_unfit_settings_stop_the_command(judged: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(*args: object) -> None:
-        raise SchemaError("no module named mypy")
-
-    monkeypatch.setattr(unwritten.folder, "Folder", broken)
-    with pytest.raises(SchemaError, match="mypy"):
-        Unwritten(Path("private")).checked(Path("."), [])
-
-
-def test_build_elsewhere_if_the_checkout_is_read_only(judged: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "access", lambda *_: False)
-    assert list(judged()[1].rules) == [A, B, C]
-
-
-@pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Unwritten:
-    """Two rules in a folder below the project, and a helper beside it."""
-    root = tmp_path / "project"
-    (root / "mill/rules").mkdir(parents=True)
-    monkeypatch.chdir(root)
-    for file in ("shared.py", "mill/kinds.py", "mill/schema.toml", "mill/rules/a.py", "mill/rules/b.py"):
-        Path(file).write_text(f"{file}\n")
-    (tmp_path / "private").mkdir()
+    monkeypatch.chdir(tmp_path)
+    Path("mill/rules").mkdir(parents=True)
     return Unwritten(tmp_path / "private")
-
-
-@pytest.mark.parametrize(("statuses", "edits"), [([0], False), ([1], True), ([0, 0], True), ([0, 1], True)])
-def test_type_check_what_ruff_would_leave(
-    project: Unwritten, monkeypatch: pytest.MonkeyPatch, statuses: list[int], edits: bool
-) -> None:
-    files = [Path("mill/rules/a.py"), Path("mill/rules/b.py")]
-    calls = []
-
-    def validate(given: list[Path], ruff: Any, shadows: tuple[str, ...] | list[str] = ()) -> int:
-        assert given == files
-        if not calls:
-            # Ruff also hands back what it leaves as it was.
-            ruff.texts = {files[0]: b"new" if edits else files[0].read_bytes(), files[1]: files[1].read_bytes()}
-        else:
-            assert ruff(["ruff"], given).returncode == 0
-        calls.append(list(shadows))
-        return statuses[len(calls) - 1]
-
-    monkeypatch.setattr(build, "_validate", validate)
-    assert project.validate(files) == statuses[-1] and len(calls) == len(statuses)
-    assert project.texts == ({files[0]: b"new"} if len(calls) == 2 else {}) and not calls[0]
-    if len(calls) == 2:
-        flag, source, shadow = calls[1]
-        assert (flag, source, Path(shadow).read_bytes()) == ("--shadow-file", str(files[0]), b"new")
-        # A later text of the same size must not look unchanged, even within this second.
-        assert int(Path(shadow).stat().st_mtime) == zlib.crc32(b"new")
-
-
-def test_load_from_a_private_copy(project: Unwritten, monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[Path] = []
-    monkeypatch.setattr(unwritten.Use, "collect", lambda *_: seen.append(Path.cwd()))
-    project.load(Path("mill"), {})
-    assert seen == [project.project]
-    project.texts = {Path("mill/rules/a.py"): b"new"}
-    project.load(Path("mill"), {})
-    assert seen[1] == project.private / "project" == Path.cwd()
-    texts = [Path(file).read_text() for file in ("mill/rules/a.py", "mill/rules/b.py", "mill/schema.toml", "shared.py")]
-    assert texts == ["new", "mill/rules/b.py\n", "mill/schema.toml\n", "shared.py\n"]
-    # The loader and the compiler name modules by their real path below the current folder.
-    for file in ("mill/kinds.py", "mill/rules/a.py", "mill/rules/b.py"):
-        assert Path(file).resolve().is_relative_to(Path.cwd())
-    assert (project.project / "mill/rules/a.py").read_text() == "mill/rules/a.py\n"
-    assert project.named(f"{Path.cwd()}/mill/rules/a.py:1: bad") == f"{project.project}/mill/rules/a.py:1: bad"
 
 
 def test_lines_of_the_author(project: Unwritten) -> None:
@@ -158,7 +40,7 @@ def test_return_from_the_private_copy(project: Unwritten, capsys: pytest.Capture
     with pytest.raises(SchemaError, match=f"^{project.project}/a.py: bad$"), unwritten.unwritten() as judge:
         os.chdir(judge.private)
         sys.path.insert(0, str(judge.private))
-        raise SchemaError(f"{judge.private}/project/a.py: bad")
+        raise SchemaError(f"{judge.copied(judge.project)}/a.py: bad")
     assert Path.cwd() == project.project and sys.path == path and not judge.private.exists()
     assert not capsys.readouterr().err
     with unwritten.unwritten() as judge:

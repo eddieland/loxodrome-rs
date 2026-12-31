@@ -99,6 +99,7 @@ def test_links_and_emissions_reuse_the_unrounded_reading() -> None:
     with closing(Map.of_rows(SCHEMA, rows)):
         for id_, suffix, value in [("post.near", "S/Q", 1500.253), ("post.room", "P@T", 1499.696)]:
             rule = PARK.rule(id_)
+            assert rule.rule.limit is not None
             name = rule.rule.limit.name
             settings = rule.settings.split("[comparison]")[0].replace("= 500", "= 1500")
             with closing(Judge(SCHEMA, rule)) as judge:
@@ -199,6 +200,7 @@ def test_counts_are_unchanged() -> None:
     with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
         ordinary = judge.all(record_passes=True)
         assert ordinary.findings[0]["measured"] == 3
+        assert rule.rule.limit is not None
         for mode in ("exact", "rounded"):
             judge.lay(file=rule.settings + f'\n[comparison]\n{rule.rule.limit.name} = "{mode}"')
             assert vars(ordinary) == vars(judge.all(record_passes=True))

@@ -42,7 +42,7 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.signature:
+        if self._settings.subjects:
             try:
                 checked = core.check_plain(str(file), kinds)
             except ValueError as wrong:
@@ -102,7 +102,7 @@ class Loaded:
         return declaration
 
     def section(self, schema: Schema) -> str:
-        """The format 3 declaration used by a judge."""
+        """The module declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:

@@ -35,11 +35,19 @@ function blocks() {
         <p>${limitNames(group)}${next(f)?" · "+next(f):""}</p>`,
         group.map(g=>fault(g,severity.size>1)));
     }
+    const decisions = items.filter(f=>f.severity && f.reason);
+    for (const [id,group] of grouped(decisions.slice(0,bound))) {
+      add(html`<h3>${prefix}${title(group[0])}</h3> <code>${id} v${version(group[0])}</code>`,
+        group.map(f=>html`<div class="issue">${box}<strong>${level(f)} ${f.number} · ${ids(f)}</strong>
+          <p>${f.reason}</p>${plan(f,true)}${shownWithoutPin(f)}</div>`));
+    }
+    const skips = trial ? items.filter(f=>f.type==="Trial skip") : sets.Skips||[];
+    add(prefix+"Skipped",skips.map(f=>html`<div class="gap"><code>${f.key}</code> <b>${f.reason}</b></div>`));
     const issues = items.filter(f=>f.row);
     add(prefix+"Schema findings",issues.slice(0,bound).map(f=>html`<div class="issue">
       ${box}<strong>${level(f)} ${f.number} · ${f.rejected?"Rejected row":"Schema"}</strong>
       <code>${f.key}</code><p>${f.detail || f.kind+" row "+f.row}</p></div>`));
-    const gaps = trial ? items.filter(f=>f.reason) : sets.Gaps;
+    const gaps = trial ? items.filter(f=>f.type==="Trial gap") : sets.Gaps;
     add(prefix+"Gaps · no verdict",gaps.map(f=>html`<div class="gap"><code>${f.key}</code>
       <b>${cause(f)}</b><span>${f.cause||next(f)}</span></div>`));
     const stops = trial ? items.filter(f=>f.why) : sets.Stopped;
@@ -69,7 +77,7 @@ function blocks() {
 }
 function printOmissions() {
   return [sets.Findings,sets.Trial].reduce((n,items)=>n+
-    Math.max(0,items.filter(f=>f.limit).length-bound)+Math.max(0,items.filter(f=>f.row).length-bound),0);
+    Math.max(0,items.filter(f=>f.limit).length-bound)+Math.max(0,items.filter(f=>f.severity && f.reason).length-bound)+Math.max(0,items.filter(f=>f.row).length-bound),0);
 }
 function paginate() {
   $("dialog[open]")?.close();
