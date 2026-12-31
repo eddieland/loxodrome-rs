@@ -443,6 +443,12 @@ impl Session {
     &self.call.touched
   }
 
+  /// What stands in a list, for whoever looks on. Unlike the words for a rule
+  /// it notes nothing, so an incomplete search stays as it was.
+  pub fn list(&self, list: i32) -> Option<&[f64]> {
+    self.lists.get(list).map(Vec::as_slice)
+  }
+
   /// From here to the next judgement a rule may look so far, in micrometers.
   pub(crate) fn look(&mut self, reach: Option<f64>) {
     self.call.reach = reach;

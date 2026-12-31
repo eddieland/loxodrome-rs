@@ -24,7 +24,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
         ("report", "Judge a map and write one offline HTML file"),
-        ("profile", "Measure where one rule spends its time"),
+        ("profile", "Measure where one rule spends its time, or a folder of them (experimental)"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
         parser.set_defaults(structured=False, force_text=False)
@@ -70,10 +70,11 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument(
                 "rule",
                 type=Path,
-                help="Python file under rules/" + (" or a folder" if name in ("compile", "try") else ""),
+                help="Python file under rules/" + (" or a folder" if name in ("compile", "try", "profile") else ""),
             )
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
+            parser.add_argument("--names", action="store_true", help="with a folder, add rule ids, kinds and distances")
         if name == "report":
             from loxodrome.rules.report.louvre import arguments as publish_arguments
 
@@ -108,8 +109,10 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError("Give the map to judge with --map FILE.")
         args.map = args.report.with_name("map.json")
     multi = args.command == "judge" or export
-    lines = args.command == "profile"
-    directory = args.command in ("compile", "try") and args.rule.is_dir()
+    directory = args.command in ("compile", "try", "profile") and args.rule.is_dir()
+    lines = args.command == "profile" and not directory
+    if args.command == "profile" and (args.against if directory else args.names):
+        raise SchemaError("--against compares one rule." if directory else "--names is for a folder.")
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
     if multi or directory:
         if not (use / "schema.toml").is_file():
@@ -130,6 +133,8 @@ def run(args: argparse.Namespace) -> int:
     work = Path("target", "profile" if lines else "try", use)
     if directory and args.command == "try":
         work = work / "examples"
+    if directory and args.command == "profile":
+        work = Path("target", "profile", use, "set")
     out = work
     if args.command == "compile" and args.out:
         if directory:
@@ -258,6 +263,13 @@ def run(args: argparse.Namespace) -> int:
         return 0 if args.make and not args.structured and status == 4 else status
     if args.json:
         flags.append("--json")
+    if directory:
+        # The numbers can be handed on, so names of files stay on stderr.
+        flags = ["--set", *flags, "--set-aside", str(len(batch.errors) if batch else 0)]
+        if args.names:
+            flags.append("--names")
+        with output.native(args):
+            return core.command("profile", [*flags, str(layout), *loaded, str(rows)])
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 

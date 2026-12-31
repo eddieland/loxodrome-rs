@@ -7,7 +7,7 @@ use std::time::Instant;
 use loxodrome_host::{Budgets, Measures, budgets_given};
 use serde_json::Value;
 
-use crate::{Profile, VIEWER, table};
+use crate::{Profile, VIEWER, set, table};
 
 const HELP: &str =
   "lox-profile [--json] SCHEMA.json MODULE.wasm… MAP.json… [--source FOLDER] [--against FILE]… [--out NAME] [--runs N] [--budgets FILE]
@@ -21,13 +21,32 @@ have no names. Several maps count as pieces of one.
 --json     print the report instead of the table
 --runs     how often each map is judged at least, 5 if nothing is said
 --budgets  budgets.toml: which rules may take more than others
+
+lox-profile --set [--json] [--names] SCHEMA.json MODULE.wasm… MAP.json [--runs N] [--set-aside N] [--budgets FILE]
+
+EXPERIMENTAL. What the rules of a whole set ask twice on one map, and what running them together could save at most. The
+report has numbers for the rules and no names, so it can be handed on. Settings in a .toml beside a module hold.
+
+--names      add ids, kinds and distances. Keep that form to yourself
+--runs       how often the set is judged without counters, 9 if nothing is said
+--set-aside  how many rules of the set did not build
 ";
 
 /// Pass arguments after `lox-profile`. Prints a table or JSON and
 /// returns zero on success. With `--out` also writes report and flame
 /// graph files. An input or setup failure prints a diagnostic and returns 1.
 pub fn command(mut given: Vec<String>) -> u8 {
-  match budgets_given(&mut given).and_then(|budgets| run(given.into_iter(), &budgets)) {
+  let is_set = given.first().is_some_and(|one| one == "--set");
+  let done = budgets_given(&mut given).and_then(|budgets| {
+    let mut given = given.into_iter();
+    if is_set {
+      given.next();
+      run_set(given, &budgets)
+    } else {
+      run(given, &budgets)
+    }
+  });
+  match done {
     Ok(text) => {
       print!("{text}");
       0
@@ -37,6 +56,63 @@ pub fn command(mut given: Vec<String>) -> u8 {
       1
     }
   }
+}
+
+/// The report on a whole set.
+fn run_set(given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {
+  let (mut files, mut options) = (Vec::new(), set::Options::default());
+  let (mut as_json, mut with_names) = (false, false);
+  let mut given = given;
+  while let Some(one) = given.next() {
+    let mut count = || given.next().and_then(|count| count.parse().ok()).ok_or(HELP);
+    match one.as_str() {
+      "--json" => as_json = true,
+      "--names" => with_names = true,
+      "--runs" => options.runs = count()?,
+      "--set-aside" => options.set_aside = count()?,
+      name if name.starts_with('-') => return Err(HELP.to_owned()),
+      _ => files.push(one),
+    }
+  }
+  let (modules, texts): (Vec<_>, Vec<_>) = files.into_iter().partition(|name| name.ends_with(".wasm"));
+  let [schema, map] = texts.as_slice() else {
+    return Err(HELP.to_owned());
+  };
+  let text = |name: &Path| fs::read_to_string(name).map_err(|error| format!("{}: {error}", name.display()));
+  let (mut rules, mut measures) = (Vec::new(), Vec::new());
+  for name in modules {
+    let bytes = fs::read(&name).map_err(|error| format!("{name}: {error}"))?;
+    let beside = Path::new(&name).with_extension("toml");
+    if Measures::are_in(&bytes) {
+      measures.push(bytes);
+    } else {
+      let settings = if beside.is_file() {
+        text(&beside)?
+      } else {
+        String::new()
+      };
+      rules.push(set::Given { bytes, settings });
+    }
+  }
+  if rules.is_empty() {
+    return Err(HELP.to_owned());
+  }
+  let report = set::look(
+    &text(Path::new(schema))?,
+    &rules,
+    &measures,
+    &text(Path::new(map))?,
+    budgets,
+    &options,
+  )?;
+  let (mut shared, local) = (report.shared(), with_names.then(|| report.local()));
+  if !as_json {
+    return Ok(set::text(&shared, local.as_ref()));
+  }
+  if let Some(local) = local {
+    shared["local"] = local;
+  }
+  Ok(format!("{shared:#}\n"))
 }
 
 fn run(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result<String, String> {

@@ -248,7 +248,7 @@ impl Reads {
                 // The shared compiler builds a list from the last imported kind
                 // mask immediately before calling near. Rust uses literal
                 // slots.
-                site(json!({"word":word,"target":mask.take()}));
+                site(json!({"word":word,"target":mask.take(),"offset":offset}));
               } else {
                 site(json!({"word":word}));
               }
