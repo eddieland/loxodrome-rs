@@ -7,11 +7,10 @@ use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, nearest_on_segment, pl
 use crate::map::{Map, Thing};
 use crate::measure::{in_ring, nearest_edge};
 use crate::meet::meet;
+use crate::space::Space;
 
 /// So many things lie in the last boxes.
 const LEAF: usize = 8;
-/// Curvature of the Earth in 1/m, a little more than there is anywhere.
-const CURVATURE: f64 = 1.0 / 6.3e6;
 
 /// Smallest and largest of each axis, in meters.
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +34,7 @@ impl Extent {
       return all;
     }
     let across = chord_m(all.low, all.high);
-    all.wider(across * across * CURVATURE / 8.0)
+    all.wider(across * across * Space::CURVATURE / 8.0)
   }
   fn add(&mut self, other: &Self) {
     for axis in 0..3 {

@@ -4,19 +4,17 @@
 
 use std::sync::Arc;
 
-use crate::frame::{Ecef, Gnomonic, LocalFrame, PlanePoint, arc_middle, chord_m, nearest_on_segment};
+use crate::frame::{Ecef, Gnomonic, LocalFrame, PlanePoint, chord_m, nearest_on_segment};
 use crate::grid::GridPosition;
 use crate::map::{Shape, check_shape, project};
 use crate::measure::crosses_ray;
 use crate::meet::ring_contacts;
 use crate::nearby::{self, apart_um};
-
-// At 600 km even the lowest corner has depth > 6,300 km in the chart
-// and lies within 0.10 radians of its axis, including geodetic tilt.
-const MAX_CORNER_M: f64 = 600_000.0;
+use crate::space::Space;
 
 #[derive(Debug)]
 pub(super) struct Outline {
+  space: Space,
   chart: Gnomonic,
   ring: Vec<PlanePoint>,
   positions: Vec<Ecef>,
@@ -31,10 +29,12 @@ impl Outline {
     if shell.first() == shell.last() {
       shell.pop();
     }
+    // Whoever reads a shell does not hand over the space of its map.
+    let space = Space::WGS84;
     let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
-    let positions = project(&lat, &lon)?;
-    check_shape(Shape::Area, &positions, MAX_CORNER_M)?;
-    let chart = Gnomonic::at(GridPosition {
+    let positions = project(space, &lat, &lon)?;
+    check_shape(Shape::Area, &positions, Space::MAX_CORNER_M)?;
+    let chart = space.chart(GridPosition {
       lat_ndeg: lat[0],
       lon_ndeg: lon[0],
     });
@@ -58,6 +58,7 @@ impl Outline {
     }
     let interior = (ring.len() >= 64).then(|| Box::new(Interior::new(&ring)));
     Ok(Arc::new(Self {
+      space,
       interior,
       chart,
       ring,
@@ -112,7 +113,14 @@ impl Outline {
         }
         if !point
           && a[0].min(b[0]) <= x + pad
-          && !clear(frame, footprint, radius_um, self.positions[i], self.positions[j])
+          && !clear(
+            self.space,
+            frame,
+            footprint,
+            radius_um,
+            self.positions[i],
+            self.positions[j],
+          )
         {
           return false;
         }
@@ -124,15 +132,10 @@ impl Outline {
 
 // The arc is the chord scaled outward from Earth's center. In the
 // search plane that motion is small, even for quite long chords.
-fn clear(frame: &LocalFrame, footprint: &nearby::Shape, radius_um: f64, a: Ecef, b: Ecef) -> bool {
+fn clear(space: Space, frame: &LocalFrame, footprint: &nearby::Shape, radius_um: f64, a: Ecef, b: Ecef) -> bool {
   let ends = [frame.project(a), frame.project(b)];
-  // The projection of Earth's center lies at most 22 km from the origin
-  // of a WGS84 tangent plane. Bound the radial scale increase on the
-  // scaled unit sphere, 1/sqrt(1 - (length / (2*b))^2) - 1, rounding up
-  // for chords up to 1,200 km. b is the semi-minor axis.
   let offset = ends.map(|[x, y]| x.abs() + y.abs());
-  let length = chord_m(a, b);
-  let bow = (offset[0].max(offset[1]) as f64 + 22e9) * length * length / (8.0 * 6.2e6 * 6.2e6);
+  let bow = space.bow_um(offset[0].max(offset[1]), chord_m(a, b));
   let limit = radius_um + bow + 2.0;
   let distance = if footprint.0.len() == 1 {
     nearest_on_segment(footprint.0[0], &ends).0
@@ -154,8 +157,8 @@ fn clear(frame: &LocalFrame, footprint: &nearby::Shape, radius_um: f64, a: Ecef,
   if distance + bow + 2.0 < radius_um || bow <= 1_000.0 {
     return false;
   }
-  let middle = arc_middle(a, b);
-  clear(frame, footprint, radius_um, a, middle) && clear(frame, footprint, radius_um, middle, b)
+  let middle = space.middle(a, b);
+  clear(space, frame, footprint, radius_um, a, middle) && clear(space, frame, footprint, radius_um, middle, b)
 }
 
 // One bit per cell for the common case of a small search well inside
@@ -240,8 +243,8 @@ mod tests {
         lat_ndeg: coordinate(),
         lon_ndeg: coordinate(),
       };
-      let origin = crate::frame::ecef(pos.lat_ndeg, pos.lon_ndeg);
-      let frame = LocalFrame::at(pos);
+      let origin = outline.space.place(pos);
+      let frame = outline.space.plane(pos);
       let q = outline.chart.project(origin).unwrap();
       let mut points = vec![[0, 0]];
       if i % 64 == 0 {
@@ -255,7 +258,7 @@ mod tests {
         && positions
           .iter()
           .zip(positions.iter().cycle().skip(1))
-          .all(|(&a, &b)| clear(&frame, &footprint, r, a, b));
+          .all(|(&a, &b)| clear(outline.space, &frame, &footprint, r, a, b));
       assert_eq!(outline.contains(origin, &frame, &footprint, r), expected, "probe {i}");
       if outline.interior.as_ref().unwrap().holds(q, 25_000_005) {
         fast += 1;

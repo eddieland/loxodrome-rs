@@ -58,7 +58,7 @@ mod rules {
   const WORDS_OF_CORE: u32 = loxodrome_engine::rule::WORDS;
 
   #[pymodule_export]
-  const MAX_EXTENT_M: f64 = loxodrome_engine::grid::MAX_EXTENT_M;
+  const MAX_EXTENT_M: f64 = loxodrome_engine::space::Space::MAX_EXTENT_M;
 
   /// The macro of the module does not see what another macro makes.
   #[pymodule_init]
@@ -727,21 +727,26 @@ mod rules {
   #[pyfunction]
   #[pyo3(signature = (lon, lat, origin, simplify=false))]
   fn fuzz_xy(lon: i64, lat: i64, origin: i64, simplify: bool) -> (f64, f64) {
-    use loxodrome_engine::frame::{LocalFrame, ecef};
     use loxodrome_engine::grid::GridPosition;
-    let frame = LocalFrame::at(GridPosition {
+    use loxodrome_engine::space::Space;
+    // Without a map. The fuzzer draws its maps on this one.
+    let space = Space::WGS84;
+    let frame = space.plane(GridPosition {
       lon_ndeg: origin,
       lat_ndeg: 0,
     });
-    let [x, y] = frame.project(ecef(lat, lon));
+    let [x, y] = frame.project(space.place(GridPosition {
+      lon_ndeg: lon,
+      lat_ndeg: lat,
+    }));
     let (x, y) = (x as f64 / 1e6, y as f64 / 1e6);
     if simplify {
       // Prefer round author distances if they reproduce the exact grid point.
       for scale in [1.0, 10.0, 100.0, 1000.0, 2000.0, 10000.0] {
         let xy = [x, y].map(|v| (v * scale).round() / scale);
-        if let Some(place) = loxodrome_engine::measure::drawn_at(0.0, origin as f64 / 1e9, 0.0, xy)
-          && place.position.lon_ndeg == lon
-          && place.position.lat_ndeg == lat
+        if let Some(at) = space.offset(0.0, origin as f64 / 1e9, 0.0, xy)
+          && at.lon_ndeg == lon
+          && at.lat_ndeg == lat
         {
           return (xy[0], xy[1]);
         }
