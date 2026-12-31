@@ -192,6 +192,7 @@ lint-python: types measures
 	uv run lox check --text tests/survey
 	uv run lox check --text tests/notices
 	uv run lox check --text example/nightly
+	uv run lox check --text bench/camp
 	uv run ruff check
 	uv run ruff format --check
 	uv run pyrefly check
