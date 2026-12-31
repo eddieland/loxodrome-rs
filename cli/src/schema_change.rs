@@ -566,10 +566,7 @@ impl<'a> Rule<'a> {
       let unit = (text(&value["of"]).to_owned(), text(&value["unit"]).to_owned());
       self.units.insert(unit);
     } else if let Some(of) = limit["of"].as_str().filter(|of| !of.is_empty()) {
-      let Some(units) = old.layout["quantities"][of].as_object() else {
-        return Err(format!("unknown quantity {of} in the old build"));
-      };
-      for unit in units.keys() {
+      for unit in units(old, of).keys() {
         let ending = format!("_{}", unit.replace('/', "_per_").to_lowercase());
         if text(&limit["name"]).ends_with(&ending) {
           self.units.insert((of.to_owned(), unit.clone()));
@@ -606,7 +603,7 @@ impl<'a> Rule<'a> {
   }
 
   fn conversion(&mut self, quantity: &str, unit: &str) -> Result<(), String> {
-    let of = |side: &Side| side.layout["quantities"][quantity][unit].as_f64();
+    let of = |side: &Side| units(side, quantity).get(unit).and_then(Value::as_f64);
     let Some(was) = of(self.old) else {
       return Err(format!("unknown unit {quantity}.{unit} in the old build"));
     };
@@ -882,6 +879,19 @@ impl Loader<'_> {
       }
     }
   }
+}
+
+/// The units of a quantity in base units. A schema only lists those that a
+/// column or a measurement of its own uses.
+fn units(side: &Side, quantity: &str) -> Map<String, Value> {
+  let own = side.layout["quantities"][quantity].as_object().cloned();
+  own.unwrap_or_else(|| {
+    let scales = loxodrome_digest::units::scales(quantity).unwrap_or_default();
+    scales
+      .iter()
+      .map(|&(unit, count)| (unit.to_owned(), count.into()))
+      .collect()
+  })
 }
 
 fn representation(column: &str, was: &Value, now: &Value) -> (&'static str, String) {

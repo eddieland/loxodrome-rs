@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 from loxodrome.rules import build, folder
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
+from loxodrome.rules.load import Use, declared_id, python_folder, schema_at
 
 
 class Unwritten:
@@ -39,7 +39,7 @@ class Unwritten:
         schema_at(use)
         if names:
             # An id that no source spells out can be in any file.
-            known = {file: {str(file), _declared_id(file)} for file in files}
+            known = {file: {str(file), declared_id(file)} for file in files}
             if set(names) <= set().union(*known.values()):
                 files = [file for file in files if known[file] & set(names)]
         settle()
