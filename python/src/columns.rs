@@ -163,6 +163,10 @@ pub(crate) fn load(
   )?;
   for group in groups.values() {
     let first = &tables[group[0]];
+    // Raw native batches can distinguish absent columns from unknown ones.
+    if first.table.is_some() {
+      map.fill_unknown_columns(first.number);
+    }
     // Rejected rows are numbered through the whole table. Gather their
     // source types in that order, leaving each batch's ids in place.
     if group.len() == 1 {

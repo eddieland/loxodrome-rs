@@ -338,17 +338,6 @@ def _read(
             batch.texts.append((prop.number, cells, empty))
         else:
             batch.numbers.append((prop.number, cells))
-    # The row reader supplies an unknown cell for every omitted property.
-    # This also controls whether the engine knows a kind is present.
-    for prop in schema.of(kind):
-        if prop.reverse_of or issubclass(prop.type, Geometry) or prop.name in batch.names:
-            continue
-        if prop.links:
-            batch.links.append((prop.number, [None] * len(ids)))
-        elif prop.type is str:
-            batch.texts.append((prop.number, [None] * len(ids), set()))
-        else:
-            batch.numbers.append((prop.number, [math.nan] * len(ids)))
     # A standalone batch is ready for the native loader. A whole map
     # defers its drawings until the last header has been checked.
     if drawings is not None:

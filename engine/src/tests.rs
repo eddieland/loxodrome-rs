@@ -91,6 +91,26 @@ pub(crate) fn sheds() -> Schema {
   Schema::read(&layout.to_string()).unwrap()
 }
 
+#[test]
+fn a_table_can_leave_the_whole_door_column_unknown() {
+  use crate::map::{Batch, Cells};
+
+  let mut map = Map::new(sheds()).unwrap();
+  let sheds = Batch {
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![(1, Cells::Links(vec![Some((0, 1)); 2], vec!["M"]))],
+    ..Batch::default()
+  };
+  map.add(&sheds).unwrap();
+  map.table_columns.insert("shed".into(), vec!["mowers".into()]);
+  map.fill_unknown_columns(0);
+  assert!(map.has_column(0));
+  assert!(map.number(1, 0).is_nan());
+  assert_eq!(map.links(1, 1), Some(&[2][..]));
+  assert_eq!(map.table_columns["shed"], ["mowers"]);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn read_only_one_chunk_of_drawings_at_a_time() {

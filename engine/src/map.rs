@@ -1223,6 +1223,33 @@ impl Map {
 }
 
 impl Columns {
+  /// Match the row reader when a table omits entire properties. Those
+  /// columns are present with unknown values, so rules can report gaps.
+  /// Leave drawings and reverse links to their own readers.
+  pub fn fill_unknown_columns(&mut self, kind: u8) {
+    let Some(table) = self.tables.get_mut(usize::from(kind)) else {
+      return;
+    };
+    for p in self.schema.of(kind) {
+      if p.geometry() || p.reverse_of.is_some() {
+        continue;
+      }
+      if table.columns.len() <= p.number {
+        table.columns.resize_with(p.number + 1, || None);
+      }
+      let column = table.columns[p.number].get_or_insert_with(|| {
+        if !p.link.is_empty() {
+          Column::Links(Links::default())
+        } else if p.holds == "str" {
+          Column::Texts(Vec::new())
+        } else {
+          Column::Numbers(Vec::new())
+        }
+      });
+      column.reach(table.things.len());
+    }
+  }
+
   /// Fill a column that [`Map::fits`] looked at.
   fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
