@@ -196,8 +196,11 @@ lint-python: types measures
 	uv run ruff format --check
 	uv run pyrefly check
 
-.PHONY: test test-rust test-python
+.PHONY: test test-fast test-rust test-python
 test: check measures check-docs test-rust test-python ## Test distances, the engine, the compiler, and the example in Python
+test-fast: ## Only the unit tests in Rust, to run on each save
+	cargo test -q --locked --features loxodrome-host/replay --lib
+
 test-rust:
 	cargo test -q --locked --features loxodrome-host/replay --tests
 

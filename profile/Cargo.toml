@@ -28,4 +28,6 @@ wasmparser = { version = "=0.264.0", default-features = false, features = ["std"
 wasmtime = { version = "=51.0.2", default-features = false }
 
 [dev-dependencies]
+# The tests look at a rule in Python with its lines.
+loxodrome-compiler = { path = "../compiler" }
 wat = "1"

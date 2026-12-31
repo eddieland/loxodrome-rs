@@ -4,7 +4,7 @@
 
 use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 use crate::quantity::Length;
-use crate::{answer, core};
+// `answer` and `core` stand at the end, where a test takes their place.
 
 #[doc = "From here on a number is a line that a measurement made. It is gone at the\nnext judgement."]
 const MADE: i32 = 1 << 30;
@@ -491,3 +491,10 @@ mod tests {
     assert!(catch_unwind(|| f64::NAN.out()).is_err() && catch_unwind(|| i64::MAX.out()).is_err());
   }
 }
+
+#[cfg(not(all(test, feature = "contract-tests")))]
+use crate::{answer, core};
+#[cfg(all(test, feature = "contract-tests"))]
+mod contract_tests;
+#[cfg(all(test, feature = "contract-tests"))]
+use contract_tests::{answer, core};

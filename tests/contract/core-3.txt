@@ -1,0 +1,80 @@
+along_budget(f64) -> i32
+along_open(i32, i32, i32) -> i32
+along_read(i32, i32, f64) -> i32
+along_slice(i32, i32, f64, f64) -> i32
+along_stat(i32, i32, f64) -> f64
+along_steps() -> i32
+along_walk(i32) -> i32
+area_holds(i32, i32) -> i32
+area_size(i32) -> f64
+border_distance(i32, i32) -> f64
+border_nearest(i32, i32) -> i32
+crossings(i32, i32) -> i32
+direction_deg(i32, i32) -> f64
+distance_to_thing(i32, i32) -> f64
+drawing_state(i32, i32) -> i32
+emit(i32, f64, i32) -> i32
+emit_begin(i32, i32) -> i32
+emit_decided(i32, i32, i32, i32) -> i32
+emit_gap(i32, i32, i32, i32) -> i32
+emit_show(i32, i32) -> i32
+geometry_height(i32, i32) -> f64
+geometry_holds(i32, i32) -> i32
+geometry_length(i32) -> f64
+geometry_of(i32, i32, i32) -> i32
+geometry_size(i32) -> f64
+geometry_vertex(i32, i32) -> i32
+incoming(i32, i32) -> i32
+kind(i32) -> i32
+knows_height(i32, i32) -> i32
+left_of(i32, i32, i32) -> f64
+length_before(i32, i32) -> f64
+line_add(i32, i32) -> i32
+line_direction_deg(i32, i32) -> f64
+line_extend(i32, i32, i32) -> i32
+line_has_extent(i32) -> i32
+line_length(i32) -> f64
+line_nearest(i32, i32) -> i32
+line_new() -> i32
+link_at(i32, i32, i32) -> i32
+link_count(i32, i32) -> i32
+links_to(i32, i32, i32) -> i32
+list_add(i32, f64) -> i32
+list_at(i32, i32) -> f64
+list_count(i32) -> i32
+list_new() -> i32
+name(i32) -> i32
+natural_log(f64) -> f64
+near_pair(i32, i32, f64) -> i32
+near_place(i32, i32, f64) -> i32
+near_place_drawn(i32, i32, f64) -> i32
+near_place_if_covered(i32, i32, f64) -> i32
+near_thing(i32, i32, f64) -> i32
+near_thing_drawn(i32, i32, f64) -> i32
+near_thing_if_covered(i32, i32, f64) -> i32
+nearest_pin(i32, i32) -> i32
+number_of(i32, i32) -> f64
+own_crossings(i32) -> i32
+place_along(i32, f64) -> i32
+place_distance(i32, i32) -> f64
+place_on(i32, i32) -> i32
+place_thing(i32) -> i32
+position_count(i32) -> i32
+precedes(i32, i32) -> i32
+reading_length(i32, i32) -> f64
+reading_place(i32, i32) -> i32
+rule_also(i32, f64) -> i32
+rule_bound(i32, i32, i32) -> i32
+rule_input(i32) -> f64
+search_bound() -> i32
+text_contains(i32, i32, i32) -> i32
+text_ends_with(i32, i32, i32) -> i32
+text_of(i32, i32) -> i32
+text_starts_with(i32, i32, i32) -> i32
+thing_distance(i32, i32) -> f64
+turn_deg(f64, f64) -> f64
+unknown(i32, i32, i32, i32) -> i32
+vertex_height(i32, i32) -> f64
+vertex_turn_deg(i32, i32) -> f64
+why() -> i32
+written(i32, i32) -> i32

@@ -40,6 +40,8 @@ mod lines;
 mod module;
 mod parse;
 mod plain;
+#[cfg(test)]
+mod rule_tests;
 mod tree;
 mod types;
 mod words;
