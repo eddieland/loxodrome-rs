@@ -611,8 +611,8 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     pair.same(forms[0], 2)
 
 
-def _same_report(pair: Pair, line: str, code: int) -> None:
-    pair.same(line, code)
+def _same_report(pair: Pair, line: str, code: int, **env: str) -> None:
+    pair.same(line, code, **env)
     python, other = ((side / "page.html").read_bytes() for side in (pair.python, pair.rust))
     python = re.sub(rb"\b((?:bin|twin)_\w+)\.py\b", rb"\1.wasm", python)
     assert re.sub(rb',"source":"[0-9a-f]{16}"', b"", python) == other and b"set aside" not in other
@@ -685,6 +685,48 @@ def test_a_kept_run_leaves_the_files_of_others(mill: Pair) -> None:
     assert len(left) == 4 and [file.read_text() for file in left[:3]] == ["mine\n"] * 3
     mill.write("run.lox", (folder / "run.lox").read_bytes())
     mill.same("replay run.lox", 0)
+
+
+@pytest.mark.xdist_group("mill")
+def test_a_map_in_scratch_files(mill: Pair, tmp_path: Path) -> None:
+    """LOX_PAGING=always pages where the disk can, and says so where it cannot."""
+    env = {"LOX_PAGING": "always", "TMPDIR": str(tmp_path)}
+    judge = "judge . --map map.json"
+    for line in (
+        judge,
+        f"{judge} --text",
+        f"--json {judge} --jobs 2",
+        f"{judge} --json --spill .",
+        f"--json {judge} --spill .",
+    ):
+        usual = mill.same(line, 4)
+        assert mill.same(line, 4, **env) == usual, line
+    assert not list(tmp_path.iterdir())
+    for line, code in (
+        ("judge . --map broken.json", 3),
+        ("--json judge . --map broken.json", 3),
+        ("--json judge . --map map.json --profile broken.toml", 2),
+        (f"{judge} --keep paged.lox", 4),
+    ):
+        mill.same(line, code, **env)
+    for form in ("", "--json "):
+        mill.same(form + judge, 2, LOX_PAGING="on")
+    _same_report(mill, "report . --map map.json --time now --out page.html", 4, **env)
+    mill.same("report . --map map.json --out page.html", 2, LOX_PAGING="on")
+    # A limit for files is one reason not to page.
+    for line in (judge, f"--json {judge}"):
+        done = [
+            subprocess.run(
+                ["sh", "-c", f"ulimit -f 20000; exec {program} {line}"],
+                cwd=side,
+                env={**os.environ, **env},
+                capture_output=True,
+            )
+            for program, side in ((LOX, mill.python), (RUST, mill.rust))
+        ]
+        assert [run.returncode for run in done] == [4, 4], done
+        assert _built(done[0].stdout) == _built(done[1].stdout) and _built(done[0].stderr) == _built(done[1].stderr)
+        assert sys.platform != "linux" or b"note: The map stays in memory" in done[1].stderr
 
 
 def test_a_first_map_and_budgets(tmp_path: Path) -> None:
