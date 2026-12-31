@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_rust_command import LOX, RUST, Pair
+from tests.test_rust_command import LOX, RUST, Pair, _asked
 
 pytestmark = pytest.mark.xdist_group("yard")
 
@@ -325,3 +325,17 @@ def test_find_and_schema_change_without_a_number(shed: Pair) -> None:
         shed.write(f"new{n}.toml", SCHEMA.replace(before, after).encode())
         for form in ("schema-change . {}", "schema-change . {} --json", "--json schema-change . {}"):
             shed.any(form.format(f"new{n}.toml"))
+
+
+def test_tab_offers_keys_without_a_number(shed: Pair) -> None:
+    def same(line: str) -> list[str]:
+        found = [_asked(program, side, line.split(" ")) for program, side in ((LOX, shed.python), (RUST, shed.rust))]
+        assert found[0] == found[1], line
+        return found[1]
+
+    for options in ("", "--report all.lox ", "--report all.json "):
+        found = same(f"explain {options}bin.")
+        assert {"bin.lid/B", "bin.pair/A@B", "bin.step/A", "bin.trial/B"} <= set(found)
+        assert "bin.lid/C" not in found  # Skipped, so there is nothing to look at.
+    for command in ("judge", "report"):
+        assert same(f"{command} --rec") == ["--record-passes", "--record-skips"]
