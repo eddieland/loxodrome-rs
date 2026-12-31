@@ -768,7 +768,7 @@ fn nobody_looks_around_a_made_line() {
   let wrong = || with(|session| session.wrong_look());
   assert_eq!((near_thing(0, all, M).is_negative(), wrong()), (false, None));
   assert_eq!(near_thing(made, all, M), -1);
-  assert!(wrong().is_some_and(|wrong| wrong.contains("not on the map")));
+  assert!(wrong().is_some_and(|wrong| wrong.code.id() == "S025" && wrong.message.contains("not on the map")));
   begin(0, -1);
   may_look(1.0);
   let made = line_new();

@@ -2,13 +2,13 @@
 //! Store an index into the rule's literals, never a map text handle.
 use serde_json::json;
 
-use super::{Gap, Rule, Target, Violation, answered, with};
+use super::{Code, Gap, Rule, Target, Violation, answered, with};
 use crate::session::Outcome;
 
 /// Finish a direct decision. As for judge_measured, return 0 on a pass,
 /// 1 for a finding, 2 for a gap or −1 on error.
 pub fn judge_decided(number: i32, status: i32, reason: i32, place: i32) -> i32 {
-  answered(number, |rule| {
+  answered(number, Code::Decision, |rule| {
     let value = rule.outcome(status, reason, place)?;
     if with(|s| !s.call.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());

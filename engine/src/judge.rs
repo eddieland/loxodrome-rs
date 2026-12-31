@@ -175,7 +175,7 @@ pub(crate) struct Rule {
   reads: Option<Vec<Thing>>,
   trace: Option<Box<explain::Trace>>,
   /// What the host did wrong, or the rule.
-  wrong: Option<String>,
+  wrong: Option<Diagnostic>,
   /// Did examples show a pass and a failure at each edge?
   pub(crate) edges: BTreeMap<String, [bool; 2]>,
 }
@@ -199,7 +199,7 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
 
 /// The same for what a rule answers. If that cannot be, [`judge_said`] says so,
 /// also to a host that does not look at what this gives.
-fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
+fn answered<T>(number: i32, kind: Code, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   on(number, |rule| {
     rule.collect_number_error();
     let (changed, invalid) = with(|s| {
@@ -216,7 +216,14 @@ fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -
       call(rule)
     };
     if let Err(wrong) = &said {
-      rule.wrong.get_or_insert_with(|| wrong.clone());
+      let code = if changed {
+        Code::MapChanged
+      } else if invalid {
+        Code::View
+      } else {
+        kind
+      };
+      rule.wrong.get_or_insert_with(|| code.error(wrong));
     }
     said
   })
@@ -479,7 +486,7 @@ pub fn judge_at(rule: i32, thing: i32, at: i32) -> i32 {
 /// Add a pin using the zero-based index of a declared label. Returns
 /// zero on success and −1 on failure. See [`judge_said`].
 pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
-  let shown = answered(rule, |rule| {
+  let shown = answered(rule, Code::Shown, |rule| {
     let label = usize::try_from(label).ok().and_then(|at| rule.section.labels.get(at));
     let label = label.cloned().ok_or("the rule shows a place without a name")?;
     rule.show(label, place)
@@ -489,12 +496,12 @@ pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
 
 #[doc = "Add a pin by label text.\n\n# Errors\nThe rule or position is unavailable."]
 pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String> {
-  answered(rule, |rule| rule.show(label.to_owned(), place))
+  answered(rule, Code::Shown, |rule| rule.show(label.to_owned(), place))
 }
 
 #[doc = include_str!("docs/judge-judge_measured.md")]
 pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
-  answered(rule, |rule| {
+  answered(rule, Code::Answer, |rule| {
     if with(|s| !s.call.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());
     }
@@ -524,7 +531,7 @@ pub fn finish_emissions(rule: i32) -> (i32, bool) {
     return (0, true);
   }
   let mut skipped = true;
-  let result = answered(rule, |rule| {
+  let result = answered(rule, Code::InvalidEmission, |rule| {
     if with(|s| {
       s.call
         .numbers
@@ -552,7 +559,7 @@ pub fn finish_emissions(rule: i32) -> (i32, bool) {
 /// number of what a measurement said. -1 if that cannot be: see [`judge_said`].
 /// Use a global property number with tag 2. Zero means accepted.
 pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32 {
-  let noted = answered(rule, |rule| {
+  let noted = answered(rule, Code::InvalidGap, |rule| {
     let (first, _) = rule.now.ok_or("a gap without a judgement")?;
     let gap = rule.read_gap(
       Unknown {
@@ -576,7 +583,7 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
 
 #[doc = "Discard emissions and record a gap.\n\n# Errors\nUnknown reason or no active judgement."]
 pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String> {
-  answered(rule, |rule| {
+  answered(rule, Code::InvalidGap, |rule| {
     let all = || REASONS.iter().filter(|name| !name.is_empty()).copied();
     if !all().any(|name| name == reason) {
       let all: Vec<_> = all().collect();
@@ -636,7 +643,7 @@ pub fn judge_reuse(previous: i32, next: i32) -> i32 {
 /// Record a completed call with no applicable measurement.
 /// Does not add a passing key. Zero means accepted. On −1 read [`judge_said`].
 pub fn judge_nothing(rule: i32) -> i32 {
-  answered(rule, |r| {
+  answered(rule, Code::Answer, |r| {
     if r.blocked() {
       with(session::Session::take_emissions);
     } else if let Some(missing) = with(|s| s.call.unlocated) {
@@ -718,6 +725,14 @@ pub fn judge_leave(number: i32) {
 /// An invalid handle or a retained rule, measurement or host error. A
 /// failed final read also drains the accumulated results.
 pub fn judge_said(number: i32) -> Result<Value, String> {
+  judge_result(number).map_err(String::from)
+}
+
+/// Drain the same answers as [judge_said], keeping the reason for a stop.
+///
+/// # Errors
+/// The rule is closed or an answer was refused.
+pub fn judge_result(number: i32) -> Result<Value, Diagnostic> {
   answers(number, Output::Report { last: true })
 }
 
@@ -726,7 +741,7 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
 #[doc = "pending rule error for that final check, just like an in-memory run.\n\n# Errors\nThe rule is not open."]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn judge_batch(number: i32) -> Result<Value, String> {
-  answers(number, Output::Report { last: false })
+  answers(number, Output::Report { last: false }).map_err(String::from)
 }
 
 enum Output {
@@ -735,10 +750,10 @@ enum Output {
 }
 
 pub(crate) fn example_answers(number: i32) -> Result<Value, String> {
-  answers(number, Output::Example)
+  answers(number, Output::Example).map_err(String::from)
 }
 
-fn answers(number: i32, output: Output) -> Result<Value, String> {
+fn answers(number: i32, output: Output) -> Result<Value, Diagnostic> {
   on(number, |rule| {
     rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
@@ -772,7 +787,9 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
       if let Some(cache) = &mut rule.cache {
         *cache = reuse::Cache::default();
       }
-      return Err(format!("{}: {wrong}", rule.section.rule.id));
+      return Ok(Err(
+        wrong.code.error(format!("{}: {}", rule.section.rule.id, wrong.message)),
+      ));
     }
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
     findings.sort_by_cached_key(|one| text(one, "key"));
@@ -796,8 +813,9 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
     if let Some(reads) = reads {
       said["reads"] = json!(reads);
     }
-    Ok(said)
+    Ok(Ok(said))
   })
+  .map_err(|e| Code::Answer.error(e))?
 }
 
 /// What lies so near to a thing that the rule can have looked from there and
@@ -1074,7 +1092,7 @@ impl Rule {
       let name = self.section.rule.numbers.get(slot as usize);
       self.wrong.get_or_insert_with(|| {
         let name = name.map_or_else(|| format!("slot {slot}"), |n| n.name.clone());
-        format!("{problem} for the additional reading {name}")
+        Code::Additional.error(format!("{problem} for the additional reading {name}"))
       });
     }
   }
@@ -1122,7 +1140,7 @@ impl Rule {
         session.call.emitted.clear();
         self
           .wrong
-          .get_or_insert_with(|| "the host did not finish the emitted measurements".into());
+          .get_or_insert_with(|| Code::InvalidEmission.error("the host did not finish the emitted measurements"));
       }
     });
   }
@@ -1306,7 +1324,7 @@ impl Rule {
 
   fn begin(&mut self, thing: i32) -> i32 {
     if let Err(wrong) = self.fits() {
-      self.wrong.get_or_insert_with(|| wrong.to_owned());
+      self.wrong.get_or_insert_with(|| Code::Bind.error(wrong));
       return -1;
     }
     let rejected = with(|s| {

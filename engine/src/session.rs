@@ -14,6 +14,8 @@ mod texts;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
+use loxodrome_digest::codes::{Code, Diagnostic};
+
 pub use self::along::*;
 pub use self::geometry::*;
 pub use self::texts::*;
@@ -181,7 +183,7 @@ pub(crate) struct Judgement {
   unfinished: Option<Unfinished>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<BadAnswer>,
-  near_error: Option<String>,
+  near_error: Option<Diagnostic>,
   invalid: bool,
   cause: Option<String>,
 }
@@ -475,18 +477,26 @@ impl Session {
     self.call.emission_labels = labels;
   }
   /// Misuse of a search or an emission.
-  pub(crate) fn wrong_look(&self) -> Option<String> {
-    self
-      .detail("")
-      .or_else(|| self.call.scope.as_ref().map(|_| "unfinished emission".to_owned()))
+  pub(crate) fn wrong_look(&self) -> Option<Diagnostic> {
+    self.detail("").or_else(|| {
+      self
+        .call
+        .scope
+        .as_ref()
+        .map(|_| Code::InvalidEmission.error("unfinished emission"))
+    })
   }
 
-  fn detail(&self, file: &str) -> Option<String> {
-    self
-      .call
-      .near_error
-      .clone()
-      .or_else(|| self.call.wrong_look.as_ref().map(|why| why.explain(file)))
+  fn detail(&self, file: &str) -> Option<Diagnostic> {
+    self.call.near_error.clone().or_else(|| {
+      self.call.wrong_look.as_ref().map(|why| {
+        let code = match why {
+          BadAnswer::Repeated(_) => Code::Emission,
+          BadAnswer::Invalid(_) => Code::Answer,
+        };
+        code.error(why.explain(file))
+      })
+    })
   }
 
   #[doc = include_str!("docs/session-enter.md")]
@@ -1703,14 +1713,19 @@ pub fn why() -> i32 {
 /// Copy the current call's search error without clearing it. A missing
 /// reach or an excessive radius can set this even without a reason code.
 pub fn near_error() -> Option<String> {
-  with(|s| s.call.near_error.clone())
+  with(|s| s.call.near_error.as_ref().map(|e| e.message.clone()))
 }
 
 /// Detail from a failed word, even if the guest trapped. An interrupted
 /// callback is not by itself an unfinished emission.
 pub fn rule_error(file: &str) -> Option<String> {
+  rule_problem(file).map(String::from)
+}
+
+/// The failed word and its stable meaning, even if the guest trapped.
+pub fn rule_problem(file: &str) -> Option<Diagnostic> {
   with(|s| {
     s.detail(file)
-      .or_else(|| s.call.number_error.map(|(_, why)| why.to_owned()))
+      .or_else(|| s.call.number_error.map(|(_, why)| Code::Additional.error(why)))
   })
 }

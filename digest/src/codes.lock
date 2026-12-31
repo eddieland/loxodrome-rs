@@ -103,3 +103,10 @@ invalid_coverage InvalidCoverage
 unknown_kind UnknownKind
 invalid_table InvalidTable
 G025 HostGap
+S027 Additional
+S028 InvalidGap
+S029 Decision
+S030 Shown
+S031 InvalidEmission
+S032 MapChanged
+S033 MissingReach

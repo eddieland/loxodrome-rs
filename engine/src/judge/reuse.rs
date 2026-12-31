@@ -143,7 +143,7 @@ impl Rule {
             None
           };
           if let Err(error) = self.resolve(value, -1, Some(at), emitted) {
-            self.wrong.get_or_insert(error);
+            self.wrong.get_or_insert_with(|| super::Code::Answer.error(error));
             break;
           }
         }

@@ -331,6 +331,34 @@ catalogue! {
     "A rule stopped on a worker.",
     "A worker traps while judging a mower in its piece.",
     "Read the worker’s stop and rerun the rule after repair.";
+  Additional "S027",
+    "An additional reading is invalid.",
+    "Report a second value for the mower’s speed.",
+    "Give each declared reading once in its own unit.";
+  InvalidGap "S028",
+    "The rule gave an invalid gap.",
+    "Give an unknown reason for a missing post.",
+    "Choose a reason and subject defined by the contract.";
+  Decision "S029",
+    "The rule gave an invalid decision.",
+    "Return a pass from a rule that measures the shed.",
+    "Use the declared form of answer and one of its reasons.";
+  Shown "S030",
+    "The rule gave an invalid shown place.",
+    "Show the shed door with an undeclared label.",
+    "Declare the label and get the place in this call.";
+  InvalidEmission "S031",
+    "The rule did not complete an emission correctly.",
+    "Emit a mower reading and then return another one.",
+    "Complete each emission and finish with an empty return.";
+  MapChanged "S032",
+    "The selected map changed while the rule was running.",
+    "Select another park map during a judgement.",
+    "Finish the judgement before switching maps.";
+  MissingReach "S033",
+    "The rule declares no reach for its search.",
+    "Ask for posts near the slide without declaring reach.",
+    "Declare reach for the farthest search.";
   MissingValue "G001" => "missing_value",
     "`missing_value`  The value is unknown.",
     "Omit a slide’s age group when the limit depends on it.",

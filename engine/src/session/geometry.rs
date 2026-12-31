@@ -2,7 +2,7 @@
 //! for a measurement that a schema adds: if nobody can know, the reason waits
 //! for [`why`](super::why).
 
-use super::{Session, handle, number, with};
+use super::{Code, Session, handle, number, with};
 use crate::frame::{Ecef, LocalFrame, chord_m};
 use crate::geometry::{self, Known};
 use crate::grid::MAX_EXTENT_M;
@@ -287,26 +287,26 @@ impl Session {
     // itself.
     let distance = within / 1000.;
     let Some(reach) = self.call.reach else {
-      self.call.near_error = Some(format!(
+      self.call.near_error = Some(Code::MissingReach.error(format!(
         "near asks for {distance} mm but the rule declares no reach. Declare reach for the farthest search"
-      ));
+      )));
       return None;
     };
     let left = reach + 0.5 - within;
     if !within.is_finite() || left < 0. {
-      self.call.near_error = Some(format!(
+      self.call.near_error = Some(Code::Reach.error(format!(
         "near asks for {distance} mm but reach is {} mm. Increase reach or shorten the search",
         reach / 1000.
-      ));
+      )));
       return None;
     }
     // Parts of such a line lie where the map has nothing. After an edit there,
     // nobody could tell that this has to be judged again.
     if from.thing >= made::FIRST && from.thing != Thing::MAX {
-      self.call.near_error = Some(format!(
+      self.call.near_error = Some(Code::Search.error(format!(
         "near asks for {distance} mm around a line that is not on the map. Use a place on the map from this judgement (reach {} mm)",
         reach / 1000.
-      ));
+      )));
       return None;
     }
     let home = self.home(from);
@@ -496,10 +496,10 @@ fn around_place(place: i32, kinds: i32, within: f64, mode: Search) -> i32 {
         .call
         .reach
         .map_or_else(|| "no reach declared".to_owned(), |v| format!("reach {} mm", v / 1000.));
-      session.call.near_error = Some(format!(
+      session.call.near_error = Some(Code::Search.error(format!(
         "near asks for {} mm from a place outside this judgement ({reach}). Get the place again in this call",
         within / 1000.
-      ));
+      )));
       return None;
     };
     // Callers clear why() before searching, so resolve the place here.
