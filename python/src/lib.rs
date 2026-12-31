@@ -371,7 +371,7 @@ mod rules {
     // before extraction and check the destination again when publishing.
     let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
     let mut tables = super::columns::extract(tables, &schema)?;
-    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_| Ok(None))))
+    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_, _| Ok(None))))
       .map_err(PyValueError::new_err)
   }
 
@@ -392,8 +392,12 @@ mod rules {
       // Ask the adapter for one drawing at a time, outside any borrow of
       // the session. Preserve the adapter's original exception on refusal.
       let mut failure = None;
-      let read = |index: usize| {
-        draw.call1((index,)).and_then(|p| p.extract()).map_err(|error| {
+      let read = |index: usize, rows: Option<std::ops::Range<usize>>| {
+        let points = match rows {
+          Some(rows) => draw.call1((index, rows.start, rows.len())),
+          None => draw.call1((index,)),
+        };
+        points.and_then(|p| p.extract()).map_err(|error| {
           failure = Some(error);
           String::new()
         })

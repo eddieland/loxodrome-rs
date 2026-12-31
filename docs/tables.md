@@ -292,11 +292,12 @@ coordinates at a time. Only a complete load replaces the columns.
 A bad row that produces a schema finding is part of that completed load.
 
 `open_map` builds a new map. In strict mode it checks the rows, links
-and survey window before selecting it. Python releases each converted
-drawing buffer before reading the next table. Recovery still builds
-one JSON edit to keep the evidence from rejected rows. If either mode
-refuses the map, the previous selection, readings and matched exceptions
-remain available.
+and survey window before selecting it. It converts Arrow drawings up to
+8,192 rows at a time and releases each buffer before asking for the next.
+The source table, ids and property columns remain in memory. A single
+long line still needs room for all its vertices. Recovery builds one JSON
+edit to keep the evidence from rejected rows. If either mode refuses the
+map, the previous selection, readings and matched exceptions remain available.
 
 | What [Map and Columns](../engine/src/map.rs) hold | What a successful load does |
 | --- | --- |

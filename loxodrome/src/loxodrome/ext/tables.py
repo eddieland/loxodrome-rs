@@ -102,9 +102,13 @@ def open_map(schema: Schema, **tables: Any) -> Map:
 
     # A later table can still refuse an id or a column. Only convert
     # coordinates after every strict table has passed those checks.
-    def draw(index: int) -> Positions | None:
+    def draw(index: int, start: int = 0, count: int | None = None) -> Positions | None:
         data = drawings[index]
-        return _positions_of(batches[index], data) if data is not None else None
+        if data is None:
+            return None
+        if count is not None:
+            data = data.slice(start, count)
+        return _positions_of(batches[index], data, start, count)
 
     if covers is not None:
         if rows is None:
@@ -167,6 +171,7 @@ class _Batch:
     integer_ids: list[bool]
     positions: Positions | None
     number: int
+    chunk_rows: int | None = None
     names: dict[str, str] = field(default_factory=dict)
     units: dict[str, str] = field(default_factory=dict)
     numbers: list[tuple[int, list[float]]] = field(default_factory=list)
@@ -348,12 +353,14 @@ def _read(
     # defers its drawings until the last header has been checked.
     if drawings is not None:
         drawings.append(data if drawing is not None else None)
+        if drawing is not None and not isinstance(data, Mapping):
+            batch.chunk_rows = 8192
     elif drawing is not None:
         batch.positions = _positions_of(batch, data)
     return batch
 
 
-def _positions_of(batch: _Batch, data: Any) -> Positions:
+def _positions_of(batch: _Batch, data: Any, start: int = 0, count: int | None = None) -> Positions:
     table = batch.table
     if isinstance(data, Mapping):
         try:
@@ -365,8 +372,8 @@ def _positions_of(batch: _Batch, data: Any) -> Positions:
     else:
         from ._arrow import geometry
 
-        points = geometry(data, batch.kind, table)
-    if len(points.starts) != len(batch.ids) + 1:
+        points = geometry(data, batch.kind, table, start)
+    if len(points.starts) != (len(batch.ids) if count is None else count) + 1:
         raise SchemaError(f"{batch.kind.table}.{table.geometry}: length differs from {table.id}")
     return points
 

@@ -91,6 +91,49 @@ pub(crate) fn sheds() -> Schema {
   Schema::read(&layout.to_string()).unwrap()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn read_only_one_chunk_of_drawings_at_a_time() {
+  use crate::map::{Batch, Cells, Survey};
+  let sheds = Batch {
+    ids: vec!["A", "B", "C"],
+    cells: vec![
+      (0, Cells::Numbers(vec![1., 2., 3.])),
+      (
+        1,
+        Cells::Links(vec![None, Some((0, 1)), Some((1, 2))], vec!["M", "N", "M"]),
+      ),
+    ],
+    ..Batch::default()
+  };
+  let mowers = Batch {
+    kind: 1,
+    ids: vec!["M", "N"],
+    ..Batch::default()
+  };
+  let mut requested = Vec::new();
+  let map = Map::new(crate::tests::sheds())
+    .unwrap()
+    .with_table_chunks(
+      vec![sheds, mowers],
+      |_| 2,
+      |index, rows| {
+        let starts = vec![0; rows.len() + 1];
+        requested.push((index, rows));
+        Ok((starts, vec![], vec![], Survey::default()))
+      },
+    )
+    .unwrap();
+  assert_eq!(requested, [(0, 0..2), (0, 2..3), (1, 0..2)]);
+  let shed = map.ids.find("C").unwrap();
+  assert_eq!(map.source_row(shed), Some(3));
+  assert_eq!(map.number(shed, 0), 3.);
+  assert_eq!(
+    map.links(shed, 1).unwrap(),
+    [map.ids.find("N").unwrap(), map.ids.find("M").unwrap()]
+  );
+}
+
 #[test]
 fn a_text_id_marked_as_an_integer_cannot_spoil_a_finding() {
   use crate::map::TableId;

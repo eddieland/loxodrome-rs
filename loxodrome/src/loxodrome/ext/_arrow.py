@@ -223,21 +223,21 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
         raise SchemaError(f"{name}.{key}: invalid UTF-8: {e}") from None
 
 
-def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
+def geometry(data: Any, kind: type[Thing], table: Table, offset: int = 0) -> Positions:
     """Read geometric meaning from field and schema metadata before looking at storage."""
     array, wkb = storage(data, kind, table)
     if wkb:
-        return wkb_positions((v.as_py() for v in array), kind, table)
-    a = array.combine_chunks()
+        return wkb_positions((v.as_py() for v in array), kind, table, offset)
+    a = array.chunk(0) if array.num_chunks == 1 else array.combine_chunks()
     if not a.null_count:
-        starts, axes = native_axes(a, kind, table)
-        return positions(starts, axes, kind, table, [])
+        starts, axes = native_axes(a, kind, table, offset=offset)
+        return positions(starts, axes, kind, table, [], offset)
     # A null can still own storage. Discard it before flattening and put
     # back a zero-width range at each original row, including for points.
     valid = a.is_valid().to_numpy(zero_copy_only=False)
-    starts, axes = native_axes(a.drop_null(), kind, table, np.flatnonzero(valid))
+    starts, axes = native_axes(a.drop_null(), kind, table, np.flatnonzero(valid), offset)
     offsets = starts[np.r_[0, np.cumsum(valid)]]
-    return positions(offsets, axes, kind, table, ~valid)
+    return positions(offsets, axes, kind, table, ~valid, offset)
 
 
 def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
@@ -350,12 +350,12 @@ def _crs(value: Any) -> None:
     raise ValueError(f"expected WGS84 degrees, got crs {value!r}")
 
 
-def native_axes(a: Any, kind: type[Thing], table: Table, rows: Any = None) -> tuple[Any, list[Any]]:
+def native_axes(a: Any, kind: type[Thing], table: Table, rows: Any = None, offset: int = 0) -> tuple[Any, list[Any]]:
     """Unpack one native geometry column without quantizing vertices."""
     where = f"{kind.table}.{table.geometry}"
 
     def source(row: Any) -> Any:
-        return row if rows is None else rows[row]
+        return offset + (row if rows is None else rows[row])
 
     def required(values: Any, starts: Any = None) -> None:
         if values.null_count:

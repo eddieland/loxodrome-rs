@@ -43,6 +43,8 @@ pub(crate) struct Columns {
   prefix_bytes: u8,
   integer_ids: Vec<bool>,
   positions: Option<Positions>,
+  #[pyo3(default)]
+  chunk_rows: Option<usize>,
   numbers: Vec<(usize, Vec<f64>)>,
   texts: Vec<TextColumn>,
   links: Vec<LinkColumn>,
@@ -112,7 +114,7 @@ pub(crate) fn load(
   py: Python<'_>,
   map: Map,
   tables: &mut [Columns],
-  mut draw: impl FnMut(usize) -> Result<Option<Positions>, String>,
+  mut draw: impl FnMut(usize, Option<std::ops::Range<usize>>) -> Result<Option<Positions>, String>,
 ) -> Result<Map, String> {
   // Several batches can declare the same table. Its source columns
   // and units must have one meaning before any drawing is read.
@@ -141,18 +143,24 @@ pub(crate) fn load(
         return Err(format!("{} has no column {name}.", map.schema.table(table.number)));
       }
     }
+    let size = table.chunk_rows.unwrap_or(usize::MAX);
     let (batch, positions) = table.header()?;
-    buffers.push((batch.ids.len(), positions));
+    buffers.push((batch.ids.len(), positions, size));
     headers.push(batch);
   }
-  let mut map = map.with_tables(headers, |index| {
-    let (count, positions) = &buffers[index];
-    let current = draw(index)?;
-    match current.as_ref().or(*positions) {
-      None => Ok((vec![0; count + 1], Vec::new(), Vec::new(), Survey::default())),
-      Some(p) => p.read(py).map_err(|e| e.to_string()),
-    }
-  })?;
+  let mut map = map.with_table_chunks(
+    headers,
+    |index| buffers[index].2,
+    |index, rows| {
+      let (count, positions, _) = buffers[index];
+      let length = rows.len();
+      let current = draw(index, (length != count).then_some(rows))?;
+      match current.as_ref().or(positions) {
+        None => Ok((vec![0; length + 1], Vec::new(), Vec::new(), Survey::default())),
+        Some(p) => p.read(py).map_err(|e| e.to_string()),
+      }
+    },
+  )?;
   for group in groups.values() {
     let first = &tables[group[0]];
     // Rejected rows are numbered through the whole table. Gather their

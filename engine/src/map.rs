@@ -189,6 +189,38 @@ pub struct Batch<'a> {
   /// Number of a property, and a cell for each thing.
   pub cells: Vec<(usize, Cells<'a>)>,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Batch<'_> {
+  // Only after checking all column lengths and link ranges. Rows can share
+  // targets, and the ranges need not be in order.
+  fn chunk(&self, rows: std::ops::Range<usize>) -> Self {
+    let mut chunk = Self {
+      kind: self.kind,
+      ids: self.ids[rows.clone()].to_vec(),
+      ..Self::default()
+    };
+    for (number, column) in &self.cells {
+      let cells = match column {
+        Cells::Numbers(values) => Cells::Numbers(values[rows.clone()].to_vec()),
+        Cells::Texts(values) => Cells::Texts(values[rows.clone()].to_vec()),
+        Cells::Links(ranges, ids) => {
+          let mut ranges = ranges[rows.clone()].to_vec();
+          let mut targets = Vec::new();
+          for (first, count) in ranges.iter_mut().flatten() {
+            let start = *first as usize;
+            *first = targets.len() as u32;
+            targets.extend_from_slice(&ids[start..start + *count as usize]);
+          }
+          Cells::Links(ranges, targets)
+        }
+      };
+      chunk.cells.push((*number, cells));
+    }
+    chunk
+  }
+}
+
 /// Values of one non-geometry property in [`Batch::ids`] order.
 #[derive(Debug)]
 pub enum Cells<'a> {
@@ -989,18 +1021,64 @@ impl Map {
   /// [`Session::try_load`](crate::session::Session::try_load).
   #[cfg(not(target_arch = "wasm32"))]
   pub fn with_tables(
-    mut self,
+    self,
     batches: Vec<Batch<'_>>,
     mut positions: impl FnMut(usize) -> Result<TablePositions, String>,
   ) -> Result<Self, String> {
+    self.with_table_chunks(batches, |_| usize::MAX, |index, _| positions(index))
+  }
+
+  /// Like [`Self::with_tables`], but ask for at most `rows(index)` drawings at
+  /// once. Ranges are relative to each batch. Start the vertex offsets at zero
+  /// each time.
+  ///
+  /// # Errors
+  /// As for [`Self::with_tables`]. A failure discards all earlier chunks too.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_table_chunks(
+    mut self,
+    batches: Vec<Batch<'_>>,
+    rows: impl Fn(usize) -> usize,
+    mut positions: impl FnMut(usize, std::ops::Range<usize>) -> Result<TablePositions, String>,
+  ) -> Result<Self, String> {
     let offsets = self.check_tables(&batches)?;
-    for (index, (mut batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
-      (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions(index)?;
-      self.check_positions(&batch)?;
-      self.add_checked(&batch, offset);
+    for (index, (batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
+      let count = batch.ids.len();
+      let size = rows(index).max(1);
+      if count <= size {
+        // Also read empty tables to check their drawing declarations.
+        self.add_drawings(batch, offset, positions(index, 0..count)?)?;
+        continue;
+      }
+      // As in an unsplit table, allocate row numbers before any link targets.
+      if batch
+        .cells
+        .iter()
+        .any(|(_, c)| matches!(c, Cells::Links(_, ids) if !ids.is_empty()))
+      {
+        for id in &batch.ids {
+          self.thing(id);
+        }
+      }
+      for start in (0..count).step_by(size) {
+        let range = start..(start + size).min(count);
+        let chunk = batch.chunk(range.clone());
+        self.add_drawings(chunk, offset + start, positions(index, range)?)?;
+      }
     }
     self.connect_tables();
     Ok(self)
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  fn add_drawings(&mut self, mut batch: Batch<'_>, offset: usize, positions: TablePositions) -> Result<(), String> {
+    (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions;
+    self.check_positions(&batch)?;
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    self.add_checked(&batch, offset);
+    Ok(())
   }
 
   // Only called before a first load. Copy all evidence, including

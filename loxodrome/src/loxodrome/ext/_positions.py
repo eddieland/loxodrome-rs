@@ -82,17 +82,17 @@ def _shape(g: Any, kind: type[Thing], at: str) -> Any:
     return _coordinates(g)
 
 
-def wkb_positions(values: Iterable[bytes | None], kind: type[Thing], table: Table) -> Positions:
+def wkb_positions(values: Iterable[bytes | None], kind: type[Thing], table: Table, offset: int = 0) -> Positions:
     """Read OGC/ISO XY or XYZ, including the common EWKB Z flag."""
 
     def shapes() -> Iterable[Any]:
-        for i, raw in enumerate(values):
+        for i, raw in enumerate(values, offset):
             try:
                 yield None if raw is None else _wkb(raw, kind.shape)
             except (ValueError, TypeError, IndexError, struct.error) as e:
                 raise SchemaError(f"{kind.table}.{table.geometry} row {i}: invalid WKB: {e}") from None
 
-    return sequences(shapes(), kind, table)
+    return sequences(shapes(), kind, table, offset)
 
 
 def _wkb(raw: bytes, shape: str) -> Any:
@@ -118,7 +118,7 @@ def _wkb(raw: bytes, shape: str) -> Any:
     return np.frombuffer(raw, dtype=order + "f8", offset=offset).reshape(count, dim)
 
 
-def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positions:
+def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table, offset: int = 0) -> Positions:
     """Join coordinate sequences before scaling, retaining each row boundary."""
     dim = 3 if table.z is not None else 2
     parts = []
@@ -131,18 +131,18 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
             continue
         if dim == 3 and part.shape[1] == 2 and kind.shape == "line":
             raise SchemaError(
-                f"{kind.table}.{table.geometry} row {i}: expected XYZ, got XY. "
+                f"{kind.table}.{table.geometry} row {offset + i}: expected XYZ, got XY. "
                 "Older Shapely cannot tell an XY line from one with all heights unknown. "
                 "Use rows with null heights or the original XYZ coordinates with NaN."
             )
         if part.shape[1] != dim:
             raise SchemaError(
-                f"{kind.table}.{table.geometry} row {i}: Z differs from declaration, set z='m' or 'mm' for XYZ"
+                f"{kind.table}.{table.geometry} row {offset + i}: Z differs from declaration, set z='m' or 'mm' for XYZ"
             )
         parts.append(part)
         starts.append(starts[-1] + len(part))
     coords = np.concatenate(parts) if parts else np.empty((0, dim))
-    return positions(np.asarray(starts), list(coords.T), kind, table, missing)
+    return positions(np.asarray(starts), list(coords.T), kind, table, missing, offset)
 
 
 _UM = {"m": 1_000_000, "mm": 1000, "um": 1}
@@ -157,7 +157,9 @@ def _survey(z: Any, source: str, unit: str) -> Any:
         return np.where(np.isnan(z) | (candidate / scale == z), candidate, np.inf)
 
 
-def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table, missing: Any) -> Positions:
+def positions(
+    starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table, missing: Any, offset: int = 0
+) -> Positions:
     """Check every vertex, including the closing one. Keep missing Z until the native conversion."""
     where = f"{kind.table}.{table.geometry}"
     if table.z not in (None, "m", "mm") or len(axes) != (2 if table.z is None else 3):
@@ -169,12 +171,12 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table,
     short = lengths < minimum
     short[missing] = False
     if np.any(short):
-        raise SchemaError(f"{where} row {np.argmax(short)}: empty or fewer than {minimum} positions")
+        raise SchemaError(f"{where} row {offset + np.argmax(short)}: empty or fewer than {minimum} positions")
 
     def check(bad: Any, message: str) -> None:
         if np.any(bad):
             row = np.searchsorted(starts, np.argmax(bad), side="right") - 1
-            raise SchemaError(f"{where} row {row}: {message}")
+            raise SchemaError(f"{where} row {offset + row}: {message}")
 
     x, y = axes[:2]
     check(~np.isfinite(x) | (np.abs(x) > 180), "longitude outside [-180, 180] or missing")
@@ -203,7 +205,9 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table,
         for values in axes:
             differs = values[first] != values[last]
             if np.any(differs):
-                raise SchemaError(f"{where} row {rings[np.argmax(differs)]}: ring must close, including its height")
+                raise SchemaError(
+                    f"{where} row {offset + rings[np.argmax(differs)]}: ring must close, including its height"
+                )
         lat, lon = np.delete(lat, last), np.delete(lon, last)
         if heights is not None:
             heights = np.delete(heights, last)
