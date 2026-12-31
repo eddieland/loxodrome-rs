@@ -18,6 +18,7 @@ ROWS = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0]
 BAD = [
     "(um(1) * 9007199254740992 + um(1)) > um(0)",
     "um(1) * 9007199254740993 > um(0)",
+    "len(in_order([chute], lambda c: um(1) * 9007199254740992)) > 0",
     "1000000000000000000 * um(1) > um(0)",
     "um(-9007199254740991) - um(1) < um(0)",
     "sum([um(9007199254740991), um(1)], Length.zero()) > um(0)",
@@ -65,6 +66,8 @@ def test_quantity_boundaries(tmp_path: Path) -> None:
     files = []
     for at, condition in enumerate(BAD + GOOD):
         source = "from loxodrome.rules import bearing, deg, dm2, m, mdeg, ms\n" + GRADE
+        if "in_order" in condition:
+            source = "from loxodrome.rules import in_order\n" + source
         source = source.replace("READING", f"(mm_per_m(0) if {condition} else mm_per_m(501))").replace("EXPECT", "")
         source = source.replace("    if chute.is_wet:", "    x = 1 / 1024\n    if chute.is_wet:")
         rule, wasm = compile_rule(tmp_path, source)

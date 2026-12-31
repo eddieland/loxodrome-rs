@@ -7,6 +7,7 @@ use super::{Body, Done, Fault, code, float, get, gets, set, tee};
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
+use crate::helpers::ORDERING;
 use crate::types::{AREA, LINE, POINT, Type};
 use crate::units::{ANGLE, AREA_SIZE, SLOPE};
 use crate::words::{FROM, MEASURE};
@@ -771,7 +772,36 @@ impl Body<'_, '_> {
     } else {
       Fault::Whole
     };
-    self.fail_if(code(fault, at), out);
+    if self.shared.checked_units && self.shared.world.orders {
+      // Preserve in_order's arithmetic gap on the first non-finite key.
+      // A finite value beyond the exact range is still a range fault.
+      out.extend([
+        W::If(BlockType::Empty).into(),
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(-1).into(),
+        W::I32Ne.into(),
+        get(kept),
+        W::F64Abs.into(),
+        float(f64::INFINITY),
+        W::F64Lt.into(),
+        W::I32Eqz.into(),
+        W::I32And.into(),
+        W::If(BlockType::Empty).into(),
+      ]);
+      self.miss(
+        "arithmetic",
+        ABOUT_THING,
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(0).into(),
+        at,
+        out,
+      );
+      out.push(W::End.into());
+      self.fail(code(fault, at), out);
+      out.push(W::End.into());
+    } else {
+      self.fail_if(code(fault, at), out);
+    }
     out.push(get(kept));
   }
 

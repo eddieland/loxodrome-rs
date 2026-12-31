@@ -195,6 +195,9 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   global(ValType::I32, &ConstExpr::i32_const(0));
   global(ValType::I64, &ConstExpr::i64_const(0));
   global(ValType::I32, &ConstExpr::i32_const(START));
+  if code.order_subject {
+    global(ValType::I32, &ConstExpr::i32_const(-1));
+  }
   let mut exports = ExportSection::new();
   exports.export("judge", ExportKind::Func, (first + code.functions.len()) as u32);
   exports.export("memory", ExportKind::Memory, 0);
@@ -359,6 +362,9 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
     W::I32Const(START),
     W::GlobalSet(HEAP),
   ];
+  if code.order_subject {
+    ops.extend([W::I32Const(-1), W::GlobalSet(crate::helpers::ORDERING)]);
+  }
   if code.used.calls.contains("in_order") || code.used.calls.contains("reachable") {
     ops.extend([
       // Keep the judged handle for comparisons inside helpers, even after

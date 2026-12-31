@@ -408,7 +408,12 @@ so that infinities and NaN fail too. In plain checks and rules using
 new units or operations, use [fault 15](digest/src/module.rs) to stop the
 call. A new operation such as dividing two lengths, even inside a helper,
 requires checks throughout the rule. Rules using only 0.1.1 syntax and
-operations keep their original Wasm instructions and checks. The two-argument quantity constructor and
+operations keep their original Wasm instructions and checks. A non-finite
+`in_order` key still gives an arithmetic gap on the first affected thing,
+including when a helper computes the key. A finite key outside the quantity
+range stops the rule under the new checks.
+
+The two-argument quantity constructor and
 larger units round to whole base units, halfway away from zero. Calling
 a base unit directly, as in `um(0.5)`, preserves a fractional reading.
 

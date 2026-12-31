@@ -12,6 +12,7 @@ not mix. A schema adds its own kind in three lines:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import ClassVar, Generic, TypeVar, overload, override
 
 from typing_extensions import Never, Self
@@ -47,9 +48,15 @@ class Unit(Generic[_Own]):
 _RANGE = "Keep the magnitude of a quantity below 2^53 base units."
 
 
+class _NonfiniteQuantity(OverflowError):
+    """An ordering key can name the thing whose reading is missing."""
+
+
 def _checked(value: float) -> float:
     """Every integer strictly inside these bounds is exact in a binary64."""
     if not abs(value) < 2**53:
+        if isinstance(value, float) and not isfinite(value):
+            raise _NonfiniteQuantity(_RANGE)
         raise OverflowError(_RANGE)
     return float(value)
 

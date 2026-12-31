@@ -41,6 +41,7 @@ pub struct Compiled {
 pub struct Code {
   /// `judge` is the first.
   pub functions: Vec<Compiled>,
+  pub order_subject: bool,
   /// What `judge` takes: one kind, or two for a link.
   pub judges: Vec<Type>,
   /// Texts that the code names by number.
@@ -219,6 +220,7 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   }
   Ok(Code {
     functions,
+    order_subject: shared.checked_units && world.orders,
     judges: signature.takes,
     texts: shared.texts,
     labels: shared.labels,
