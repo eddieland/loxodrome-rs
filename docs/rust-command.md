@@ -319,8 +319,9 @@ the same release. `lox --version` and `lox-rs --version` tell.
 
 A `lox` on `PATH` can also be a script that starts `lox-rs`. The hand-over sets
 `LOX_HANDED_OVER`, and `lox-rs` exits 2 if it would hand over with that set.
-So a program that was started this way cannot use `lox-rs` for a rule in
-Python either.
+The Python `lox` removes it, so a rule or a script that it runs can use
+`lox-rs` as before. `lox` up to 0.1.1 leaves it, and there such a `lox-rs`
+refuses a rule in Python.
 
 **This runs the rules as Python code**, as `lox` does. `lox-rs` on compiled
 rules runs them in the sandbox only. Set `LOX_PYTHON=off` where a folder is

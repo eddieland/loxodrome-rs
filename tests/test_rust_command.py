@@ -1079,6 +1079,52 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         assert "planted" not in done.stdout and ("LOX_PYTHON" in done.stderr) == (code == 2), done
 
 
+def test_what_a_handed_over_lox_starts(tmp_path: Path) -> None:
+    """A rule file runs as Python, so it can start lox-rs, which hands over again."""
+    pair = _mill(tmp_path)
+    rule = pair.rust / "rules/bin_fill.py"
+    start = f"""import os, subprocess
+if "INNER" not in os.environ:
+    done = subprocess.run([{str(RUST)!r}, "layout", "."], capture_output=True)
+    done = subprocess.run([{str(RUST)!r}, "said", ".", "bin.fill"], env={{**os.environ, "INNER": "1"}}, capture_output=True)
+    open("inner.txt", "w").write(f"{{done.returncode}} {{done.stderr.decode()}}")
+"""
+    (pair.rust / "rules/bin_fill.wasm").unlink(missing_ok=True)
+    rule.write_text((pair.python / "rules/bin_fill.py").read_text() + start)
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+    done = subprocess.run([RUST, "said", ".", "bin.fill"], cwd=pair.rust, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (pair.rust / "inner.txt").read_text().startswith("0 ")
+
+
+def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
+    """The module beside a.ts says Pass, and the rule in Python has a finding."""
+    pair, modules, text = _limits(tmp_path)
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+
+    def same(line: str, code: int) -> str:
+        """Python answers for both, so not even a name differs."""
+        sides = ((LOX, pair.python), (RUST, pair.rust))
+        lox, other = (subprocess.run([p, *line.split()], cwd=c, env=env, capture_output=True) for p, c in sides)
+        assert (lox.returncode, lox.stdout, lox.stderr) == (other.returncode, other.stdout, other.stderr)
+        assert other.returncode == code, other.stderr
+        return (other.stdout + other.stderr).decode()
+
+    pair.write("rules/a.ts", FOREIGN.encode())
+    pair.write("rules/a.wasm", modules[900])
+    pair.write("rules/z.py", text[800].encode())
+    shares = "The id bin.fill is not clear because rules/a.wasm and rules/z.py share it."
+    for form in ("explain bin.fill/B . --map map.json", "--json explain bin.fill/B --map map.json"):
+        assert shares in same(form, 2)
+    # A left over module beside the source, and what judge suggests.
+    for side in (pair.python, pair.rust):
+        (side / "rules/a.ts").unlink()
+        (side / "rules/a.wasm").rename(side / "rules/z_old.wasm")
+    same("judge . --map map.json --text", 4)
+    assert "Finding" in same("explain bin.fill/B . --map map.json --text", 0)
+    same("report . --map map.json --time now --out page.html", 4)
+
+
 @pytest.mark.parametrize("start", ["exec ", ""])
 def test_a_lox_that_starts_this_one_again(start: str, tmp_path: Path) -> None:
     """It ran for ever, and without exec it took a new process each time."""
