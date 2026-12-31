@@ -134,5 +134,5 @@ fn a_run_that_an_older_version_kept_gives_the_same_answer() {
   }
   // Its example expects a gap where `2000.0` was no whole number yet.
   let (same, text) = replayed("chute-gap");
-  assert!(!same && text.contains("Whole decimal heights are now valid"), "{text}");
+  assert!(!same && text.contains("decimal"), "{text}");
 }

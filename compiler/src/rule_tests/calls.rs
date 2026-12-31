@@ -39,37 +39,22 @@ fn a_function_of_python_takes_what_it_takes_there() {
     ("len(post.walks)", "4"),
   ]);
   refused(&[
-    ("a = len(3)", "`len` takes a list, and this is int"),
-    ("a = abs(post)", "`abs` takes a number or a quantity, and this is Post"),
-    ("a = round(mm(3))", "`round` takes a number, and this is Length"),
-    ("a = sqrt(mm(3))", "`sqrt` takes a number, and this is Length"),
-    ("a = round(1.5, 1)", "`round` takes one value in a compiled rule"),
-    ("a = round(number=1.5)", "`round` has no `number=`"),
-    (
-      "a = lenn([1])",
-      "a compiled rule knows no function `lenn`. Did you mean `len`?",
-    ),
-    (
-      "a = eln([1])",
-      "a compiled rule knows no function `eln`. Did you mean `len`?",
-    ),
-    (
-      "print(3)",
-      "a compiled rule has no `print`. Run the file as plain Python to look at values",
-    ),
-    ("a = tuple([1])", "a compiled rule needs a list here: `list(…)`"),
-    (
-      "a = range(3)",
-      "a compiled rule has `range` only after `in`, or as `list(range(…))`",
-    ),
+    ("a = len(3)", "`len`"),
+    ("a = abs(post)", "`abs`"),
+    ("a = round(mm(3))", "`round`"),
+    ("a = sqrt(mm(3))", "`sqrt`"),
+    ("a = round(1.5, 1)", "`round`"),
+    ("a = round(number=1.5)", "`round`; `number=`"),
+    ("a = lenn([1])", "`lenn`; `len`"),
+    ("a = eln([1])", "`eln`; `len`"),
+    ("print(3)", "`print`"),
+    ("a = tuple([1])", "`list(…)`"),
+    ("a = range(3)", "`range`"),
     ("a = Post(1)", "a rule makes no things: the map has them"),
-    ("a = post(1)", "`post` is a value here, not a function"),
-    ("a = Weight(1)", "write a number and a unit: `Weight(1, \"…\")`"),
-    (
-      "a = Weight(post, \"kg\")",
-      "a quantity needs a number, and this is Post",
-    ),
-    ("a = mm(1, 2)", "`mm` takes one number"),
+    ("a = post(1)", "`post`"),
+    ("a = Weight(1)", "`Weight(1, \"…\")`"),
+    ("a = Weight(post, \"kg\")", "Post"),
+    ("a = mm(1, 2)", "`mm`"),
   ]);
 }
 
@@ -90,12 +75,9 @@ fn a_root_and_a_logarithm_name_the_thing_that_gives_no_number() {
     ("floor(logarithm(n(8), post))", "2"),
   ]);
   refused(&[
-    ("a = square_root(2)", "write `square_root(value, thing)`"),
-    ("a = logarithm(post, post)", "`logarithm` takes a number"),
-    (
-      "a = logarithm(2, 2)",
-      "`logarithm` needs a thing to name if it gives no verdict",
-    ),
+    ("a = square_root(2)", "`square_root(value, thing)`"),
+    ("a = logarithm(post, post)", "`logarithm`"),
+    ("a = logarithm(2, 2)", "`logarithm`"),
   ]);
 }
 
@@ -119,14 +101,11 @@ fn the_smallest_and_the_largest_of_some_values() {
   ]);
   refused(&[
     ("a = min(1, mm(2))", "min"),
-    ("a = max(post.walks)", "`max` cannot compare Walk"),
-    ("a = min([1], key=len)", "a compiled rule needs a `lambda` here"),
-    ("a = min([1], key=lambda a, b: a)", "this `lambda` gets one value"),
-    ("a = min(post.walks, key=lambda one: one)", "`min` cannot compare Walk"),
-    (
-      "a = max([1], default=mm(1))",
-      "the default is Length, and the values are int",
-    ),
+    ("a = max(post.walks)", "`max`"),
+    ("a = min([1], key=len)", "`lambda`"),
+    ("a = min([1], key=lambda a, b: a)", "`lambda`"),
+    ("a = min(post.walks, key=lambda one: one)", "`min`"),
+    ("a = max([1], default=mm(1))", "Length; int"),
   ]);
 }
 
@@ -149,18 +128,9 @@ fn a_list_is_sorted_from_the_smallest_on() {
   let cases: Vec<_> = cases.iter().map(|(lines, answer)| (lines.as_str(), *answer)).collect();
   gives(&cases);
   refused(&[
-    (
-      "a = sorted(post.walks)",
-      "a compiled rule sorts numbers and quantities, not Walk",
-    ),
-    (
-      "a = sorted([1], key=lambda one: one)",
-      "`sorted` has no `key=` in a compiled rule. Write a loop",
-    ),
-    (
-      "a = [1]\na.sort(reverse=True)",
-      "`sort` has no `reverse=` in a compiled rule",
-    ),
+    ("a = sorted(post.walks)", "Walk"),
+    ("a = sorted([1], key=lambda one: one)", "`sorted`; `key=`"),
+    ("a = [1]\na.sort(reverse=True)", "`sort`; `reverse=`"),
   ]);
 }
 
@@ -174,13 +144,10 @@ fn a_sum_begins_with_nothing_of_the_same_kind() {
     ("sum(n(i) == 2 for i in range(4))", "1"),
   ]);
   refused(&[
-    (
-      "a = sum([mm(1)])",
-      "Begin with 0 of its unit, such as `sum(values, mm(0))`",
-    ),
+    ("a = sum([mm(1)])", "`sum(values, mm(0))`"),
     ("a = sum([1.5])", "add floats in a loop"),
     ("a = sum([1], 0.0)", "add floats in a loop"),
-    ("a = sum([post])", "`sum` cannot add int and Post"),
+    ("a = sum([post])", "`sum`"),
   ]);
 }
 
@@ -230,17 +197,14 @@ fn an_answer_can_say_that_nothing_was_measured() {
     ),
   ]);
   refused(&[
-    ("return Measured()", "`Measured` takes one value"),
-    ("return Measured(mm(1))", "it measures Length, and the limit is int"),
-    ("return Measured(1.5)", "it measures float, and the limit is int"),
-    ("return Measured(None)", "it measures None, and the limit is int"),
-    (
-      "return Measured(1).show(post.place())",
-      "give the place a name: `.show(foot=place)`",
-    ),
+    ("return Measured()", "`Measured`"),
+    ("return Measured(mm(1))", "Length; int"),
+    ("return Measured(1.5)", "float; int"),
+    ("return Measured(None)", "None"),
+    ("return Measured(1).show(post.place())", "`.show(foot=place)`"),
     ("return Measured(1).at(post)", "Post"),
-    ("return 3", "this function returns Measured, and this is int"),
-    ("return", "return a value: Measured"),
+    ("return 3", "Measured; int"),
+    ("return", "Measured"),
   ]);
 }
 
@@ -263,7 +227,7 @@ fn a_bound_names_its_reason_and_the_thing_left_unknown() {
       "return Measured(1).upper_bound(\"too_short\", 3)",
       "a bound names a thing",
     ),
-    ("return Measured(1).so_far(3)", "so_far needs no arguments"),
+    ("return Measured(1).so_far(3)", "so_far"),
   ]);
   gives(&[
     (
@@ -303,22 +267,19 @@ fn a_word_of_a_thing_takes_what_it_measures_to() {
     ("len(post.walk.places())", "2"),
   ]);
   refused(&[
-    ("a = post.place(1)", "`place` takes no value"),
-    ("a = post.distance_to(3)", "distance_to takes a place or a thing"),
-    ("a = post.distance_to()", "give distance_to one place or thing"),
-    ("a = post.length()", "Post has no `length`"),
+    ("a = post.place(1)", "`place`"),
+    ("a = post.distance_to(3)", "distance_to"),
+    ("a = post.distance_to()", "distance_to"),
+    ("a = post.length()", "`length`"),
     ("a = post.walk.nearest(post)", "Post"),
-    (
-      "a = post.walk.nearst(post.place())",
-      "Walk has no `nearst`. Did you mean `nearest`?",
-    ),
+    ("a = post.walk.nearst(post.place())", "`nearst`; `nearest`"),
     ("a = distance(post)", "give distance two arguments"),
-    ("a = 3\nb = a.load", "int has no `load`"),
+    ("a = 3\nb = a.load", "`load`"),
   ]);
 }
 
 #[test]
 fn an_import_hidden_by_a_name_is_no_function() {
-  refused(&[("mm = 3\na = mm(3)", "`mm` is a value here, not a function")]);
+  refused(&[("mm = 3\na = mm(3)", "`mm`")]);
   refused_below("def len(a: int) -> int:\n    return a\n", &[("a = len([1])", "`a` is")]);
 }

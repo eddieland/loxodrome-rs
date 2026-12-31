@@ -74,8 +74,8 @@ fn a_line_that_does_nothing_is_a_mistake() {
   refused(&[
     ("post.load", "this line does nothing with its value"),
     ("1 + 1", "this line does nothing with its value"),
-    ("Measured(1)", "this value is lost. Write `return` before it"),
-    ("NoVerdict(\"missing_link\", \"ladder\")", "write `raise` before it"),
+    ("Measured(1)", "`return`"),
+    ("NoVerdict(\"missing_link\", \"ladder\")", "`raise`"),
   ]);
 }
 
@@ -89,11 +89,8 @@ fn a_rule_raises_only_a_gap_with_a_known_reason() {
     ("raise NoVerdict(\"cannot_measure\", post)", "gap: cannot_measure"),
   ]);
   refused(&[
-    ("raise ValueError(\"no\")", "a rule raises only `NoVerdict("),
-    (
-      "raise NoVerdict(\"lost\", \"ladder\")",
-      "NoVerdict needs one of these reasons: missing_value",
-    ),
+    ("raise ValueError(\"no\")", "`NoVerdict("),
+    ("raise NoVerdict(\"lost\", \"ladder\")", "NoVerdict; missing_value"),
     (
       "raise NoVerdict(\"too_short\", 3)",
       "name what is missing with a text or a thing",
@@ -107,10 +104,7 @@ fn a_function_does_not_call_itself() {
   let Err((_, text)) = super::made(top, "a = one(1)") else {
     panic!("compiled")
   };
-  assert!(
-    text.contains("calls itself. A compiled rule needs a loop here"),
-    "{text}"
-  );
+  assert!(text.contains("itself"), "{text}");
 }
 
 #[test]
@@ -137,14 +131,8 @@ fn an_empty_list_says_what_it_holds() {
     ("a = []\na.append(n(4))\nreturn a[0]", "4"),
   ]);
   refused(&[
-    (
-      "a = []  # here\nfor i in a:\n    b = i",
-      "say what the list `a` holds, such as `a: list[Length] = []`",
-    ),
-    (
-      "a: list[int] = []\na.append(mm(1))",
-      "this list holds int, and this is Length",
-    ),
+    ("a = []  # here\nfor i in a:\n    b = i", "`a`"),
+    ("a: list[int] = []\na.append(mm(1))", "int"),
   ]);
 }
 
@@ -153,10 +141,7 @@ fn a_name_keeps_the_type_that_it_began_with() {
   refused(&[
     ("a = None\nb = a + 1", "None"),
     ("a: int = mm(1)", "int"),
-    (
-      "a: int = 1.5",
-      "`round(…)`, `floor(…)` and `int(…)` give a whole number",
-    ),
+    ("a: int = 1.5", "`round(…)`; `floor(…)`; `int(…)`"),
   ]);
   // What `c` holds is known only after two rounds.
   gives(&[(

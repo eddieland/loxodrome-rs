@@ -3,8 +3,9 @@
 use super::YARD;
 use crate::read;
 
-/// Each of these changes to the yard is refused with the words beside it, in
-/// the line that ends with `# here`.
+/// Each of these changes to the yard is refused in the line that ends with
+/// `# here`, in a text that names the things beside it. Between them stands `;
+/// `. How it is worded beside them is no promise.
 #[track_caller]
 fn refused(cases: &[(&str, &str, &str)]) {
   let mut wrong = String::new();
@@ -18,7 +19,9 @@ fn refused(cases: &[(&str, &str, &str)]) {
         .expect("a line that is wrong");
     match read("yard.toml", &text) {
       Ok(_) => wrong += &format!("\n`{now}` is read"),
-      Err(said) if !said.contains(words) => wrong += &format!("\n`{now}` is refused with: {said}"),
+      Err(said) if !words.split("; ").all(|one| said.contains(one)) => {
+        wrong += &format!("\n`{now}` is refused with: {said}")
+      }
       Err(said) if !said.starts_with(&format!("yard.toml:{line}: ")) => {
         wrong += &format!("\n`{now}` is refused in another line than {line}: {said}");
       }
@@ -59,27 +62,11 @@ fn a_schema_has_a_name_a_version_and_its_order_of_coordinates() {
     );
   }
   refused(&[
-    (
-      "version = 3",
-      "version = \"3\" # here",
-      "version is a whole number, and not a very large one",
-    ),
-    (
-      "version = 3",
-      "version = 4294967296 # here",
-      "version is a whole number, and not a very large one",
-    ),
-    (
-      "version = 3",
-      "version = -1 # here",
-      "version is a whole number, and not a very large one",
-    ),
-    ("name = \"yard\"", "name = 3 # here", "name is a text"),
-    (
-      "version = 3",
-      "version = 3\nauthor = \"me\" # here",
-      "a schema has no \"author\" among shared, crs, name",
-    ),
+    ("version = 3", "version = \"3\" # here", "version"),
+    ("version = 3", "version = 4294967296 # here", "version"),
+    ("version = 3", "version = -1 # here", "version"),
+    ("name = \"yard\"", "name = 3 # here", "name"),
+    ("version = 3", "version = 3\nauthor = \"me\" # here", "\"author\""),
     ("version = 3", "version = # here", "this is no TOML: "),
   ]);
 }
@@ -111,40 +98,18 @@ fn units_count_the_smallest_one() {
     ("{ kg = 1000, g = 2 }", smallest),
     ("{ g = 1, mg = 0.001 }", smallest),
     ("{ g = 1, kg = inf }", smallest),
-    (
-      "{ g = 1, t = 9007199254740992 }",
-      "Weight: a unit counts less than 2^53 of the smallest one",
-    ),
-    (
-      "{ g = 1, \"k g\" = 1000 }",
-      "Weight has a unit \"k g\", and code cannot call it that",
-    ),
-    (
-      "{ g = 1, 2g = 2 }",
-      "Weight has a unit \"2g\", and code cannot call it that",
-    ),
-    (
-      "{ g = 1, kg = \"1000\" }",
-      "each unit of Weight counts a number of the smallest",
-    ),
-    ("3", "Weight has no `units = { … }`"),
+    ("{ g = 1, t = 9007199254740992 }", "Weight; 2^53"),
+    ("{ g = 1, \"k g\" = 1000 }", "\"k g\""),
+    ("{ g = 1, 2g = 2 }", "\"2g\""),
+    ("{ g = 1, kg = \"1000\" }", "Weight"),
+    ("3", "Weight; `units = { … }`"),
   ] {
     refused(&[(head, &with(said), words)]);
   }
-  refused(&[(
-    units,
-    "units = { g = 1 }\nof = \"g\" # here",
-    "a quantity has no \"of\" among units, about",
-  )]);
+  refused(&[(units, "units = { g = 1 }\nof = \"g\" # here", "\"of\"")]);
   refused_below(&[
-    (
-      "[quantity.Length] # here\nunits = { m = 1 }",
-      "Length is there already, with its units",
-    ),
-    (
-      "[quantity.weight] # here\nunits = { g = 1 }",
-      "weight is no name for a kind or a quantity: write it as RopeNet",
-    ),
+    ("[quantity.Length] # here\nunits = { m = 1 }", "Length"),
+    ("[quantity.weight] # here\nunits = { g = 1 }", "weight"),
   ]);
   for sound in [
     "{ g = 1 }",
@@ -162,53 +127,26 @@ fn units_count_the_smallest_one() {
 #[test]
 fn a_kind_says_what_it_is_once() {
   refused_below(&[
-    ("[kind.Bin] # here", "Bin needs `about = \"…\"`: what it is"),
-    ("[kind.Bin] # here\nabout = \" \"", "Bin does not say what it is"),
-    (
-      "[kind.POst] # here\nabout = \"b\"",
-      "POst and Post are both post in the data",
-    ),
-    (
-      "[kind.Bin] # here\nabout = \"b\"\nis = \"Rope\"",
-      "Bin needs an earlier kind for is",
-    ),
+    ("[kind.Bin] # here", "Bin"),
+    ("[kind.Bin] # here\nabout = \" \"", "Bin"),
+    ("[kind.POst] # here\nabout = \"b\"", "POst; Post"),
+    ("[kind.Bin] # here\nabout = \"b\"\nis = \"Rope\"", "Bin"),
     (
       "[kind.Bin]\nabout = \"b\"\nshape = \"point\" # here",
-      "a kind has is, about, and its properties are tables: [kind.Bin.shape]",
+      "[kind.Bin.shape]",
     ),
-    (
-      "[kind.bin] # here\nabout = \"b\"",
-      "bin is no name for a kind or a quantity",
-    ),
-    (
-      "[kind.Rope_net] # here\nabout = \"b\"",
-      "Rope_net is no name for a kind or a quantity",
-    ),
-    (
-      "[kind.Place] # here\nabout = \"b\"",
-      "Place is the name of something else in code already",
-    ),
-    (
-      "[kind.GeoLine] # here\nabout = \"b\"",
-      "GeoLine already names a geometry type",
-    ),
-    (
-      "[kind.While] # here\nabout = \"b\"",
-      "While is while in the data, which is a word of one of the languages",
-    ),
-    ("[kind.Removed] # here\nabout = \"b\"", "Removed is removed in the data"),
-    (
-      "[kind.Weight] # here\nabout = \"b\"",
-      "Weight is the name of a quantity already",
-    ),
+    ("[kind.bin] # here\nabout = \"b\"", "bin"),
+    ("[kind.Rope_net] # here\nabout = \"b\"", "Rope_net"),
+    ("[kind.Place] # here\nabout = \"b\"", "Place"),
+    ("[kind.GeoLine] # here\nabout = \"b\"", "GeoLine"),
+    ("[kind.While] # here\nabout = \"b\"", "While"),
+    ("[kind.Removed] # here\nabout = \"b\"", "Removed"),
+    ("[kind.Weight] # here\nabout = \"b\"", "Weight"),
     // The choices of `Post.made_of` have this type.
-    (
-      "[kind.PostMadeOf] # here\nabout = \"b\"",
-      "PostMadeOf is the name of something else in code already",
-    ),
+    ("[kind.PostMadeOf] # here\nabout = \"b\"", "PostMadeOf"),
     (
       "[kind.Chute]\nabout = \"b\"\nis = \"Slide\"\n[kind.Chute.height] # here\nabout = \"b\"\nholds = \"text\"",
-      "Chute has height already",
+      "Chute",
     ),
   ]);
 }
@@ -239,11 +177,7 @@ fn a_property_has_a_name_that_each_language_can_write() {
   }
   // Both are `madeOf` in TypeScript. The later one is told.
   let twice = "[kind.Post.made__of]\nabout = \"b\"\nholds = \"text\"\n\n[kind.Post.made_of] # here";
-  refused(&[(
-    "[kind.Post.made_of]",
-    twice,
-    "Post.made_of has the name of something else in code: MadeOf",
-  )]);
+  refused(&[("[kind.Post.made_of]", twice, "Post.made_of")]);
 }
 
 #[test]
@@ -256,65 +190,23 @@ fn a_property_holds_one_kind_of_thing() {
     ("holds = \"text\"\nlink = \"Post\"", one),
     ("link = \"Post\"\nlinks = \"Post\"", one),
     ("choice = []", one),
-    (
-      "holds = \"text\"\nreverse = \"posts\"",
-      "has `reverse`, which goes with `links` only",
-    ),
-    (
-      "holds = \"txet\"",
-      "holds \"txet\". It can hold: text, number, whole number, yes or no, Length or a quantity",
-    ),
-    ("holds = \"Length\"", "needs a unit: um, mm, cm, m, km, in, ft"),
-    (
-      "holds = \"Length\"\nunit = \"kg\"",
-      "is a Length, which has no unit \"kg\". It has: um, mm",
-    ),
-    (
-      "holds = \"text\"\nunit = \"mm\"",
-      "is no quantity, so it has no unit \"mm\"",
-    ),
-    (
-      "choice = [\"a b\", \"a-b\"]",
-      "has two choices that are one name in code: \"a-b\"",
-    ),
-    (
-      "choice = [\"a\", \"--\"]",
-      "has a choice that cannot be a name in code: \"--\"",
-    ),
-    (
-      "holds = \"text\"\nat_least = 1",
-      "has `at_least`, which goes with `links` only",
-    ),
-    (
-      "link = \"Post\"\nat_least = 1",
-      "has `at_least`, which goes with `links` only",
-    ),
-    (
-      "links = \"Post\"\nmay_be_none = true",
-      "may be none anyway, as `links` can have no thing",
-    ),
-    (
-      "links = \"Post\"\nat_least = 2147483648",
-      "asks for 2147483648 links, which nothing has",
-    ),
+    ("holds = \"text\"\nreverse = \"posts\"", "`reverse`"),
+    ("holds = \"txet\"", "\"txet\""),
+    ("holds = \"Length\"", "unit; mm"),
+    ("holds = \"Length\"\nunit = \"kg\"", "Length; \"kg\""),
+    ("holds = \"text\"\nunit = \"mm\"", "\"mm\""),
+    ("choice = [\"a b\", \"a-b\"]", "\"a-b\""),
+    ("choice = [\"a\", \"--\"]", "\"--\""),
+    ("holds = \"text\"\nat_least = 1", "`at_least`"),
+    ("link = \"Post\"\nat_least = 1", "`at_least`"),
+    ("links = \"Post\"\nmay_be_none = true", "`links`"),
+    ("links = \"Post\"\nat_least = 2147483648", "2147483648"),
     ("link = \"Post\"\nunit = \"mm\"", "is a link, so it has no unit"),
-    (
-      "link = \"Rope\"",
-      "links to \"rope\". The kinds are: frame, slide, post",
-    ),
-    (
-      "links = \"Frame\"\nreverse = \"height\"",
-      "turns Frame.height around, which does not lead here",
-    ),
-    (
-      "links = \"Post\"\nreverse = \"carries\"",
-      "turns Post.carries around, which does not lead here",
-    ),
+    ("link = \"Rope\"", "\"rope\""),
+    ("links = \"Frame\"\nreverse = \"height\"", "Frame.height"),
+    ("links = \"Post\"\nreverse = \"carries\"", "Post.carries"),
     // The posts of a frame lead to no slide.
-    (
-      "links = \"Slide\"\nreverse = \"drawing\"",
-      "turns Slide.drawing around, which does not lead here",
-    ),
+    ("links = \"Slide\"\nreverse = \"drawing\"", "Slide.drawing"),
     (
       "links = \"Frame\"\nreverse = \"posts\"\nat_least = 1",
       "follows from what links here",
@@ -323,21 +215,15 @@ fn a_property_holds_one_kind_of_thing() {
       "links = \"Frame\"\nreverse = \"posts\"\nrequired = true",
       "require the forward link instead",
     ),
-    (
-      "holds = \"text\"\nrequired = true",
-      "required and severity apply to a drawing",
-    ),
-    (
-      "holds = \"whole number\"\nseverity = \"error\"",
-      "required and severity apply to a drawing",
-    ),
+    ("holds = \"text\"\nrequired = true", "required; severity"),
+    ("holds = \"whole number\"\nseverity = \"error\"", "required; severity"),
     (
       "holds = \"whole number\"\nrequired = true\nseverity = \"bad\"",
-      "severity is error, warning or info",
+      "severity",
     ),
     (
       "holds = \"whole number\"\nrequired = true\nmay_be_none = true",
-      "use required instead of may_be_none",
+      "required; may_be_none",
     ),
   ] {
     let now = format!("[kind.Post.steps] # here\nabout = \"Steps on it.\"\n{said}");
@@ -345,27 +231,23 @@ fn a_property_holds_one_kind_of_thing() {
   }
   let two = "[kind.Post] # here\nabout = \"It holds a frame.\"\n\n[kind.Post.top]\nabout = \"b\"\nholds = \"point\"";
   let one = "[kind.Post]\nabout = \"It holds a frame.\"";
-  refused(&[(one, two, "only one geometry per kind is built yet")]);
+  refused(&[(one, two, "geometry")]);
   refused(&[
     (
       "holds = \"whole number\"",
       "holds = \"whole number\"\nstep = 1 # here",
-      "a property has no \"step\" among datum",
+      "\"step\"",
     ),
-    (
-      "required = true",
-      "required = \"yes\" # here",
-      "required is true or false, without quotes",
-    ),
+    ("required = true", "required = \"yes\" # here", "required"),
     (
       "choice = [\"wood\", \"hard steel\", \"2x4\"]",
       "choice = \"wood\" # here",
-      "choice is a list: [\"…\"]",
+      "choice",
     ),
     (
       "choice = [\"wood\", \"hard steel\", \"2x4\"]",
       "choice = [\"wood\", 3] # here",
-      "choice is a text",
+      "choice",
     ),
   ]);
 }
@@ -383,35 +265,27 @@ fn a_list_turns_a_written_link_around_and_no_turned_one() {
 #[test]
 fn heights_need_a_unit_and_say_from_where_they_count() {
   let drawing = "holds = \"line\"\nrequired = true";
-  let wanted = "give a nonempty datum and optional height_severity only on a line with heights";
+  let wanted = "datum; height_severity";
   for (said, words) in [
     ("holds = \"line_z\"\nunit = \"mm\"", wanted),
     ("holds = \"line_z\"\nunit = \"mm\"\ndatum = \" \"", wanted),
     ("holds = \"line\"\ndatum = \"yard\"", wanted),
     ("holds = \"line\"\nheight_severity = \"info\"", wanted),
-    (
-      "holds = \"line_z\"\ndatum = \"yard\"",
-      "needs a height unit of m, mm or um",
-    ),
-    (
-      "holds = \"line_maybe_z\"\ndatum = \"yard\"\nunit = \"cm\"",
-      "needs a height unit of m, mm or um",
-    ),
-    ("holds = \"line\"\nunit = \"mm\"", "has no heights, leave out unit"),
-    (
-      "holds = \"line\"\nmay_be_none = true",
-      "use required instead of may_be_none",
-    ),
+    ("holds = \"line_z\"\ndatum = \"yard\"", "unit; mm"),
+    ("holds = \"line_maybe_z\"\ndatum = \"yard\"\nunit = \"cm\"", "unit; mm"),
+    ("holds = \"line\"\nunit = \"mm\"", "unit"),
+    ("holds = \"line\"\nmay_be_none = true", "required; may_be_none"),
   ] {
     let text = read("yard.toml", &YARD.replace(drawing, said)).expect_err(said);
-    assert!(text.contains(&format!("Frame.drawing {words}")), "`{said}`: {text}");
+    let mut all = words.split("; ").chain(["Frame.drawing"]);
+    assert!(all.all(|one| text.contains(one)), "`{said}`: {text}");
   }
   let two = YARD.replace(drawing, "holds = \"line_z\"\nunit = \"m\"\ndatum = \"yard\"");
   assert!(read("yard.toml", &two).is_ok());
   let other = "\n[kind.Rope]\nabout = \"A rope.\"\n[kind.Rope.run]\nabout = \"Its run.\"\nholds = \"line_z\"\nunit = \"m\"\ndatum = ";
   assert!(read("yard.toml", &format!("{two}{other}\"yard\"")).is_ok());
   let text = read("yard.toml", &format!("{two}{other}\"street\"")).unwrap_err();
-  assert!(text.ends_with("use one vertical datum across the map"), "{text}");
+  assert!(text.contains("datum"), "{text}");
 }
 
 #[test]
@@ -507,7 +381,7 @@ fn an_exception_names_a_property_that_tells_places_apart() {
 
 #[test]
 fn what_is_a_table_is_written_as_one() {
-  refused_below(&[("[shared]\nmost = 3 # here", "write [shared.most]")]);
+  refused_below(&[("[shared]\nmost = 3 # here", "shared.most")]);
   let text = read(
     "yard.toml",
     "name = \"a\"\nversion = 1\ncrs = \"OGC:CRS84\"\nkind = 3\n",

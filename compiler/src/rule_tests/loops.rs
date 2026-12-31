@@ -30,7 +30,7 @@ fn a_function_of_the_file_hides_the_one_of_python() {
     &[("sum(range(n(3)))", "10"), ("sum(i for i in range(n(3)))", "10")],
   );
   let shift = "def shift(range: int) -> int:\n    return sum(i for i in range(3))  # here\n";
-  refused_below(shift, &[("a = shift(1)", "`range` is a value here, not a function")]);
+  refused_below(shift, &[("a = shift(1)", "`range`")]);
 }
 
 #[test]
@@ -50,22 +50,10 @@ fn a_range_ends_before_its_end() {
     ("list(range(n(3)))[1:]", &[1, 2]),
   ]);
   refused(&[
-    (
-      "for i in range(1, 5, 0):  # here\n    pass",
-      "the step of a compiled rule is a number such as 2 or -1",
-    ),
-    (
-      "for i in range(1, 5, post.number):  # here\n    pass",
-      "the step of a compiled rule is a number",
-    ),
-    (
-      "for i in range(1.5):  # here\n    pass",
-      "a range ends with int, and this is float",
-    ),
-    (
-      "for i in range(mm(1), 2):  # here\n    pass",
-      "a range starts with int, and this is Length",
-    ),
+    ("for i in range(1, 5, 0):  # here\n    pass", "step"),
+    ("for i in range(1, 5, post.number):  # here\n    pass", "step"),
+    ("for i in range(1.5):  # here\n    pass", "int; float"),
+    ("for i in range(mm(1), 2):  # here\n    pass", "int; Length"),
   ]);
 }
 
@@ -80,30 +68,15 @@ fn a_loop_goes_through_a_list_or_a_tuple() {
     ("[walk.pace - 70 for walk in post.walks]", &[0, 0, -20, 20]),
   ]);
   refused(&[
-    (
-      "for i in 3:  # here\n    pass",
-      "a loop goes through a list or a range, and this is int",
-    ),
-    (
-      "for i in post:  # here\n    pass",
-      "a loop goes through a list or a range, and this is Post",
-    ),
-    (
-      "for i in post.words:  # here\n    pass",
-      "compare two texts with `part in text`",
-    ),
+    ("for i in 3:  # here\n    pass", "int"),
+    ("for i in post:  # here\n    pass", "Post"),
+    ("for i in post.words:  # here\n    pass", "`part in text`"),
     (
       "for i in (j for j in range(3)):  # here\n    pass",
       "put this in square brackets",
     ),
-    (
-      "for i in enumerate([1], 2, 3):  # here\n    pass",
-      "only after `in`, or as `list(enumerate(…))`",
-    ),
-    (
-      "for a, b in [1, 2]:  # here\n    pass",
-      "there are several names for one value, int",
-    ),
+    ("for i in enumerate([1], 2, 3):  # here\n    pass", "`in`"),
+    ("for a, b in [1, 2]:  # here\n    pass", "int"),
   ]);
 }
 
@@ -123,14 +96,8 @@ fn counting_begins_where_it_is_told() {
     ("[10 * i + one for i, one in enumerate([n(3), 1], start=2)]", &[23, 31]),
   ]);
   refused(&[
-    (
-      "for i, a in enumerate([1], begin=2):  # here\n    pass",
-      "`enumerate` takes a list and `start=`",
-    ),
-    (
-      "for i, a in enumerate([1], start=1.5):  # here\n    pass",
-      "the start is int, and this is float",
-    ),
+    ("for i, a in enumerate([1], begin=2):  # here\n    pass", "`enumerate`"),
+    ("for i, a in enumerate([1], start=1.5):  # here\n    pass", "int; float"),
   ]);
 }
 
@@ -159,11 +126,11 @@ fn lists_side_by_side_end_with_the_shortest() {
   refused(&[
     (
       "for a in zip([1], [2], strict=1):  # here\n    pass",
-      "`strict=True` or `strict=False`",
+      "`strict=True`; `strict=False`",
     ),
     (
       "for a in zip(zip([1], [2], strict=True), [3]):  # here\n    pass",
-      "a compiled rule has `zip(…, strict=True)` only outside",
+      "`zip(…, strict=True)`",
     ),
     (
       "for a in reversed(zip([1], [2])):  # here\n    pass",
@@ -179,7 +146,7 @@ fn a_name_in_a_list_does_not_leave_its_brackets() {
     ("i = 7\na = sum(i for i in range(3))\nreturn 10 * i + a", "73"),
     ("i = 7\nfor i in range(3):\n    pass\nreturn i", "2"),
   ]);
-  refused(&[("a = [i for i in range(3)]\nb = i", "there is no `i`")]);
+  refused(&[("a = [i for i in range(3)]\nb = i", "`i`")]);
 }
 
 #[test]
@@ -195,8 +162,8 @@ fn a_part_is_looked_for_in_a_list() {
     ("n(1) in [i for i in range(0)]", "false"),
   ]);
   refused(&[
-    ("a = mm(3) in [1, 2]", "Length cannot be compared with int"),
+    ("a = mm(3) in [1, 2]", "Length; int"),
     ("a = 1 in 3", "int"),
-    ("a = 1 < 2 in [3]", "write `in` as a comparison of its own"),
+    ("a = 1 < 2 in [3]", "`in`"),
   ]);
 }

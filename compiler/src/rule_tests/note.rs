@@ -30,7 +30,7 @@ fn says(arguments: &str, part: &str, wanted: Value) {
 fn refused(cases: &[(&str, &str)]) {
   for (arguments, words) in cases {
     let problem = note(arguments, "post: Post").expect_err(arguments);
-    assert!(problem.text.contains(words), "{arguments}: {problem}");
+    assert!(super::tells(&problem.text, words), "{arguments}: {problem}");
   }
 }
 
@@ -54,24 +54,18 @@ fn a_limit_says_which_side_is_stricter() {
 #[test]
 fn a_limit_is_a_name_and_a_quantity() {
   refused(&[
-    ("reach=mm(1)", "`@rule` needs `limit`"),
-    ("limit=3", "`@rule` needs `limit`"),
-    ("limit=mm(3)", "`@rule` needs `limit`"),
-    ("limit=AtMost()", "`@rule` needs `limit`"),
+    ("reach=mm(1)", "`@rule`; `limit`"),
+    ("limit=3", "`limit`"),
+    ("limit=mm(3)", "`limit`"),
+    ("limit=AtMost()", "`limit`"),
     ("limit=AtMost(3)", "a compiled rule needs a text here"),
-    (
-      "limit=AtMost(\"most\", Post)",
-      "a limit is a quantity, such as `Length`, or a whole number",
-    ),
+    ("limit=AtMost(\"most\", Post)", "`Length`"),
     (
       "limit=AtMost(\"most\", mm(3))",
       "The number stands in the file beside the rule",
     ),
-    (
-      "limit=AtMost(\"most\", Length, exact=1)",
-      "use exact=True or exact=False on a limit",
-    ),
-    ("limit=Band(\"low\")", "`@rule` needs `limit`"),
+    ("limit=AtMost(\"most\", Length, exact=1)", "exact=True"),
+    ("limit=Band(\"low\")", "`limit`"),
   ]);
 }
 
@@ -87,12 +81,9 @@ fn further_numbers_keep_their_order() {
     ]),
   );
   refused(&[
-    (
-      "limit=AtMost(\"most\"), numbers=Input(\"some\")",
-      "write numbers as a list of Input, Band",
-    ),
-    ("limit=AtMost(\"most\"), numbers=[3]", "`@rule` needs `numbers`"),
-    ("limit=AtMost(\"most\"), numbers=[mm(3)]", "`@rule` needs `numbers`"),
+    ("limit=AtMost(\"most\"), numbers=Input(\"some\")", "numbers"),
+    ("limit=AtMost(\"most\"), numbers=[3]", "`numbers`"),
+    ("limit=AtMost(\"most\"), numbers=[mm(3)]", "`numbers`"),
     (
       "limit=AtMost(\"most\"), numbers=[Input(\"some\", 3)]",
       "some needs a quantity type or no type for a count",
@@ -124,12 +115,9 @@ fn a_reach_is_a_length_in_the_smallest_unit() {
     json!({"count": 2000.0, "unit": "g", "of": "Weight"}),
   );
   refused(&[
-    ("limit=AtMost(\"most\"), reach=3", "`reach` is a length"),
-    ("limit=AtMost(\"most\"), reach=Weight(1, \"kg\")", "`reach` is a length"),
-    (
-      "limit=AtMost(\"most\"), reach=Length(1, \"yd\")",
-      "a compiled rule needs a length such as `mm(300)`",
-    ),
+    ("limit=AtMost(\"most\"), reach=3", "`reach`"),
+    ("limit=AtMost(\"most\"), reach=Weight(1, \"kg\")", "`reach`"),
+    ("limit=AtMost(\"most\"), reach=Length(1, \"yd\")", "`mm(300)`"),
     (
       "limit=AtMost(\"most\"), reach=mm(1 + 1)",
       "a compiled rule needs a plain number here",

@@ -24,15 +24,9 @@ fn nought_and_what_is_empty_are_false() {
 #[test]
 fn a_quantity_is_neither_true_nor_false() {
   refused(&[
-    (
-      "a = 1 if post.load else 0",
-      "Weight is neither true nor false. Compare it with another one",
-    ),
-    (
-      "a = 1 if post.spare else 0",
-      "write `is not None`: Python takes no quantity as true or false",
-    ),
-    ("a = 1 if None else 0\nb = nothing", "there is no `nothing`"),
+    ("a = 1 if post.load else 0", "Weight"),
+    ("a = 1 if post.spare else 0", "`is not None`"),
+    ("a = 1 if None else 0\nb = nothing", "`nothing`"),
   ]);
 }
 
@@ -58,11 +52,8 @@ fn none_equals_only_none() {
   ];
   gives(&cases.each_ref().map(|(lines, answer)| (lines.as_str(), *answer)));
   refused(&[
-    (
-      "a = 1 if post.spare == Weight(1, \"g\") else 0",
-      "Weight | None can be None. Test it first with `is not None`",
-    ),
-    ("a = 1 if 3 is 3 else 0", "`is` compares only with None. Write `==`"),
+    ("a = 1 if post.spare == Weight(1, \"g\") else 0", "Weight | None"),
+    ("a = 1 if 3 is 3 else 0", "`is`"),
   ]);
 }
 

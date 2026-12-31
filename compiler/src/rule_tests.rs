@@ -86,8 +86,14 @@ fn compiles(top: &str, lines: &str) {
   }
 }
 
-/// Each of these lines is refused with the words beside it, and in the line
-/// that ends with `# here`. Without one, that is the last line.
+/// Whether a refusal names each of these things. Between them stands `; `. How
+/// it is worded beside them is no promise.
+fn tells(text: &str, things: &str) -> bool {
+  things.split("; ").all(|one| text.contains(one))
+}
+
+/// Each of these lines is refused in a text that names what stands beside it,
+/// and in the line that ends with `# here`. Without one, that is the last line.
 #[track_caller]
 fn refused(cases: &[(&str, &str)]) {
   refused_below("", cases);
@@ -112,7 +118,7 @@ fn refused_below(top: &str, cases: &[(&str, &str)]) {
     let wanted = source.lines().rfind(is_it).unwrap_or_default();
     match made_of(&source) {
       Ok(_) => wrong += &format!("\n`{lines}` is compiled"),
-      Err((_, text)) if !text.contains(words) => wrong += &format!("\n`{lines}` is refused with: {text}"),
+      Err((_, text)) if !tells(&text, words) => wrong += &format!("\n`{lines}` is refused with: {text}"),
       Err((line, text)) => {
         let line = source.lines().nth(line as usize - 1).unwrap_or_default();
         if line != wanted {

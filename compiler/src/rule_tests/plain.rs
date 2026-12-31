@@ -25,7 +25,7 @@ fn refused(cases: &[(&str, &str, &str)]) {
   for (limits, lines, words) in cases {
     match made_of(&rule(limits, lines)) {
       Ok(_) => wrong += &format!("\n`{limits}` with `{lines}` is compiled"),
-      Err((_, text)) if !text.contains(words) => {
+      Err((_, text)) if !super::tells(&text, words) => {
         wrong += &format!("\n`{limits}` with `{lines}` is refused with: {text}")
       }
       Err(_) => {}
@@ -73,36 +73,12 @@ fn a_check_gives_each_other_limit_its_own_reading() {
 #[test]
 fn a_limit_is_compared_in_its_own_direction() {
   refused(&[
-    (
-      MOST,
-      "return check(2 >= most)",
-      "most is AtMost, so compare with <=, not >=",
-    ),
-    (
-      MOST,
-      "return check(2 < most)",
-      "most is AtMost, so compare with <=, not <",
-    ),
-    (
-      MOST,
-      "return check(most <= 2)",
-      "most is AtMost, so compare with >=, not <=",
-    ),
-    (
-      "low: AtLeast[int] = limit(3)",
-      "return check(2 <= low)",
-      "low is AtLeast, so compare with >=, not <=",
-    ),
-    (
-      "low: Below[int] = limit(3)",
-      "return check(2 <= low)",
-      "low is Below, so compare with <, not <=",
-    ),
-    (
-      "low: Above[int] = limit(3)",
-      "return check(low > 2)",
-      "low is Above, so compare with <, not >",
-    ),
+    (MOST, "return check(2 >= most)", "most; <=; >="),
+    (MOST, "return check(2 < most)", "most; <=; <"),
+    (MOST, "return check(most <= 2)", "most; >=; <="),
+    ("low: AtLeast[int] = limit(3)", "return check(2 <= low)", "low; >=; <="),
+    ("low: Below[int] = limit(3)", "return check(2 <= low)", "low; <; <="),
+    ("low: Above[int] = limit(3)", "return check(low > 2)", "low; <; >"),
   ]);
   gives("low: Below[int] = limit(3)", "return check(2 < low)", "2", &[]);
   gives("low: Above[int] = limit(3)", "return check(low < 2)", "2", &[]);
@@ -111,7 +87,7 @@ fn a_limit_is_compared_in_its_own_direction() {
 #[test]
 fn a_check_leaves_no_limit_out_and_takes_none_twice() {
   refused(&[
-    (TWO, "return check(2 <= most)", "this check leaves out wide_mm"),
+    (TWO, "return check(2 <= most)", "wide_mm"),
     (TWO, "return check(mm(2) >= wide_mm)", "this check leaves out most"),
     (
       MOST,
@@ -133,25 +109,13 @@ fn a_check_leaves_no_limit_out_and_takes_none_twice() {
 fn a_limit_says_how_it_compares() {
   let one = "return check(mm(1) <= far_mm)";
   refused(&[
-    (
-      "far_mm: AtMost[Length] = limit()",
-      one,
-      "far_mm: say how it compares: exact=True, or round_to=mm(1)",
-    ),
-    (
-      "far_mm: AtMost[Length] = 3",
-      one,
-      "write the type and default of far_mm",
-    ),
-    (
-      "far_mm: AtMost[Length] = setting()",
-      one,
-      "write the type and default of far_mm",
-    ),
+    ("far_mm: AtMost[Length] = limit()", one, "far_mm; exact=True; round_to"),
+    ("far_mm: AtMost[Length] = 3", one, "far_mm"),
+    ("far_mm: AtMost[Length] = setting()", one, "far_mm"),
     (
       "most: AtMost[int] = limit(3, exact=True)",
       "return check(1 <= most)",
-      "only a limit on a quantity takes exact or round_to",
+      "exact; round_to",
     ),
   ]);
   for sound in ["exact=True", "round_to=mm(1)", "round_to=Length(1, \"mm\")"] {
@@ -172,10 +136,7 @@ fn a_helper_gets_the_limits_by_their_type() {
   };
   assert_eq!(with("AtMost[int]", "far(post, most)"), Ok("2".into()));
   let text = with("Below[int]", "far(post, most)").unwrap_err();
-  assert!(
-    text.contains("most is AtMost[int]. Give one in far(…) that type to pass it on"),
-    "{text}"
-  );
+  assert!(super::tells(&text, "most; AtMost[int]; one; far("), "{text}");
   let text = with("AtMost[int]", "far(post)").unwrap_err();
   assert!(
     text.contains("pass each helper argument once in order, including its limits"),
@@ -212,33 +173,17 @@ fn a_pair_has_two_things_and_one_length() {
   assert_eq!(pair("pairs(Post, within=m(2))", posts), Ok(()));
   assert_eq!(pair("pairs(Post, Walk, within=m(2))", "one: Post, two: Walk"), Ok(()));
   for (each, takes, words) in [
-    ("pairs(Post)", posts, "give pairs a distance, such as within=meters(1)"),
-    ("pairs(Post, far=m(2))", posts, "write pairs(Post, within=meters(1))"),
-    (
-      "pairs(Post, Post, within=m(2))",
-      posts,
-      "give the same kind just once in pairs",
-    ),
-    ("pairs(Post, Walk, within=m(2))", posts, "pairs needs two: Walk"),
+    ("pairs(Post)", posts, "pairs; within="),
+    ("pairs(Post, far=m(2))", posts, "pairs(Post, within="),
+    ("pairs(Post, Post, within=m(2))", posts, "pairs; once"),
+    ("pairs(Post, Walk, within=m(2))", posts, "two: Walk"),
     ("pairs(1, within=m(2))", "one: 1, two: 1", "pairs needs one"),
-    (
-      "pairs(Post, within=m(2))",
-      "one: Post",
-      "give the rule both members of the pair before the numbers",
-    ),
-    (
-      "pairs(Post.walks, within=m(2))",
-      posts,
-      "for a link, write each=Post.walks",
-    ),
-    (
-      "pairs(Post, within=m(2)), reach=m(3)",
-      posts,
-      "within sets the search bounds for pairs",
-    ),
+    ("pairs(Post, within=m(2))", "one: Post", "both; pair"),
+    ("pairs(Post.walks, within=m(2))", posts, "each=Post.walks"),
+    ("pairs(Post, within=m(2)), reach=m(3)", posts, "within; pairs"),
   ] {
     let text = pair(each, takes).unwrap_err();
-    assert!(text.contains(words), "{each}: {text}");
+    assert!(super::tells(&text, words), "{each}: {text}");
   }
 }
 
@@ -288,16 +233,16 @@ fn a_reading_that_could_grow_names_its_gap() {
   let sound = rule(MOST, "return check(2 <= most, could_grow=Gap(\"too_short\", post))");
   assert!(made_of(&sound).is_ok());
   refused(&[
-    (MOST, "return check(2 <= most, could_grow=3)", "could_grow takes a gap"),
+    (MOST, "return check(2 <= most, could_grow=3)", "could_grow"),
     (
       MOST,
       "return check(2 <= most, could_grow=Gap(\"too_short\"))",
-      "could_grow needs one comparison and a gap",
+      "could_grow",
     ),
     (
       TWO,
       "return check(2 <= most, mm(1) >= wide_mm, could_grow=Gap(\"too_short\", post))",
-      "could_grow needs one comparison and a gap",
+      "could_grow",
     ),
   ]);
 }

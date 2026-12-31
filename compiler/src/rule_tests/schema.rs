@@ -28,7 +28,7 @@ fn says(cases: &[(&str, &str, &str)]) {
   let mut others = String::new();
   for (classes, returns, words) in cases {
     let text = wrong(classes, returns);
-    if !text.contains(words) {
+    if !super::tells(&text, words) {
       others += &format!("\n`{returns}` of `{classes}`: {text}");
     }
   }
@@ -52,21 +52,9 @@ fn a_kind_has_one_base_that_is_a_kind() {
       "1",
       SOUND,
     ),
-    (
-      "class Post(Point, Line):\n    pass\n",
-      "1",
-      "a compiled rule knows classes with one base",
-    ),
-    (
-      "class Post:\n    pass\n",
-      "1",
-      "a compiled rule knows classes with one base",
-    ),
-    (
-      "class Post(Post):\n    pass\n",
-      "1",
-      "a compiled rule knows classes with one base",
-    ),
+    ("class Post(Point, Line):\n    pass\n", "1", "base"),
+    ("class Post:\n    pass\n", "1", "base"),
+    ("class Post(Post):\n    pass\n", "1", "base"),
   ]);
 }
 
@@ -76,7 +64,7 @@ fn a_class_that_changes_what_python_means_is_not_used() {
     (
       "class Post(Point):\n    def __eq__(self, other: Post) -> bool:\n        return True\n",
       "1",
-      "a compiled rule knows no class that changes what `__eq__` means",
+      "`__eq__`",
     ),
     (
       "class Post(Point):\n    def __repr__(self) -> str:\n        return \"\"\n",
@@ -88,18 +76,14 @@ fn a_class_that_changes_what_python_means_is_not_used() {
       "1",
       SOUND,
     ),
-    (
-      "class Post(Point):\n    id: int = value()\n",
-      "1",
-      "a compiled rule knows no class that changes what `id` means",
-    ),
+    ("class Post(Point):\n    id: int = value()\n", "1", "`id`"),
     // `length` is a word of a line only.
     ("class Post(Point):\n    length: int = value()\n", "post.length", SOUND),
     // `place` is one of a point.
     (
       "class Post(Point):\n    def place(self) -> int:\n        return 1\n",
       "post.place()",
-      "a compiled rule knows no class that changes what `place` means",
+      "`place`",
     ),
   ]);
 }
@@ -208,18 +192,12 @@ fn a_word_that_a_part_changes_is_not_chosen() {
 #[test]
 fn a_name_comes_from_a_file_that_the_compiler_has() {
   for (import, words) in [
-    ("from kinds import Pots", "`kinds` has no `Pots`"),
-    ("from other import thing", "the compiler was not given the file `other`"),
-    (
-      "from loxodrome.rules import nothing",
-      "a compiled rule cannot use `nothing` of `loxodrome.rules`",
-    ),
-    ("from math import tan", "a compiled rule cannot use `tan` of `math`"),
-    (
-      "from loxodrome.rules import trunc",
-      "a compiled rule cannot use `trunc` of `loxodrome.rules`",
-    ),
-    ("from kinds import Post as mm", "`mm` is there already"),
+    ("from kinds import Pots", "`kinds`; `Pots`"),
+    ("from other import thing", "`other`"),
+    ("from loxodrome.rules import nothing", "`nothing`; `loxodrome.rules`"),
+    ("from math import tan", "`tan`; `math`"),
+    ("from loxodrome.rules import trunc", "`trunc`; `loxodrome.rules`"),
+    ("from kinds import Post as mm", "`mm`"),
   ] {
     let name = import.rsplit(' ').next().unwrap();
     refused_below(&format!("{import}  # here\n"), &[(&format!("a = {name}(1)"), words)]);

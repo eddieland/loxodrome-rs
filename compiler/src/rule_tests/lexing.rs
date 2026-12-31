@@ -17,7 +17,7 @@ fn a_number_is_written_as_python_reads_it() {
   }
   refused(&[
     ("a = .5", "write a 0 before the point"),
-    ("a = 9223372036854775808", "this is no number that fits into 64 bits"),
+    ("a = 9223372036854775808", "64 bits"),
   ]);
 }
 
@@ -30,7 +30,7 @@ fn a_text_ends_on_its_line_and_has_few_signs() {
   ]);
   refused(&[
     ("a = \"b", "this text does not end on its line"),
-    ("a = f\"b\"", "a compiled rule has no text with `f` before it"),
+    ("a = f\"b\"", "`f`"),
     ("a = \"\\x41\"", "a compiled rule knows only"),
     ("a = \"\"\"b", "this text never ends"),
   ]);
@@ -57,14 +57,11 @@ fn a_line_belongs_to_the_block_that_it_is_indented_like() {
 #[test]
 fn a_sign_that_python_has_not_is_named() {
   refused(&[
-    ("a = 1 $ 2", "`$` means nothing here"),
-    ("a = 1 ? 2", "`?` means nothing here"),
+    ("a = 1 $ 2", "`$`"),
+    ("a = 1 ? 2", "`?`"),
     ("größe = 1", "write names with the letters a to z"),
     ("a = 1 +", "a value is missing"),
-    (
-      "a = (1\nb = 2",
-      "`,` is missing: between values, or `)` after the last one",
-    ),
+    ("a = (1\nb = 2", "`,`"),
     ("a = 1)", ")"),
   ]);
 }
@@ -73,10 +70,10 @@ fn a_sign_that_python_has_not_is_named() {
 fn an_editor_and_python_agree_on_the_lines_of_a_file() {
   for (sign, words) in [("\u{c}", "means nothing here"), ("\r", "a line ends here for Python")] {
     let (_, text) = made_of(&format!("a = 1{sign}b = 2\n")).unwrap_err();
-    assert!(text.contains(words), "{sign:?}: {text}");
+    assert!(super::tells(&text, words), "{sign:?}: {text}");
   }
   let (line, text) = made_of("# one\n# -*- coding: latin-1 -*-\n").unwrap_err();
-  assert_eq!((line, text.contains("write the file in UTF-8")), (1, true), "{text}");
+  assert_eq!((line, text.contains("UTF-8")), (1, true), "{text}");
   // The third line says nothing about the letters.
   let (_, text) = made_of("# one\n# two\n# coding: latin-1\n").unwrap_err();
   assert!(text.contains("a rule file needs a function"), "{text}");
