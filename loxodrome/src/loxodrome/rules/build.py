@@ -6,6 +6,7 @@ import argparse
 import ast
 import json
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -134,27 +135,46 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _nameless(args: argparse.Namespace) -> int:
-    """Say only which step failed. The reasons name rules, kinds, files and lines."""
+    """Say only which step failed. The reasons name rules, kinds, files and lines.
+
+    A rule file can print whenever it likes, even while Python ends. So one process builds the rules with
+    its output closed, and this one, which never runs a rule file, measures and prints.
+    """
     without = f"run the same command without {'--share' if args.share else '--anonymous'}."
-    args.step = "The folder could not be read"
-    with (
-        open(os.devnull, "w") as nothing,
-        output.redirected(2, nothing.fileno()) as errors,
-        output.redirected(1, nothing.fileno()) as out,
-    ):
-        args.streams = (out, errors)
-        try:
-            status = _run(args)
-        except Exception:
-            status = None
-    if status is None:
-        issue = output.problem(f"{args.step}.", f"To see why, {without}")
-        args.issues.append(issue)
-        print(f"lox: {args.step}. To see why, {without}", file=sys.stderr)
+    args.step, args.given, args.unbuilt = "The folder could not be read", None, 0
+    with TemporaryDirectory() as temp:
+        said = Path(temp, "said.json")
+        subprocess.run(
+            [sys.executable, "-c", f"import sys; sys.path[:] = {sys.path!r}; from {__name__} import _apart; _apart()"],
+            input=pickle.dumps((args, said)),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        # A rule file can also end the process, before that says anything.
+        ended = ("The rules could not be built", None, 0)
+        step, given, unbuilt = json.loads(said.read_text()) if said.is_file() else ended
+    if given is None:
+        args.issues.append(output.problem(f"{step}.", f"To see why, {without}"))
+        print(f"lox: {step}. To see why, {without}", file=sys.stderr)
         return 2
-    if args.unbuilt:
-        print(f"Rules that did not build: {args.unbuilt}. To see them, {without}", file=sys.stderr)
+    # The native command keeps names to itself.
+    with output.native(args):
+        status = core.command("profile", given)
+    if unbuilt:
+        print(f"Rules that did not build: {unbuilt}. To see them, {without}", file=sys.stderr)
     return status
+
+
+def _apart() -> None:
+    """Build for [_nameless] and leave there what to measure, or the step that failed."""
+    args, said = pickle.load(sys.stdin.buffer)
+    try:
+        _run(args)
+    except BaseException:
+        args.given = None
+    said.write_text(json.dumps([args.step, args.given, args.unbuilt]))
+    # Threads and exit handlers of a rule file have no say in how this ends.
+    os._exit(0)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -338,13 +358,10 @@ def _run(args: argparse.Namespace) -> int:
             if file:
                 flags.extend([flag, str(file)])
         given = [*flags, str(layout), *loaded, str(rows)]
-        if not (args.share or args.anonymous):
-            with output.native(args):
-                return core.command("profile", given)
-        # From here on the native command keeps names to itself.
-        args.unbuilt = len(batch.errors)
-        out_as_before, errors = args.streams
-        with output.redirected(2, errors), output.redirected(1, out_as_before), output.native(args):
+        if args.share or args.anonymous:
+            args.given, args.unbuilt = given, len(batch.errors)
+            return 0
+        with output.native(args):
             return core.command("profile", given)
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 

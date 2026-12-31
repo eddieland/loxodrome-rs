@@ -122,6 +122,7 @@ def test_the_key_says_which_rule_has_which_number(park: Path, tmp_path: Path) ->
 
 BAD = {
     "map": ("zebramap.json", '{"zebrapen": [{"id": "zebra-1", "zebradepth": "deep"}]}', "The map was refused."),
+    "no text": ("zebramap.json", b"\xff\xfezebra", "The map was refused."),
     "no map": ("zebramap.json", None, "The map was not found."),
     "schema": ("schema.toml", SCHEMA.replace('"Length"', '"Zebralength"'), "The schema was refused."),
     "no schema": ("schema.toml", None, "The folder could not be read."),
@@ -141,6 +142,8 @@ def test_a_failure_says_only_the_step(tmp_path: Path, what: str, form: str) -> N
     file, text, step = BAD[what]
     if text is None:
         (folder / file).unlink()
+    elif isinstance(text, bytes):
+        (folder / file).write_bytes(text)
     else:
         (folder / file).write_text(text)
     first = ["--json"] if form.startswith("envelope") else []
@@ -166,6 +169,69 @@ def test_the_envelope_holds_the_shared_text(park: Path, tmp_path: Path) -> None:
     assert not SECRETS.search(file.read_text())
 
 
+# What a rule file can do when it is imported. Those that end the build give no report.
+ODD = {
+    "prints": ("", "print('zebra')", True),
+    "prints while Python ends": ("import atexit", "atexit.register(print, 'zebra at exit')", True),
+    "prints from a thread": (
+        "import os\nimport threading\nimport time",
+        '''
+def zebra_forever() -> None:
+    """Go on after the build."""
+    while True:
+        os.write(1, b'zebra')
+        os.write(2, b'zebra')
+        time.sleep(0.001)
+
+
+threading.Thread(target=zebra_forever).start()''',
+        True,
+    ),
+    "interrupts": ("", "raise KeyboardInterrupt('zebra interrupt')", False),
+    "raises its own": (
+        "",
+        'class ZebraError(BaseException):\n    """One of a zebra."""\n\n\nraise ZebraError(\'zebra\')',
+        False,
+    ),
+    "leaves": ("import sys", "sys.exit('zebra left')", True),
+    "ends the process": ("import os", "os.write(2, b'zebra')\nos._exit(0)", False),
+}
+
+
+@pytest.mark.parametrize("form", ["json", "envelope", "share"])
+@pytest.mark.parametrize("what", ODD)
+def test_an_odd_rule_file_says_nothing(tmp_path: Path, what: str, form: str) -> None:
+    folder = tmp_path / "zebrahome"
+    (folder / "rules").mkdir(parents=True)
+    (folder / "schema.toml").write_text(SCHEMA)
+    (folder / "rules/zebra_good.py").write_text(DEEP.format(name="good", reach="2"))
+    imports, code, comes_to_an_end = ODD[what]
+    odd = f"{imports}\nfrom pathlib import Path\n{DEEP.format(name='odd', reach='2')}\n\nPath('ran').touch()\n{code}\n"
+    (folder / "rules/zebra_odd.py").write_text(odd.lstrip())
+    pens = [{"id": f"zebra-{at}", "geometry": [at * 10_000, 0], "zebradepth": 7} for at in range(4)]
+    rows = {"crs": "OGC:CRS84", "units": {"zebrapen": {"zebradepth": "mm"}}, "zebrapen": pens}
+    (folder / "zebramap.json").write_text(json.dumps(rows))
+    given = {
+        "json": [*PROFILE, "--json", "--anonymous"],
+        "envelope": ["--json", *PROFILE, "--anonymous"],
+        "share": [*PROFILE, "--share", "zebra.txt", "--text"],
+    }[form]
+    done = lox(folder, *given)
+    assert not SECRETS.search(done.stdout + done.stderr), done.stdout + done.stderr
+    assert (done.returncode == 0) == comes_to_an_end, done.stderr
+    # It was not set aside before that.
+    assert (folder / "ran").exists()
+    if not comes_to_an_end:
+        assert "The rules could not be built" in done.stderr
+
+
+def test_the_key_never_gets_to_the_file_to_share(park: Path, tmp_path: Path) -> None:
+    file = tmp_path / "set.txt"
+    done = lox(park, *PROFILE, "--share", str(file), "--key", f"{tmp_path}/./set.txt", "--text")
+    assert (done.returncode, file.exists()) == (1, False)
+    assert "--share and --key give the same file" in done.stderr
+
+
 def test_the_usual_json_has_the_names(park: Path) -> None:
     done = lox(park, *PROFILE, "--json")
     assert done.returncode == 0, done.stderr
@@ -178,7 +244,7 @@ def test_the_usual_json_has_the_names(park: Path) -> None:
     assert report["set_aside"] == ["rules/zebra_broken.py"]
     # The same four searches twice, and one of each pair stays.
     searches = report["searches"]
-    assert (searches["again_in_another_rule"], searches["from_shared_spots"], searches["shared_spots"]) == (4, 8, 4)
+    assert (searches["again_in_another_rule"], searches["from_shared_things"], searches["shared_things"]) == (4, 8, 4)
 
 
 def test_the_usual_text_has_the_names(park: Path) -> None:
