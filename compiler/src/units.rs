@@ -13,8 +13,13 @@ pub const SLOPE: usize = 4;
 pub const ANGLE: usize = 5;
 pub const HEIGHT_ADVICE: &str =
   "Subtract two heights for a fall, or write height.above_datum() for the length above the datum.";
+/// The same for a rule in the style of 0.1.1, which had no free `height_at`.
+pub const OLD_HEIGHT_ADVICE: &str = "This rule returns Measured, so write chute.geometry.height_at(place) with your own line for a length above the datum, or return Result.";
 pub const BEARING_ADVICE: &str = "Use a.turn_to(b) for the signed turn between bearings.";
 pub const UNIT_PRODUCT: &str = "Give each unit a number before multiplying, as in m(5) * m(2).";
+
+/// Python keeps every digit there, and the module of an old rule would not.
+pub const OF_NEW: &str = "This value comes from the file of a rule that returns Result, and a rule that returns Measured would round it. Put it into a helper file of its own, or rewrite the old rule to return Result.";
 
 /// Kinds that 0.1.1 does not have. A schema's own `Angle` is another one.
 pub fn is_new(quantity: usize) -> bool {
@@ -340,15 +345,30 @@ def some(post: Post) -> Measured:
       ] {
         // An ordinary helper is rounded in both.
         assert_eq!(beside(false, made, default), None, "{made}");
-        let refused = beside(true, made, default).unwrap();
-        assert!(
-          refused.contains("To keep every digit") || refused.contains("cannot hold"),
-          "{made}: {refused}"
-        );
+        assert_eq!(beside(true, made, default).as_deref(), Some(OF_NEW), "{made}");
       }
       for made in ["mm(10 / 4)", "mm(1.5)", "mm(1) * (10 / 7)"] {
         assert_eq!(beside(true, made, default), None, "{made}");
       }
     }
+  }
+
+  #[test]
+  fn an_old_rule_is_told_the_old_way_to_a_height() {
+    let of = |reading: &str| {
+      problem(&format!(
+        r#"from loxodrome.rules import AtMost, Height, Length, Measured, mm, rule
+from kinds import Post
+
+@rule("post.some", version=1, limit=AtMost("max_mm", Length, value=5, why="So"))
+def some(post: Post) -> Measured:
+    """Some."""
+    return Measured({reading})
+"#
+      ))
+    };
+    assert_eq!(of("Height(mm(4)) * 2").as_deref(), Some(OLD_HEIGHT_ADVICE));
+    assert_eq!(of("Height(mm(4)) - Height(mm(1))"), None);
+    assert_eq!(of("Height(mm(4)).above_datum()"), None);
   }
 }

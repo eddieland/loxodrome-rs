@@ -51,6 +51,8 @@ The settings file still gives `max_site_m = 250`. To keep an existing length
 limit, add `.above_datum()` to the reading. Python wraps the survey reading
 once. For a direct check of the exit against that ceiling, both spellings
 and the old geometry method gave identical Wasm code (493 bytes).
-Old `Measured` rules, geometry methods and columns such as `post.height`
-keep their meaning.
+Geometry methods and columns such as `post.height` keep their meaning, and so
+does every rule written for 0.1.1. The function `height_at(line, place)` is
+newer. A rule that returns `Measured` and takes its result for a length is
+refused: write `chute.geometry.height_at(place)` there, or return `Result`.
 In the module a height is a `Length`, so a host learns nothing new.

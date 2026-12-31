@@ -4,6 +4,7 @@ import json
 import math
 import struct
 import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import pytest
 from loxodrome.rules import Length, SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.quantities import _BUILTINS
-from loxodrome.rules.run import Map
+from loxodrome.rules.run import Judge, Map
 
 from tests.test_plain_build import SCHEMA as PARK
 from tests.test_plain_build import compile_rule
@@ -419,32 +420,66 @@ def test_a_written_number_in_an_old_rule_still_builds(tmp_path: Path, folder: Pa
 
 @pytest.mark.parametrize("default", [False, True])
 @pytest.mark.parametrize(
-    ("made", "says"),
+    ("made", "fits"),
     [
-        ("mm(10 / 7)", "Rules that return Measured round this value and can share it"),
-        ("meters(1.0000004)", "m cannot hold 1.0000004 exactly. The nearest number that it can hold is 1"),
-        ('Length(1.0004, "mm")', "mm cannot hold 1.0004 exactly. The nearest number that it can hold is 1"),
-        ("mm(10 / 4)", ""),
-        ("mm(1) * (10 / 7)", ""),
+        ("mm(10 / 7)", False),
+        ("meters(1.0000004)", False),
+        ('Length(1.0004, "mm")', False),
+        ('Weight(10 / 7, "kg")', False),
+        ("mm(10 / 4)", True),
+        ("mm(1) * (10 / 7)", True),
     ],
 )
 def test_an_old_rule_reads_a_value_of_a_new_one(
-    tmp_path: Path, folder: Path, made: str, says: str, default: bool
+    tmp_path: Path, folder: Path, made: str, fits: bool, default: bool
 ) -> None:
     """Python does not round it in the file of a new rule, and the compiler would for an old one."""
-    value = f"\n\ndef size(k: Length = {made}) -> Length:\n    return k\n"
+    kind = made.partition("(")[0] if "Weight" in made else "Length"
+    value = f"\n\ndef size(k: {kind} = {made}) -> {kind}:\n    return k\n"
     if not default:
-        value = f"\nK = {made}\n\n\ndef size() -> Length:\n    return K\n"
-    source = new(folder, "b_new", "mm(ramp.size)")
+        value = f"\nK = {made}\n\n\ndef size() -> {kind}:\n    return K\n"
+    with (folder / "schema.toml").open("a") as schema:
+        schema.write('\n[quantity.Weight]\nabout = "How heavy."\nunits = { g = 1, kg = 1000 }\n')
+    # Its own example stays exact.
+    source = new(folder, "b_new", "mm(ramp.size)", over="mm(5.0004)").replace("size=5.5", "size=5.0004")
+    source = source.replace("import Ramp", "import Ramp, Weight")
     source = source.replace("import AtMost, Example, Length,", "import AtMost, Example, Length, meters,")
     (folder / "rules/b_new.py").write_text(source + value)
     helper = f"from {folder}.rules.b_new import size\n"
     old_file = folder / "rules/a_old.py"
-    old_file.write_text(old(folder, "a_old", "size() * 0 + mm(ramp.size)", helper=helper))
-    if says:
-        with pytest.raises(AssertionError):
-            build(Use(folder), tmp_path)
-        run = _lox("check", "--text", str(folder), "ramp.a_old")
-        assert run.returncode != 0 and says in run.stdout + run.stderr
-    else:
+    old_file.write_text(old(folder, "a_old", "mm(ramp.size) if size() == size() else mm(0)", helper=helper))
+    if fits:
         build(Use(folder), tmp_path)
+        return
+    with pytest.raises(AssertionError):
+        build(Use(folder), tmp_path)
+    run = _lox("check", "--text", str(folder), "ramp.a_old")
+    assert run.returncode != 0 and "Put it into a helper file of its own" in run.stdout + run.stderr
+
+
+@pytest.mark.parametrize("inside", [False, True])
+@pytest.mark.parametrize(("made", "sign"), [("mm(1.0006)", ">"), ("mm(10 / 3)", ">=")])
+def test_python_alone_does_not_judge_such_an_old_rule(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, made: str, sign: str, inside: bool
+) -> None:
+    """Imports begin at the current folder, which can be the one of the rules or one above it."""
+    where = f"{folder}."
+    if inside:
+        monkeypatch.chdir(folder)
+        monkeypatch.syspath_prepend(str(Path.cwd()))
+        for name in [name for name in sys.modules if name == "kinds" or name.split(".")[0] == "rules"]:
+            monkeypatch.delitem(sys.modules, name)
+        folder, where = Path("."), ""
+    reading = f"(mm(6) if mm(ramp.size) {sign} EDGE else mm(4))"
+    made_by = {
+        "fresh": new(folder, "fresh", "mm(ramp.size)") + f"\n\nEDGE = {made}\n",
+        "stale": old(folder, "stale", reading, over="mm(6)", helper="from HERErules.fresh import EDGE\n"),
+    }
+    for name, source in made_by.items():
+        source = source.replace(f"from {folder}.kinds", f"from {where}kinds").replace("HERE", where)
+        (folder / f"rules/{name}.py").write_text(source)
+    use = Use(folder)
+    with pytest.raises(SchemaError, match="Put it into a helper file of its own"):
+        Judge(use.schema, use.rule("ramp.stale"))
+    with closing(Judge(use.schema, use.rule("ramp.fresh"))) as judge:
+        assert judge.examples == 2

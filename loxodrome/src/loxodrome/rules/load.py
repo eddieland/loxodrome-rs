@@ -35,7 +35,7 @@ def _legacy_imports(file: Path) -> bool:
     new = (
         set(plain.UNITS)
         | {unit.kind.__name__ for unit in plain.UNITS.values()}
-        | {"area", "bearing", "Bearing", "slope"}
+        | {"area", "bearing", "Bearing", "slope", "Height", "height_at"}
     )
     new -= {"Length", "mm", "meters"}
     for _, source in core.compiler_sources(str(file)):
@@ -67,6 +67,14 @@ def _legacy_imports(file: Path) -> bool:
     return True
 
 
+def _reads_new(file: Path) -> bool:
+    """Whether it imports from the file of a rule that returns Result. Python rounds nothing there."""
+    others = core.compiler_sources(str(file))[1:]
+    return any(
+        settings.read(Path(*name.split(".")).with_suffix(".py"), text.encode()).subjects for name, text in others
+    )
+
+
 class Loaded:
     """A trusted rule module and its source path.
 
@@ -84,7 +92,8 @@ class Loaded:
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
         self.checked_units = False
-        #: Why the compiler refuses a rule with units. Python alone must not judge it either.
+        #: Why the compiler refuses a rule that has units or reads from a new one.
+        #: Python alone must not judge it either.
         self.refused: str | None = None
         #: The old style, returning Measured, keeps the rounding of 0.1.1.
         self.rounds = not self._settings.subjects
@@ -95,7 +104,7 @@ class Loaded:
                 if self._settings.subjects:
                     raise SchemaError(str(wrong)) from None
                 # The compile step says why, under the id of the rule.
-                if not _legacy_imports(file):
+                if not _legacy_imports(file) or _reads_new(file):
                     self.refused = str(wrong)
             else:
                 if checked != self.source or (self._settings.subjects and checked != self._settings.digest):
