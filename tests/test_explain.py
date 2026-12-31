@@ -286,12 +286,65 @@ def test_a_module_without_an_id_is_no_module(bins: Path, fault: str) -> None:
     assert said.startswith("Finding") and said.count(ONE.format("a.ts")) == 1
 
 
-def test_a_source_that_is_a_link_to_nothing_is_named(bins: Path) -> None:
+@pytest.mark.parametrize("ending", ["ts", "rs", "py"])
+@pytest.mark.parametrize("fault", ["link to nothing", "folder", "may not be read"])
+def test_a_source_that_nobody_can_read_is_named(bins: Path, ending: str, fault: str) -> None:
     shutil.copy(bins / "m900.wasm", "rules/a.wasm")
     Path("rules/a.ts").write_text("")
-    Path("rules/gone.ts").symlink_to("nowhere")
-    said = lox(0, *BIN)
-    assert said.startswith("Pass") and said.count(ONE.format("gone.ts")) == 1
+    Path("rules/fine.py").write_text(LIDS.replace("LIMIT", "900").replace('"bin.fill"', '"bin.fine"'))
+    file, run = Path(f"rules/z.{ending}"), [LOX]
+    if fault == "folder":
+        file.mkdir()
+    elif fault == "link to nothing":
+        file.symlink_to("nowhere")
+    else:
+        file.write_text(LIDS.replace("LIMIT", "800"))
+        file.chmod(0)
+        if os.access(file, os.R_OK):
+            # Such as root. Without this right it is an owner like any other.
+            if not shutil.which("setpriv"):
+                pytest.skip("This user can read every file.")
+            rights = "-dac_override,-dac_read_search"
+            run = ["setpriv", f"--bounding-set={rights}", f"--inh-caps={rights}", LOX]
+    for chosen in ((), ("--rule", "rules/a.wasm")):
+        done = subprocess.run([*run, *BIN, *chosen], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.startswith("Pass") and done.stdout.count(ONE.format(file.name)) == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "import nothing_there\n",
+        "raise SystemExit(0)\n",
+        "1 / 0\n",
+        "def (\n",
+    ],
+)
+def test_a_rule_in_python_that_does_not_load_is_named(bins: Path, fault: str) -> None:
+    """Its id can be a constant from anywhere. The reason goes to standard error."""
+    text = LIDS.replace("LIMIT", "800")
+    Path("rules/a.py").write_text(text.replace("800", "900"))
+    broken = Path("rules/z.py")
+    for id in ("NAME", '"bin.other"'):
+        broken.write_text(fault + text.replace('rule("bin.fill"', f"rule({id}"))
+        for chosen in ((), ("--rule", "rules/a.py")):
+            done = subprocess.run([LOX, *BIN, *chosen], capture_output=True, text=True)
+            assert done.returncode == 0 and done.stdout.startswith("Pass"), done.stderr
+            assert done.stdout.count(ONE.format("z.py")) == 1
+            assert "rules/z.py: left out: rules/z.py" in done.stderr
+    # One before the rule does not stop the call, and alone it is no pass.
+    broken.rename("rules/_.py")
+    assert lox(0, *BIN).startswith("Pass")
+    Path("rules/a.py").unlink()
+    assert lox(0, *BIN).startswith("Unknown rule")
+    if fault != "def (\n":
+        # One that says it is the rule gives its reason instead.
+        broken.write_text(fault + text)
+        assert "z.py does not load" in lox(2, *BIN)
+        # So does it where another one says the same.
+        Path("rules/a.py").write_text(text)
+        assert "rules/a.py and rules/z.py share it" in lox(2, *BIN)
 
 
 def test_a_chosen_module_needs_no_rules_beside_it(bins: Path) -> None:

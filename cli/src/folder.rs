@@ -27,6 +27,8 @@ pub struct Folder {
   count: usize,
   /// Rust and TypeScript rules, whether or not a module lies beside them.
   sources: Vec<String>,
+  /// Modules in `rules/` that nobody can read, such as a link to nothing.
+  unread: Vec<String>,
 }
 
 impl Folder {
@@ -34,6 +36,10 @@ impl Folder {
   /// be newer than its module.
   pub fn open(given: &str) -> Result<Self, Failure> {
     let folder = Self::read(given, |_| true)?;
+    if let Some(file) = folder.unread.first() {
+      let error = fs::read(file).err().map_or_else(String::new, |error| error.to_string());
+      return Err(format!("{file}: {error}").into());
+    }
     // Nothing judged would look like a map without findings.
     if folder.count == 0 {
       let place = if folder.schema.ends_with(".toml") {
@@ -46,7 +52,7 @@ impl Folder {
     Ok(folder)
   }
 
-  /// A folder to look into. As in lox, a module stands for the Rust or
+  /// A folder to explain. As in lox, a module stands for the Rust or
   /// TypeScript source beside it. `chosen` has its rule from elsewhere.
   pub fn inspect(given: &str, chosen: bool) -> Result<Self, Failure> {
     Self::read(given, |source| !chosen && source.ends_with(".py"))
@@ -65,11 +71,14 @@ impl Folder {
     if let Some(source) = sources.iter().find(|file| refused(file)) {
       return Err(Failure::source(source, &path));
     }
-    let mut modules = Vec::new();
+    let (mut modules, mut unread) = (Vec::new(), Vec::new());
     let mut measures = files(&at("measures"), "wasm")?;
     let found = if from_toml { inside } else { flat(&path, &inside)? };
     for file in found {
-      let bytes = fs::read(&file).map_err(|error| format!("{file}: {error}"))?;
+      let bytes = fs::read(&file).unwrap_or_else(|_| {
+        unread.push(file.clone());
+        Vec::new()
+      });
       if Measures::are_in(&bytes) {
         &mut measures
       } else {
@@ -93,6 +102,7 @@ impl Folder {
       modules,
       count,
       sources,
+      unread,
     })
   }
 
@@ -113,20 +123,20 @@ impl Folder {
     self.sources.is_empty() && self.rules().is_empty()
   }
 
-  /// Rules without a module that says which one they are, one for each name.
+  /// Rules that this program cannot look at, one for each name: those in
+  /// Python, and the others without a module that says which one they are.
   /// Without any source these are the modules themselves.
   pub fn uncompiled(&self) -> Result<Vec<&String>, String> {
+    // As in lox, a Python rule stands before the others of its name.
     let mut all: Vec<_> = self.sources.iter().collect();
     all.dedup_by_key(|source| beside(source, "wasm"));
-    // As in lox, a Python rule stands before the others of its name.
-    all.retain(|source| !source.ends_with(".py"));
     if self.sources.is_empty() {
       all.extend(self.rules());
     }
     let mut left = Vec::new();
     for rule in all {
       let module = beside(rule, "wasm");
-      if !self.rules().contains(&module) || declared(&module)?.is_none() {
+      if rule.ends_with(".py") || !self.rules().contains(&module) || self.id(&module)?.is_none() {
         left.push(rule);
       }
     }
@@ -138,12 +148,19 @@ impl Folder {
   pub fn called(&self, id: &str) -> Result<Vec<&String>, String> {
     let mut found = Vec::new();
     for file in self.judged() {
-      if declared(file)?.as_deref() == Some(id) {
+      if self.id(file)?.as_deref() == Some(id) {
         found.push(file);
       }
     }
     found.sort();
     Ok(found)
+  }
+
+  fn id(&self, file: &String) -> Result<Option<String>, String> {
+    if self.unread.contains(file) {
+      return Ok(None);
+    }
+    declared(file)
   }
 
   pub fn measures(&self) -> &[String] {

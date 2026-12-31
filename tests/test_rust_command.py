@@ -581,6 +581,24 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     said = pair.same(forms[0] + " --text", 0)
     assert said.startswith("Pass") and said.count("Not compiled: rules/z.ts. This answer") == 1
     pair.same(forms[1], 0)
+    # A module that is a link to nothing is none either, and lox-rs cannot load a rule in Python.
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.wasm").symlink_to("nowhere")
+    assert "Not compiled: rules/z.ts. This answer" in pair.same(forms[0] + " --text", 0)
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.wasm").unlink()
+        (side / "rules/z.py").symlink_to("nowhere")
+    line = f"{forms[0]} --rule rules/a.wasm --text".split()
+    done = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
+    assert "Not compiled: rules/z.py. This answer" in done.stdout
+    assert done.stdout == rust(*line, cwd=pair.rust, code=0).stdout
+    assert "rules/z.py: lox-rs judges compiled rules" in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
+    pair.write("rules/fine.py", b"")
+    said = rust(*line, cwd=pair.rust, code=0).stdout
+    assert "Not compiled: rules/fine.py, rules/z.py. This answer leaves them out." in said
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.py").unlink()
+        (side / "rules/fine.py").unlink()
     # Another module is left over, whatever its limit. Judge does not take it.
     for side in (pair.python, pair.rust):
         (side / "rules/z.ts").unlink()
@@ -1177,6 +1195,17 @@ def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
     # Nor does an empty module say one, and it does not stop the rule in Python.
     pair.write("rules/bin_low.wasm", b"")
     assert same("explain bin.fill/B . --map map.json --text", 0) == said
+    # A rule in Python that does not load is named as well.
+    pair.write("rules/gone.py", b"import nothing_there\n")
+    done = subprocess.run(
+        [RUST, *"explain bin.fill/B . --map map.json --text".split()],
+        cwd=pair.rust,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0 and "Not compiled: rules/bin_low.ts, rules/gone.py. This" in done.stdout
+    assert "rules/gone.py: left out: " in done.stderr
 
 
 @pytest.mark.parametrize("start", ["exec ", ""])

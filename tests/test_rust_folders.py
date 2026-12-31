@@ -196,7 +196,7 @@ def test_both_read_the_same_modules(rules: dict[tuple[str, str], tuple[str, byte
         ]
     for line in rnd.sample(lines, 2):
         python, other = _both(*sides, line, (chosen, is_flat), not is_missing)
-        if is_missing:
+        if is_missing and line[0] != "explain":
             # Python leaves out the rule that it cannot read.
             assert other == 2, (line, chosen)
         else:
@@ -235,12 +235,20 @@ def test_explain_takes_the_rules_of_judge(
             if ending == "wasm" and rnd.random() < 0.25:
                 # It says no id. A Python rule beside it does not need it.
                 data, found[ending] = module[: rnd.randrange(300)], ("", "")
-            elif ending in ("ts", "rs") and rnd.random() < 0.25:
+            elif ending != "wasm" and rnd.random() < 0.25:
                 what = rnd.choice(("nothing", "folder"))
+            elif ending == "py" and rnd.random() < 0.3:
+                what, data = "broken", "raise SystemExit(0)\n" + re.sub(r'rule\(\s*("[^"]+")', r"rule(str(\1)", source)
+            if ending == "py" and what != "file":
+                found[ending] = "", ""
+                what = "file" if what == "broken" else what
             _put(use / "rules" / f"{stem}.{ending}", what, data)
         if "py" in found:
             is_python = True
-            taken.append(found["py"])
+            if found["py"][0]:
+                taken.append(found["py"])
+            else:
+                uncompiled.append(f"place/rules/{stem}.py")
         elif "rs" in found or "ts" in found:
             is_source = True
             if found.get("wasm", ("", ""))[0]:

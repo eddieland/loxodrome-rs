@@ -39,11 +39,12 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 - Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
   with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
   A `warning` names the differences or tells you there is no recorded build.
-- Nobody can know the id of a Rust or TypeScript rule without its compiled module. One that
-  says no id, such as an empty file, counts as none. The answer stands without such rules
-  and a warning names them. One could be another rule with the same id, so then even a pass
-  speaks only for the rules that were compiled. `make explain` builds them.
-- **In a script** do not take exit 0 for a pass. If nothing in `rules/` was compiled, the
+- A pass stands alone only if every rule in `rules/` was looked at. A warning names the others:
+  a Rust or TypeScript rule without a compiled module that says its id, a rule in Python that
+  does not load, and any file that cannot be read, such as a link to nothing. Each could be
+  another rule with the same id. `make explain` builds Rust and TypeScript, and standard error
+  has the reason why a rule in Python does not load.
+- **In a script** do not take exit 0 for a pass. If no rule in `rules/` could be looked at, the
   exit code is 0 with the status `unknown_rule`. Up to 0.1.1 it was 2. Read `status` in the
   JSON, and accept a `pass` only if there is no `left_out`.
 - Each invocation builds in its own temporary directory and removes it even on an error.
@@ -70,7 +71,7 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 
 - The envelope has `format`, `key`, `map`, `profile`, `status` and, for a loaded rule,
   `rule` (id), `text`, `version`, `link` and `trial`. `occurrences` preserves repeated links in order.
-  `left_out` has the `files` that nobody compiled and `why` they matter, if there are any.
+  `left_out` has the `files` that nobody could look at and `why` they matter, if there are any.
   Top-level status follows the first occurrence. Check each occurrence's own `status`.
 - A verdict is `pass` or `finding`. `gap` means no verdict. `schema` identifies a schema finding.
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,
