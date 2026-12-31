@@ -381,6 +381,10 @@ the finding by `cause`. Only map refusals appear under `problems`.
 | 4 | At least one regular finding. |
 | 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](results.md) before claiming a pass. |
 
+On [shadow](#try-a-candidate-folder), apply this order to the active side
+after setup. On judge or shadow with `--accepted`, only outstanding
+regular findings count towards exit 4.
+
 Trial results in `tried` never set the status. A source that fails to build counts
 as an active stop even if its settings request a trial.
 For scripts use `lox-judge` or `lox judge --json` directly.
