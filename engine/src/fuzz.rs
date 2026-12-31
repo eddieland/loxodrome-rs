@@ -63,6 +63,11 @@ struct Edge {
 }
 
 impl Edge {
+  // A fraction of a list entry or survey unit cannot separate two answers.
+  fn discrete(&self, i: usize) -> f64 {
+    self.count + self.step.max(1.) * OFFSETS[i % GROUP - 3]
+  }
+
   fn literal(schema: &Schema, site: &Value) -> Option<Self> {
     let source = Self::number(schema, site)?;
     if site["factor"].as_f64()? != source.factor {
@@ -409,7 +414,7 @@ impl Generator {
       let n = if literal.is_some() {
         // Keep two point anchors for distances. A small integer is also
         // worth trying as the size of a search result or an incoming list.
-        let count = edge.count + edge.step * OFFSETS[i % GROUP - 3];
+        let count = edge.discrete(i);
         if edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
           (count.round() as usize).max(usize::from(self.judged.contains(&k)))
         } else if edge.quantity == "Length" && !self.judged.contains(&k) {
@@ -564,9 +569,16 @@ impl Case<'_> {
     self.edge.role == Role::Literal || self.j == 0 && self.i < self.generator.edges.len() * 3
   }
 
+  fn multiplier(&self) -> usize {
+    if self.edge.product { self.j + 1 } else { 1 }
+  }
+
   fn count(&self) -> f64 {
     if self.edge.role == Role::Literal {
       let delta = self.edge.step * OFFSETS[self.i % GROUP - 3];
+      if self.edge.product {
+        return (self.edge.count + delta) / self.multiplier() as f64;
+      }
       // Also try half and one percentage point for a fractional share.
       self.edge.count
         + if self.edge.quantity == "share" && self.j == 1 {
@@ -641,10 +653,15 @@ impl Case<'_> {
         );
       }
       if self.guided() {
+        let count = if self.edge.role == Role::Literal {
+          self.edge.discrete(i)
+        } else {
+          self.count()
+        };
         let length = if self.edge.product {
-          1
-        } else if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
-          self.count().round() as usize
+          self.multiplier()
+        } else if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
+          count.round() as usize
         } else if self.edge.role == Role::Literal {
           ids.len().min(2)
         } else {
@@ -682,7 +699,9 @@ impl Case<'_> {
       }
       _ => {
         let number = if self.edge.product && matches!(p.holds.as_str(), "float" | "int") {
-          1.
+          self.multiplier() as f64
+        } else if self.edge.role == Role::Literal && self.edge.quantity.is_empty() && p.holds == "int" {
+          self.edge.discrete(i)
         } else if self.edge.role == Role::Literal
           && matches!(p.holds.as_str(), "float" | "int")
           && matches!(self.edge.quantity.as_str(), "share" | "")
@@ -720,8 +739,9 @@ impl Case<'_> {
     if !self.generator.profiles || self.edge.role != Role::Literal || self.j > 1 || !p.holds.starts_with("line") {
       return 1;
     }
-    if self.edge.quantity.is_empty() && (2.0..=12.0).contains(&self.count()) {
-      return self.count().round() as usize - self.j;
+    let count = self.edge.discrete(self.i);
+    if self.edge.quantity.is_empty() && (2.0..=12.0).contains(&count) {
+      return count.round() as usize - self.j;
     }
     if self.j == 1 && p.datum.is_some() && self.edge.quantity == "Length" {
       return self
@@ -880,6 +900,14 @@ impl Case<'_> {
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
       if p.datum.is_some() {
         let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
+        let meters = if self.edge.role == Role::Literal
+          && self.edge.quantity == "Length"
+          && self.edge.step * self.edge.factor < factor
+        {
+          (self.edge.count * self.edge.factor + factor * OFFSETS[i % GROUP - 3]) / self.multiplier() as f64 / 1e6
+        } else {
+          meters
+        };
         let z = if stretches > 1 {
           (stretches + j - at) as f64 * meters
         } else if self.guided() && self.edge.role == Role::Input && at == 1 {

@@ -148,3 +148,33 @@ fn a_native_target_has_no_patch_site_and_shares_the_settings_schedule() {
   assert_eq!(g.exception_cases(), vec![8]);
   assert_eq!(map(&g, 7).height_um(0, 0), Some(800_000));
 }
+
+#[test]
+fn discrete_probes_cross_a_limit_even_when_one_step_rounds_away() {
+  let mut site = literal(270., "count", "", 1.);
+  site["target"] = json!({"of":"count","unit":"","count":90.,"step":1./3.});
+  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
+  for (i, n) in [(5, 91), (6, 89), (7, 90)] {
+    assert_eq!(g.map(1, i, false)["thing"][0]["count"], n);
+  }
+  let g = generator(
+    0,
+    json!({"rule":{"limit":{"value":0}},
+    "literals":[literal(700_000.,"Length","um",1.)]}),
+  );
+  for (i, h) in [(5, 701_000), (6, 699_000), (7, 700_000)] {
+    assert_eq!(map(&g, i).height_um(0, 0), Some(h));
+  }
+}
+
+#[test]
+fn a_product_tries_more_than_one_multiplier() {
+  let mut site = literal(800., "count", "", 1.);
+  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":1.,"product":true});
+  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
+  let data = g.map(1, 7, false);
+  let row = &data["thing"][1];
+  assert_eq!(row["likes"].as_array().unwrap().len(), 2);
+  assert_eq!(row["count"], 2);
+  assert_eq!(row["width"], 400.);
+}
