@@ -1,4 +1,5 @@
 //! A refused map has no subject, measurements or trial verdicts.
+use loxodrome_digest::codes::Code;
 use loxodrome_digest::json::Part;
 use serde_json::{Value, json};
 
@@ -7,7 +8,7 @@ use crate::schema::Schema;
 
 pub(super) fn report(
   text: &str,
-  code: &str,
+  code: Code,
   kind: Option<&str>,
   property: Option<&str>,
   mut found: Value,
@@ -19,6 +20,7 @@ pub(super) fn report(
   report["builds"] = json!({});
   report["tried"] = empty;
   report["notes"] = Value::Array(Vec::new());
+  let code = code.id();
   let key = result_key(&format!("schema.{code}"), [], kind.into_iter().chain(property));
   report["problems"] = json!([{
     "fatal":true, "code":code, "key":key, "kind":kind, "id":null, "property":property,
@@ -29,24 +31,31 @@ pub(super) fn report(
 
 /// A map that could not be read at all.
 pub fn fatal(text: &str) -> Value {
-  report(text, "unreadable_map", None, None, json!(text), "a readable UTF-8 map")
+  report(text, Code::Unreadable, None, None, json!(text), "a readable UTF-8 map")
 }
 
 /// Classify a refusal at the report boundary. The ordinary edit interface
 /// still returns its original error. No second read on a successful open.
 pub fn refused(layout: &str, data: &str, text: &str) -> Value {
   let Ok(mut value) = loxodrome_digest::json::read(data) else {
-    return report(text, "invalid_json", None, None, json!(text), "a JSON object of rows");
+    return report(
+      text,
+      Code::InvalidJson,
+      None,
+      None,
+      json!(text),
+      "a JSON object of rows",
+    );
   };
   value.sort_all_objects();
   let Some(tables) = value.as_object() else {
-    return report(text, "invalid_map", None, None, value, "an object of tables by kind");
+    return report(text, Code::InvalidMap, None, None, value, "an object of tables by kind");
   };
   if let Ok(schema) = Schema::read(layout) {
     if value["crs"] != "OGC:CRS84" {
       return report(
         text,
-        "crs",
+        Code::Crs,
         None,
         Some("crs"),
         value["crs"].clone(),
@@ -56,7 +65,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
     if text.starts_with("covers:") {
       return report(
         text,
-        "invalid_coverage",
+        Code::InvalidCoverage,
         None,
         Some("covers"),
         value["covers"].clone(),
@@ -72,7 +81,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
       if schema.kind(name).err().as_deref() == Some(text) {
         return report(
           text,
-          "unknown_kind",
+          Code::UnknownKind,
           Some(name),
           None,
           json!(name),
@@ -87,7 +96,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
       if !matches!(kind.as_str(), "removed" | "units") && !rows.is_array() {
         return report(
           text,
-          "invalid_table",
+          Code::InvalidTable,
           Some(kind),
           None,
           rows.clone(),
@@ -98,7 +107,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
   }
   report(
     text,
-    "invalid_header",
+    Code::InvalidHeader,
     None,
     None,
     json!(text),

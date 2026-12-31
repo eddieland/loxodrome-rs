@@ -12,7 +12,7 @@ const MAGIC: &[u8] = b"LOXROW1\n";
 pub fn refused(text: &str) -> serde_json::Value {
   super::refusal::report(
     text,
-    "unreadable_map",
+    loxodrome_digest::codes::Code::Unreadable,
     None,
     None,
     text.into(),

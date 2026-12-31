@@ -858,8 +858,6 @@ The map needs OGC:CRS84.
 
 **What to do**  Use OGC:CRS84 with longitude first in integer nanodegrees.
 
-## Map refusals
-
 ### unreadable_map
 
 The map file could not be read.
@@ -867,8 +865,6 @@ The map file could not be read.
 **Example**  Give the path of a missing park map.
 
 **What to do**  Check the file path, permissions and UTF-8 encoding.
-
-## Map refusals
 
 ### invalid_json
 
@@ -902,8 +898,6 @@ The coverage claim is invalid.
 
 **What to do**  Give one simple shell and valid table names.
 
-## Map refusals
-
 ### unknown_kind
 
 The schema has no such table.
@@ -911,8 +905,6 @@ The schema has no such table.
 **Example**  Name the park post table `posts`.
 
 **What to do**  Use the declared table name `post`.
-
-## Map refusals
 
 ### invalid_table
 

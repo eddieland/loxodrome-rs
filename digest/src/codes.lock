@@ -70,30 +70,30 @@ S023 Emission
 S024 Exception
 S025 Search
 S026 PieceStop
-G001 MissingValue
-G002 MissingLink
-G003 MissingThing
-G004 MissingHeight
-G005 TooShort
-G006 NotInData
-G007 BeyondReach
-G008 Arithmetic
-G009 CannotMeasure
-G010 Horizon
-G011 MissingTable
-G012 OutsideCoverage
-G013 UnknownIncoming
-G014 SchemaGap
-G015 OwnerNotSelected
-G016 Budget
-G017 InputBudget
-G018 MissingRows
-G019 MissingPiece
-G020 MissingReply
-G021 BadRow
-G022 UncheckedReads
-G023 UnplannedRead
-G024 StoppedJob
+G001 MissingValue missing_value
+G002 MissingLink missing_link
+G003 MissingThing missing_thing
+G004 MissingHeight missing_height
+G005 TooShort too_short
+G006 NotInData not_in_data
+G007 BeyondReach beyond_reach
+G008 Arithmetic arithmetic
+G009 CannotMeasure cannot_measure
+G010 Horizon horizon
+G011 MissingTable missing_table
+G012 OutsideCoverage outside_coverage
+G013 UnknownIncoming unknown_incoming
+G014 SchemaGap schema
+G015 OwnerNotSelected owner_not_selected
+G016 Budget budget
+G017 InputBudget input_budget
+G018 MissingRows missing_rows
+G019 MissingPiece missing_piece
+G020 MissingReply missing_reply
+G021 BadRow bad_row
+G022 UncheckedReads unchecked_reads
+G023 UnplannedRead unplanned_read
+G024 StoppedJob stopped
 crs Crs
 unreadable_map Unreadable
 invalid_json InvalidJson

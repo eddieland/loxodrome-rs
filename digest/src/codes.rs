@@ -534,6 +534,7 @@ impl Code {
     let mut group = None;
     for &code in Self::ALL {
       let letter = code.id().as_bytes()[0];
+      let letter = if letter.is_ascii_lowercase() { b'm' } else { letter };
       if group != Some(letter) {
         group = Some(letter);
         page.push_str(match letter {
@@ -560,11 +561,19 @@ mod tests {
   #[test]
   fn every_published_code_keeps_its_own_meaning() {
     let published = include_str!("codes.lock");
+    let mut ids = std::collections::BTreeSet::new();
     for line in published.lines() {
-      let (id, name) = line.split_once(' ').unwrap();
+      let mut parts = line.split_whitespace();
+      let id = parts.next().unwrap();
+      assert!(ids.insert(id), "duplicate published code {id}");
+      let name = parts.next().unwrap();
       let meaning = Code::named(name).expect("keep retired meanings");
       assert_eq!(meaning.id(), id, "{name}");
       assert_eq!(Code::lookup(id), Some(meaning));
+      if let Some(reason) = parts.next() {
+        assert_eq!(Code::gap(reason), Some(meaning), "keep the meaning of {reason}");
+      }
+      assert_eq!(parts.next(), None);
     }
     assert_eq!(
       published.lines().count(),
@@ -581,6 +590,13 @@ mod tests {
           .all(|p| !p.trim().is_empty())
       );
     }
+  }
+
+  #[test]
+  fn the_reference_lists_each_section_once() {
+    let page = Code::page();
+    assert_eq!(page.matches("\n## ").count(), 6);
+    assert_eq!(page.matches("\n### ").count(), Code::ALL.len());
   }
 
   #[test]
