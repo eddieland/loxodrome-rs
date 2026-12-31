@@ -344,6 +344,8 @@ def test_diagnostics() -> None:
     assert "source noise" in result.stderr and "source noise" not in result.stdout
     issue = json.loads(result.stdout)["cli"]["problems"][0]
     assert issue["file"] == str(path) and issue["rule"] == "bin.fill" and "802" in issue["message"]
+    assert issue["code"] == "E009"
+    assert f"{issue['message']} [E009]" in invoke("--text check .", 1).stdout
     assert 'Example("Over"' in path.read_text().splitlines()[issue["line"] - 1]
     assert machine("--json find .", 2)["cli"]["problems"]
     path.write_text(path.read_text().partition("\n")[2])
@@ -481,3 +483,10 @@ def test_code_help_works_outside_a_project() -> None:
     assert invoke("--text help E009").stdout.strip() == entry
     assert json.loads(invoke("--json help E009").stdout)["help"] == entry
     assert "Unknown" in invoke("--text help E999", 2).stderr
+
+
+def test_check_setup_codes() -> None:
+    for args, code in [("check", "C001"), ("check shed", "C002")]:
+        [problem] = machine("--json " + args, 2)["cli"]["problems"]
+        assert problem["code"] == code
+        assert invoke("--text " + args, 2).stderr.rstrip().endswith(f"[{code}]")

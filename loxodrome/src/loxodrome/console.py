@@ -111,8 +111,14 @@ def main() -> int:
             status = exc.code
         name = next((arg for arg in args if arg in COMMANDS), "lox")
         message = "Interrupted." if status == 130 else f"{type(exc).__name__}: {exc}"
-        print(f"lox: {message}", file=sys.stderr)
-        emit(name, status, {}, issues=[problem(message, "Retry or report this error with lox --version.")])
+        code = None
+        if name == "check":
+            from .rules import core
+
+            code = core.diagnostic("Interrupted" if status == 130 else "Internal")
+        suffix = f" [{code}]" if code else ""
+        print(f"lox: {message}{suffix}", file=sys.stderr)
+        emit(name, status, {}, issues=[problem(message, "Retry or report this error with lox --version.", code=code)])
         return status
 
 

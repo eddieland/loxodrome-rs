@@ -121,12 +121,16 @@ def test_ok_only_after_the_judge(
     load = Mock(return_value=use)
     load.collect.return_value = use
     monkeypatch.setattr(command, "Use", load)
-    checked = SimpleNamespace(errors={A: "a.py:1: bad type"}, rules={B: rule(B)})
+    checked = SimpleNamespace(errors={A: checking.Diagnostic("a.py:1: bad type", "C008")}, rules={B: rule(B)})
     monkeypatch.setattr(Unwritten, "checked", lambda *_: checked)
-    monkeypatch.setattr(checking, "check", lambda _, one: ["Lid: 1 expected"] if one.file == A else [])
+    monkeypatch.setattr(
+        checking,
+        "diagnostics",
+        lambda _, one: [checking.Diagnostic("Lid: 1 expected", "E009")] if one.file == A else [],
+    )
     given = Namespace(use=Path("."), rule=names, structured=False, issues=[])
     assert command._check(given) == 1
-    refused = "FAILS mill.a: 1 examples\n      Lid: 1 expected\n      a.py:1: bad type\n"
+    refused = "FAILS mill.a: 1 examples\n      Lid: 1 expected [E009]\n      a.py:1: bad type [C008]\n"
     passed = "ok    mill.b: 1 examples\n"
     said = capsys.readouterr().out.partition("\n")[2]
     assert said == {0: refused + passed, 1: refused, 3: refused + passed + refused}[len(names)]
@@ -139,6 +143,6 @@ def test_a_rule_nobody_checked_is_not_ok(
     schema = SimpleNamespace(name="mill", version=1, kinds=[], properties=[])
     monkeypatch.setattr(command, "Use", lambda _: SimpleNamespace(rule=lambda _: rule(A), ids={}, schema=schema))
     monkeypatch.setattr(Unwritten, "checked", lambda *_: SimpleNamespace(errors={}, rules={}))
-    monkeypatch.setattr(checking, "check", lambda *_: [])
+    monkeypatch.setattr(checking, "diagnostics", lambda *_: [])
     assert command._check(Namespace(use=Path("."), rule=["mill.a"], structured=False, issues=[])) == 1
     assert "not checked" in capsys.readouterr().out

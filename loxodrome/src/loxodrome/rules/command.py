@@ -17,7 +17,8 @@ from loxodrome import output
 from loxodrome.completion import SHELLS, script
 from loxodrome.console import COMMANDS, help_for
 from loxodrome.console import main as main
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules import core
+from loxodrome.rules.errors import Diagnostic, SchemaError
 from loxodrome.rules.load import Use, schema_at
 
 if TYPE_CHECKING:
@@ -34,6 +35,12 @@ class _Ordered(argparse.ArgumentParser):
     Python 3.12.3 gives an optional word up as empty at the first option. It
     then refuses `find . --words crosses itself` and `explain KEY --map M FOLDER`.
     """
+
+    @override
+    def error(self, message: str) -> NoReturn:
+        if self.prog == "lox check":
+            message += f" [{core.diagnostic('Usage')}]"
+        super().error(message)
 
     @override
     def _match_arguments_partial(self, actions: Sequence[argparse.Action], arg_strings_pattern: str) -> list[int]:
@@ -147,9 +154,20 @@ def run(argv: list[str], mode: str, reason: str) -> int:
         action = f"lox help {name}" if name in COMMANDS else "lox help"
         if "has no schema.toml" in message:
             action = "Run lox init in an empty folder or give the project folder."
-        print(f"lox: {message}", file=sys.stderr)
+        code = None
+        if name == "check":
+            if isinstance(wrong, KeyboardInterrupt):
+                code = core.diagnostic("Interrupted")
+            elif isinstance(wrong, OSError):
+                code = core.diagnostic("Files")
+            elif isinstance(wrong, subprocess.CalledProcessError):
+                code = core.diagnostic("Tool")
+            else:
+                code = getattr(wrong, "code", None) or core.diagnostic("Usage")
+        suffix = f" [{code}]" if code else ""
+        print(f"lox: {message}{suffix}", file=sys.stderr)
         if mode == "json":
-            issues.append(output.problem(message, action, getattr(wrong, "filename", None)))
+            issues.append(output.problem(message, action, getattr(wrong, "filename", None), code=code))
             output.emit(name, status, {}, issues=issues)
         return status
 
@@ -341,17 +359,21 @@ def _check(given: argparse.Namespace) -> int:
     from loxodrome.rules.unwritten import unwritten
 
     with unwritten() as judge:
-        return _checked(given, judge)
+        try:
+            return _checked(given, judge)
+        except (SchemaError, ValueError) as wrong:
+            code = Diagnostic.of(wrong, "Declaration").code
+            raise SchemaError(str(wrong), code=code) from wrong
 
 
 def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
     from loxodrome.rules import build
-    from loxodrome.rules.check import check
+    from loxodrome.rules.check import diagnostics
 
     folder = build._relative(given.use)
     names = [os.path.relpath(name) if name.endswith(".py") else name for name in given.rule]
     judged = judge.checked(folder, names)
-    errors: dict[Path, str] = {}
+    errors: dict[Path, Diagnostic] = {}
     if names or judged.errors or not judged.rules:
         # Load what judge refuses too. Its own message can be the better advice.
         use = Use(folder) if names else Use.collect(folder, errors)
@@ -359,13 +381,14 @@ def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
     else:
         rules, ids, schema = list(judged.rules.values()), judged.ids, judged.schema
 
-    def add_refusal(file: Path, wrong: list[str]) -> list[str]:
-        """Only what passed the judge's own loader, type checker and compiler can be ok."""
-        why = "" if file in judged.rules else judged.errors.get(file, "not checked, give its path")
-        if why:
+    def add_refusal(file: Path, wrong: list[Diagnostic]) -> list[Diagnostic]:
+        """Keep the judge's own refusal, including failures after a rewrite."""
+        if file not in judged.rules:
+            why = judged.errors.get(file) or Diagnostic.of("not checked, give its path", "Unchecked")
             after = " (after Ruff rewrites the file)" if file in judge.texts else ""
-            wrong = [*(text for text in wrong if text != why), why + after]
-        return [judge.named(text) for text in wrong]
+            wrong = [item for item in wrong if item.message != why.message]
+            wrong.append(Diagnostic(why.message + after, why.code))
+        return [Diagnostic(judge.named(item.message), item.code) for item in wrong]
 
     given.result = dict(
         schema=dict(
@@ -379,33 +402,42 @@ def _checked(given: argparse.Namespace, judge: Unwritten) -> int:
             flush=True,
         )
     for file, why in errors.items():
-        why = "\n      ".join(add_refusal(file, [why]))
-        given.issues.append(output.problem(why, "Fix the declaration and run lox check .", str(file), ids.get(file)))
+        refusals = add_refusal(file, [why])
+        message = "\n      ".join(item.message for item in refusals)
+        given.issues.append(
+            output.problem(
+                message, "Fix the declaration and run lox check .", str(file), ids.get(file), code=refusals[0].code
+            )
+        )
         if not given.structured:
-            print(f"FAILS {file}: {why}")
+            lines = "\n      ".join(f"{item.message} [{item.code}]" for item in refusals)
+            print(f"FAILS {file}: {lines}")
     failed = len(errors)
     for rule in rules:
         if not isinstance(rule.examples, (list, tuple)):
+            code = core.diagnostic("Examples")
             given.issues.append(
-                output.problem("Invalid EXAMPLES", "Give a list of examples.", str(rule.file), rule.rule.id)
+                output.problem("Invalid EXAMPLES", "Give a list of examples.", str(rule.file), rule.rule.id, code=code)
             )
             if not given.structured:
-                print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
+                print(f"FAILS {rule.file}: give a list of examples in EXAMPLES [{code}]")
             failed += 1
             continue
-        wrong = add_refusal(rule.file, check(schema, rule))
+        wrong = add_refusal(rule.file, diagnostics(schema, rule))
         given.result["rules"].append(
             dict(id=rule.rule.id, file=str(rule.file), examples=len(rule.examples), ok=not wrong)
         )
         with chdir(judge.project):
             # Find an example's line in the author's text.
-            given.issues.extend(output.example_problem(text, str(rule.file), rule.rule.id) for text in wrong)
+            given.issues.extend(
+                output.example_problem(item.message, str(rule.file), rule.rule.id, item.code) for item in wrong
+            )
         failed += bool(wrong)
         if given.structured:
             continue
         print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")
-        for text in wrong:
-            print(f"      {text}")
+        for item in wrong:
+            print(f"      {item.message} [{item.code}]")
     return 1 if failed else 0
 
 

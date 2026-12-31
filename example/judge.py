@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from loxodrome.rules import core
-from loxodrome.rules.check import check
+from loxodrome.rules.check import diagnostics
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.limit import within
 from loxodrome.rules.load import Use
@@ -65,9 +65,12 @@ def judge(
             lists = tried if judge.trial else counts
             try:
                 if rule.rule.id in accepted:
-                    raise SchemaError(f"another rule is called {rule.rule.id} too. Give one of them another id")
-                if wrong := check(use.schema, rule):
-                    raise SchemaError("\n".join(wrong))
+                    raise SchemaError(
+                        f"another rule is called {rule.rule.id} too. Give one of them another id",
+                        code=core.diagnostic("Duplicate"),
+                    )
+                if wrong := diagnostics(use.schema, rule):
+                    raise SchemaError("\n".join(one.message for one in wrong), code=wrong[0].code)
                 accepted[rule.rule.id] = judge.judges
                 on.use()
                 with within(SECONDS, rule):
@@ -78,7 +81,9 @@ def judge(
             finally:
                 judge.close()
         except SchemaError as why:
-            lists.stopped.append({"rule": rule.rule.id, "why": str(why)})
+            lists.stopped.append(
+                {"rule": rule.rule.id, "why": str(why), "code": why.code or core.diagnostic("Exception")}
+            )
     said = {
         "problems": [],
         "builds": {r.rule.id: {"version": r.rule.version, "source": r.source} for r in use.rules},

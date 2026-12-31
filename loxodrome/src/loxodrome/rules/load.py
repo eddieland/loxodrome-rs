@@ -23,7 +23,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any, override
 
 from loxodrome.rules import core, plain, settings
-from loxodrome.rules.errors import SchemaError, told
+from loxodrome.rules.errors import Diagnostic, SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
@@ -114,7 +114,10 @@ class Loaded:
         #: Digest of the source bytes if the file exists.
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
-        self._settings = author or settings.read(file, source)
+        try:
+            self._settings = author or settings.read(file, source)
+        except SchemaError as error:
+            raise SchemaError(str(error), code=error.code or core.diagnostic("Settings")) from error
         self.checked_units = False
         #: Why the compiler refuses a rule that has units or reads from a new one.
         #: Python alone must not judge it either.
@@ -126,7 +129,7 @@ class Loaded:
                 checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
                 if self._settings.subjects:
-                    raise SchemaError(str(wrong)) from None
+                    raise SchemaError(str(wrong), code=core.diagnostic("Compile")) from None
                 # The compile step says why, under the id of the rule.
                 if not _legacy_imports(file) or _reads_new(file):
                     self.refused = str(wrong)
@@ -196,7 +199,10 @@ class Loaded:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
             raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
-        return replace(self._settings, text=self.settings).fill(schema.layout, said, from_source=True)
+        try:
+            return replace(self._settings, text=self.settings).fill(schema.layout, said, from_source=True)
+        except SchemaError as error:
+            raise SchemaError(str(error), code=error.code or core.diagnostic("Settings")) from error
 
 
 class Use:
@@ -208,7 +214,7 @@ class Use:
     and malformed declarations raise SchemaError.
     """
 
-    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
+    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, Diagnostic] | None = None) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
@@ -222,7 +228,7 @@ class Use:
             finally:
                 sys.pycache_prefix = previous
 
-    def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
+    def _load(self, only: Path | None, errors: dict[Path, Diagnostic] | None) -> None:
         folder = self.folder
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
@@ -236,7 +242,7 @@ class Use:
                 except (SchemaError, OSError, ValueError) as error:
                     if errors is None:
                         raise
-                    errors[file] = str(error)
+                    errors[file] = Diagnostic.of(error, "Files" if isinstance(error, OSError) else "Declaration")
                 else:
                     one.times, _ = budgets.get(one.rule.id, (1, ""))
                     self.ids[file] = one.rule.id
@@ -254,14 +260,15 @@ class Use:
             paths = ", ".join(map(str, group))
             reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
             if errors is None:
-                raise SchemaError(reason)
+                raise SchemaError(reason, code=core.diagnostic("Duplicate"))
             for file in group:
-                errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
+                message = f"{reason}. {errors[file].message}" if file in errors else reason
+                errors[file] = Diagnostic.of(message, "Duplicate")
         #: Loaded rules, ordered by source file name.
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
     @classmethod
-    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
+    def collect(cls, folder: Path, errors: dict[Path, Diagnostic]) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
         return cls(folder, errors=errors)
 
@@ -278,7 +285,10 @@ class Use:
         for one in self.rules:
             if one.rule.id == id or one.file == Path(id):
                 return one
-        raise SchemaError(f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}")
+        raise SchemaError(
+            f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}",
+            code=core.diagnostic("Selection"),
+        )
 
 
 def python_folder(folder: Path) -> None:
@@ -288,7 +298,8 @@ def python_folder(folder: Path) -> None:
         for part in path.relative_to(Path.cwd()).parts or (path.name,):
             if "-" in part:
                 raise SchemaError(
-                    f"Rename {part} to {part.replace('-', '_')} because Python cannot import a folder with a hyphen."
+                    f"Rename {part} to {part.replace('-', '_')} because Python cannot import a folder with a hyphen.",
+                    code=core.diagnostic("Project"),
                 )
 
 
@@ -305,7 +316,7 @@ def schema_at(folder: Path) -> Schema:
     """
     file, kinds = folder / "schema.toml", folder / "kinds.py"
     if not file.is_file():
-        raise SchemaError(f"{folder} has no schema.toml")
+        raise SchemaError(f"{folder} has no schema.toml", code=core.diagnostic("Project"))
     text = printed("python", file)
     content = text.encode("utf-8")
     try:
@@ -479,7 +490,7 @@ def _budgets(folder: Path) -> dict[str, tuple[int, str]]:
     try:
         return core.budgets((folder / "budgets.toml").as_posix())
     except ValueError as wrong:
-        raise SchemaError(str(wrong)) from None
+        raise SchemaError(str(wrong), code=core.diagnostic("Settings")) from None
 
 
 def _name(file: Path) -> str:
@@ -627,6 +638,6 @@ def _import(file: Path) -> types.ModuleType:
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
-        raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
+        raise SchemaError(f"{file} does not load. {told(wrong)}", code=core.diagnostic("Import")) from wrong
     finally:
         sys.meta_path.remove(guard)

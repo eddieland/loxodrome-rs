@@ -28,16 +28,23 @@ def version() -> str:
     return importlib.metadata.version("loxodrome")
 
 
-def problem(message: str, action: str, file: str | None = None, rule: str | None = None) -> Record:
+def problem(
+    message: str, action: str, file: str | None = None, rule: str | None = None, *, code: str | None = None
+) -> Record:
     """Keep absent positions unknown."""
     match = re.search(r"([^\n:]+\.(?:py|rs|ts|toml|json)):(\d+)", message)
     line = int(match[2]) if match else None
-    return dict(message=message, file=file or (match[1] if match else None), line=line, rule=rule, action=action)
+    issue: Record = dict(
+        message=message, file=file or (match[1] if match else None), line=line, rule=rule, action=action
+    )
+    if code is not None:
+        issue["code"] = code
+    return issue
 
 
-def example_problem(text: str, file: str, rule: str) -> Record:
+def example_problem(text: str, file: str, rule: str, code: str) -> Record:
     """Locate a literal example by name without reevaluating its drawing."""
-    issue = problem(text, "Check the expected measurement and rerun lox check .", file, rule)
+    issue = problem(text, "Check the expected measurement and rerun lox check .", file, rule, code=code)
     name, sep, _ = text.partition(":")
     if issue["line"]:
         issue["action"] = "Correct the reported line and rerun lox check ."
@@ -155,12 +162,26 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
                     str(item.get("text", item)),
                     "Correct the map and judge again.",
                     str(args.map) if args and getattr(args, "map", None) else None,
+                    code=item.get("code"),
                 )
             )
     for stop in report.get("stopped", []):
         if isinstance(stop, dict):
-            issues.append(problem(stop["why"], "Repair the rule and run lox try .", stop.get("file"), stop.get("rule")))
+            issues.append(
+                problem(
+                    stop["why"],
+                    "Repair the rule and run lox try .",
+                    stop.get("file"),
+                    stop.get("rule"),
+                    code=stop.get("code"),
+                )
+            )
     if status and status != 4 and not issues:
+        code = None
+        if command == "check":
+            from .rules import core
+
+            code = core.diagnostic("Internal")
         issues.append(
             problem(
                 {
@@ -171,6 +192,7 @@ def _metadata(command: str, status: int, data: Record, issues: list[Record], arg
                     130: "Interrupted.",
                 }.get(status, "Command failed."),
                 next_step,
+                code=code,
             )
         )
     cli: Record = dict(command=command, version=version(), ok=status == 0, exit=status, problems=issues, next=next_step)
@@ -282,14 +304,19 @@ def machine(args: argparse.Namespace) -> Generator[None]:
                     s for s in message.splitlines() if not s.startswith(("Ruff may rewrite", "Building ", "note: "))
                 ]
                 if lines:
+                    code = None
+                    if args.command == "check":
+                        from .rules import core
+
+                        code = core.diagnostic("Tool")
                     for line in lines:
-                        issue = problem(line.removeprefix("lox-compile: "), "Fix the diagnostic and retry.")
+                        issue = problem(line.removeprefix("lox-compile: "), "Fix the diagnostic and retry.", code=code)
                         if issue["file"]:
                             args.issues.append(issue)
                             break
                     else:
                         if hasattr(args, "status") and not args.result:
-                            args.issues.append(problem(lines[0], "Fix the diagnostic and retry."))
+                            args.issues.append(problem(lines[0], "Fix the diagnostic and retry.", code=code))
 
 
 @contextmanager

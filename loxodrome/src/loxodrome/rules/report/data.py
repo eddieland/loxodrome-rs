@@ -120,6 +120,7 @@ def _select(run: Record, places: int | None = None) -> Record:
             elif name == "stopped" and item.get("file"):
                 item = {
                     "rule": item.get("rule"),
+                    **({"code": item["code"]} if "code" in item else {}),
                     "file": Path(item["file"]).name,
                     "why": item["why"].removeprefix(item["file"] + ": "),
                 }

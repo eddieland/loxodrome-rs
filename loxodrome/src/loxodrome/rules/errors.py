@@ -7,7 +7,7 @@ import json
 import traceback
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 
 _T = TypeVar("_T")
 
@@ -27,6 +27,25 @@ def unique_names(values: Mapping[str, _T] | None, error: type[Exception] = Value
 
 class SchemaError(Exception):
     """The schema, a rule or the data does not fit. Nothing is judged then, or this rule is set aside."""
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class Diagnostic(NamedTuple):
+    """Keep the code through file renaming, example lookup and text formatting."""
+
+    message: str
+    code: str
+
+    @classmethod
+    def of(cls, error: BaseException | str, kind: str) -> Diagnostic:
+        """Keep a more specific reason supplied by the failing operation."""
+        from loxodrome.rules import core
+
+        code = error.code if isinstance(error, SchemaError) else None
+        return cls(str(error), code or core.diagnostic(kind))
 
 
 class NoVerdict(Exception):

@@ -219,6 +219,7 @@ def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
     report = judge_both(garden)
     assert list(report["builds"]) == ["swing.a", "swing.c"]
     [stopped] = report["stopped"]
+    assert stopped["code"] == "C008"
     assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"]
     assert report["findings"] and report["passed"] and report["gaps"]
 
@@ -231,6 +232,7 @@ def test_duplicate(garden: Path, bad_type: bool) -> None:
     report = judge_both(garden)
     assert list(report["builds"]) == ["swing.b"]
     assert [s["file"] for s in report["stopped"]] == ["rules/a.py", "rules/c.py"]
+    assert [s["code"] for s in report["stopped"]] == ["C007", "C007"]
     assert all("swing.a" in s["why"] for s in report["stopped"])
     assert [s["rule"] for s in report["stopped"]] == ["swing.a", "swing.a"]
     assert report["findings"] and report["passed"] and report["gaps"]

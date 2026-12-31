@@ -18,7 +18,7 @@ from types import MappingProxyType
 
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
-from loxodrome.rules.errors import NEAREST, SchemaError
+from loxodrome.rules.errors import NEAREST, Diagnostic, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
 WATCH = (
@@ -270,7 +270,7 @@ def _run(args: argparse.Namespace) -> int:
         except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
             if not batch:
                 raise
-            batch.errors[file] = str(error)
+            batch.errors[file] = Diagnostic.of(error, "Compile")
             continue
         modules.append(module)
         if multi:
@@ -279,7 +279,7 @@ def _run(args: argparse.Namespace) -> int:
         folder.write_text(layout, schema.layout)
     if batch:
         for path, why in sorted(batch.errors.items()):
-            print(f"{path}: set aside: {why}", file=sys.stderr)
+            print(f"{path}: set aside: {why.message} [{why.code}]", file=sys.stderr)
         if batch.errors and getattr(args, "keep", None):
             raise SchemaError("Cannot keep an incomplete build. Correct the sources above first.")
     if args.command == "compile":
@@ -497,7 +497,9 @@ def _validate(
     # mypy puts source diagnostics on stdout, even for syntax errors (exit 2).
     # A missing module can instead give exit 1 and only a launcher error.
     if checked.returncode and not checked.stdout.strip():
-        raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
+        raise SchemaError(
+            checked.stderr.strip() or f"mypy failed with exit {checked.returncode}", code=core.diagnostic("Tool")
+        )
     if checked.returncode and _settings_error(files):
         return 1
     if checked.returncode:
@@ -531,7 +533,8 @@ def _validate(
                 return result.returncode
             if result.returncode != 1 or not result.stdout.strip():
                 raise SchemaError(
-                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
+                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}",
+                    code=core.diagnostic("Tool"),
                 )
             if _settings_error(files):
                 return 1

@@ -290,7 +290,7 @@ class Judge:
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
         """`profile` is the text of a file that lies on top of the author settings."""
         if rule.refused:
-            raise SchemaError(rule.refused)
+            raise SchemaError(rule.refused, code=core.diagnostic("Compile"))
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None
@@ -305,7 +305,7 @@ class Judge:
             self.number = core.open_rule(self._layout, self._section, "", profile)
             facts = json.loads(core.rule_facts(self.number))
         except ValueError as wrong:
-            raise SchemaError(f"{rule.file}: {wrong}") from None
+            raise SchemaError(f"{rule.file}: {wrong}", code=getattr(wrong, "code", None)) from None
         #: Numbers of the kinds that it judges, and how many examples it has.
         self.judges: list[int] = facts["kinds"]
         self._subject_kinds = bytes(self.judges)
@@ -653,7 +653,7 @@ class Judge:
                 core.judge_nothing(self.number)
                 return
             if core.read_status() == 2:
-                raise self._wrong("invalid or expired geometry view")
+                raise self._wrong("invalid or expired geometry view", "View")
             if not isinstance(measured, Measured):
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
@@ -699,7 +699,7 @@ class Judge:
             # What lies in the frames that have ended is no use, and can belong to this thread.
             traceback.clear_frames(wrong.__traceback__)
             on = " and ".join(repr(thing) for thing in things)
-            raise self._wrong(f"it stopped at {on}. {told(wrong)}") from wrong
+            raise self._wrong(f"it stopped at {on}. {told(wrong)}", "Exception") from wrong
         for name, place in measured.shown.items():
             self._take(core.judge_shows_said, name, place._n)
         base = value._base if isinstance(value, Quantity) else value
@@ -713,9 +713,9 @@ class Judge:
         except ValueError as wrong:
             raise self._wrong(str(wrong)) from None
 
-    def _wrong(self, text: str) -> SchemaError:
+    def _wrong(self, text: str, kind: str = "Answer") -> SchemaError:
         self._forget()
-        return SchemaError(f"{self.rule.rule.id}: {text}")
+        return SchemaError(f"{self.rule.rule.id}: {text}", code=core.diagnostic(kind))
 
     def _forget(self) -> None:
         """What was said before the rule stopped is not the whole answer."""

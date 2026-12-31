@@ -60,7 +60,8 @@ def within(seconds: float, rule: Loaded) -> Generator[None]:
         is_over = True
         raise SchemaError(
             f"{rule.rule.id}: it takes more than {seconds:g} s, and was at {rule.file}{where} "
-            + core.how_to_ask(rule.rule.id, rule.times)
+            + core.how_to_ask(rule.rule.id, rule.times),
+            code=core.diagnostic("Timeout"),
         ) from None
     finally:
         is_over = True

@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.errors import Diagnostic, SchemaError
 from loxodrome.rules.load import Loaded, Use
 
 # Bound the type checker's working set and the size of a retry after a bad file.
@@ -99,9 +99,9 @@ class Folder:
         use: Path,
         files: list[Path],
         validate: Callable[[list[Path]], int],
-        load: Callable[[Path, dict[Path, str]], Use] = Use.collect,
+        load: Callable[[Path, dict[Path, Diagnostic]], Use] = Use.collect,
     ) -> None:
-        self.errors: dict[Path, str] = {}
+        self.errors: dict[Path, Diagnostic] = {}
         self.reused = 0
         self.compiler = _digest(Path(_loxodrome_rs.__file__))
         python = [f for f in files if f.suffix == ".py"]
@@ -137,7 +137,8 @@ class Folder:
     def stopped(self) -> list[dict[str, str | None]]:
         """Use the report's ordinary stopped list, including the source for failed imports."""
         return [
-            {"file": str(path), "rule": self.ids.get(path), "why": why} for path, why in sorted(self.errors.items())
+            {"file": str(path), "rule": self.ids.get(path), "why": why.message, "code": why.code}
+            for path, why in sorted(self.errors.items())
         ]
 
 
@@ -149,7 +150,7 @@ def _digest(module: Path) -> str:
     return digest.hexdigest()
 
 
-def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dict[Path, str]) -> None:
+def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dict[Path, Diagnostic]) -> None:
     """Recheck the surviving group. A syntax error can stop mypy before it reaches other files."""
     while files:
         with redirect_stderr(StringIO()) as log:
@@ -162,7 +163,7 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
         for line in output.splitlines():
             name, _, message = line.partition(":")
             if name in known and "note:" not in message:
-                errors.setdefault(known[name], line)
+                errors.setdefault(known[name], Diagnostic.of(line, "Validation"))
         remaining = [f for f in files if f not in errors]
         if len(remaining) == len(files):
             # Split only to trace a diagnostic in an imported helper to its callers.
@@ -170,9 +171,11 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
             if not any(
                 line.partition(":")[0].endswith((".py", ".pyi")) and " error:" in line for line in output.splitlines()
             ):
-                raise SchemaError(output.strip() or f"rule validation failed with exit {status}")
+                raise SchemaError(
+                    output.strip() or f"rule validation failed with exit {status}", code=core.diagnostic("Tool")
+                )
             if len(files) == 1:
-                errors[files[0]] = output.strip()
+                errors[files[0]] = Diagnostic.of(output.strip(), "Validation")
             else:
                 middle = len(files) // 2
                 _check(files[:middle], validate, errors)

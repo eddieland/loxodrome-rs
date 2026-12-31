@@ -15,8 +15,8 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import build, folder
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules import build, core, folder
+from loxodrome.rules.errors import Diagnostic, SchemaError
 from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
 
 
@@ -36,7 +36,10 @@ class Unwritten:
         """
         files = build._rules(use, suffixes=(".py",), allow_empty=True)
         python_folder(use)
-        schema_at(use)
+        try:
+            schema_at(use)
+        except SchemaError as wrong:
+            raise SchemaError(str(wrong), code=wrong.code or core.diagnostic("Schema")) from wrong
         if names:
             # An id that no source spells out can be in any file.
             known = {file: {str(file), _declared_id(file)} for file in files}
@@ -54,7 +57,7 @@ class Unwritten:
                 try:
                     batch.compile(file, work / file.stem, work / f"{file.stem}.wasm", False)
                 except (ValueError, SchemaError) as error:
-                    batch.errors[file] = str(error)
+                    batch.errors[file] = Diagnostic.of(error, "Compile")
         batch.rules = {file: batch.rules[file] for file in files if file not in batch.errors}
         return batch
 
@@ -69,7 +72,7 @@ class Unwritten:
         self.texts.update(changed)
         return build._validate(files, lambda ruff, _: subprocess.CompletedProcess(ruff, 0, "", ""), changed)
 
-    def load(self, use: Path, errors: dict[Path, str]) -> Use:
+    def load(self, use: Path, errors: dict[Path, Diagnostic]) -> Use:
         """Load, and later compile, what judge would: a rule can need Ruff's fixes for it."""
         if self.texts:
             # Keep the whole path, so that `..` leads to the same neighbours as in the project.
@@ -158,7 +161,7 @@ def unwritten() -> Generator[Unwritten]:
         try:
             yield one
         except SchemaError as wrong:
-            raise SchemaError(one.named(str(wrong))) from wrong
+            raise SchemaError(one.named(str(wrong)), code=wrong.code) from wrong
         finally:
             os.chdir(one.project)
             sys.path[:] = path
