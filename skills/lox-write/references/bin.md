@@ -84,8 +84,8 @@ Bump the rule version when its answers change.
 ```
 
 Map positions are longitude first in integer nanodegrees. For local
-offsets, import `position` and `meters` from `loxodrome.rules` in the map
-loader. Use `position(lon_deg, lat_deg, meters(east), meters(north))`
+offsets, import `position` and `m` from `loxodrome.rules` in the map
+loader. Use `position(lon_deg, lat_deg, m(east), m(north))`
 before judging. Draw examples in metres. The default pin is the first
 position. Check the compiled draft against existing rules too.
 

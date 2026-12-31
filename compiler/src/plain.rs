@@ -52,8 +52,9 @@ fn annotation(arg: &Parameter) -> (&str, &str) {
   }
 }
 
-fn declaration(arg: &Parameter) -> Done<Expr> {
+fn declaration(arg: &Parameter, height: bool) -> Done<Expr> {
   let (direction, of) = annotation(arg);
+  let of = if height { "Length" } else { of };
   let at = arg.at;
   let wrong = || Problem::new(at, format!("write the type and default of {}", arg.name));
   let Some(Expr {
@@ -75,7 +76,7 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
   let exact = options.iter().find(|(k, _)| k == "exact");
   let step = options.iter().find(|(k, _)| k == "round_to");
   if of != "int" {
-    args.push(id(of, at));
+    args.push(id(if height { " Length" } else { of }, at));
   }
   if input || of == "int" {
     if exact.is_some() || step.is_some() {
@@ -92,35 +93,31 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
         )),
         None,
       ) => true,
-      (
-        None,
-        Some((
-          _,
-          Expr {
-            kind: Kind::Call(unit, values, keys),
-            ..
-          },
-        )),
-      ) if keys.is_empty() => {
-        let unit = match (name(unit), values.as_slice()) {
-          ("mm", [_]) if of == "Length" => "mm",
-          ("meters" | "m", [_]) if of == "Length" => "m",
-          (
-            q,
+      (None, Some((_, step))) => {
+        let symbol = |word: &Expr| {
+          crate::units::unit(name(word))
+            .filter(|(q, _)| Some(*q) == crate::units::quantity(of))
+            .map(|(_, u)| u)
+        };
+        let (value, unit) = match &step.kind {
+          Kind::Math("*", value, word) => (&**value, symbol(word).ok_or_else(wrong)?),
+          Kind::Call(word, args, keys) if keys.is_empty() => match args.as_slice() {
+            [value] => (value, symbol(word).ok_or_else(wrong)?),
             [
-              _,
+              value,
               Expr {
                 kind: Kind::Text(u), ..
               },
-            ],
-          ) if q == of => u.as_str(),
+            ] if name(word) == of => (value, u.as_str()),
+            _ => return Err(wrong()),
+          },
           _ => return Err(wrong()),
         };
         let suffix = format!("_{}", unit.replace('/', "_per_").to_lowercase());
         if !arg.name.ends_with(&suffix) {
-          return Err(Problem::new(at, "round_to must use the unit of the limit"));
+          return Err(Problem::new(at, "round_to must use the quantity and unit of the limit"));
         }
-        named.push((" step".into(), values[0].clone()));
+        named.push((" step".into(), value.clone()));
         named.push((
           " unit".into(),
           Expr {
@@ -157,6 +154,7 @@ struct Limit {
   key: String,
   direction: String,
   of: String,
+  height: bool,
 }
 
 type Limits = BTreeMap<String, Limit>;
@@ -180,13 +178,22 @@ pub(super) enum Form {
   Decisions,
 }
 
-pub(super) fn lower(file: &mut File) -> Done<Form> {
+/// Whether this file has a rule that returns Result. Python works out the
+/// constants of such a file without rounding.
+pub(super) fn is_new(file: &File) -> bool {
   // Measured imported as Result still declares a legacy rule.
-  if !file
-    .imports
-    .iter()
-    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Result" && here == "Result")
-  {
+  let result = |(from, word, _, here): &(String, String, _, String)| {
+    from == "loxodrome.rules" && word == "Result" && here == "Result"
+  };
+  file.imports.iter().any(result)
+    && file.inside.functions.iter().any(|f| {
+      f.returns.as_ref().is_some_and(|e| name(e) == "Result")
+        && matches!(&f.decorator, Some(Expr { kind: Kind::Call(word, ..), .. }) if name(word) == "rule")
+    })
+}
+
+pub(super) fn lower(file: &mut File) -> Done<Form> {
+  if !is_new(file) {
     return Ok(Form::Legacy);
   }
   let functions = &mut file.inside.functions;
@@ -220,9 +227,22 @@ pub(super) fn lower(file: &mut File) -> Done<Form> {
   let mut first = None;
   let mut body = vec![];
   let count = main.parameters.iter().take_while(|arg| arg.default.is_none()).count();
+  // Only the built-in Height is erased to a Length at the limit boundary.
+  let heights = file
+    .imports
+    .iter()
+    .any(|(from, word, _, here)| from == "loxodrome.rules" && word == "Height" && here == word);
   for arg in main.parameters.drain(count..) {
-    let declared = declaration(&arg)?;
     let (direction, of) = annotation(&arg);
+    let height = heights && of == "Height";
+    if height && direction == "Input" {
+      let hint = format!(
+        "Use Length for a setting. For a height above the datum, write Height({}).",
+        arg.name
+      );
+      return Err(Problem::new(arg.at, hint));
+    }
+    let declared = declaration(&arg, height)?;
     if direction == "Input" {
       let Kind::Call(_, args, _) = &declared.kind else {
         unreachable!()
@@ -236,6 +256,7 @@ pub(super) fn lower(file: &mut File) -> Done<Form> {
           key: arg.name.clone(),
           direction: direction.into(),
           of: of.into(),
+          height,
         },
       );
       if first.is_none() {
@@ -279,7 +300,16 @@ pub(super) fn lower(file: &mut File) -> Done<Form> {
     function.returns = Some(id(" Measured", function.at));
     checks.body(&mut function.body, &limits, &mut next)?;
   }
-  for word in [" decision", " gap", "Input", "setting", "Measured", "also", "NoVerdict"] {
+  for word in [
+    " decision",
+    " gap",
+    "Input",
+    "setting",
+    "Measured",
+    "also",
+    "NoVerdict",
+    "Length",
+  ] {
     file.imports.push((
       "loxodrome.rules".into(),
       word.into(),
@@ -574,6 +604,12 @@ impl Checks {
         let local = format!(" reading {}", limit.key);
         statements.push(assign(&local, reading.clone()));
         id(&local, reading.at)
+      };
+      let reading = if limit.height {
+        let at = reading.at;
+        method(reading, "above_datum", vec![], vec![], at)
+      } else {
+        reading
       };
       if readings.insert(&limit.key, reading).is_some() {
         return Err(Problem::new(

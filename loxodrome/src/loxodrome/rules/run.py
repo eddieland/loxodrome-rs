@@ -15,7 +15,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, _near, edited, raise_fault
-from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.quantities import Quantity, _checked_units, _rounds
 from loxodrome.rules.rule import (
     Done,
     Fail,
@@ -288,6 +288,8 @@ class Judge:
 
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
         """`profile` is the text of a file that lies on top of the author settings."""
+        if rule.refused:
+            raise SchemaError(rule.refused)
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None
@@ -481,11 +483,15 @@ class Judge:
                 token = _emitted_type.set((limit.of or int) if limit else Pass)
                 reasons = _reasons.set(self.rule.rule.reasons)
                 numbers = _numbers.set(self.rule.rule.numbers)
+                units = _checked_units.set(self.rule.checked_units)
+                rounds = _rounds.set(self.rule.rounds)
                 subject = _judged.set(-1)
                 try:
                     self._some(things)
                 finally:
                     _judged.reset(subject)
+                    _rounds.reset(rounds)
+                    _checked_units.reset(units)
                     _numbers.reset(numbers)
                     _reasons.reset(reasons)
                     _emitted_type.reset(token)

@@ -2,7 +2,7 @@
 // language-specific spelling. No evaluation here serves as the oracle.
 const indent = text => text.split("\n").map(line => "    " + line).join("\n");
 export const title = "Measure a generated park.";
-export const limit = r => ["near", "height", "link"].includes(r.family) ? "max_gap_mm" : "max_count";
+export const limit = r => r.gap || ["near", "height", "link"].includes(r.family) ? "max_gap_mm" : "max_count";
 
 export function source(r, lang) {
   const { family, factor, offset, radius } = r;
@@ -11,6 +11,7 @@ export function source(r, lang) {
   const link = family === "link", near = family === "near", height = family === "height";
   const kind = link ? "Frame" : near ? "Post" : height ? "Chute" : "Slide";
   const length = limit(r) === "max_gap_mm";
+  if (family === "recorded") return ofRecorded(r, lang);
   const lines = [];
   const line = (...choices) => lines.push(spell(...choices));
   const put = (name, value, changes = false) =>
@@ -226,6 +227,51 @@ pub const RULE: Rule<${type}> = Rule::new("${id}", 1, AtMost("${name}"))
     .shows(&["other"])${link ? ".each(Frame::POSTS)" : ""}${near ? `.reach(meters(${radius}.0))` : ""}${extra ? '.numbers(&[AtMost::<Length>("max_depth_mm").number()])' : ""};
 pub fn judge(it: ${kind}${link ? ", post: Post" : ""}) -> Judged<${type}> {
 ${body}
+}
+pub fn examples() -> Vec<Example> { vec![] }
+`;
+}
+
+// One constructor on a recorded number, and nothing else.
+function ofRecorded(r, lang) {
+  const { name, call: [open, close], gap } = r, made = size => open + size + close;
+  const head = [title, limit(r)], shown = { at: "it.start()", other: "it.end()" };
+  if (lang === "py") return `from loxodrome.rules import AtMost, Length, Measured, meters, mm, rule
+from target.random_rules.park.kinds import Ramp, Weight
+
+@rule("random.measure", version=1, limit=AtMost("${head[1]}"${gap ? ", Length" : ""}))
+def measure(it: Ramp) -> Measured:
+    """${head[0]}"""
+    made = ${made("it.size")}
+${gap ? "" : `    five = ${made("5")}\n`}    return Measured(${gap ? "made" : "1 if made > five else -1 if made < five else 0"}).at(${shown.at}).show(other=${shown.other})
+`;
+  const isLength = name !== "Weight";
+  if (lang === "ts") {
+    const make = size => (name[0] === "L" || name[0] === "W" ? "new " : "") + made(size);
+    return `/** ${head[0]} */
+import { ${[...new Set(["rule", "atMost", ...(gap ? ["Length"] : []), ...(isLength ? [name] : [])])].join(", ")} } from "loxodrome/rules";
+import { Ramp${isLength ? "" : ", Weight"} } from "../kinds.ts";
+export default rule({
+  id: "random.measure", version: 1, each: Ramp, limit: atMost("${head[1]}"${gap ? ", Length" : ""}), shows: ["other"],
+  judge(it) {
+    const made = ${make("it.size")}${gap ? "" : `, five = ${make("5")}`};
+    return { value: ${gap ? "made" : "made > five ? 1 : made < five ? -1 : 0"}, at: ${shown.at}, show: { other: ${shown.other} } };
+  },
+  examples: [],
+});
+`;
+  }
+  const make = size => made(size).replace(/^(Length|Weight)/, "$1::new");
+  const type = gap ? "Length" : "i64";
+  return `//! ${head[0]}
+use crate::kinds::*;
+use loxodrome_rules::*;
+pub const RULE: Rule<${type}> = Rule::new("random.measure", 1, AtMost("${head[1]}")).shows(&["other"]);
+pub fn judge(it: Ramp) -> Judged<${type}> {
+    let size = it.size()?;
+    let made = ${make("size")};${gap ? "" : `
+    let five = ${make("5.0")};`}
+    Ok(measured(${gap ? "made" : "i64::from(made > five) - i64::from(made < five)"}).at(${shown.at}).show("other", ${shown.other}))
 }
 pub fn examples() -> Vec<Example> { vec![] }
 `;

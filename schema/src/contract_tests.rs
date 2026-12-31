@@ -21,6 +21,11 @@ const RULES: &[(&str, &str, &str)] = &[
     "swing_load.toml",
     include_str!("../../tests/contract/rule-4.json"),
   ),
+  (
+    include_str!("../../tests/contract/said-4-units.json"),
+    "swing_bend.toml",
+    include_str!("../../tests/contract/rule-4-units.json"),
+  ),
 ];
 const HEAD: &[u8] = b"\0asm\x01\0\0\0";
 

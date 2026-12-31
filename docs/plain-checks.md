@@ -6,7 +6,7 @@ Python. These are the checks for the [park chute](../tests/plain/rules/chute_run
 To bring a rule from 0.1.1 to this form, see [old and new side by side](rewrite-0.2.md).
 
 ```python
-from loxodrome.rules import AtMost, Length, Result, Skip, check, height_at, limit, mm, rule, setting
+from loxodrome.rules import AtMost, Height, Length, Result, Skip, check, height_at, limit, mm, rule, setting
 from loxodrome.rules import Example, draw, fails, no_verdict
 from tests.park.kinds import Chute
 
@@ -14,10 +14,10 @@ from tests.park.kinds import Chute
 @rule("chute.run", version=1, severity="error")
 def chute_run(
     chute: Chute,
-    max_start_mm: AtMost[Length] = limit(
+    max_start_mm: AtMost[Height] = limit(
         mm(2000), round_to=mm(1), range=(mm(1500), mm(2500)), why="Height of the platform"
     ),
-    max_end_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), range=(mm(100), mm(500)), why="One step down"),
+    max_end_mm: AtMost[Height] = limit(mm(300), round_to=mm(1), range=(mm(100), mm(500)), why="One step down"),
     min_run_mm: Length = setting(mm(1000), range=(mm(500), mm(1500)), why="Exclude short steps"),
 ) -> Result:
     """Both ends of a ride must be low enough."""
@@ -43,6 +43,9 @@ EXAMPLES = [
     Example("No heights", [draw(Chute, "C", [(0, 0), (2, 0)])], no_verdict("C", "missing_height")),
 ]
 ```
+
+These two limits refer to levels above the survey datum. For a drop,
+[subtract two heights](heights.md) and compare the length with a length limit.
 
 The high platform example expects a finding on chute C at its start.
 `fails` gives the measured height, and `breaking` names the limit it exceeds.
@@ -129,6 +132,7 @@ and 302.5 mm to 305 mm. Half steps round away from zero. Use a positive
 step in the named unit. For a half millimetre write `round_to=mm(0.5)`.
 Give the limit, range endpoints, exceptions and profile values in whole
 units that are multiples of the step.
+See [units](units.md) for slope, area and speed limits.
 A count such as `crowded_at: Below[int] = limit(2, why="Two at once")`
 takes neither option. A setting also takes neither.
 

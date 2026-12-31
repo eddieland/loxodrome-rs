@@ -20,6 +20,7 @@ const LAYOUT: &str = include_str!("../../tests/contract/layout.json");
 const RULES: &[(u32, &str)] = &[
   (3, include_str!("../../tests/contract/rule-3.json")),
   (4, include_str!("../../tests/contract/rule-4.json")),
+  (4, include_str!("../../tests/contract/rule-4-units.json")),
 ];
 const MEASURES: &str = include_str!("../../tests/contract/measures-3.json");
 

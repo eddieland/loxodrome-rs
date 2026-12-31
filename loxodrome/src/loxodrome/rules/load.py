@@ -9,21 +9,62 @@ import json
 import os
 import sys
 import types
+from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
-from importlib.abc import MetaPathFinder
+from importlib.abc import MetaPathFinder, SourceLoader
+from importlib.machinery import ModuleSpec
 from importlib.util import cache_from_source
 from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
-from typing import override
+from typing import Any, override
 
-from loxodrome.rules import core, settings
+from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
+from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
+
+
+def _legacy_imports(file: Path) -> bool:
+    """When compilation failed, only old imports may fall back to Python alone."""
+    new = (
+        set(plain.UNITS)
+        | {unit.kind.__name__ for unit in plain.UNITS.values()}
+        | {"area", "bearing", "Bearing", "slope"}
+    )
+    new -= {"Length", "mm", "meters"}
+    for _, source in core.compiler_sources(str(file)):
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            # Preserve the compiler diagnostic and let the other rules load.
+            return False
+        modules = {"loxodrome.rules", "loxodrome.rules.quantities"}
+        names: set[str] = set()
+        star = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Import | ast.ImportFrom):
+                continue
+            owner = node.module if isinstance(node, ast.ImportFrom) else None
+            for item in node.names:
+                if owner in modules:
+                    if item.name in new:
+                        return False
+                    star |= item.name == "*"
+                path = f"{owner}.{item.name}" if owner else item.name
+                if path in modules:
+                    names.add(item.asname or item.name)
+        for node in ast.walk(tree):
+            if star and isinstance(node, ast.Name) and node.id in new:
+                return False
+            if isinstance(node, ast.Attribute) and node.attr in new and ast.unparse(node.value) in names:
+                return False
+    return True
 
 
 class Loaded:
@@ -42,15 +83,30 @@ class Loaded:
         source = file.read_bytes() if file.is_file() else None
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
-        if self._settings.subjects:
+        self.checked_units = False
+        #: Why the compiler refuses a rule with units. Python alone must not judge it either.
+        self.refused: str | None = None
+        #: The old style, returning Measured, keeps the rounding of 0.1.1.
+        self.rounds = not self._settings.subjects
+        if source is not None:
             try:
-                checked = core.check_plain(str(file), kinds)
+                checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                raise SchemaError(str(wrong)) from None
-            if checked != self.source or checked != self._settings.digest:
-                raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
+                if self._settings.subjects:
+                    raise SchemaError(str(wrong)) from None
+                # The compile step says why, under the id of the rule.
+                if not _legacy_imports(file):
+                    self.refused = str(wrong)
+            else:
+                if checked != self.source or (self._settings.subjects and checked != self._settings.digest):
+                    raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
         if module is None:
-            module = _import(file)
+            token, rounds = _checked_units.set(self.checked_units), _rounds.set(self.rounds)
+            try:
+                module = _import(file)
+            finally:
+                _rounds.reset(rounds)
+                _checked_units.reset(token)
         found = rules_in(module, self._settings)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
@@ -498,6 +554,15 @@ def _limit_searches(
             fn.__code__ = checked.replace(co_filename=fn.__code__.co_filename)
 
 
+def _alone(rounds: bool, run: Callable[[types.ModuleType], None], module: types.ModuleType) -> None:
+    """A helper's constants belong to every rule that imports it, not to the first one."""
+    token = _rounds.set(rounds)
+    try:
+        run(module)
+    finally:
+        _rounds.reset(token)
+
+
 @dataclass(eq=False)
 class _ImportedRules(MetaPathFinder):
     """A helper can import another rule before the folder loader reaches it."""
@@ -505,12 +570,19 @@ class _ImportedRules(MetaPathFinder):
     checked: str
 
     @override
-    def find_spec(self, fullname: str, path: object, target: object = None) -> None:
+    def find_spec(self, fullname: str, path: Any, target: Any = None) -> ModuleSpec | None:
         """Check local declarations, leaving module resolution to the normal finders."""
-        if fullname != self.checked:
-            file = Path(*fullname.split(".")).with_suffix(".py")
-            if file.is_file() and b"loxodrome.rules" in (source := file.read_bytes()):
-                settings.read(file, source)
+        file = Path(*fullname.split(".")).with_suffix(".py")
+        if fullname == self.checked or not file.is_file():
+            return None
+        source = file.read_bytes()
+        rounds = b"loxodrome.rules" not in source or not settings.read(file, source).subjects
+        for finder in sys.meta_path:
+            if finder is not self and (spec := finder.find_spec(fullname, path, target)):
+                if isinstance(spec.loader, SourceLoader):
+                    spec.loader.exec_module = partial(_alone, rounds, spec.loader.exec_module)  # pyrefly: ignore[method-assign]
+                return spec
+        return None
 
 
 def _import(file: Path) -> types.ModuleType:

@@ -136,3 +136,37 @@ fn either_new_import_or_a_new_field_upgrades_an_old_declaration() {
     assert_eq!(s["format"], 4);
   }
 }
+
+/// 0.1.1 has neither these units nor their operations, so it has to refuse the
+/// module at the header.
+#[test]
+fn newer_units_need_four() {
+  let source = NUMERIC
+    .replace(", each=pairs(Post, within=m(1))", "")
+    .replace("other: Post, ", "")
+    .replace("m, mm, pairs", "Slope, cm, deg, m, mm, pct, slope")
+    .replace("distance(post, other)", "mm(25)");
+  assert_eq!(written(&source, declaration(&source), Build::Normal)["format"], 3);
+  for reading in [
+    "cm(3)",
+    "mm(25) * (mm(1) / mm(2))",
+    "(mm(25) if deg(1) < deg(2) else mm(3))",
+    "mm_of(slope(mm(1), mm(20)))",
+    r#"mm(Slope(5, "pct").count("pct"))"#,
+  ] {
+    let helper = "def mm_of(grade: Slope) -> Length:\n    return grade.over(mm(500))\n\n@rule";
+    let source = source
+      .replace("@rule", helper)
+      .replace("mm(25) >=", &format!("{reading} >="));
+    assert_eq!(
+      written(&source, declaration(&source), Build::Normal)["format"],
+      4,
+      "{reading}"
+    );
+  }
+  let source = source
+    .replace("AtLeast[Length]", "AtLeast[Slope]")
+    .replace("min_mm", "min_pct")
+    .replace("mm(25)", "slope(mm(1), mm(20))");
+  assert_eq!(written(&source, declaration(&source), Build::Normal)["format"], 4);
+}
