@@ -335,10 +335,7 @@ replay-checks: combinations
 piece-checks: host-bin
 	node --experimental-strip-types tests/pieces.mjs
 
-# Keep the profiling assertions on an otherwise idle runner. The other
-# Rust test binaries run one at a time too. Tests that start threads still do.
 .PHONY: ci-rust ci-python ci-surveys ci-packages
-ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
 ci-surveys: test-typescript test-text test-geometry test-random-rules
 ci-packages: test-frozen
