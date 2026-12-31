@@ -175,6 +175,7 @@ every other case the Python code is right.
 | A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | handed over, or refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
 | A module in `rules/` that cannot be read | named by `report` and `find`, left out by `schema-change` | refused with exit 2 | A missing rule can look like a pass. `explain` names it in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
+| `profile` of a folder with only compiled rules | says that the folder has no rules | says that `lox profile` takes rules in Python | Exit 2 in both. To install `lox` would not help. No name is in the words, as `--share` and `--anonymous` promise |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |

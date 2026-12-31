@@ -347,6 +347,12 @@ pub fn rules_in(rules: &str) -> Result<(Vec<String>, Vec<String>), String> {
   Ok((modules, sources))
 }
 
+/// Whether a folder has compiled rules and no source of one.
+pub fn is_compiled(folder: &str) -> bool {
+  let flat = || files(folder, "wasm").is_ok_and(|modules| !modules.is_empty());
+  rules_in(&join(folder, "rules")).is_ok_and(|(modules, sources)| sources.is_empty() && (!modules.is_empty() || flat()))
+}
+
 /// The modules that `lox compile --out` wrote beside `schema.json`.
 fn flat(folder: &str, inside: &[String]) -> Result<Vec<String>, String> {
   let mut modules = files(folder, "wasm")?;

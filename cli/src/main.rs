@@ -155,6 +155,12 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
   }
   let name = args.first().cloned().unwrap_or_else(|| "lox".into());
   if commands::NAMES.contains(&name.as_str()) && !commands::is_here(&name) {
+    if !guide && name == "profile" && folder_to_profile(&args[1..]).is_some_and(folder::is_compiled) {
+      // The Python lox would not help. No name is in here, since --share and
+      // --anonymous promise that.
+      let why = "lox profile takes rules in Python, and this folder has only compiled ones.";
+      return refuse(&name, format, why, None);
+    }
     return hand_over(&name, format, &format!("{name} needs the Python lox."));
   }
   let mut root = commands::root(!plain);
@@ -226,6 +232,25 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
     }
     Err(Failure::Output(error)) => Err(error),
   }
+}
+
+/// The rule or folder among the words of `profile`, whose options only Python
+/// knows in full. None if they ask for help.
+fn folder_to_profile(words: &[String]) -> Option<&str> {
+  let (mut words, mut found) = (words.iter().map(String::as_str), None);
+  while let Some(word) = words.next() {
+    let is_short_for = |flag: &&str| word.len() > 2 && flag.starts_with(word);
+    if word == "--" {
+      return found.or_else(|| words.next());
+    } else if word == "-h" || is_short_for(&"--help") {
+      return None;
+    } else if !word.starts_with('-') {
+      found = found.or(Some(word));
+    } else if !word.contains('=') && !["--json", "--text", "--anonymous"].iter().any(is_short_for) {
+      words.next();
+    }
+  }
+  found
 }
 
 fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {

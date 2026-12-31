@@ -1194,6 +1194,37 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         assert "planted" not in done.stdout and ("LOX_PYTHON" in done.stderr) == (code == 2), done
 
 
+def test_profile_of_compiled_rules(tmp_path: Path) -> None:
+    """The Python lox takes none either, so nobody should be told to install it."""
+    here = _mill(tmp_path / "mill").python
+    subprocess.run([LOX, "compile", ".", "--out", "flat"], cwd=here, check=True, capture_output=True)
+    (here / "zebra/rules").mkdir(parents=True)
+    shutil.copy(here / "schema.toml", here / "zebra")
+    shutil.copy(here / "flat/bin_fill.wasm", here / "zebra/rules")
+    why = "lox: lox profile takes rules in Python, and this folder has only compiled ones.\n"
+    for python in ("off", str(LOX)):
+        for line in (
+            "profile zebra",
+            "profile flat --map map.json",
+            "profile --map map.json zebra --share out.txt",
+            "profile --json --anonymous --map=map.json zebra",
+            "profile --anon --js -- zebra",
+            "--json profile zebra --share out.txt --key key.txt",
+        ):
+            done = rust(*line.split(), cwd=here, code=2, LOX_PYTHON=python)
+            assert done.stderr == why and "zebra" not in done.stdout, line
+            assert (why[5:-1] in done.stdout) == line.startswith("--json"), line
+        assert not (here / "out.txt").exists() and not (here / "key.txt").exists()
+    # A rule in Python, one word of help and a folder without rules are still for lox.
+    (here / "empty").mkdir()
+    for line in ("profile . --map map.json", "profile zebra --help", "help profile", "profile empty", "profile"):
+        assert "needs the Python lox" in rust(*line.split(), cwd=here, code=2, LOX_PYTHON="off").stderr, line
+    (here / "zebra/rules/other.py").write_text("")
+    assert "needs the Python lox" in rust("profile", "zebra", cwd=here, code=2, LOX_PYTHON="off").stderr
+    done = rust("profile", ".", "--map", "map.json", "--share", "out.txt", cwd=here, code=0, LOX_PYTHON=str(LOX))
+    assert "bin.fill" not in done.stdout and (here / "out.txt").is_file()
+
+
 def test_what_a_handed_over_lox_starts(tmp_path: Path) -> None:
     """A rule file runs as Python, so it can start lox-rs, which hands over again."""
     pair = _mill(tmp_path)
