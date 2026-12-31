@@ -142,11 +142,13 @@ def _nameless(args: argparse.Namespace) -> int:
     """
     without = f"run the same command without {'--share' if args.share else '--anonymous'}."
     args.step, args.given, args.unbuilt = "The folder could not be read", None, 0
-    with TemporaryDirectory() as temp:
+    # The other process may end before it can tidy up, so all that it puts aside is in here.
+    with TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         said = Path(temp, "said.json")
         subprocess.run(
             [sys.executable, "-c", f"import sys; sys.path[:] = {sys.path!r}; from {__name__} import _apart; _apart()"],
             input=pickle.dumps((args, said)),
+            env=dict(os.environ, TMPDIR=temp, TEMP=temp, TMP=temp),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )

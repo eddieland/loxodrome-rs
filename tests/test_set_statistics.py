@@ -1,6 +1,7 @@
 """`lox profile FOLDER` has the names of the rules, but not in what is meant for somebody else."""
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -74,9 +75,10 @@ def park(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return folder
 
 
-def lox(park: Path, *given: str) -> subprocess.CompletedProcess[str]:
+def lox(park: Path, *given: str, temp: Path | None = None) -> subprocess.CompletedProcess[str]:
     lox = Path(".venv/bin/lox").resolve()
-    return subprocess.run([lox, *given], cwd=park, capture_output=True, text=True)
+    env = dict(os.environ, TMPDIR=str(temp)) if temp else None
+    return subprocess.run([lox, *given], cwd=park, capture_output=True, text=True, env=env)
 
 
 PROFILE = ["profile", ".", "--map", "zebramap.json"]
@@ -216,7 +218,11 @@ def test_an_odd_rule_file_says_nothing(tmp_path: Path, what: str, form: str) -> 
         "envelope": ["--json", *PROFILE, "--anonymous"],
         "share": [*PROFILE, "--share", "zebra.txt", "--text"],
     }[form]
-    done = lox(folder, *given)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    done = lox(folder, *given, temp=temp)
+    # Not even the bytecode of a rule is left.
+    assert not list(temp.rglob("*"))
     assert not SECRETS.search(done.stdout + done.stderr), done.stdout + done.stderr
     assert (done.returncode == 0) == comes_to_an_end, done.stderr
     # It was not set aside before that.
