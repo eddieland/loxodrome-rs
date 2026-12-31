@@ -106,6 +106,11 @@ def test_old_and_new_rules_report_the_same(place: Path, name: str) -> None:
         "not signed",
     )
     assert same(place, f"park.{name}.json", f"park.{name}.json")[0] == 0
+    # One of two equal findings is gone. Both reports still hold the entry.
+    said["park"]["findings"].append(said["park"]["findings"][0])
+    (place / "twice.json").write_text(json.dumps(said["park"]))
+    assert same(place, "twice.json", f"park.{name}.json")[0] == 1
+    said["park"]["findings"].pop()
     if name == "gaps":
         assert len(said["park"]["gaps"]) > 20
         return

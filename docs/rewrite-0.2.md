@@ -48,7 +48,9 @@ examples. Profiles, reports and reviews refer to them.
 
 The blocks leave out imports and examples. Import the kinds and generated
 measurements from `kinds` and every other name from `loxodrome.rules`,
-directly and without an alias.
+directly and without an alias. Most rules now need `Result`, `check` and
+`limit`, and no longer need `Measured`. If your rules import from a package,
+as in `from park.kinds import Post`, run each command from its parent.
 
 ### One limit
 
@@ -175,7 +177,7 @@ def chute_run(
 - **Reads.** Read in the old order, here the end before the start. If two
   values are missing, the first one read names the gap.
 - **Settings.** A setting takes neither `round_to` nor `exact`. Compare it as
-  the old rule did. If that said `.rounded("mm")`, keep it.
+  the old rule did. If that said `.rounded("mm")`, keep it, in a reading too.
 - **Exceptions.** `When` stays, and its limits get units too.
 - **Skips.** Each `Measured.nothing()` becomes a `Skip`. Only a rule that uses
   `emit` [says `Done()`](#findings-on-several-things) there.
@@ -588,21 +590,31 @@ python ../same.py ../before.json ../after.json
 
 import json
 import sys
+from collections import Counter
+
+PARTS = ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data")
+
+
+def entries(report, part):
+    """Count each entry, because a key can be there twice."""
+    found = report.get(part, [])
+    found = found.items() if isinstance(found, dict) else found
+    return Counter(json.dumps(one, ensure_ascii=False, sort_keys=True) for one in found)
+
 
 old, new = (json.load(open(name)) for name in sys.argv[1:])
 assert old["map_digest"] == new["map_digest"], "judge the same map with both"
 missing = old["builds"].keys() ^ new["builds"].keys()
 assert not missing, f"only one folder judged {', '.join(sorted(missing))}. See problems in its report"
 same = True
-for part in ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data", "tried"):
-    was, now = (one.get(part, []) for one in (old, new))
-    was, now = (list(one.items()) if isinstance(one, dict) else one for one in (was, now))
-    print(part, len(was), len(now))
-    for sign, these, others in (("-", was, now), ("+", now, was)):
-        for one in these:
-            if one not in others:
+for title, first, second in (("", old, new), ("tried ", old["tried"], new["tried"])):
+    for part in PARTS:
+        was, now = entries(first, part), entries(second, part)
+        print(title + part, was.total(), now.total())
+        for sign, more in (("-", was - now), ("+", now - was)):
+            for line in more.elements():
                 same = False
-                print(sign, json.dumps(one, ensure_ascii=False))
+                print(sign, line)
 print("the same" if same else "different")
 sys.exit(not same)
 ```
@@ -610,12 +622,10 @@ sys.exit(not same)
 Give both runs the same options. Put a rule that is refused back in its old form
 before you go on, because the script wants the same rules on both sides.
 
-**5. See whether the map says anything about your rule.** Two reports
-without a finding, a gap and a pass for it are equal and prove little.
-
-```sh
-grep -c "post.depth/" before.json
-```
+**5. See whether the map says anything about your rule.** Look for its key in
+`findings`, `gaps` and `passed` of `before.json`. Two reports without one of
+each are equal and prove little. Take a second map then. For a pass the
+report has the key, and the reading only if the limit is exact.
 
 **6. Compare on invented maps too.** `lox fuzz` draws maps around the
 limits. Build the old rule and hold the new one against it. This compares
@@ -652,7 +662,13 @@ cd park
 lox fuzz rules/chute_run.py --against 'cmd:python before.py ../before chute.run' --seconds 100
 ```
 
-Look at `cases` in the answer. Read [the fuzz guide](fuzz.md) before you
+If fuzz finds something, look at `check` under `failure`. Only `against` speaks
+about the rewrite. For any other, run fuzz on the old rule alone. If that
+fails too, the fault is old. Tell the owner, and go on with `--skip` and the
+name of the check. A rule that stops ends the search in any case.
+
+With `before.py` gaps and passes are compared only in step 4, so use a map that
+has some. Look at `cases` in the answer. Read [the fuzz guide](fuzz.md) before you
 trust a short run. For a rule that now says `Fail`, step 4 has to do.
 
 **7. Go on with the next file.** Commit one rule at a time. When all are

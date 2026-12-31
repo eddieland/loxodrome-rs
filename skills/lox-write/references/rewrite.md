@@ -100,21 +100,31 @@ Compare the two reports with `python same.py before.json after.json`.
 
 import json
 import sys
+from collections import Counter
+
+PARTS = ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data")
+
+
+def entries(report, part):
+    """Count each entry, because a key can be there twice."""
+    found = report.get(part, [])
+    found = found.items() if isinstance(found, dict) else found
+    return Counter(json.dumps(one, ensure_ascii=False, sort_keys=True) for one in found)
+
 
 old, new = (json.load(open(name)) for name in sys.argv[1:])
 assert old["map_digest"] == new["map_digest"], "judge the same map with both"
 missing = old["builds"].keys() ^ new["builds"].keys()
 assert not missing, f"only one folder judged {', '.join(sorted(missing))}. See problems in its report"
 same = True
-for part in ("stopped", "findings", "gaps", "passed", "pass_readings", "not_in_data", "tried"):
-    was, now = (one.get(part, []) for one in (old, new))
-    was, now = (list(one.items()) if isinstance(one, dict) else one for one in (was, now))
-    print(part, len(was), len(now))
-    for sign, these, others in (("-", was, now), ("+", now, was)):
-        for one in these:
-            if one not in others:
+for title, first, second in (("", old, new), ("tried ", old["tried"], new["tried"])):
+    for part in PARTS:
+        was, now = entries(first, part), entries(second, part)
+        print(title + part, was.total(), now.total())
+        for sign, more in (("-", was - now), ("+", now - was)):
+            for line in more.elements():
                 same = False
-                print(sign, json.dumps(one, ensure_ascii=False))
+                print(sign, line)
 print("the same" if same else "different")
 sys.exit(not same)
 ```
@@ -122,7 +132,8 @@ sys.exit(not same)
 It has to end with `the same`. Only a rule that now says `Fail` may show its
 own keys with a reason in place of the number. Give both runs the same
 options. Put a rule that is refused back in its old form before you go on. Look for your rule in
-`before.json`. A map without a finding, a gap and a pass for it proves little.
+`before.json`. A map without a finding, a gap and a pass for it proves
+little. A pass has its reading in the report only under an exact limit.
 
 Fuzz draws maps around the limits and compares findings, gaps and passes.
 It counts a new `Skip` or `Fail` as a difference. For a rule with a `Skip` save
@@ -150,7 +161,10 @@ print(json.dumps([one for one in report["findings"] if one["key"].startswith(f"{
 lox fuzz rules/bin_fill.py --against 'cmd:python before.py old bin.fill' --cases 12
 ```
 
-Give a longer search more time with `--seconds 100`.
+Give a longer search more time with `--seconds 100`. If fuzz fails, read
+`check` under `failure`. Only `against` speaks about the rewrite. For any
+other check run fuzz on the old rule. If it fails too, the fault is old.
+Report it and go on with `--skip` and the name of that check.
 
 ## What the refusals mean
 
