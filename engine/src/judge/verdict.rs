@@ -18,6 +18,7 @@ pub(super) struct Reading<'a> {
   pub value: f64,
   pub scale: f64,
   pub exact: bool,
+  pub step: f64,
 }
 
 pub(super) struct Breach {
@@ -37,7 +38,7 @@ pub(super) struct Selector {
 impl End {
   /// Each block fixes the earlier selectors. Equal offsets in its slices
   /// fix the later ones. Only this selector differs between the slices.
-  fn decisive(&self, failed: &[bool]) -> Option<Gap> {
+  pub(super) fn decisive(&self, failed: &[bool]) -> Option<Gap> {
     for selector in &self.unknown {
       let block = failed.len() / selector.prefixes;
       let stride = block / selector.choices;
@@ -71,6 +72,12 @@ impl Reading<'_> {
     crate::rule::named_count(self.value, self.scale)
   }
 
+  // A probe in a smaller unit would change the comparison. Keep the
+  // original readings for explanations, recorded passes and lox try.
+  pub(super) fn needs_detail(&self) -> bool {
+    self.exact || self.step != 1.
+  }
+
   pub(super) fn comparison(&self) -> &'static str {
     if self.unit.is_empty() {
       "count"
@@ -93,6 +100,9 @@ impl Reading<'_> {
     if measured {
       v["measured"] = number(self.count());
     }
+    if self.step != 1. {
+      v["round_to"] = number(self.step);
+    }
     if show_mode {
       v["comparison"] = self.comparison().into();
     }
@@ -110,7 +120,7 @@ impl Reading<'_> {
   // The endpoints of a band pass. A half-line can meet its interior
   // even when both the observed value and the far end pass.
   fn failure(&self, held: Held, bound: Option<&Bound>) -> Failure {
-    let low = held.limit * self.scale;
+    let low = held.threshold() * self.scale;
     if let Some((high, _)) = held.upper {
       let high = high * self.scale;
       return match bound {
@@ -145,7 +155,7 @@ impl Rule {
       }
       let mut limits = Vec::new();
       for h in ends.iter().flat_map(|e| e.choices(slot)).flatten() {
-        let mut limit = json!({"value":h.limit as i64});
+        let mut limit = json!({"value":h.threshold() as i64});
         if let Some((high, _)) = h.upper {
           limit["upper"] = json!(high as i64);
         }
@@ -192,7 +202,7 @@ impl Rule {
             continue;
           }
           failed[i] = true;
-          if loosest.is_none_or(|other| (held.limit - other.limit) * direction > 0.) {
+          if loosest.is_none_or(|other| (held.threshold() - other.threshold()) * direction > 0.) {
             loosest = Some(held);
           }
         }

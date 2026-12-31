@@ -110,7 +110,9 @@ for (const name of ["park", "repair", "partial", "drawn"]) {
         const wasm = new WebAssembly.Module(code);
         const [header] = WebAssembly.Module.customSections(wasm, "rule");
         const section = JSON.parse(new TextDecoder().decode(header));
-        assert.equal(section.format, layoutFormat);
+        assert.equal(section.format, 4);
+        assert.ok(section.rule.limit);
+        assert.equal(section.rule.verdict, undefined);
         assert.equal(section.words_of_core, 3);
         assert.equal(section.requires_optional_drawings, true);
         assert.equal(section.needs, undefined);
@@ -132,12 +134,12 @@ for (const crs of [undefined, "EPSG:4326", { flat: "park.shed" }]) {
 }
 // A previous rule cannot bind even if its remaining imports are available.
 const old = readFileSync("target/chute_drop.py.wasm");
-const format = Buffer.from('"format":3');
+const format = Buffer.from('"format":4');
 const start = old.indexOf(format);
 assert.ok(start >= 0);
 old[start + format.length - 1] = 50;
 const mismatch = await judge(read(schema), read("tests/survey/data/park.json"), [old]);
-const reason = "Rule format 2 is unsupported, rebuild for format 3.";
+const reason = "Rule format 2 is unsupported, rebuild for format 4.";
 assert.deepEqual(mismatch.stopped.map(r => r.why), [reason]);
 const file = "target/old-park.wasm";
 writeFileSync(file, old);

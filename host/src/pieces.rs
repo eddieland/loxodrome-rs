@@ -143,6 +143,13 @@ impl Pieces {
     }
   }
 
+  /// Set before cutting. Workers and merger must agree on skip recording.
+  pub fn record_skips(&mut self, yes: bool) {
+    for spec in &mut self.inputs {
+      spec.record_skips = yes;
+    }
+  }
+
   /// One dependency description per rule in report order. These name
   /// possible reads before any job has inspected a particular map.
   pub fn inputs(&self) -> &[Inputs] {
@@ -248,6 +255,10 @@ impl Pieces {
     ids.extend(checks.ids);
     let mut notes = settings::strangers(&self.profile, &ids)?;
     let (mut main, mut tried) = (Sums::new(self.record_passes), Sums::new(self.record_passes));
+    if self.inputs.iter().any(|r| r.record_skips) {
+      main.skipped = Some(vec![]);
+      tried.skipped = Some(vec![]);
+    }
     notes.extend(checks.notes);
     main.findings = checks.findings;
     for one in merged.heard {

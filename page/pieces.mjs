@@ -5,10 +5,12 @@ import { Measures, Rule, ask, together } from "./rules.mjs";
 export class Pieces {
   #inputs = [];
   #recordPasses;
+  #recordSkips;
   get inputs() { return structuredClone(this.#inputs); }
 
-  constructor(core, layout, modules, { profile = "", files = {}, times = {}, recordPasses = false } = {}) {
+  constructor(core, layout, modules, { profile = "", files = {}, times = {}, recordPasses = false, recordSkips = false } = {}) {
     this.#recordPasses = recordPasses;
+    this.#recordSkips = recordSkips;
     if (!core.inspect) throw new Error("load page/pieces.wasm for this host");
     const link = (word) => (thing, property, ...rest) => {
       core.piece_link(property);
@@ -44,6 +46,7 @@ export class Pieces {
         const rule = new Rule(this.core, layout, bytes, this.measures, { profile, file });
         this.rules.push(rule);
         const inputs = this.call("inputs", [inspect(bytes), parts, file, profile, times[id] ?? 1], rule);
+        if (recordSkips) inputs.record_skips = true;
         if (recordPasses) inputs.record_passes = true;
         const wrong = rule.check();
         if (wrong.length) throw new Error(wrong.join("\n"));
@@ -106,7 +109,7 @@ export class Pieces {
     const builds = new Map(this.rules.map(rule => [rule.facts.id, rule.build]));
     for (const one of heard) one.build = builds.get(one.id);
     const checks = this.call("validation", [this.profile, findings]);
-    return { jobs, report: together(this.core, heard, [], this.profile, { ...checks, missing_tables }, this.#recordPasses) };
+    return { jobs, report: together(this.core, heard, [], this.profile, { ...checks, missing_tables }, this.#recordPasses, this.#recordSkips) };
   }
 
   close() {

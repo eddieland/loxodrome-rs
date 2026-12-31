@@ -71,6 +71,9 @@ pub struct Inputs {
   /// Request the passing keys as well as failures. Defaults to false.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub record_passes: bool,
+  /// Include keyed skip reasons in each receipt.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub record_skips: bool,
   schema: String,
   edition: String,
   texts: Vec<String>,
@@ -120,6 +123,7 @@ pub fn inputs(
       reach_um: rule.reach.map(|v| v.ceil() as u64),
       trial: rule.settings.trial,
       record_passes: false,
+      record_skips: false,
       schema: rule.schema.digest.clone(),
       edition: stamp(&(&module.edition, file, profile, times)),
       texts: texts.into_iter().collect(),

@@ -353,7 +353,12 @@ def _text(result: Record, changes: list[Record]) -> str:
             detail = "failed" if item else "passed"
         elif kind == "finding" and "after" in entry and "before" in entry:
             old = entry["before"]
-            if old["limit"] != item["limit"] and {**old["limit"], "value": item["limit"]["value"]} == item["limit"]:
+            if (
+                "limit" in old
+                and "limit" in item
+                and old["limit"] != item["limit"]
+                and {**old["limit"], "value": item["limit"]["value"]} == item["limit"]
+            ):
                 old, item = ({**v, "limit": v["limit"]["value"]} for v in (old, item))
             detail = ", ".join(
                 f"{k} {old.get(k)} -> {item.get(k)}"
@@ -362,6 +367,8 @@ def _text(result: Record, changes: list[Record]) -> str:
             )
         elif kind == "finding":
             detail = item.get("detail")
+            if "reason" in item:
+                detail = f"{item['severity']} {item['reason']}"
             if not detail:
                 limit = item["limit"]
                 mode = f" ({limit['comparison']})" if limit.get("comparison") else ""

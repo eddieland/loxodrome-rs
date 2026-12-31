@@ -3,6 +3,97 @@
 
 use serde_json::Value;
 
+/// What the 0.1.1 rule reader can express. The writer also knows whether
+/// the code can return a decision or skip directly, without any import.
+///
+/// # Errors
+/// The first feature that requires a newer rule format.
+pub fn check_format_three(section: &Value, decisions: bool) -> Result<(), &'static str> {
+  let rule = &section["rule"];
+  if rule.get("limit").is_none() {
+    return Err("A format 3 rule needs a limit");
+  }
+  if rule.get("distance_limits").is_some() {
+    return Err("Pair distance limits need rule format 4");
+  }
+  let numbers = ["numbers", "ends"]
+    .into_iter()
+    .flat_map(|key| rule[key].as_array().into_iter().flatten());
+  if std::iter::once(&rule["limit"])
+    .chain(numbers)
+    .any(|n| n.get("round_to").is_some())
+  {
+    return Err("A rounding step needs rule format 4");
+  }
+  for read in section["reads"].as_array().into_iter().flatten() {
+    if matches!(read.as_str(), Some("near_pair" | "emit_decided")) {
+      return Err("Pair searches and emitted decisions need rule format 4");
+    }
+  }
+  if decisions {
+    return Err("A decision or skip needs rule format 4");
+  }
+  Ok(())
+}
+
+/// Finish the declaration after lowering, when the actual imports are known.
+/// Keep an older declaration only when the older host can read the result.
+pub fn finish_rule(section: &mut Value, mut reads: Vec<impl Ord + Into<String>>, decisions: bool) {
+  reads.sort_unstable();
+  section["reads"] = reads.into_iter().map(|s| Value::String(s.into())).collect();
+  if section["format"] == 3 && check_format_three(section, decisions).is_err() {
+    section["format"] = 4.into();
+  }
+}
+
+/// Distinguish map literals like the empty string in a truth test from
+/// verdict reasons. Preserve the module's text indices and format 3 bytes.
+pub fn mark_map_literals(section: &mut Value) {
+  if section["format"] == 4
+    && let Some(texts) = section.get_mut("texts").and_then(Value::as_array_mut)
+  {
+    for text in texts {
+      if text.as_str().is_some_and(|s| !valid_reason(s)) {
+        *text = serde_json::json!({"literal": text.take()});
+      }
+    }
+  }
+}
+
+/// Canonical positive ratio for a rounding step in format 4. Both components
+/// must be exact whole numbers in every host. A decimal may need wider
+/// intermediate values before cancelling common factors.
+pub fn step_ratio(count: u128, denominator: u128) -> Option<(u64, u64)> {
+  if count == 0 || denominator == 0 {
+    return None;
+  }
+  let (mut a, mut b) = (count, denominator);
+  while b != 0 {
+    (a, b) = (b, a % b);
+  }
+  let (n, d) = (count / a, denominator / a);
+  (n < 1 << 53 && d < 1 << 53).then_some((n as u64, d as u64))
+}
+
+/// A one-line reason must have ink. Ignore whitespace, formatting marks
+/// and Unicode default-ignorable characters when checking for an empty label.
+/// A joiner or variation selector inside visible text is fine.
+pub fn valid_reason(text: &str) -> bool {
+  text.len() <= 512
+    && !text
+      .chars()
+      .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
+    && text.chars().any(|ch| {
+      !ch.is_whitespace()
+        && !matches!(ch as u32,
+      0xad | 0x34f | 0x600..=0x605 | 0x61c | 0x6dd | 0x70f | 0x890..=0x891 | 0x8e2 |
+      0x115f..=0x1160 | 0x17b4..=0x17b5 | 0x180b..=0x180f | 0x200b..=0x200f |
+      0x202a..=0x202e | 0x2060..=0x206f | 0x2800 | 0x3164 | 0xfe00..=0xfe0f |
+      0xfeff | 0xffa0 | 0xfff0..=0xfffb | 0x110bd | 0x110cd | 0x13430..=0x1343f |
+      0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a | 0xe0000..=0xe0fff)
+    })
+}
+
 /// High-byte stop codes in Python and TypeScript rule modules. Use
 /// [`fault`] with the original file name. Other compilers assign their own
 /// codes.
