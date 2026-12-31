@@ -120,7 +120,7 @@ EXAMPLES = [
 
 Use `Table(posts, prefix="P:", crs="OGC:CRS84")` and `Table(slides, prefix="S:", crs="OGC:CRS84")`.
 Leave source ids and links alone. Slide 5 becomes `S:5` and its `posts = [5]` leads to `P:5`.
-A prefix is literal and counts towards the 64-character limit. For a link to a base kind, exactly one compatible table must have that source id. Two matches are ambiguous. Use the map ids for later row edits and settings that name things.
+A prefix is literal and counts towards the 64-character limit. For a link to a base kind, exactly one compatible table must have that source id. Two matches are ambiguous. Use the map ids for later row edits, settings that name things and [a choice of rows to judge](results.md#judge-only-some-rows), as in `judge.some({"post": ["P:5"]})`.
 
 Findings and gaps have `sources` in the same order as `subjects`, including repeats. For those two rows Python gives `[{"kind": "slide", "id": 5}, {"kind": "post", "id": 5}]`. Arrow stores each id as text with an `integer` flag to preserve both large numbers and strings such as `"05"`. An id with no source row, such as a missing link target, leaves a null in its place.
 

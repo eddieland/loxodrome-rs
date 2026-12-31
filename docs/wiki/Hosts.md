@@ -118,6 +118,8 @@ The schema, rows and report cross the boundary as text through one function, `ca
 
 [`run.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/run.py) goes through the same steps and calls the rule as a function. It is there to try a rule and to look at values with the tools of Python, and as the one with which the others are compared.
 
+**`Judge.some` starts on the rows you choose.** Give map ids by table, as in `judge.some({"post": ["A"]})`. The rule still sees the rest of the map. `run.py` turns the ids into thing numbers before the judgement, so the engine and the other hosts know nothing of a choice by id. The [table of cases](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md#judge-only-some-rows) says what is refused and what leaves a notice.
+
 **`Live` judges again after an edit.** Pass `record_passes=True` when constructing it to keep the current comparison keys in `live.outcome().passed`. For each judgement the engine writes down which things were read. After an edit, `Live` reruns three groups.
 
 1. each judgement that read a thing that changed,

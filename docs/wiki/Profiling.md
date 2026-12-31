@@ -37,6 +37,16 @@ Multiply a line's share of samples by the baseline time. This estimates what the
 
 The report separates rule code, measurements, engine calls, startup and overhead around the rule. Compiling the module to machine code happens once per process and has its own time.
 
+## A whole folder
+
+**This is an experiment, and it can change or go.** Give `lox profile` a folder to see what its rules ask twice on one map, and how much time sharing searches, batching or fewer modules could take away. Each number names what it counts and the one change that it limits.
+
+```bash
+lox profile park --map map.json --text
+```
+
+The report has the names of your rules, files, kinds and fields, on screen and with `--json`. To hand it on, add `--share set.txt`. That writes a new file with rule numbers and no names, and prints it for you to read first. It sends nothing. `--key key.txt` beside it keeps, for you alone, which rule has which number. With `--json`, `--anonymous` leaves the names out too. If one of these fails, it says only at which step. The same command without the option says why. Read [what the numbers say and what they cannot tell](https://github.com/eddieland/loxodrome-rs/blob/main/docs/study-set-statistics.md) before you decide anything with them.
+
 ## Back to the lines
 
 The module for a profile is built with lines in it. The source depends on the language.
