@@ -353,22 +353,24 @@ impl Yard {
     self.store.data().asked.join(" ")
   }
 
-  /// What the module answers for the post if this is its number.
-  pub(super) fn judge(&mut self, case: usize) -> String {
+  /// What `judge` gives for the post if this is its number, and the memory of
+  /// the module after it.
+  pub(super) fn answer(&mut self, case: usize) -> (i32, Vec<u8>) {
     self.store.data_mut().case = case;
     let judge = self.judged.get_typed_func::<(i32, i32), i32>(&mut self.store, "judge");
     let state = judge.unwrap().call(&mut self.store, (POST, -1)).expect("no rule traps");
     let memory = self.judged.get_memory(&mut self.store, "memory").unwrap();
-    let mut read = [0; 8];
+    (state, memory.data(&self.store).to_vec())
+  }
+
+  /// What the module answers for the post if this is its number.
+  pub(super) fn judge(&mut self, case: usize) -> String {
+    let (state, memory) = self.answer(case);
     match state {
-      0 => {
-        memory.read(&self.store, 16, &mut read).unwrap();
-        i64::from_le_bytes(read).to_string()
-      }
+      0 => i64::from_le_bytes(memory[16..24].try_into().unwrap()).to_string(),
       1 => "nothing".to_owned(),
       2 => {
-        memory.read(&self.store, 32, &mut read).unwrap();
-        let reason = i32::from_le_bytes([read[0], read[1], read[2], read[3]]);
+        let reason = i32::from_le_bytes(memory[32..36].try_into().unwrap());
         // Two in between belong to the engine.
         let reason = if reason >= 8 { reason - 2 } else { reason };
         format!("gap: {}", crate::words::REASONS[reason as usize])
