@@ -1,0 +1,14 @@
+severity = "error"
+min_bar_mm = 1500
+range = [1000, 4000]
+why = "Room for two children"
+except = [
+  { where = { age_group = "toddlers" }, min_bar_mm = 1200, max_load_kg = 100, severity = "warning" },
+]
+
+[comparison]
+min_bar_mm = "exact"
+
+[numbers]
+max_load_kg = { value = 200, why = "What the ropes hold", range = [100, 300] }
+min_seats = { value = 1, why = "A bar without seats is for climbing" }

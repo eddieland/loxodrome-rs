@@ -76,7 +76,7 @@ is a copy of the root MIT text. Check both copies after any licence change.
 * **Distance, 21 files.** The two declared benchmarks, `distance.rs`
   and `densification.rs`, plus `src/{chamfer,constants,distance,hausdorff,lib,polygon,polyline,python,surface,types}.rs`
   and `src/algorithms/{geographiclib,mod,spherical}.rs`.
-* **Rules, 36 files.** `src/{along,answer,core,declare,drawing,lib,map,measure,quantity,rule}.rs`
+* **Rules, 37 files.** `src/{along,answer,core,declare,drawing,lib,map,measure,order,quantity,rule}.rs`
   and 20 Markdown files under `src/docs/`. Rust includes those pages
   at compile time. Moving long examples there preserves source line
   numbers recorded in WebAssembly panic messages.

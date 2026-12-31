@@ -1,0 +1,160 @@
+{
+  "format": 4,
+  "words_of_core": 3,
+  "requires_optional_drawings": true,
+  "schema": "03f8da6f56b12168",
+  "words": {},
+  "measures": {},
+  "properties": [["swing", "seats"], ["swing", "load"]],
+  "kinds": [],
+  "texts": ["nobody can sit"],
+  "labels": [],
+  "files": ["rules/swing_load.py", "kinds.py"],
+  "reads": ["line_length", "number_of", "rule_also", "rule_bound", "rule_input", "search_bound"],
+  "rule": {
+    "id": "swing.load",
+    "version": 2,
+    "text": "The bar is long enough for what hung from it.",
+    "kind": "swing",
+    "link": null,
+    "limit": {
+      "name": "min_bar_mm",
+      "value": {"count": 1500, "unit": "mm", "of": "Length"},
+      "shared": null,
+      "stricter": -1,
+      "upper": null,
+      "break_at": false,
+      "why": "Room for two children",
+      "exact": true
+    },
+    "numbers": [
+      {
+        "name": "max_load_kg",
+        "of": "Weight",
+        "stricter": 1,
+        "upper": null,
+        "shared": null,
+        "break_at": false,
+        "exact": false,
+        "round_to": {"count": 5, "denominator": 2, "unit": "kg", "ties": "away_from_zero"},
+        "value": 200,
+        "why": "What the ropes hold",
+        "range": [100, 300]
+      },
+      {
+        "name": "min_seats",
+        "of": null,
+        "stricter": 0,
+        "upper": null,
+        "shared": null,
+        "break_at": false,
+        "value": 1,
+        "why": "A bar without seats is for climbing",
+        "range": null
+      }
+    ],
+    "ends": [],
+    "exceptions": [
+      {
+        "where": {"age_group": "toddlers"},
+        "limit": {"count": 1200, "unit": "mm", "of": "Length"},
+        "off": null,
+        "severity": "warning",
+        "why": null,
+        "numbers": {"max_load_kg": 100}
+      }
+    ],
+    "severity": "error",
+    "range": [1000, 4000],
+    "comparison": {"min_bar_mm": "exact"}
+  },
+  "examples": [
+    {
+      "name": "A bar half a millimeter too short",
+      "things": [
+        {
+          "kind": "swing",
+          "id": "A",
+          "values": {
+            "geometry": [[0, 0], [1.4995, 0]],
+            "seats": 1,
+            "age_group": "all",
+            "load": {"count": 150, "unit": "kg", "of": "Weight"}
+          }
+        }
+      ],
+      "expect": [
+        {
+          "on": "A",
+          "value": {"count": 1499500, "unit": "um", "of": "Length"},
+          "tolerance": {"count": 100, "unit": "um", "of": "Length"},
+          "limit": "min_bar_mm",
+          "at": [0, 0],
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "At both limits",
+      "things": [
+        {
+          "kind": "swing",
+          "id": "A",
+          "values": {
+            "geometry": [[0, 0], [1.5005, 0]],
+            "seats": 1,
+            "age_group": "all",
+            "load": {"count": 200, "unit": "kg", "of": "Weight"}
+          }
+        }
+      ],
+      "expect": []
+    },
+    {
+      "name": "One step too heavy",
+      "things": [
+        {
+          "kind": "swing",
+          "id": "A",
+          "values": {
+            "geometry": [[0, 0], [1.5005, 0]],
+            "seats": 1,
+            "age_group": "all",
+            "load": {"count": 202500, "unit": "g", "of": "Weight"}
+          }
+        }
+      ],
+      "expect": [
+        {
+          "on": "A",
+          "value": {"count": 202500, "unit": "g", "of": "Weight"},
+          "limit": "max_load_kg",
+          "at": [0, 0],
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "Nobody can sit",
+      "things": [
+        {
+          "kind": "swing",
+          "id": "A",
+          "values": {"geometry": [[0, 0], [1, 0]], "seats": 0, "age_group": "all", "load": null}
+        }
+      ],
+      "expect": []
+    },
+    {
+      "name": "Nobody tested it",
+      "things": [
+        {
+          "kind": "swing",
+          "id": "A",
+          "values": {"geometry": [[0, 0], [2, 0]], "seats": 1, "age_group": "all", "load": null}
+        }
+      ],
+      "expect": [{"on": "A", "reason": "cannot_measure"}]
+    }
+  ]
+}

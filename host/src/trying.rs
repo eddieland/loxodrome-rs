@@ -16,6 +16,9 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
+#[cfg(test)]
+mod takings_tests;
+
 use crate::running::STEP_HINT;
 use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, rule_section};
 
@@ -304,11 +307,7 @@ impl Told {
           kept.map(|(_, one)| one).collect::<Vec<_>>()
         };
         let findings: Vec<_> = (0..expect.len()).filter(|&at| is_finding(&expect[at])).collect();
-        let id = text(&example["things"][from[0]]["id"]);
-        let is_own = |at: usize| text(&expect[at]["on"]).split('/').any(|on| on == id);
-        let some = findings.iter().enumerate();
-        let some = some.filter(|&(count, &at)| count < EACH_UNKNOWN || (from.len() == 1 && is_own(at)));
-        let mut left: Vec<_> = some.map(|(_, &at)| without(at)).collect();
+        let mut left: Vec<_> = left_out(example, &findings, &from).into_iter().map(without).collect();
         if findings.len() > 1 {
           left.push(expect.iter().filter(|one| !is_finding(one)).collect());
         }
@@ -754,6 +753,18 @@ impl Told {
       println!("nothing is wrong that a machine can see{more}");
     }
   }
+}
+
+/// Which of these findings are left out one by one: the first ones, and those
+/// of a thing whose value is taken away alone.
+fn left_out(example: &Value, findings: &[usize], from: &[usize]) -> Vec<usize> {
+  let id = text(&example["things"][from[0]]["id"]);
+  let is_own = |at: usize| text(&example["expect"][at]["on"]).split('/').any(|on| on == id);
+  let some = findings.iter().enumerate();
+  some
+    .filter(|&(count, &at)| count < EACH_UNKNOWN || (from.len() == 1 && is_own(at)))
+    .map(|(_, &at)| at)
+    .collect()
 }
 
 /// Which values to take away from an example, one try after the other: the

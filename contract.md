@@ -69,9 +69,23 @@ Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
 into the rule's own `texts` (−1 for a pass), independent of map text
 numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
 and contain no control characters or line breaks. Whitespace and invisible
-formatting characters alone are empty. Every string in format 4 `texts`
-must meet these requirements, including unused entries. A map literal
-that cannot be a reason has the single key `literal`, as in
+characters alone are empty, but may stand beside visible text. These are
+the exact code points, in hexadecimal. The list is frozen for format 4.
+
+```text
+control characters and line breaks
+  0000-001F 007F-009F 2028-2029
+whitespace
+  0020 00A0 1680 2000-200A 202F 205F 3000
+invisible
+  00AD 034F 0600-0605 061C 06DD 070F 0890-0891 08E2 115F-1160 17B4-17B5
+  180B-180F 200B-200F 202A-202E 2060-206F 2800 3164 FE00-FE0F FEFF FFA0
+  FFF0-FFFB 110BD 110CD 13430-1343F 1BCA0-1BCA3 1D173-1D17A E0000-E0FFF
+```
+
+Every string in format 4 `texts` must meet these requirements, including
+unused entries. A map literal that cannot be a reason has the single key
+`literal`, as in
 `["survey missing", {"literal":""}]`. The second slot supplies an empty
 string for map comparisons. Selecting it for a failure or skip stops the
 rule. Format 3 still uses plain strings throughout.
@@ -110,7 +124,7 @@ they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
-Stable releases of the Python and npm packages share a version.
+Stable releases of the Python and the npm package share a version.
 The layout format and core revision below are independent of that number.
 
 Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
