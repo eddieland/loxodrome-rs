@@ -317,7 +317,10 @@ def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:
         assert entries().keys() == whole.keys() and all(map(len, entries().values()))
     # Another limit is another module, so the old one is not asked.
     rule = pair.python / "rules/bin_fill.py"
-    rule.write_text(rule.read_text().replace("value=800", "value=801").replace("mm(801)", "mm(802)"))
+    higher = rule.read_text().replace("mm(800), round_to", "mm(801), round_to").replace('"B", mm(801)', '"B", mm(802)')
+    higher = higher.replace('"B", [(0, 0)], level=mm(801)', '"B", [(0, 0)], level=mm(802)')
+    assert higher.count("mm(802)") == 2
+    rule.write_text(higher)
     pair.build()
     assert json.loads(pair.same(judge, 0, LOX_MODULE_CACHE=str(folder)))["findings"] == []
     # Somebody else could write there.
