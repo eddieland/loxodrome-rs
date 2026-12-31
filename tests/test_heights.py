@@ -8,12 +8,13 @@ import sys
 from contextlib import closing
 from pathlib import Path
 from textwrap import indent
+from types import ModuleType
 from typing import Any
 
 import pytest
 from loxodrome.rules import Height, SchemaError, core, m
-from loxodrome.rules.load import Use
-from loxodrome.rules.run import Map
+from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.run import Judge, Map
 
 from tests.test_plain_build import SCHEMA, compile_rule
 from tests.test_plain_park import compiled, interpreted
@@ -189,3 +190,46 @@ def test_height_setting_names_the_type_to_use(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=hint):
         core.check_plain(str(file), "")
     compile_rule(tmp_path, source.replace("allowance_m: Height", "allowance_m: Length"))
+
+
+OLD = '''from loxodrome.rules import AtMost, Length, Measured, height_at, rule
+from tests.park.kinds import Chute
+
+
+def level(chute: Chute) -> Length:
+    return READING
+
+
+@rule("chute.old", version=1, severity="error", limit=AtMost("max_level_m", Length, value=5, why="Old"))
+def old(chute: Chute) -> Measured:
+    """An old rule with the newer function."""
+    return Measured(level(chute))
+'''
+
+
+def test_an_old_rule_takes_no_free_height_for_a_length(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    for i, reading in enumerate(
+        [
+            "height_at(chute, chute.end())",
+            "height_at(chute, chute.end()) * 2",
+            "chute.geometry.height_at(chute.end())",
+            "height_at(chute, chute.end()).above_datum()",
+            "height_at(chute, chute.start()) - height_at(chute, chute.end())",
+        ]
+    ):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        source = OLD.replace("READING", reading)
+        if i > 1:
+            compile_rule(folder, source)
+            continue
+        # Loading leaves the refusal to the compile step. Python alone gives the same one.
+        with pytest.raises(AssertionError):
+            compile_rule(folder, source)
+        said = "write chute.geometry.height_at(place) with your own line for a length above the datum, or return Result"
+        assert said in capfd.readouterr().err
+        module = ModuleType("dual")
+        module.__file__ = str(folder / "dual.py")
+        exec(source, module.__dict__)
+        with pytest.raises(SchemaError, match=re.escape(said)):
+            Judge(SCHEMA, Loaded(module, folder / "dual.py"))

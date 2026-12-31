@@ -35,7 +35,7 @@ def _legacy_imports(file: Path) -> bool:
     new = (
         set(plain.UNITS)
         | {unit.kind.__name__ for unit in plain.UNITS.values()}
-        | {"area", "bearing", "Bearing", "slope"}
+        | {"area", "bearing", "Bearing", "slope", "Height", "height_at"}
     )
     new -= {"Length", "mm", "meters"}
     for _, source in core.compiler_sources(str(file)):
