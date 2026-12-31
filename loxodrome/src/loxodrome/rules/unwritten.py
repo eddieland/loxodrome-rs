@@ -185,6 +185,3 @@ def settle() -> None:
                     if int(os.stat(os.path.join(top, name)).st_mtime) == now:
                         time.sleep(max(0, now + 1 - time.time()))
                         return
-
-
-__all__ = ["Unwritten", "settle", "unwritten"]
