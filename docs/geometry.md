@@ -43,7 +43,7 @@ Use at least two distinct positions for a line. Keep longitude in [−180°, 180
 and latitude in [−90°, 90°]. Use longitude zero at a pole. Keep all vertices
 within 20 km of the first. In Python, `position()` checks the combined east
 and north offset against the same 20 km bound. An omitted or different
-coordinate system refuses the map. Flat coordinates are reserved for later.
+coordinate system refuses the map. [Flat coordinates](flat-maps.md) are planned, not built.
 
 | holds | data for one vertex | type of a height in Python |
 | --- | --- | --- |
