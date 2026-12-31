@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use loxodrome_digest::codes::{Code, Diagnostic};
 use loxodrome_digest::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -46,6 +47,11 @@ pub struct Answer {
   #[doc = "Engine findings, gaps and requested keys. Can be absent on success\nwhen there are no recorded passes."]
   pub said: Option<Value>,
   stopped: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  stop_code: Option<String>,
+  // Leave the old check readable by old mergers.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  stop_check: Option<String>,
   met: MetThere,
   #[serde(skip_serializing_if = "Option::is_none")]
   check: Option<String>,
@@ -54,6 +60,21 @@ impl Answer {
   /// The error that stopped this rule on the worker, if there was one.
   pub fn stopped(&self) -> Option<&str> {
     self.stopped.as_deref()
+  }
+
+  /// Keep the first failure for subsequent jobs. A worker predating
+  /// stop codes can only tell us that the rule stopped on its piece.
+  pub fn problem(&self) -> Option<Diagnostic> {
+    let code = self
+      .stop_code
+      .as_deref()
+      .and_then(Code::lookup)
+      .unwrap_or(Code::PieceStop);
+    self.stopped().map(|why| code.error(why))
+  }
+
+  fn stop_signature(&self) -> Option<String> {
+    self.stop_code.as_ref().map(|code| stamp(&(&self.check, code)))
   }
 
   fn signature(&self, tag: &str) -> String {
@@ -73,6 +94,7 @@ impl Answer {
 
   pub(super) fn seal(mut self, tag: &str) -> Self {
     self.check = Some(self.signature(tag));
+    self.stop_check = self.stop_signature();
     self
   }
 }
@@ -88,6 +110,8 @@ impl Job {
       missing: Vec::new(),
       said: None,
       stopped: None,
+      stop_code: None,
+      stop_check: None,
       met: MetThere::new(),
       check: None,
     }
@@ -232,6 +256,11 @@ fn check_links(rule: &Inputs) -> Result<(), String> {
 }
 #[doc = include_str!("docs/replies-finish.md")]
 pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
+  finish_diagnostic(number, rule, job, tag, error.map(|why| Code::PieceStop.error(why)))
+}
+
+/// Like [finish], retaining the worker's reason for a stopped rule.
+pub fn finish_diagnostic(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<Diagnostic>) -> Answer {
   let mut answer = finish_job(number, rule, job, error);
   session::with(|s| {
     let Some(delivery) = s.map().and_then(|map| map.delivery.as_ref()) else {
@@ -249,15 +278,16 @@ pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<St
   })
 }
 
-fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> Answer {
-  let said = judge::judge_said(number);
+fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<Diagnostic>) -> Answer {
+  let said = judge::judge_result(number);
   let met = on(number, |r| Ok(std::mem::take(&mut r.met.all))).unwrap_or_default();
-  let checked = check_links(rule).and(said);
+  let checked = check_links(rule).map_err(|e| Code::PieceStop.error(e)).and(said);
   let mut said = match (error, checked) {
     (None, Ok(said)) => said,
     (Some(why), _) | (_, Err(why)) => {
       let mut a = job.gap("stopped", vec![]);
-      a.stopped = Some(why);
+      a.stopped = Some(why.message);
+      a.stop_code = Some(why.code.id().to_owned());
       return a;
     }
   };
@@ -328,13 +358,19 @@ pub struct Heard {
   /// Failure that stopped the rule, if any. Discard partial conclusions.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub why: Option<String>,
+  /// Reason for the first stop, independent of any individual job's gap.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub code: Option<&'static str>,
   #[serde(skip)]
   met: MetThere,
 }
 impl Heard {
   fn add(&mut self, answer: &Answer, job: &Job, piece: &Manifest, rule: &Inputs) {
-    if let Some(why) = &answer.stopped {
-      self.why.get_or_insert_with(|| why.clone());
+    if self.why.is_none()
+      && let Some(problem) = answer.problem()
+    {
+      self.code = Some(problem.code.id());
+      self.why = Some(problem.message);
     }
     for (&at, &off) in &answer.met {
       let before = self.met.entry(at).or_insert(off);
@@ -451,7 +487,7 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       };
       if answer
         .as_ref()
-        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(tag)))
+        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(tag)) || a.stop_check != a.stop_signature())
       {
         return Err("changed answer".into());
       }

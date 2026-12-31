@@ -45,6 +45,8 @@ export interface Answer {
   code?: string;
   missing: string[];
   stopped: string | null;
+  stop_code?: string;
+  stop_check?: string;
   said: Said | null;
 }
 export interface Receipt {

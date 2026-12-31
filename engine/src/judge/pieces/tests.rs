@@ -433,3 +433,26 @@ fn a_measurement_cannot_hide_a_search() {
       .contains("reach")
   );
 }
+
+#[test]
+fn a_stopped_job_keeps_its_gap_and_the_rules_reason_separate() {
+  let layout = schema();
+  let (number, rule) = line_rule(&layout);
+  let rules = std::slice::from_ref(&rule);
+  let layout = layout.to_string();
+  let data = json!({"crs":"OGC:CRS84","line":[{"id":"mower","plan":[[0,0,null],[900000,0,null]]}]});
+  let parts = cut(&layout, &data.to_string(), rules, &[vec![], vec![]], 100).unwrap();
+  let piece = &parts.plan.pieces[0];
+  let mut work = prepare(&layout, rules, piece, &parts.rows[0]).unwrap();
+  begin(number, &rule).unwrap();
+  let error = loxodrome_digest::codes::Code::Trap.error("mower stopped");
+  let answer = finish_diagnostic(number, &rule, &piece.jobs[0], piece.tag(), Some(error));
+  assert_eq!(answer.code.as_deref(), Some("G024"));
+  work.receipt.answers.push(answer);
+  crate::session::drop_map(work.map);
+  let received = serde_json::from_value(json!(work.receipt)).unwrap();
+  let merged = merge(&[number], rules, &parts.plan, vec![received]).unwrap();
+  assert_eq!(merged.heard[0].why.as_deref(), Some("mower stopped"));
+  assert_eq!(merged.heard[0].code, Some("S018"));
+  crate::judge::drop_rule(number);
+}

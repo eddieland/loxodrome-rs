@@ -1,6 +1,6 @@
 // Compiled rules from any language, with page/pieces.wasm. All state needed
 // by another process is ordinary JSON. The row strings must stay intact.
-import { Measures, Rule, ask, together } from "./rules.mjs";
+import { Measures, Rule, ask, diagnostic, together } from "./rules.mjs";
 
 export class Pieces {
   #inputs = [];
@@ -90,10 +90,10 @@ export class Pieces {
             }
           }
         } catch (error) {
-          stopped = error.message || String(error);
+          stopped = [error.message || String(error), error.code ?? diagnostic(this.core, "Start")];
         }
-        const answer = this.call("finish", [inputs, job, piece.tag, stopped], rule);
-        stopped = answer.stopped;
+        const answer = this.call("finish_diagnostic", [inputs, job, piece.tag, stopped], rule);
+        stopped = answer.stopped && [answer.stopped, answer.stop_code];
         receipt.answers.push(answer);
       }
       return receipt;

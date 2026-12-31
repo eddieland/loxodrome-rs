@@ -296,6 +296,13 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
       },
     )),
     "piece_begin" => answer(two(given).and_then(|rule| pieces::begin(number, &rule))),
+    "piece_finish_diagnostic" => {
+      type JobResult = (Inputs, Job, String, Option<(String, String)>);
+      answer(two(given).map(|(rule, job, tag, stopped): JobResult| {
+        let error = stopped.map(|(message, code)| Code::lookup(&code).unwrap_or(Code::PieceStop).error(message));
+        pieces::finish_diagnostic(number, &rule, &job, &tag, error)
+      }))
+    }
     "piece_finish" => answer(
       two(given).map(|(rule, job, tag, error): (Inputs, Job, String, Option<String>)| {
         pieces::finish(number, &rule, &job, &tag, error)

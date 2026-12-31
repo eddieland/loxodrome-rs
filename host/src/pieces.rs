@@ -187,7 +187,10 @@ impl Pieces {
       let i = index(group[0].0);
       let rule = &mut self.rules[i];
       let spec = &self.inputs[i];
-      let mut stopped = pieces::begin(rule.number, spec).and_then(|()| rule.start()).err();
+      let mut stopped = pieces::begin(rule.number, spec)
+        .and_then(|()| rule.start())
+        .map_err(|e| crate::Code::Start.error(e))
+        .err();
       rule.asked = Asked {
         things: group.len(),
         ..Asked::default()
@@ -201,13 +204,13 @@ impl Pieces {
             if other != crate::NEXT
               && let Err(why) = rule.one(first, other)
             {
-              stopped = Some(why.message);
+              stopped = Some(why);
               break;
             }
           }
         }
-        let a = pieces::finish(rule.number, spec, job, manifest.tag(), stopped.clone());
-        stopped = a.stopped().map(str::to_owned);
+        let a = pieces::finish_diagnostic(rule.number, spec, job, manifest.tag(), stopped.clone());
+        stopped = a.problem();
         work.receipt.answers.push(a);
       }
     }
@@ -264,9 +267,7 @@ impl Pieces {
     for one in merged.heard {
       let sums = if one.trial { &mut tried } else { &mut main };
       if let Some(why) = one.why {
-        sums
-          .stopped
-          .push(json!({"rule":one.id,"why":why, "code":crate::Code::PieceStop.id()}));
+        sums.stopped.push(json!({"rule":one.id,"why":why, "code":one.code}));
       } else {
         sums.add(one.said);
         notes.extend(one.notes.into_iter().map(|text| (one.id.clone(), text)));
