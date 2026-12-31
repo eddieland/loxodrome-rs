@@ -71,6 +71,8 @@ A witness from `.show(...)` stays on either answer.
 When comparing a port with [`lox fuzz`](docs/fuzz.md), check the completed
 map count, schema refusals and any unreached exceptions. Leave out `--cases` to let fuzz
 include later exception cases. An incomplete search proves no pass.
+For [drawing targets](docs/fuzz.md#how-a-comparison-becomes-a-drawing), rebuild both versions.
+Keep Rust source beside its settings. Check the five probes per number in the report.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
