@@ -12,7 +12,7 @@ lox profile park --map map.json --share set.txt
 
 Work where the imports start. The first names your rules, files, kinds and fields, and so does `--json`. The second writes a new file without names for somebody else, prints it for you to read, and sends nothing. Rule 1 is the dearest. `--key key.txt` beside it writes, for you alone, which rule has which number.
 
-**What a file without names still gives away:** how many rows each judged kind has, how dense things lie, what kind of check each rule is (from the words it asks), which rules look for the same things, and how many judgements broke off on a gap.
+**What a file without names still gives away:** how many things the map has and how many rows each judged kind, how long each rule takes, how many rules did not build, how dense things lie, what kind of check each rule is, which rules look for the same things, and how many judgements broke off on a gap.
 
 ## What it counts
 
@@ -30,14 +30,14 @@ For the second line a thing and all places on it are one origin. The dearest sea
 
 The 45 rules take 290 ± 8 ms on 6,144 things. Four of them stop there by design. The camp's 25 rules, written as several people might, take 196 ± 1 ms on 19,848 things. To repeat the park: `make bench`, then `make profile rule=tests/park map=target/bench/large.json`. For the camp and the posts below: `git checkout 5582f1114437 -- bench/camp bench/posts.py`.
 
-| What is counted | Park | Camp |
+| What is counted, in ms | Park | Camp |
 | --- | ---: | ---: |
-| All searches | 36.0 ms (12%) | 109 ms (56%) |
-| Searches from one thing that one search could answer | 22.6 ms (7.8%) | 86.7 ms (44%) |
-| Of these, the same question again: easy to gain | 9.4 ms (3.2%) | 21.7 ms (11%) |
-| Crossings between rules and engine | 14.5 ms (5.0%) | 7.8 ms (4.0%) |
-| All but searches, measurements, reads, starts and reports | 103 ms (36%) | 72.2 ms (37%) |
-| All module starts but the quickest | 1.5 ms (0.5%) | 0.6 ms (0.3%) |
+| All searches | 36.0 (12%) | 109 (56%) |
+| Searches from one thing that one search could answer | 22.6 (7.8%) | 86.7 (44%) |
+| Of these, the same question again: easy to gain | 9.4 (3.2%) | 21.7 (11%) |
+| Crossings between rules and engine | 14.5 (5.0%) | 7.8 (4.0%) |
+| All but searches, measurements, reads, starts and reports | 103 (36%) | 72.2 (37%) |
+| All module starts but the quickest | 1.5 (0.5%) | 0.6 (0.3%) |
 
 **Measuring takes half of the park's time**, and none of these changes touches it. What is easy to gain is nearly all in `post.clear` with `post.room`.
 
@@ -57,7 +57,7 @@ Two rules joined by hand on the branch `design/next-compiler` saved 47% and 56% 
 
 ## How it measures
 
-Clean runs without counters take turns with runs that have a clock around each engine word, less the clock's own cost. A rule's own code is what remains, so it holds the errors of all parts. Each limit has twice its noise added. A `?` marks a time within its noise. If the runs differ by more than 10%, each line says `cannot tell`. Most runs at 100,000 posts did. An ordinary judge runs no new code, and tests compare its answers with those of a counted run.
+Clean runs take turns with runs that have a clock around each engine word, less its own cost. A rule's own code is what remains, with the errors of all parts. Each limit has twice its noise added. A `?` marks a time within its noise. If the runs differ by more than 10%, each line says `cannot tell`. Most runs at 100,000 posts did. An ordinary judge does not count. It took 98.9 ms at 10,000 posts, and 99.0 ms without this work. Tests compare its answers with those of a counted run.
 
 ## What the numbers cannot tell
 
