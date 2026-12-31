@@ -44,22 +44,7 @@ pub(super) fn decode(text: &str, map: &super::Map) -> Result<Input, String> {
       }
     }
     let table = if let Value::Array(rows) = v {
-      Some(
-        rows
-          .into_iter()
-          .map(|row| match row {
-            Value::Object(mut values) => Drawn {
-              id: values.remove("id").unwrap_or_default(),
-              values,
-              ..Drawn::default()
-            },
-            other => Drawn {
-              malformed: Some(Box::new(other)),
-              ..Drawn::default()
-            },
-          })
-          .collect(),
-      )
+      Some(rows.into_iter().map(Drawn::from).collect())
     } else {
       None
     };
