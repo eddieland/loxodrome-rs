@@ -115,9 +115,32 @@
           "about": "What hung from it as a test."
         }
       ]
+    },
+    {
+      "name": "mat",
+      "class": "Mat",
+      "number": 2,
+      "about": "It lies below a swing.",
+      "is": [],
+      "properties": [
+        {
+          "number": 7,
+          "name": "geometry",
+          "type": "polygon",
+          "unit": null,
+          "optional": false,
+          "choices": null,
+          "link": "",
+          "at_least": 0,
+          "reverse_of": null,
+          "about": "What it covers, if anybody drew it.",
+          "required": false,
+          "severity": "error"
+        }
+      ]
     }
   ],
-  "digest": "981a5e89e111653a",
+  "digest": "03f8da6f56b12168",
   "words": {},
   "measures": {
     "sag": {

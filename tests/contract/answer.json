@@ -1,5 +1,5 @@
 {
-  "answers": {"measured": 0, "end of call": 1, "no verdict": 2},
+  "answers": {"measured": 0, "end of call": 1, "no verdict": 2, "pass": 3, "failure": 4, "skip": 5},
   "memory": {
     "value": 16,
     "place": 24,

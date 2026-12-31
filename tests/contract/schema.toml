@@ -49,6 +49,13 @@ unit = "kg"
 may_be_none = true
 about = "What hung from it as a test."
 
+[kind.Mat]
+about = "It lies below a swing."
+
+[kind.Mat.geometry]
+holds = "polygon"
+about = "What it covers, if anybody drew it."
+
 [measure.sag]
 about = "How far its bar bends."
 takes = { swing = "Swing", seats = "whole number" }

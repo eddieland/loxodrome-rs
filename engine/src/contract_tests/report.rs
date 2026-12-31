@@ -2,7 +2,8 @@
 //! broken promise of the data, and a map that is kept.
 
 use super::*;
-use crate::judge::{judge_gap, judge_passes, judge_reads, judge_said, result_key};
+use crate::judge::{judge_decided, judge_gap, judge_passes, judge_reads, judge_said, judge_skips, result_key};
+use crate::session::rule_also;
 
 /// The names in an object, sorted.
 fn names(value: &Value) -> Vec<&str> {
@@ -30,6 +31,74 @@ fn a_finding_has_the_fields_that_reports_are_read_by() {
       "limit": {"name": "min_room_mm", "value": 1200, "where": {}, "certain": true, "alternatives": []},
     })
   );
+}
+
+/// Judge the swing by the rule of format 4 with this load on 1.6 m.
+fn loaded(rule: i32, grams: f64) {
+  let first = thing("S");
+  judge_begin(rule, first);
+  judge_at(rule, first, 0);
+  rule_also(0, grams);
+  judge_measured(rule, 1_600_000.4, -1);
+}
+
+#[test]
+fn a_finding_beside_an_exact_limit_says_how_it_was_compared() {
+  let rule = open(&load()).unwrap();
+  yard();
+  loaded(rule, 203_000.0);
+  let one = judge_said(rule).unwrap()["findings"][0].clone();
+  assert_eq!((&one["measured"], &one["unit"]), (&json!(202.5), &json!("kg")));
+  assert_eq!(
+    one["limit"],
+    json!({
+      "name": "max_load_kg", "value": 200, "where": {}, "certain": true, "alternatives": [],
+      "comparison": "rounded", "round_to": 2.5,
+    })
+  );
+  let mut section = load();
+  section["rule"]["limit"]["value"]["count"] = json!(2000);
+  let rule = open(&section).unwrap();
+  loaded(rule, 0.0);
+  let one = judge_said(rule).unwrap()["findings"][0].clone();
+  assert_eq!(one["measured"], json!(1600.0004));
+  assert_eq!(one["limit"]["comparison"], "exact");
+}
+
+#[test]
+fn a_pass_beside_an_exact_limit_tells_its_readings() {
+  let rule = open(&load()).unwrap();
+  yard();
+  assert_eq!(judge_passes(rule, 1), 0);
+  loaded(rule, 201_000.0);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["passed"], json!(["swing.load/S"]));
+  assert_eq!(
+    said["pass_readings"],
+    json!([{"key": "swing.load/S", "readings": [
+      {"name": "min_bar_mm", "sense": "at_least", "comparison": "exact", "measured": 1600.0004, "unit": "mm",
+       "limits": [{"value": 1500}]},
+      {"name": "max_load_kg", "sense": "at_most", "comparison": "rounded", "measured": 200, "unit": "kg",
+       "round_to": 2.5, "limits": [{"value": 200}]},
+    ]}])
+  );
+}
+
+#[test]
+fn a_skip_is_told_with_its_reason_if_somebody_asks() {
+  let rule = open(&load()).unwrap();
+  yard();
+  let first = thing("S");
+  for asked in [0, 1] {
+    assert_eq!(judge_skips(rule, asked), 0);
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    assert_eq!(judge_decided(rule, 5, 0, -1), 0);
+    let said = judge_said(rule).unwrap();
+    let wanted = json!([{"rule": "swing.load", "key": "swing.load/S", "subjects": ["S"], "reason": "nobody can sit"}]);
+    assert_eq!(said.get("skipped"), (asked == 1).then_some(&wanted));
+    assert_eq!((&said["findings"], &said["gaps"]), (&json!([]), &json!([])));
+  }
 }
 
 #[test]

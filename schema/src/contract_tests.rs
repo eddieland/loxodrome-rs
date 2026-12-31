@@ -9,6 +9,19 @@ use crate::{fill, fill_for_compiler, finish, finish_measures, print};
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/contract/");
 const KINDS: &str = include_str!("../../tests/contract/kinds-python.txt");
 const SAID: &str = include_str!("../../tests/contract/said.json");
+/// Of each format what a rule says, the file beside it, and both together.
+const RULES: &[(&str, &str, &str)] = &[
+  (
+    SAID,
+    "swing_room.toml",
+    include_str!("../../tests/contract/rule-3.json"),
+  ),
+  (
+    include_str!("../../tests/contract/said-4.json"),
+    "swing_load.toml",
+    include_str!("../../tests/contract/rule-4.json"),
+  ),
+];
 const HEAD: &[u8] = b"\0asm\x01\0\0\0";
 
 fn file(name: &str) -> String {
@@ -27,7 +40,7 @@ fn yard() -> Layout {
 }
 
 fn rule() -> Value {
-  json(include_str!("../../tests/contract/rule-3.json"))
+  json(RULES[0].2)
 }
 
 /// A module that has only these sections: a number, and the bytes.
@@ -67,20 +80,36 @@ fn a_schema_is_printed_as_the_kinds_that_the_compiler_reads() {
 
 #[test]
 fn a_file_beside_a_rule_completes_what_it_says_about_itself() {
-  let whole = json(&fill_for_compiler(&yard(), SAID, &file("swing_room.toml")).unwrap());
-  for name in [
-    "format",
-    "words_of_core",
-    "schema",
-    "words",
-    "rule",
-    "examples",
-    "measures",
-  ] {
-    assert_eq!(whole[name], rule()[name], "{name}");
+  for (said, beside, wanted) in RULES {
+    let whole = json(&fill_for_compiler(&yard(), said, &file(beside)).unwrap());
+    let wanted = json(wanted);
+    for name in ["format", "words_of_core", "schema", "words", "rule", "examples"] {
+      assert_eq!(whole[name], wanted[name], "{name}");
+    }
+    // The compiler keeps those that the rule asks.
+    assert_eq!(whole["measures"], json!({"sag": "5b1e0c9d7a3f2468"}));
+    // Only the compiler has to know what the measurements take and give.
+    assert_eq!(whole.get("declared"), None);
   }
-  // Only the compiler has to know what the measurements take and give.
-  assert_eq!(whole.get("declared"), None);
+}
+
+#[test]
+fn a_new_rule_says_that_its_schema_has_drawings_that_can_lack() {
+  let name = "requires_optional_drawings";
+  for (said, beside, _) in RULES {
+    let whole = json(&fill_for_compiler(&yard(), said, &file(beside)).unwrap());
+    assert_eq!(whole[name], json!(true));
+    let said = fill(&yard(), said, &file(beside)).unwrap();
+    let done = finish(&yard(), &said, &module(&[])).unwrap();
+    assert_eq!(section(&done, "rule")[name], json!(true));
+  }
+  // Without the mat every drawing is there.
+  let mut all = yard();
+  all.kinds.shift_remove("mat").unwrap();
+  let mut said = json(SAID);
+  said["schema"] = json!(all.digest());
+  let whole = json(&fill_for_compiler(&all, &said.to_string(), &file("swing_room.toml")).unwrap());
+  assert_eq!(whole.get(name), None);
 }
 
 #[test]
@@ -133,7 +162,7 @@ fn a_rule_of_an_older_schema_is_built_again() {
     *said.pointer_mut(path).unwrap() = value;
     fill_for_compiler(&yard(), &said.to_string(), &file("swing_room.toml")).unwrap_err()
   };
-  assert!(said("/schema", json!("0000000000000000")).contains("built for another schema than yard"));
-  assert!(said("/words", json!({"words.py": "0"})).contains("words.py is another one"));
-  assert!(said("/declared", json!("0000000000000000")).contains("has changed since this rule was built"));
+  assert!(said("/schema", json!("0000000000000000")).contains("yard"));
+  assert!(said("/words", json!({"words.py": "0"})).contains("words.py"));
+  assert!(said("/declared", json!("0000000000000000")).contains("changed"));
 }

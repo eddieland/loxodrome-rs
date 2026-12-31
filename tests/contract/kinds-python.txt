@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from loxodrome.rules import GeoLine, GeoPoint, Length, Line, Links, Point, Quantity, Schema, link, measurement, reverse, value
+from loxodrome.rules import Area, GeoLine, GeoPoint, GeoPolygon, Length, Line, Links, Point, Quantity, Schema, link, measurement, reverse, value
 
 SCHEMA = Schema("yard", version=3, limits_by=("age_group",))
 
@@ -44,6 +44,13 @@ class Swing(Line):
 
     load: Weight | None = value(unit="kg")
     "What hung from it as a test."
+
+
+class Mat(Area):
+    """It lies below a swing."""
+
+    geometry: GeoPolygon | None = value()
+    "What it covers, if anybody drew it."
 
 
 @measurement

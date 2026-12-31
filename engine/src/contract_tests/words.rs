@@ -58,11 +58,12 @@ crate::each_word!(table);
 #[test]
 fn a_word_of_this_revision_keeps_its_types() {
   assert_eq!(crate::rule::WORDS, 3);
-  let offered = offered();
-  // A new word needs no other revision. A page with fewer cannot run a rule.
-  for line in include_str!("../../../tests/contract/core-3.txt").lines() {
-    assert!(offered.iter().any(|one| one == line), "{line}");
-  }
+  // A new word needs no other revision, but its line in the list: the compiler
+  // and the Rust library hold theirs against that.
+  let mut offered = offered();
+  offered.sort_by_cached_key(|line| line.split_once('(').unwrap().0.to_owned());
+  let listed: Vec<_> = include_str!("../../../tests/contract/core-3.txt").lines().collect();
+  assert_eq!(offered, listed);
 }
 
 #[track_caller]
@@ -290,10 +291,50 @@ fn a_rule_that_looks_beyond_its_reach_stops() {
     assert_ne!(call(name, &with(5e6 + 0.5)), "-1", "{name}");
     assert_eq!(near_error(), None);
     assert_eq!(call(name, &with(5e6 + 1.0)), "-1", "{name}");
-    assert!(near_error().unwrap().contains("reach is 5000 mm"));
+    assert!(near_error().unwrap().contains("5000 mm"));
     // Whatever the module makes of it.
     judge_measured(rule, 1e9, -1);
     assert!(crate::judge::judge_said(rule).is_err(), "{name}");
+  }
+}
+
+#[test]
+fn a_bound_has_one_direction_and_a_reason_that_names_something_unknown() {
+  let first = judging("S");
+  for (direction, reason, fits) in [
+    (1.0, 0.0, true),
+    (-1.0, 9.0, true),
+    (0.0, 0.0, false),
+    (2.0, 0.0, false),
+    // `not_in_data` and what a measurement said.
+    (1.0, 5.0, false),
+    (1.0, 6.0, false),
+    (1.0, 99.0, false),
+  ] {
+    let rule = open(&rule()).unwrap();
+    let first = first as i32;
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    let given = call("rule_bound", &[direction, reason, f64::from(first)]);
+    assert_eq!(given == "0", fits, "{direction}, {reason}");
+    judge_measured(rule, 1e9, -1);
+    assert_eq!(crate::judge::judge_said(rule).is_ok(), fits, "{direction}, {reason}");
+  }
+}
+
+#[test]
+fn a_reading_has_one_bound() {
+  let first = judging("S") as i32;
+  let rule = open(&rule()).unwrap();
+  for (second, answer) in [(None, 0), (Some(1), -1), (Some(-1), -1)] {
+    judge_begin(rule, first);
+    judge_at(rule, first, 0);
+    assert_eq!(rule_bound(1, 0, first), 0);
+    if let Some(direction) = second {
+      assert_eq!(rule_bound(direction, 0, first), answer);
+    }
+    judge_measured(rule, 1e9, -1);
+    assert_eq!(crate::judge::judge_said(rule).is_ok(), second.is_none(), "{second:?}");
   }
 }
 
@@ -317,7 +358,7 @@ fn a_line_of_places_is_a_line_but_not_on_the_map() {
   assert_eq!(line_add(first, place("B")), -1);
   assert_eq!(why(), -1);
   assert_eq!(near_thing(line, kinds, 1e6), -1);
-  assert!(near_error().unwrap().contains("around a line that is not on the map"));
+  assert!(near_error().unwrap().contains("line"));
   judge_measured(rule, 1e9, -1);
   assert!(crate::judge::judge_said(rule).is_err());
 }

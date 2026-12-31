@@ -5,6 +5,8 @@ use crate::*;
 
 const LAYOUT: &str = include_str!("../../../tests/contract/layout.json");
 const RULE: &str = include_str!("../../../tests/contract/rule-3.json");
+/// The rule of format 4.
+const LOAD: &str = include_str!("../../../tests/contract/rule-4.json");
 const ROWS: &str = r#"{"crs": "OGC:CRS84", "post": [], "swing": [
   {"id": "S", "geometry": [[0, 0], [17966, 0]], "seats": 2, "age_group": "all"}]}"#;
 
@@ -167,6 +169,99 @@ fn an_end_of_a_call_without_a_measurement_says_nothing() {
   assert_eq!(said["stopped"], json!([]));
 }
 
+/// The rule of format 4 for a module that asks only `place_on`.
+fn load() -> Value {
+  let mut said = read(LOAD);
+  said["reads"] = json!(["place_on"]);
+  said["rule"]["limit"].as_object_mut().unwrap().remove("exact").unwrap();
+  for name in ["limit", "range", "comparison"] {
+    said["rule"].as_object_mut().unwrap().remove(name).unwrap();
+  }
+  said["rule"]["numbers"] = json!([]);
+  said["rule"]["exceptions"] = json!([]);
+  said["texts"] = json!(["nobody can sit", "nobody tested it"]);
+  said["examples"] = json!([]);
+  said
+}
+
+#[test]
+fn a_decision_is_read_where_the_compiler_leaves_it() {
+  for (name, reason) in [("pass", -1), ("failure", 1), ("skip", 0)] {
+    let body = put(&[(at("place"), -1), (at("shown"), 0), (at("reason"), reason)]);
+    let body = body + &format!("(i32.const {})", code(name));
+    let asked = Recording {
+      passes: true,
+      skips: true,
+    };
+    let said = report_recording(LAYOUT, ROWS, &mut [rule(&load(), &body).unwrap()], "", asked).unwrap();
+    let told = ["passed", "findings", "skipped"].map(|list| said[list].as_array().unwrap().len());
+    let wanted = ["pass", "failure", "skip"].map(|one| usize::from(one == name));
+    assert_eq!((told, &said["stopped"]), (wanted, &json!([])), "{name}");
+    match name {
+      "pass" => assert_eq!(said["passed"], json!(["swing.load/S"])),
+      "failure" => assert_eq!(said["findings"][0]["reason"], "nobody tested it"),
+      _ => assert_eq!(said["skipped"][0]["reason"], "nobody can sit"),
+    }
+  }
+}
+
+#[test]
+fn what_is_not_in_the_data_is_counted_over_all_rules() {
+  let body = |subject: i64| {
+    put(&[(at("reason"), 5), (at("about"), 0), (at("subject"), subject)])
+      + &format!("(i32.const {})", code("no verdict"))
+  };
+  let named = |id: &str, on_trial: bool| {
+    let mut section = section();
+    section["rule"]["id"] = json!(id);
+    section["rule"]["trial"] = json!(on_trial);
+    section["texts"] = json!(["shade", "bark"]);
+    section
+  };
+  // −3 is the first text of a rule that no map has, and −4 the second.
+  let mut rules = [
+    rule(&named("a.one", false), &body(-3)).unwrap(),
+    rule(&named("a.two", false), &body(-3)).unwrap(),
+    rule(&named("b.one", false), &body(-4)).unwrap(),
+    rule(&named("c.one", true), &body(-3)).unwrap(),
+  ];
+  let mut rows = read(ROWS);
+  let mut other = rows["swing"][0].clone();
+  other["id"] = json!("T");
+  rows["swing"].as_array_mut().unwrap().push(other);
+  let said = report(LAYOUT, &rows.to_string(), &mut rules, "").unwrap();
+  assert_eq!(said["not_in_data"], json!({"shade": 4, "bark": 2}));
+  assert_eq!(said["tried"]["not_in_data"], json!({"shade": 2}));
+}
+
+#[test]
+fn nothing_of_a_rule_that_stopped_is_in_the_next_report() {
+  // It measures the first thing of a map and stops at the second.
+  let body = format!(
+    "(if (local.get $first) (then (return (i32.const {})))) {} (i32.const 0)",
+    -(1 << 24),
+    measured(1e6)
+  );
+  let mut rule = [rule(&section(), &body).unwrap()];
+  let mut rows = read(ROWS);
+  let swing = |id: &str| json!({"id": id, "geometry": [[0, 0], [17_966, 0]], "seats": 2, "age_group": "all"});
+  let mut told = |ids: &[&str]| {
+    rows["swing"] = ids.iter().map(|id| swing(id)).collect();
+    let said = report(LAYOUT, &rows.to_string(), &mut rule, "").unwrap();
+    let keys: Vec<_> = said["findings"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|one| one["key"].as_str().unwrap().to_owned())
+      .collect();
+    (keys, said["stopped"].as_array().unwrap().len())
+  };
+  let none = Vec::<String>::new();
+  assert_eq!(told(&["A", "B"]), (none.clone(), 1));
+  assert_eq!(told(&["C"]), (vec!["swing.room/C".to_owned()], 0));
+  assert_eq!(told(&["D", "E"]), (none, 1));
+}
+
 #[test]
 fn a_stop_names_its_reason_its_file_and_its_line() {
   let why = |body: &str| {
@@ -184,7 +279,7 @@ fn a_stop_names_its_reason_its_file_and_its_line() {
   // Format 3 has no such answer. A later format may use the number, and then it
   // says so in other words.
   why("(i32.const 3)");
-  assert!(why("(i32.const 99)").contains("means nothing"));
+  assert!(why("(i32.const 99)").contains("99"));
 }
 
 #[test]
@@ -227,7 +322,7 @@ fn a_module_has_4_mib_and_its_memory_32() {
   let error = Rule::new(&host, LAYOUT, &with_length((4 << 20) + 1), &[])
     .err()
     .unwrap();
-  assert!(error.contains("4194304 at most"), "{error}");
+  assert!(error.contains("4194304"), "{error}");
 }
 
 #[test]

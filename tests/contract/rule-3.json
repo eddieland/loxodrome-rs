@@ -1,7 +1,7 @@
 {
   "format": 3,
   "words_of_core": 3,
-  "schema": "981a5e89e111653a",
+  "schema": "03f8da6f56b12168",
   "words": {},
   "measures": {"sag": "5b1e0c9d7a3f2468"},
   "properties": [["swing", "seats"], ["swing", "age_group"]],

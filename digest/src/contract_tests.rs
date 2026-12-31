@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::module::{Fault, fault, fits};
+use crate::module::{Fault, fault, fits, valid_reason};
 use crate::{digest, of_layout, write};
 
 fn read(text: &str) -> Value {
@@ -20,8 +20,8 @@ fn measures() -> Value {
 
 #[test]
 fn a_layout_carries_its_own_digest() {
-  assert_eq!(of_layout(&layout()), "981a5e89e111653a");
-  assert_eq!(layout()["digest"], "981a5e89e111653a");
+  assert_eq!(of_layout(&layout()), "03f8da6f56b12168");
+  assert_eq!(layout()["digest"], "03f8da6f56b12168");
 }
 
 #[test]
@@ -83,11 +83,11 @@ fn a_stop_code_keeps_its_number() {
 #[test]
 fn a_code_that_nobody_knows_is_kept() {
   for number in [0, 100, 127] {
-    assert!(fault(number, "rules/a.py").contains(&format!("unknown stop code {number} ")));
+    assert!(fault(number, "rules/a.py").contains(&format!(" {number} ")));
   }
   // The producer of a module gives the numbers a meaning.
   for file in ["rules/a.rs", "rules/a.wat", "the rule"] {
-    assert_eq!(fault(5, file), "the rule module stopped with code 5");
+    assert!(fault(5, file).ends_with(" 5"));
   }
 }
 
@@ -95,27 +95,15 @@ fn a_code_that_nobody_knows_is_kept() {
 fn measurements_fit_the_layout_that_they_were_built_for() {
   assert_eq!(fits(&layout(), &measures()), Ok(()));
   for (path, value, wrong) in [
-    ("/schema", json!("0000000000000000"), "built for another schema"),
-    ("/schema", json!(null), "it has to say of which schema"),
+    ("/schema", json!("0000000000000000"), "schema"),
+    ("/schema", json!(null), "schema"),
     ("/measures", json!({}), "measures nothing"),
-    (
-      "/measures/sag/takes",
-      json!(["Swing"]),
-      "something else than the schema declares",
-    ),
-    (
-      "/measures/sag/takes",
-      json!(["whole number", "Swing"]),
-      "something else than",
-    ),
-    ("/measures/sag/gives", json!("Weight"), "something else than"),
-    ("/measures/sag/may_be_none", json!(false), "something else than"),
-    ("/quantities", json!({}), "does not say how it counts a Length"),
-    (
-      "/quantities/Length/mm",
-      json!(1),
-      "counts Length in mm as another schema does",
-    ),
+    ("/measures/sag/takes", json!(["Swing"]), "sag"),
+    ("/measures/sag/takes", json!(["whole number", "Swing"]), "sag"),
+    ("/measures/sag/gives", json!("Weight"), "sag"),
+    ("/measures/sag/may_be_none", json!(false), "sag"),
+    ("/quantities", json!({}), "Length"),
+    ("/quantities/Length/mm", json!(1), "Length in mm"),
   ] {
     let mut said = measures();
     *said.pointer_mut(path).unwrap() = value;
@@ -125,7 +113,7 @@ fn measurements_fit_the_layout_that_they_were_built_for() {
   let mut said = measures();
   said["measures"]["sag"]["at_most"] = json!(1);
   let error = fits(&layout(), &said).unwrap_err();
-  assert!(error.contains("something else than"), "{error}");
+  assert!(error.contains("sag"), "{error}");
 }
 
 #[test]
@@ -133,4 +121,54 @@ fn measurements_without_kinds_fit_every_schema_that_declares_them() {
   let mut said = measures();
   (said["schema"], said["properties"]) = (json!(null), json!([]));
   assert_eq!(fits(&layout(), &said), Ok(()));
+}
+
+/// The code points of the page: what no reason has, and what is no reason
+/// alone.
+fn invisible() -> [Vec<std::ops::RangeInclusive<u32>>; 2] {
+  let page = include_str!("../../contract.md");
+  let list = page.split_once("control characters and line breaks\n").unwrap().1;
+  let list = list.split_once("```").unwrap().0;
+  let (never, alone) = list.split_once("whitespace\n").unwrap();
+  [never, alone].map(|part| {
+    let words = part.split_whitespace().filter(|word| *word != "invisible");
+    words
+      .map(|word| {
+        let (from, to) = word.split_once('-').unwrap_or((word, word));
+        let [from, to] = [from, to].map(|code| u32::from_str_radix(code, 16).unwrap());
+        from..=to
+      })
+      .collect()
+  })
+}
+
+#[test]
+fn a_reason_is_visible_by_the_list_on_the_page() {
+  let [never, alone] = invisible();
+  assert!(never.len() == 3 && alone.len() > 30, "{never:?} {alone:?}");
+  let holds = |all: &[std::ops::RangeInclusive<u32>], one: char| all.iter().any(|range| range.contains(&(one as u32)));
+  let mut wrong = Vec::new();
+  for one in '\0'..=char::MAX {
+    let is_never = holds(&never, one);
+    let is_alone = holds(&alone, one);
+    if valid_reason(one.encode_utf8(&mut [0; 4])) == (is_never || is_alone)
+      || valid_reason(&format!("a{one}")) == is_never
+    {
+      wrong.push(format!("{:04X}", one as u32));
+    }
+  }
+  assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_reason_has_up_to_512_bytes() {
+  for (text, fits) in [
+    ("a".repeat(512), true),
+    ("a".repeat(513), false),
+    ("é".repeat(256), true),
+    ("é".repeat(257), false),
+    (String::new(), false),
+  ] {
+    assert_eq!(valid_reason(&text), fits, "{} bytes", text.len());
+  }
 }

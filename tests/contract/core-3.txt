@@ -15,6 +15,7 @@ distance_to_thing(i32, i32) -> f64
 drawing_state(i32, i32) -> i32
 emit(i32, f64, i32) -> i32
 emit_begin(i32, i32) -> i32
+emit_decided(i32, i32, i32, i32) -> i32
 emit_gap(i32, i32, i32, i32) -> i32
 emit_show(i32, i32) -> i32
 geometry_height(i32, i32) -> f64

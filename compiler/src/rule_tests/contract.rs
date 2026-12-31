@@ -11,26 +11,46 @@ use super::{made_of, made_with, written};
 use crate::compile;
 use crate::words::{WORDS, reason};
 
-const RULE: &str = include_str!("../../../tests/contract/swing_room-python.txt");
+/// Of each format a rule and what its module says about itself.
+const RULES: &[(&str, &str, &str)] = &[
+  (
+    "rules.swing_room",
+    include_str!("../../../tests/contract/swing_room-python.txt"),
+    include_str!("../../../tests/contract/rule-3.json"),
+  ),
+  (
+    "rules.swing_load",
+    include_str!("../../../tests/contract/swing_load-python.txt"),
+    include_str!("../../../tests/contract/rule-4.json"),
+  ),
+];
 const KINDS: &str = include_str!("../../../tests/contract/kinds-python.txt");
-
-fn wanted() -> Value {
-  serde_json::from_str(include_str!("../../../tests/contract/rule-3.json")).unwrap()
-}
 
 fn answer() -> Value {
   serde_json::from_str(include_str!("../../../tests/contract/answer.json")).unwrap()
 }
 
-/// The rule of the example. What `lox-schema fill` prints for it is in the
-/// section too, but for what only a compiler knows.
-fn built() -> Vec<u8> {
+/// Each rule of the example, with what it has to say. What `lox-schema fill`
+/// prints for it is in the section too, but for what only a compiler knows.
+fn built() -> impl Iterator<Item = (Vec<u8>, Value)> {
+  RULES.iter().map(|(name, source, wanted)| {
+    let wanted: Value = serde_json::from_str(wanted).unwrap();
+    (compiled(name, source, &wanted), wanted)
+  })
+}
+
+fn compiled(name: &str, source: &str, wanted: &Value) -> Vec<u8> {
   let files = [
-    ("rules.swing_room".to_owned(), RULE.to_owned()),
+    (name.to_owned(), source.to_owned()),
     ("kinds".to_owned(), KINDS.to_owned()),
   ];
-  let mut said = wanted();
-  let own = ["properties", "kinds", "texts", "labels", "files", "reads"];
+  let mut said = wanted.clone();
+  said["measures"]["sag"] = json!("5b1e0c9d7a3f2468");
+  said["plain_source"] = json!(loxodrome_digest::digest(source));
+  let mut own = vec!["properties", "kinds", "texts", "labels", "files", "reads"];
+  if wanted["format"] == 3 {
+    own.push("plain_source");
+  }
   let all = said.as_object_mut().unwrap();
   all.retain(|name, _| !own.contains(&name.as_str()));
   compile(&files, &said, 1).unwrap()
@@ -38,12 +58,33 @@ fn built() -> Vec<u8> {
 
 #[test]
 fn a_module_says_about_itself_what_the_engine_reads() {
-  let said = section(&built(), "rule").unwrap();
-  let wanted = wanted();
-  let names = |all: &Value| all.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();
-  assert_eq!(names(&said), names(&wanted));
-  for (name, value) in wanted.as_object().unwrap() {
-    assert_eq!(said[name], *value, "{name}");
+  for (module, wanted) in built() {
+    let said = section(&module, "rule").unwrap();
+    let names = |all: &Value| all.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();
+    assert_eq!(names(&said), names(&wanted));
+    for (name, value) in wanted.as_object().unwrap() {
+      assert_eq!(said[name], *value, "{name}");
+    }
+  }
+}
+
+#[test]
+fn a_source_and_what_it_says_have_the_same_limits() {
+  let (name, source, wanted) = RULES[1];
+  for (path, value) in [
+    ("/rule/limit/exact", json!(false)),
+    ("/rule/numbers/0/exact", json!(true)),
+    ("/rule/numbers/0/round_to/count", json!(2)),
+    ("/rule/numbers/1/stricter", json!(1)),
+  ] {
+    let mut said: Value = serde_json::from_str(wanted).unwrap();
+    *said.pointer_mut(path).unwrap() = value;
+    let files = [
+      (name.to_owned(), source.to_owned()),
+      ("kinds".to_owned(), KINDS.to_owned()),
+    ];
+    said["plain_source"] = json!(loxodrome_digest::digest(source));
+    assert!(compile(&files, &said, 1).is_err(), "{path}");
   }
 }
 
@@ -77,21 +118,17 @@ fn shown(name: &str, takes: &[wasm_encoder::ValType], gives: wasm_encoder::ValTy
 #[test]
 fn a_word_is_asked_as_the_engine_offers_it() {
   let offered: Vec<_> = include_str!("../../../tests/contract/core-3.txt").lines().collect();
-  // One that is not in the list is newer than it.
-  let is_old = |name: &str| offered.iter().any(|line| line.split_once('(').unwrap().0 == name);
-  let mut known = 0;
-  for word in WORDS.iter().filter(|word| is_old(word.name)) {
+  // A new word gets its line there too.
+  for word in WORDS {
     let line = shown(word.name, word.takes, word.gives);
     assert!(offered.contains(&line.as_str()), "{line}");
-    known += 1;
   }
-  assert!(known >= 65, "{known}");
+  assert!(WORDS.len() >= 65, "{}", WORDS.len());
 }
 
 #[test]
 fn a_module_takes_and_gives_only_what_the_page_names() {
-  let module = built();
-  let said = wanted();
+  let (module, said) = built().next().unwrap();
   let mut taken = BTreeSet::new();
   for part in wasmparser::Parser::new(0).parse_all(&module) {
     match part.unwrap() {
@@ -195,6 +232,30 @@ fn a_pin_and_shown_places_lie_where_the_host_reads_them() {
     })
     .collect();
   assert_eq!(found, [(json!("foot"), 1000), (json!("top"), 1013)]);
+}
+
+#[test]
+fn a_decision_has_its_own_code_and_the_number_of_its_reason() {
+  let head = "from loxodrome.rules import Fail, Pass, Result, Skip, rule\nfrom kinds import Post\n\n";
+  for (line, name, reason) in [
+    ("Pass()", "pass", None),
+    ("Fail(\"no walk\", at=post)", "failure", Some("no walk")),
+    ("Skip(\"no rope\")", "skip", Some("no rope")),
+  ] {
+    let source = format!(
+      "{head}@rule(\"post.some\", version=1)\ndef some(post: Post) -> Result:\n    \
+       if post.number == -1:\n        return Skip(\"nowhere\")\n    return {line}\n"
+    );
+    let module = made_of(&source).unwrap();
+    let (code, memory) = Yard::open(&module).answer(0);
+    assert_eq!(code, code_of(name), "{line}");
+    let number = int(&memory, at("reason"));
+    let texts = section(&module, "rule").unwrap()["texts"].clone();
+    match reason {
+      Some(reason) => assert_eq!(texts[number as usize], reason, "{line}"),
+      None => assert_eq!(number, -1),
+    }
+  }
 }
 
 #[test]

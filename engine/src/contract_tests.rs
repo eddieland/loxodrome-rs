@@ -17,7 +17,10 @@ use crate::session::{line_length, number_of, text_of, with};
 
 const LAYOUT: &str = include_str!("../../tests/contract/layout.json");
 /// To add another format, add its file here.
-const RULES: &[(u32, &str)] = &[(3, include_str!("../../tests/contract/rule-3.json"))];
+const RULES: &[(u32, &str)] = &[
+  (3, include_str!("../../tests/contract/rule-3.json")),
+  (4, include_str!("../../tests/contract/rule-4.json")),
+];
 const MEASURES: &str = include_str!("../../tests/contract/measures-3.json");
 
 /// The numbers of the layout.
@@ -32,6 +35,11 @@ fn read(text: &str) -> Value {
 
 fn rule() -> Value {
   read(RULES[0].1)
+}
+
+/// The rule of format 4.
+fn load() -> Value {
+  read(RULES[1].1)
 }
 
 fn open(section: &Value) -> Result<i32, String> {
