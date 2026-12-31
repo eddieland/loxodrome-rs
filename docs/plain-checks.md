@@ -113,7 +113,9 @@ at each station. Finish with `return Done()` or a bare `return`. Returning
 a separate answer such as `Skip("late")` could discard earlier emissions.
 Declare `-> Result` on a helper that decides without limits. Return its answer
 with `return decide(chute)` or write `emit(other, lambda: decide(chute))`.
-The lambda keeps any gap on that emission. Rebuild all rules for format 4.
+The lambda keeps any gap on that emission. Rebuild the rules for 0.2.0.
+Decisions and recorded skips use format 4. A numeric pair rule without
+skip reasons keeps format 3 for exact comparisons and one-unit steps.
 Old format 3 modules remain readable and have no recorded skip reasons.
 
 ## Choose the numbers
@@ -208,10 +210,30 @@ a `missing_value` gap. An undrawn neighbour leaves known matches available.
 A breach still stands, but a pass or an empty answer becomes a gap naming
 the undrawn neighbour.
 
-Return a check for each pair. `Skip("same support")` moves on to the next
-partner. A gap has the same scope as in a loop that computes the reading
-before calling `emit`. A search
-across the survey edge gives the searching post an `outside_coverage` gap.
+A pair can also have a verdict without a number. For example, check
+whether nearby signs agree on who can play.
+
+```python
+from loxodrome.rules import Fail, Pass, Result, Skip, m, pairs, rule
+from kinds import Post
+
+
+@rule("post.signs", version=1, each=pairs(Post, within=m(2)), severity="warning")
+def signs(post: Post, other: Post) -> Result:
+    """Check the age signs on nearby posts."""
+    if post.age_group is None or other.age_group is None:
+        return Skip("no age sign")
+    return Pass() if post.age_group == other.age_group else Fail("different age signs", at=post)
+```
+
+A skip moves on to the next partner. `--record-skips` keeps its pair key
+and reason. A decision rule can also use `emit(other, lambda: decide(post, other))`
+and finish with `return Done()`. Send the answer to the second member of
+the pair. For a numeric pair, return the check directly.
+
+A returned gap has the same scope as in a loop that computes the reading
+before calling `emit`. A search across the survey edge gives the searching
+post an `outside_coverage` gap.
 Selecting B alone can leave an `owner_not_selected` gap on A@B. For a gap
 local to one partner, use a loop with `emit(other, lambda: check(…))`.
 

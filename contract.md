@@ -107,8 +107,8 @@ they can load the module but stop the rule on its first unplaced failure.
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
 The layout format and core revision below are independent of that number.
 
-Rebuild all rule sources for 0.2.0 with rule format 4. A numeric rule has
-a primary limit. A decision omits that field. A null limit is invalid. The layout
+Rebuild all rule sources for 0.2.0. A numeric rule has a primary limit.
+A decision uses format 4 and omits that field. A null limit is invalid. The layout
 and measurement modules stay at format 3 and core words at revision 3.
 A 0.1.x host rejects format 4 at the header. Upgrade the host before
 loading a new rule. Format 3 rules retain their original numeric meaning,
@@ -574,7 +574,9 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 `knows_height(ticket, place) -> i32` checks the same survey and owner as `geometry_height`. It gives 1 when the sample or interpolation exists, 0 for missing or rejected survey data, without creating a gap. A wrong ticket or foreign place is an error.
 
-Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing` and the answer uses `emit`. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`. In format 3 the optional `rule.distance_limits` lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half unit for rounded `>` and `<=` comparisons.
+Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing`. The answer uses `emit` for a reading and `emit_decided` for a decision or a recorded skip. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`.
+
+Numeric pairs keep format 3 for exact or one-unit comparisons without skip reasons. Other rounding steps and skip reasons require format 4. In both formats the optional `rule.distance_limits` lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half step for rounded `>` and `<=` comparisons.
 
 For a same-kind pair the spatial index supplies candidates beyond the boundary. The shorter of the distances measured from the two ends decides membership and supplies `thing_distance` in either order within that judgement. Coverage and reach still use the declared radius. Ordinary `near_thing` and two-kind pairs keep the first end's plane.
 
