@@ -23,10 +23,10 @@ pub(super) enum Saved {
     named: Vec<Thing>,
   },
   Reading {
-    bound: Option<session::Bound>,
+    bound: Option<Box<session::Bound>>,
     search: (Option<Thing>, Option<Thing>),
     target: Option<Destination>,
-    value: f64,
+    value: session::Outcome,
     at: super::Pin,
     named: Vec<Thing>,
     numbers: Vec<(session::Slot, Option<f64>)>,
@@ -133,7 +133,7 @@ impl Rule {
           self.shown = shown;
           with(|s| {
             s.call.numbers = numbers;
-            s.call.bound = bound;
+            s.call.bound = bound.map(|b| *b);
             (s.call.unlocated, s.call.local_search) = search;
           });
           let emitted = if let Some(target) = &target {
@@ -142,7 +142,7 @@ impl Rule {
             restore(named);
             None
           };
-          if let Err(error) = self.compare(value, -1, Some(at), emitted) {
+          if let Err(error) = self.resolve(value, -1, Some(at), emitted) {
             self.wrong.get_or_insert(error);
             break;
           }

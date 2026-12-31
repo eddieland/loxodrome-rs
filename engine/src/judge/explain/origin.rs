@@ -15,7 +15,7 @@ impl Sources {
   pub(super) fn new(rule: &Rule, files: &Value) -> Result<Self, String> {
     let mut out = Self::default();
     let id = &rule.section.rule.id;
-    let primary = &rule.section.rule.limit.name;
+    let primary = rule.section.rule.primary();
     let mut shared = json!({});
     let mut references: Vec<(String, String)> = Vec::new();
     for layer in ["schema", "rule", "profile"] {
@@ -64,7 +64,13 @@ impl Sources {
       };
       let fields = locate(block);
       let numbers = block.get("numbers").and_then(|v| v.get_ref().as_table());
-      let names = std::iter::once(primary).chain(rule.settings.numbers.iter().map(|n| &n.name));
+      let names = rule
+        .section
+        .rule
+        .limit
+        .iter()
+        .map(|l| &l.name)
+        .chain(rule.settings.numbers.iter().map(|n| &n.name));
       for name in names {
         let group = if layer == "rule" && name != primary {
           numbers

@@ -64,6 +64,14 @@ signs and joins with `and` or `or` because they can drop a reading. If a
 reading can be `None`, test it first and return a `Gap` when missing
 evidence prevents a verdict.
 
+For a decision without limits, return `Pass()` or `Fail("survey missing", at=bench)`.
+A rule with limits cannot use either, even on a separate path, because it
+would bypass a comparison. Both kinds can return `Skip("bench closed")`
+when the rule does not apply. Give `Fail` and `Skip` a nonempty string
+literal of at most 512 UTF-8 bytes, with visible text and no control characters.
+When a rule uses `emit`, finish with `return Done()` or a bare `return`.
+Returning a separate failure or skip could discard the earlier findings.
+
 `break`, `continue` and `pass` work too. A `lambda` works only where a function
 asks for one, as `key=` does here.
 
@@ -72,6 +80,8 @@ Give each parameter and the result a type. A helper that takes a limit
 must be in the same file as the rule. Give the limit the same type in
 both signatures and pass all arguments in order, without defaults or
 keyword arguments. Use `Checked` for a helper that always returns a check.
+A helper that chooses between `Pass()` and `Fail("survey missing")` in
+the rule file must declare `-> Result` for the rule to return its answer.
 
 | For | Write |
 | --- | --- |

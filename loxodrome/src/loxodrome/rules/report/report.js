@@ -96,10 +96,14 @@ const sets = {
   Gaps:order(records(run.gaps,"Gap")),
   Stopped:order(records(run.stopped,"Stopped")),
   Trial:order([...records(run.tried.findings,"Trial"), ...records(run.tried.gaps,"Trial gap"),
-    ...records(run.tried.stopped,"Trial stop")])
+    ...records(run.tried.skipped||[],"Trial skip"), ...records(run.tried.stopped,"Trial stop")])
 };
 const sizes = {Findings:findings,Gaps:size(run.counts.gaps),Stopped:size(run.counts.stopped),
-  Trial:size(run.tried.counts.findings)+size(run.tried.counts.gaps)+size(run.tried.counts.stopped)};
+  Trial:size(run.tried.counts.findings)+size(run.tried.counts.gaps)+size(run.tried.counts.skipped)+size(run.tried.counts.stopped)};
+if (run.skipped) {
+  sets.Skips = order(records(run.skipped,"Skip"));
+  sizes.Skips = size(run.counts.skipped);
+}
 if (run.passed) {
   sets.Passes = order(records(passes(run),"Pass"));
   sizes.Passes = size(run.counts.passed);
@@ -114,7 +118,7 @@ const title = f => f.label;
 const several = new Set(Object.keys(rules).filter(id=>Object.values(rules[id].sense).filter(Boolean).length>1));
 const showName = f=>several.has(f.rule) || !f.unit;
 const limitNames = group => [...new Set(group.flatMap(f=>[f.limit?.name,f.limit?.upper?.name].filter(Boolean)))].join(", ");
-const cause = f => [words(f.reason),f.about].filter(Boolean).join(" · ");
+const cause = f => f.reason && (f.severity || f.type==="Skip" || f.type==="Trial skip") ? f.reason : [words(f.reason),f.about].filter(Boolean).join(" · ");
 const field = f=>(f.property || f.reason==="missing_value" || f.reason==="missing_link")
   ? get(get(fields,f.kind)||{},f.property||f.about) : "";
 const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "" : f.action;
@@ -157,7 +161,7 @@ function omissions() {
   if (!omitted && !omittedDrawings) return "";
   const missing = [];
   if (embedded) {
-    for (const [key,label] of [["findings","finding"],["gaps","gap"],["stopped","stop"],["passed","pass"]]) {
+    for (const [key,label] of [["findings","finding"],["gaps","gap"],["stopped","stop"],["passed","pass"],["skipped","skip"]]) {
       const n = [run,run.tried].reduce((sum,p)=>sum+size(p.counts[key])-(p[key]?.length||0),0);
       if (n) missing.push(plural(n,label));
     }

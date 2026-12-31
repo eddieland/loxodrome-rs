@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Unit, check_names};
+use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Step, Unit, check_names};
 use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
@@ -83,7 +83,7 @@ fn reference<'a>(schema: &'a Schema, key: &str, name: &str, unit: &Unit) -> Resu
 #[derive(Debug, Clone)]
 pub(crate) struct Settings {
   pub severity: Severity,
-  pub limit: f64,
+  pub limit: Option<f64>,
   pub exact: bool,
   pub numbers: Vec<Number>,
   /// The first numbers have slots. Upper ends follow them.
@@ -160,7 +160,11 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     .filter(|rule| rule.is_object())
     .ok_or("Supply a JSON object with a rule object. Regenerate the declaration from the rule source.")?;
   let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+  let decision = rule.get("limit").is_none();
   let name = text(&rule["limit"]["name"]);
+  if !decision && name.is_empty() {
+    return Err("Give the primary limit a name".into());
+  }
   let of = text(&rule["limit"]["value"]["of"]);
   let of = if of.is_empty() { text(&rule["limit"]["of"]) } else { of };
   let unit = Unit::named(&schema, &name, &of)?;
@@ -201,6 +205,9 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
       };
       comparison.insert(key.get_ref().to_string(), mode);
     }
+  }
+  if decision && (!comparison.is_empty() || table.contains_key("range") || numbers.iter().any(|n| n.stricter != 0)) {
+    return Err("A decision has no limits, comparison or range".into());
   }
   let mut lines = Lines::of(&table, &name, &numbers, false)?;
   if let Some(key) = &lines.shared {
@@ -253,9 +260,7 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     check_exception(&numbers, &one.numbers, false)?;
   }
   let missing = |what: &str| format!("it needs `{what}`. The smallest file is\n{}", smallest(&name));
-  let limit = lines.limit.ok_or_else(|| missing(&name))?;
-  let severity = lines.severity.ok_or_else(|| missing("severity"))?;
-  let why = lines.why.ok_or_else(|| missing("why"))?;
+
   let plain = |count: i64| {
     if of.is_empty() {
       json!(count)
@@ -263,22 +268,37 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
       json!({ "count": count, "unit": unit.name, "of": of })
     }
   };
-  let limits = [limit]
-    .into_iter()
-    .chain(lines.except.iter().filter_map(|one| one.limit));
-  if let Some([least, most]) = lines.range
-    && let Some(beyond) = limits.into_iter().find(|limit| !(least..=most).contains(limit))
-  {
-    return Err(format!("{name} = {beyond} lies outside of its own range"));
-  }
-  let exact = rule["limit"].get("exact").cloned();
-  rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
-  if let Some(exact) = exact {
-    if !exact.is_boolean() {
-      return Err(format!("Give exact as true or false for {name}"));
+  if !decision {
+    let limit = lines.limit.ok_or_else(|| missing(&name))?;
+    let why = lines.why.ok_or_else(|| missing("why"))?;
+    let limits = [limit]
+      .into_iter()
+      .chain(lines.except.iter().filter_map(|one| one.limit));
+    if let Some([least, most]) = lines.range
+      && let Some(beyond) = limits.into_iter().find(|limit| !(least..=most).contains(limit))
+    {
+      return Err(format!("{name} = {beyond} lies outside of its own range"));
     }
-    rule["limit"]["exact"] = exact;
+    let exact = rule["limit"].get("exact").cloned();
+    let step = rule["limit"].get("round_to").cloned();
+    rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
+    if let Some(step) = step {
+      rule["limit"]["round_to"] = step;
+    }
+    if let Some(exact) = exact {
+      if !exact.is_boolean() {
+        return Err(format!("Give exact as true or false for {name}"));
+      }
+      rule["limit"]["exact"] = exact;
+    }
   }
+  let severity = lines.severity.ok_or_else(|| {
+    if decision {
+      "Give the decision a severity".to_owned()
+    } else {
+      missing("severity")
+    }
+  })?;
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -308,6 +328,8 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
   if !comparison.is_empty()
     || slots != numbers.len()
     || rule.get("horizon").is_some()
+    || rule["limit"].get("round_to").is_some()
+    || numbers.iter().any(|n| n.round_to.is_some())
     || rule.get("distance_limits").is_some()
   {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
@@ -377,7 +399,11 @@ impl Settings {
       }
       Ok(declared.or(choice).unwrap_or(false))
     };
-    let exact = comparison(&rule.limit.name, rule.limit.exact)? && !unit.of.is_empty();
+    let exact = if let Some(limit) = &rule.limit {
+      comparison(&limit.name, limit.exact)? && !unit.of.is_empty()
+    } else {
+      false
+    };
     for n in &mut numbers[..rule.numbers.len()] {
       if n.stricter != 0 {
         n.exact = Some(comparison(&n.name, n.exact)? && !n.unit.of.is_empty());
@@ -388,8 +414,8 @@ impl Settings {
         "Choose a limit or the first name of a band under [comparison], not {name}"
       ));
     }
-    if let Some(key) = &rule.limit.shared {
-      reference(schema, key, &rule.limit.name, unit)?;
+    if let Some(key) = rule.limit.as_ref().and_then(|l| l.shared.as_ref()) {
+      reference(schema, key, rule.primary(), unit)?;
     }
     for n in &numbers {
       if let Some(key) = &n.shared {
@@ -406,10 +432,10 @@ impl Settings {
       numbers,
       exact,
       slots: rule.numbers.len(),
-      upper: rule.limit.upper.clone(),
-      shared: rule.limit.shared.clone(),
+      upper: rule.limit.as_ref().and_then(|l| l.upper.clone()),
+      shared: rule.limit.as_ref().and_then(|l| l.shared.clone()),
       severity: rule.severity.unwrap_or_default(),
-      limit: unit.count(schema, &rule.limit.value)?,
+      limit: rule.limit.as_ref().map(|l| unit.count(schema, &l.value)).transpose()?,
       laid: exceptions.len(),
       exceptions,
       limits_by: Vec::new(),
@@ -425,7 +451,8 @@ impl Settings {
       schema,
       unit,
       None,
-      [all.limit]
+      all
+        .limit
         .into_iter()
         .chain(all.range.into_iter().flatten())
         .chain(all.exceptions.iter().filter_map(|e| e.limit)),
@@ -443,7 +470,7 @@ impl Settings {
       )?;
     }
     all.order(schema, kinds)?;
-    all.check_bands(schema, kinds, &rule.limit.name)?;
+    all.check_steps_and_bands(schema, kinds, rule, unit)?;
     Ok(all)
   }
 
@@ -534,20 +561,82 @@ impl Settings {
     }
   }
 
+  /// A rounded reading must be able to equal every permitted setting.
+  fn check_multiples(&self, primary: &str, name: &str, upper: &Option<String>, step: &Step) -> Result<(), String> {
+    let check = |key: &str, value: f64| {
+      if step.fits(value) {
+        Ok(())
+      } else {
+        Err(format!(
+          "{key} = {value} is no multiple of its rounding step {}",
+          Step::size(Some(step))
+        ))
+      }
+    };
+    if name == primary {
+      for value in self
+        .limit
+        .into_iter()
+        .chain(self.range.into_iter().flatten())
+        .chain(self.exceptions.iter().filter_map(|e| e.limit))
+      {
+        check(name, value)?;
+      }
+    }
+    for n in &self.numbers {
+      if n.name == name || Some(&n.name) == upper.as_ref() {
+        for value in n
+          .value
+          .into_iter()
+          .chain(n.range.into_iter().flatten())
+          .chain(self.exceptions.iter().filter_map(|e| e.numbers.get(&n.name).copied()))
+        {
+          check(&n.name, value as f64)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
   /// A pair can come from two different exceptions. Check their intersection
   /// with the same precedence as the judge, including a more specific repair.
-  fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
-    let bands = std::iter::once((primary, self.limit, &self.upper)).chain(
-      self
-        .slots()
-        .iter()
-        .map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64, &n.upper)),
-    );
-    for (name, low, upper) in bands {
+  fn check_steps_and_bands(&self, schema: &Schema, kinds: &[u8], rule: &Declared, unit: &Unit) -> Result<(), String> {
+    let primary = rule.primary();
+    let limits = self
+      .limit
+      .into_iter()
+      .map(|v| {
+        (
+          primary,
+          v,
+          &self.upper,
+          unit,
+          rule.limit.as_ref().and_then(|l| l.round_to.as_ref()),
+        )
+      })
+      .chain(self.slots().iter().map(|n| {
+        (
+          n.name.as_str(),
+          n.value.unwrap_or_default() as f64,
+          &n.upper,
+          &n.unit,
+          n.round_to.as_ref(),
+        )
+      }));
+    for (name, low, upper, unit, step) in limits {
+      let exact = self.is_exact(primary, name);
+      let size = Step::size(step);
+      if let Some(step) = step {
+        if exact || unit.of.is_empty() || step.unit != unit.name || size * unit.factor >= crate::rows::TOO_LARGE {
+          return Err(format!(
+            "Give {name} a positive rounding step in its own unit without exact comparison"
+          ));
+        }
+        self.check_multiples(primary, name, upper, step)?;
+      }
       let Some(end) = self.end(upper) else { continue };
       let high = end.value.unwrap_or_default() as f64;
-      let exact = self.is_exact(primary, name);
-      let width = if exact { 1.0 } else { 2.0 };
+      let width = if exact { 1.0 } else { 2.0 * size };
       let lower = |one: &Exception| {
         if name == primary {
           one.limit
@@ -646,7 +735,7 @@ impl Settings {
     let mut lines = match tables.get(rule.id.as_str()) {
       Some(entry) => Lines::of(
         entry.get_ref().as_table().ok_or("Expected a rule table")?,
-        &rule.limit.name,
+        rule.primary(),
         &self.numbers,
         true,
       )?,
@@ -729,7 +818,7 @@ impl Settings {
     for one in &lines.except {
       check_exception(&self.numbers, &one.numbers, true)?;
     }
-    let name = &rule.limit.name;
+    let name = rule.primary();
     let mut limits = lines
       .limit
       .into_iter()
@@ -749,7 +838,7 @@ impl Settings {
       None => {}
     }
     if let Some(limit) = lines.limit {
-      self.limit = limit as f64;
+      self.limit = Some(limit as f64);
     }
     self.severity = lines.severity.unwrap_or(self.severity);
     self.trial = lines.trial.unwrap_or(self.trial);
@@ -765,7 +854,7 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
-    self.check_bands(schema, kinds, &rule.limit.name)?;
+    self.check_steps_and_bands(schema, kinds, rule, unit)?;
     let everywhere = Exception {
       place: Place::new(),
       limit: lines.limit.map(|v| v as f64),
@@ -773,7 +862,14 @@ impl Settings {
       off: None,
       severity: lines.severity,
     };
-    let mut notes = self.meets(schema, &everywhere, &rule.limit.name, rule.limit.stricter, unit, true)?;
+    let mut notes = self.meets(
+      schema,
+      &everywhere,
+      rule.primary(),
+      rule.limit.as_ref().map_or(0, |l| l.stricter),
+      unit,
+      true,
+    )?;
     for number in self.numbers.iter().filter(|n| n.stricter != 0) {
       for note in self.meets(schema, &everywhere, &number.name, number.stricter, &number.unit, false)? {
         if !notes.contains(&note) {
@@ -1049,6 +1145,7 @@ impl Lines {
       .into_iter()
       .chain(own.iter().copied())
       .collect();
+    known.retain(|key| !key.is_empty());
     if is_profile {
       known.extend(numbers.iter().map(|n| n.name.as_str()));
     } else if !numbers.is_empty() {
@@ -1181,6 +1278,7 @@ impl Except {
       why: None,
     };
     let mut known = vec!["where", "any", limit, "off", "severity", "why"];
+    known.retain(|key| !key.is_empty());
     known.extend(numbers.iter().filter(|n| n.stricter != 0).map(|n| n.name.as_str()));
     for (name, value) in table {
       let (name, value) = (&**name.get_ref(), value.get_ref());

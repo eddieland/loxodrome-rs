@@ -188,6 +188,7 @@ def _page(cli: Record, data: Record, args: argparse.Namespace) -> None:
             "findings",
             "passed",
             "pass_readings",
+            "skipped",
             "gaps",
             "rules",
             "measurements",

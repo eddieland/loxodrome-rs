@@ -174,7 +174,7 @@ See [edging](../tests/survey/rules/edging_close.py),
 
 ## What there is on a map
 
-Use format 3 for the schema layout, rules and measurements. See the [earlier layout 2 benchmarks](../bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
+Use format 4 for rules and format 3 for the schema layout and measurements. See the [earlier layout 2 benchmarks](../bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
 
 [`schema.toml`](../example/playground/schema.toml) has a table for each kind of thing and for each property. This smaller schema replaces seat count and age group with an optional height.
 
