@@ -120,6 +120,8 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         prefix.with_suffix(".wasm").write_bytes(b"module")
         if file.suffix == ".ts":
             prefix.with_suffix(".imports").write_text(json.dumps([str(helper), str(nested)]))
+        if file.read_text() == "editing":
+            file.write_text("new save")
         if file.read_text() == "broken":
             prefix.with_suffix(".wasm").write_bytes(b"partial")
             raise subprocess.CalledProcessError(1, "make")
@@ -215,6 +217,10 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     else:
         module.with_suffix(".imports").write_text("incomplete")
         compile_folder([rule])
+    rule.write_text("editing")
+    compile_folder([rule], status=1)
+    compile_folder([rule])
+    compile_folder([])
     rule.write_text("broken")
     compile_folder([rule], status=1)
     compile_folder([rule], status=1)

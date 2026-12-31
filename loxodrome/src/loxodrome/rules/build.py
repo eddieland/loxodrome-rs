@@ -609,6 +609,10 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
         if cache.current(base, module, key):
             return
 
+    # The import list can grow during a build. Never stamp an earlier output
+    # with a later save of a known input. Make regenerates kinds.ts itself.
+    watched = [p for p in imports or [] if p != file.parent.parent / "kinds.ts"]
+    before = cache.inputs.foreign(file, target, watched)
     with TemporaryDirectory(dir=base.parent) as work:
         prefix = Path(work) / base.name
         kinds = [f"LOX_KINDS={cache.inputs.rust_kinds}"] if file.suffix == ".rs" else []
@@ -622,8 +626,10 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
                     raise SchemaError(f"{file}: missing TypeScript build inputs")
             else:
                 imports = _rust_imports(file.parent.parent, target)
-            folder.write_text(sources, json.dumps(list(map(str, imports))))
             key = cache.inputs.foreign(file, target, imports)
+            if before != cache.inputs.foreign(file, target, watched):
+                raise SchemaError(f"{file}: the source changed during the build. Try again")
+            folder.write_text(sources, json.dumps(list(map(str, imports))))
             built.publish_module(base, key)
 
 
