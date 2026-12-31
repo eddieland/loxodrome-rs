@@ -223,8 +223,14 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 
 .PHONY: test-try
 test-try: types ## Try one rule in each language, also where nobody built the measurements before
-	rm -f tests/park/measures/park-measures.wasm
-	$(MAKE) -s try rule=tests/park/rules/chute_drops.rs
+	@set -e; park=target/unbuilt/park; \
+	  mkdir -p $$park/rules $$park/measures; \
+	  cp tests/park/schema.toml tests/park/budgets.toml $$park; \
+	  cp tests/park/rules/chute_drops.rs tests/park/rules/chute_drops.toml $$park/rules; \
+	  cp tests/park/measures/Cargo.toml tests/park/measures/lib.rs $$park/measures; \
+	  rm -f $$park/measures/park-measures.wasm; \
+	  $(MAKE) -s try rule=$$park/rules/chute_drops.rs; \
+	  test -s $$park/measures/park-measures.wasm
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.ts
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.py
 	$(MAKE) -s try rule=example/playground/rules/swing_room.py
