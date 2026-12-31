@@ -51,7 +51,7 @@ function blocks() {
     add(prefix+"Gaps · no verdict",gaps.map(f=>html`<div class="gap"><code>${f.key}</code>
       <b>${cause(f)}</b><span>${f.cause||next(f)}</span></div>`));
     const stops = trial ? items.filter(f=>f.why) : sets.Stopped;
-    add(prefix+"Stopped · no results kept",stops.map(f=>html`<div class="issue"><code>${f.rule || f.file || "Module"}</code> ${f.why}</div>`));
+    add(prefix+"Stopped · no results kept",stops.map(f=>html`<div class="issue"><code>${f.rule || f.file || "Module"}</code> ${summary(f)}</div>`));
   }
   if (missing.length || total(run.not_in_data) || total(run.tried.not_in_data) || run.notes.length)
     add("Coverage and notes",[html`<div class="issue">${coverage()}</div>`]);

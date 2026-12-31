@@ -129,7 +129,7 @@ function filtered() {
   const rule = $("#rule").value, severity = $("#severity").value;
   return sets[section].filter(f=>(!scope || scope.has(f)) && (!rule || f.rule === rule)
     && (!severity || f.severity === severity)
-    && (!term || [f.key,f.rule,ids(f),f.kind,title(f),f.detail,cause(f)].join(" ").toLowerCase().includes(term)));
+    && (!term || [f.key,f.rule,ids(f),f.kind,title(f),f.detail,f.code,cause(f)].join(" ").toLowerCase().includes(term)));
 }
 function refresh(reset=true) {
   if (reset) scope = null;

@@ -118,7 +118,8 @@ const title = f => f.label;
 const several = new Set(Object.keys(rules).filter(id=>Object.values(rules[id].sense).filter(Boolean).length>1));
 const showName = f=>several.has(f.rule) || !f.unit;
 const limitNames = group => [...new Set(group.flatMap(f=>[f.limit?.name,f.limit?.upper?.name].filter(Boolean)))].join(", ");
-const cause = f => f.reason && (f.severity || f.type==="Skip" || f.type==="Trial skip") ? f.reason : [words(f.reason),f.about].filter(Boolean).join(" · ");
+const suffix = code => code ? ` [${code}]` : "";
+const cause = f => f.reason && (f.severity || f.type==="Skip" || f.type==="Trial skip") ? f.reason : [words(f.reason),f.about].filter(Boolean).join(" · ") + (f.reason ? suffix(f.code) : "");
 const field = f=>(f.property || f.reason==="missing_value" || f.reason==="missing_link")
   ? get(get(fields,f.kind)||{},f.property||f.about) : "";
 const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "" : f.action;
@@ -151,7 +152,8 @@ function delta(f) {
 }
 function summary(f) {
   if (f.limit) return `${reading(f)} · ${limit(f)} · ${delta(f)}`;
-  return f.detail || f.why || cause(f) || passText(f) || f.type;
+  if (f.why) return f.why + suffix(f.code);
+  return f.detail || cause(f) || passText(f) || f.type;
 }
 function heading() {
   return html`<header><h1>${name}</h1><span><code>${schema.name}</code>${fatal?"":" · "+plural(Object.keys(run.builds).length,"rule")}${profile?" · "+profile:""}</span>
@@ -172,7 +174,7 @@ function omissions() {
 function coverage() {
   return html`${missing.map(([table,list])=>html`<p>Missing table <code>${table}</code> · ${list.join(", ")}</p>`)}
     ${[run,run.tried].map(part=>Object.entries(part.not_in_data).map(([field,n])=>
-      html`<p>${part===run?"":"Trial · "}No verdict for ${n} · <code>${field}</code> absent</p>`))}
+      html`<p>${part===run?"":"Trial · "}No verdict for ${n} · <code>${field}</code> absent${suffix(part.not_in_data_code)}</p>`))}
     ${run.notes.map(n=>html`<p><code>${n.rule}</code> · ${n.text}</p>`)}`;
 }
 function details() {

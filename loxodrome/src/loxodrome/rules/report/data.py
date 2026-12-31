@@ -82,6 +82,8 @@ def _share(groups: dict[str, list[int]], budget: int) -> Iterator[int]:
 
 def _select(run: Record, places: int | None = None) -> Record:
     part: Record = {"counts": {}, "omitted": 0, "not_in_data": run["not_in_data"]}
+    if "not_in_data_code" in run:
+        part["not_in_data_code"] = run["not_in_data_code"]
     for name in ("findings", "gaps", "stopped", "passed", "skipped"):
         if name not in run:
             continue
