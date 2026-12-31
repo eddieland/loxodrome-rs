@@ -316,6 +316,30 @@ FAR = json.loads((Path(__file__).resolve().parents[3] / "far.json").read_text())
     assert verdicts(project)[0] == {"bin.fill": True}
 
 
+@pytest.mark.parametrize("name", ["link beside a parent", "file in rules"])
+def test_without_access(tmp_path: Path, name: str) -> None:
+    """Judge never opens these, so check must not stop at them when Ruff would change a rule."""
+    project, shut = tmp_path / "town/mill", tmp_path / "shut"
+    project.parent.mkdir()
+    prepare(project, Case({}, "", "800"), CLI)
+    run(project, *JUDGE, code=4)  # Start from what Ruff leaves.
+    rule = project / "rules/bin_fill.py"
+    rule.write_text(rule.read_text().replace(*REPAIRED["twice"]))
+    if name == "file in rules":
+        shut = project / "rules/notes.txt"
+        shut.write_text("private")
+    else:
+        (shut / "inner").mkdir(parents=True)
+        (tmp_path / "town/link").symlink_to(shut / "inner")
+    shut.chmod(0)
+    try:
+        if os.access(shut, os.R_OK):
+            pytest.skip("this user can read everything")
+        assert verdicts(project)[0] == {"bin.fill": True}
+    finally:
+        shut.chmod(0o755)
+
+
 BARE = '''from loxodrome.rules import Example, Fail, Pass, Result, draw, emit, fails, meters, mm, near, rule
 
 from kinds import Bin

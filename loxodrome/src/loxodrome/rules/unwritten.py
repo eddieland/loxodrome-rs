@@ -81,7 +81,11 @@ class Unwritten:
                     copy = self.copied(item)
                     if item in texts:
                         copy.write_bytes(texts[item])
-                    elif item.is_file() and (at == rules or item == rules.with_name("kinds.py")):
+                    elif (
+                        (at == rules or item == rules.with_name("kinds.py"))
+                        and os.access(item, os.R_OK)
+                        and item.is_file()
+                    ):
                         # The loader wants these below the folder that it runs in.
                         shutil.copy2(item, copy)
                     elif not copy.exists():
