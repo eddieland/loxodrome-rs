@@ -9,12 +9,11 @@ use serde_json::{Value, json};
 
 use super::bounds::{Split, Time};
 use super::repeats::Spread;
-use super::trace::From;
 use super::{CHANGES, One, Report, work_of};
 use crate::report::round;
 
 /// Goes up when a field goes or means something else.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 /// Groups of rules that ask the same are listed up to so many.
 const GROUPS: usize = 12;
 
@@ -45,12 +44,6 @@ impl Report {
       let rules: Vec<_> = group.rules.iter().map(|rule| rule + 1).collect();
       json!({"rules": rules, "served": group.served, "time": time(group.time)})
     });
-    let in_code = self.in_code.iter().map(|group| -> Value {
-      group
-        .iter()
-        .map(|(rule, search)| json!({"rule": rule + 1, "search": search + 1}))
-        .collect()
-    });
     json!({
       "experimental": true,
       "format": FORMAT,
@@ -66,7 +59,8 @@ impl Report {
       "clock": {
         "clean_runs": self.options.runs,
         "clocked_runs": self.options.runs,
-        "uneven": round(self.noise),
+        "uneven": round(self.uneven),
+        "parts_over": round(self.over),
         "clock_ns": round(self.costs.clock.ms * 1e6),
         "word_ns": nanoseconds(self.costs.word),
         "judgement_ns": nanoseconds(self.costs.entry),
@@ -84,9 +78,11 @@ impl Report {
         "again_in_one_rule": self.repeats.within_rule,
         "again_in_another_rule": self.repeats.between_rules,
         "for_the_same_thing": self.repeats.same_thing,
+        "again": time(self.again),
+        "from_shared_spots": self.repeats.together,
+        "shared_spots": self.repeats.spots,
         "groups": groups.collect::<Value>(),
         "more_groups": self.shared.len().saturating_sub(GROUPS),
-        "one_could_serve_by_code": in_code.collect::<Value>(),
       },
       "words": words,
       "rules": self.rules.iter().enumerate().map(|(at, one)| rule(at, one)).collect::<Value>(),
@@ -113,38 +109,8 @@ fn split(split: &Split) -> Value {
 }
 
 fn rule(at: usize, one: &One) -> Value {
-  let searches = one.code.searches.iter().enumerate().map(|(at, search)| {
-    json!({
-      "search": at + 1,
-      "word": search.word,
-      "from": match search.from {
-        Some(From::Thing(0)) => "all of it",
-        Some(From::Place(0, _)) => "a position of it",
-        Some(From::Thing(_)) => "all of the other end",
-        Some(From::Place(..)) => "a position of the other end",
-        None => "unknown",
-      },
-      "position": match search.from {
-        Some(From::Place(_, position)) => Some(position),
-        _ => None,
-      },
-      "kinds_known": search.kinds.is_some(),
-      "kinds": search.kinds,
-      "reach_known": search.within.is_some(),
-      "reach_m": search.within.map(|within| within / 1e6),
-      "when": search.when.name(),
-    })
-  });
-  let measures = one
-    .code
-    .measures
-    .iter()
-    .map(|(word, sites, when)| json!({"word": word, "sites": sites, "when": when.name()}));
-  let own_measures = one
-    .code
-    .own_measures
-    .iter()
-    .map(|(name, sites, when)| json!({"name": name, "sites": sites, "when": when.name()}));
+  let measures = one.code.measures.iter();
+  let own_measures = one.code.own_measures.iter();
   let mut out = json!({
     "rule": at + 1,
     "id": one.id,
@@ -154,9 +120,8 @@ fn rule(at: usize, one: &One) -> Value {
     "fields": one.code.fields,
     "has_all_fields": one.code.has_all_fields,
     "judges": one.code.judges,
-    "searches": searches.collect::<Value>(),
-    "measures": measures.collect::<Value>(),
-    "own_measures": own_measures.collect::<Value>(),
+    "measures": measures.map(|(word, always)| json!({"word": word, "always": always})).collect::<Value>(),
+    "own_measures": own_measures.map(|(name, always)| json!({"name": name, "always": always})).collect::<Value>(),
     "stopped": one.has_stopped,
   });
   if !one.has_stopped {
@@ -222,6 +187,15 @@ fn percent(share: f64) -> String {
   format!("{:.0}%", share * 100.0)
 }
 
+/// Which rule has which number, one in a line.
+pub fn key(report: &Value) -> String {
+  let line = |one: &Value| {
+    let name = |of: &str| one[of].as_str().unwrap_or_default().to_owned();
+    format!("{} {} {}\n", one["rule"], name("id"), name("file"))
+  };
+  array(&report["rules"]).map(line).collect()
+}
+
 /// Write the JSON for people, with the names that are in it.
 pub fn text(report: &Value) -> String {
   let mut out = String::new();
@@ -241,7 +215,7 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
   let about = if has_names {
     "It has the names of your rules. To hand it on, write a file without them with --share FILE."
   } else {
-    "Rules have numbers here. Names of rules, files, kinds and fields are left out."
+    "Rules have numbers here, the dearest first. Names of rules, files, kinds and fields are left out."
   };
   writeln!(out, "{about}")?;
   writeln!(
@@ -268,7 +242,7 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
   }
   writeln!(
     out,
-    "Totals are medians of {} runs without counters. Three in four runs and the sum of the parts lie within {} of it.\n\
+    "Totals are medians of {} runs without counters, and three in four of these lie within {} of it.\n\
      The split comes from {} more runs with a clock around each word. The clock took {} ns, and that is taken off.\n\
      A ? is within the noise.",
     clock["clean_runs"],
@@ -368,44 +342,33 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
 
 fn write_searches(out: &mut String, report: &Value) -> std::fmt::Result {
   let searches = &report["searches"];
-  writeln!(out, "\nSEARCHES THAT REPEAT ON THIS MAP")?;
-  let (calls, inside, between) = (
-    &searches["calls"],
-    &searches["again_in_one_rule"],
-    &searches["again_in_another_rule"],
-  );
+  writeln!(out, "\nSEARCHES")?;
   writeln!(
     out,
-    "  {calls} searches. {inside} repeat one of the same rule, {between} more one of another rule."
+    "  {} in all. {} start where another one does, from {} spots. Sharing is the most that could go of these.",
+    searches["calls"], searches["from_shared_spots"], searches["shared_spots"]
   )?;
   writeln!(
     out,
-    "  {} of these repeat while the same thing is judged.",
-    searches["for_the_same_thing"]
+    "  Easy to gain are those that ask the same as another one, no farther: {} ms.",
+    milliseconds(&searches["again"])
+  )?;
+  writeln!(
+    out,
+    "  {} repeat one of the same rule, and {} more one of another rule. {} do while the same thing is judged.",
+    searches["again_in_one_rule"], searches["again_in_another_rule"], searches["for_the_same_thing"]
   )?;
   for group in array(&searches["groups"]) {
-    let served = &group["served"];
     writeln!(
       out,
-      "  {}: {served} need not have been, {} ms",
+      "  {}: {} times, {} ms",
       rules(report, array(&group["rules"])),
+      group["served"],
       milliseconds(&group["time"])
     )?;
   }
   if number(&searches["more_groups"]) > 0.0 {
     writeln!(out, "  and {} more sets of rules", searches["more_groups"])?;
-  }
-  writeln!(out, "\nSEARCHES THAT ONE COULD SERVE, FROM THE CODE ALONE")?;
-  let mut has_any = false;
-  for group in array(&searches["one_could_serve_by_code"]) {
-    has_any = true;
-    let all: Vec<_> = array(group)
-      .map(|one| format!("rule {} search {}", named(report, &one["rule"]), one["search"]))
-      .collect();
-    writeln!(out, "  {}", all.join(", "))?;
-  }
-  if !has_any {
-    writeln!(out, "  none that the code makes clear")?;
   }
   Ok(())
 }
@@ -483,33 +446,10 @@ fn write_code(out: &mut String, report: &Value, one: &Value) -> std::fmt::Result
   for line in wrapped(&fields.join(", "), 100) {
     writeln!(out, "    fields {line}")?;
   }
-  for search in array(&one["searches"]) {
-    let text = |name: &str| search[name].as_str().unwrap_or_default();
-    // The name if there is one, or else whether the code tells it.
-    let or_known = |name: Option<String>, is_known: &str| {
-      name.unwrap_or_else(|| if search[is_known] == true { "known" } else { "unknown" }.to_owned())
-    };
-    writeln!(
-      out,
-      "    search {} {} from {}{}, kinds {}, reach {}, {}",
-      search["search"],
-      text("word"),
-      text("from"),
-      search["position"]
-        .as_i64()
-        .map_or_else(String::new, |at| format!(" ({at})")),
-      or_known(search["kinds"].as_str().map(str::to_owned), "kinds_known"),
-      or_known(
-        search["reach_m"].as_f64().map(|reach| format!("{reach} m")),
-        "reach_known"
-      ),
-      text("when")
-    )?;
-  }
   let measures: Vec<_> = array(&one["measures"])
     .map(|one| {
-      let text = |name: &str| one[name].as_str().unwrap_or_default();
-      format!("{} ({})", text("word"), text("when"))
+      let word = one["word"].as_str().unwrap_or_default();
+      format!("{word}{}", if one["always"] == true { " (always)" } else { "" })
     })
     .collect();
   for line in wrapped(&measures.join(", "), 100) {

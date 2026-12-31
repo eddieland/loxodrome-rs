@@ -98,10 +98,63 @@ def test_the_shared_file_has_no_names_and_is_what_was_printed(park: Path, tmp_pa
     assert done.returncode == 0, done.stderr
     assert done.stdout == file.read_text()
     assert not SECRETS.search(done.stdout), done.stdout
-    assert f"Wrote {file}. Read it before you hand it on." in done.stderr
+    # People copy the whole terminal, so not even the name of the file is there.
+    assert done.stderr == (
+        "Wrote the file. Read it before you hand it on. Nothing was sent.\n"
+        "Rules that did not build: 1. To see them, run the same command without --share.\n"
+    )
     # It could be a rule or the map, so nothing is replaced.
     again = lox(park, *PROFILE, "--share", str(file), "--text")
     assert (again.returncode, again.stdout, file.read_text()) == (1, "", done.stdout)
+    assert not SECRETS.search(again.stderr), again.stderr
+
+
+def test_the_key_says_which_rule_has_which_number(park: Path, tmp_path: Path) -> None:
+    file, key = tmp_path / "set.txt", tmp_path / "key.txt"
+    done = lox(park, *PROFILE, "--share", str(file), "--key", str(key), "--text")
+    assert done.returncode == 0, done.stderr
+    assert not SECRETS.search(done.stdout + done.stderr)
+    numbers, names = zip(*(line.split(" ", 1) for line in key.read_text().splitlines()), strict=True)
+    assert numbers == ("1", "2")
+    assert sorted(names) == ["zebra.near rules/zebra_near.py", "zebra.wide rules/zebra_wide.py"]
+
+
+BAD = {
+    "map": ("zebramap.json", '{"zebrapen": [{"id": "zebra-1", "zebradepth": "deep"}]}', "The map was refused."),
+    "no map": ("zebramap.json", None, "The map was not found."),
+    "schema": ("schema.toml", SCHEMA.replace('"Length"', '"Zebralength"'), "The schema was refused."),
+    "no schema": ("schema.toml", None, "The folder could not be read."),
+    "no rule that builds": ("rules/zebra_good.py", "import zebra_nowhere\n", "The rules could not be built."),
+}
+
+
+@pytest.mark.parametrize("form", ["json", "envelope", "share", "envelope of share"])
+@pytest.mark.parametrize("what", BAD)
+def test_a_failure_says_only_the_step(tmp_path: Path, what: str, form: str) -> None:
+    folder = tmp_path / "zebrahome"
+    (folder / "rules").mkdir(parents=True)
+    (folder / "schema.toml").write_text(SCHEMA)
+    (folder / "rules/zebra_good.py").write_text(DEEP.format(name="good", reach="2"))
+    rows = {"crs": "OGC:CRS84", "units": {"zebrapen": {"zebradepth": "mm"}}, "zebrapen": []}
+    (folder / "zebramap.json").write_text(json.dumps(rows))
+    file, text, step = BAD[what]
+    if text is None:
+        (folder / file).unlink()
+    else:
+        (folder / file).write_text(text)
+    first = ["--json"] if form.startswith("envelope") else []
+    flag = "--share" if form.endswith("share") else "--anonymous"
+    more = {"json": ["--json"], "share": ["--text"]}.get(form, [])
+    done = lox(folder, *first, *PROFILE, *more, flag, *(["zebra.txt"] if flag == "--share" else []))
+    assert done.returncode in (1, 2)
+    assert not SECRETS.search(done.stdout + done.stderr), done.stdout + done.stderr
+    said = json.dumps(json.loads(done.stdout)["cli"]["problems"]) if first else done.stderr
+    assert step.rstrip(".") in said
+    assert f"run the same command without {flag}." in said
+    # The command that this points to has the reason.
+    named = lox(folder, *PROFILE, "--json")
+    assert named.returncode in (1, 2)
+    assert SECRETS.search(named.stderr), named.stderr
 
 
 def test_the_envelope_holds_the_shared_text(park: Path, tmp_path: Path) -> None:
@@ -117,43 +170,26 @@ def test_the_usual_json_has_the_names(park: Path) -> None:
     assert done.returncode == 0, done.stderr
     report = json.loads(done.stdout)
     assert (report["experimental"], report["has_names"], report["map"]) == (True, True, "zebramap.json")
-    assert [(rule["rule"], rule["id"], rule["file"], rule["kind"]) for rule in report["rules"]] == [
-        (1, "zebra.near", "rules/zebra_near.py", "zebrapen"),
-        (2, "zebra.wide", "rules/zebra_wide.py", "zebrapen"),
-    ]
-    assert report["rules"][1]["fields"] == ["zebrapen.zebradepth"]
-    assert report["rules"][1]["searches"][0]["kinds"] == "zebrapen"
-    assert report["rules"][1]["searches"][0]["reach_m"] == 13.5
+    assert [rule["rule"] for rule in report["rules"]] == [1, 2]
+    wide = next(rule for rule in report["rules"] if rule["id"] == "zebra.wide")
+    assert (wide["file"], wide["kind"]) == ("rules/zebra_wide.py", "zebrapen")
+    assert wide["fields"] == ["zebrapen.zebradepth"]
     assert report["set_aside"] == ["rules/zebra_broken.py"]
     # The same four searches twice, and one of each pair stays.
-    assert report["searches"]["again_in_another_rule"] == 4
-    assert report["searches"]["one_could_serve_by_code"] == [[{"rule": 1, "search": 1}, {"rule": 2, "search": 1}]]
+    searches = report["searches"]
+    assert (searches["again_in_another_rule"], searches["from_shared_spots"], searches["shared_spots"]) == (4, 8, 4)
 
 
 def test_the_usual_text_has_the_names(park: Path) -> None:
     done = lox(park, *PROFILE, "--text")
     assert done.returncode == 0, done.stderr
     for name in [
-        "rule 2 zebra.wide judges things of zebrapen, in rules/zebra_wide.py",
+        "zebra.wide judges things of zebrapen, in rules/zebra_wide.py",
         "fields zebrapen.zebradepth",
-        "kinds zebrapen, reach 13.5 m",
         "Did not build, and not among these rules: 1\n  rules/zebra_broken.py",
         "of zebramap.json",
     ]:
         assert name in done.stdout, done.stdout
-
-
-def test_the_same_rule_has_the_same_number_in_both_forms(park: Path) -> None:
-    named, anonymous = (json.loads(lox(park, *PROFILE, "--json", *more).stdout) for more in ([], ["--anonymous"]))
-    for one, other in zip(named["rules"], anonymous["rules"], strict=True):
-        assert (one["rule"], one["words"], one["searches"][0]["search"]) == (
-            other["rule"],
-            other["words"],
-            other["searches"][0]["search"],
-        )
-    assert [group["rules"] for group in named["searches"]["groups"]] == [
-        group["rules"] for group in anonymous["searches"]["groups"]
-    ]
 
 
 def test_the_folder_judges_as_before(park: Path) -> None:
@@ -169,9 +205,10 @@ def test_the_folder_judges_as_before(park: Path) -> None:
 def test_flags_of_one_rule_and_of_a_folder_do_not_mix(park: Path) -> None:
     for given, why in [
         (["profile", ".", "--against", "clean"], "--against compares one rule."),
-        (["profile", "rules/zebra_near.py", "--anonymous"], "--share and --anonymous take a folder."),
-        (["profile", "rules/zebra_near.py", "--share", "set.txt"], "--share and --anonymous take a folder."),
+        (["profile", "rules/zebra_near.py", "--anonymous"], "--share, --anonymous and --key take a folder."),
+        (["profile", "rules/zebra_near.py", "--share", "set.txt"], "--share, --anonymous and --key take a folder."),
         (["profile", ".", "--anonymous"], "--anonymous goes with --json."),
+        (["profile", ".", "--key", "key.txt"], "--key goes with --share or --anonymous."),
     ]:
         done = lox(park, *given, "--map", "zebramap.json", "--text")
         assert (done.returncode, why in done.stderr) == (2, True), done.stderr

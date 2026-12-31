@@ -4,8 +4,6 @@ See [sixty rules on a country-sized park](full-size.md) for whole-map native mea
 
 See [the cost of row recovery](bad-rows.md) for paired opening times and report bytes.
 
-See [what a set of rules asks twice](../docs/study-set-statistics.md) for the invented campsite in `camp/` and the map from `posts.py`.
-
 See [the results comparison](results.md) for the JSON benchmark in all three hosts, author trials and merge notes.
 
 Run `make bench` at the root. [Profiling](../docs/wiki/Profiling.md) describes the maps, the clocks and the answer checks. Use the generated map for a line profile of a rule in any of the three languages.

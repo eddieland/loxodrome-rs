@@ -1,13 +1,15 @@
-//! Which searches of a run another one could have served, and what they took.
+//! Which searches of a run ask what another one asked, and which start from
+//! where another one does.
 
 use std::collections::{BTreeMap, HashMap};
 
 /// Where a search starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spot {
+  /// A whole line or area, by its thing.
   Thing(i32),
-  /// Longitude and latitude on the grid, and the thing that the place is on.
-  Place(i64, i64, i32),
+  /// Longitude and latitude on the grid. A thing that is a point is there too.
+  Place(i64, i64),
 }
 
 /// Two searches with the same key find the same things, up to the smaller of
@@ -15,6 +17,8 @@ pub enum Spot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Key {
   pub word: usize,
+  /// The thing, or the one that the place is on. It is not among the found.
+  pub thing: i32,
   pub spot: Spot,
   /// A bit for each kind.
   pub kinds: u64,
@@ -25,6 +29,8 @@ pub struct Key {
 pub struct Asked {
   /// None if it failed.
   pub key: Option<Key>,
+  /// None if there was no such thing or place.
+  pub spot: Option<Spot>,
   /// The first thing of the judgement.
   pub judged: i32,
   pub within: f64,
@@ -41,20 +47,25 @@ struct Class {
   rules: Vec<(u16, u32)>,
 }
 
-/// All searches of a set, sorted into classes.
+/// All searches of a set, sorted by what they ask and by where they start.
 #[derive(Default)]
 pub struct Repeats {
   pub calls: u64,
-  /// An earlier search of the same rule could have served it.
+  /// An earlier search of the same rule asked the same.
   pub within_rule: u64,
-  /// Only one of another rule could have.
+  /// Only one of another rule did.
   pub between_rules: u64,
   /// Of both, those with another search for the same judged thing. The rest
   /// would need an answer to be kept from one thing to the next.
   pub same_thing: u64,
+  /// Searches that do not start alone, and from how many spots they do.
+  pub together: u64,
+  pub spots: u64,
   classes: Vec<Class>,
   /// For each rule and search the class, and whether it looks the farthest.
   of: Vec<Vec<Option<(u32, bool)>>>,
+  /// For each rule and search the spot, if it does not start alone.
+  from: Vec<Vec<Option<u32>>>,
 }
 
 impl Repeats {
@@ -63,9 +74,13 @@ impl Repeats {
     let mut out = Self::default();
     let mut classes: HashMap<Key, u32> = HashMap::new();
     let mut same: HashMap<(Key, i32), u32> = HashMap::new();
+    let mut spots: HashMap<Spot, u64> = HashMap::new();
     for (rule, searches) in rules.iter().enumerate() {
       out.calls += searches.len() as u64;
       for one in searches {
+        if let Some(spot) = one.spot {
+          *spots.entry(spot).or_default() += 1;
+        }
         let Some(key) = one.key else { continue };
         *same.entry((key, one.judged)).or_default() += 1;
         let at = *classes.entry(key).or_insert_with(|| {
@@ -89,28 +104,31 @@ impl Repeats {
       out.between_rules += class.rules.len() as u64 - 1;
     }
     out.same_thing = same.into_values().map(|count| u64::from(count) - 1).sum();
-    out.of = rules
-      .iter()
-      .map(|searches| {
-        let class = |one: &Asked| {
-          let at = classes[&one.key?];
-          Some((at, one.within == out.classes[at as usize].farthest))
-        };
-        searches.iter().map(class).collect()
-      })
-      .collect();
+    spots.retain(|_, count| *count > 1);
+    out.together = spots.values().sum();
+    out.spots = spots.len() as u64;
+    for (number, count) in spots.values_mut().enumerate() {
+      *count = number as u64;
+    }
+    let class = |one: &Asked| {
+      let at = classes[&one.key?];
+      Some((at, one.within == out.classes[at as usize].farthest))
+    };
+    let from = |one: &Asked| Some(*spots.get(&one.spot?)? as u32);
+    out.of = rules.iter().map(|all| all.iter().map(class).collect()).collect();
+    out.from = rules.iter().map(|all| all.iter().map(from).collect()).collect();
     out
   }
 
-  /// How many need not have been asked.
-  pub const fn served(&self) -> u64 {
+  /// How many ask what another one asked.
+  pub const fn again(&self) -> u64 {
     self.within_rule + self.between_rules
   }
 
-  /// What the served ones took, in the same unit as `took`, which has a time
-  /// for each search of each rule, and the same for each set of rules that ask
-  /// the same, with how many those are. In each class one search has to stay
-  /// that looks the farthest, and it is the quickest of these.
+  /// What those took, in the same unit as `took`, which has a time for each
+  /// search of each rule, and the same for each set of rules that ask the same,
+  /// with how many those are. In each class one search has to stay that looks
+  /// the farthest, and it is the quickest of these.
   pub fn saved(&self, took: &[Vec<u32>]) -> (u64, BTreeMap<Vec<u16>, (u64, u64)>) {
     let mut sums = vec![(0_u64, u64::MAX); self.classes.len()];
     for (of, took) in self.of.iter().zip(took) {
@@ -127,17 +145,34 @@ impl Repeats {
     let mut groups: BTreeMap<Vec<u16>, (u64, u64)> = BTreeMap::new();
     let mut all = 0;
     for (class, (sum, kept)) in self.classes.iter().zip(sums) {
-      let served = class.rules.iter().map(|&(_, count)| u64::from(count)).sum::<u64>() - 1;
-      if served == 0 {
+      let again = class.rules.iter().map(|&(_, count)| u64::from(count)).sum::<u64>() - 1;
+      if again == 0 {
         continue;
       }
       let saved = sum.saturating_sub(kept);
       all += saved;
       let group = groups.entry(class.rules.iter().map(|one| one.0).collect()).or_default();
-      group.0 += served;
+      group.0 += again;
       group.1 += saved;
     }
     (all, groups)
+  }
+
+  /// What all searches took that do not start alone, and the dearest from each
+  /// spot. One search for every kind and as far as any of them could serve all
+  /// from there, and it takes at least as long as the dearest does.
+  pub fn by_spot(&self, took: &[Vec<u32>]) -> (u64, u64) {
+    let mut dearest = vec![0_u32; self.spots as usize];
+    let mut all = 0;
+    for (from, took) in self.from.iter().zip(took) {
+      for (spot, &took) in from.iter().zip(took) {
+        if let Some(spot) = *spot {
+          all += u64::from(took);
+          dearest[spot as usize] = dearest[spot as usize].max(took);
+        }
+      }
+    }
+    (all, dearest.into_iter().map(u64::from).sum())
   }
 }
 
@@ -185,13 +220,16 @@ mod tests {
   use super::*;
 
   fn asked(thing: i32, within: f64) -> Asked {
+    let spot = Spot::Thing(thing);
     let key = Key {
       word: 1,
-      spot: Spot::Thing(thing),
+      thing,
+      spot,
       kinds: 2,
     };
     Asked {
       key: Some(key),
+      spot: Some(spot),
       judged: thing,
       within,
       found: 0,
@@ -207,7 +245,7 @@ mod tests {
     ];
     let found = Repeats::new(&rules);
     assert_eq!((found.calls, found.within_rule, found.between_rules), (5, 1, 1));
-    assert_eq!((found.served(), found.same_thing), (2, 2));
+    assert_eq!((found.again(), found.same_thing), (2, 2));
   }
 
   #[test]
@@ -235,21 +273,21 @@ mod tests {
       vec![other(|key| key.word = 5)],
       vec![other(|key| key.kinds = 6)],
       vec![
-        other(|key| key.spot = Spot::Place(1, 1, 1)),
-        other(|key| key.spot = Spot::Place(1, 2, 1)),
+        other(|key| key.spot = Spot::Place(1, 1)),
+        other(|key| key.spot = Spot::Place(1, 2)),
       ],
     ];
-    assert_eq!(Repeats::new(&rules).served(), 0);
+    assert_eq!(Repeats::new(&rules).again(), 0);
   }
 
   #[test]
-  fn a_failed_search_counts_as_a_call_and_is_never_served() {
+  fn a_failed_search_counts_as_a_call_and_is_never_the_same() {
     let failed = Asked {
       key: None,
       ..asked(1, 1.0)
     };
     let found = Repeats::new(&[vec![failed], vec![failed]]);
-    assert_eq!((found.calls, found.served()), (2, 0));
+    assert_eq!((found.calls, found.again()), (2, 0));
     assert_eq!(found.saved(&[vec![5], vec![5]]).0, 0);
   }
 
@@ -260,7 +298,29 @@ mod tests {
       ..asked(1, 1.0)
     };
     let found = Repeats::new(&[vec![asked(1, 1.0), later]]);
-    assert_eq!((found.served(), found.same_thing), (1, 0));
+    assert_eq!((found.again(), found.same_thing), (1, 0));
+  }
+
+  #[test]
+  fn one_wide_search_could_serve_all_from_a_spot() {
+    // Another word, other kinds, and one that failed, all from the first spot.
+    let wide = Key {
+      word: 5,
+      kinds: 6,
+      ..asked(1, 1.0).key.expect("a key")
+    };
+    let other = Asked {
+      key: Some(wide),
+      ..asked(1, 9.0)
+    };
+    let failed = Asked {
+      key: None,
+      ..asked(1, 1.0)
+    };
+    let found = Repeats::new(&[vec![asked(1, 2.0), asked(2, 2.0)], vec![other, failed]]);
+    assert_eq!((found.again(), found.together, found.spots), (0, 3, 1));
+    // The dearest stays, and what starts alone is in neither sum.
+    assert_eq!(found.by_spot(&[vec![100, 1000], vec![130, 7]]), (237, 130));
   }
 
   #[test]

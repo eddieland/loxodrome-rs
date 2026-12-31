@@ -11,8 +11,8 @@ use loxodrome_engine::session::{self, with};
 use loxodrome_host::{Host, State, Watch, asked};
 use wasmtime::{Caller, Config, Instance, Linker, Store};
 
+use super::is_search;
 use super::repeats::{Asked, Key, Spot};
-use super::trace::is_search;
 use crate::words::{COUNT, number_of};
 
 const WATCH: Watch = Watch {
@@ -239,24 +239,36 @@ impl Seen {
   }
 }
 
-/// What a search looked for. One that failed has no key, since nothing could
-/// have served it.
+/// What a search looked for, and from where. One that failed has no key, since
+/// it found nothing that could serve another.
 fn asked_for(word: usize, judged: i32, [from, kinds]: [i32; 2], within: f64, answer: i32) -> Asked {
-  let held = |list| with(|session| session.list(list).map(<[f64]>::to_vec));
-  let found = with(|session| session.list(answer).map_or(0, <[f64]>::len));
-  let key = held(kinds).filter(|_| answer >= 0).map(|kinds| {
-    let kinds = kinds.iter().fold(0_u64, |all, &kind| all | 1 << (kind as u64 % 64));
-    // The search has already read this place, so asking again changes nothing.
-    let spot = if session::WORDS[word].starts_with("near_place") {
-      let (lon, lat) = (session::place_lon_ndeg(from), session::place_lat_ndeg(from));
-      Spot::Place(lon as i64, lat as i64, session::place_thing(from))
+  let is_place = session::WORDS[word].starts_with("near_place");
+  let (spot, kinds, found) = with(|session| {
+    // A point and the place where it is are the same spot.
+    let spot = if is_place {
+      session.position(from)
     } else {
-      Spot::Thing(from)
+      let point = session.map().filter(|map| map.ecef(from as u32).len() == 1);
+      point.and_then(|map| map.position(from as u32, 0).ok())
     };
-    Key { word, spot, kinds }
+    let spot = spot.map(|spot| Spot::Place(spot.lon_ndeg, spot.lat_ndeg));
+    let kinds = session.list(kinds).filter(|_| answer >= 0);
+    (
+      spot.or_else(|| (!is_place).then_some(Spot::Thing(from))),
+      kinds.map(|kinds| kinds.iter().fold(0_u64, |all, &kind| all | 1 << (kind as u64 % 64))),
+      session.list(answer).map_or(0, <[f64]>::len),
+    )
+  });
+  let key = spot.zip(kinds).map(|(spot, kinds)| Key {
+    word,
+    // The search has read this place already, so asking again changes nothing.
+    thing: if is_place { session::place_thing(from) } else { from },
+    spot,
+    kinds,
   });
   Asked {
     key,
+    spot,
     judged,
     within,
     found: found as u32,

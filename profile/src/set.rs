@@ -10,11 +10,10 @@ mod anonymous;
 mod bounds;
 mod clock;
 mod count;
-mod groups;
 mod repeats;
 mod shown;
-mod trace;
 
+use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -27,9 +26,8 @@ pub use self::anonymous::anonymous;
 use self::bounds::{Split, Time, Unsure};
 use self::clock::{Costs, Idle};
 use self::count::{Counts, Times};
-use self::groups::{Search, When};
 use self::repeats::{MOST, Repeats, Spread};
-pub use self::shown::text;
+pub use self::shown::{key, text};
 use crate::report::ms;
 
 /// A rule as a file and, for one that has it, the TOML that lies beside.
@@ -86,10 +84,15 @@ impl Work {
   }
 }
 
+/// Whether a word of the engine is a search.
+fn is_search(word: &str) -> bool {
+  word.starts_with("near_")
+}
+
 /// None for a word that is newer than this list. A test finds it.
 fn work_of(word: &str) -> Option<Work> {
   Some(match word {
-    _ if trace::is_search(word) => Work::Search,
+    _ if is_search(word) => Work::Search,
     "list_new" | "list_add" | "list_count" | "list_at" | "unknown" | "why" | "name" | "search_bound" | "rule_bound"
     | "rule_also" | "emit_begin" | "emit_gap" | "emit" | "emit_show" => Work::Hand,
     "knows_height" | "written" | "precedes" | "kind" | "rule_input" | "number_of" | "drawing_state" | "geometry_of"
@@ -119,12 +122,10 @@ struct Code {
   has_all_fields: bool,
   /// Things, links or pairs.
   judges: &'static str,
-  searches: Vec<Search>,
-  /// Words that measure, with the number of places in the code and how sure
-  /// it is that a judgement comes to one.
-  measures: Vec<(&'static str, usize, When)>,
-  /// Of the schema: the name, and the same two.
-  own_measures: Vec<(String, usize, When)>,
+  /// Words that measure, and whether every judgement comes to one.
+  measures: Vec<(&'static str, bool)>,
+  /// Of the schema: the name, and the same.
+  own_measures: Vec<(String, bool)>,
 }
 
 /// One rule of the set, by its place in it.
@@ -141,9 +142,10 @@ struct One {
   split: Split,
 }
 
-/// Rules that ask the same, and what all but one search of each kind took.
+/// Rules that ask the same, by their place in the report, and what all but one
+/// search of each kind took.
 struct Shared {
-  rules: Vec<u16>,
+  rules: Vec<usize>,
   served: u64,
   time: Time,
 }
@@ -166,7 +168,7 @@ const CHANGES: [Change; 4] = [
   },
   Change {
     name: "share searches",
-    why: "Time inside the engine for each search that another one on this map could have served, from the same origin for the same kinds and at least as far. One search of each kind stays. Keeping, cutting and finding an answer are free here, and the call for it stays.",
+    why: "All searches from one spot, less the dearest of them. One search that is wide enough could serve all of these, for every kind and as far as any of them, and it takes at least as long as the dearest. A thing that is a point and its position are one spot. Any other position is another one, and so is a whole line or area. Keeping, cutting and filtering an answer are free here, and the call for it stays.",
     overlaps: &[],
   },
   Change {
@@ -182,6 +184,8 @@ const CHANGES: [Change; 4] = [
 ];
 
 /// The measured set, with all names. [`anonymous`] takes them out of its JSON.
+/// The rules stand in the order of what they cost, since that of their files
+/// says something about their names.
 pub struct Report {
   rules: Vec<One>,
   things: usize,
@@ -190,20 +194,39 @@ pub struct Report {
   ready_ms: f64,
   costs: Costs,
   whole: Time,
-  /// How far three in four runs of the set lie from the usual one at most, or
-  /// by how much the parts exceed it if that is more. As a share.
-  noise: f64,
+  /// How far three in four runs of the set lie from the usual one at most, and
+  /// how far the parts of the split exceed it. As shares.
+  uneven: f64,
+  over: f64,
   /// The checks that the schema makes on every row.
   checks: Time,
   joining: Time,
   split: Split,
   words: Vec<(u64, f64)>,
-  /// Groups of searches in the code, by their place in all of them.
-  in_code: Vec<Vec<(usize, usize)>>,
   repeats: Repeats,
+  /// What the searches took that ask what another one asked.
+  again: Time,
   shared: Vec<Shared>,
   /// What each of [`CHANGES`] could make unnecessary at most.
   ceilings: [Result<f64, Unsure>; 4],
+}
+
+/// Why there is no report.
+#[derive(Debug)]
+pub struct Failed {
+  /// Our own words, without any name.
+  pub step: &'static str,
+  /// Names rules, kinds, files or lines.
+  pub why: String,
+}
+
+impl<T: Into<String>> From<T> for Failed {
+  fn from(why: T) -> Self {
+    Self {
+      step: "The rules could not be measured",
+      why: why.into(),
+    }
+  }
 }
 
 /// Measure the rules on a map that is given as text.
@@ -218,11 +241,10 @@ pub fn look(
   rows: &str,
   budgets: &Budgets,
   mut options: Options,
-) -> Result<Report, String> {
+) -> Result<Report, Failed> {
   let codes = rules
     .iter()
-    .enumerate()
-    .map(|(at, rule)| code(at, schema, &rule.bytes, measures))
+    .map(|rule| code(schema, &rule.bytes, measures))
     .collect::<Result<Vec<_>, _>>()?;
   let hosts = [Host::new()?, count::host()?];
   let begun = Instant::now();
@@ -234,7 +256,10 @@ pub fn look(
   // Every rule starts there as it does on any map, and has nothing to judge.
   options.runs = options.runs.max(3);
   let nothing = open_map(schema, r#"{"crs":"OGC:CRS84"}"#)?;
-  let map = open_map(schema, rows)?;
+  let map = open_map(schema, rows).map_err(|why| Failed {
+    step: "The map was refused",
+    why,
+  })?;
   let made = Runs {
     nothing,
     map,
@@ -272,65 +297,36 @@ fn open(
   rules.iter().map(one).collect()
 }
 
-/// Join what `lox find` reads from a module with the operands of its searches.
-fn code(rule: usize, schema: &str, bytes: &[u8], measures: &[Vec<u8>]) -> Result<Code, String> {
+/// What `lox find` reads from a module too.
+fn code(schema: &str, bytes: &[u8], measures: &[Vec<u8>]) -> Result<Code, String> {
   let facts: Value =
     serde_json::from_str(&crate::expectations::read(schema, bytes, measures)?).map_err(|error| error.to_string())?;
-  let looks = trace::trace(bytes).map_err(|error| error.to_string())?;
   let said = &facts["rule"];
-  let (mut searches, mut has_pairs) = (Vec::new(), false);
-  let mut counted: Vec<(String, bool, usize, When)> = Vec::new();
-  let mut seen = std::collections::BTreeMap::new();
+  let mut has_pairs = false;
+  let mut words: BTreeMap<&'static str, bool> = BTreeMap::new();
+  let mut own: BTreeMap<&str, bool> = BTreeMap::new();
   for site in facts["sites"].as_array().into_iter().flatten() {
-    let when = When::read(site["when"].as_str().unwrap_or_default());
-    let word = site["word"]
-      .as_str()
-      .and_then(|name| WORDS.iter().find(|word| **word == name));
-    let own = site["measure"].as_str();
-    if let Some(&word) = word.filter(|word| trace::is_search(word)) {
+    let is_always = site["when"] == "always";
+    if let Some(name) = site["measure"].as_str() {
+      *own.entry(name).or_default() |= is_always;
+    } else if let Some(&word) = WORDS.iter().find(|word| site["word"] == **word) {
       has_pairs |= word == "near_pair";
-      // An offset of another module says nothing about this one.
-      let offset = site["offset"].as_u64().filter(|_| site["via"] == "judge");
-      let operands = offset
-        .and_then(|offset| looks.get(&offset))
-        .copied()
-        .unwrap_or_default();
-      let kinds = site["target"]
-        .as_u64()
-        .and_then(|at| facts["kinds"][at as usize].as_str());
-      let search = Search {
-        rule,
-        word,
-        subject: said["kind"].as_str().unwrap_or_default().to_owned(),
-        link: said["link"].as_str().map(str::to_owned),
-        from: operands.from,
-        kinds: kinds.map(str::to_owned),
-        within: operands.within,
-        when,
-      };
-      // Code that is called from two places comes up twice.
-      match offset.and_then(|offset| seen.insert(offset, searches.len())) {
-        Some(before) => {
-          let one: &mut Search = &mut searches[before];
-          one.when = one.when.min(when);
-          seen.insert(offset.unwrap_or_default(), before);
-        }
-        None => searches.push(search),
-      }
-    } else if let Some(name) = own.or_else(|| word.copied().filter(|word| work_of(word) == Some(Work::Measure))) {
-      match counted.iter_mut().find(|one| one.0 == name && one.1 == own.is_some()) {
-        Some(one) => (one.2, one.3) = (one.2 + 1, one.3.min(when)),
-        None => counted.push((name.to_owned(), own.is_some(), 1, when)),
+      if work_of(word) == Some(Work::Measure) {
+        *words.entry(word).or_default() |= is_always;
       }
     }
   }
-  counted.sort_by(|one, other| one.0.cmp(&other.0));
   let judges = match &said["link"] {
     _ if has_pairs => "pairs",
     Value::Null => "things",
     _ => "links",
   };
-  let word = |name: &str| WORDS.iter().find(|word| **word == name).copied().unwrap_or_default();
+  // In the order of what stays without names.
+  let mut own_measures: Vec<_> = own
+    .into_iter()
+    .map(|(name, always)| (name.to_owned(), always))
+    .collect();
+  own_measures.sort_by_key(|one| !one.1);
   let (fields, has_all_fields) = fields(&facts, schema)?;
   Ok(Code {
     file: facts["files"][0].as_str().unwrap_or_default().to_owned(),
@@ -339,17 +335,8 @@ fn code(rule: usize, schema: &str, bytes: &[u8], measures: &[Vec<u8>]) -> Result
     fields,
     has_all_fields,
     judges,
-    searches,
-    measures: counted
-      .iter()
-      .filter(|one| !one.1)
-      .map(|one| (word(&one.0), one.2, one.3))
-      .collect(),
-    own_measures: counted
-      .into_iter()
-      .filter(|one| one.1)
-      .map(|one| (one.0, one.2, one.3))
-      .collect(),
+    measures: words.into_iter().collect(),
+    own_measures,
   })
 }
 
@@ -531,10 +518,7 @@ impl Runs {
       let mut searches = Vec::new();
       if let Some(expected) = &answers[at] {
         let words = one.counts.words.iter().zip(WORDS);
-        let asked: u64 = words
-          .filter(|(_, word)| trace::is_search(word))
-          .map(|(count, _)| count)
-          .sum();
+        let asked: u64 = words.filter(|(_, word)| is_search(word)).map(|(count, _)| count).sum();
         let (said, mut times) = count::times(asked.min(MOST as u64) as usize, || rule.all());
         same(rule, &said?, &expected.said)?;
         searches = std::mem::take(&mut times.searches);
@@ -542,8 +526,15 @@ impl Runs {
       }
       took.push(searches);
     }
+    out.together.push(repeats.by_spot(&took).0 as f64 / 1e6);
+    if out.least.is_empty() {
+      out.least.clone_from(&took);
+    }
+    for (least, took) in out.least.iter_mut().flatten().zip(took.iter().flatten()) {
+      *least = (*least).min(*took);
+    }
     let (all, groups) = repeats.saved(&took);
-    out.served.push(all as f64 / 1e6);
+    out.again.push(all as f64 / 1e6);
     for (rules, (served, ns)) in groups {
       let group = out.groups.entry(rules).or_insert((served, Vec::new()));
       group.1.push(ns as f64 / 1e6);
@@ -575,7 +566,8 @@ impl Runs {
     let sum = |of: fn(&One) -> Time| Time::sum(ones.iter().map(of));
     let split = ones.iter().fold(Split::default(), |all, one| all.plus(&one.split));
     let whole = Time::of(clean.set.clone());
-    let noise = uneven(clean.set, whole.ms, split.own.ms);
+    let uneven = uneven(clean.set, whole.ms);
+    let over = (-split.own.ms).max(0.0) / whole.ms.max(1e-9);
     let words_asked: u64 = ones
       .iter()
       .filter(|one| !one.has_stopped)
@@ -587,22 +579,26 @@ impl Runs {
       .map(|one| one.counts.judged)
       .sum();
 
-    let searches: Vec<_> = ones.iter().flat_map(|one| one.code.searches.iter().cloned()).collect();
-    let places: Vec<_> = ones
-      .iter()
-      .enumerate()
-      .flat_map(|(rule, one)| (0..one.code.searches.len()).map(move |at| (rule, at)))
-      .collect();
-    let in_code = groups::groups(&searches)
-      .into_iter()
-      .map(|group| group.into_iter().map(|at| places[at]).collect())
-      .collect();
-
+    // Nobody can time a rule that stopped, so what it does decides instead.
+    let mut order: Vec<_> = (0..ones.len()).collect();
+    let does = |one: &One| {
+      let own: Vec<_> = one.code.own_measures.iter().map(|one| one.1).collect();
+      (one.code.judges, one.code.measures.clone(), own)
+    };
+    order.sort_by(|&one, &other| {
+      let (one, other) = (&ones[one], &ones[other]);
+      let by_cost = other.clean.ms.total_cmp(&one.clean.ms);
+      by_cost.then_with(|| does(one).cmp(&does(other)))
+    });
+    let mut place = vec![0; order.len()];
+    for (at, &rule) in order.iter().enumerate() {
+      place[rule] = at;
+    }
     let mut shared: Vec<_> = clocked
       .groups
       .into_iter()
       .map(|(rules, (served, runs))| Shared {
-        rules,
+        rules: sorted(rules.iter().map(|&rule| place[usize::from(rule)])),
         served,
         time: Time::of(runs).minus(costs.clock.times(served as f64)),
       })
@@ -610,36 +606,44 @@ impl Runs {
     shared.sort_by(|one, other| other.time.ms.total_cmp(&one.time.ms));
 
     let (start, start_count) = bounds::fewer_starts(&starts);
+    let again = Time::of(clocked.again).minus(costs.clock.times(repeats.again() as f64));
     let share = if left_out > 0 {
       Err(Unsure::Full)
     } else {
-      let time = Time::of(clocked.served).minus(costs.clock.times(repeats.served() as f64));
-      bounds::ceiling(time, repeats.served(), noise)
+      // The quickest run of the dearest, so that no slow one counts as work
+      // that has to stay.
+      let stays = Time::new(repeats.by_spot(&clocked.least).1 as f64 / 1e6, 0.0);
+      let spare = repeats.together - repeats.spots;
+      let time = Time::of(clocked.together).minus(stays);
+      bounds::ceiling(time.minus(costs.clock.times(spare as f64)), spare, uneven)
     };
     // Each rule has its own part that it could save, or none.
     let batch = sum(|one| one.split.batched());
     let ceilings = [
-      bounds::ceiling(split.crossing, words_asked + judged, noise),
+      bounds::ceiling(split.crossing, words_asked + judged, uneven),
       share,
-      bounds::ceiling(batch, judged, noise),
-      bounds::ceiling(start, start_count, noise),
+      bounds::ceiling_of_rest(batch, judged, uneven, over),
+      bounds::ceiling(start, start_count, uneven),
     ];
+    let mut ones: Vec<_> = ones.into_iter().zip(place).collect();
+    ones.sort_by_key(|one| one.1);
     Report {
       things,
       options: Options::default(),
       ready_ms: 0.0,
       costs,
       whole,
-      noise,
+      uneven,
+      over,
       checks: Time::of(clean.checks),
       joining: Time::of(clean.joining),
       split,
       words,
-      in_code,
       repeats,
+      again,
       shared,
       ceilings,
-      rules: ones,
+      rules: ones.into_iter().map(|one| one.0).collect(),
     }
   }
 }
@@ -697,9 +701,13 @@ struct Whole {
 struct Clocked {
   /// For each rule each pass.
   passes: Vec<Vec<Times>>,
-  /// Of all searches that need not have been, in each pass.
-  served: Vec<f64>,
-  groups: std::collections::BTreeMap<Vec<u16>, (u64, Vec<f64>)>,
+  /// Of all searches that do not start alone, in each pass.
+  together: Vec<f64>,
+  /// The quickest that each search of each rule was.
+  least: Vec<Vec<u32>>,
+  /// Of all that ask what another one asked, in each pass.
+  again: Vec<f64>,
+  groups: BTreeMap<Vec<u16>, (u64, Vec<f64>)>,
 }
 
 impl Whole {
@@ -717,8 +725,10 @@ impl Clocked {
   fn new(rules: usize) -> Self {
     Self {
       passes: (0..rules).map(|_| Vec::new()).collect(),
-      served: Vec::new(),
-      groups: std::collections::BTreeMap::new(),
+      together: Vec::new(),
+      least: Vec::new(),
+      again: Vec::new(),
+      groups: BTreeMap::new(),
     }
   }
 }
@@ -740,13 +750,17 @@ fn timed<T>(repeats: usize, mut run: impl FnMut() -> Result<T, String>) -> Resul
 }
 
 /// How far three in four runs lie from the usual one at most, as a share of it.
-/// If the rules' own part is far below zero, the runs with a clock had to share
-/// the computer with something else, and that counts the same.
-fn uneven(runs: Vec<f64>, usual: f64, own: f64) -> f64 {
+fn uneven(runs: Vec<f64>, usual: f64) -> f64 {
   let mut off: Vec<_> = runs.iter().map(|one| (one - usual).abs()).collect();
   off.sort_unstable_by(f64::total_cmp);
   let at = (off.len() * 3).div_ceil(4).saturating_sub(1);
-  off.get(at).map_or(0.0, |off| off.max(-own) / usual.max(1e-9))
+  off.get(at).map_or(0.0, |off| off / usual.max(1e-9))
+}
+
+fn sorted(all: impl Iterator<Item = usize>) -> Vec<usize> {
+  let mut all: Vec<_> = all.collect();
+  all.sort_unstable();
+  all
 }
 
 #[cfg(test)]
@@ -766,10 +780,8 @@ mod tests {
   fn one_slow_run_in_nine_does_not_make_a_set_restless() {
     let mut runs = vec![100.0; 8];
     runs.push(300.0);
-    assert_eq!(uneven(runs, 100.0, 5.0), 0.0);
-    assert!((uneven(vec![100.0, 130.0, 70.0, 100.0], 100.0, 5.0) - 0.3).abs() < 1e-9);
-    // The runs with a clock were the slow ones.
-    assert!((uneven(vec![100.0; 9], 100.0, -26.0) - 0.26).abs() < 1e-9);
+    assert_eq!(uneven(runs, 100.0), 0.0);
+    assert!((uneven(vec![100.0, 130.0, 70.0, 100.0], 100.0) - 0.3).abs() < 1e-9);
   }
 
   #[test]
@@ -921,18 +933,15 @@ about = "Where the leaves are."
   #[test]
   fn the_report_has_names_and_the_anonymous_one_has_none() {
     let report = report();
-    let rule = &report["rules"][1];
+    let rule = rule(&report, "quokka.wide");
+    let number = &rule["rule"];
     assert_eq!(
-      (&rule["rule"], &rule["id"], &rule["kind"]),
-      (&json!(2), &json!("quokka.wide"), &json!("quokka_den"))
-    );
-    assert_eq!(
-      (&rule["file"], &rule["fields"]),
-      (&json!("rules/quokka.py"), &json!(["quokka_den.quokka_depth"]))
-    );
-    assert_eq!(
-      (&rule["searches"][0]["kinds"], &rule["searches"][0]["reach_m"]),
-      (&json!("quokka_den"), &json!(5.0))
+      (&rule["file"], &rule["kind"], &rule["fields"]),
+      (
+        &json!("rules/quokka.py"),
+        &json!("quokka_den"),
+        &json!(["quokka_den.quokka_depth"])
+      )
     );
     assert_eq!(
       (&report["map"], &report["set_aside"]),
@@ -940,15 +949,14 @@ about = "Where the leaves are."
     );
     let named = text(&report);
     for name in [
-      "rule 2 quokka.wide judges things of quokka_den, in rules/quokka.py",
+      &format!("rule {number} quokka.wide judges things of quokka_den, in rules/quokka.py"),
       "fields quokka_den.quokka_depth",
-      "kinds quokka_den, reach 5 m",
       "of quokkas.json",
       "Did not build, and not among these rules: 1\n  rules/quokka_broken.py",
-      "rules 1 quokka.near, 2 quokka.wide, 3 quokka.again: ",
     ] {
       assert!(named.contains(name), "{name} is not in {named}");
     }
+    assert!(key(&report).contains(&format!("{number} quokka.wide rules/quokka.py\n")));
 
     let anonymous = anonymous(&report);
     for form in [anonymous.to_string(), text(&anonymous)] {
@@ -962,8 +970,27 @@ about = "Where the leaves are."
         );
       }
     }
-    assert!(text(&anonymous).contains("rules 1, 2, 3: "));
-    assert!(text(&anonymous).contains("kinds known, reach known"));
+  }
+
+  fn rule<'a>(report: &'a Value, id: &str) -> &'a Value {
+    let mut rules = report["rules"].as_array().expect("the rules").iter();
+    rules.find(|one| one["id"] == id).expect("the rule")
+  }
+
+  /// The order of the files would say something about their names.
+  #[test]
+  fn the_dearest_rule_is_number_one() {
+    let report = report();
+    let rules = report["rules"].as_array().expect("the rules");
+    let numbers: Vec<_> = rules.iter().map(|one| one["rule"].as_u64()).collect();
+    assert_eq!(numbers, [Some(1), Some(2), Some(3), Some(4)]);
+    assert!(rules.is_sorted_by(|one, other| one["time"]["ms"].as_f64() >= other["time"]["ms"].as_f64()));
+    // Those that ask the same go by the same numbers.
+    let mut same: Vec<_> = ["quokka.near", "quokka.wide", "quokka.again"]
+      .map(|id| rule(&report, id)["rule"].as_u64())
+      .to_vec();
+    same.sort_unstable();
+    assert_eq!(report["searches"]["groups"][0]["rules"], json!(same));
   }
 
   /// Put something new into each object, at every depth.
@@ -1032,8 +1059,9 @@ about = "Where the leaves are."
 
   #[test]
   fn the_json_has_the_shape_that_others_read() {
-    let shared = anonymous(&report());
-    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(2)));
+    let report = report();
+    let shared = anonymous(&report);
+    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(3)));
     assert_eq!(
       shared["set"],
       json!({"rules": 4, "stopped": 0, "set_aside": 1, "things": 4})
@@ -1048,22 +1076,24 @@ about = "Where the leaves are."
       (&searches["again_in_one_rule"], &searches["for_the_same_thing"]),
       (&json!(0), &json!(8))
     );
-    assert_eq!(searches["groups"][0]["rules"], json!([1, 2, 3]));
-    let one = |rule: u32| json!({"rule": rule, "search": 1});
-    assert_eq!(searches["one_could_serve_by_code"], json!([[one(1), one(2), one(3)]]));
-    let rule = &shared["rules"][0];
+    // The fourth asks from there too, though not for the same and in vain.
     assert_eq!(
-      (&rule["judged"], &rule["starts"], &rule["judges"]),
+      (&searches["from_shared_spots"], &searches["shared_spots"]),
+      (&json!(16), &json!(4))
+    );
+    let near = rule(&report, "quokka.near");
+    assert_eq!(
+      (&near["judged"], &near["starts"], &near["judges"]),
       (&json!(4), &json!(1), &json!("things"))
     );
-    assert_eq!(rule["found"]["most"], 2);
+    assert_eq!(near["found"]["most"], 2);
     // It starts again after each gap that broke off a judgement.
-    assert_eq!(shared["rules"][3]["starts"], 5);
-    assert!(shared["rules"][3]["found"].is_null());
+    assert_eq!(rule(&report, "quokka.leaves")["starts"], 5);
+    assert!(rule(&report, "quokka.leaves")["found"].is_null());
     let parts = [
       "search", "measure", "read", "own", "crossing", "hand", "around", "start", "report",
     ];
-    for split in [&rule["split"], &shared["time"]["split"]] {
+    for split in [&near["split"], &shared["time"]["split"]] {
       let names: Vec<_> = split.as_object().expect("the parts").keys().collect();
       assert!(
         names.len() == parts.len() && parts.iter().all(|part| split[part]["ms"].is_number()),

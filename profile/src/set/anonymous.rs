@@ -50,22 +50,8 @@ const OPTION: Keep = Fields(&[
 const RULE: Keep = Fields(&[
   ("rule", Number),
   ("judges", Ours),
-  (
-    "searches",
-    Each(&Fields(&[
-      ("search", Number),
-      ("word", Ours),
-      ("from", Ours),
-      ("kinds_known", Flag),
-      ("reach_known", Flag),
-      ("when", Ours),
-    ])),
-  ),
-  (
-    "measures",
-    Each(&Fields(&[("word", Ours), ("sites", Number), ("when", Ours)])),
-  ),
-  ("own_measures", Each(&Fields(&[("sites", Number), ("when", Ours)]))),
+  ("measures", Each(&Fields(&[("word", Ours), ("always", Flag)]))),
+  ("own_measures", Each(&Fields(&[("always", Flag)]))),
   ("stopped", Flag),
   ("judged", Number),
   ("starts", Number),
@@ -96,6 +82,7 @@ const REPORT: Keep = Fields(&[
       ("clean_runs", Number),
       ("clocked_runs", Number),
       ("uneven", Number),
+      ("parts_over", Number),
       ("clock_ns", Number),
       ("word_ns", NANOSECONDS),
       ("judgement_ns", NANOSECONDS),
@@ -119,15 +106,14 @@ const REPORT: Keep = Fields(&[
       ("again_in_one_rule", Number),
       ("again_in_another_rule", Number),
       ("for_the_same_thing", Number),
+      ("again", TIME),
+      ("from_shared_spots", Number),
+      ("shared_spots", Number),
       (
         "groups",
         Each(&Fields(&[("rules", Each(&Number)), ("served", Number), ("time", TIME)])),
       ),
       ("more_groups", Number),
-      (
-        "one_could_serve_by_code",
-        Each(&Each(&Fields(&[("rule", Number), ("search", Number)]))),
-      ),
     ]),
   ),
   (
@@ -144,19 +130,11 @@ const REPORT: Keep = Fields(&[
 
 /// Texts that this crate writes itself, besides the words of the engine and
 /// what [`CHANGES`] says.
-const TEXTS: [&str; 17] = [
-  // What a rule judges, and how sure its code is.
+const TEXTS: [&str; 11] = [
+  // What a rule judges.
   "things",
   "links",
   "pairs",
-  "always",
-  "in a branch",
-  // From where a search looks.
-  "all of it",
-  "a position of it",
-  "all of the other end",
-  "a position of the other end",
-  "unknown",
   // What a word is for.
   "search",
   "measure",
@@ -165,6 +143,7 @@ const TEXTS: [&str; 17] = [
   // Why there is no ceiling.
   "the runs differ too much",
   "it is within the noise",
+  "the clock around each call costs too much here to split the time",
   "there were too many searches to compare",
 ];
 
@@ -220,7 +199,7 @@ mod tests {
 
   #[test]
   fn our_own_texts_may_stay() {
-    for unsure in [Unsure::Restless, Unsure::Small, Unsure::Full] {
+    for unsure in [Unsure::Restless, Unsure::Small, Unsure::Clock, Unsure::Full] {
       assert!(is_ours(unsure.why()));
     }
     let works = WORDS.iter().filter_map(|word| work_of(word)).map(Work::name);

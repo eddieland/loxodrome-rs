@@ -74,6 +74,8 @@ pub enum Unsure {
   Restless,
   /// The time is not above the noise.
   Small,
+  /// The clock takes too much of many short calls.
+  Clock,
   /// There was more to remember than there is room for.
   Full,
 }
@@ -83,6 +85,7 @@ impl Unsure {
     match self {
       Self::Restless => "the runs differ too much",
       Self::Small => "it is within the noise",
+      Self::Clock => "the clock around each call costs too much here to split the time",
       Self::Full => "there were too many searches to compare",
     }
   }
@@ -92,17 +95,28 @@ impl Unsure {
 const RESTLESS: f64 = 0.1;
 
 /// Milliseconds that nobody can save more than. `count` is how much work there
-/// is to save. Without any it is zero, whatever the clock says. `noise` is that
-/// of the whole set, as a share.
-pub fn ceiling(work: Time, count: u64, noise: f64) -> Result<f64, Unsure> {
-  if count == 0 {
-    Ok(0.0)
-  } else if noise > RESTLESS {
+/// is to save, and without any it is zero. `uneven` is how far the runs of the
+/// whole set differ, as a share. Then even the counts are of no use, since what
+/// they stand beside is not known.
+pub fn ceiling(work: Time, count: u64, uneven: f64) -> Result<f64, Unsure> {
+  if uneven > RESTLESS {
     Err(Unsure::Restless)
+  } else if count == 0 {
+    Ok(0.0)
   } else if !work.is_clear() {
     Err(Unsure::Small)
   } else {
     Ok(work.ms + 2.0 * work.noise)
+  }
+}
+
+/// The same for what is left when all timed parts are taken off. `over` is how
+/// far those parts exceed the clean time, as a share.
+pub fn ceiling_of_rest(work: Time, count: u64, uneven: f64, over: f64) -> Result<f64, Unsure> {
+  match ceiling(work, count, uneven) {
+    Ok(_) if over > RESTLESS => Err(Unsure::Clock),
+    Err(Unsure::Small) if over > 0.0 => Err(Unsure::Clock),
+    said => said,
   }
 }
 
@@ -205,7 +219,19 @@ mod tests {
 
   #[test]
   fn nothing_to_save_is_zero_and_known() {
-    assert_eq!(ceiling(Time::new(3.0, 9.0), 0, 0.9), Ok(0.0));
+    assert_eq!(ceiling(Time::new(3.0, 9.0), 0, 0.05), Ok(0.0));
+    // But never where the runs differ too much.
+    assert_eq!(ceiling(Time::new(3.0, 9.0), 0, 0.9), Err(Unsure::Restless));
+  }
+
+  #[test]
+  fn many_short_calls_are_the_fault_of_the_clock_and_not_of_the_runs() {
+    let (clear, small) = (Time::new(80.0, 5.0), Time::new(3.0, 2.0));
+    assert_eq!(ceiling_of_rest(clear, 7, 0.05, 0.4), Err(Unsure::Clock));
+    assert_eq!(ceiling_of_rest(small, 7, 0.05, 0.04), Err(Unsure::Clock));
+    assert_eq!(ceiling_of_rest(small, 7, 0.05, 0.0), Err(Unsure::Small));
+    assert_eq!(ceiling_of_rest(clear, 7, 0.3, 0.4), Err(Unsure::Restless));
+    assert_eq!(ceiling_of_rest(clear, 7, 0.05, 0.04), Ok(90.0));
   }
 
   #[test]

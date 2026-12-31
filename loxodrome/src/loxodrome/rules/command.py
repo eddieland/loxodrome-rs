@@ -243,6 +243,7 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "EXPERIMENTAL: give a folder to see what its rules ask twice on one map, and the most that\n"
             "sharing, batching or fewer modules could save. It has the names of your rules.\n"
             "--share FILE writes a new file without names for somebody else. It sends nothing.\n"
+            "--key FILE beside it writes, for you alone, which rule has which number there.\n"
         )
     if name == "completion":
         prefix = (

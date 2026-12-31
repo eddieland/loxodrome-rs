@@ -458,6 +458,11 @@ impl Session {
     self.lists.get(list).map(Vec::as_slice)
   }
 
+  /// Where a place is, for whoever looks on. It notes nothing either.
+  pub fn position(&self, place: i32) -> Option<crate::grid::GridPosition> {
+    self.places.get(place)?.ok().map(|place| place.position)
+  }
+
   /// From here to the next judgement a rule may look so far, in micrometers.
   pub(crate) fn look(&mut self, reach: Option<f64>) {
     self.call.reach = reach;
