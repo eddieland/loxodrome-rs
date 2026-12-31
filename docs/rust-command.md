@@ -154,7 +154,8 @@ every other case the Python code is right.
 | `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
 | A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
-| A module in `rules/` that cannot be read | named by `explain` in `left_out`, left out by `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass |
+| A module in `rules/` that cannot be read | left out by `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass. `explain` names it in both |
+| `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
@@ -311,19 +312,22 @@ nothing of it is built here.
   the rules, as for `lox find`. Copy `budgets.toml` along if there is one.
 - **One function lists every folder**, in the order of the names. Rules sort
   by name without the ending, as in `lox`. A link to nothing counts as a file
-  and stops the command, because the rest alone could look like a pass.
+  and stops the command, because the rest alone could look like a pass. Only
+  `explain` goes on and names it.
 - **Two rules with one id are both set aside**, even if one is on trial, and
   the run cannot be kept. The host alone would judge the first. `report` does
   the same, and `explain` refuses such an id and names the files. Until 0.1.1
   both took the first one in `lox` as well, which could say Pass for a rule
   that judge does not run.
 - **`explain` counts the rules that judge takes**, in both programs. A module
-  in `rules/` speaks for the Rust or TypeScript source beside it. Without that
-  module, or with one that says no id, nobody can know its id, so it refuses no call. The answer names such
-  files in `left_out` and in the text, also beside a pass. Any other module in
+  in `rules/` speaks for the Rust or TypeScript source beside it. Any other in
   a folder with sources is left over and does not count, so its key is that of
   an unknown rule. Name such a module with `--rule`. `lox report` still
   judges one that has an id of its own.
+- **A pass stands alone only if every rule was looked at.** What `explain`
+  cannot read or load refuses no call and stops none: a source without a
+  module that says its id, a rule in Python that does not load, a link to
+  nothing. The answer names it in the text and in `left_out`.
 - **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
   or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
   schema.
