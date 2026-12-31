@@ -800,6 +800,7 @@ dependencies = [
  "serde_json",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
+ "wasmtime",
 ]
 
 [[package]]
