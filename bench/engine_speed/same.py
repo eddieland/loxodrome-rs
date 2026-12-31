@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import copy
 from importlib import import_module
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 
 from loxodrome.rules import core
@@ -42,7 +43,8 @@ def modules(folder: str) -> tuple[Path, list[str]]:
     out = OUT / folder.replace("/", "_")
     out.mkdir(parents=True, exist_ok=True)
     (out / "schema.json").write_text(use.schema.layout)
-    built = [str(one) for one in sorted(Path(folder).glob("measures/*.wasm"))]
+    # Other commands build these again.
+    built = [str(copyfile(one, out / one.name)) for one in sorted(Path(folder).glob("measures/*.wasm"))]
     for one in use.rules:
         said, module = out / f"{one.file.stem}.json", out / f"{one.file.stem}.wasm"
         said.write_text(one.said(use.schema))
