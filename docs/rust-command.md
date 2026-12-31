@@ -331,6 +331,11 @@ nothing of it is built here.
   the same, and `explain` refuses such an id and names the files. Until 0.1.1
   both took the first one in `lox` as well, which could say Pass for a rule
   that judge does not run.
+- **`explain` counts the rules that judge takes**, in both programs. A module
+  in `rules/` speaks for the Rust or TypeScript source beside it. Without that
+  module a source counts if its text has the id in quotes. Any other module in
+  a folder with sources is left over and does not count, so its key is that of
+  an unknown rule. Name such a module with `--rule`.
 - **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
   or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
   schema.

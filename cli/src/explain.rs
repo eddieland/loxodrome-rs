@@ -265,20 +265,19 @@ fn declaration(file: &str, module: &[u8]) -> Result<Value, String> {
 /// decides.
 fn find(folder: &Folder, selected: &str, chosen: Option<&str>) -> Result<Option<(String, Vec<u8>)>, Failure> {
   if chosen.is_none() {
-    let twins = folder.twins()?;
-    let files = twins.iter().filter(|entry| entry["rule"] == selected);
-    let files: Vec<_> = files.filter_map(|entry| entry["file"].as_str()).collect();
-    if let [first @ .., last] = &files[..] {
+    let mut files = folder.called(selected)?.into_iter().map(String::as_str);
+    if let (Some(last), true) = (files.next_back(), files.len() > 0) {
+      let first = files.collect::<Vec<_>>().join(", ");
       return Err(
-        format!(
-          "The id {selected} is not clear because {} and {last} share it. Choose one with --rule FILE.",
-          first.join(", ")
-        )
-        .into(),
+        format!("The id {selected} is not clear because {first} and {last} share it. Choose one with --rule FILE.")
+          .into(),
       );
     }
   }
-  let mut files: Vec<_> = chosen.map_or_else(|| folder.rules().to_vec(), |file| vec![file.to_owned()]);
+  let mut files: Vec<_> = chosen.map_or_else(
+    || folder.judged().into_iter().cloned().collect(),
+    |file| vec![file.to_owned()],
+  );
   let hint = selected.replace('.', "_");
   files.sort_by_key(|file| Path::new(file).file_stem().is_none_or(|stem| *stem != *hint));
   for file in &files {
@@ -287,7 +286,7 @@ fn find(folder: &Folder, selected: &str, chosen: Option<&str>) -> Result<Option<
       return Ok(Some((file.clone(), module)));
     }
   }
-  if files.is_empty() && folder.has_sources {
+  if files.is_empty() && !folder.uncompiled().is_empty() {
     let why = "use make explain in a checkout or pass a compiled .wasm rule";
     return Err(why.to_owned().into());
   }

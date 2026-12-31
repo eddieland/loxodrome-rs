@@ -305,7 +305,11 @@ fn fill_rule(schema: &str, said: &str, file: &str, source: bool) -> Result<Strin
     }
   }
   rule["comparison"] = json!(comparison);
-  if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
+  if !comparison.is_empty()
+    || slots != numbers.len()
+    || rule.get("horizon").is_some()
+    || rule.get("distance_limits").is_some()
+  {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
@@ -420,28 +424,35 @@ impl Settings {
     rule.check_horizon(
       schema,
       unit,
-      &rule.limit.name,
+      None,
       [all.limit]
         .into_iter()
         .chain(all.range.into_iter().flatten())
         .chain(all.exceptions.iter().filter_map(|e| e.limit)),
     )?;
-    if let Some(end) = all.end(&all.upper) {
+    for n in all.guarded(rule) {
       rule.check_horizon(
         schema,
-        unit,
-        &end.name,
-        end
-          .value
+        &n.unit,
+        Some(n),
+        n.value
           .into_iter()
-          .chain(end.range.into_iter().flatten())
-          .chain(all.exceptions.iter().filter_map(|e| e.numbers.get(&end.name).copied()))
+          .chain(n.range.into_iter().flatten())
+          .chain(all.exceptions.iter().filter_map(|e| e.numbers.get(&n.name).copied()))
           .map(|value| value as f64),
       )?;
     }
     all.order(schema, kinds)?;
     all.check_bands(schema, kinds, &rule.limit.name)?;
     Ok(all)
+  }
+
+  /// Additional limits that share the primary horizon or use the pair radius.
+  fn guarded(&self, rule: &Declared) -> impl Iterator<Item = &Number> {
+    self
+      .numbers
+      .iter()
+      .filter(|n| self.upper.as_ref() == Some(&n.name) || rule.distance_limits.contains(&n.name))
   }
 
   pub fn slots(&self) -> &[Number] {
@@ -696,16 +707,16 @@ impl Settings {
         }
       }
     }
-    if let Some(end) = self.end(&self.upper) {
+    for n in self.guarded(rule) {
       rule.check_horizon(
         schema,
-        unit,
-        &end.name,
+        &n.unit,
+        Some(n),
         lines
           .numbers
-          .get(&end.name)
+          .get(&n.name)
           .into_iter()
-          .chain(lines.except.iter().filter_map(|e| e.numbers.get(&end.name)))
+          .chain(lines.except.iter().filter_map(|e| e.numbers.get(&n.name)))
           .map(|&value| value as f64),
       )?;
     }
@@ -723,7 +734,7 @@ impl Settings {
       .limit
       .into_iter()
       .chain(lines.except.iter().filter_map(|one| one.limit));
-    rule.check_horizon(schema, unit, name, limits.clone().map(|n| n as f64))?;
+    rule.check_horizon(schema, unit, None, limits.clone().map(|n| n as f64))?;
     match self.range {
       None if limits.next().is_some() => {
         return Err(format!(

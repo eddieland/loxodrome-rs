@@ -23,6 +23,17 @@ enum Search {
   All,
   IfCovered,
   Drawn,
+  Pair,
+}
+
+// A tangent plane rounds each coordinate to a micrometre. Either end
+// can see the shorter distance. Take the minimum before applying the
+// radius, just as for the nearest edges in one plane.
+fn shorter(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+  match (a, b) {
+    (Some(x), Some(y)) => Some(x.min(y)),
+    _ => a.or(b),
+  }
 }
 
 impl Session {
@@ -198,6 +209,12 @@ pub fn border_distance(area: i32, spot: i32) -> f64 {
 pub fn thing_distance(one: i32, other: i32) -> f64 {
   number(with(|s| {
     let (one, other) = (s.drawn(one)?, s.drawn(other)?);
+    if let Some(&owner) = s.call.named.first()
+      && (owner == one || owner == other)
+      && let Some(&distance) = s.call.pair_distances.get(if owner == one { &other } else { &one })
+    {
+      return s.known(Ok(distance));
+    }
     let home = s.home_of(one)?;
     let answer = geometry::thing_distance(s.map()?, &home, one, other);
     s.known(answer)
@@ -305,6 +322,7 @@ impl Session {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }
+    let unordered = matches!(mode, Search::Pair) && kinds.contains(&f64::from(map.kind(from.thing)));
     let requested = kinds.iter().map(|&k| k as u8);
     if let Some(name) = requested.clone().find_map(|k| map.missing_table(k)) {
       self.block_read("missing_table", name.to_owned());
@@ -363,7 +381,22 @@ impl Session {
           if !crate::nearby::candidate(&positions, &other, within / 1e6) {
             return None;
           }
-          apart_um(&own, &(frame.project_all(&other), map.area_kind(o.kind)), within)?
+          let area = map.area_kind(o.kind);
+          let distance = apart_um(&own, &(frame.project_all(&other), area), within);
+          if unordered {
+            let [lon_ndeg, lat_ndeg] = o.plan[0];
+            let back = LocalFrame::at(crate::grid::GridPosition { lon_ndeg, lat_ndeg });
+            shorter(
+              distance,
+              apart_um(
+                &(back.project_all(&other), area),
+                &(back.project_all(&positions), own.1),
+                within,
+              ),
+            )?
+          } else {
+            distance?
+          }
         };
         Some((distance, map.ids.find(&o.id)?))
       });
@@ -379,12 +412,19 @@ impl Session {
     // beside the thing that it is on.
     let on = (but == super::NOTHING && is_wanted(from.thing)).then_some(from.thing);
     let mut found: Vec<(f64, Thing)> = on.map(|thing| (0.0, thing)).into_iter().collect();
+    // The index already widens the candidate box by 0.1% and 1 cm.
+    // Do not discard a candidate on the owner's projection alone.
     for thing in tree.around(&positions, within / 1e6) {
-      if thing as i32 != but
-        && on != Some(thing)
-        && is_wanted(thing)
-        && let Some(apart) = to_thing_um(map, &frame, &own, thing, within)
-      {
+      if thing as i32 == but || on == Some(thing) || !is_wanted(thing) {
+        continue;
+      }
+      let mut distance = to_thing_um(map, &frame, &own, thing, within);
+      if unordered {
+        let back = LocalFrame::at(Place::vertex(map, thing, 0).position);
+        let reverse = to_thing_um(map, &back, &shape(map, &back, thing), from.thing, within);
+        distance = shorter(distance, reverse);
+      }
+      if let Some(apart) = distance {
         found.push((apart, thing));
       }
     }
@@ -406,6 +446,12 @@ impl Session {
       } else {
         self.call.unlocated.get_or_insert(missing);
       }
+    }
+    if unordered {
+      self
+        .call
+        .pair_distances
+        .extend(found.iter().map(|&(distance, thing)| (thing, distance)));
     }
     self.call.touched.extend(found.iter().map(|one| one.1));
     let numbers = found.into_iter().map(|one| one.1.into()).collect();
@@ -472,6 +518,13 @@ fn around_place(place: i32, kinds: i32, within: f64, mode: Search) -> i32 {
 /// Use a radius in micrometres. Returns −1 on failure.
 pub fn near_thing(thing: i32, kinds: i32, within: f64) -> i32 {
   around_thing(thing, kinds, within, Search::All)
+}
+
+/// Partner search for a rule on the first thing. Same-kind pairs use
+/// the shorter of the two local projections for the search and reading.
+/// The usual reach, incomplete search and coverage checks still apply.
+pub fn near_pair(thing: i32, kinds: i32, within: f64) -> i32 {
+  around_thing(thing, kinds, within, Search::Pair)
 }
 
 /// As for [near_thing], with −2 and a pending gap outside the survey.

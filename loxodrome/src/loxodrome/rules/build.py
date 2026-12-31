@@ -283,6 +283,23 @@ def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allo
     return [by_name[name] for name in sorted(by_name)]
 
 
+def judged(use: Path, *, make: bool = False) -> dict[Path, Path]:
+    """The rules of a folder that judge takes, each with the file that says which rule it is.
+
+    A module says so for its Rust or TypeScript source, unless make builds that
+    again. Any other module is left over, as from a rule with a new name, and
+    counts only in a folder without sources.
+    """
+    sources = _rules(use, allow_empty=True)
+    if not sources:
+        return {file: file for file in _rules(use, suffixes=(".wasm",))}
+    found = {}
+    for file in sources:
+        module = file.with_suffix(".wasm")
+        found[file] = module if file.suffix != ".py" and not make and module.is_file() else file
+    return found
+
+
 def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     if rows is None:
         maps = sorted((use / "data").glob("*.json"))

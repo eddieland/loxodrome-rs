@@ -93,6 +93,7 @@ A finite sample cannot certify a maximum.
 | `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Distinct stations survive a common pin. Keep both occurrences of a shared key. |
 | `own_crossings` | First encounter once per place. Ignore empty edges and ordinary adjacent corners including seam. Exact reversals any length. Otherwise shared run >100 µm and drift ≤100 µm. | Exact grid test with stated return allowance. Once per map pin. |
 | `near_place`, `near_thing` | Inclusive direct distance then id. Place includes its owner, thing excludes itself. Empty complete table answers empty. An undrawn neighbour leaves breaches intact and replaces a pass with a gap. Missing table blocks. Rejected candidates limit usable prefix. Invalid reach stops, excessive linked offset gives beyond_reach. | P and F. Negative radius gives empty. Reach rounds to whole µm (½ µm allowance). A pin may lie up to 200 µm beyond reach only with an in-reach station (2 nm proof margin). Never infer absence outside coverage. |
+| `near_pair` | As for `near_thing`, including undrawn neighbours. For one kind the shorter of the two local projections decides both inclusion and the reading. The smaller id owns the pair. Two kinds keep declaration order and use the first plane. | P and F in each plane. Test the inclusive radius before rounding, including opposite sides of a cut and projections that straddle the radius. |
 | `near_place_drawn`, `near_thing_drawn` | Same distance, order and coverage checks as near. Count only drawn rows. An undrawn centre still gives a gap. | As near. Exact subset by drawing state. |
 | `near_place_if_covered`, `near_thing_if_covered`, `search_bound` | As near, with −2 for an uncovered disk and a pending gap. A covered disk can still have an undrawn neighbour. Only explicit lower bound on completed searches can settle it. | As near. No prefix at survey edge. |
 | covers, incoming_m | Simple shell, no holes, explicit closing copy allowed. Corners ≤600 km from first. Central-section arcs, snapped central chart. Whole footprint plus radius inside each table window. Zero-radius boundary point covered, touching line or area gets gap. | Exact chart membership. Bow <½ µm uses snapped segment with positive tangency. Otherwise reserve 2 µm, refine ambiguity to ≤1 mm bow then gap. |
@@ -311,6 +312,14 @@ alone cannot catch a common engine error. The reference checks exercise
 specific branches of every rule. The rotating family also requires the
 full multiset of expected keys, including station coordinates.
 
+[The pair checks](../tests/hunt/pairs.py) put benches on opposite sides
+of the cut. One nanodegree either way from the 1009 mm radius changes
+a pass to a breach or removes the pair. Swap the ids where the two
+projections straddle the radius. A bench and an edging keep their kind
+order even when the edging has the smaller id. Omit a bench drawing and
+give an edging a null drawing. Both passes become gaps and a known breach
+remains.
+
 [windows.py](../tests/hunt/windows.py) checks ordinary and optional
 searches against a central chart, local edges and an independent angular
 subdivision for long arcs with more than 1 m of clearance either way.
@@ -375,14 +384,15 @@ including the reading on a passing link.
   sources already available. The CI job has a two-minute timeout,
   including setup. The local measurement excludes downloading the
   toolchain and crates.
-* `make hunt` adds the hosts, direct words, 36 maps, five limit maps
-  and checked pieces.
-  It took 57 seconds here after `make test-native`, the same order
-  as in CI. The GitHub runner has its own two-minute limit for this step.
+* `make hunt` adds the hosts, direct words, 38 park maps, five limit maps,
+  nine pair maps and checked pieces.
+  Before the pair checks it took 57 seconds here after `make test-native`.
+  The GitHub runner has its own two-minute limit for this step.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
-  all 360 whole degrees and the line to 4096 positions. It checks 413
-  whole maps plus the five limit maps with a release build of the native judge. A failing
-  whole map stays in `target/hunt/last.json`. All cases are invented.
+  all 360 whole degrees and the line to 4096 positions. It checks 415
+  park maps, five limit maps and nine pair maps with a release build of
+  the native judge. A failing whole map stays in `target/hunt/last.json`.
+  All cases are invented.
 
 Before the tether checks the local long run took 3 min 16 s with the hosts built. All
 38 rules agreed across hosts. All 413 checked cuts matched their
