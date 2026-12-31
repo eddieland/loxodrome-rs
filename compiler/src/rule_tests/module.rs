@@ -188,3 +188,19 @@ free = 0 * run < 417"#,
   assert_eq!(target(800.)["product"], true);
   assert!(target(417.).is_null());
 }
+
+#[test]
+fn scaled_quantities_use_the_unit_on_the_limit() {
+  let module = made(
+    "",
+    r#"run = post.frame.length()
+short = run * 2 < mm(902)
+busy = len(post.walks) * run > mm(803)"#,
+  )
+  .unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let target = |count| &sites.as_array().unwrap().iter().find(|s| s["count"] == count).unwrap()["target"];
+  assert_eq!(target(902.)["count"], 451.);
+  assert_eq!(target(902.)["unit"], "mm");
+  assert_eq!(target(803.)["product"], true);
+}
