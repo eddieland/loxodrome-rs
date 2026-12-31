@@ -491,6 +491,60 @@ def test_two_rules_with_one_id(tmp_path: Path) -> None:
     pair.same("report --report saved.json --map map.json --time now --out page.html", 1)
 
 
+FOREIGN = 'export default rule({ id: "bin.fill", version: 1 });\n'
+
+
+def _limits(folder: Path) -> tuple[Pair, dict[int, bytes], dict[int, str]]:
+    """The starter without rules, and its rule at two limits. Bin B reads 801 mm."""
+    pair = _mill(folder)
+    rule = (pair.python / "rules/bin_fill.py").read_text()
+    text = {mm: rule.replace("value=800", f"value={mm}").replace("801", f"{mm + 1}") for mm in (800, 900)}
+    modules = {}
+    for mm, one in text.items():
+        alone = folder / f"limit{mm}"
+        shutil.copytree(pair.python, alone, ignore=shutil.ignore_patterns("target", "kinds.py", "__pycache__"))
+        (alone / "rules/bin_fill.py").write_text(one)
+        subprocess.run([LOX, "compile", "rules/bin_fill.py"], cwd=alone, check=True, capture_output=True)
+        modules[mm] = (alone / "target/try/bin_fill.wasm").read_bytes()
+    for side in (pair.python, pair.rust):
+        shutil.rmtree(side / "rules")
+        (side / "rules").mkdir()
+    return pair, modules, text
+
+
+def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
+    pair, modules, _ = _limits(tmp_path)
+    forms = ("explain bin.fill/B . --map map.json", "--json explain bin.fill/B --map map.json")
+
+    def named(*names: str) -> None:
+        words = f"The id bin.fill is not clear because {names[0]} and {names[1]} share it."
+        for form in forms:
+            assert words in pair.same(form, 2) or not form.startswith("--json")
+        assert words in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
+
+    # A module says which rule the source beside it is. The first one alone would say Pass.
+    for name, mm in (("a", 900), ("z", 800)):
+        pair.write(f"rules/{name}.ts", FOREIGN.encode())
+        pair.write(f"rules/{name}.wasm", modules[mm])
+    named("rules/a.wasm", "rules/z.wasm")
+    assert "Pass" in pair.same("explain bin.fill/B . --map map.json --rule rules/a.wasm --text", 0)
+    # Without its module only the text of a source is there.
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.wasm").unlink()
+    named("rules/a.wasm", "rules/z.ts")
+    # Another module is left over, whatever its limit. Judge does not take it.
+    for side in (pair.python, pair.rust):
+        (side / "rules/z.ts").unlink()
+        (side / "rules/a.wasm").write_bytes(modules[800])
+        (side / "rules/old.wasm").write_bytes(modules[900])
+    assert "Finding" in pair.same(forms[0] + " --text", 0)
+    pair.same(forms[1], 0)
+    # Without any source each module is a rule.
+    for side in (pair.python, pair.rust):
+        (side / "rules/a.ts").unlink()
+    named("rules/a.wasm", "rules/old.wasm")
+
+
 def _same_report(pair: Pair, line: str, code: int) -> None:
     pair.same(line, code)
     python, other = ((side / "page.html").read_bytes() for side in (pair.python, pair.rust))

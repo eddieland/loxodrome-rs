@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Problem;
-use crate::ast::{Do, Expr, File, Kind, Parameter, Span, Statement};
+use crate::ast::{Do, Expr, File, Function, Kind, Parameter, Span, Statement};
 
 type Done<T> = Result<T, Problem>;
 
@@ -104,7 +104,7 @@ fn declaration(arg: &Parameter) -> Done<Expr> {
       ) if keys.is_empty() => {
         let unit = match (name(unit), values.as_slice()) {
           ("mm", [_]) if of == "Length" => "mm",
-          ("meters", [_]) if of == "Length" => "m",
+          ("meters" | "m", [_]) if of == "Length" => "m",
           (
             q,
             [
@@ -198,6 +198,7 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
     return Err(Problem::new(main.at, "keep all numbers in the signature"));
   }
   let at = main.at;
+  let judge = main.name.clone();
   let mut limits = Limits::new();
   let mut numbers = vec![];
   let mut inputs = vec![];
@@ -270,7 +271,128 @@ pub(super) fn lower(file: &mut File) -> Done<bool> {
   file
     .imports
     .push(("loxodrome.rules".into(), " point".into(), at, " point".into()));
+  let main = functions.iter_mut().find(|f| f.name == judge).unwrap();
+  if let Some(helper) = lower_pairs(main)? {
+    functions.push(helper);
+    for word in ["near", "emit"] {
+      file
+        .imports
+        .push(("loxodrome.rules".into(), word.into(), at, format!(" {word}")));
+    }
+  }
   Ok(true)
+}
+
+/// Leave the engine a rule on the first kind. The author's function is a
+/// helper so that a return, even inside a loop, finishes just this pair.
+fn lower_pairs(main: &mut Function) -> Done<Option<Function>> {
+  let Some(Expr {
+    kind: Kind::Call(_, _, options),
+    ..
+  }) = &mut main.decorator
+  else {
+    return Ok(None);
+  };
+  let Some((_, each)) = options.iter().find(|(key, _)| key == "each") else {
+    return Ok(None);
+  };
+  let Kind::Call(word, kinds, named) = &each.kind else {
+    return Ok(None);
+  };
+  if name(word) != "pairs" {
+    return Ok(None);
+  }
+  let at = each.at;
+  if let [link] = kinds.as_slice()
+    && let Kind::Attribute(owner, field) = &link.kind
+  {
+    return Err(Problem::new(
+      at,
+      format!("for a link, write each={}.{field}", name(owner)),
+    ));
+  }
+  let [(key, within)] = named.as_slice() else {
+    return Err(Problem::new(at, "give pairs a distance, such as within=meters(1)"));
+  };
+  if key != "within" || !(1..=2).contains(&kinds.len()) {
+    return Err(Problem::new(
+      at,
+      "write pairs(Post, within=meters(1)) or pairs(Post, Slide, within=meters(2))",
+    ));
+  }
+  if options.iter().any(|(k, _)| matches!(k.as_str(), "reach" | "horizon")) {
+    return Err(Problem::new(
+      at,
+      "within sets the search bounds for pairs. Leave out reach and horizon",
+    ));
+  }
+  let [first, second] = main.parameters.as_slice() else {
+    return Err(Problem::new(
+      main.at,
+      "give the rule both members of the pair before the numbers",
+    ));
+  };
+  let partner = kinds.last().unwrap();
+  if kinds.len() == 2 && name(&kinds[0]) == name(partner) {
+    return Err(Problem::new(partner.at, "give the same kind just once in pairs"));
+  }
+  for (arg, kind) in [(first, &kinds[0]), (second, partner)] {
+    if name(kind).is_empty() || name(&arg.kind) != name(kind) {
+      return Err(Problem::new(
+        arg.at,
+        format!("pairs needs {}: {}", arg.name, name(kind)),
+      ));
+    }
+  }
+
+  let owner = id(" owner", at);
+  let other = id(" other", at);
+  let once = kinds.len() == 1;
+  let mut search = call(" near", vec![partner.clone(), owner.clone(), within.clone()], at);
+  if once && let Kind::Call(_, _, named) = &mut search.kind {
+    named.push((
+      "once_per_pair".into(),
+      Expr {
+        at,
+        kind: Kind::Bool(true),
+      },
+    ));
+  }
+  let within = within.clone();
+  let partner = partner.clone();
+  options.retain(|(key, _)| key != "each");
+  // Keep the second kind until declaration, where the schema is available.
+  options.push((" pair".into(), partner));
+  options.push(("reach".into(), within));
+
+  let helper_name = format!("{} (pair)", main.name);
+  let answer = call(&helper_name, vec![owner, other.clone()], main.at);
+  let emit = Statement {
+    at,
+    kind: Do::Expr(call(" emit", vec![other.clone(), answer], at)),
+  };
+  let body = vec![
+    Statement {
+      at,
+      kind: Do::For(other, search, vec![emit]),
+    },
+    Statement {
+      at,
+      kind: Do::Return(Some(method(id(" Measured", at), "nothing", vec![], vec![], at))),
+    },
+  ];
+  let parameter = Parameter {
+    name: " owner".into(),
+    ..first.clone()
+  };
+  Ok(Some(Function {
+    name: helper_name,
+    at: main.at,
+    parameters: std::mem::replace(&mut main.parameters, vec![parameter]),
+    returns: main.returns.clone(),
+    body: std::mem::replace(&mut main.body, body),
+    decorator: None,
+  }))
 }
 
 impl Checks {

@@ -11,6 +11,8 @@ Declare a rule
 
 .. autofunction:: rule
 
+.. autofunction:: pairs
+
 .. autoclass:: When
 
 .. autoclass:: AtMost
@@ -118,6 +120,8 @@ See :doc:`rounding` for how arithmetic on lengths and decoding floats
 can lose a fraction before a survey height is checked.
 
 .. autofunction:: mm
+
+.. autofunction:: m
 
 .. autofunction:: meters
 
