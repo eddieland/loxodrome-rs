@@ -1,113 +1,17 @@
-//! The allocator of the command, on its own and under a limit of memory.
+//! The command on a map that is larger than its memory, for somebody who asks
+//! for paging and for somebody who does not.
 #![cfg(all(target_os = "linux", target_pointer_width = "64"))]
 
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::Mutex;
 
-use loxodrome_host::judging::paged::{Paged, begin};
-
-#[global_allocator]
-static MEMORY: Paged = Paged;
-
-const MIB: usize = 1 << 20;
-/// The whole process pages at once. One test must not see the columns of
-/// another.
-static ALONE: Mutex<()> = Mutex::new(());
+use serde_json::Value;
 
 /// Not the usual temporary folder, which can itself be in memory.
 fn folder(name: &str) -> PathBuf {
   let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
   std::fs::create_dir_all(&dir).unwrap();
-  dir
-}
-
-/// How many mappings of nameless files in this folder the process has.
-fn mapped(dir: &std::path::Path) -> usize {
-  let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
-  let there = |line: &&str| line.contains(dir.to_str().unwrap()) && line.ends_with("(deleted)");
-  maps.lines().filter(there).count()
-}
-
-#[test]
-fn long_columns_keep_their_values_in_files_and_leave_nothing() {
-  let _alone = ALONE.lock();
-  let dir = folder("columns");
-  // Before, across and after the time in which allocations go to files.
-  let mut early: Vec<u64> = (0..200_000).collect();
-  let paging = begin(&dir).expect("a folder on a disk");
-  assert_eq!(mapped(&dir), 0);
-  let short = [1_u8; 100].to_vec();
-  assert_eq!(mapped(&dir), 0);
-  let zeros = vec![0_u8; 3 * MIB + 1];
-  assert_eq!(mapped(&dir), 1);
-  assert!(zeros.iter().all(|&one| one == 0));
-
-  early.extend(200_000..400_000);
-  let mut grown = Vec::new();
-  for i in 0..1_000_000_u64 {
-    grown.push(i);
-  }
-  assert_eq!(mapped(&dir), 3);
-  // Several workers grow and drop columns at once.
-  std::thread::scope(|scope| {
-    for seed in 0..8_u64 {
-      scope.spawn(move || {
-        for _ in 0..10 {
-          let all: Vec<u64> = (seed..seed + 300_000).collect();
-          let copy = all.clone();
-          drop(all);
-          assert!(copy.iter().zip(seed..).all(|(&a, b)| a == b));
-        }
-      });
-    }
-  });
-  assert_eq!(mapped(&dir), 3);
-  grown.truncate(100);
-  grown.shrink_to_fit();
-  assert_eq!(grown, (0..100).collect::<Vec<_>>());
-
-  drop(paging);
-  grown.extend(100..1_000_000);
-  early.extend(400_000..600_000);
-  assert!(grown.iter().zip(0..).all(|(&a, b)| a == b));
-  assert!(early.iter().zip(0..).all(|(&a, b)| a == b) && early.len() == 600_000);
-  drop((early, grown, zeros, short));
-  assert_eq!(mapped(&dir), 0);
-  assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-}
-
-#[test]
-fn a_folder_in_memory_is_no_scratch() {
-  let _alone = ALONE.lock();
-  if std::path::Path::new("/dev/shm").is_dir() {
-    assert!(begin("/dev/shm".as_ref()).is_none());
-  }
-  assert!(begin("/no/such/folder".as_ref()).is_none());
-}
-
-/// Judge a map without rules, in a shell that limits private memory.
-fn judge(dir: &std::path::Path, paging: &str, limit_mib: Option<usize>) -> Output {
-  let limit = limit_mib.map_or(String::new(), |mib| format!("ulimit -d {} && ", mib * 1024));
-  Command::new("sh")
-    .args([
-      "-c",
-      &format!("{limit}exec \"$0\" \"$@\""),
-      env!("CARGO_BIN_EXE_lox-judge"),
-    ])
-    .arg(dir.join("schema.json"))
-    .arg(dir.join("map.json"))
-    .env("LOX_PAGING", paging)
-    .env("TMPDIR", dir)
-    .output()
-    .unwrap()
-}
-
-#[test]
-fn a_map_larger_than_the_memory_gets_the_same_report() {
-  let _alone = ALONE.lock();
-  let dir = folder("limited");
   let schema = r#"name = "walks"
 version = 1
 crs = "OGC:CRS84"
@@ -135,18 +39,81 @@ about = "The stage after it."
   }
   map += "]}";
   std::fs::write(dir.join("map.json"), &map).unwrap();
+  dir
+}
 
-  let free = judge(&dir, "never", None);
-  assert!(free.stderr.is_empty(), "{}", String::from_utf8_lossy(&free.stderr));
+/// Judge that map without rules, after `limits` of a shell.
+fn judge(dir: &Path, limits: &str, paging: Option<&str>, args: &str) -> Output {
+  let line = format!("{limits} \"$0\" {args}");
+  let mut command = Command::new("sh");
+  command
+    .args(["-c", &line, env!("CARGO_BIN_EXE_lox-judge")])
+    .current_dir(dir)
+    .env("TMPDIR", dir)
+    .env_remove("LOX_PAGING");
+  if let Some(paging) = paging {
+    command.env("LOX_PAGING", paging);
+  }
+  command.output().unwrap()
+}
+
+fn said(output: &Output) -> &str {
+  std::str::from_utf8(&output.stderr).unwrap()
+}
+
+#[test]
+fn a_map_larger_than_the_memory_gets_the_same_report() {
+  let dir = folder("limited");
+  let files = "schema.json map.json";
+  let free = judge(&dir, "", None, files);
   // The last link leads nowhere.
   assert!(String::from_utf8_lossy(&free.stdout).contains("schema.missing"));
   // Paged, this map took less than 25 MiB. In memory it took more than 60.
-  let limit = Some(40);
-  assert_eq!(judge(&dir, "never", limit).status.code(), None);
-  let paged = judge(&dir, "always", limit);
+  let limit = "ulimit -d 40960;";
+  assert!(!String::from_utf8_lossy(&judge(&dir, limit, None, files).stdout).contains("schema.missing"));
+  let paged = judge(&dir, limit, Some("always"), files);
   assert_eq!(paged.status.code(), free.status.code());
   assert!(paged.stdout == free.stdout);
-  assert!(String::from_utf8_lossy(&paged.stderr).contains(dir.to_str().unwrap()));
+  assert_eq!((said(&free), said(&paged)), ("", ""));
   assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-  assert_eq!(judge(&dir, "sometimes", None).status.code(), Some(2));
+  assert_eq!(judge(&dir, "", Some("sometimes"), files).status.code(), Some(2));
+}
+
+/// A file of more than one block ends this process, as a full disk could.
+#[test]
+fn nobody_who_did_not_ask_needs_a_disk() {
+  let dir = folder("unasked");
+  let free = judge(&dir, "", Some("never"), "--record-passes schema.json map.json");
+  for args in ["schema.json map.json", "schema.json /dev/stdin"] {
+    let limits = "ulimit -f 1; cat map.json |";
+    let out = judge(&dir, limits, None, &format!("--record-passes {args}"));
+    assert_eq!(out.status.code(), free.status.code(), "{}", said(&out));
+    assert!(out.stdout == free.stdout && out.stderr.is_empty());
+  }
+  // The same limit for somebody who asked. All stays in memory.
+  let out = judge(
+    &dir,
+    "ulimit -f 1;",
+    Some("always"),
+    "--record-passes schema.json map.json",
+  );
+  assert!(out.stdout == free.stdout);
+  assert!(said(&out).starts_with("note: The map stays in memory: ") && said(&out).contains("ulimit -f"));
+}
+
+#[test]
+fn each_line_of_the_timings_is_json() {
+  let dir = folder("timings");
+  let notes = |limits, paging| {
+    let out = judge(&dir, limits, paging, "--timings schema.json map.json");
+    let lines = said(&out)
+      .lines()
+      .map(|line| serde_json::from_str::<Value>(line).unwrap());
+    let stages: Vec<_> = lines.map(|line| line["stage"].as_str().unwrap().to_owned()).collect();
+    assert!(stages.iter().any(|one| one == "tree"));
+    stages.iter().filter(|one| *one == "note").count()
+  };
+  assert_eq!(notes("", None), 0);
+  assert_eq!(notes("", Some("always")), 0);
+  assert_eq!(notes("ulimit -f 1;", Some("always")), 1);
 }

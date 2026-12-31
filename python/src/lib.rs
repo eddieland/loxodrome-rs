@@ -21,7 +21,7 @@ mod columns;
 
 use pyo3::prelude::*;
 
-// For `lox judge` on maps that may not fit into memory. Python has its own.
+// For `lox judge` with LOX_PAGING=always. Python has its own.
 #[global_allocator]
 static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
 

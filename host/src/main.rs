@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-// Only for maps that may not fit into memory.
+// For LOX_PAGING=always.
 #[global_allocator]
 static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
 

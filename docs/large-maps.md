@@ -46,24 +46,30 @@ has only been checked for a limited set of replacements.
 
 ## When the map is larger than the memory
 
-On 64-bit Linux, `lox judge` and `lox-judge` compare three times the size of
-the map file with the free memory, including the limit of a container. If the
-map may not fit, its columns go to scratch files and the kernel pages them in
-and out. The report is the same. In JSON output its findings, gaps and passes
-go there too, as with `--spill`. A line on stderr names the folder. A map
-from a pipe has no known size, so it always pages, without that line.
+In memory a map takes up to two and a half times the size of its file. If the
+kernel kills a run for want of memory, ask it to page on 64-bit Linux:
 
+```sh
+LOX_PAGING=always lox judge . --map map.json --spill /var/tmp --json
+```
+
+The columns of the map then lie in scratch files, and the kernel moves pages
+in and out as the rules read them. The report is the same. `--spill` does this
+for findings, gaps and passes. Leave it out if there are few of them.
+
+* Nothing pages without `LOX_PAGING=always`, so other runs need no disk.
 * The files go to the `--spill` folder, else to `TMPDIR` or `/tmp`, else to
-  `/var/tmp`. Allow four times the size of the map. A folder in memory, such as
-  a `/tmp` on tmpfs, or one that cannot reserve space is passed over. If the
-  disk fills up during a run, further columns stay in memory and a line says
-  so. A rule that cannot write its answers then stops, as with `--spill`.
+  `/var/tmp`. It must be on ext4 or XFS and have four times the size of the map
+  free. Other file systems, such as Btrfs, tmpfs or the overlay of a
+  container, cannot promise that a page still fits on a full disk. Mount a
+  volume there.
+* If no folder will do, or it fills up, the rest stays in memory. A line on
+  stderr that starts with `note:` says so. With `--timings` it is a JSON line
+  with the stage `note`.
 * The files have no names and vanish with the process, even a killed one.
-* Set `LOX_PAGING=never` to keep all in memory or `LOX_PAGING=always` to page
-  every map.
-* One million rows took 120 MiB instead of 647 MiB, and 13.5 s instead of
-  9.3 s, on a fast local disk. A slow disk, or rules that jump across the map, can
-  take much longer.
+* It takes longer: 13.0 s instead of 8.9 s for one million rows in 120 MiB on a
+  fast local disk. A slow disk, or rules that jump across the map, can take
+  much longer.
 * A JSON map that needs the general reader still needs many times its size in
   memory. A row with a defect, a `covers` window or `units` after the tables
   are enough for that. Mend the row, put `units` first, or use a packed map.
@@ -74,24 +80,24 @@ from a pipe has no known size, so it always pages, without that line.
 
 A cgroup limits the memory of the whole process, including its file pages, and
 the kernel kills what cannot stay below. One million rows as JSON (266 MiB),
-sixty rules, `--jobs 4`, release with LTO off. The host finds the limit by
-itself and pages the columns.
+sixty rules, `--jobs 4`.
 
-| Limit MiB | Paging | Passes | Wall s | Peak MiB | Scratch MiB |
-| ---: | --- | --- | ---: | ---: | ---: |
-| none | no | no | 9.3 | 647 | 0 |
-| 400 | `never` | no | killed | 400 | 0 |
-| 400 | yes | no | 11.2 | 400 | 808 |
-| 120 | yes | no | 13.5 | 120 | 808 |
-| none | no | yes | 10.4 | 1,263 | 0 |
-| 200 | yes | yes | 18.5 | 200 | 797 |
+| Limit MiB | `LOX_PAGING` | Passes | `--spill` | Wall s | Peak MiB | Scratch MiB |
+| ---: | --- | --- | --- | ---: | ---: | ---: |
+| none | | no | no | 8.9 | 646 | 0 |
+| 400 | | no | no | killed | 400 | 0 |
+| 400 | `always` | no | no | 10.6 | 400 | 808 |
+| 200 | `always` | no | no | 11.8 | 200 | 804 |
+| 120 | `always` | no | no | 13.0 | 120 | 804 |
+| none | | yes | no | 9.1 | 1,259 | 0 |
+| 400 | `always` | yes | no | killed | 400 | 804 |
+| 200 | `always` | yes | yes | 16.4 | 200 | 804 |
 
-Reports with the same options had the same bytes. Paged runs also wrote their
-answers to scratch files. The others kept them in memory. One sample each on a
-fast virtual disk. An earlier prototype judged ten million rows as JSON in
-1 GiB in 101 s, against 97 s and 6,183 MiB in memory, also with the same
-bytes. It wrote the answers with `--spill` in both runs. A slower disk has not
-been measured.
+Reports with the same options had the same bytes. Scratch counts the files of
+the map only. One sample each on a fast virtual disk. An earlier prototype
+judged ten million rows as JSON in 1 GiB in 101 s, against 97 s and 6,183 MiB
+in memory, also with the same bytes. It wrote the answers with `--spill` in
+both runs. A slower disk has not been measured.
 
 ## When it takes too long
 

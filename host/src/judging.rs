@@ -8,8 +8,8 @@
 //! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
 //! `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
-//! A map that may not fit into the free memory goes to scratch files too, in
-//! that folder or the usual one. `LOX_PAGING` can be `always` or `never`.
+//! `LOX_PAGING=always` keeps the map itself in scratch files, in that folder
+//! or the usual one, for a map that does not fit into the free memory.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -37,7 +37,6 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
-use self::paged::Paging;
 use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
@@ -183,12 +182,6 @@ impl Arguments {
     }
     Ok(args)
   }
-
-  /// Hold the result until the map is gone.
-  fn page(&self, spill: Option<&Spill>) -> Result<Option<Paging>, String> {
-    let map = self.files.get(1);
-    map.map_or(Ok(None), |map| paged::for_map(map, spill.map(|s| &*s.dir)))
-  }
 }
 
 /// As [with_sources], including files the builder set aside before judging.
@@ -205,20 +198,6 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     }
   };
   let mut spill = args.spill.take();
-  let paging = match args.page(spill.as_ref()) {
-    Ok(paging) => paging,
-    Err(error) => {
-      eprintln!("{error}");
-      return 2;
-    }
-  };
-  // The answers of so large a map can be long too.
-  if let Some(paging) = &paging
-    && !args.text
-    && spill.is_none()
-  {
-    spill = Some(Spill::beside(paging));
-  }
   let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
   match judge_files(args, sources, spill.as_mut()) {
     Ok(mut said) => {
@@ -464,8 +443,16 @@ pub fn from_files(
   let mut args = Arguments::parse(given)?;
   args.cost = cost;
   args.passes = record_passes;
-  let _paging = args.page(None)?;
   judge_files(args, sources, None)
+}
+
+/// On stderr, as a line of its own form where a program reads each line.
+fn note(timings: bool, text: &str) {
+  if timings {
+    eprintln!("{}", json!({"stage":"note","rule":null,"text":text}));
+  } else {
+    eprintln!("note: {text}");
+  }
 }
 
 fn judge_files(
@@ -488,6 +475,7 @@ fn judge_files(
     .iter()
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
+  let scratch = spill.as_ref().map(|spill| spill.dir.clone());
   let options = Options {
     unmeasured: args.coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
@@ -498,9 +486,18 @@ fn judge_files(
     spill,
     record_passes: args.passes,
   };
+  let is_paged = paged::is_asked()?;
+  // Lives until the map and all workers are gone.
+  let mut paging = None;
   let mut identity = None;
-  let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
+  let judged = judge(&schema, &modules, options, &asked, &args.profile, || {
     let start = || timings.then(|| Clock::start(false));
+    if is_paged {
+      match paged::begin(rows, scratch.as_deref()) {
+        Ok(begun) => paging = Some(begun),
+        Err(why) => note(timings, &format!("The map stays in memory: {why}.")),
+      }
+    }
     let load = start();
     let before_links = || {
       let links = start();
@@ -537,9 +534,20 @@ fn judge_files(
       let tree = Clock::start(false);
       map.tree();
       tree.end("tree", None);
+    } else if paging.is_some() {
+      // Workers do not page. Build here what all of them share.
+      map.tree();
     }
     Ok(Some(map))
-  })?;
+  });
+  if paging.as_ref().is_some_and(paged::Paging::is_full) {
+    note(
+      timings,
+      "The scratch folder filled up. A part of the map stayed in memory.",
+    );
+  }
+  drop(paging);
+  let mut report = judged?;
   if !unmeasured.is_empty() {
     report["unmeasured"] = unmeasured.into();
   }

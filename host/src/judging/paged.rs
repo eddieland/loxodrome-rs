@@ -1,10 +1,12 @@
-//! Keep a map that is larger than the free memory in scratch files.
+//! Keep a map that is larger than the free memory in scratch files, for
+//! somebody who asks with `LOX_PAGING=always`.
 //!
-//! Nearly all of a map lies in a few long columns. While a [`Paging`] lives,
-//! [`Paged`] puts each long allocation in a mapping of a file without a name.
-//! The kernel can write those pages out and read them back, where it could
-//! only kill a process that holds them as ordinary memory. Nothing else
-//! changes: the engine sees the same slices, so it gives the same answers.
+//! Nearly all of a map lies in a few long columns. While a thread pages,
+//! [`Paged`] puts each long allocation of that thread in a mapping of a file
+//! without a name. The kernel can write those pages out and read them back,
+//! where it could only kill a process that holds them as ordinary memory.
+//! Nothing else changes: the engine sees the same slices, so it gives the same
+//! answers. At the end of the run whatever is left moves back into memory.
 //!
 //! Many small allocations stay in memory. The general JSON reader makes one
 //! or more for each row, so a map that needs it can still run out.
@@ -12,43 +14,35 @@
 //! Linux on 64 bits only. Elsewhere [`Paged`] is the system's allocator.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-/// Reading a map and its indices took 2.2 to 2.5 times the size of its file.
-const TIMES: u64 = 3;
-/// The files took 3 times as much at their peak, since a column that is full
-/// reserves twice its size.
+/// The files took 3 times the size of the map at their peak, since a column
+/// that is full reserves twice its size.
 const TIMES_ON_DISK: u64 = 4;
 
-/// Install this with `#[global_allocator]`. It costs one comparison for each
-/// allocation until a [`Paging`] begins.
+/// Install this in a program that calls [`crate::judging::command`], or
+/// `LOX_PAGING=always` has no effect there. It costs a comparison for each
+/// allocation as long as nothing is paged.
 ///
 /// ```
-/// use loxodrome_host::judging::paged::{Paged, begin};
+/// use loxodrome_host::judging::paged::Paged;
 ///
 /// #[global_allocator]
 /// static MEMORY: Paged = Paged;
-///
-/// // `None` where the folder cannot hold such files. Then all stays in memory.
-/// let paging = begin(&std::env::temp_dir());
-/// let long = vec![7_u8; 4 << 20];
-/// drop(paging);
-/// assert!(long.iter().all(|&one| one == 7));
 /// ```
 pub struct Paged;
 
-/// While this lives, long allocations of the whole process go to files. Those
-/// made meanwhile stay valid afterwards.
-#[derive(Debug)]
-pub struct Paging {
-  /// Where the files are. They have no name there and vanish with the process.
-  pub dir: PathBuf,
-}
+/// While this lives, long allocations of this thread go to files. It cannot
+/// go to another thread. The caller sees to it that by its end no other thread
+/// uses a block that this one allocated meanwhile.
+pub(crate) struct Paging(PhantomData<*const ()>);
 
-/// Start paging to a folder. `None` if [`Paged`] is not installed, or if the
-/// folder is itself in memory or cannot reserve space for a file.
-pub fn begin(dir: &Path) -> Option<Paging> {
-  files::begin(dir).then(|| Paging { dir: dir.into() })
+impl Paging {
+  /// Whether a part had to stay in memory after all.
+  pub fn is_full(&self) -> bool {
+    files::is_full()
+  }
 }
 
 impl Drop for Paging {
@@ -57,61 +51,51 @@ impl Drop for Paging {
   }
 }
 
-/// Page if this file may not fit into the free memory. `LOX_PAGING` can be
-/// `always` or `never`.
-pub(crate) fn for_map(file: &str, spill: Option<&Path>) -> Result<Option<Paging>, String> {
-  // A pipe does not say how long it is. It costs little to be ready.
-  let size = std::fs::metadata(file)
-    .ok()
-    .filter(std::fs::Metadata::is_file)
-    .map(|m| m.len());
-  let asked = std::env::var_os("LOX_PAGING").unwrap_or_default();
-  let wanted = match asked.to_str() {
-    Some("always") => true,
-    Some("never") => return Ok(None),
-    Some("") => files::room().is_some_and(|room| size.is_none_or(|size| size.saturating_mul(TIMES) > room)),
-    _ => return Err("LOX_PAGING is always, never or empty".into()),
-  };
-  if !wanted {
-    return Ok(None);
+/// Whether somebody wants to page.
+pub(crate) fn is_asked() -> Result<bool, String> {
+  match std::env::var_os("LOX_PAGING").unwrap_or_default().to_str() {
+    Some("always") => Ok(true),
+    Some("" | "never") => Ok(false),
+    _ => Err("LOX_PAGING is always or never".into()),
   }
-  let need = size.unwrap_or_default().saturating_mul(TIMES_ON_DISK);
-  let usual = [std::env::temp_dir(), "/var/tmp".into()];
-  let paging = spill
-    .into_iter()
-    .chain(usual.iter().map(PathBuf::as_path))
-    .filter(|dir| files::free(dir) >= need.max(1))
-    .find_map(begin);
-  // Say nothing of a pipe, which is most often a small one.
-  if size.is_some() || !asked.is_empty() {
-    match &paging {
-      Some(paging) => eprintln!(
-        "The map may not fit into the free memory. Keeping it in scratch files in {}.",
-        paging.dir.display()
-      ),
-      None => eprintln!(
-        "The map may not fit into the free memory, and no scratch folder can hold {} MiB. Give one on a local disk with --spill DIR.",
-        need.div_ceil(1 << 20)
-      ),
+}
+
+/// Start for this map, in the folder of `--spill` or in a usual one.
+///
+/// # Errors
+/// Says why all stays in memory. The run can go on.
+pub(crate) fn begin(map: &str, spill: Option<&Path>) -> Result<Paging, String> {
+  // A pipe does not say how long it is.
+  let size = std::fs::metadata(map).map_or(0, |about| about.len());
+  let need = size.saturating_mul(TIMES_ON_DISK).max(1);
+  files::check()?;
+  let usual = [std::env::temp_dir(), PathBuf::from("/var/tmp")];
+  let folders = spill.into_iter().chain(usual.iter().map(PathBuf::as_path));
+  let mut why = Vec::new();
+  for dir in folders {
+    match files::begin(dir, need) {
+      Ok(()) => return Ok(Paging(PhantomData)),
+      Err(error) => why.push(format!("{} {error}", dir.display())),
     }
   }
-  Ok(paging)
+  why.dedup();
+  Err(format!("{}. Set TMPDIR or --spill DIR", why.join(", ")))
 }
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
 mod files {
   use std::path::Path;
 
-  pub fn begin(_: &Path) -> bool {
+  pub fn check() -> Result<(), String> {
+    Err("only Linux on 64 bits can page".into())
+  }
+  pub fn begin(_: &Path, _: u64) -> Result<(), String> {
+    check()
+  }
+  pub fn is_full() -> bool {
     false
   }
   pub fn end() {}
-  pub fn free(_: &Path) -> u64 {
-    0
-  }
-  pub fn room() -> Option<u64> {
-    None
-  }
 }
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
@@ -133,12 +117,12 @@ unsafe impl GlobalAlloc for Paged {
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 mod files {
+  use std::cell::Cell;
   use std::ffi::{CString, c_int};
   use std::os::unix::ffi::OsStrExt;
   use std::ptr::null_mut;
-  use std::sync::atomic::AtomicBool;
-  use std::sync::atomic::Ordering::SeqCst;
-  use std::sync::{Mutex, MutexGuard, PoisonError};
+  use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
+  use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize};
 
   use super::{GlobalAlloc, Layout, Paged, Path, System};
 
@@ -146,150 +130,207 @@ mod files {
   const LONG: usize = 1 << 20;
   const PAGE: usize = 4096;
 
-  /// One mapping, and the file that it is all of.
+  /// What a thread does with its long allocations.
   #[derive(Clone, Copy)]
-  struct Held {
-    at: usize,
-    size: usize,
-    file: c_int,
+  struct Run {
+    /// Where files go, [`NOWHERE`] or [`ASKING`].
+    folder: c_int,
+    /// Never zero in a run that pages.
+    number: usize,
+    is_full: bool,
   }
-  const FREE: Held = Held {
-    at: 0,
-    size: 0,
-    file: -1,
+  const NOWHERE: c_int = -1;
+  /// The next long allocation proves that [`Paged`] is installed.
+  const ASKING: c_int = -2;
+  const IDLE: Run = Run {
+    folder: NOWHERE,
+    number: 0,
+    is_full: false,
   };
+  thread_local! {
+    // Without a destructor, so an allocator can read it at any time.
+    static RUN: Cell<Run> = const { Cell::new(IDLE) };
+  }
+  static RUNS: AtomicUsize = AtomicUsize::new(0);
+
+  /// One mapping. Whoever owns the block owns its slot, so only the claim of a
+  /// free slot can meet another thread. There is no lock that a forked child
+  /// could find closed for ever.
+  struct Slot {
+    /// [`FREE`], [`TAKEN`] or the address.
+    at: AtomicUsize,
+    size: AtomicUsize,
+    /// All of this file is the mapping. −1 after it moved into memory.
+    file: AtomicI32,
+    run: AtomicUsize,
+  }
+  const FREE: usize = 0;
+  const TAKEN: usize = 1;
 
   // An allocator cannot allocate its own books. A map has some dozens of
   // columns. What finds no place here stays in memory.
-  struct Books {
-    folder: c_int,
-    /// Runs that page at the same time. They share the folder of the first.
-    runs: usize,
-    warned: bool,
-    held: [Held; 1024],
-  }
-  static BOOKS: Mutex<Books> = Mutex::new(Books {
-    folder: -1,
-    runs: 0,
-    warned: false,
-    held: [FREE; 1024],
-  });
-  /// Whether new allocations go to files, and whether any ever did.
-  static ON: AtomicBool = AtomicBool::new(false);
-  static USED: AtomicBool = AtomicBool::new(false);
+  static SLOTS: [Slot; 1024] = [const {
+    Slot {
+      at: AtomicUsize::new(FREE),
+      size: AtomicUsize::new(0),
+      file: AtomicI32::new(-1),
+      run: AtomicUsize::new(0),
+    }
+  }; 1024];
+  /// How many are not free. Without any, a look into the books is needless.
+  static HELD: AtomicUsize = AtomicUsize::new(0);
 
-  fn books() -> MutexGuard<'static, Books> {
-    BOOKS.lock().unwrap_or_else(PoisonError::into_inner)
+  fn slot_of(at: *mut u8) -> Option<&'static Slot> {
+    // Only an address at the start of a page can be a mapping.
+    if !(at as usize).is_multiple_of(PAGE) || HELD.load(Relaxed) == 0 {
+      return None;
+    }
+    SLOTS.iter().find(|slot| slot.at.load(Acquire) == at as usize)
   }
 
-  impl Books {
-    fn find(&mut self, at: *mut u8) -> Option<&mut Held> {
-      self.held.iter_mut().find(|one| one.at == at as usize)
+  impl Slot {
+    fn claim() -> Option<&'static Self> {
+      let free = |slot: &&Self| slot.at.compare_exchange(FREE, TAKEN, AcqRel, Relaxed).is_ok();
+      let slot = SLOTS.iter().find(free)?;
+      HELD.fetch_add(1, Relaxed);
+      Some(slot)
     }
 
-    /// Null if the folder has no room, for the caller to use memory instead.
-    fn take(&mut self, size: usize) -> *mut u8 {
-      let size = size.next_multiple_of(PAGE);
-      let Some(slot) = self.held.iter_mut().find(|one| one.at == 0) else {
-        return null_mut();
-      };
-      // SAFETY: a new file and a mapping of all of it, which nobody else
-      // knows. Each failure closes the file.
-      let at = unsafe {
-        let flags = libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC;
-        let file = libc::openat(self.folder, c".".as_ptr(), flags, 0o600);
-        if file < 0 {
-          self.warn();
-          return null_mut();
-        }
-        // Reserve the blocks now. A write to a page without one would end the
-        // process when the disk is full.
-        let mut at = libc::MAP_FAILED;
-        if libc::fallocate(file, 0, 0, size as i64) == 0 {
-          let access = libc::PROT_READ | libc::PROT_WRITE;
-          at = libc::mmap(null_mut(), size, access, libc::MAP_SHARED, file, 0);
-        }
-        if at == libc::MAP_FAILED {
-          libc::close(file);
-          self.warn();
-          return null_mut();
-        }
-        // A forked child would write into the columns of its parent.
-        libc::madvise(at, size, libc::MADV_DONTFORK);
-        *slot = Held {
-          at: at as usize,
-          size,
-          file,
-        };
-        at
-      };
-      at.cast()
+    fn release(&self) {
+      self.at.store(FREE, Release);
+      HELD.fetch_sub(1, Relaxed);
+    }
+
+    /// The system can give an address to another thread as soon as it is
+    /// unmapped. Withdraw it from the books before that.
+    fn give_back(&self) {
+      let at = self.at.swap(TAKEN, AcqRel);
+      // SAFETY: the owner of the block gives up the whole mapping.
+      unsafe {
+        libc::munmap(at as *mut _, self.size.load(Relaxed));
+        close(self.file.swap(-1, Relaxed));
+      }
+      self.release();
     }
 
     /// Move page tables and no bytes. Null leaves the old mapping as it was.
-    fn resize(&mut self, at: *mut u8, size: usize) -> *mut u8 {
+    fn resize(&self, size: usize) -> *mut u8 {
       let size = size.next_multiple_of(PAGE);
-      let Some(one) = self.find(at) else { return null_mut() };
-      // SAFETY: `one` is a live mapping of all of its file. The file grows
-      // before the mapping and shrinks after it.
-      let new = unsafe {
-        if size > one.size && libc::fallocate(one.file, 0, 0, size as i64) != 0 {
-          self.warn();
-          return null_mut();
-        }
-        let new = libc::mremap(at.cast(), one.size, size, libc::MREMAP_MAYMOVE);
-        if new == libc::MAP_FAILED {
-          self.warn();
-          return null_mut();
-        }
-        if size < one.size {
-          libc::ftruncate(one.file, size as i64);
-        }
-        new
-      };
-      (one.at, one.size) = (new as usize, size);
-      new.cast()
-    }
-
-    /// Whether it was one of these.
-    fn give_back(&mut self, at: *mut u8) -> bool {
-      let Some(slot) = self.find(at) else { return false };
-      let one = std::mem::replace(slot, FREE);
-      // SAFETY: the caller gives up the whole mapping.
+      let (old, file) = (self.size.load(Relaxed), self.file.load(Relaxed));
+      // SAFETY: a live mapping, of all of its file if it has one. The file
+      // grows before the mapping and shrinks after it.
       unsafe {
-        libc::munmap(at.cast(), one.size);
-        libc::close(one.file);
+        if file >= 0 && size > old && libc::fallocate(file, 0, 0, size as i64) != 0 {
+          return null_mut();
+        }
+        let at = self.at.swap(TAKEN, AcqRel);
+        let new = libc::mremap(at as *mut _, old, size, libc::MREMAP_MAYMOVE);
+        if new == libc::MAP_FAILED {
+          self.at.store(at, Release);
+          return null_mut();
+        }
+        if file >= 0 && size < old {
+          libc::ftruncate(file, size as i64);
+        }
+        self.size.store(size, Relaxed);
+        self.at.store(new as usize, Release);
+        new.cast()
       }
-      true
     }
 
-    /// Once, and without allocating.
-    fn warn(&mut self) {
-      if !std::mem::replace(&mut self.warned, true) {
-        let text = b"The scratch folder is full or refused a file. Keeping the rest in memory.\n";
-        // SAFETY: the pointer and the length are of one constant.
-        unsafe { libc::write(2, text.as_ptr().cast(), text.len()) };
+    /// Put ordinary memory with the same bytes at the same address. A forked
+    /// child then has its own copy like of any other memory.
+    fn move_home(&self) {
+      let (at, size) = (self.at.load(Acquire) as *mut _, self.size.load(Relaxed));
+      let file = self.file.load(Relaxed);
+      self.run.store(0, Relaxed);
+      let access = libc::PROT_READ | libc::PROT_WRITE;
+      // SAFETY: the run is over and only this thread uses its blocks. Each
+      // remapping replaces the whole old mapping at once.
+      unsafe {
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+        let copy = libc::mmap(null_mut(), size, access, flags, -1, 0);
+        if copy == libc::MAP_FAILED {
+          // No memory for it now. Pages stay on the disk until a write, which
+          // then copies them. Nobody else can change them there.
+          let flags = libc::MAP_PRIVATE | libc::MAP_FIXED;
+          if libc::mmap(at, size, access, flags, file, 0) == libc::MAP_FAILED {
+            libc::abort();
+          }
+        } else {
+          std::ptr::copy_nonoverlapping(at.cast::<u8>(), copy.cast(), size);
+          let flags = libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED;
+          if libc::mremap(copy, size, size, flags, at) == libc::MAP_FAILED {
+            libc::abort();
+          }
+        }
+        // Only now, or a child forked meanwhile would expect the memory.
+        self.file.store(-1, Relaxed);
+        close(file);
       }
     }
+  }
+
+  unsafe fn close(file: c_int) {
+    if file >= 0 {
+      unsafe { libc::close(file) };
+    }
+  }
+
+  /// A new file and all of it as memory, full of zeros. Null if there is no
+  /// room, for the caller to use memory instead.
+  fn take(size: usize) -> *mut u8 {
+    let mut run = RUN.get();
+    if run.folder < 0 {
+      if run.folder == ASKING {
+        RUN.set(IDLE);
+      }
+      return null_mut();
+    }
+    let size = size.next_multiple_of(PAGE);
+    if let Some(slot) = Slot::claim() {
+      // SAFETY: nobody else knows the file or its mapping. Each failure closes
+      // the file.
+      unsafe {
+        let flags = libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC;
+        let file = libc::openat(run.folder, c".".as_ptr(), flags, 0o600);
+        // Reserve the blocks now. A write to a page without one would end the
+        // process when the disk is full.
+        if file >= 0 && libc::fallocate(file, 0, 0, size as i64) == 0 {
+          let access = libc::PROT_READ | libc::PROT_WRITE;
+          let at = libc::mmap(null_mut(), size, access, libc::MAP_SHARED, file, 0);
+          if at != libc::MAP_FAILED {
+            // A child that another thread forks meanwhile must not write into
+            // the columns of its parent. It has no use for them.
+            libc::madvise(at, size, libc::MADV_DONTFORK);
+            slot.size.store(size, Relaxed);
+            slot.file.store(file, Relaxed);
+            slot.run.store(run.number, Relaxed);
+            slot.at.store(at as usize, Release);
+            return at.cast();
+          }
+        }
+        close(file);
+      }
+      slot.release();
+    }
+    run.is_full = true;
+    RUN.set(run);
+    null_mut()
   }
 
   fn is_long(layout: Layout) -> bool {
-    layout.size() >= LONG && layout.align() <= PAGE && ON.load(SeqCst)
-  }
-
-  /// Only an address at the start of a page can be a mapping.
-  fn may_be_held(at: *mut u8) -> bool {
-    (at as usize).is_multiple_of(PAGE) && USED.load(SeqCst)
+    layout.size() >= LONG && layout.align() <= PAGE && RUN.get().folder != NOWHERE
   }
 
   // SAFETY: each block comes from the system or is a mapping in the books, and
   // the books decide which of the two takes it back. A mapping starts at a
-  // page, is at least as long as asked and starts with zeros. No method
-  // unwinds: a poisoned lock is still used.
+  // page, is at least as long as asked and starts with zeros. Nothing here
+  // allocates, unwinds or waits.
   unsafe impl GlobalAlloc for Paged {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
       if is_long(layout) {
-        let at = books().take(layout.size());
+        let at = take(layout.size());
         if !at.is_null() {
           return at;
         }
@@ -299,7 +340,7 @@ mod files {
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
       if is_long(layout) {
-        let at = books().take(layout.size());
+        let at = take(layout.size());
         if !at.is_null() {
           return at;
         }
@@ -308,26 +349,36 @@ mod files {
     }
 
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
-      if !(may_be_held(at) && books().give_back(at)) {
-        unsafe { System.dealloc(at, layout) }
+      match slot_of(at) {
+        Some(slot) => slot.give_back(),
+        None => unsafe { System.dealloc(at, layout) },
       }
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
       // SAFETY: the caller promises a valid layout for the new size.
       let wanted = unsafe { Layout::from_size_align_unchecked(size, layout.align()) };
-      let held = may_be_held(at) && books().find(at).is_some();
-      if held {
-        let new = books().resize(at, size);
-        if !new.is_null() {
-          return new;
+      let mut fits = true;
+      match slot_of(at) {
+        // An earlier run left it in memory. Let it grow in a file again.
+        Some(slot) if slot.file.load(Relaxed) < 0 && is_long(wanted) => {}
+        Some(slot) => {
+          let new = slot.resize(size);
+          if !new.is_null() {
+            return new;
+          }
+          fits = false;
+          RUN.set(Run {
+            is_full: true,
+            ..RUN.get()
+          });
         }
-      } else if !is_long(wanted) {
-        return unsafe { System.realloc(at, layout, size) };
+        None if is_long(wanted) => {}
+        None => return unsafe { System.realloc(at, layout, size) },
       }
       // Between memory and a file, in either direction.
       unsafe {
-        let new = if held { System.alloc(wanted) } else { self.alloc(wanted) };
+        let new = if fits { self.alloc(wanted) } else { System.alloc(wanted) };
         if !new.is_null() {
           std::ptr::copy_nonoverlapping(at, new, layout.size().min(size));
           self.dealloc(at, layout);
@@ -337,135 +388,107 @@ mod files {
     }
   }
 
-  pub fn begin(dir: &Path) -> bool {
-    let Ok(name) = CString::new(dir.as_os_str().as_bytes()) else {
-      return false;
-    };
-    let mut all = books();
-    if all.runs > 0 {
-      all.runs += 1;
-      return true;
+  /// What no folder can mend.
+  pub fn check() -> Result<(), String> {
+    RUN.set(Run { folder: ASKING, ..IDLE });
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(LONG)));
+    if RUN.replace(IDLE).folder == ASKING {
+      return Err("this program was built without the allocator for it".into());
     }
+    let mut limit = libc::rlimit {
+      rlim_cur: 0,
+      rlim_max: 0,
+    };
+    // SAFETY: it writes one struct. A file past this limit ends the process.
+    let known = unsafe { libc::getrlimit(libc::RLIMIT_FSIZE, &raw mut limit) } == 0;
+    if !known || limit.rlim_cur != libc::RLIM_INFINITY {
+      return Err("this process has a limit for the size of a file (ulimit -f)".into());
+    }
+    Ok(())
+  }
+
+  /// Whether a write to a reserved block always has a place. These two write
+  /// in place. Btrfs and others look for a new block each time, and an overlay
+  /// does not say what lies below it. There a full disk would end the process.
+  fn keeps_reserved(kind: i64) -> bool {
+    const EXT4: i64 = 0xEF53;
+    const XFS: i64 = 0x5846_5342;
+    [EXT4, XFS].contains(&kind)
+  }
+
+  pub fn begin(dir: &Path, need: u64) -> Result<(), String> {
+    let name = CString::new(dir.as_os_str().as_bytes()).map_err(|_| "has no valid name")?;
     // SAFETY: `name` ends in zero, and `about` is as large as statfs writes.
-    let (folder, in_memory) = unsafe {
+    let folder = unsafe {
       let mut about: libc::statfs = std::mem::zeroed();
-      let known = libc::statfs(name.as_ptr(), &raw mut about) == 0;
-      let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC;
-      let in_memory = !known || [0x0102_1994, 0x8584_58f6].contains(&(about.f_type as i64));
-      (libc::open(name.as_ptr(), flags), in_memory)
+      if libc::statfs(name.as_ptr(), &raw mut about) != 0 {
+        return Err("is not there".into());
+      }
+      if !keeps_reserved(about.f_type as i64) {
+        return Err("is not on ext4 or xfs".into());
+      }
+      if about.f_bavail.saturating_mul(about.f_bsize as u64) < need {
+        return Err(format!("has less than {} MiB free", need.div_ceil(1 << 20)));
+      }
+      libc::open(name.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC)
     };
     if folder < 0 {
-      return false;
+      return Err("is no folder".into());
     }
-    (all.folder, all.warned) = (folder, true);
-    drop(all);
-    USED.store(true, SeqCst);
-    ON.store(!in_memory, SeqCst);
-    // One long allocation says whether this is the allocator of the process
-    // and whether the folder takes such files.
-    let trial: Vec<u8> = std::hint::black_box(Vec::with_capacity(LONG));
-    let works = books().find(trial.as_ptr().cast_mut()).is_some();
-    drop(trial);
-    if !works {
+    watch_forks();
+    RUN.set(Run {
+      folder,
+      number: RUNS.fetch_add(1, Relaxed) + 1,
+      is_full: false,
+    });
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(LONG)));
+    if is_full() {
       end();
-      return false;
+      return Err("takes no such files".into());
     }
-    let mut all = books();
-    (all.runs, all.warned) = (1, false);
-    true
+    Ok(())
   }
 
+  pub fn is_full() -> bool {
+    RUN.get().is_full
+  }
+
+  /// In a child that another thread forked during a run. It did not get the
+  /// mappings, so their addresses can belong to anything there. Its copies of
+  /// the files would keep the disk full after the parent is done.
+  extern "C" fn forget() {
+    for slot in &SLOTS {
+      if slot.at.load(Acquire) > TAKEN && slot.file.load(Relaxed) >= 0 {
+        // SAFETY: no thread of this process uses the file.
+        unsafe { close(slot.file.swap(-1, Relaxed)) };
+        slot.release();
+      }
+    }
+  }
+
+  fn watch_forks() {
+    static IS_WATCHED: AtomicBool = AtomicBool::new(false);
+    // Twice does no harm, where a lock could stay closed in a child.
+    if !IS_WATCHED.load(Acquire) {
+      // SAFETY: `forget` only reads atomics and closes files.
+      unsafe { libc::pthread_atfork(None, None, Some(forget)) };
+      IS_WATCHED.store(true, Release);
+    }
+  }
+
+  /// Leave no block of this run in a file. Thread-local buffers of the engine
+  /// live on for the next run, or for a child that the process forks.
   pub fn end() {
-    let mut all = books();
-    all.runs = all.runs.saturating_sub(1);
-    if all.runs == 0 {
-      ON.store(false, SeqCst);
-      // SAFETY: `begin` opened it, and no run is left that uses it.
-      unsafe { libc::close(all.folder) };
-      all.folder = -1;
-    }
-  }
-
-  /// Bytes that a folder still takes from this user.
-  pub fn free(dir: &Path) -> u64 {
-    let Ok(name) = CString::new(dir.as_os_str().as_bytes()) else {
-      return 0;
-    };
-    // SAFETY: as in `begin`.
-    unsafe {
-      let mut about: libc::statvfs = std::mem::zeroed();
-      if libc::statvfs(name.as_ptr(), &raw mut about) != 0 {
-        return 0;
-      }
-      about.f_bavail.saturating_mul(about.f_frsize)
-    }
-  }
-
-  /// Memory that this process can still take without swapping.
-  pub fn room() -> Option<u64> {
-    let read = |name| std::fs::read_to_string(name).ok();
-    let machine = field(&read("/proc/meminfo")?, "MemAvailable:")? * 1024;
-    let own = read("/proc/self/cgroup").unwrap_or_default();
-    Some(machine.min(in_group(Path::new("/sys/fs/cgroup"), &own)))
-  }
-
-  fn field(text: &str, name: &str) -> Option<u64> {
-    let mut words = text
-      .lines()
-      .find_map(|line| line.strip_prefix(name))?
-      .split_whitespace();
-    words.next()?.parse().ok()
-  }
-
-  /// What the limits of a container leave, in either version of cgroups. Each
-  /// folder above can have a lower limit. A container often sees only the top.
-  fn in_group(root: &Path, own: &str) -> u64 {
-    let mut room = u64::MAX;
-    for line in own.lines() {
-      let mut parts = line.splitn(3, ':').skip(1);
-      let (Some(which), Some(path)) = (parts.next(), parts.next()) else {
-        continue;
-      };
-      let (base, limit, used, cached) = if which.is_empty() {
-        (root.to_path_buf(), "memory.max", "memory.current", "inactive_file ")
-      } else if which.split(',').any(|one| one == "memory") {
-        let names = ("memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file ");
-        (root.join("memory"), names.0, names.1, names.2)
-      } else {
-        continue;
-      };
-      for group in Path::new(path.trim_start_matches('/')).ancestors() {
-        let read = |name| std::fs::read_to_string(base.join(group).join(name)).unwrap_or_default();
-        let number = |name| read(name).trim().parse::<u64>().ok();
-        if let (Some(limit), Some(used)) = (number(limit), number(used)) {
-          // The kernel drops file pages that nobody used lately.
-          let cached = field(&read("memory.stat"), cached).unwrap_or_default();
-          room = room.min(limit.saturating_sub(used.saturating_sub(cached)));
-        }
+    let run = RUN.replace(IDLE);
+    for slot in &SLOTS {
+      if slot.at.load(Acquire) > TAKEN && slot.run.load(Relaxed) == run.number {
+        slot.move_home();
       }
     }
-    room
+    // SAFETY: `begin` opened it for this run.
+    unsafe { close(run.folder) };
   }
 
-  #[test]
-  fn the_lowest_limit_above_a_process_counts_in_both_versions() {
-    let root = std::env::temp_dir().join(format!("lox-groups-{}", std::process::id()));
-    let put = |group: &str, files: &[(&str, &str)]| {
-      let dir = root.join(group);
-      std::fs::create_dir_all(&dir).unwrap();
-      for (name, text) in files {
-        std::fs::write(dir.join(name), text).unwrap();
-      }
-    };
-    put("a", &[("memory.max", "1000\n"), ("memory.current", "700\n")]);
-    put("a", &[("memory.stat", "anon 5\ninactive_file 200\n")]);
-    put("a/b", &[("memory.max", "max\n"), ("memory.current", "600\n")]);
-    let old = [("memory.limit_in_bytes", "90"), ("memory.usage_in_bytes", "100")];
-    put("memory", &old);
-    assert_eq!(in_group(&root, "0::/a/b\n"), 500);
-    assert_eq!(in_group(&root, "0::/not/seen/here\n"), u64::MAX);
-    // More in use than allowed. The path is one from outside of a container.
-    assert_eq!(in_group(&root, "5:cpu,memory:/docker/1\n1:cpu:/a\n"), 0);
-    std::fs::remove_dir_all(root).unwrap();
-  }
+  #[cfg(test)]
+  mod tests;
 }
