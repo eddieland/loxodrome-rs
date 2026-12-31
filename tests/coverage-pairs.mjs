@@ -1,5 +1,6 @@
 // Compare the jobs of a park with its damaged twin. A whole report alone
 // cannot distinguish a pass from a job that was never run.
+import "./pieces-engine.mjs";
 import assert from "node:assert/strict";
 import { readFileSync as read } from "node:fs";
 import { draw } from "../bench/maps.mjs";

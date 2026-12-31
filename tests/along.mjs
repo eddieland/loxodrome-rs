@@ -1,4 +1,5 @@
 // Compare unrounded values and both witnesses, including extrema inside a piece.
+import "./engine.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

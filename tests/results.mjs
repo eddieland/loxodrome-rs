@@ -1,4 +1,5 @@
 // All three compilers, both WebAssembly hosts, Python and the piece reader.
+import "./pieces-engine.mjs";
 import { compiled, nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

@@ -1,5 +1,6 @@
 // The page says what Python says, before and after a drag. `node tests/page.mjs`, from the folder above; needs Playwright.
 
+import "./engine.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
