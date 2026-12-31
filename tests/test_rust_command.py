@@ -1198,14 +1198,15 @@ def test_what_a_handed_over_lox_starts(tmp_path: Path) -> None:
     """A rule file runs as Python, so it can start lox-rs, which hands over again."""
     pair = _mill(tmp_path)
     rule = pair.rust / "rules/bin_fill.py"
-    start = f"""import os, subprocess
+    # The rule itself may only give names to values, but it can import.
+    (pair.rust / "starts.py").write_text(f"""import os, subprocess
 if "INNER" not in os.environ:
     done = subprocess.run([{str(RUST)!r}, "layout", "."], capture_output=True)
     done = subprocess.run([{str(RUST)!r}, "said", ".", "bin.fill"], env={{**os.environ, "INNER": "1"}}, capture_output=True)
     open("inner.txt", "w").write(f"{{done.returncode}} {{done.stderr.decode()}}")
-"""
+""")
     (pair.rust / "rules/bin_fill.wasm").unlink(missing_ok=True)
-    rule.write_text((pair.python / "rules/bin_fill.py").read_text() + start)
+    rule.write_text("import starts\n" + (pair.python / "rules/bin_fill.py").read_text())
     env = {**os.environ, "LOX_PYTHON": str(LOX)}
     done = subprocess.run([RUST, "said", ".", "bin.fill"], cwd=pair.rust, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
@@ -1241,11 +1242,12 @@ def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
     # A comment gives a source no id. Without its module nobody knows it.
     pair.write("rules/bin_low.ts", b"// Stricter than `bin.fill`\n" + FOREIGN.replace("bin.fill", "bin.low").encode())
     said = same("explain bin.fill/B . --map map.json --text", 0)
-    assert said.startswith("Finding") and said.count("Not compiled: rules/bin_low.ts. This answer") == 1
+    assert said.startswith("Finding") and said.count("Left out: rules/bin_low.ts. This answer") == 1
     assert '"files": [' in same("explain bin.fill/B . --map map.json --json", 0)
     # Nor does an empty module say one, and it does not stop the rule in Python.
     pair.write("rules/bin_low.wasm", b"")
-    assert same("explain bin.fill/B . --map map.json --text", 0) == said
+    named = "Left out: rules/bin_low.ts, rules/bin_low.wasm. This answer says nothing about them"
+    assert named in same("explain bin.fill/B . --map map.json --text", 0)
     # A rule in Python that does not load is named as well.
     pair.write("rules/gone.py", b"import nothing_there\n")
     done = subprocess.run(
@@ -1255,7 +1257,7 @@ def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
     )
-    assert done.returncode == 0 and "Not compiled: rules/bin_low.ts, rules/gone.py. This" in done.stdout
+    assert done.returncode == 0 and "Left out: rules/bin_low.ts, rules/bin_low.wasm, rules/gone.py. This" in done.stdout
     assert "rules/gone.py: left out: " in done.stderr
 
 
