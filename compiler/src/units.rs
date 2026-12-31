@@ -196,6 +196,11 @@ def some(post: Post) -> Measured:
   }
 
   fn problem(source: &str) -> Option<String> {
+    problem_beside(source, "")
+  }
+
+  /// With another file, `beside`.
+  fn problem_beside(source: &str, beside: &str) -> Option<String> {
     let kinds = r#"from loxodrome.rules import Point, Schema, value
 
 SCHEMA = Schema("some", version=1)
@@ -204,7 +209,11 @@ class Post(Point):
     """It stands."""
     size: float = value()
 "#;
-    let files = [("rules.some".into(), source.to_owned()), ("kinds".into(), kinds.into())];
+    let files = [
+      ("rules.some".into(), source.to_owned()),
+      ("kinds".into(), kinds.into()),
+      ("beside".into(), beside.to_owned()),
+    ];
     let world = crate::read(&files, None).unwrap();
     let said = match crate::declare::rule(&world) {
       Ok(rule) => rule.said,
@@ -286,6 +295,57 @@ def some(post: Post, max_mm: AtMost[Length] = limit(mm(5), exact=True)) -> Resul
         "Rules that return Measured round this value and can share it. To keep every digit, write {one} * the number."
       );
       assert_eq!(new(&format!("K = {made}")), Some(says));
+    }
+  }
+
+  /// Python never rounds what it works out in the file of a new rule. An old
+  /// rule would take 1.429 mm there for 1 mm.
+  #[test]
+  fn an_old_rule_reads_no_rounded_value_of_a_new_one() {
+    let old = r#"from loxodrome.rules import AtMost, Length, Measured, rule
+from kinds import Post
+from beside import size
+
+@rule("post.some", version=1, limit=AtMost("max_mm", Length, value=5, why="So"))
+def some(post: Post) -> Measured:
+    """Some."""
+    return Measured(size())
+"#;
+    let beside = |is_new: bool, made: &str, default: bool| {
+      let size = if default {
+        format!("def size(k: Length = {made}) -> Length:\n    return k\n")
+      } else {
+        format!("K = {made}\n\ndef size() -> Length:\n    return K\n")
+      };
+      let of_new = if !is_new {
+        ""
+      } else {
+        "@rule(\"post.new\", version=1)\ndef new(post: Post, max_mm: AtMost[Length] = limit(mm(5), exact=True)) -> Result:\n    \
+         \"\"\"New.\"\"\"\n    return check(mm(post.size) <= max_mm)\n\n"
+      };
+      let source = format!(
+        "from loxodrome.rules import AtMost, Length, Result, check, limit, meters, mm, rule\nfrom kinds import Post\n\n{of_new}{size}"
+      );
+      problem_beside(old, &source)
+    };
+    for default in [false, true] {
+      for made in [
+        "mm(10 / 7)",
+        "mm(1.0004)",
+        "meters(1.0000004)",
+        "Length(10 / 7, \"mm\")",
+      ] {
+        // An ordinary helper is rounded in both.
+        assert_eq!(beside(false, made, default), None, "{made}");
+        let refused = beside(true, made, default).unwrap();
+        assert!(
+          refused.contains("To keep every digit") || refused.contains("cannot hold"),
+          "{made}: {refused}"
+        );
+      }
+      for made in ["mm(10 / 4)", "mm(1.5)", "mm(1) * (10 / 7)"] {
+        assert_eq!(beside(true, made, default), None, "{made}");
+      }
     }
   }
 }

@@ -123,6 +123,8 @@ type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
 #[derive(Debug, Default)]
 pub struct World {
   pub form: crate::plain::Form,
+  /// Of each file whether its rule returns `Result`.
+  pub new_files: Vec<bool>,
   /// A helper called from an ordering key may have to name its subject.
   pub orders: bool,
   is_script: bool,

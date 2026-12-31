@@ -6,7 +6,8 @@ recorded number means one unit times that number, and nothing is rounded.
 Only the limit rounds, in the way that it says.
 In a rule that returns `Measured` instead of `Result`, `mm`, `meters`, `Length`
 and your schema's own quantities still round to whole base units as in 0.1.1,
-also in the helpers that it calls.
+also in the helpers that it calls. A constant that would lose digits by that is
+refused if it comes from the file of a rule that returns `Result`.
 
 ```python
 from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope, um
