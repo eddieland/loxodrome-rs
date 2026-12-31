@@ -12,6 +12,7 @@ not mix. A schema adds its own kind in three lines:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import ClassVar, Generic, TypeVar, overload, override
 
 from typing_extensions import Never, Self
@@ -30,8 +31,6 @@ class Unit(Generic[_Own]):
 
     def __call__(self, count: float) -> _Own:
         """Make a quantity. A direct base-unit count can retain fractions."""
-        if self.symbol == "pct" and isinstance(count, _Ratio):
-            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         if self.kind.factor(self.symbol) == 1:
             return self.kind.of_base(count)
         return self.kind(count, self.symbol)
@@ -49,9 +48,15 @@ class Unit(Generic[_Own]):
 _RANGE = "Keep the magnitude of a quantity below 2^53 base units."
 
 
+class _NonfiniteQuantity(OverflowError):
+    """An ordering key can name the thing whose reading is missing."""
+
+
 def _checked(value: float) -> float:
     """Every integer strictly inside these bounds is exact in a binary64."""
     if not abs(value) < 2**53:
+        if isinstance(value, float) and not isfinite(value):
+            raise _NonfiniteQuantity(_RANGE)
         raise OverflowError(_RANGE)
     return float(value)
 
@@ -155,6 +160,8 @@ class Quantity(_Ordered):
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
+        if type(self) is Slope and unit == "pct" and isinstance(count, _Ratio):
+            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         self._base = _checked(whole(_checked(count * self.factor(unit))))
 
     @classmethod
@@ -187,6 +194,10 @@ class Quantity(_Ordered):
             raise TypeError(f"{unit.symbol} measures {unit.kind.__name__}, not {type(self).__name__}")
         return unit.symbol
 
+    @overload
+    def count(self, unit: str) -> float: ...
+    @overload
+    def count(self, unit: Unit[Self]) -> float: ...
     def count(self, unit: str | Unit[Self] | None = None) -> float:
         """Return the count in this unit without rounding. Unknown units raise SchemaError."""
         if unit is None:
@@ -427,8 +438,13 @@ class Bearing(_Reading):
 
     def __init__(self, direction: float | Angle) -> None:
         value = direction._base * 1_000_000 if isinstance(direction, Angle) else direction * 1_000_000_000
-        self._base = whole(_checked(value)) % 360_000_000_000
+        # Ties to even commute with adding any whole number of turns.
+        self._base = round(_checked(value)) % 360_000_000_000
 
+    @overload
+    def count(self, unit: str) -> float: ...
+    @overload
+    def count(self, unit: Unit[Angle]) -> float: ...
     def count(self, unit: str | Unit[Angle] | None = None) -> float:
         """Return the direction in degrees or millidegrees."""
         if unit is None:

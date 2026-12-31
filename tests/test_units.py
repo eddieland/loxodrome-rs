@@ -109,7 +109,7 @@ def test_wrong_units() -> None:
 
 def test_strict_units(tmp_path: Path) -> None:
     source = tmp_path / "units.py"
-    source.write_text("""from loxodrome.rules import AreaSize, Speed, deg, m, m2, mm, pct, s, slope
+    source.write_text("""from loxodrome.rules import AreaSize, Speed, bearing, deg, m, m2, mm, pct, s, slope
 distance = m(1)
 area: AreaSize = distance * distance
 speed: Speed = distance / s(1)
@@ -122,6 +122,8 @@ slope(distance, s(2))
 wrong = distance == deg(1)
 same = distance == mm(1)
 area_ratio: float = area / area
+distance.count()
+bearing(5).count()
 """)
     result = subprocess.run([sys.executable, "-m", "mypy", "--strict", str(source)], capture_output=True, text=True)
     assert result.returncode == 1
@@ -131,18 +133,22 @@ area_ratio: float = area / area
         9,
         10,
         11,
+        14,
+        15,
     ], result.stdout
     if pyright := shutil.which("pyright"):
         result = subprocess.run(
             [pyright, "--pythonpath", sys.executable, "--outputjson", str(source)], capture_output=True, text=True
         )
         diagnostics = json.loads(result.stdout)["generalDiagnostics"]
-        assert [item["range"]["start"]["line"] + 1 for item in diagnostics if item["severity"] == "error"] == [
+        assert sorted({item["range"]["start"]["line"] + 1 for item in diagnostics if item["severity"] == "error"}) == [
             7,
             8,
             9,
             10,
             11,
+            14,
+            15,
         ], diagnostics
 
 

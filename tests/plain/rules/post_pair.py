@@ -1,40 +1,32 @@
 from loxodrome.rules import (
     AtLeast,
-    Done,
     Example,
     Length,
     Result,
-    at_least,
     check,
     distance,
     draw,
-    emit,
     fails,
     limit,
-    meters,
+    m,
     mm,
-    near,
+    pairs,
     rule,
 )
 
 from tests.park.kinds import Post
 
-SEARCH = meters(2)
 
-
-@rule("post.pair", version=1, reach=SEARCH, horizon=SEARCH, severity="error")
+@rule("post.pair", version=1, each=pairs(Post, within=m(2)), severity="error")
 def post_pair(
     post: Post,
+    other: Post,
     min_apart_mm: AtLeast[Length] = limit(
         mm(1000), round_to=mm(1), range=(mm(500), mm(1500)), why="Leave a passage between each pair of posts."
     ),
 ) -> Result:
     """Leave room between posts. Report a close pair once."""
-    for other in near(Post, post, SEARCH):
-        if post.precedes(other):
-            apart = distance(post, other)
-            emit(other, check(at_least(apart, min_apart_mm), other=other))
-    return Done()
+    return check(distance(post, other) >= min_apart_mm, other=other)
 
 
 A = draw(Post, "A", [(0, 0)])

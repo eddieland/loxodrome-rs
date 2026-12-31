@@ -69,6 +69,13 @@ def test_a_certain_failure_wins_over_an_unknown_exit_limit() -> None:
     assert [finding["limit"]["name"] for finding in said["findings"]] == ["max_start_mm"]
 
 
+def invalid_exit() -> None:
+    # Exercise also's own check, even though constructors reject NaN.
+    bad = mm(0)
+    bad._base = float("nan")
+    also("max_end_mm", bad)
+
+
 def repeat_exit() -> None:
     also("max_end_mm", mm(1))
     also("max_end_mm", mm(2))
@@ -83,7 +90,7 @@ def repeat_exit() -> None:
         (lambda: also("min_run_mm", mm(1)), "setting"),
         (lambda: also("max_end_mm", 500), "Length"),
         (
-            lambda: also("max_end_mm", Length.of_base(float("nan"))),
+            invalid_exit,
             "Supply a finite number for the additional reading max_end_mm",
         ),
         (repeat_exit, "repeated"),

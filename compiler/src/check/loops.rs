@@ -74,16 +74,20 @@ impl Body<'_, '_> {
   }
 
   pub(super) fn go_through(&mut self, target: &Expr, list: &Expr, body: &[Statement], out: &mut Vec<Op>) -> Done {
+    self.shared.ratios.bind(self.number, target, list.at);
     self.forget_stored(body, Some(target));
     let before = self.known.clone();
+    let mut owner = None;
     let source = if let Kind::Call(function, values, named) = &list.kind
       && let Kind::Name(name) = &function.kind
       && !self.hides(name)
       && let Some(crate::world::Item::Known(mode @ ("near" | "near_drawn"))) = self.item(name)
     {
-      self
-        .search(mode, values, named, list.at, out)
-        .map(|(list, of)| Source::Nearby(list, self.local(ValType::F64), of))
+      let mode = if name == " near" { "near_pair" } else { mode };
+      self.search(mode, values, named, list.at, out).map(|(list, of, from)| {
+        owner = from;
+        Source::Nearby(list, self.local(ValType::F64), of)
+      })
     } else {
       self.source(list, out)
     };
@@ -94,6 +98,14 @@ impl Body<'_, '_> {
     }
     let source = source?;
     self.each(&source, list.at, out, |own, kind, out| {
+      if let Some(from) = owner {
+        // Test before binding the loop variable. A skipped neighbour never
+        // becomes the target.
+        let other = own.local(ValType::I32);
+        out.extend([set(other), get(from), get(other)]);
+        Self::word("precedes", out);
+        out.extend([Op::W(W::I32Eqz), Op::W(W::BrIf(0)), get(other)]);
+      }
       own.unpack(target, kind, out)?;
       own.block(body, out)
     })?;
@@ -263,6 +275,9 @@ impl Body<'_, '_> {
       && let Kind::Name(name) = &function.kind
       && self.is_built_in(name)
     {
+      for value in values {
+        self.shared.ratios.copy(value.at, list.at);
+      }
       match (name.as_str(), values.as_slice(), named.as_slice()) {
         ("range", [_] | [_, _] | [_, _, _], []) => return self.range(values, out).map(Some),
         ("enumerate", [inner], _) | ("enumerate", [inner, _], []) => {
@@ -411,7 +426,11 @@ impl Body<'_, '_> {
   /// the next value of the call.
   pub(super) fn stream(&mut self, values: &Expr, out: &mut Vec<Op>) -> Done<Source> {
     match &values.kind {
-      Kind::Each(each) => self.source(&each.list, out),
+      Kind::Each(each) => {
+        self.shared.ratios.bind(self.number, &each.target, each.list.at);
+        self.shared.ratios.copy(each.value.at, values.at);
+        self.source(&each.list, out)
+      }
       _ => self.source(values, out),
     }
   }
@@ -608,7 +627,7 @@ impl Body<'_, '_> {
       out.extend([get(amount), get(new)]);
       if matches!(total, Type::Quantity(_)) {
         out.push(Op::W(W::F64Add));
-        if own.checked_units() {
+        if own.shared.checked_units {
           own.exact(values.at, out);
         }
       } else {
@@ -645,6 +664,7 @@ impl Body<'_, '_> {
       own.hints.remove(word);
       own.forget(word);
       gets(&new, out);
+      own.shared.ratios.parameter(own.number, word, values.at);
       own.unpack(
         &Expr {
           at: *word_at,

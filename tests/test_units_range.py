@@ -18,6 +18,7 @@ ROWS = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0]
 BAD = [
     "(um(1) * 9007199254740992 + um(1)) > um(0)",
     "um(1) * 9007199254740993 > um(0)",
+    "len(in_order([chute], lambda c: um(1) * 9007199254740992)) > 0",
     "1000000000000000000 * um(1) > um(0)",
     "um(-9007199254740991) - um(1) < um(0)",
     "sum([um(9007199254740991), um(1)], Length.zero()) > um(0)",
@@ -32,6 +33,8 @@ BAD = [
     "bearing(1e18) == bearing(0)",
 ]
 GOOD = [
+    "bearing(x - 180).turn_to(bearing(x)) == deg(180)",
+    "bearing(x - 360) == bearing(x)",
     "um(9007199254740991) - um(9007199254740990) == um(1)",
     "bearing(1) + mdeg(1) == bearing(1.001)",
     "bearing(180.123456789).turn_to(bearing(0.123456789)) == deg(180)",
@@ -63,7 +66,10 @@ def test_quantity_boundaries(tmp_path: Path) -> None:
     files = []
     for at, condition in enumerate(BAD + GOOD):
         source = "from loxodrome.rules import bearing, deg, dm2, m, mdeg, ms\n" + GRADE
+        if "in_order" in condition:
+            source = "from loxodrome.rules import in_order\n" + source
         source = source.replace("READING", f"(mm_per_m(0) if {condition} else mm_per_m(501))").replace("EXPECT", "")
+        source = source.replace("    if chute.is_wet:", "    x = 1 / 1024\n    if chute.is_wet:")
         rule, wasm = compile_rule(tmp_path, source)
         with closing(Map.of_rows(SCHEMA, ROWS)) as on, closing(Judge(SCHEMA, rule)) as judge:
             on.use()
@@ -86,3 +92,50 @@ def test_quantity_boundaries(tmp_path: Path) -> None:
         output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
         for condition, report in zip(BAD + GOOD, json.loads(output), strict=True):
             check_report(condition, report)
+
+
+LEGACY = """
+from loxodrome.rules import AtMost, Example, Measured, Length, draw, fails, rule, mm
+from tests.park.kinds import Chute
+
+@rule("chute.precision", version=1, limit=AtMost("max_count"))
+def precision(chute: Chute) -> Measured:
+    '''Check a single micrometre.'''
+    if chute.is_wet:
+        return Measured(1)
+    if chute.length() < mm(100):
+        return Measured(0)
+    a = mm(1) * 10000000000000
+    return Measured(1 if (a + Length(1, "um")) / a > 1 else 0)
+
+EXAMPLES = [
+    Example("small", [draw(Chute, "C", [(0, 0), (0.05, 0)], is_wet=False)]),
+    Example("wet", [draw(Chute, "C", [(0, 0), (1, 0)], is_wet=True)], fails("C", 1, at=(0,0))),
+]
+"""
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        '(a + Length(1, "um")) / a > 1',
+        "a * mm(0) == mm(0) * mm(0)",
+        "a.count(mm) > 0",
+        "a > 1 * mm",
+        "a > Length.zero()",
+    ],
+)
+def test_legacy_imports_with_new_operations(tmp_path: Path, test: str) -> None:
+    source = LEGACY.replace('(a + Length(1, "um")) / a > 1', test)
+    rule, wasm = compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
+    with closing(Map.of_rows(SCHEMA, ROWS)) as on, closing(Judge(SCHEMA, rule)) as judge:
+        on.use()
+        with pytest.raises(SchemaError, match=r"below 2\^53"):
+            judge.all()
+        on.use()
+        run = core.Kept.capture(SCHEMA.layout, "", "", True, [("dual.wasm", wasm, rule.source, "")], None)
+        check_report("legacy imports", json.loads(run.output(False)[1]))
+    if Path("page/engine.wasm").exists():
+        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=[str(tmp_path / "dual.wasm")]))
+        output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
+        check_report("legacy imports", json.loads(output)[0])

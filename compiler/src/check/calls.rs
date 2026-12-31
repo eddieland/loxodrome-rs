@@ -7,6 +7,7 @@ use super::{Body, Done, Fault, code, float, get, gets, set, tee};
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
+use crate::helpers::ORDERING;
 use crate::types::{AREA, LINE, POINT, Type};
 use crate::units::{ANGLE, AREA_SIZE, SLOPE};
 use crate::words::{FROM, MEASURE};
@@ -172,7 +173,14 @@ impl Body<'_, '_> {
         let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
         };
-        return self.emit(other, measured, rest, at, out);
+        let pair = name == " emit";
+        if !pair && self.shared.world.item(0, " emit").is_some() {
+          return Err(Problem::new(
+            at,
+            "pairs sends each answer. Return a check instead of calling emit",
+          ));
+        }
+        return self.emit(other, measured, rest, at, pair, out);
       }
       Some(Item::Known(word @ ("setting" | "also"))) => {
         let Some(Expr {
@@ -479,6 +487,10 @@ impl Body<'_, '_> {
       all.push((place, value));
     }
     for (place, value) in all {
+      self
+        .shared
+        .ratios
+        .parameter(number, &function.parameters[place].name, value.at);
       let what = format!("`{}` is", function.parameters[place].name);
       self.fitting(value, &takes[place], &what, out)?;
       given[place] = Some(if simple {
@@ -495,6 +507,7 @@ impl Body<'_, '_> {
       let Some(default) = &parameter.default else {
         return Err(Problem::new(at, format!("`{name}` needs `{}`", parameter.name)));
       };
+      self.shared.ratios.parameter(number, &parameter.name, default.at);
       // A default sees the names of its file, not those of this function.
       // Python works it out where the function begins, with what stands above.
       let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
@@ -510,6 +523,7 @@ impl Body<'_, '_> {
       self.shared.used.calls.insert(format!("kinds.{name}"));
     }
     self.shared.calls.entry(self.number).or_default().insert(number);
+    self.shared.ratios.call(number, at);
     out.push(Op::Function(number));
     self.pass_on(out);
     Ok(gives)
@@ -688,14 +702,10 @@ impl Body<'_, '_> {
     direct: bool,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
-    let kind = if number == SLOPE
-      && matches!(&unit.kind, Kind::Text(word) if word == "pct")
-      && let Kind::Math("/", left, right) = &count.kind
-    {
-      self.math("/", left, right, count.at, true, out)?
-    } else {
-      self.value(count, out)?
-    };
+    let kind = self.value(count, out)?;
+    if number == SLOPE && matches!(&unit.kind, Kind::Text(word) if word == "pct") {
+      self.shared.ratios.percentages.push(count.at);
+    }
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -710,6 +720,7 @@ impl Body<'_, '_> {
       let text = format!("a quantity needs a number, and this is {}", kind.shown());
       return Err(Problem::new(count.at, text));
     }
+    self.shared.checked_units |= product.is_some();
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
     let raw = direct && factor == 1.;
@@ -733,7 +744,7 @@ impl Body<'_, '_> {
       out.push(float(base));
       return Ok(gives);
     }
-    if self.checked_units() {
+    if self.shared.checked_units {
       self.quantity_number(&kind, count.at, out);
     } else {
       self.number_as_float(&kind, count.at, out);
@@ -765,17 +776,57 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    let fault = if self.checked_units() {
+    let fault = if self.shared.checked_units {
       Fault::Quantity
     } else {
       Fault::Whole
     };
-    self.fail_if(code(fault, at), out);
+    if self.shared.checked_units && self.shared.world.orders {
+      // Preserve in_order's arithmetic gap on the first non-finite key.
+      // A finite value beyond the exact range is still a range fault.
+      out.extend([
+        W::If(BlockType::Empty).into(),
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(-1).into(),
+        W::I32Ne.into(),
+        get(kept),
+        W::F64Abs.into(),
+        float(f64::INFINITY),
+        W::F64Lt.into(),
+        W::I32Eqz.into(),
+        W::I32And.into(),
+        W::If(BlockType::Empty).into(),
+      ]);
+      self.miss(
+        "arithmetic",
+        ABOUT_THING,
+        W::GlobalGet(ORDERING).into(),
+        W::I32Const(0).into(),
+        at,
+        out,
+      );
+      out.push(W::End.into());
+      self.fail(code(fault, at), out);
+      out.push(W::End.into());
+    } else {
+      self.fail_if(code(fault, at), out);
+    }
     out.push(get(kept));
   }
 
   /// Stage the same value and shown places that a single return would give.
-  fn emit(&mut self, other: &Expr, measured: &Expr, rest: &[Expr], at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  fn emit(
+    &mut self,
+    other: &Expr,
+    measured: &Expr,
+    rest: &[Expr],
+    at: Span,
+    pair: bool,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    if pair {
+      out.push(Op::W(W::Block(BlockType::Empty)));
+    }
     let Type::Thing(kind) = self.value(other, out)? else {
       return Err(Problem::new(
         other.at,
@@ -834,7 +885,13 @@ impl Body<'_, '_> {
       out.push(set(address));
     }
     out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
-    self.fail_if(code(Fault::Measured, at), out);
+    if pair {
+      // Skip applies to this partner alone. Explicit emit still requires a
+      // value.
+      out.push(Op::W(W::BrIf(0)));
+    } else {
+      self.fail_if(code(Fault::Measured, at), out);
+    }
     self.send_bound(address, at, out);
     out.push(get(address));
     if self.shared.limit == Type::Int {
@@ -888,7 +945,7 @@ impl Body<'_, '_> {
       Op::W(W::End),
       Op::W(W::End),
     ]);
-    if scoped {
+    if scoped || pair {
       out.push(Op::W(W::End));
     }
     Ok(Type::Nothing)
@@ -1082,7 +1139,9 @@ impl Body<'_, '_> {
   pub(super) fn bearing(&mut self, at: Span, out: &mut Vec<Op>) {
     self.exact(at, out);
     out.extend([
-      Op::Own(Own::Whole),
+      // A full turn is an even number of nanodegrees. Ties stay on
+      // the same side of the grid even when the input changes sign.
+      Op::W(W::F64Nearest),
       Op::W(W::I64TruncF64S),
       Op::W(W::I64Const(360_000_000_000)),
       Op::W(W::I64RemS),
@@ -1116,8 +1175,10 @@ impl Body<'_, '_> {
           return Ok(Type::Measured);
         }
         Some(Item::Quantity(q)) if name == "zero" && values.is_empty() && named.is_empty() => {
+          let q = *q;
+          self.shared.checked_units = true;
           out.push(float(0.));
-          return Ok(self.shared.world.quantity_type(*q));
+          return Ok(self.shared.world.quantity_type(q));
         }
         Some(Item::Kind(_) | Item::Quantity(_)) => {
           return Err(Problem::new(
@@ -1364,6 +1425,7 @@ impl Body<'_, '_> {
         return Ok(kind);
       }
       (Type::List(of), "append") => {
+        self.shared.ratios.store(values[0].at);
         let list = self.keep(&kind, out)[0];
         let got = self.value(&values[0], out)?;
         self.holds(owner, &kind, &got);

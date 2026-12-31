@@ -11,6 +11,8 @@ Declare a rule
 
 .. autofunction:: rule
 
+.. autofunction:: pairs
+
 .. autoclass:: When
 
 .. autoclass:: AtMost

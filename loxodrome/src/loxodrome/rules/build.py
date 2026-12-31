@@ -316,7 +316,10 @@ def _operator_advice(files: list[Path], diagnostics: str) -> None:
     for line in diagnostics.splitlines():
         path, _, message = line.partition(":")
         # Mypy reports the shared Bearing and Height operators as calls with a Never argument.
-        if path not in pending or not message.endswith(("[operator]", 'expected "Never"  [arg-type]')):
+        missing_unit = '"count" of ' in message and message.endswith("[call-overload]")
+        if path not in pending or not (
+            missing_unit or message.endswith(("[operator]", 'expected "Never"  [arg-type]'))
+        ):
             continue
         pending.remove(path)
         try:

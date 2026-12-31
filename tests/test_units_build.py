@@ -98,6 +98,13 @@ def test_constants_and_reach(tmp_path: Path) -> None:
     both(tmp_path, source.replace("READING", "slope(FLAT, mm(1))").replace("EXPECT", ""))
 
 
+@pytest.mark.parametrize(("value", "base"), [("um(0.5)", 0.5), ("0.5 * um", 0.5), ('Length(0.5, "um")', 1)])
+def test_fractional_reach(tmp_path: Path, value: str, base: float) -> None:
+    source = GRADE.replace("version=1", f"version=1, reach={value}")
+    _, wasm = compile_rule(tmp_path, source.replace("READING", "mm_per_m(0)").replace("EXPECT", ""))
+    assert json.loads(core.rule_section(wasm))["rule"]["reach"]["count"] == base
+
+
 @pytest.mark.parametrize(("fall", "run"), [(506506, 1012000), (500500, 1000000)])
 def test_scale_first(tmp_path: Path, fall: int, run: int) -> None:
     new = GRADE.replace("READING", f"slope(um({fall}), um({run}))")

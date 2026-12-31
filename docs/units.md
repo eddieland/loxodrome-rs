@@ -44,12 +44,15 @@ a unit to add, subtract or compare. Test `d > Length.zero()` instead of
 Divide two built-in quantities of the same kind for a plain number. A zero
 divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
 Use `slope(fall, run)` for a grade. The argument to `pct` counts percentage
-points, so `pct(6)` means 6%. For quantities in a schema, keep using `part_of`.
+points, so `pct(6)` means 6%. If a fraction could reach `pct`, even through
+a helper or list, the compiler asks for `slope`. To convert a fraction
+explicitly, write `pct(r * 100)`. For schema quantities, keep using `part_of`.
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.
 
 Keep magnitudes below 2⁵³ in the base unit (first in each row). Bearings
-use whole nanodegrees before wrapping. A product or ratio holds about
+round to the nearest nanodegree before wrapping. A tie goes to the even
+nanodegree, so shifting by a full turn keeps the same direction. A product or ratio holds about
 15 digits, so an area of 10,000 m² is indistinguishable from one a square
 micrometre smaller, and a slope times a length can fall a hair beside a half.
 

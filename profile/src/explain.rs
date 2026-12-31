@@ -426,6 +426,7 @@ fn scene(answer: &mut Value) {
       Some(
         "near_place"
         | "near_thing"
+        | "near_pair"
         | "near_place_drawn"
         | "near_place_if_covered"
         | "near_thing_drawn"

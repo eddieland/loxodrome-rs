@@ -124,6 +124,8 @@ pub struct World {
   pub plain: bool,
   /// Direct imports from the unit vocabulary introduced after 0.1.1.
   pub map_units: bool,
+  /// A helper called from an ordering key may have to name its subject.
+  pub orders: bool,
   is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.
@@ -437,6 +439,7 @@ impl World {
     let mut open = Vec::new();
     for (number, (_, file)) in files.iter().enumerate() {
       for (from, name, at, here) in &file.imports {
+        self.orders |= from == "loxodrome.rules" && name == "in_order";
         if from == "loxodrome.rules"
           && !matches!(name.as_str(), "meters" | "mm" | "Length")
           && (crate::units::unit(name).is_some()

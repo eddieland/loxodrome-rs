@@ -1,0 +1,11 @@
+# The second parameter has another kind
+# line 8: pairs needs other: Post
+# seen by mypy: yes
+from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+from tests.park.kinds import Post, Slide
+
+@rule("post.pair", version=1, each=pairs(Post, within=m(1)), severity="error")
+def spacing(post: Post, other: Slide,
+            min_mm: AtLeast[Length] = limit(mm(1000), exact=True, why="Leave room")) -> Result:
+    """Keep posts apart."""
+    return check(distance(post, other) >= min_mm)

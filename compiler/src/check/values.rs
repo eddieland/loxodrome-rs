@@ -142,6 +142,9 @@ impl Body<'_, '_> {
     let around = std::mem::replace(&mut self.at, value.at);
     out.push(Op::At(value.at));
     let kind = self.written(value, out);
+    if let Ok(kind) = &kind {
+      self.shared.ratios.expression(self.number, value, kind);
+    }
     self.at = around;
     // What follows belongs to the expression around this one again.
     out.push(Op::At(around));
@@ -225,7 +228,7 @@ impl Body<'_, '_> {
         at,
       )?,
       Kind::List(all) => small(self.list(all, at, out)?, at)?,
-      Kind::Math(sign, left, right) => self.math(sign, left, right, at, false, out)?,
+      Kind::Math(sign, left, right) => self.math(sign, left, right, at, out)?,
       Kind::Index(list, index) => self.position(list, index, at, out)?,
       Kind::Attribute(owner, name) => self.attribute(owner, name, at, out)?,
       Kind::Call(function, values, named) => match &function.kind {
@@ -389,6 +392,7 @@ impl Body<'_, '_> {
         let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
         let old = (self.file, self.above);
         (self.file, self.above) = (*file, constant.at.line);
+        self.shared.ratios.copy(constant.value.at, at);
         let kind = self.value(&constant.value, out);
         self.constants -= 1;
         (self.file, self.above) = old;
@@ -636,15 +640,7 @@ impl Body<'_, '_> {
     self.pass_on(out);
   }
 
-  pub(super) fn math(
-    &mut self,
-    sign: &str,
-    left: &Expr,
-    right: &Expr,
-    at: Span,
-    percent: bool,
-    out: &mut Vec<Op>,
-  ) -> Done<Type> {
+  fn math(&mut self, sign: &str, left: &Expr, right: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     if sign == "*"
       && let Kind::Name(name) = &right.kind
       && !self.hides(name)
@@ -740,6 +736,7 @@ impl Body<'_, '_> {
       (Type::Quantity(_), "*" | "/", b) if b.is_number() => one.clone(),
       (a, "*", Type::Quantity(_)) if a.is_number() => two.clone(),
       (Type::Quantity(a), "*", Type::Quantity(b)) if a.number == crate::types::LENGTH && a == b => {
+        self.shared.checked_units = true;
         out.append(&mut second);
         out.extend([Op::W(W::F64Mul), float(1e10), Op::W(W::F64Div)]);
         self.exact(at, out);
@@ -752,12 +749,8 @@ impl Body<'_, '_> {
             "For a schema quantity, write one.part_of(other) for a ratio.",
           ));
         }
-        if percent {
-          return Err(Problem::new(
-            at,
-            "A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).",
-          ));
-        }
+        self.shared.checked_units = true;
+        self.shared.ratios.sources.push(at);
         Type::Float
       }
       (a, "/", Type::Quantity(b)) if a.is_number() => {
@@ -770,6 +763,7 @@ impl Body<'_, '_> {
         ));
       }
       (Type::Quantity(a), "/", Type::Quantity(b)) if a.number == crate::types::LENGTH && b.number == DURATION => {
+        self.shared.checked_units = true;
         self.shared.world.quantity_type(SPEED)
       }
       (Type::Quantity(_), "/", Type::Quantity(_)) => {
@@ -789,7 +783,7 @@ impl Body<'_, '_> {
       self.whole(helper, at, out);
       return Ok(result);
     }
-    let check_quantity = self.checked_units() && matches!(result, Type::Height | Type::Quantity(_));
+    let check_quantity = self.shared.checked_units && matches!(result, Type::Height | Type::Quantity(_));
     if check_quantity {
       self.quantity_number(&one, left.at, out);
       self.quantity_number(&two, right.at, &mut second);

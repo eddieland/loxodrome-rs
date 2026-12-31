@@ -1,15 +1,20 @@
 """Public command protocol and real shell adapters."""
 
+import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from loxodrome.console import COMMANDS
+from loxodrome.rules.command import _options, _parsers
+from loxodrome.rules.errors import SchemaError
 
 LOX = Path(sys.executable).with_name("lox")
 
@@ -161,6 +166,59 @@ def test_find_schema_terms() -> None:
         assert names <= {word["name"] for word in catalogue["measurements"]}
     walk = next(k for k in machine("--json layout .")["kinds"] if k["class"] == "Walk")
     assert next(p for p in walk["properties"] if p["name"] == "kerb")["required"]
+
+
+def _early(self: argparse.ArgumentParser, actions: Sequence[argparse.Action], pattern: str) -> list[int]:
+    """What Python 3.12.3 does. An optional word is given up at the first option."""
+    for end in range(len(actions), 0, -1):
+        if match := re.match("".join(self._get_nargs_pattern(action) for action in actions[:end]), pattern):
+            return [len(words) for words in match.groups()]
+    return []
+
+
+@pytest.mark.parametrize("early", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_words_after_an_option(monkeypatch: pytest.MonkeyPatch, early: bool, legacy: bool) -> None:
+    if early:
+        monkeypatch.setattr(argparse.ArgumentParser, "_match_arguments_partial", _early)
+
+    def given(line: str) -> dict[str, Any]:
+        name, *words = line.split()
+        root, parsers = _parsers(name, legacy)
+        if legacy:
+            return vars(root.parse_args([name, *words]))
+        _options(name, parsers[name])
+        return vars(parsers[name].parse_args(words))
+
+    folder = Path("park")
+    for line in ("find park --words crosses itself", "find --words crosses park itself"):
+        found = given(line)
+        assert (found["folder"], found["words"], found["terms"]) == (folder, "crosses", ["itself"])
+    found = given("find park --without Pit --json Swing.seats Pit.depth")
+    assert found["terms"] == ["Swing.seats", "Pit.depth"] and found["without"] == ["Pit"]
+    # These two take every word up to the next option.
+    for option in ("any", "only"):
+        found = given(f"find park --{option} a b --without c d e")
+        assert (found[option], found["without"], found["terms"]) == (["a", "b"], ["c"], ["d", "e"])
+    assert given("explain bin.fill/B --map map.json park")["use"] == folder
+    assert given("explain bin.fill/B --map map.json")["use"] == Path(".")
+    assert given("watch rules/bin_fill.py --once park")["use"] == folder
+    assert given("judge --map map.json park")["use"] == folder
+    if not legacy:
+        assert given("check park --limit 3 bin.fill bin.deep")["rule"] == ["bin.fill", "bin.deep"]
+    # Words that an option parts are still refused, as in current Python.
+    refused = SystemExit if legacy else SchemaError
+    for line in ("find park Swing --json Pit", "explain bin.fill/B park --json other", "judge park --json other"):
+        with pytest.raises(refused):
+            given(line)
+
+
+def test_a_question_without_quotes() -> None:
+    invoke("init")
+    assert "for 'crosses itself'" in invoke("find . --words crosses itself").stdout
+    invoke("--json find . --words crosses itself")
+    invoke("--json check . --limit 3 rules/bin_fill.py")
+    assert "Finding" in invoke("explain bin.fill/B --map map.json .").stdout
 
 
 def test_help_and_errors() -> None:

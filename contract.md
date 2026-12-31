@@ -404,14 +404,23 @@ uses. Format 3 supports exact comparison or rounding to one named unit.
 A base count must have magnitude strictly below 2⁵³. Check the scaled
 count before wrapping a bearing and check the result of each quantity
 operation, including each addition in a sum. Test `abs(value) < 2^53`
-so that infinities and NaN fail too. In plain checks and rules importing
-the new units, use [fault 15](digest/src/module.rs) to stop the call.
-Old-style rules using only the original names keep their 0.1.1 Wasm
-instructions and checks. The two-argument quantity constructor and
+so that infinities and NaN fail too. In plain checks and rules using
+new units or operations, use [fault 15](digest/src/module.rs) to stop the
+call. A new operation such as dividing two lengths, even inside a helper,
+requires checks throughout the rule. Rules using only 0.1.1 syntax and
+operations keep their original Wasm instructions and checks. A non-finite
+`in_order` key still gives an arithmetic gap on the first affected thing,
+including when a helper computes the key. A finite key outside the quantity
+range stops the rule under the new checks.
+
+The two-argument quantity constructor and
 larger units round to whole base units, halfway away from zero. Calling
 a base unit directly, as in `um(0.5)`, preserves a fractional reading.
 
 Two built-in quantities of the same kind divide to give a plain f64.
+Before emitting a module, reject a ratio that can reach a percentage
+constructor, including through names, containers, choices and calls.
+Arithmetic such as multiplying by 100 produces a fresh number.
 Schema quantities keep `part_of` for ratios. For a slope in mm/m,
 multiply the signed fall in µm by 1000 before dividing by the horizontal
 run in µm. For the fall in µm multiply the slope in mm/m by the run in
@@ -423,7 +432,7 @@ Division by either signed zero leaves an arithmetic gap. The existing
 
 A bearing is a direction in [0°, 360°), stored locally as whole
 nanodegrees. Multiply degrees by 10⁹ or an angle in millidegrees by 10⁶.
-Check the range, round halfway away from zero and reduce modulo
+Check the range, round to nearest with ties to even and reduce modulo
 360,000,000,000 to a nonnegative remainder. To add a turn, reduce the
 turn first, then reduce the sum. For `a.turn_to(b)`, subtract a from b.
 Subtract one circle above 180,000,000,000 or add one circle at or below
@@ -563,6 +572,10 @@ To isolate a partner's reads, first call `emit_begin(other, along)`. Pass −1 f
 The emission words return zero on success. Bad arguments, nesting, an unfinished emission or a duplicate invalidate the rule. One target may occur several times in a call only with distinct explicit stations, including gaps and passing readings. Finish the call with 1. A return of 0 after emitting is an error. A return of 2 cancels all pending answers for this call. An empty return with no emissions still represents a search that found no candidates.
 
 `knows_height(ticket, place) -> i32` checks the same survey and owner as `geometry_height`. It gives 1 when the sample or interpolation exists, 0 for missing or rejected survey data, without creating a gap. A wrong ticket or foreign place is an error.
+
+Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing` and the answer uses `emit`. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`. In format 3 the optional `rule.distance_limits` lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half unit for rounded `>` and `<=` comparisons.
+
+For a same-kind pair the spatial index supplies candidates beyond the boundary. The shorter of the distances measured from the two ends decides membership and supplies `thing_distance` in either order within that judgement. Coverage and reach still use the declared radius. Ordinary `near_thing` and two-kind pairs keep the first end's plane.
 
 `precedes(one, other) -> i32` compares map identities in ascending UTF-8 byte order, returning 1 for strict precedence and 0 otherwise. It reveals no id. A symmetric search guards its emissions with this test. Only the earlier end owns the pair. For an explicit selection, Python's `Judge.some` and `Judge.again` give the session the selected first ids for that batch. If the judged end is later and the owner is outside the selection, the engine records a gap on the owner's usual pair key with `reason` equal to `owner_not_selected` and the owner id in `about`. This never creates a passing key. Selected calls bypass whole-map replay. Whole sweeps, incremental updates and workers have no such selection. A neighbour in a piece can be read without being judged there. Assigning a job to a different piece never transfers the pair. If a search crosses the survey edge it stops before `precedes` can be called. The gap then names the searching end and table. There is no pair key for an unseen owner.
 

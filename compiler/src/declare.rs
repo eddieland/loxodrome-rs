@@ -128,15 +128,19 @@ impl Reader<'_> {
     let Kind::Name(name) = &function.kind else {
       return Err(wrong());
     };
-    let (quantity, unit) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned()),
-      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?),
+    let (quantity, unit, direct) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit)) => (*q, (*unit).to_owned(), true),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
       _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
-    let base = whole(count * factor);
+    let base = if direct && factor == 1. {
+      count
+    } else {
+      whole(count * factor)
+    };
     if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
       return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
     }
@@ -208,6 +212,38 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     _ => (vec![kind_of(each)?], None),
   };
+  if let Some(pair) = argument(rule, " pair", 9) {
+    let first = &world.kinds[kinds[0]];
+    let second = &world.kinds[kind_of(pair)?];
+    for kind in [first, second] {
+      if ![crate::types::POINT, crate::types::LINE, crate::types::AREA]
+        .iter()
+        .any(|&base| kind.kinds.is(base))
+      {
+        return Err(Problem::new(
+          pair.at,
+          format!(
+            "{} has no drawing in the schema. Give pairs a kind with a drawing",
+            kind.name
+          ),
+        ));
+      }
+    }
+    if first.kinds != second.kinds && (first.kinds.is(second.kinds.number()) || second.kinds.is(first.kinds.number())) {
+      let parent = if first.kinds.is(second.kinds.number()) {
+        second
+      } else {
+        first
+      };
+      return Err(Problem::new(
+        pair.at,
+        format!(
+          "{} and {} overlap. Use pairs({}, within=…)",
+          first.name, second.name, parent.name
+        ),
+      ));
+    }
+  }
   let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
   let Kind::Call(function, ..) = &limit.kind else {
     return Err(wants("limit"));
