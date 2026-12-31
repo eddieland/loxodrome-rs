@@ -26,6 +26,11 @@ export const ask = (core, name, text = "", number = 0) => answer(core.call(name,
 /** Resolve host failures in the same Rust catalogue as the native command. */
 export const diagnostic = (core, kind) => ask(core, "diagnostic", kind);
 
+function checked({ Ok, Err }) {
+  if (Err) throw Object.assign(new Error(Err[0]), { code: Err[1] });
+  return Ok;
+}
+
 function refusal(core, kind, message) {
   return Object.assign(new Error(message), { code: diagnostic(core, kind) });
 }
@@ -206,12 +211,7 @@ export class Rule {
     this.schema = schema;
     this.said = said;
     try {
-      const opened = ask(core, "open_diagnostic", JSON.stringify([schema, said, file, profile]));
-      if (opened.Err) {
-        const [message, code] = opened.Err;
-        throw Object.assign(new Error(message), { code });
-      }
-      this.number = opened.Ok;
+      this.number = checked(ask(core, "open_diagnostic", JSON.stringify([schema, said, file, profile])));
     } catch (wrong) {
       // So that `report` can say which one is not there.
       let rule;
@@ -270,7 +270,7 @@ export class Rule {
     this.core.judge_passes?.(this.number, Number(recordPasses));
     this.start();
     this.everything();
-    return ask(this.core, "judge_said", "", this.number);
+    return checked(ask(this.core, "judge_result", "", this.number));
   }
 
   /**
@@ -387,7 +387,7 @@ export class Rule {
         this.start();
         return;
       }
-      if (status === 2) this.stopped(first, "invalid or expired geometry view", 0);
+      if (status === 2) this.stopped(first, "invalid or expired geometry view", 0, this.facts, diagnostic(core, "View"));
       // The rule, or a measurement that it called.
       for (const { facts, exports } of this.parts) {
         const { buffer } = exports.memory;
@@ -412,10 +412,11 @@ export class Rule {
       this.taken(core.judge_gap(number, int(REASON), int(ABOUT), int(SUBJECT), properties[int(PROPERTY)] ?? -1));
       return;
     }
-    if (code > 5) this.stopped(first, `it answered ${code}, which means nothing`, 0);
+    if (code > 5) this.stopped(first, `it answered ${code}, which means nothing`, 0, this.facts, diagnostic(core, "Return"));
     if (code < MEASURED) {
       const fault = -code;
-      this.stopped(first, ask(core, "fault", this.facts.files[(fault >> 16) & 255] ?? "", fault >>> 24), fault & 0xffffff);
+      const [why, kind] = ask(core, "fault_problem", this.facts.files[(fault >> 16) & 255] ?? "", fault >>> 24);
+      this.stopped(first, why, fault & 0xffffff, this.facts, kind);
     }
     const shown = int(SHOWN);
     for (let at = 0; shown > 0 && at < int(shown); at += 1) {
@@ -432,13 +433,13 @@ export class Rule {
 
   /** If the core refused an answer, throw what it says about it. */
   taken(code) {
-    if (code < 0) ask(this.core, "judge_said", "", this.number);
+    if (code < 0) checked(ask(this.core, "judge_result", "", this.number));
   }
 
-  stopped(thing, why, line, { files } = this.facts) {
-    why = ask(this.core, "rule_error", files[line >> 16] ?? "", this.number) ?? why;
+  stopped(thing, why, line, { files } = this.facts, code = diagnostic(this.core, "Trap")) {
+    [why, code] = ask(this.core, "rule_problem", files[line >> 16] ?? "", this.number) ?? [why, code];
     const id = ask(this.core, "id_of", "", thing);
     const where = line & 0xffff ? `${files[line >> 16] ?? "the rule"}, line ${line & 0xffff}: ` : "";
-    throw new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`);
+    throw Object.assign(new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`), { code });
   }
 }

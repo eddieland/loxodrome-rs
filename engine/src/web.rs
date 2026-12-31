@@ -179,6 +179,16 @@ unsafe extern "C" fn text_call(
     ),
     "rule_facts" => answer(judge::rule_facts(number)),
     "fault" => answer(Ok(loxodrome_digest::module::fault(number as u32, &given))),
+    "fault_problem" => {
+      let fault = number as u32;
+      answer(Ok((
+        loxodrome_digest::module::fault(fault, &given),
+        loxodrome_digest::module::fault_code(fault, &given).id(),
+      )))
+    }
+    "rule_problem" => answer(Ok(
+      crate::session::rule_problem(&given).map(|e| (e.message, e.code.id())),
+    )),
     "rule_error" => answer(Ok(crate::session::rule_error(&given))),
     "near_error" => answer(Ok(crate::session::near_error())),
     "rule_notes" => answer(judge::rule_notes(number)),
@@ -191,6 +201,15 @@ unsafe extern "C" fn text_call(
     "measures_texts" => answer(measures::measures_texts(number)),
     "drop_measures" => answer(Ok(measures::drop_measures(number))),
     "judge_near" => answer(two(&given).and_then(|(rule, thing)| judge::judge_near(rule, thing))),
+    "judge_result" => {
+      let result = judge::judge_result(number).map_err(|e| (e.message, e.code.id()));
+      #[cfg(feature = "pieces")]
+      let result = result.map(|mut said| {
+        said.sort_all_objects();
+        said
+      });
+      answer(Ok(result))
+    }
     #[cfg(not(feature = "pieces"))]
     "judge_said" => answer(judge::judge_said(number)),
     #[cfg(feature = "pieces")]
