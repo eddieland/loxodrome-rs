@@ -800,6 +800,7 @@ dependencies = [
  "serde_json",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
+ "wasmtime",
 ]
 
 [[package]]
@@ -845,6 +846,7 @@ version = "0.0.1"
 dependencies = [
  "addr2line 0.27.1",
  "gimli 0.34.1",
+ "loxodrome-compiler",
  "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-host",
@@ -885,6 +887,7 @@ dependencies = [
 name = "loxodrome-rules"
 version = "0.0.1"
 dependencies = [
+ "loxodrome-rules",
  "serde_json",
 ]
 

@@ -1,0 +1,23 @@
+{
+  "format": 3,
+  "words_of_core": 3,
+  "requires_optional_drawings": true,
+  "schema": "03f8da6f56b12168",
+  "properties": [
+    ["post", "geometry"],
+    ["post", "carries"],
+    ["swing", "geometry"],
+    ["swing", "posts"],
+    ["swing", "age_group"],
+    ["swing", "seats"],
+    ["swing", "load"],
+    ["mat", "geometry"]
+  ],
+  "kinds": [],
+  "texts": ["toddlers", "all"],
+  "files": ["measures/ropes.rs"],
+  "quantities": {
+    "Length": {"um": 1, "mm": 1000, "cm": 10000, "m": 1000000, "km": 1000000000, "in": 25400, "ft": 304800}
+  },
+  "measures": {"sag": {"takes": ["Swing", "whole number"], "gives": "Length", "may_be_none": true}}
+}
