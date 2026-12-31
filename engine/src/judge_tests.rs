@@ -86,6 +86,81 @@ fn width(thing: i32, _: i32) -> Option<f64> {
 }
 
 #[test]
+fn round_a_reading_once_to_a_positive_step_in_the_limits_unit() {
+  let mut s = section();
+  let step = json!({"count":5,"unit":"mm","ties":"away_from_zero"});
+  s["rule"]["limit"]["round_to"] = step.clone();
+  assert!(open(&s).unwrap_err().contains("format 4"));
+  s["format"] = json!(4);
+  let rule = open(&s).unwrap();
+  map(
+    &json!({"thing":[{"id":"a","sort":null,"likes":[]},{"id":"b","sort":null,"likes":[]},
+                        {"id":"c","sort":null,"likes":[]}]}),
+  );
+  for (id, raw, status) in [(0, 97500., 0), (1, 97499., 1), (2, -97500., 1)] {
+    assert_eq!(judge_begin(rule, id), 1);
+    judge_at(rule, id, 0);
+    assert_eq!(judge_measured(rule, raw, -1), status);
+  }
+  let answer = judge_said(rule).unwrap();
+  assert_eq!(answer["findings"][0]["measured"], 95);
+  assert_eq!(answer["findings"][1]["measured"], -100);
+  for (key, value) in [
+    ("count", json!(0)),
+    ("count", json!(-5)),
+    ("count", json!(0.5)),
+    ("count", json!(9007199254740992u64)),
+    ("denominator", json!(0)),
+    ("denominator", json!(-2)),
+    ("denominator", json!(0.5)),
+    ("denominator", json!(null)),
+    ("denominator", json!("2")),
+    ("denominator", json!(10)), // 5/10 is not reduced.
+    ("denominator", json!(9007199254740992u64)),
+    ("unit", json!("m")),
+    ("ties", json!("to_even")),
+    ("other", json!(false)),
+  ] {
+    let mut invalid = s.clone();
+    invalid["rule"]["limit"]["round_to"][key] = value;
+    assert!(open(&invalid).is_err());
+  }
+  let mut invalid = s.clone();
+  invalid["rule"]["limit"]["round_to"] = Value::Null;
+  assert!(open(&invalid).is_err());
+  s["rule"]["limit"]["exact"] = json!(true);
+  assert!(open(&s).unwrap_err().contains("step"));
+  s["rule"]["limit"]["exact"] = json!(false);
+  s["rule"]["exceptions"][0]["limit"]["count"] = json!(51);
+  assert!(open(&s).unwrap_err().contains("multiple"));
+}
+
+#[test]
+fn fractional_steps_preserve_ties_and_whole_settings() {
+  let mut s = section();
+  s["format"] = json!(4);
+  s["rule"]["limit"]["round_to"] = json!({"count":1,"denominator":2,"unit":"mm","ties":"away_from_zero"});
+  let rule = open(&s).unwrap();
+  map(
+    &json!({"thing":[{"id":"a","sort":null,"likes":[]},{"id":"b","sort":null,"likes":[]},
+                       {"id":"c","sort":null,"likes":[]}]}),
+  );
+  for (id, raw, status) in [(0, 99750., 0), (1, 99749., 1), (2, -99750., 1)] {
+    assert_eq!(judge_begin(rule, id), 1);
+    judge_at(rule, id, 0);
+    assert_eq!(judge_measured(rule, raw, -1), status);
+  }
+  let answer = judge_said(rule).unwrap();
+  assert_eq!(answer["findings"][0]["measured"], 99.5);
+  assert_eq!(answer["findings"][0]["limit"]["round_to"], 0.5);
+  assert_eq!(answer["findings"][1]["measured"], -100);
+  s["rule"]["limit"]["round_to"]["count"] = json!(5);
+  open(&s).unwrap();
+  s["rule"]["exceptions"][0]["limit"]["count"] = json!(51);
+  assert!(open(&s).unwrap_err().contains("multiple"));
+}
+
+#[test]
 fn the_limit_is_the_one_of_the_innermost_place() {
   let rule = open(&section()).unwrap();
   // An explicit pin on a line is valid even for things with no drawing.
@@ -515,8 +590,8 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
-    ("/format", json!(crate::rule::FORMAT + 1), "rebuild for format"),
+    ("/format", json!(2), "rebuild for format"),
+    ("/format", json!(5), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1514,7 +1589,7 @@ fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_
   old["format"] = json!(2);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 2 is unsupported, rebuild for format 3."
+    "Rule format 2 is unsupported, rebuild for format 4."
   );
   old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
@@ -2751,4 +2826,124 @@ fn revision_three_keeps_old_reads_and_pins() {
     drop_rule(rule);
   }
   drop_map(handle);
+}
+
+fn decision() -> Value {
+  let mut s = section();
+  s["format"] = json!(4);
+  s["texts"] = json!(["survey missing", "another survey"]);
+  s["rule"].as_object_mut().unwrap().remove("limit");
+  s["rule"]["exceptions"] = json!([{"where":{"sort":"x"},"severity":"error"}]);
+  s["examples"] = json!([]);
+  s
+}
+
+#[test]
+fn a_decision_has_a_reason_instead_of_a_reading() {
+  use crate::judge::{judge_decided, judge_emitted, judge_passes, judge_remember, judge_reuse};
+  use crate::session::emit_decided;
+  let s = decision();
+  let rule = open(&s).unwrap();
+  map(&json!({"thing":[{"id":"A","sort":"x"},{"id":"B","sort":null}]}));
+  judge_passes(rule, 1);
+  judge_remember(rule, 1);
+  let begin = |r, i| assert_eq!((judge_begin(r, i), judge_at(r, i, 0)), (1, -1));
+  begin(rule, 0);
+  assert_eq!(judge_decided(rule, 4, 0, -1), 1);
+  begin(rule, 1);
+  assert_eq!(emit_decided(0, 4, 1, -1), 0);
+  assert_eq!(emit_decided(1, 3, -1, -1), 0);
+  assert_eq!(judge_emitted(rule), 1);
+  let report = judge_said(rule).unwrap();
+  assert_eq!(report["passed"], json!(["thing.wide/B@B"]));
+  assert_eq!(
+    report["findings"][0],
+    json!({"key":"thing.wide/A","rule":"thing.wide","version":7,
+    "subjects":["A"],"at":null,"no_place":true,"severity":"error","shown":{},"reason":"survey missing"})
+  );
+  assert_eq!(report["findings"][1]["reason"], "another survey");
+  let changed = laid(
+    &s,
+    "severity='info'\ntrial=true\nexcept=[{where={sort='x'},off=true}]",
+    "",
+  )
+  .unwrap();
+  assert_eq!(judge_reuse(rule, changed), 1);
+  assert_eq!(rule_facts(changed).unwrap()["trial"], true);
+  for i in 0..2 {
+    assert_eq!(judge_begin(changed, i), 1);
+    assert_eq!(judge_at(changed, i, 0), -2);
+  }
+  let report = judge_said(changed).unwrap();
+  assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+  assert_eq!(report["findings"][0]["severity"], "info");
+  assert_eq!(report["findings"][0]["reason"], "another survey");
+  for reason in [-1, 2, i32::MAX] {
+    begin(rule, 0);
+    judge_decided(rule, 4, reason, -1);
+    assert!(judge_said(rule).is_err());
+  }
+}
+
+#[test]
+fn decisions_refuse_thresholds_and_respect_an_unknown_switch() {
+  use crate::judge::judge_decided;
+  let s = decision();
+  for line in ["max_count=1", "range=[0,1]", "except=[{where={sort='x'},max_count=1}]"] {
+    assert!(laid(&s, &format!("severity='error'\n{line}"), "").is_err());
+    assert!(laid(&s, "", &format!("['thing.wide']\nwhy='review'\nversion=7\n{line}")).is_err());
+  }
+  let r = laid(
+    &s,
+    "",
+    "['thing.wide']\nwhy='review'\nexcept=[{where={sort='x'},off=true}]",
+  )
+  .unwrap();
+  map(&json!({"thing":[{"id":"A"},{"id":"B","sort":"x"}]}));
+  assert_eq!((judge_begin(r, 0), judge_at(r, 0, 0)), (1, -1));
+  assert_eq!(judge_decided(r, 4, 0, -1), 2);
+  assert_eq!(judge_said(r).unwrap()["gaps"][0]["reason"], "missing_value");
+}
+
+#[test]
+fn skip_reasons_are_optional_and_survive_reuse() {
+  use crate::judge::{judge_decided, judge_passes, judge_remember, judge_skips};
+  let rule = open(&decision()).unwrap();
+  map(&json!({"thing":[{"id":"A","sort":"x"}]}));
+  judge_remember(rule, 1);
+  judge_passes(rule, 1);
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  assert_eq!(judge_decided(rule, 5, 0, -1), 0);
+  let silent = judge_said(rule).unwrap();
+  assert!(silent.get("skipped").is_none());
+  assert_eq!(silent["passed"], json!([]));
+  judge_skips(rule, 1);
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -2));
+  let told = judge_said(rule).unwrap();
+  assert_eq!(
+    told["skipped"],
+    json!([{"key":"thing.wide/A","rule":"thing.wide","subjects":["A"],"reason":"survey missing"}])
+  );
+  assert_eq!(told["passed"], json!([]));
+}
+
+#[test]
+fn the_rule_header_distinguishes_both_formats_and_verdicts() {
+  let mut s = section();
+  let old = open(&s).unwrap();
+  s["format"] = json!(4);
+  let fresh = open(&s).unwrap();
+  s["rule"]["limit"] = Value::Null;
+  assert!(open(&s).is_err());
+  s = decision();
+  s["format"] = json!(3);
+  assert!(open(&s).is_err());
+  map(&json!({"thing":[{"id":"A","sort":"x","likes":[]}]}));
+  let report = |r| {
+    judge_begin(r, 0);
+    judge_at(r, 0, 0);
+    judge_measured(r, 0., -1);
+    judge_said(r).unwrap().to_string()
+  };
+  assert_eq!(report(old), report(fresh));
 }

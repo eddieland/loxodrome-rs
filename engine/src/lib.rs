@@ -37,7 +37,7 @@
 /// Engine release recorded by kept runs.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Shared by schema layouts, rules and measurement modules.
+/// Schema layout and measurement module format. See [rule::FORMAT] for rules.
 pub const FORMAT: u32 = 3;
 
 mod along;
@@ -45,6 +45,8 @@ mod along;
 mod contract_tests;
 pub mod example;
 mod fill;
+#[cfg(test)]
+mod format_four;
 pub mod frame;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fuzz;

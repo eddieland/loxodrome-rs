@@ -217,7 +217,7 @@ class _Rule:
         for choice in sorted(set(b["choices"] or []) - set(a["choices"] or [])):
             self.note(new.at(key, "choice", f"{key} now allows {choice!r}. Check the default case and limits."))
         for choice in sorted(set(a["choices"] or []) - set(b["choices"] or [])):
-            used = choice in self.section.get("texts", []) or any(
+            used = any(text == choice or text == {"literal": choice} for text in self.section.get("texts", [])) or any(
                 e["where"].get(name) == choice for e in self.rule.get("exceptions", [])
             )
             text = f"{key} lost {choice!r}. Update cases, exceptions and examples that name it."
@@ -265,7 +265,7 @@ class _Rule:
             for name in sorted(set(after) - set(before)):
                 if name in fields:
                     self.note(new.at("limits_by", "", f"limits_by now allows {kind}.{name}. Check local limits."))
-        for limit in [rule["limit"], *rule["numbers"], *rule.get("ends", [])]:
+        for limit in [*([rule["limit"]] if "limit" in rule else []), *rule["numbers"], *rule.get("ends", [])]:
             value = limit["value"]
             if isinstance(value, dict):
                 self.units.add((value["of"], value["unit"]))

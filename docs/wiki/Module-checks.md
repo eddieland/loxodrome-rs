@@ -20,7 +20,7 @@ So first resolve the schema into its [[layout|Schema]]. A **digest** is a short 
 
 The project supports one current contract. Regenerate maps and rebuild modules after a breaking change. Update consumers to use the current report fields.
 
-The engine reads format 3 for schema layouts, rules and measurements, with core revision 3. It refuses unknown fields in a rule declaration. `words_of_core` identifies the meaning of the engine operations. The host must offer every import the module uses.
+The engine reads format 4 rules and older format 3 rules. Schema layouts and measurements use format 3 with core revision 3. It refuses unknown fields in a rule declaration. `words_of_core` identifies the meaning of the engine operations. The host must offer every import the module uses.
 
 Rebuild the layout, rules, measurements and hosts together for survey windows and scoped emissions. Cut fresh plans. Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.
 

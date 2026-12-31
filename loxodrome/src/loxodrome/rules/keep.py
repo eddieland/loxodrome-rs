@@ -19,7 +19,9 @@ from loxodrome.rules.run import Judge, Map, _source_ids
 _Build = tuple[str, bytes, str | None, str]
 
 
-def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: bool = False) -> dict[str, Any]:
+def keep(
+    path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: bool = False, record_skips: bool = False
+) -> dict[str, Any]:
     """Compile these trusted judges and save a fresh sandboxed judgement of the open map.
 
     Supply judges on the same schema and profile. Returns the whole report.
@@ -53,7 +55,9 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
         for measure in measures:
             modules.append((measure.name, measure.read_bytes(), None, ""))
         on.use()
-        run = core.Kept.capture(on.schema.layout, profile, _text(budget), record_passes, modules, None)
+        run = core.Kept.capture(
+            on.schema.layout, profile, _text(budget), record_passes, modules, None, skips=record_skips
+        )
         _write(Path(path), run)
         return _report(run.output(False)[1])
     except ValueError as wrong:
@@ -151,9 +155,12 @@ def from_files(
             builds,
             rows if args.packed else rows.read_bytes().decode(),
             jobs=args.jobs,
+            skips=args.record_skips,
         )
         _write(args.keep, run)
-        status, output = run.output(not args.json and (args.force_text or not args.record_passes))
+        status, output = run.output(
+            not args.json and (args.force_text or not (args.record_passes or args.record_skips))
+        )
         if args.structured:
             args.result = json.loads(output)
             if run.unmeasured:

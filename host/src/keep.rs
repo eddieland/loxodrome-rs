@@ -114,6 +114,8 @@ pub fn length(line: &str) -> Result<usize, String> {
 #[serde(deny_unknown_fields)]
 struct Settings {
   record_passes: bool,
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  record_skips: bool,
   refused: bool,
   map_digest: String,
   modules: Vec<Module>,
@@ -187,10 +189,11 @@ impl Run {
     input: Input<'_>,
     profile: String,
     budgets: String,
-    passes: bool,
+    recording: impl Into<crate::Recording>,
     modules: Vec<Build>,
     jobs: usize,
   ) -> Result<Self, String> {
+    let recording = recording.into();
     let modules = modules
       .into_iter()
       .map(|(name, bytes, source, beside)| Module {
@@ -210,7 +213,8 @@ impl Run {
       engine: VERSION.into(),
       report: Value::Null,
       settings: Settings {
-        record_passes: passes,
+        record_passes: recording.passes,
+        record_skips: recording.skips,
         refused: false,
         map_digest: String::new(),
         modules,
@@ -276,6 +280,7 @@ impl Run {
         unmeasured,
         jobs,
         record_passes: self.settings.record_passes,
+        record_skips: self.settings.record_skips,
         ..Default::default()
       },
       &asked,

@@ -433,6 +433,9 @@ def report(outcome: Outcome, geometry: bool) -> Any:
     )
     rows: list[dict[str, Any]] = []
     for item in outcome.findings:
+        if "reason" in item:
+            rows.append(dict(item, status="finding", **(item["at"] or {})))
+            continue
         limit = item["limit"]
         if "certain" not in limit or "alternatives" not in limit:
             raise SchemaError("Run the rules again to include certainty and alternatives for each finding.")
@@ -453,6 +456,8 @@ def report(outcome: Outcome, geometry: bool) -> Any:
                 limit_where=limit["where"],
             )
         )
+    for skip in outcome.skipped or []:
+        rows.append(dict(skip, status="skip"))
     for gap in outcome.gaps:
         if "subject" in gap or "subjects" not in gap or "key" not in gap:
             raise SchemaError("Run the rules again to give each gap a key and a subjects list.")

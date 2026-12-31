@@ -1,12 +1,12 @@
-//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE]
-//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the
-//! examples of each rule, judges the map, and prints the report, with `--text`
-//! as lines for people. The modules are rules, and the measurements that they
-//! call. `--cost` says on the error output what each rule asked of each of them
-//! on the map. `--jobs N` judges up to N whole rules at once on the same map.
-//! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
-//! `--packed` reads a LOXROW1 file instead of JSON.
+//! `lox-judge [--text] [--record-passes] [--record-skips] [--cost] [--timings]
+//! [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets
+//! FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
+//! checks the examples of each rule, judges the map, and prints the report,
+//! with `--text` as lines for people. The modules are rules, and the
+//! measurements that they call. `--cost` says on the error output what each
+//! rule asked of each of them on the map. `--jobs N` judges up to N whole rules
+//! at once on the same map. `--rule-steps [ID=]N` lowers the aggregate guest
+//! fuel ceiling. `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
@@ -37,7 +37,7 @@ use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--record-skips] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -111,6 +111,7 @@ struct Arguments {
   text: bool,
   human: bool,
   passes: bool,
+  skips: bool,
 }
 
 impl Arguments {
@@ -133,6 +134,7 @@ impl Arguments {
         "--cost" => args.cost = true,
         "--timings" => args.timings = true,
         "--packed" => args.packed = true,
+        "--record-skips" => args.skips = true,
         "--record-passes" => args.passes = true,
         "--text" => args.text = true,
         "--human" => {
@@ -362,6 +364,15 @@ pub(crate) fn lines(report: &Value) -> String {
         _ if one["no_place"] == true => "no place".to_owned(),
         _ => "place unknown".to_owned(),
       };
+      if let Some(reason) = one["reason"].as_str() {
+        out += &format!(
+          "{}{on_trial}: {}: {}: {place}: {reason}\n",
+          text(&one["severity"]),
+          text(&one["rule"]),
+          subjects.join(", ")
+        );
+        continue;
+      }
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       let bound = bound(one);
@@ -378,6 +389,9 @@ pub(crate) fn lines(report: &Value) -> String {
         },
         describe_limit(&one["limit"], &format!("{}{unit}", one["limit"]["value"])),
       );
+    }
+    for skip in list(&said["skipped"]) {
+      out += &format!("skipped{on_trial}: {}: {}\n", text(&skip["key"]), text(&skip["reason"]));
     }
     for pass in list(&said["pass_readings"]) {
       for reading in list(&pass["readings"]) {
@@ -471,6 +485,7 @@ fn judge_files(
     limits: args.limits,
     spill,
     record_passes: args.passes,
+    record_skips: args.skips,
   };
   let mut identity = None;
   let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
@@ -559,6 +574,7 @@ pub(crate) struct Options<'a> {
   pub jobs: usize,
   pub limits: BTreeMap<String, u64>,
   pub record_passes: bool,
+  pub record_skips: bool,
 }
 
 fn text(name: &str) -> Result<String, String> {
@@ -615,6 +631,7 @@ pub(crate) fn judge(
     spill,
     unmeasured,
     record_passes,
+    record_skips,
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
@@ -718,7 +735,10 @@ pub(crate) fn judge(
     let report = timed_report(
       &mut all,
       profile,
-      record_passes,
+      crate::Recording {
+        passes: record_passes,
+        skips: record_skips,
+      },
       timings,
       pool.as_ref(),
       spill,
@@ -731,7 +751,15 @@ pub(crate) fn judge(
     Ok(report)
   };
   let mut said = match input() {
-    Err(problem) => return Ok(crate::refused(problem, record_passes)),
+    Err(problem) => {
+      return Ok(crate::refused(
+        problem,
+        crate::Recording {
+          passes: record_passes,
+          skips: record_skips,
+        },
+      ));
+    }
     Ok(Some(map)) => on(map, evaluate)?,
     Ok(None) => evaluate()?,
   };
