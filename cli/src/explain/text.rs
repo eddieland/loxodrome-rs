@@ -18,6 +18,7 @@ pub fn status(value: &Value) -> &'static str {
   match value["status"].as_str().unwrap_or_default() {
     "gap" => "Gap · no verdict",
     "pass" => "Pass",
+    "skip" => "Skipped",
     "finding" => "Finding",
     "off" => "Switched off",
     "schema" => "Schema finding",
@@ -131,7 +132,12 @@ pub fn sections(a: &Value) -> Vec<(&'static str, Vec<String>)> {
   if a.get("gap").is_some() {
     out.push(("Missing", gap(a)));
   }
-  out.push(("Measurement", measurement(a)));
+  let heading = if truthy(&a["readings"]) {
+    "Measurement"
+  } else {
+    "Decision"
+  };
+  out.push((heading, measurement(a)));
   out.push(("Limits here", limits(a)));
   out.push(("What would change the answer", change(a)));
   out.push(("What the rule read", reads(a)));
@@ -195,9 +201,14 @@ fn capitalized(text: &str) -> String {
 
 fn measurement(a: &Value) -> Vec<String> {
   let mut out = Vec::new();
-  if truthy(&a["finding"]) {
+  if a["status"] == "skip" {
+    out.push(plain(&a["reason"]));
+  }
+  let severity = capitalized(&plain(&a["finding"]["severity"]));
+  if truthy(&a["finding"]["reason"]) {
+    out.push(format!("{severity} · {}", plain(&a["finding"]["reason"])));
+  } else if truthy(&a["finding"]) {
     let reported = &a["finding"]["limit"];
-    let severity = capitalized(&plain(&a["finding"]["severity"]));
     out.push(format!("{severity} · reported against {}", plain(&reported["name"])));
     if reported["certain"] == false {
       out.push("A finding is certain. Which limit applies is still unknown.".into());
@@ -421,8 +432,8 @@ fn no_verdict(a: &Value) -> Vec<String> {
 fn change(a: &Value) -> Vec<String> {
   let finding = match a["status"].as_str().unwrap_or_default() {
     "gap" => return no_verdict(a),
-    "finding" => true,
-    "pass" => false,
+    "finding" if a.get("changes").is_some() => true,
+    "pass" if a.get("changes").is_some() => false,
     _ => return Vec::new(),
   };
   let mut out = Vec::new();

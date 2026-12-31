@@ -238,6 +238,7 @@ fn report() -> Command {
     .arg(option("out", "FILE", "File to write").default_value("report.html"))
     .arg(option("report", "FILE", "Verify a saved judge JSON run"))
     .arg(option("time", "TIME", "Run time to print verbatim (default: omit)"))
+    .arg(flag("record-skips", "Include explicit skips and their reasons"))
     .arg(flag("record-passes", "Include passing comparison keys"))
     .args(publishing)
     .after_help(

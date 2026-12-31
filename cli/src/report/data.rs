@@ -89,7 +89,7 @@ fn text(value: &Value) -> String {
 fn subjects(main: &Value, trial: &Value) -> HashSet<String> {
   let mut wanted = HashSet::new();
   for part in [main, trial] {
-    for one in list(part, "findings").iter().chain(list(part, "gaps")) {
+    for one in ["findings", "gaps", "skipped"].iter().flat_map(|name| list(part, name)) {
       wanted.extend(list(one, "subjects").iter().map(text));
     }
     for key in list(part, "passed") {
@@ -131,7 +131,7 @@ impl Groups {
 fn select(run: &Value) -> Value {
   let mut part = json!({"counts":{},"omitted":0,"not_in_data":run["not_in_data"]});
   let mut omitted = 0;
-  for name in ["findings", "gaps", "stopped", "passed"] {
+  for name in ["findings", "gaps", "stopped", "passed", "skipped"] {
     let Some(source) = run.get(name).and_then(Value::as_array) else {
       continue;
     };

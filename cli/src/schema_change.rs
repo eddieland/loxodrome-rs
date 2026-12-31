@@ -7,7 +7,7 @@ use clap::ArgMatches;
 use serde_json::{Map, Value, json};
 
 use crate::envelope::{Answer, problem};
-use crate::explain::list;
+use crate::explain::{limits, list};
 use crate::folder::join;
 use crate::format::{Format, Mode};
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
@@ -458,7 +458,10 @@ impl<'a> Rule<'a> {
     }
     for choice in missing(&was["choices"], &now["choices"]) {
       let mut exceptions = list(self.rule, "exceptions").iter();
-      let used = list(self.section, "texts").iter().any(|one| *one == choice)
+      // Format 4 marks a text that cannot be a reason, such as an empty one.
+      let used = list(self.section, "texts")
+        .iter()
+        .any(|one| *one == choice || one["literal"] == choice)
         || exceptions.any(|one| one["where"][name] == choice);
       let why = format!(
         "{key} lost {}. Update cases, exceptions and examples that name it.",
@@ -549,7 +552,7 @@ impl<'a> Rule<'a> {
         self.look(new.at("limits_by", "", why));
       }
     }
-    let limits = std::iter::once(&rule["limit"]).chain(list(rule, "numbers"));
+    let limits = limits(rule);
     for limit in limits.chain(list(rule, "ends")) {
       self.limit(limit)?;
     }

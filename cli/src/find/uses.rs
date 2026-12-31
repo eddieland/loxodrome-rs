@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet, VecDeque};
 
 use serde_json::{Value, json};
 
-use crate::explain::list;
+use crate::explain::{limits, list};
 use crate::schemas::{Schema, is_drawing, possible, selectors, text};
 use crate::spelling::truthy;
 
@@ -290,7 +290,7 @@ impl Rule<'_> {
   fn settings(&mut self) {
     let (schema, rule) = (self.schema, self.rule);
     let site = Site::new(When::Possible, "settings");
-    let limits = std::iter::once(&rule["limit"]).chain(list(rule, "numbers"));
+    let limits = limits(rule);
     for limit in limits.chain(list(rule, "ends")) {
       let name = text(&limit["name"]);
       self.add("setting", name, &site, &[]);
