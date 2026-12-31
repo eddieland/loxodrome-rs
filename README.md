@@ -11,7 +11,7 @@ When you rewrite a map check in different languages for a browser editor, a nigh
 
 Describe the map in a schema and write each rule once. The same compiled rule runs in all three places. If it can’t decide, Loxodrome reports a gap.
 
-**Are the posts at least a metre apart?** This Python rule checks every pair of posts up to a metre apart, once.
+**Are the posts at least a metre apart?** This Python rule checks a pair of posts up to a metre apart only once.
 
 ```python
 @rule("post.pair", version=1, each=pairs(Post, within=m(1)))
