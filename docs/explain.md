@@ -39,6 +39,10 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 - Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
   with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
   A `warning` names the differences or tells you there is no recorded build.
+- Nobody can know the id of a Rust or TypeScript rule without its compiled module.
+  If such files lie in `rules/`, the answer stands without them and a warning names them.
+  One could be another rule with the same id, so then even a pass speaks only for the rules
+  that were compiled. `make explain` builds them.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
   with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
@@ -63,6 +67,7 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 
 - The envelope has `format`, `key`, `map`, `profile`, `status` and, for a loaded rule,
   `rule` (id), `text`, `version`, `link` and `trial`. `occurrences` preserves repeated links in order.
+  `left_out` has the `files` that nobody compiled and `why` they matter, if there are any.
   Top-level status follows the first occurrence. Check each occurrence's own `status`.
 - A verdict is `pass` or `finding`. `gap` means no verdict. `schema` identifies a schema finding.
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,

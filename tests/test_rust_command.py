@@ -536,10 +536,29 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
         pair.write(f"rules/{name}.wasm", modules[mm])
     named("rules/a.wasm", "rules/z.wasm")
     assert "Pass" in pair.same("explain bin.fill/B . --map map.json --rule rules/a.wasm --text", 0)
-    # Without its module only the text of a source is there.
+    # Nobody can know the id of a source without its module, whether its text has it or not.
+    ids = 'import { FILL } from "../ids";\nexport default rule({ id: FILL, version: 1 });\n'
     for side in (pair.python, pair.rust):
         (side / "rules/z.wasm").unlink()
-    named("rules/a.wasm", "rules/z.ts")
+    for text in (FOREIGN, ids, "// Stricter than `bin.fill`\n" + FOREIGN.replace("bin.fill", "bin.low")):
+        pair.write("rules/z.ts", text.encode())
+        for more in ("", " --rule rules/a.wasm"):
+            said = pair.same(forms[0] + more + " --text", 0)
+            assert said.startswith("Pass") and said.count("Warning · Not compiled: rules/z.ts. This answer") == 1
+            pair.same(forms[1] + more, 0)
+    pair.same(forms[0] + " --html page.html", 0)
+    assert (pair.python / "page.html").read_bytes() == (pair.rust / "page.html").read_bytes()
+    pair.write("rules/b.rs", b"")
+    pair.write("rules/b.ts", b"")
+    assert "Not compiled: rules/b.rs, rules/z.ts. This answer leaves them" in pair.same(forms[0] + " --text", 0)
+    for side in (pair.python, pair.rust):
+        (side / "rules/b.rs").unlink()
+        (side / "rules/b.ts").unlink()
+        (side / "rules/a.wasm").rename(side / "a.wasm")
+    assert pair.same(forms[0] + " --text", 0).startswith("Unknown rule")
+    pair.same(forms[1], 0)
+    for side in (pair.python, pair.rust):
+        (side / "a.wasm").rename(side / "rules/a.wasm")
     # Another module is left over, whatever its limit. Judge does not take it.
     for side in (pair.python, pair.rust):
         (side / "rules/z.ts").unlink()
