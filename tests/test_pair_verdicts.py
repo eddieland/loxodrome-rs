@@ -258,3 +258,18 @@ def test_pair_cannot_decide_twice(tmp_path: Path) -> None:
     report = json.loads(run.output(False)[1])
     [stop] = report["stopped"]
     assert "repeated partner" in stop["why"] and not report["findings"] and not report["passed"]
+
+
+def test_missing_column_and_explicit_gap_scope(tmp_path: Path) -> None:
+    # A missing column is different from a known null sign on a surveyed post.
+    data = {"crs": "OGC:CRS84", "post": [{"id": key, "geometry": [0, 0]} for key in ("A", "B")]}
+    for source, owner in [(POSTS, "A"), (emit_answer(POSTS), "A@B")]:
+        rule, wasm = compile_rule(tmp_path, source)
+        with closing(Map.of_rows(SCHEMA, data)), closing(Judge(SCHEMA, rule)) as judge:
+            python = judge.all(record_skips=True, record_passes=True)
+        run = core.Kept.capture(SCHEMA.layout, "", "", True, [("signs", wasm, None, "")], json.dumps(data), skips=True)
+        report = json.loads(run.output(False)[1])
+        assert report["skipped"] == python.skipped == [] and report["passed"] == python.passed == []
+        assert report["gaps"] == python.gaps
+        [gap] = python.gaps
+        assert gap["key"] == "post.signs/" + owner and gap["reason"] == "missing_value" and gap["about"] == "age_group"

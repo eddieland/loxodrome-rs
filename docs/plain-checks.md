@@ -231,11 +231,13 @@ and reason. A decision rule can also use `emit(other, lambda: decide(post, other
 and finish with `return Done()`. Send the answer to the second member of
 the pair. For a numeric pair, return the check directly.
 
-A returned gap has the same scope as in a loop that computes the reading
-before calling `emit`. A search across the survey edge gives the searching
-post an `outside_coverage` gap.
-Selecting B alone can leave an `owner_not_selected` gap on A@B. For a gap
-local to one partner, use a loop with `emit(other, lambda: check(…))`.
+If the survey omits the whole `age_group` column, reading it gives a gap.
+For A and B the return above puts that gap on A. Reading the column inside
+the `emit` lambda keeps the gap on A@B. For the same scope with a numeric
+check, use a loop with `emit(other, lambda: check(…))`.
+
+A search across the survey edge gives the searching post an `outside_coverage`
+gap. Selecting B alone can leave an `owner_not_selected` gap on A@B.
 
 ### When to keep the loop
 
