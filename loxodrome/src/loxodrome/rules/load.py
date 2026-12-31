@@ -27,7 +27,7 @@ from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
 
 
-def _uses_new_units(file: Path) -> bool:
+def _legacy_imports(file: Path) -> bool:
     """When compilation failed, only old imports may fall back to Python alone."""
     new = (
         set(plain.UNITS)
@@ -36,11 +36,16 @@ def _uses_new_units(file: Path) -> bool:
     )
     new -= {"Length", "mm", "meters"}
     for _, source in core.compiler_sources(str(file)):
-        for node in ast.walk(ast.parse(source)):
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            # Preserve the compiler diagnostic and let the other rules load.
+            return False
+        for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "loxodrome.rules":
                 if any(item.name in new for item in node.names):
-                    return True
-    return False
+                    return False
+    return True
 
 
 class Loaded:
@@ -64,7 +69,7 @@ class Loaded:
             try:
                 checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                if self._settings.signature or _uses_new_units(file):
+                if self._settings.signature or not _legacy_imports(file):
                     raise SchemaError(str(wrong)) from None
             else:
                 if checked != self.source or (self._settings.signature and checked != self._settings.digest):
