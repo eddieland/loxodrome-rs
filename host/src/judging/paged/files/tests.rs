@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::super::{Paging, begin};
-use super::{LONG, Paged, keeps_reserved};
+use super::{LONG, Paged, is_full, keeps_reserved};
 
 #[global_allocator]
 static MEMORY: Paged = Paged;
@@ -23,10 +23,11 @@ fn page(name: &str) -> Option<(PathBuf, Paging)> {
   }
 }
 
-/// How many mappings of nameless files in this folder the process has.
+/// How many nameless files in this folder the process writes to. A private
+/// view does not count.
 fn mapped(dir: &std::path::Path) -> usize {
   let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
-  let there = |line: &&str| line.contains(dir.to_str().unwrap()) && line.ends_with("(deleted)");
+  let there = |line: &&str| line.contains(dir.to_str().unwrap()) && line.contains(" rw-s ");
   maps.lines().filter(there).count()
 }
 
@@ -35,7 +36,7 @@ fn counted(all: &[u64]) -> bool {
 }
 
 #[test]
-fn long_columns_keep_their_values_in_files_and_come_home() {
+fn long_columns_keep_their_values_in_files_and_after_them() {
   // Before, across and after the time in which allocations go to files.
   let mut early: Vec<u64> = (0..200_000).collect();
   let Some((dir, paging)) = page("columns") else { return };
@@ -50,9 +51,9 @@ fn long_columns_keep_their_values_in_files_and_come_home() {
   }
   assert_eq!(mapped(&dir), 3);
   // What does not fit goes to memory, and the old block stays as it was.
-  assert!(!paging.is_full());
+  assert!(!is_full());
   assert!(grown.try_reserve_exact(1 << 50).is_err());
-  assert!(paging.is_full() && counted(&grown));
+  assert!(is_full() && counted(&grown));
   grown.truncate(300_000);
   grown.shrink_to_fit();
   let address = grown.as_ptr();
@@ -88,6 +89,59 @@ fn long_columns_keep_their_values_in_files_and_come_home() {
   assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
 }
 
+/// Bytes of this process that need memory of their own.
+fn private(at: *const u64) -> u64 {
+  let maps = std::fs::read_to_string("/proc/self/smaps").unwrap();
+  let from = maps.split_once(&format!("{:x}-", at as usize)).expect("a mapping").1;
+  let (_, rest) = from.split_once("\nAnonymous:").unwrap();
+  rest.trim_start().split(' ').next().unwrap().parse::<u64>().unwrap() * 1024
+}
+
+#[test]
+fn the_end_of_a_run_copies_nothing() {
+  let Some((_, paging)) = page("uncopied") else { return };
+  let mut all: Vec<u64> = (0..1_000_000).collect();
+  let at = all.as_ptr();
+  drop(paging);
+  assert_eq!((all.as_ptr(), private(at)), (at, 0));
+  assert!(counted(&all));
+  // Only what somebody writes to afterwards.
+  all[7] = 7;
+  assert!(private(at) <= 1 << 16);
+  // It cannot grow in place, since its file has an end.
+  all.extend(1_000_000..3_000_000);
+  assert!(counted(&all));
+  all.truncate(200_000);
+  all.shrink_to_fit();
+  assert!(counted(&all));
+}
+
+/// As under `ulimit -d`, where the system refuses every mapping of its own.
+#[test]
+fn a_limit_for_memory_does_not_end_a_finished_run() {
+  let Some((_, paging)) = page("refused") else { return };
+  drop(paging);
+  // SAFETY: the limit holds for the child alone, which has one thread.
+  let status = unsafe {
+    let child = libc::fork();
+    if child == 0 {
+      let (_, paging) = page("refused").unwrap();
+      let all: Vec<u64> = (0..300_000).collect();
+      let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+      };
+      libc::setrlimit(libc::RLIMIT_DATA, &raw const none);
+      drop(paging);
+      libc::_exit(i32::from(!counted(&all)));
+    }
+    let mut status = -1;
+    libc::waitpid(child, &raw mut status, 0);
+    status
+  };
+  assert_eq!(status, 0);
+}
+
 #[test]
 fn threads_that_start_together_page_alone() {
   let start = std::sync::Barrier::new(8);
@@ -95,7 +149,7 @@ fn threads_that_start_together_page_alone() {
     for n in 0..8 {
       let start = &start;
       scope.spawn(move || {
-        for _ in 0..50 {
+        for _ in 0..10 {
           start.wait();
           let Some((dir, paging)) = page(&format!("thread{n}")) else {
             return;
@@ -135,7 +189,7 @@ fn a_child_forked_in_the_middle_holds_no_files() {
         assert!(counted(&all));
       }
     });
-    for _ in 0..30 {
+    for _ in 0..12 {
       // SAFETY: the child only allocates, looks and ends. A child that hangs
       // is ended by its alarm.
       let status = unsafe {

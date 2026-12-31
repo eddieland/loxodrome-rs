@@ -54,8 +54,8 @@ def judge(rows):
     schema, module = rule
     return json.loads(core.judge_files(["--budgets", "budgets.toml", schema, rows, module], {}, False))
 found = [judge(large)["findings"][0]["measured"]]
-maps = open("/proc/self/maps").read()
-assert os.environ["TMPDIR"] not in maps, "a block of the run is still in a file"
+maps = [line for line in open("/proc/self/maps") if os.environ["TMPDIR"] in line]
+assert not any(" rw-s " in line for line in maps), "a child would share a block of the run"
 sys.stdout.flush()
 child = os.fork()
 if child == 0:

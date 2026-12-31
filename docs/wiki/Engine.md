@@ -161,9 +161,9 @@ With `LOX_PAGING=always` the host keeps these columns in scratch files
 ([`paged.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/judging/paged.rs)).
 Its allocator maps a file for each allocation of 1 MiB or more on the thread
 that reads the map, so the engine reads the same slices and knows nothing of
-it. What is left at the end of the run moves back into memory. The general
-reader makes many small allocations instead, which stay in memory. See [how to
-use
+it. A block that outlives the run becomes a private view of its file. Nothing
+is copied, and a forked child has its own. The general reader makes many small
+allocations instead, which stay in memory. See [how to use
 it](https://github.com/eddieland/loxodrome-rs/blob/main/docs/large-maps.md#when-the-map-is-larger-than-the-memory).
 
 A row can give `2000`, `2000.0` or `2e3` for a height, coordinate or count. Both the streaming line reader and the general reader check for a whole value with magnitude below 2^53 before converting it. The schema gives the survey unit. In `mm`, a height of `2000.5` breaks the survey. Use `um` and rescale the heights or round before import. When streaming fails, the general reader checks for repeated keys and identifies the problem in the original row.

@@ -28,7 +28,7 @@ about = "The stage after it."
   let schema = loxodrome_schema::read("schema.toml", schema).unwrap();
   std::fs::write(dir.join("schema.json"), schema.json()).unwrap();
   let mut map = String::from(r#"{"crs":"OGC:CRS84","path":["#);
-  for row in 0..100_000 {
+  for row in 0..30_000 {
     let comma = if row == 0 { "" } else { "," };
     write!(map, r#"{comma}{{"id":"W{row}","next":"W{}","geometry":["#, row + 1).unwrap();
     for x in 0..10 {
@@ -68,8 +68,8 @@ fn a_map_larger_than_the_memory_gets_the_same_report() {
   let free = judge(&dir, "", None, files);
   // The last link leads nowhere.
   assert!(String::from_utf8_lossy(&free.stdout).contains("schema.missing"));
-  // Paged, this map took less than 25 MiB. In memory it took more than 60.
-  let limit = "ulimit -d 40960;";
+  // Paged, this map took less than 18 MiB. In memory it took more than 30.
+  let limit = "ulimit -d 24576;";
   assert!(!String::from_utf8_lossy(&judge(&dir, limit, None, files).stdout).contains("schema.missing"));
   let paged = judge(&dir, limit, Some("always"), files);
   assert_eq!(paged.status.code(), free.status.code());

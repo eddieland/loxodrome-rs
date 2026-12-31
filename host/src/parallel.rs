@@ -136,22 +136,83 @@ impl Pool<'_> {
       session::drop_map(held);
       Ok::<_, String>(answers)
     };
-    thread::scope(|scope| {
-      let mut threads = Vec::new();
-      for _ in 0..self.jobs.min(plans.len()) {
-        threads.push(
-          thread::Builder::new()
-            .spawn_scoped(scope, worker)
-            .map_err(|e| e.to_string())?,
-        );
+    let threads = (0..self.jobs.min(plans.len())).map(|_| thread::Builder::new());
+    let mut all: Vec<_> = on_all(threads, worker)?.into_iter().flatten().collect();
+    // Stopped rules, ties and trials retain their input order.
+    all.sort_unstable_by_key(|(index, _)| *index);
+    Ok(all.into_iter().map(|(_, output)| output).collect())
+  }
+}
+
+/// Run a worker on each of these threads. All of them have ended when this
+/// returns, also with an error. A scope alone would only wait for the closures,
+/// and a worker's thread-local session lets go of the shared map after that.
+fn on_all<T: Send>(
+  threads: impl Iterator<Item = thread::Builder>,
+  worker: impl Fn() -> Result<T, String> + Sync,
+) -> Result<Vec<T>, String> {
+  thread::scope(|scope| {
+    let mut running = Vec::new();
+    let mut refused = None;
+    for thread in threads {
+      match thread.spawn_scoped(scope, &worker) {
+        Ok(thread) => running.push(thread),
+        Err(error) => {
+          refused = Some(Err(error.to_string()));
+          break;
+        }
       }
-      let mut all = Vec::new();
-      for thread in threads {
-        all.extend(thread.join().map_err(|_| "rule worker panicked")??);
+    }
+    let ended: Vec<_> = running.into_iter().map(thread::ScopedJoinHandle::join).collect();
+    let said = ended
+      .into_iter()
+      .map(|one| one.unwrap_or_else(|_| Err("rule worker panicked".into())));
+    refused.into_iter().chain(said).collect()
+  })
+}
+
+#[cfg(test)]
+mod tests {
+  use std::sync::Barrier;
+  use std::time::Duration;
+
+  use super::*;
+
+  static ENDED: AtomicUsize = AtomicUsize::new(0);
+  /// What a thread lets go of as slowly as a session with a large map.
+  struct Slow;
+  impl Drop for Slow {
+    fn drop(&mut self) {
+      thread::sleep(Duration::from_millis(20));
+      ENDED.fetch_add(1, Ordering::SeqCst);
+    }
+  }
+  thread_local! {
+    static HELD: Slow = const { Slow };
+  }
+
+  #[test]
+  fn every_worker_has_let_go_before_an_error_returns() {
+    let (next, all_here) = (AtomicUsize::new(0), Barrier::new(4));
+    let failed = on_all((0..4).map(|_| thread::Builder::new()), || {
+      HELD.with(|_| all_here.wait());
+      match next.fetch_add(1, Ordering::SeqCst) {
+        0 => Err("no memory".to_owned()),
+        1 => panic!("on purpose"),
+        n => Ok(n),
       }
-      // Stopped rules, ties and trials retain their input order.
-      all.sort_unstable_by_key(|(index, _)| *index);
-      Ok(all.into_iter().map(|(_, output)| output).collect())
-    })
+    });
+    assert_eq!(ENDED.swap(0, Ordering::SeqCst), 4);
+    assert!(failed.is_err());
+
+    // No system gives a thread this much stack.
+    let stacks = [1 << 20, 1 << 20, 1 << 60];
+    let threads = stacks.map(|size| thread::Builder::new().stack_size(size));
+    let failed = on_all(threads.into_iter(), || {
+      HELD.with(|_| ());
+      Ok(())
+    });
+    assert!(failed.is_err());
+    assert_eq!(ENDED.load(Ordering::SeqCst), 2);
   }
 }

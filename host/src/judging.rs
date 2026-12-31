@@ -37,6 +37,7 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
+use self::paged::Paging;
 use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
@@ -190,16 +191,31 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     println!("{USAGE}");
     return 0;
   }
-  let mut args = match Arguments::parse(given) {
+  let args = match Arguments::parse(given) {
     Ok(args) => args,
     Err(error) => {
       eprintln!("{error}");
       return 2;
     }
   };
+  let timings = args.timings;
+  let mut paging = None;
+  let code = answer(args, sources, failed, &mut paging);
+  // The report is written and gone.
+  finish(paging, timings);
+  code
+}
+
+/// Judge and write the report. The answer is the exit code.
+fn answer(
+  mut args: Arguments,
+  sources: &BTreeMap<String, String>,
+  failed: Vec<Value>,
+  paging: &mut Option<Paging>,
+) -> u8 {
   let mut spill = args.spill.take();
   let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
-  match judge_files(args, sources, spill.as_mut()) {
+  match judge_files(args, sources, spill.as_mut(), paging) {
     Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
         // The original --text protocol also returns a portable refusal.
@@ -443,7 +459,17 @@ pub fn from_files(
   let mut args = Arguments::parse(given)?;
   args.cost = cost;
   args.passes = record_passes;
-  judge_files(args, sources, None)
+  let timings = args.timings;
+  let mut paging = None;
+  let report = judge_files(args, sources, None, &mut paging);
+  finish(paging, timings);
+  report
+}
+
+fn finish(paging: Option<Paging>, timings: bool) {
+  if let Some(text) = paging.and_then(Paging::finish) {
+    note(timings, &format!("{text}."));
+  }
 }
 
 /// On stderr, as a line of its own form where a program reads each line.
@@ -459,6 +485,8 @@ fn judge_files(
   args: Arguments,
   sources: &BTreeMap<String, String>,
   spill: Option<&mut Spill>,
+  // Outlives the map, all workers and the report.
+  paging: &mut Option<Paging>,
 ) -> Result<Value, String> {
   let (timings, packed, as_text) = (args.timings, args.packed, args.text);
   let mut unmeasured = Vec::new();
@@ -487,14 +515,12 @@ fn judge_files(
     record_passes: args.passes,
   };
   let is_paged = paged::is_asked()?;
-  // Lives until the map and all workers are gone.
-  let mut paging = None;
   let mut identity = None;
-  let judged = judge(&schema, &modules, options, &asked, &args.profile, || {
+  let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
     let start = || timings.then(|| Clock::start(false));
     if is_paged {
       match paged::begin(rows, scratch.as_deref()) {
-        Ok(begun) => paging = Some(begun),
+        Ok(begun) => *paging = Some(begun),
         Err(why) => note(timings, &format!("The map stays in memory: {why}.")),
       }
     }
@@ -539,15 +565,7 @@ fn judge_files(
       map.tree();
     }
     Ok(Some(map))
-  });
-  if paging.as_ref().is_some_and(paged::Paging::is_full) {
-    note(
-      timings,
-      "The scratch folder filled up. A part of the map stayed in memory.",
-    );
-  }
-  drop(paging);
-  let mut report = judged?;
+  })?;
   if !unmeasured.is_empty() {
     report["unmeasured"] = unmeasured.into();
   }

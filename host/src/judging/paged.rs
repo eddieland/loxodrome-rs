@@ -6,7 +6,9 @@
 //! without a name. The kernel can write those pages out and read them back,
 //! where it could only kill a process that holds them as ordinary memory.
 //! Nothing else changes: the engine sees the same slices, so it gives the same
-//! answers. At the end of the run whatever is left moves back into memory.
+//! answers. A block that outlives the run becomes a private view of its file:
+//! the kernel still reads its pages from there, and copies one only for a
+//! write.
 //!
 //! Many small allocations stay in memory. The general JSON reader makes one
 //! or more for each row, so a map that needs it can still run out.
@@ -34,14 +36,25 @@ const TIMES_ON_DISK: u64 = 4;
 pub struct Paged;
 
 /// While this lives, long allocations of this thread go to files. It cannot
-/// go to another thread. The caller sees to it that by its end no other thread
-/// uses a block that this one allocated meanwhile.
+/// go to another thread. The caller sees to it that by its end every other
+/// thread that used a block of this one has ended, not only its closure.
 pub(crate) struct Paging(PhantomData<*const ()>);
 
 impl Paging {
-  /// Whether a part had to stay in memory after all.
-  pub fn is_full(&self) -> bool {
-    files::is_full()
+  /// End the run. Keep the paging until the report is written, so that a long
+  /// one has a file too. The answer is what somebody should know of the run.
+  pub fn finish(self) -> Option<&'static str> {
+    let is_full = files::is_full();
+    let is_private = files::end();
+    // There is nothing left to end.
+    std::mem::forget(self);
+    if !is_private {
+      Some("A limit for memory (ulimit -d or -v) keeps a part of this run in scratch files. Do not fork this process")
+    } else if is_full {
+      Some("The scratch folder filled up. A part of the map stayed in memory")
+    } else {
+      None
+    }
   }
 }
 
@@ -95,7 +108,9 @@ mod files {
   pub fn is_full() -> bool {
     false
   }
-  pub fn end() {}
+  pub fn end() -> bool {
+    true
+  }
 }
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
@@ -213,14 +228,23 @@ mod files {
       self.release();
     }
 
+    /// Whether this is a private view of a file that nobody holds open.
+    fn is_private(&self) -> bool {
+      self.file.load(Relaxed) < 0
+    }
+
     /// Move page tables and no bytes. Null leaves the old mapping as it was.
     fn resize(&self, size: usize) -> *mut u8 {
       let size = size.next_multiple_of(PAGE);
       let (old, file) = (self.size.load(Relaxed), self.file.load(Relaxed));
+      // A private view cannot grow past the end of its file.
+      if size > old && self.is_private() {
+        return null_mut();
+      }
       // SAFETY: a live mapping, of all of its file if it has one. The file
       // grows before the mapping and shrinks after it.
       unsafe {
-        if file >= 0 && size > old && libc::fallocate(file, 0, 0, size as i64) != 0 {
+        if size > old && libc::fallocate(file, 0, 0, size as i64) != 0 {
           return null_mut();
         }
         let at = self.at.swap(TAKEN, AcqRel);
@@ -238,36 +262,37 @@ mod files {
       }
     }
 
-    /// Put ordinary memory with the same bytes at the same address. A forked
-    /// child then has its own copy like of any other memory.
-    fn move_home(&self) {
-      let (at, size) = (self.at.load(Acquire) as *mut _, self.size.load(Relaxed));
+    /// Put a private view of the same file at the same address. A forked child
+    /// then has its own copy like of any other memory. No byte moves, so this
+    /// needs no memory for a long report. If a limit of the process refuses
+    /// it, all stays as it was and the answer is false.
+    fn make_private(&self) -> bool {
+      let (at, size) = (self.at.load(Acquire) as *mut libc::c_void, self.size.load(Relaxed));
       let file = self.file.load(Relaxed);
-      self.run.store(0, Relaxed);
-      let access = libc::PROT_READ | libc::PROT_WRITE;
-      // SAFETY: the run is over and only this thread uses its blocks. Each
-      // remapping replaces the whole old mapping at once.
+      // SAFETY: the run is over and only this thread uses its blocks. The new
+      // mapping replaces the whole old one at once.
       unsafe {
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
-        let copy = libc::mmap(null_mut(), size, access, flags, -1, 0);
-        if copy == libc::MAP_FAILED {
-          // No memory for it now. Pages stay on the disk until a write, which
-          // then copies them. Nobody else can change them there.
-          let flags = libc::MAP_PRIVATE | libc::MAP_FIXED;
-          if libc::mmap(at, size, access, flags, file, 0) == libc::MAP_FAILED {
-            libc::abort();
-          }
-        } else {
-          std::ptr::copy_nonoverlapping(at.cast::<u8>(), copy.cast(), size);
-          let flags = libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED;
-          if libc::mremap(copy, size, size, flags, at) == libc::MAP_FAILED {
-            libc::abort();
-          }
+        // First beside the old one. A refusal with `MAP_FIXED` could already
+        // have taken the old one away.
+        let access = libc::PROT_READ | libc::PROT_WRITE;
+        let flags = libc::MAP_PRIVATE | libc::MAP_NORESERVE;
+        let view = libc::mmap(null_mut(), size, access, flags, file, 0);
+        if view == libc::MAP_FAILED {
+          return false;
+        }
+        let flags = libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED;
+        if libc::mremap(view, size, size, flags, at) == libc::MAP_FAILED {
+          // The kernel had no memory for its own books, and the old mapping
+          // may be gone.
+          let said = b"The system ran out of memory at the end of a paged run.\n";
+          libc::write(2, said.as_ptr().cast(), said.len());
+          libc::abort();
         }
         // Only now, or a child forked meanwhile would expect the memory.
         self.file.store(-1, Relaxed);
         close(file);
       }
+      true
     }
   }
 
@@ -360,18 +385,19 @@ mod files {
       let wanted = unsafe { Layout::from_size_align_unchecked(size, layout.align()) };
       let mut fits = true;
       match slot_of(at) {
-        // An earlier run left it in memory. Let it grow in a file again.
-        Some(slot) if slot.file.load(Relaxed) < 0 && is_long(wanted) => {}
         Some(slot) => {
           let new = slot.resize(size);
           if !new.is_null() {
             return new;
           }
-          fits = false;
-          RUN.set(Run {
-            is_full: true,
-            ..RUN.get()
-          });
+          // What an earlier run left can go on in a new file or in memory.
+          if !slot.is_private() {
+            fits = false;
+            RUN.set(Run {
+              is_full: true,
+              ..RUN.get()
+            });
+          }
         }
         None if is_long(wanted) => {}
         None => return unsafe { System.realloc(at, layout, size) },
@@ -476,17 +502,20 @@ mod files {
     }
   }
 
-  /// Leave no block of this run in a file. Thread-local buffers of the engine
-  /// live on for the next run, or for a child that the process forks.
-  pub fn end() {
+  /// Leave no block of this run in a file that a forked child would share.
+  /// Thread-local buffers of the engine and a result live on. False if a limit
+  /// of the process kept one as it was, which such a child cannot use.
+  pub fn end() -> bool {
     let run = RUN.replace(IDLE);
+    let mut is_private = true;
     for slot in &SLOTS {
       if slot.at.load(Acquire) > TAKEN && slot.run.load(Relaxed) == run.number {
-        slot.move_home();
+        is_private &= slot.make_private();
       }
     }
     // SAFETY: `begin` opened it for this run.
     unsafe { close(run.folder) };
+    is_private
   }
 
   #[cfg(test)]
