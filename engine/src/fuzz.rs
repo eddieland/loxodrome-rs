@@ -55,25 +55,46 @@ struct Edge {
   role: Role,
   count: f64,
   factor: f64,
+  step: f64,
+  product: bool,
   quantity: String,
   name: String,
   place: Value,
 }
 
 impl Edge {
-  fn literal(site: &Value) -> Option<Self> {
+  fn literal(schema: &Schema, site: &Value) -> Option<Self> {
+    let source = Self::number(schema, site)?;
+    if site["factor"].as_f64()? != source.factor {
+      return None;
+    }
+    match site.get("target") {
+      Some(target) => Self::number(schema, target),
+      None => Some(source),
+    }
+  }
+
+  fn number(schema: &Schema, site: &Value) -> Option<Self> {
     let of = site["of"].as_str()?;
-    let factor = site["factor"].as_f64()?;
+    let unit = site["unit"].as_str()?;
+    let factor = match of {
+      "count" | "share" if unit.is_empty() => 1.,
+      _ => *schema.quantities.get(of)?.get(unit)?,
+    };
+    let step = site.get("step").map_or(Some(1.), Value::as_f64)?;
+    let product = site.get("product").map_or(Some(false), Value::as_bool)?;
     let count = site["count"].as_f64()?;
-    if factor <= 0.0 || !(count * factor).is_finite() {
+    if factor <= 0. || step <= 0. || !((count.abs() + step) * factor).is_finite() || product && of != "Length" {
       return None;
     }
     Some(Self {
       role: Role::Literal,
       count,
       factor,
+      step,
+      product,
       quantity: if of == "count" { String::new() } else { of.to_owned() },
-      name: site["unit"].as_str()?.to_owned(),
+      name: unit.to_owned(),
       place: Value::Null,
     })
   }
@@ -174,13 +195,8 @@ impl Generator {
       }
       result.boundaries(&section["rule"]);
       for site in list(&section["literals"]) {
-        let edge = Edge::literal(site).ok_or("invalid source number")?;
-        let known = match edge.quantity.as_str() {
-          "" | "share" => edge.name.is_empty() && edge.factor == 1.0,
-          of => result.schema.quantities.get(of).and_then(|units| units.get(&edge.name)) == Some(&edge.factor),
-        };
-        if !known
-          || !site["file"].is_string()
+        let edge = Edge::literal(&result.schema, site).ok_or("invalid source number or unit in lox.literals")?;
+        if !site["file"].is_string()
           || !site["line"].is_u64()
           || !site["column"].is_u64()
           || !site["site"]
@@ -243,6 +259,8 @@ impl Generator {
       role,
       count,
       factor,
+      step: 1.,
+      product: false,
       quantity: of.to_owned(),
       name: name.to_owned(),
       place: place.clone(),
@@ -340,7 +358,7 @@ impl Generator {
   /// Scans the recorded literals in order. A malformed site or one
   /// outside the selected rules gives `None`.
   pub fn first_case(&self, site: &Value) -> Option<usize> {
-    let edge = Edge::literal(site)?;
+    let edge = Edge::literal(&self.schema, site)?;
     self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)
   }
 
@@ -383,7 +401,7 @@ impl Generator {
       let n = if literal.is_some() {
         // Keep two point anchors for distances. A small integer is also
         // worth trying as the size of a search result or an incoming list.
-        let count = edge.count + OFFSETS[i % GROUP - 3];
+        let count = edge.count + edge.step * OFFSETS[i % GROUP - 3];
         if edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
           (count.round() as usize).max(usize::from(self.judged.contains(&k)))
         } else if edge.quantity == "Length" && !self.judged.contains(&k) {
@@ -540,7 +558,7 @@ impl Case<'_> {
 
   fn count(&self) -> f64 {
     if self.edge.role == Role::Literal {
-      let delta = OFFSETS[self.i % GROUP - 3];
+      let delta = self.edge.step * OFFSETS[self.i % GROUP - 3];
       // Also try half and one percentage point for a fractional share.
       self.edge.count
         + if self.edge.quantity == "share" && self.j == 1 {
@@ -615,7 +633,9 @@ impl Case<'_> {
         );
       }
       if self.guided() {
-        let length = if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
+        let length = if self.edge.product {
+          1
+        } else if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
           self.count().round() as usize
         } else if self.edge.role == Role::Literal {
           ids.len().min(2)
@@ -653,7 +673,9 @@ impl Case<'_> {
         }
       }
       _ => {
-        let number = if self.edge.role == Role::Literal
+        let number = if self.edge.product && matches!(p.holds.as_str(), "float" | "int") {
+          1.
+        } else if self.edge.role == Role::Literal
           && matches!(p.holds.as_str(), "float" | "int")
           && matches!(self.edge.quantity.as_str(), "share" | "")
         {
@@ -827,7 +849,7 @@ impl Case<'_> {
     let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
     let fine = self.edge.role == Role::Literal
       && self.edge.quantity == "Length"
-      && self.edge.factor < 200.
+      && self.edge.factor * self.edge.step < 200.
       && d >= 0.0005
       && scale == 1.;
     let mut path = Vec::new();

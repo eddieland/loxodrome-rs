@@ -92,3 +92,41 @@ fn a_grid_step_is_wider_than_the_micrometre_we_need() {
     }
   }
 }
+
+#[test]
+fn work_back_from_the_limit_without_moving_its_literal_site() {
+  let mut site = literal(80., "count", "", 1.);
+  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
+  let g = generator(
+    0,
+    json!({
+      "rule":{"limit":{"name":"max_hits","value":0}},
+      "literals":[literal(10.,"count","",1.),site]
+    }),
+  );
+  assert_eq!(g.first_case(&site), Some(3));
+  for (i, mm) in [805., 795., 810., 790., 800.].into_iter().enumerate() {
+    let m = map(&g, 3 + i as u32);
+    assert_eq!(m.height_um(0, 0), Some((mm * 1000.) as i64));
+    assert!((length_um(&m, 0).unwrap() - mm * 1000.).abs() < 60.);
+  }
+}
+
+#[test]
+fn pair_one_count_with_a_length_in_the_same_row() {
+  let mut site = literal(800., "count", "", 1.);
+  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":1.,"product":true});
+  let g = generator(
+    2,
+    json!({
+      "rule":{"limit":{"name":"max_hits","value":0}},
+      "literals":[site]
+    }),
+  );
+  for i in 5..=7 {
+    let row = &g.map(1, i, false)["thing"][0];
+    assert_eq!(row["count"], 1);
+    assert_eq!(row["likes"].as_array().unwrap().len(), 1);
+    assert_eq!(row["width"], [801., 799., 800.][i as usize - 5]);
+  }
+}
