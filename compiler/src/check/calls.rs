@@ -9,7 +9,7 @@ use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
 use crate::helpers::ORDERING;
 use crate::types::{AREA, LINE, POINT, Type};
-use crate::units::{ANGLE, AREA_SIZE, SLOPE};
+use crate::units::{ANGLE, AREA_SIZE, SLOPE, SPEED};
 use crate::words::{FROM, MEASURE};
 use crate::world::Item;
 use crate::{Problem, hint};
@@ -478,10 +478,6 @@ impl Body<'_, '_> {
       all.push((place, value));
     }
     for (place, value) in all {
-      self
-        .shared
-        .ratios
-        .parameter(number, &function.parameters[place].name, value.at);
       let what = format!("`{}` is", function.parameters[place].name);
       self.fitting(value, &takes[place], &what, out)?;
       given[place] = Some(if simple {
@@ -498,7 +494,6 @@ impl Body<'_, '_> {
       let Some(default) = &parameter.default else {
         return Err(Problem::new(at, format!("`{name}` needs `{}`", parameter.name)));
       };
-      self.shared.ratios.parameter(number, &parameter.name, default.at);
       // A default sees the names of its file, not those of this function.
       // Python works it out where the function begins, with what stands above.
       let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
@@ -514,7 +509,6 @@ impl Body<'_, '_> {
       self.shared.used.calls.insert(format!("kinds.{name}"));
     }
     self.shared.calls.entry(self.number).or_default().insert(number);
-    self.shared.ratios.call(number, at);
     out.push(Op::Function(number));
     self.pass_on(out);
     Ok(gives)
@@ -683,6 +677,26 @@ impl Body<'_, '_> {
     )
   }
 
+  /// Only module constants may combine literal numbers. A numeric attribute
+  /// here is a column, checked by attribute(). Never follow a local or call.
+  fn recorded(&self, value: &Expr, file: Option<usize>) -> bool {
+    let world = self.shared.world;
+    match &value.kind {
+      Kind::Int(_) | Kind::Float(_) => true,
+      Kind::Attribute(..) => file.is_none(),
+      Kind::Minus(n) if file.is_none() => matches!(n.kind, Kind::Int(_) | Kind::Float(_)),
+      Kind::Minus(n) => self.recorded(n, file),
+      Kind::Math(_, a, b) if file.is_some() => self.recorded(a, file) && self.recorded(b, file),
+      Kind::Name(name) => {
+        let item = file.map_or_else(|| self.item(name), |file| world.item(file, name));
+        let Some(Item::Constant(i)) = item else { return false };
+        let (file, constant) = &world.constants[*i];
+        self.recorded(&constant.value, Some(*file))
+      }
+      _ => false,
+    }
+  }
+
   /// A number of a unit, in whole base units.
   fn amount(
     &mut self,
@@ -694,9 +708,6 @@ impl Body<'_, '_> {
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let kind = self.value(count, out)?;
-    if number == SLOPE && matches!(&unit.kind, Kind::Text(word) if word == "pct") {
-      self.shared.ratios.percentages.push(count.at);
-    }
     if let Some(word) = product
       && let Type::Quantity(q) = &kind
     {
@@ -709,6 +720,17 @@ impl Body<'_, '_> {
     }
     if !kind.is_number() {
       let text = format!("a quantity needs a number, and this is {}", kind.shown());
+      return Err(Problem::new(count.at, text));
+    }
+    let advice = match number {
+      SLOPE => "For a grade, write slope(fall, run).",
+      ANGLE => "For a turn, write a.turn_to(b).",
+      SPEED => "For a speed, write distance / duration.",
+      AREA_SIZE => "For an area, write length * width or area(polygon).",
+      _ => "",
+    };
+    if !advice.is_empty() && (kind == Type::Bool || !self.recorded(count, None)) {
+      let text = format!("Give a literal, a constant made of literals or a number column. {advice}");
       return Err(Problem::new(count.at, text));
     }
     self.shared.checked_units |= product.is_some();
@@ -1409,7 +1431,6 @@ impl Body<'_, '_> {
         return Ok(kind);
       }
       (Type::List(of), "append") => {
-        self.shared.ratios.store(values[0].at);
         let list = self.keep(&kind, out)[0];
         let got = self.value(&values[0], out)?;
         self.holds(owner, &kind, &got);

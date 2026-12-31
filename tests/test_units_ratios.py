@@ -1,15 +1,15 @@
-"""A bare ratio still represents a fraction when it arrives at pct."""
+"""Only written or recorded numbers can supply a grade, speed, turn or area."""
 
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError, Slope, m, mm
+from loxodrome.rules import SchemaError, m, mm
 
 from tests.test_plain_build import compile_rule
 from tests.test_units_build import GRADE, both
 
 IMPORTS = "from loxodrome.rules import deg, dm2, m, ms, pct\n"
-FIX = r"write slope\(mm\(60\), m\(1\)\)"
+FIX = r"slope\(fall, run\)"
 
 
 def grade(body: str, expression: str, helper: str = "") -> str:
@@ -30,8 +30,6 @@ def grade(body: str, expression: str, helper: str = "") -> str:
     ],
 )
 def test_saved_ratio(tmp_path: Path, division: str) -> None:
-    with pytest.raises(TypeError, match=FIX):
-        exec(IMPORTS + "from loxodrome.rules import mm, s, m_per_s, mm_per_m\n" + f"r = {division}\npct(r) <= pct(5)")
     with pytest.raises(SchemaError, match=FIX):
         compile_rule(tmp_path, grade(f"    r = {division}", "pct(r)"))
 
@@ -39,6 +37,12 @@ def test_saved_ratio(tmp_path: Path, division: str) -> None:
 @pytest.mark.parametrize(
     ("body", "expression", "helper"),
     [
+        ("    r = mm(60) / m(1)\n    r *= 100", "pct(r)", ""),
+        ("    r = 5.0", "pct(r)", ""),
+        ("    POINTS = mm(60) / m(1)", "pct(POINTS)", "POINTS = 5.0\n"),
+        ("", "pct(6 / 2)", ""),
+        ("", "pct(POINTS)", "POINTS = abs(-2)\n"),
+        ("", "pct(mm(60) / m(1))", ""),
         ("    r: float = mm(60) / m(1)", "pct(r)", ""),
         ("", "pct(drop())", "def drop() -> float:\n    return mm(60) / m(1)\n"),
         ("", "pct(keep(mm(60) / m(1)))", "def keep(v: float) -> float:\n    return v\n"),
@@ -64,15 +68,10 @@ def test_ratio_reaches_percent(tmp_path: Path, body: str, expression: str, helpe
         compile_rule(tmp_path, grade(body, expression, helper))
 
 
-def test_percentage_points_and_ratios_are_distinct(tmp_path: Path) -> None:
-    body = "    r, points = (mm(60) / m(1), 5.0)"
-    helper = "def points_of(r: float) -> float:\n    return r * 100\n"
-    both(tmp_path, grade(body, "pct(points) + pct(points_of(r)) + pct(6 / 2)", helper))
-
-
-def test_named_percentage_constructor() -> None:
-    with pytest.raises(TypeError, match=FIX):
-        Slope(mm(60) / m(1), "pct")
+def test_ratio_is_an_ordinary_number(tmp_path: Path) -> None:
+    assert type(mm(60) / m(1)) is float
+    body = "    r = mm(60) / m(1)\n    r *= 100\n    rs = [r, 5.0]\n    r = rs[1]"
+    both(tmp_path, grade(body, "slope(mm(60), m(1)) + pct(5)"))
 
 
 @pytest.mark.parametrize(
@@ -97,9 +96,7 @@ def test_named_percentage_constructor() -> None:
 def test_arithmetic_before_a_constructor(tmp_path: Path, constructor: str, advice: str) -> None:
     from loxodrome.rules import core
 
-    imports = (
-        "from loxodrome.rules import Angle, AreaSize, Speed, mdeg, m2, mm_per_s\nfrom math import floor, ceil, sqrt\n"
-    )
+    imports = "from loxodrome.rules import Angle, AreaSize, Speed, mdeg, m2, mm_per_s\nfrom math import floor, ceil, sqrt\nfrom loxodrome.rules import logarithm, square_root\n"
     for op in (
         "r",
         "abs(r)",
@@ -116,6 +113,10 @@ def test_arithmetic_before_a_constructor(tmp_path: Path, constructor: str, advic
         "floor(r)",
         "ceil(r)",
         "sqrt(r)",
+        "square_root(r, chute)",
+        "logarithm(r, chute)",
+        "float(bool(r))",
+        "len([r])",
         "int(r) // 2",
         "int(r) % 2",
         "sum([int(r)])",
@@ -153,3 +154,18 @@ def test_measured_source_checks_the_same_constructors(tmp_path: Path) -> None:
     source = source.replace('(a + Length(1, "um")) / a > 1', "pct(abs(a)) > pct(5)")
     with pytest.raises(SchemaError, match=r"slope\(fall, run\)"):
         compile_rule(tmp_path, source, 'severity="error"\nmax_count=0\nwhy="Precision"')
+
+
+def test_check_rejects_a_computed_grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_python_subset import _lox
+
+    schema = Path("tests/park/schema.toml").read_text()
+    monkeypatch.chdir(tmp_path)
+    rules = Path("park/rules")
+    rules.mkdir(parents=True)
+    Path("park/schema.toml").write_text(schema)
+    source = grade("    r = mm(60) / m(1)", "pct(abs(r))")
+    (rules / "grade.py").write_text(source.replace("tests.park.kinds", "park.kinds"))
+    run = _lox("check", "--text", "park")
+    assert run.returncode != 0
+    assert "slope(fall, run)" in run.stderr + run.stdout

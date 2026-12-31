@@ -64,10 +64,6 @@ def _checked(value: float) -> float:
 _Map = TypeVar("_Map", "Length", "Duration", "AreaSize", "Speed", "Slope", "Angle")
 
 
-class _Ratio(float):
-    """A plain float whose immediate use as a percentage would lose a factor of 100."""
-
-
 class _Threshold:
     """Let Python ask the limit for the reflected comparison."""
 
@@ -127,8 +123,6 @@ class Quantity(_Reading):
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
-        if type(self) is Slope and unit == "pct" and isinstance(count, _Ratio):
-            raise TypeError("A ratio is already a fraction. For a grade, write slope(mm(60), m(1)).")
         self._base = _checked(whole(_checked(count * self.factor(unit))))
 
     @classmethod
@@ -211,7 +205,7 @@ class Quantity(_Reading):
             self._need(parts, "divide")
             if type(self) not in _BUILTINS:
                 raise TypeError("For a schema quantity, write one.part_of(other) for a ratio.")
-            return _Ratio(self._base / parts._base)
+            return self._base / parts._base
         return self.of_base(self._base / parts)
 
     def __rtruediv__(self, number: Never) -> object:

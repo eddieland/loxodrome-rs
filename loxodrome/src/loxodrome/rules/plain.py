@@ -166,8 +166,8 @@ class Literals:
         no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
 
     def _amount(self, node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
-        if word == "pct" and isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Div):
-            no(arg, "For a grade, write slope(mm(60), m(1)). For a five percent limit, write pct(5).")
+        if word in ("pct", "mm_per_m", "Slope") and isinstance(arg, ast.BinOp):
+            no(arg, "For a grade, write slope(fall, run). For a five percent limit, write pct(5).")
         count = self(arg, key)
         if type(count) not in (int, float):
             raise self.refused(node.lineno)

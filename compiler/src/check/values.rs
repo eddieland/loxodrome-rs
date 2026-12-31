@@ -142,9 +142,6 @@ impl Body<'_, '_> {
     let around = std::mem::replace(&mut self.at, value.at);
     out.push(Op::At(value.at));
     let kind = self.written(value, out);
-    if let Ok(kind) = &kind {
-      self.shared.ratios.expression(self.number, value, kind);
-    }
     self.at = around;
     // What follows belongs to the expression around this one again.
     out.push(Op::At(around));
@@ -392,7 +389,6 @@ impl Body<'_, '_> {
         let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
         let old = (self.file, self.above);
         (self.file, self.above) = (*file, constant.at.line);
-        self.shared.ratios.copy(constant.value.at, at);
         let kind = self.value(&constant.value, out);
         self.constants -= 1;
         (self.file, self.above) = old;
@@ -746,7 +742,6 @@ impl Body<'_, '_> {
           ));
         }
         self.shared.checked_units = true;
-        self.shared.ratios.sources.push(at);
         Type::Float
       }
       (a, "/", Type::Quantity(b)) if a.is_number() => {

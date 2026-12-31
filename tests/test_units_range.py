@@ -158,9 +158,9 @@ def verdicts(tmp_path: Path, source: str, side: str | None = None) -> list[list[
         hosts.extend(
             json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
         )
-    assert all(not h["stopped"] and not h["gaps"] for h in hosts)
+    assert all(not h["stopped"] and not h["gaps"] for h in hosts), hosts
     assert not result.gaps
-    assert all(h["passed"] == result.passed and h["findings"] == result.findings for h in hosts)
+    assert all(h["passed"] == result.passed and h["findings"] == result.findings for h in hosts), hosts
     return [result.passed, [f["key"] for f in result.findings]]
 
 
@@ -177,7 +177,8 @@ def exact_grade(fall: str, reading: str) -> str:
         "mm_per_m(500), round_to=mm_per_m(1)", "pct(5), exact=True"
     )
     source = source.replace("    if chute.is_wet:", f"    r = mm({fall}) / m(1)\n    if chute.is_wet:")
-    return source.replace("READING", reading).replace("EXPECT", "")
+    expected = f'fails("C", slope(mm({fall}), m(1)), at=(0,0))' if reading.startswith("slope(") else ""
+    return source.replace("READING", reading).replace("EXPECT", expected)
 
 
 @pytest.mark.parametrize(

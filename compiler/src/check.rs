@@ -8,7 +8,6 @@ mod calls;
 mod loops;
 mod measures;
 mod order;
-mod ratios;
 mod reach;
 mod script;
 mod values;
@@ -82,7 +81,6 @@ struct Signature {
 struct Shared<'a> {
   world: &'a World,
   checked_units: bool,
-  ratios: ratios::Ratios,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -174,7 +172,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   let mut shared = Shared {
     world,
     checked_units,
-    ratios: ratios::Ratios::default(),
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -211,7 +208,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     functions.push(whole(&mut shared, number, function)?);
   }
   no_circle(world, &shared.calls)?;
-  shared.ratios.verify()?;
   // An old import can be used in a new way, even in the last helper.
   // Re-emit earlier operations with guards too. A genuine legacy rule
   // keeps its original instructions and digest.
@@ -944,10 +940,7 @@ impl<'s, 'a> Body<'s, 'a> {
       Do::Return(value) => {
         let gives = self.gives.clone();
         match value {
-          Some(value) => {
-            self.shared.ratios.returned(self.number, value.at);
-            self.fitting(value, &gives, "this function returns", out)?;
-          }
+          Some(value) => self.fitting(value, &gives, "this function returns", out)?,
           None if gives == Type::Nothing => {}
           None if matches!(gives, Type::Maybe(_)) => zeros(&gives, out),
           None => return Err(Problem::new(at, format!("return a value: {}", gives.shown()))),
@@ -1093,7 +1086,6 @@ impl<'s, 'a> Body<'s, 'a> {
   }
 
   fn assign(&mut self, target: &Expr, kind: Option<&Expr>, value: &Expr, out: &mut Vec<Op>) -> Done {
-    self.shared.ratios.assign(self.number, target, value);
     if let Kind::Index(list, index) = &target.kind {
       let got = self.value(value, out)?;
       let slots = self.keep(&got, out);
