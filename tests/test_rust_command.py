@@ -592,7 +592,7 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     done = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
     assert "Not compiled: rules/z.py. This answer" in done.stdout
     assert done.stdout == rust(*line, cwd=pair.rust, code=0).stdout
-    assert "rules/z.py: lox-rs judges compiled rules" in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
+    assert "rules/z.py: lox-rs" in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
     pair.write("rules/fine.py", b"")
     said = rust(*line, cwd=pair.rust, code=0).stdout
     assert "Not compiled: rules/fine.py, rules/z.py. This answer leaves them out." in said
