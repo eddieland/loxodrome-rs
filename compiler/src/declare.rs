@@ -1,6 +1,7 @@
 //! What `@rule(…)` says, to compare with what Python says about it, and the
 //! type that a rule measures.
 
+use loxodrome_digest::units::{not_held, written};
 use serde_json::{Value, json};
 
 use crate::Problem;
@@ -128,19 +129,24 @@ impl Reader<'_> {
     let Kind::Name(name) = &function.kind else {
       return Err(wrong());
     };
-    let (quantity, unit, direct) = match self.world.item(self.file, name) {
-      Some(Item::Unit(q, unit, _)) => (*q, (*unit).to_owned(), true),
-      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false),
+    let (quantity, unit, direct, new) = match self.world.item(self.file, name) {
+      Some(Item::Unit(q, unit, new)) => (*q, (*unit).to_owned(), true, *new),
+      Some(Item::Quantity(q)) => (*q, self.text(values.get(1).ok_or_else(wrong)?)?, false, false),
       _ => return Err(wrong()),
     };
     let count = self.number(values.first().ok_or_else(wrong)?)?;
     let units = &self.world.quantities[quantity].units;
     let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
-    let base = if direct && factor == 1. {
-      count
-    } else {
-      whole(count * factor)
-    };
+    let raw = direct && factor == 1.;
+    let base = if raw { count } else { whole(count * factor) };
+    // A rule of the first words keeps its reach, as it was rounded before.
+    if !raw
+      && (self.world.plain || new)
+      && base.abs() < loxodrome_digest::LARGEST
+      && let Err(near) = written(count, factor)
+    {
+      return Err(Problem::new(value.at, not_held(count, &unit, near)));
+    }
     if !base.is_finite() || base.abs() >= loxodrome_digest::LARGEST {
       return Err(Problem::new(value.at, loxodrome_digest::module::QUANTITY_RANGE));
     }

@@ -1,7 +1,9 @@
 # Measure a park in Python
 
-Write `m(5)` for five metres. The spelling `5 * m` works too. Calling a base
-unit such as `um` keeps fractions. Larger units round once to whole base units.
+Write `m(5)` for five metres. The spelling `5 * m` works too. A unit on a
+recorded number means one unit times that number, and nothing is rounded.
+`pct(chute.grade)` keeps a recorded 5.04 and fails an exact limit of `pct(5)`.
+Only the limit rounds, in the way that it says.
 
 ```python
 from loxodrome.rules import Length, bearing, cm, deg, km, m, mm, mm_per_m, pct, slope, um
@@ -46,12 +48,18 @@ divisor leaves an `arithmetic` gap. The older `part_of` still gives zero.
 For schema quantities, keep using `part_of`.
 
 Write the limit as `pct(5)` and measure with `slope(fall, run)`. A fall of
-50.4 mm in 1 m gives 5.04%, over an exact 5% limit. Converting through
-`pct` would round to tenths of a percentage point and lose that difference.
+50.4 mm in 1 m gives 5.04%, over an exact 5% limit.
 Slope, speed, area and angle units take a literal, a module constant made
 of numeric literals or a number column read directly. For calculations,
 use the operations in the table. Lengths and durations can take calculations
-such as `mm(2 * n)`.
+such as `mm(2 * n)`. To share a known amount, write `deg(360) / n`.
+
+A number written in the source has to come to whole base units (the first
+unit in each row). `pct(5.04)` does not build, and the error names the nearest
+number that `pct` can hold, 5. Write `mm_per_m(50.4)`, since a call of the
+base unit itself keeps a fraction. So does arithmetic in a module constant,
+as in `TURN = deg(360 / 7)`. Python works out `EXAMPLES`, which can
+expect `pct(5.04)`.
 
 Python prints metric lengths with all their digits and zero in the base
 unit. A finding uses the unit of its limit. Paste `repr(d)` into a rule.

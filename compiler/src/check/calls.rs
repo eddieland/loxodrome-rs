@@ -1,6 +1,7 @@
 //! Calls: functions and words of the files, functions of Python, and what can
 //! be measured on anything.
 
+use loxodrome_digest::units::{not_held, written};
 use wasm_encoder::{BlockType, Instruction as W, ValType};
 
 use super::{Body, Done, Fault, code, float, get, gets, set, tee};
@@ -680,10 +681,12 @@ impl Body<'_, '_> {
     )
   }
 
-  /// Only module constants may combine literal numbers. A numeric attribute
-  /// here is a column, checked by attribute(). Never follow a local or call.
+  /// Only module constants may combine literal numbers, also inside of a
+  /// quantity: `K = deg(360 / 7)`. A numeric attribute here is a column,
+  /// checked by attribute(). Never follow a local or call.
   fn recorded(&self, value: &Expr, file: Option<usize>) -> bool {
     let world = self.shared.world;
+    let file = file.or((self.constants > 0).then_some(self.file));
     match &value.kind {
       Kind::Int(_) | Kind::Float(_) => true,
       Kind::Attribute(..) => file.is_none(),
@@ -700,7 +703,43 @@ impl Body<'_, '_> {
     }
   }
 
-  /// A number of a unit, in whole base units.
+  /// The operator form of a calculated count, such as `deg(360) / n` for
+  /// `deg(360 / n)`. It needs no exception, since `deg(360)` is written.
+  fn scaled(&self, number: usize, count: &Expr, unit: &Expr, direct: bool) -> Option<String> {
+    let Kind::Math(sign @ ("*" | "/"), a, b) = &count.kind else {
+      return None;
+    };
+    let literal = |value: &Expr| match &value.kind {
+      Kind::Int(n) => Some(n.to_string()),
+      Kind::Float(n) => Some(n.to_string()),
+      _ => None,
+    };
+    let (amount, by) = match (literal(a), literal(b)) {
+      (Some(amount), _) => (amount, b),
+      (None, Some(amount)) if *sign == "*" => (amount, a),
+      _ => return None,
+    };
+    let (Kind::Text(symbol), quantity) = (&unit.kind, &self.shared.world.quantities[number]) else {
+      return None;
+    };
+    let factor = quantity.units.iter().find(|one| one.0 == *symbol)?.1;
+    if !(direct && factor == 1.) {
+      written(amount.parse().ok()?, factor).ok()?;
+    }
+    let by = match &by.kind {
+      Kind::Name(name) => name.clone(),
+      _ => literal(by).unwrap_or_else(|| "n".into()),
+    };
+    let amount = if direct {
+      format!("{}({amount})", symbol.replace('/', "_per_"))
+    } else {
+      format!("{}({amount}, \"{symbol}\")", quantity.name)
+    };
+    Some(format!(" To scale a known amount, write {amount} {sign} {by}."))
+  }
+
+  /// A number of a unit, in base units. A rule of the first words rounds it
+  /// to whole ones, as it always did.
   fn amount(
     &mut self,
     number: usize,
@@ -733,23 +772,30 @@ impl Body<'_, '_> {
       _ => "",
     };
     if !advice.is_empty() && (kind == Type::Bool || !self.recorded(count, None)) {
-      let text = format!("Give a literal, a constant made of literals or a number column. {advice}");
+      let scaled = self.scaled(number, count, unit, direct).unwrap_or_default();
+      let text = format!("Give a literal, a constant made of literals or a number column. {advice}{scaled}");
       return Err(Problem::new(count.at, text));
     }
     self.shared.checked_units |= product.is_some() || (crate::units::DURATION..=ANGLE).contains(&number);
     let factor = self.factor(number, unit)?;
     let gives = self.shared.world.quantity_type(number);
+    // `um(0.5)` keeps its fraction. A larger unit needs whole base units.
     let raw = direct && factor == 1.;
     let last = crate::code::last(out);
-    let written = match last.map(|at| &out[at]) {
+    let literal = match last.map(|at| &out[at]) {
       Some(Op::W(W::I64Const(count))) if count.unsigned_abs() < 1 << 53 => Some(*count as f64),
       Some(Op::W(W::F64Const(count))) => Some(f64::from_bits(count.bits())),
       _ => None,
     };
-    if let Some(base) = written
-      .map(|count| if raw { count } else { whole(count * factor) })
-      .filter(|base| base.abs() < EXACT)
-    {
+    let base = |n: f64| if raw { n } else { whole(n * factor) };
+    if let Some((n, base)) = literal.map(|n| (n, base(n))).filter(|(_, base)| base.abs() < EXACT) {
+      if self.shared.checked_units
+        && !raw
+        && let Err(near) = written(n, factor)
+        && let Kind::Text(symbol) = &unit.kind
+      {
+        return Err(Problem::new(count.at, not_held(n, symbol, near)));
+      }
       out.truncate(last.unwrap_or_default());
       if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
         && let Kind::Text(name) = &unit.kind
@@ -765,7 +811,10 @@ impl Body<'_, '_> {
     } else {
       self.number_as_float(&kind, count.at, out);
     }
-    if !raw {
+    if !raw && self.shared.checked_units {
+      let locals = [(); 3].map(|()| self.local(ValType::F64));
+      out.extend(crate::units::held(factor, locals));
+    } else if !raw {
       out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
     }
     self.exact(count.at, out);

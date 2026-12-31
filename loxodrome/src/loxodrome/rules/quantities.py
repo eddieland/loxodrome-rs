@@ -31,7 +31,7 @@ class Unit(Generic[_Own]):
     symbol: str
 
     def __call__(self, count: float) -> _Own:
-        """Make a quantity. A direct base-unit count can retain fractions."""
+        """Make a quantity. It means the unit times the count, and nothing is rounded."""
         if self.kind.factor(self.symbol) == 1:
             return self.kind.of_base(count)
         return self.kind(count, self.symbol)
@@ -61,6 +61,19 @@ def _checked(value: float) -> float:
             raise _NonfiniteQuantity(_RANGE)
         raise OverflowError(_RANGE)
     return float(value)
+
+
+def _held(count: float, factor: float) -> float:
+    """Base units of a count, as `held` in digest/src/units.rs works them out.
+
+    A count that the unit holds in whole base units gives them without the
+    last bit of a binary product. Any other count keeps its fraction.
+    """
+    base = _checked(count * factor)
+    if not _checked_units.get():
+        return float(whole(base))  # as a rule of the first words always did
+    near = float(round(base))
+    return near if near != base and near / factor == count else base
 
 
 _Map = TypeVar("_Map", "Length", "Duration", "AreaSize", "Speed", "Slope", "Angle")
@@ -105,27 +118,28 @@ class _Reading:
 
 
 class Quantity(_Reading):
-    """A count and its unit, converted to whole base units on construction.
+    """A count and its unit, kept in base units.
 
     Define `units` on a subclass. Each factor gives the number of base
-    units in one named unit. A half rounds away from zero after binary
-    multiplication. An unknown unit raises SchemaError. Arithmetic can
-    retain fractions. Adding or comparing different kinds raises TypeError.
+    units in one named unit. Nothing is rounded on construction, so a
+    recorded number means the unit times that number. A limit rounds, in the
+    way it says. A rule is not built with a written number that its unit
+    cannot hold in whole base units. An unknown unit raises SchemaError.
+    Adding or comparing different kinds raises TypeError.
 
     >>> from loxodrome.rules import m, mm
     >>> (m(1) + mm(25)).count("mm")
     1025.0
     """
 
-    #: What each unit is in the base unit. The base unit has 1. What data brings
-    #: and what a rule writes are rounded to whole base units, so that 30 ft is
-    #: 30 ft on both sides. Take a small one.
+    #: What each unit is in the base unit. The base unit has 1. What a map
+    #: brings with a unit is rounded to whole base units. Take a small one.
     units: ClassVar[dict[str, float]] = {}
 
     __slots__ = ()
 
     def __init__(self, count: float, unit: str) -> None:
-        self._base = _checked(whole(_checked(count * self.factor(unit))))
+        self._base = _held(count, self.factor(unit))
 
     @classmethod
     def of_base(cls: type[_Own], count: float) -> _Own:
@@ -302,7 +316,7 @@ class Length(Quantity):
 
     def __init__(self, count: float, unit: str) -> None:
         super().__init__(count, unit)
-        # Preserve a fraction lost at construction for survey examples.
+        # Preserve the written number for survey examples.
         if self.count(unit) != count:
             self._given = (count, unit)
 

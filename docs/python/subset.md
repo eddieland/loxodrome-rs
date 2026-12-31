@@ -4,6 +4,9 @@ A rule file is ordinary Python. `lox check` runs the examples in Python.
 For {ref}`plain checks <plain-checks>`, it first reads the signature
 and checks the rule with the same reader as the compiler. A plain rule
 can therefore fail to load even if no example takes the offending path.
+`lox check` can miss a computed `pct` reached through a second name for a
+module (`q = lr`), which `lox judge` stops. It refuses an old rule with
+`import *` and a variable called `s`, so import its names one by one.
 
 `lox try` and `lox judge` compile the rule to WebAssembly. The compiler
 knows only part of Python. It compiles the function under `@rule`, the

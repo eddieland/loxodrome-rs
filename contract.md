@@ -83,7 +83,7 @@ they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
-Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
+Stable releases of the Python and npm packages share a version.
 The layout format and core revision below are independent of that number.
 
 Use format 3 for schema layouts, rules and measurements, with core revision 3.
@@ -414,9 +414,17 @@ import leaves those checks alone. The Python judge uses the same choice. A non-f
 including when a helper computes the key. A finite key outside the quantity
 range stops the rule under the new checks.
 
-The two-argument quantity constructor and
-larger units round to whole base units, halfway away from zero. Calling
-a base unit directly, as in `um(0.5)`, preserves a fractional reading.
+A constructor on a recorded or computed number never rounds. Multiply the
+number and the unit factor as f64. Take the nearest whole base count
+instead only if dividing it by the factor gives the very same number, so
+that 1.001 m is 1,001,000 µm. `held` in [the scales](digest/src/units.rs)
+says it for every host. A number written in the source, also as a named
+constant, must have such a whole count. Otherwise refuse the build and
+name the nearest number that has one. A constant worked out by arithmetic,
+as in `deg(360 / 7)`, keeps its fraction like a recorded number. Calling a
+base unit directly, as in `um(0.5)`, may write a fraction. Rules using only
+0.1.1 syntax and operations round to whole base units, halfway away from
+zero, and keep their Wasm instructions.
 
 Two built-in quantities of the same kind divide to give a plain f64.
 For built-in slopes, speeds, areas and angles, both spellings of a unit

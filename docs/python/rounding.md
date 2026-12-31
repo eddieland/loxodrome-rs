@@ -19,14 +19,10 @@ and keep the same unit in settings and reports.
 ## What the height check can still see
 
 In a new example, a millimetre survey accepts `2000.0` and refuses
-`2000.5`. Two steps can lose a fraction before the check.
+`2000.5`. A length keeps its fraction, so the check also refuses a height
+drawn with `mm(2000.0000001)` or with arithmetic on it.
+One step can lose a fraction before the check.
 
-- Python keeps the original count for a height drawn directly with
-  `mm(2000.0000001)`, so the example fails the check. The `Length` itself
-  has already rounded to whole micrometres. Arithmetic such as
-  `mm(2000.0000001) + mm(0)` uses that rounded value and gives 2000 mm.
-  Arithmetic can also produce a fraction. The check sees any fraction
-  that survives, as it does with `Length.of_base(2000000.25)`.
 - A JSON decoder or a floating-point column can round a decimal to
   the nearest representable float. For example, `2000.00000000000001`
   becomes `2000.0` in a double. The check sees only the decoded value.
@@ -37,8 +33,8 @@ In a new example, a millimetre survey accepts `2000.0` and refuses
 ```python
 from loxodrome.rules import Length, mm
 
-assert Length(500.5, "um").count("um") == 501
-assert mm(0.5005).count("um") == 500
+assert Length(500.5, "um").count("um") == 500.5
+assert mm(0.5005).rounded("um").count("um") == 500  # the product falls a hair below
 assert mm(-2.5).rounded("mm").count("mm") == -3
 
 length = mm(3700)
