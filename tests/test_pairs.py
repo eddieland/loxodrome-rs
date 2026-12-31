@@ -9,8 +9,10 @@ import pytest
 from loxodrome.rules import SchemaError, core
 from loxodrome.rules.check import check
 from loxodrome.rules.fuzz import compare
+from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.maps import Layout
 from loxodrome.rules.run import Judge, Map
+from loxodrome.rules.sources import Sources, name_of
 
 from tests.test_plain_build import SCHEMA, compile_rule
 
@@ -56,6 +58,13 @@ ROWS: dict[str, Any] = {
     "crs": "OGC:CRS84",
     "post": [{"id": key, "geometry": [x, 0]} for key, x in [("C", 13500), ("B", 4500), ("A", 0)]],
 }
+
+
+def test_private_build_keeps_the_original_post_class(tmp_path: Path) -> None:
+    park = Path("tests/park")
+    Builds(tmp_path).python(park / "rules/post_load.py", park)
+    rule, _ = compile_rule(tmp_path, LOOP)
+    assert not check(SCHEMA, rule)
 
 
 @pytest.mark.parametrize("source", [LOOP, ONCE, PAIR], ids=["explicit", "once", "pairs"])
@@ -106,7 +115,8 @@ def test_ineligible_pair_kinds(tmp_path: Path, first: str, second: str, why: str
     file = tmp_path / "bad_pair.py"
     file.write_text(source)
     with pytest.raises(ValueError) as refused:
-        core.check_plain(str(file), "tests.park.kinds")
+        files = Sources("tests.park.kinds").files(file)
+        core.check_plain([(name_of(s.path), s.data.decode()) for s in files], "tests.park.kinds")
     assert why in str(refused.value)
     with pytest.raises(SchemaError) as loaded:
         compile_rule(tmp_path, source)

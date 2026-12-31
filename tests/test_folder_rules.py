@@ -558,33 +558,32 @@ PRIVATE = [
 ]
 
 
-def test_one_name_cannot_mean_a_file_and_a_package(
-    garden: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
-) -> None:
-    from loxodrome.rules import SchemaError, core
+def test_package_precedes_a_file_in_every_command(garden: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import core
     from loxodrome.rules.load import Use
 
     monkeypatch.chdir(garden)
     package = Path("words/__init__.py")
     package.parent.mkdir()
-    package.write_text(Path("words.py").read_text().replace("/ swing.seats", "/ 1"))
-    with pytest.raises(SchemaError, match=r"words.py.*words/__init__.py"):
-        Use(Path("."))
-    Path("said.json").write_text("{}")
-    assert core.command("compile", ["rules/a.py", "said.json", "out.wasm"]) == 2
-    message = capfd.readouterr().err
-    assert "words.py" in message and str(package) in message
-    checked = run(garden, "check", ".", code=1)
-    assert "ok " not in checked and "words.py" in checked and str(package) in checked
+    module = Path("words.py")
+    package.write_bytes(module.read_bytes())
+    module.write_text(module.read_text().replace("/ swing.seats", "/ 1"))
+    use = Use(Path("."))
+    rule = use.rule("swing.a")
+    assert "words.__init__" in dict(rule.inputs) and "words" not in dict(rule.inputs)
+    Path("said.json").write_text(rule.said(use.schema))
+    assert core.command("compile", ["rules/a.py", "said.json", "out.wasm"]) == 0
+    assert run(garden, "check", ".").count("ok   ") == 3
+    assert "3 reused" in run(garden, "compile", ".")
     for args in PRIVATE:
-        result = invoke(garden, *args)
-        assert result.returncode and "words/__init__.py" in result.stdout + result.stderr
-    judged = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))
-    assert not judged["builds"] and len(judged["stopped"]) == 3
-    assert all("words.py" in stop["why"] and str(package) in stop["why"] for stop in judged["stopped"])
+        run(garden, *args)
+    assert not judge_both(garden, code=4)["stopped"]
+    package.write_bytes(module.read_bytes())
+    assert run(garden, "check", ".", code=1).count("FAILS") == 3
+    assert len(judge_both(garden)["stopped"]) == 3
 
 
-def test_check_loads_the_edited_words_once(garden: Path) -> None:
+def test_check_loads_words_once_without_editing(garden: Path) -> None:
     calls = garden / "calls"
     calls.write_text("")
     helper = garden / "words.py"
@@ -593,7 +592,7 @@ def test_check_loads_the_edited_words_once(garden: Path) -> None:
     )
     helper.write_text(source + '\nCALLS = Path("calls")\nWROTE = CALLS.write_text(CALLS.read_text() + "x")\n')
     assert run(garden, "check", ".").count("ok   ") == 3
-    assert calls.read_text() == "x" and "import os" not in helper.read_text()
+    assert calls.read_text() == "x" and "import os" in helper.read_text()
     assert "3 reused" in run(garden, "compile", ".")
     assert calls.read_text() == "xx"
 
@@ -678,8 +677,11 @@ def test_check_follows_helpers_outside_the_folder(garden: Path) -> None:
     (yard / "values.py").write_text("from shared.seats import SEATS as SEATS\n")
     rule = yard / "rules/b.py"
     rule.write_text("from yard.values import SEATS\n" + rule.read_text().replace("mm(2_400), 2", "mm(2_400), SEATS"))
+    before = helper.read_bytes()
+    assert "ok    swing.b" in run(garden, "check", "yard", "swing.b")
+    assert helper.read_bytes() == before
+    helper.write_text(helper.read_text().removeprefix("import os\n"))
     checked = run(garden, "check", "yard", "swing.b", code=1)
-    assert "import os" not in helper.read_text().splitlines()
     assert "FAILS swing.b: 7 examples" in checked and "480 mm" in checked
     [stop] = json.loads(run(garden, "judge", "yard", "--map", "map.json", "--json", code=1))["stopped"]
     assert stop["rule"] == "swing.b" and "480 mm" in stop["why"]
@@ -714,10 +716,12 @@ def test_source_names_and_links(garden: Path, monkeypatch: pytest.MonkeyPatch) -
     (garden / "rules/a/b.py").write_bytes(dotted.read_bytes())
     assert "Python name" in run(garden, "check", ".", code=1)
     original = dotted.rename(garden / "one.txt")
+    untouched = original.read_bytes()
     rule.symlink_to("../one.txt")
     helper = garden / "one.py"
     helper.write_text("A=1\n")
-    assert "link to a .py" in run(garden, "check", ".", code=1)
+    assert "ok    swing.a" in run(garden, "check", ".")
+    assert rule.is_symlink() and original.read_bytes() == untouched
     assert helper.read_text() == "A=1\n"
     original.rename(helper)
     before = "import os\nfrom words import draw_swing, room\n" + helper.read_text().replace(
@@ -734,12 +738,20 @@ def test_source_names_and_links(garden: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize("call", ["__import__", "importlib.import_module"])
-def test_no_dynamic_imports(garden: Path, call: str) -> None:
+def test_dynamic_example_imports(garden: Path, call: str) -> None:
     rule = garden / "rules/a.py"
-    rule.write_text("import importlib\n" + rule.read_text() + f'\nMODULE = {call}("words")\n')
-    assert "dynamic imports" in run(garden, "check", ".", code=1)
-    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
-    assert "dynamic imports" in stop["why"]
+    prefix = "import importlib\n" if call.startswith("importlib.") else ""
+    helper = garden / "seating.py"
+    helper.write_text("COUNT = 2\n")
+    read = f'def _seats() -> int:\n    return int({call}("seating").COUNT)\n\n'
+    text = rule.read_text().replace("mm(2_400), 2", "mm(2_400), _seats()")
+    rule.write_text(prefix + text.replace("EXAMPLES =", read + "EXAMPLES ="))
+    assert "ok    swing.a" in run(garden, "check", ".")
+    assert not judge_both(garden, code=4)["stopped"]
+    helper.write_text("COUNT = 5\n")
+    assert "FAILS swing.a" in run(garden, "check", ".", code=1)
+    [stop] = judge_both(garden)["stopped"]
+    assert stop["rule"] == "swing.a" and "480 mm" in stop["why"]
 
 
 def test_only_imported_files(garden: Path) -> None:
@@ -915,25 +927,25 @@ def test_checker_note_follows_compiler_error(garden: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "binding, imported",
+    "binding",
     [
-        pytest.param("def measure(level): return level", False, id="parameter"),
-        pytest.param("def measure(bin):\n    level = bin.level\n    return level", False, id="assignment"),
-        pytest.param("def measure(bins):\n    for level in bins:\n        use(level)", False, id="loop"),
-        pytest.param("def measure(bins): return [level for level in bins]", False, id="comprehension"),
-        pytest.param("def measure(bin):\n    with bin as level:\n        use(level)", False, id="with"),
-        pytest.param("def measure(bin): return (level := bin.level) + level", False, id="walrus"),
-        pytest.param("def measure(bin):\n    match bin:\n        case [level]: return level", False, id="match"),
-        pytest.param("def measure(bin):\n    def level(): return bin.level\n    return level()", False, id="function"),
-        pytest.param("def measure(level):\n    def read(): return level\n    return read()", False, id="closure"),
-        pytest.param("def measure(bin):\n    global level\n    level = max(level, bin.level)", True, id="global"),
-        pytest.param("def measure(bin): return [level for level in range(level)]", True, id="iterable"),
-        pytest.param("def measure(bin):\n    def read(): return level\n    return read()", True, id="nested"),
-        pytest.param("def measure(level=level): return level", True, id="default"),
+        pytest.param("def measure(level): return level", id="parameter"),
+        pytest.param("def measure(bin):\n    level = bin.level\n    return level", id="assignment"),
+        pytest.param("def measure(bins):\n    for level in bins:\n        use(level)", id="loop"),
+        pytest.param("def measure(bins): return [level for level in bins]", id="comprehension"),
+        pytest.param("def measure(bin):\n    with bin as level:\n        use(level)", id="with"),
+        pytest.param("def measure(bin): return (level := bin.level) + level", id="walrus"),
+        pytest.param("def measure(bin):\n    match bin:\n        case [level]: return level", id="match"),
+        pytest.param("def measure(bin):\n    def level(): return bin.level\n    return level()", id="function"),
+        pytest.param("def measure(level):\n    def read(): return level\n    return read()", id="closure"),
+        pytest.param("def measure(bin):\n    global level\n    level = max(level, bin.level)", id="global"),
+        pytest.param("def measure(bin): return [level for level in range(level)]", id="iterable"),
+        pytest.param("def measure(bin):\n    def read(): return level\n    return read()", id="nested"),
+        pytest.param("def measure(level=level): return level", id="default"),
     ],
 )
-def test_scope_of_example_import(binding: str, imported: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Exercise discovery separately, including Python constructs outside the compiled subset.
+def test_scope_of_example_import(binding: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The loader offers the same imports for every binding. The compiler decides which are used.
     from loxodrome.rules.sources import Sources
 
     monkeypatch.chdir(tmp_path)
@@ -942,8 +954,8 @@ def test_scope_of_example_import(binding: str, imported: bool, tmp_path: Path, m
     rule = Path("fill.py")
     rule.write_text(f"from shared import level\n@rule('fill')\n{binding}\nEXAMPLES = [level]\n")
     sources = Sources("kinds")
-    assert [s.path for s in sources.files(rule, before_fixes=True)] == [rule, helper]
-    assert [s.path for s in sources.files(rule)] == ([rule, helper] if imported else [rule])
+    assert [s.path for s in sources.files(rule, typing=True)] == [rule, helper]
+    assert [s.path for s in sources.files(rule)] == [rule, helper]
 
 
 def test_example_import_and_measurement_local(tmp_path: Path) -> None:

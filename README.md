@@ -92,7 +92,7 @@ uv run lox judge . --map data/rows.json --json --record-passes > run.json
 
 In the same uv project, try `uv run lox init mill` and `uv run lox help judge`.
 Run `uv run lox check .` to test Python rules and their compiled examples without a map.
-Ruff can edit [imported helpers](docs/many-rules.md#what-changed) as well as the rules.
+Ruff edits only the selected rule files and leaves [imported helpers](docs/many-rules.md#what-changed) alone.
 See [the command guide](docs/command.md) for shell completion and exit codes.
 
 ## How it works

@@ -37,15 +37,15 @@ Only Python rules get an `ok`. The wheel reports skipped Rust and TypeScript fil
 Use `make judge use=FOLDER map=FILE` in a checkout for other languages.
 A rule failure exits 1 and a setup error exits 2.
 
-Ruff can edit local helpers outside the schema folder. For a symlink it fixes
-a private copy and leaves the target alone. Link only to existing Python files.
-Use Python identifiers before `.py` and keep dots out of folder names along
-the import path. Use import statements instead of `__import__` or `import_module`.
-Keep only one of `words.py` and `words/__init__.py`. A file `shared.py`
-blocks imports below `shared`. A namespace such as `shared/` needs no initializer.
+Ruff checks and fixes the selected rule files. It leaves imported helpers alone.
+For a symlink it fixes a private copy and leaves the target alone.
+Keep dots out of folder names and file stems along the import path.
+If both `words.py` and `words/__init__.py` exist, Python and the compiler
+use the package. A namespace such as `shared/` needs no initializer.
 
 Each load gives Python and the compiler the same sources. After Ruff finishes,
 strict mypy checks those files independently of your mypy settings and `MYPYPATH`.
+Python reports a missing module only when an import runs. Type errors still fail the check.
 Local files named `mypy.py` or `ruff.py` cannot replace the installed tools.
 Helpers used only by examples can use ordinary Python, even when an example
 reads a constant computed by a helper. Rules outside the

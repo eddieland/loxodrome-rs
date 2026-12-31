@@ -357,7 +357,9 @@ def _prepare(
     inputs: dict[Path, list[Path]] = {}
     for file in rules:
         try:
-            inputs[file] = [item.path for item in sources.files(file, before_fixes=True)]
+            group = sources.files(file, typing=True)
+            sources.source(file).author  # Report declaration errors at their original lines.
+            inputs[file] = [item.path for item in group]
         except SyntaxError as error:
             path = relative(Path(error.filename or file))
             errors[file] = f"{path}:{error.lineno}:{error.offset}: {error.msg}"
@@ -388,7 +390,7 @@ def _prepare(
 
     def key() -> str:
         versions = [folder.identity(path) for path in watched]
-        return core.digest(repr((sys.executable, sys.version, versions)).encode())
+        return core.digest(repr((sys.executable, sys.version, versions, rules)).encode())
 
     previous: dict[str, str] = {}
     links: dict[str, str] = {}
@@ -416,7 +418,10 @@ def _prepare(
             dest = Path(tree) / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(sources.source(path).data)
-        ruff = ["ruff", "--config", str(config)]
+        # The rest of the tree is for type resolution only. Helpers belong to the user.
+        changed.intersection_update(inputs)
+        changed.difference_update(sources.unresolved)
+        ruff = ["ruff", "--config", str(config), "--config", f"src = [{json.dumps(str(Path.cwd()))}]"]
         _validate(sorted(changed), diagnostics, tree, *ruff, "format")
         _validate(sorted(changed), diagnostics, tree, *ruff, "check", "--fix", "--output-format", "concise")
         for path in changed:
@@ -426,9 +431,15 @@ def _prepare(
                 if path.absolute() == path.resolve():
                     path.write_bytes(data)
                     current[str(path)] = core.digest(data)
-        # The layout includes a digest of words.py, which Ruff may have edited.
         schema = schema_at(use)
         shutil.copyfile(kinds, Path(tree) / kinds)
+        # Give mypy access to type-only imports without importing or walking them.
+        # A staged package must stay private, including its choice of submodules.
+        for local in Path.cwd().iterdir():
+            if local.stem.isidentifier() and (local.suffix in (".py", ".pyi") or local.is_dir()):
+                dest = Path(tree) / local.name
+                if not dest.exists() and not (Path(tree) / local.stem).exists():
+                    dest.symlink_to(local, target_is_directory=local.is_dir())
         flags = "--config-file=", "--strict", "--explicit-package-bases", "--no-color-output"
         links = {str(p): sources.source(p).data.decode() for p in sources.edited if p.absolute() != p.resolve()}
         checked = json.dumps(dict(key=key(), files=current, links=links))
@@ -501,8 +512,11 @@ def _validate(paths: list[Path], errors: dict[Path, str], tree: str, *command: s
         for line in output.splitlines():
             name, _, message = line.partition(":")
             if name in known and "note:" not in message:
-                errors.setdefault(known[name], line)
                 found = True
+                # Only Python knows whether an import actually runs. Keep all type errors.
+                if command[0] == "mypy" and result.returncode == 1 and message.endswith("[import-not-found]"):
+                    continue
+                errors.setdefault(known[name], line)
             if ('has no attribute "nearest"' in line and "GeoLine" in line) or (
                 '"Ground"' in line and 'expected "Place"' in line
             ):

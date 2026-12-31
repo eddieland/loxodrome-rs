@@ -16,7 +16,7 @@ from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.folder import Folder
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.load import Use, printed
+from loxodrome.rules.load import Use, printed, schema_at
 from loxodrome.rules.sources import Sources, name_of
 
 
@@ -71,22 +71,38 @@ class Builds:
             root, mount = (self.origin, Path()) if original.absolute() == use.absolute() else (original.absolute(), use)
             local = file.absolute().relative_to(root)
             rule = self.sources.source(file)
-            staged = Sources(name_of(use / "kinds.py"))
-            with chdir(root):
-                sources = Sources(name_of(use.relative_to(mount) / "kinds.py"))
-                sources.mount(local, rule)
-                for source in sources.files(local, before_fixes=True, prefix=".".join((*mount.parts, ""))):
-                    dest = target if source.path == local else mount / source.path
-                    self.imports.add(str(source.path))
-                    path = self.root / dest
-                    staged.mount(dest, source)
-                    if not path.exists():
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_bytes(source.data)
+            kinds = name_of(use / "kinds.py")
+            prefix = ".".join((*mount.parts, ""))
+
+            def locate(name: str) -> Path | None:
+                # Resolve in the author's tree and materialize only requested imports.
+                staged_path = Sources.locate(name)
+                if name in (kinds, name_of(target)):
+                    return staged_path
+                with chdir(root):
+                    path = Sources.locate(name.removeprefix(prefix))
+                    if path is None:
+                        return staged_path
+                    dest = mount / path
+                    if path.is_file():
+                        self.imports.add(str(path))
+                        if not (self.root / dest).exists():
+                            (self.root / dest).parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copyfile(path, self.root / dest)
+                    else:
+                        (self.root / dest).mkdir(parents=True, exist_ok=True)
+                    return dest
+
+            staged = Sources(kinds, locate)
+            staged.mount(target, rule)
+            self.imports.add(str(local))
+            (self.root / target).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / target).write_bytes(rule.data)
             if file.parent.name != "rules" and file.with_suffix(".toml").exists():
                 shutil.copyfile(file.with_suffix(".toml"), self.root / target.with_suffix(".toml"))
             with chdir(self.root):
-                self.loaded[target] = Folder(Use(use, target, sources=staged), {})
+                schema = schema_at(use, private=True)
+                self.loaded[target] = Folder(Use(use, target, schema=schema, sources=staged), {})
         return self.loaded[target]
 
     def _make(self, target: str, path: Path, *, explain: bool = False) -> None:

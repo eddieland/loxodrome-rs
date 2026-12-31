@@ -113,13 +113,15 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
       "Supply the rule file first, followed by its imports.",
     ));
   }
-  let mut trees = Vec::new();
-  for (number, (name, source)) in files.iter().enumerate() {
+  if files.len() > 200 {
+    return Err(Problem::new(Span::TOP, "this file is too long for a rule"));
+  }
+  let parse = |number: usize, name: &str, source: &str| {
     let top = Span {
       file: number as u32,
       ..Span::TOP
     };
-    if source.len() > LONGEST || files.len() > 200 {
+    if source.len() > LONGEST {
       return Err(Problem::new(top, "this file is too long for a rule"));
     }
     let source = source.replace("\r\n", "\n");
@@ -135,10 +137,23 @@ pub(crate) fn read(files: &[(String, String)], generated: Option<usize>) -> Resu
     {
       return Err(Problem::new(top, "write the file in UTF-8, and without this line"));
     }
-    trees.push((name.clone(), parse::parse(&source, number as u32)?));
+    parse::module(&source, number as u32, name)
+  };
+  let mut trees = Vec::new();
+  for (number, (name, source)) in files.iter().enumerate() {
+    let tree = match parse(number, name, source) {
+      Ok(tree) => tree,
+      Err(error) if number == 0 || Some(number) == generated => return Err(error),
+      Err(error) => {
+        let mut file = ast::File::default();
+        file.inside.runs.push(error);
+        file
+      }
+    };
+    trees.push((name.clone(), tree));
   }
   let plain = plain::lower(&mut trees[0].1)?;
-  let mut world = World::read(&trees, false, generated)?;
+  let mut world = World::read(&mut trees, false, generated)?;
   world.plain = plain;
   let decorated = trees.swap_remove(0).1.inside.decorated;
   let is_rule = |name: &String| matches!(world.item(0, name), Some(world::Item::Known(name)) if *name == "rule");
@@ -273,7 +288,7 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   let number = trees.len() as u32;
   trees.push((world::KINDS.to_owned(), parse::parse(kinds, number)?));
   names.push("kinds.ts".to_owned());
-  let mut world = World::read(&trees, true, Some(number as usize))?;
+  let mut world = World::read(&mut trees, true, Some(number as usize))?;
   world.names = names;
   for (file, one) in tree["files"].as_array().into_iter().flatten().enumerate() {
     for entry in one["inlined"].as_array().into_iter().flatten() {

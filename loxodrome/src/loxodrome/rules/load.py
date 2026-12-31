@@ -20,7 +20,7 @@ from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, schema_of
-from loxodrome.rules.sources import Sources, name_of
+from loxodrome.rules.sources import Sources, name_of, registered
 
 
 class Loaded:
@@ -205,10 +205,11 @@ def rule_files(
     return [by_name[name] for name in sorted(by_name)]
 
 
-def schema_at(folder: Path) -> Schema:
+def schema_at(folder: Path, *, private: bool = False) -> Schema:
     """Load the folder's schema and generate kinds.py without replacing local edits.
 
     Run from a directory where the generated module can be imported.
+    A private build must not replace the caller's generated classes.
     Invalid schema declarations raise SchemaError. No rule files are loaded.
     """
     file, kinds = folder / "schema.toml", folder / "kinds.py"
@@ -223,10 +224,11 @@ def schema_at(folder: Path) -> Schema:
     stale = previous is None or previous.replace(b"\r\n", b"\n") != content
     if stale:
         _check_previous(kinds, previous)
-    name = _name(kinds)
+    name = name_of(kinds) if private else _name(kinds)
     layout = printed("layout", file)
-    if name in sys.modules and Path(getattr(sys.modules[name], "__file__", "") or "").resolve() == kinds.resolve():
-        schema = schema_of(sys.modules[name])
+    loaded = None if private else sys.modules.get(name)
+    if loaded and Path(getattr(loaded, "__file__", "") or "").resolve() == kinds.resolve():
+        schema = schema_of(loaded)
         if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
@@ -235,8 +237,10 @@ def schema_at(folder: Path) -> Schema:
         module = types.ModuleType(name)
         module.__file__ = str(kinds.absolute())
         exec(compile(text, str(kinds), "exec"), module.__dict__)
-        sys.modules[name] = module
-        schema = schema_of(module)
+        with registered(module):
+            schema = schema_of(module)
+        if not private:
+            sys.modules[name] = module
     schema.layout = layout
     for table in json.loads(schema.layout)["kinds"]:
         for field in table["properties"]:

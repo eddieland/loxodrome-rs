@@ -341,7 +341,7 @@ impl World {
   ///
   /// # Errors
   /// Returns the first [`Problem`] of a file that cannot be read at all.
-  pub fn read(files: &[(String, File)], is_script: bool, generated: Option<usize>) -> Done<Self> {
+  pub fn read(files: &mut [(String, File)], is_script: bool, generated: Option<usize>) -> Done<Self> {
     let mut world = Self {
       is_script,
       generated,
@@ -372,13 +372,19 @@ impl World {
       units: LENGTH.iter().map(|(unit, factor)| ((*unit).into(), *factor)).collect(),
       words: HashMap::new(),
     });
-    for (number, (name, file)) in files.iter().enumerate() {
+    for (number, (name, file)) in files.iter_mut().enumerate() {
       world.names.push(crate::path(name));
       world.scopes.push(HashMap::new());
       let classes = file.classes.iter().map(|class| &class.inside);
       let mut runs = std::iter::once(&file.inside).chain(classes).flat_map(|one| &one.runs);
-      if let Some(problem) = runs.next() {
-        return Err(problem.clone());
+      if let Some(problem) = runs.next().cloned() {
+        if is_script || number == 0 || Some(number) == generated {
+          return Err(problem);
+        }
+        // This helper may serve only the examples. None of its definitions
+        // can be trusted. Report the original error on use of any import.
+        *file = File::default();
+        file.inside.runs.push(problem);
       }
       world.top(number, &file.inside);
     }
@@ -512,11 +518,15 @@ impl World {
     for _ in files {
       for (number, (_, file)) in files.iter().enumerate() {
         for (from, name, _, here) in &file.imports {
-          let there = modules.get(from.as_str()).copied();
+          let Some(&there) = modules.get(from.as_str()) else {
+            continue;
+          };
           if self.blocked.contains(&(number, here.clone())) {
             continue;
           }
-          if let Some(item) = there.and_then(|there| self.scopes[there].get(name)).cloned() {
+          if let Some(problem) = files[there].1.inside.runs.first() {
+            self.scopes[number].insert(here.clone(), Item::Strange(problem.clone()));
+          } else if let Some(item) = self.scopes[there].get(name).cloned() {
             self.scopes[number].insert(here.clone(), item);
           }
         }

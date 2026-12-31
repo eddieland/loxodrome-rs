@@ -87,6 +87,12 @@ struct Parser {
 /// # Errors
 /// Returns the first [`Problem`] that leaves the rest of the file unclear.
 pub fn parse(source: &str, number: u32) -> Read<File> {
+  module(source, number, "")
+}
+
+/// An initializer is named package.__init__, so each leading dot goes up one
+/// component.
+pub fn module(source: &str, number: u32, module: &str) -> Read<File> {
   let mut parser = Parser {
     words: lex(source, number)?,
     at: 0,
@@ -104,7 +110,7 @@ pub fn parse(source: &str, number: u32) -> Read<File> {
         Err(problem) => parser.pass_over(from, problem, &mut file.inside),
       }
     } else if parser.is_word("from") {
-      if let Err(problem) = parser.import(&mut file) {
+      if let Err(problem) = parser.import(&mut file, module) {
         parser.pass_over(from, problem, &mut file.inside);
       }
     } else {
@@ -469,9 +475,24 @@ impl Parser {
   }
 
   /// `from example.playground.schema import Swing, draw_swing`
-  fn import(&mut self, file: &mut File) -> Read<()> {
+  fn import(&mut self, file: &mut File, module: &str) -> Read<()> {
     self.expect("from", "`from … import …`")?;
-    let mut from = self.name("the name of a file")?.0;
+    let mut from = if self.is(".") {
+      let mut parent = module;
+      while self.takes(".") {
+        let Some((above, _)) = parent.rsplit_once('.') else {
+          return self.wrong("this import goes above its package");
+        };
+        parent = above;
+      }
+      if self.is_word("import") {
+        parent.to_owned()
+      } else {
+        format!("{parent}.{}", self.name("the name of a file")?.0)
+      }
+    } else {
+      self.name("the name of a file")?.0
+    };
     while self.takes(".") {
       from.push('.');
       from.push_str(&self.name("the name of a file")?.0);

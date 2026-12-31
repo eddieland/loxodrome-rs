@@ -6,7 +6,7 @@ use std::{env, fs};
 
 use serde_json::Value;
 
-use crate::{Build, Problem, imports, made, made_tree, path};
+use crate::{Build, Problem, made, made_tree, path};
 
 const HELP: &str = "lox-compile [--lines | --explain] [--kinds MODULE] RULE.py SAID.json OUT.wasm [TIMES]
     MODULE is the dotted import name of the generated Python schema.
@@ -78,42 +78,13 @@ pub fn run(args: &[String], sources_read: Option<&[(String, String)]>) -> Result
   write(out, made(files, &said, times, build, generated), shown)
 }
 
-/// The source of a local dotted import, relative to the import root.
+/// Resolve a dotted import like Python. A package precedes a sibling module.
 /// A directory alone can be a namespace package with no code of its own.
-///
-/// # Errors
-/// Refuses competing definitions, including those of a parent package.
-pub fn source_path(name: &str) -> Result<Option<String>, String> {
+pub fn source_path(name: &str) -> Option<String> {
   let stem = name.replace('.', "/");
-  let mut source = None;
-  for part in Path::new(&stem).ancestors().take_while(|p| !p.as_os_str().is_empty()) {
-    let file = part.with_extension("py");
-    let package = part.join("__init__.py");
-    if file.is_file() {
-      if package.is_file() {
-        return Err(format!(
-          "Both {} and {} define the same import. Keep one.",
-          file.display(),
-          package.display()
-        ));
-      }
-      if part != Path::new(&stem) {
-        return Err(format!("{} is a module and cannot contain `{name}`", file.display()));
-      }
-      source = Some(file);
-    } else if part == Path::new(&stem) && package.is_file() {
-      source = Some(package);
-    }
-  }
-  if let Some(file) = &source
-    && file.is_symlink()
-    && !file
-      .canonicalize()
-      .is_ok_and(|target| target.extension().is_some_and(|ext| ext == "py"))
-  {
-    return Err(format!("{} must link to a .py file.", file.display()));
-  }
-  Ok(source.map(|file| file.display().to_string()))
+  [format!("{stem}/__init__.py"), format!("{stem}.py")]
+    .into_iter()
+    .find(|file| Path::new(file).is_file())
 }
 
 /// Check an interpreted rule with the compiler's reader, without emitting a
@@ -155,15 +126,15 @@ fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
     return Err(format!("Give {rule} a Python name before .py."));
   }
   let name = stem.replace('/', ".");
-  source_path(&name)?;
   let mut seen = std::collections::HashSet::from([name.clone()]);
   let mut files = vec![(name, text(rule)?)];
   // The files of the user that it imports, and what those import.
   let mut at = 0;
-  while let Some((_, source)) = files.get(at) {
-    for from in imports(source) {
+  while let Some((name, source)) = files.get(at) {
+    let tree = crate::parse::module(source, at as u32, name).unwrap_or_default();
+    for (from, ..) in tree.imports {
       if seen.insert(from.clone())
-        && let Some(file) = source_path(&from)?
+        && let Some(file) = source_path(&from)
       {
         let name = file.trim_end_matches(".py").replace('/', ".");
         files.push((name, text(&file)?));

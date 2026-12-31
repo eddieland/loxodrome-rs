@@ -18,6 +18,3 @@ known-first-party = ["bench", "example", "kinds", "tests"]
 [lint.per-file-ignores]
 # emit calls its callback immediately, before the loop variable changes.
 "**/rules/*" = ["D100", "B023"]
-# A local helper can be only a re-export.
-"!**/rules/*" = ["D1"]
-"__init__.py" = ["D104"]

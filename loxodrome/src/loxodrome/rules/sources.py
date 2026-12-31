@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import ast
 import builtins
+import importlib
 import os
-import symtable
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dis import get_instructions
 from functools import cache, cached_property
 from importlib.machinery import SourceFileLoader
 from importlib.util import find_spec, resolve_name
-from keyword import iskeyword
 from pathlib import Path
 from types import ModuleType
 from typing import Any, override
@@ -20,6 +20,21 @@ from typing import Any, override
 from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.schema import _MapText
+
+
+@contextmanager
+def registered(module: ModuleType) -> Generator[None]:
+    """Decorators and type hints look up the defining module by name."""
+    name = module.__name__
+    previous = sys.modules.get(name, module)
+    sys.modules[name] = module
+    try:
+        yield
+    finally:
+        if previous is module:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
 
 
 def relative(path: Path) -> Path:
@@ -34,7 +49,7 @@ def relative(path: Path) -> Path:
 
 def name_of(file: Path) -> str:
     """The import name relative to the working directory."""
-    if not file.stem.isidentifier() or iskeyword(file.stem):
+    if "." in file.stem:
         raise SchemaError(f"Give {file} a Python name before .py.")
     if file.is_absolute():
         # A standalone Loaded module may come from outside the import root.
@@ -51,22 +66,11 @@ class Source:
     def __init__(self, file: Path, owner: Sources, data: bytes) -> None:
         self.path, self.owner = file, owner
         self.data = data
-        self.imports: list[ast.Import | ast.ImportFrom] = []
 
     @cached_property
     def tree(self) -> ast.Module:
         """Parse the bytes that will be sent to the compiler."""
-        tree = ast.parse(self.data, filename=str(self.path.absolute()))
-        for node in ast.walk(tree):
-            match node:
-                case ast.Import() | ast.ImportFrom():
-                    self.imports.append(node)
-                case ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name):
-                    if name in ("import_module", "__import__"):
-                        raise SchemaError(
-                            f"{self.path}:{node.lineno}: use import statements instead of dynamic imports."
-                        )
-        return tree
+        return ast.parse(self.data, filename=str(self.path.absolute()))
 
     @cached_property
     def author(self) -> settings.Settings:
@@ -75,49 +79,9 @@ class Source:
 
     @cached_property
     def exports(self) -> set[str]:
-        """A package member takes precedence over a child module of the same name."""
+        """An attribute of a package takes precedence over a child module."""
         code = compile(self.tree, str(self.path), "exec", dont_inherit=True)
         return {op.argval for op in get_instructions(code) if op.opname in ("STORE_NAME", "STORE_GLOBAL")}
-
-    @cached_property
-    def scopes(self) -> dict[tuple[str, int], symtable.SymbolTable]:
-        """Index the top-level scopes once for all rules using this file."""
-        table = symtable.symtable(self.data.decode("utf-8-sig"), str(self.path), "exec")
-        return {(scope.get_name(), scope.get_lineno()): scope for scope in table.get_children()}
-
-    def _reads(self, node: ast.stmt) -> Iterator[str]:
-        if isinstance(node, ast.FunctionDef):
-            scopes = [self.scopes[node.name, node.lineno]]
-            for scope in scopes:
-                yield from (s.get_name() for s in scope.get_symbols() if s.is_global() and s.is_referenced())
-                scopes.extend(scope.get_children())
-            # Defaults, decorators and annotations belong to the enclosing scope.
-            roots = [part for part in ast.iter_child_nodes(node) if not isinstance(part, ast.stmt)]
-        else:
-            roots = [node]
-        for root in roots:
-            yield from (n.id for n in ast.walk(root) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load))
-
-    def referenced(self, member: str | None) -> set[str]:
-        """Follow local definitions from the rule or an imported name, never from EXAMPLES."""
-        pending = [member] if member else []
-        definitions: dict[str, ast.stmt] = {}
-        for node in self.tree.body:
-            if isinstance(node, ast.FunctionDef):
-                definitions[node.name] = node
-                if member is None and node.decorator_list:
-                    pending.append(node.name)
-            elif isinstance(node, ast.Assign | ast.AnnAssign):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                definitions.update((t.id, node) for t in targets if isinstance(t, ast.Name))
-        used = set[str]()
-        for name in pending:
-            if name in used:
-                continue
-            used.add(name)
-            if name in definitions:
-                pending.extend(self._reads(definitions[name]))
-        return used
 
     @cached_property
     def inputs(self) -> list[tuple[str, str]]:
@@ -157,15 +121,16 @@ class Source:
 class Sources:
     """Keep local modules private to a folder load, including their package parents."""
 
-    def __init__(self, kinds: str) -> None:
+    def __init__(self, kinds: str, locate: Callable[[str], Path | None] | None = None) -> None:
         self.kinds = kinds
         self.generated: ModuleType | None = None
         self.modules: dict[str, ModuleType] = {}
         self.failures: dict[str, Exception | SystemExit] = {}
         self._sources: dict[Path, Source] = {}
         self.edited: set[Path] = set()
+        self.unresolved: set[Path] = set()
         # Bind each name once for this load, even if a file moves during import.
-        self.path = cache(self._path)
+        self.path = cache(locate or self.locate)
 
     def source(self, file: Path) -> Source:
         """Keep the bytes and parse tree together until a fix changes them."""
@@ -177,7 +142,6 @@ class Sources:
         """Keep a staged copy's import path and reuse the original parse."""
         source = self._sources[file] = Source(file, self, original.data)
         source.tree = original.tree
-        source.imports = original.imports
 
     def fix(self, file: Path, data: bytes) -> None:
         """Use the edited copy even when the original is a symlink."""
@@ -185,12 +149,9 @@ class Sources:
         self.edited.add(file)
 
     @staticmethod
-    def _path(name: str) -> Path | None:
+    def locate(name: str) -> Path | None:
         """A source file, a namespace directory or an external import."""
-        try:
-            path = core.source_path(name)
-        except ValueError as error:
-            raise SchemaError(str(error)) from None
+        path = core.source_path(name)
         if path:
             return Path(path)
         directory = Path(*name.split("."))
@@ -198,61 +159,58 @@ class Sources:
             return directory
         return None
 
-    def files(self, rule: Path, *, before_fixes: bool = False, prefix: str = "") -> list[Source]:
-        """Follow local imports once per name, without executing any code."""
+    def files(self, rule: Path, *, typing: bool = False) -> list[Source]:
+        """Offer the compiler every top-level from-import. Never guess which names matter."""
         root = name_of(rule)
         if rule.is_symlink() and not rule.is_file():
             raise SchemaError(f"{rule} must link to an existing .py file.")
-        pending: list[tuple[str, str | None]] = [(root, None)]
-        seen = set[tuple[str, str | None]]()
-        files: dict[Path, Source] = {}
-        for name, member in pending:
-            if (name, member) in seen:
+        names = [root]
+        seen = set[str]()
+        files = []
+        for name in names:
+            if name in seen or (typing and name == self.kinds):
                 continue
-            seen.add((name, member))
+            seen.add(name)
             parent = name.rpartition(".")[0]
-            # Python executes parent initializers. Only an explicit import
-            # from a package makes its initializer a compiler input.
-            if parent and before_fixes:
-                pending.append((parent, None))
-            if before_fixes and name == self.kinds:
+            if typing and parent:
+                names.append(parent)
+            path = rule if name == root else self.path(name)
+            if not path or path.is_dir():
                 continue
-            file = rule if name == root and rule.is_absolute() else self.path(name)
-            if not file:
-                # Do not let an unused, missing import disappear through F401.
-                if before_fixes and not parent and find_spec(name) is None:
-                    raise SchemaError(f"No module named {name!r}")
-                continue
-            if file.is_dir():
-                continue
-            source = self.source(file)
-            files[file] = source
+            source = self.source(path)
+            files.append(source)
             if name == self.kinds:
                 continue
-            source.author  # Parse imports and settings before executing the decorator.
-            package = name if file.name == "__init__.py" else parent
-            used = None if before_fixes else source.referenced(member)
-            for node in source.imports:
-                if isinstance(node, ast.Import):
-                    if before_fixes:
-                        pending.extend((item.name.removeprefix(prefix), None) for item in node.names)
-                    continue
-                origin = resolve_name("." * node.level + (node.module or ""), package).removeprefix(prefix)
-                if used is not None:
-                    if node in source.tree.body:
-                        pending.extend((origin, item.name) for item in node.names if (item.asname or item.name) in used)
-                    continue
-                pending.append((origin, None))
-                if origin != self.kinds and (path := self.path(origin)):
-                    if path.is_dir() or path.name == "__init__.py":
-                        defined = set() if path.is_dir() or path == file else self.source(path).exports
-                        pending.extend(
-                            (f"{origin}.{item.name}", None) for item in node.names if item.name not in defined
-                        )
-        return list(files.values())
+            package = name if path.name == "__init__.py" else parent
+            for node in source.tree.body:
+                if isinstance(node, ast.ImportFrom):
+                    origin = resolve_name("." * node.level + (node.module or ""), package)
+                    names.append(origin)
+                    if (
+                        typing
+                        and origin != self.kinds
+                        and (base := self.path(origin))
+                        and (base.is_dir() or base.name == "__init__.py")
+                    ):
+                        # An initializer can create its own exports by importing submodules.
+                        defined = set() if base.is_dir() or base == path else self.source(base).exports
+                        for item in node.names:
+                            child = f"{origin}.{item.name}"
+                            if item.name not in defined and self.path(child):
+                                names.append(child)
+                elif typing and isinstance(node, ast.Import):
+                    for item in node.names:
+                        names.append(item.name)
+                        first = item.name.partition(".")[0]
+                        if not self.path(first) and find_spec(first) is None:
+                            # Leave a missing import for Python to diagnose before Ruff can erase it.
+                            self.unresolved.add(path)
+        return files
 
     def load(self, file: Path) -> ModuleType:
         """Import a local file, retaining the original Python diagnostic."""
+        if file.is_symlink() and not file.is_file():
+            raise SchemaError(f"{file} must link to an existing .py file.")
         try:
             return self.module(name_of(file))
         except SchemaError:
@@ -288,31 +246,34 @@ class Sources:
         if package:
             module.__path__ = [str(Path(*name.split(".")).absolute())]
         if not path.is_dir() and module is not self.generated:
-            # Decorators such as dataclass look up the defining module while
-            # its body runs. Local imports always use this load's own table.
-            previous = sys.modules.get(name, module)
-            sys.modules[name] = module
             try:
-                self.source(path).execute(module)
+                with registered(module):
+                    self.source(path).execute(module)
             except (Exception, SystemExit) as error:
                 self.failures[name] = error
                 del self.modules[name]
                 raise
-            finally:
-                if previous is module:
-                    sys.modules.pop(name, None)
-                else:
-                    sys.modules[name] = previous
         if above:
             setattr(above, child, module)
         return module
 
     def _import(
-        self, name: str, globals: dict[str, Any], locals: dict[str, Any], fromlist: Sequence[str] | None, level: int
+        self,
+        name: str,
+        globals: dict[str, Any] | None = None,
+        locals: dict[str, Any] | None = None,
+        fromlist: Sequence[str] | None = None,
+        level: int = 0,
     ) -> ModuleType:
         if level:
-            name = resolve_name("." * level + name, globals["__package__"])
+            name = resolve_name("." * level + name, (globals or {})["__package__"])
         if not self.path(name):
+            if name == "importlib":
+                # Dynamic imports must see this load's modules and source bytes too.
+                library = ModuleType(name)
+                vars(library).update(vars(importlib))
+                vars(library)["import_module"] = self._dynamic
+                return library
             return builtins.__import__(name, globals, locals, fromlist)
         module = self.module(name)
         if not fromlist:
@@ -320,9 +281,15 @@ class Sources:
         if hasattr(module, "__path__"):
             for member in fromlist:
                 full = f"{name}.{member}"
-                if not hasattr(module, member) and self.path(full):
+                if full in self.modules or (not hasattr(module, member) and self.path(full)):
                     self.module(full)
         return module
+
+    def _dynamic(self, name: str, package: str | None = None) -> ModuleType:
+        name = resolve_name(name, package)
+        if not self.path(name):
+            return importlib.import_module(name)
+        return self.module(name)
 
 
 def _receiver(value: object) -> object:

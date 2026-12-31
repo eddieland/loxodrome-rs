@@ -248,7 +248,7 @@ def test_guide_examples(tmp_path: Path) -> None:
     assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]
 
 
-def test_plain_check_and_build_share_the_edited_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plain_check_and_build_share_the_original_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from loxodrome.rules import build
 
     source = (PLAIN / "post_load.py").read_text().replace("count = 0", "count = ZERO")
@@ -263,7 +263,7 @@ def test_plain_check_and_build_share_the_edited_helper(tmp_path: Path, monkeypat
 
     def check_once(files: list[tuple[str, str]], kinds: str) -> None:
         check_plain(files, kinds)
-        assert dict(files)["counter"].strip() == "ZERO = 0"
+        assert dict(files)["counter"] == "import os\nZERO=0\n"
         checked.append(files)
         # Neither Python nor the compiler may reopen a helper after the source check.
         counter.unlink()

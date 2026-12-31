@@ -229,8 +229,8 @@ mod rules {
   }
 
   #[pyfunction]
-  fn source_path(name: &str) -> PyResult<Option<String>> {
-    rule_compiler::command::source_path(name).map_err(PyValueError::new_err)
+  fn source_path(name: &str) -> Option<String> {
+    rule_compiler::command::source_path(name)
   }
 
   #[pyfunction]
