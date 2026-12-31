@@ -72,9 +72,12 @@ it each worker of `--jobs` keeps its answers in memory.
 * It takes longer: 13.0 s instead of 8.9 s for one million rows in 120 MiB on a
   fast local disk. A slow disk, or rules that jump across the map, can take
   much longer.
-* A JSON map that needs the general reader still needs many times its size in
-  memory. A row with a defect, a `covers` window or `units` after the tables
-  are enough for that. Mend the row, put `units` first, or use a packed map.
+* Rows with defects, a `covers` window and `units` after the tables need no more
+  memory than a sound map. An id on two rows makes the reader start again, and
+  so do late `units`. What still takes many times the size of the file is a
+  map that is refused as a whole, such as a file that was cut off, or one with
+  a `removed` list. If most rows have a defect or a gap, their findings and
+  gaps can need more than the map. Use `--spill` for these.
 * `--keep`, `--text` output, `lox watch` and a map opened in Python or in a
   page keep what they hold in memory.
 

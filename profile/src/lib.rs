@@ -54,6 +54,7 @@ pub mod literals;
 mod look;
 mod measure;
 mod report;
+pub mod set;
 mod stack;
 mod table;
 mod words;
