@@ -11,6 +11,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 - `Pass()`, `Fail("not signed")` and `Skip("short ride")` for questions without a number, in Python, Rust and TypeScript. `--record-skips` lists what was skipped and why.
 - Rules about two neighbours with `each=pairs(Post, within=m(2))`. Each pair is judged once.
 - [Units](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/units.md) for slopes, speeds, areas, turns and bearings, and [heights](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/heights.md) that cannot be mistaken for lengths. Both are for plain checks in Python.
+- In a plain check a number that the rule gives a unit, such as `mm(post.depth_mm)`, keeps every digit, and only the limit rounds. A rule in the old style rounds it as before, so a rewrite can change a verdict close to a limit. The guide says [how to keep the old answer](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/rewrite-0.2.md#a-recorded-number-that-gets-its-unit-in-the-rule).
 
 **New in the command**
 - `lox fuzz` goes on until it has reached every exception of a rule, as far as its time allows, and names those it did not reach.

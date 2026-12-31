@@ -53,6 +53,12 @@ the limits. The new form has no words for these.
   of its name. Write `round_to=mm(1)` for `_mm` and `round_to=m(1)` for `_m`.
   With a quantity of the schema write one of its units, `Weight(1, "kg")`
   for `_kg`. Use `exact=True` only if the old rule or `[comparison]` in its file did.
+- **A recorded number with a unit.** `mm(post.depth_mm)` and `Weight(bin.load_kg, "kg")`
+  rounded the number to the smallest unit of the kind. In a rule that returns
+  `Result` they keep every digit. Add `.rounded("um")` to a length and
+  `.rounded("kg")`, the smallest unit in the schema, to a quantity of your own.
+  Round each number, not the sum. A field with a unit in the schema, such as
+  `bin.level`, needs nothing.
 - **Order.** The limit from `limit=` comes first in the signature. Read the
   values in the old order. The first one missing names the gap.
 - **Pin.** No `.at(…)` before means no `at=` now. Never measure to the pin.

@@ -3,6 +3,10 @@ version = 1
 crs = "OGC:CRS84"
 limits_by = ["staffed"]
 
+[quantity.Weight]
+about = "How heavy something is."
+units = { kg = 1 }
+
 [kind.Post]
 about = "A post in the ground."
 
@@ -36,6 +40,10 @@ about = "What holds it up."
 [kind.Frame.has_sign]
 holds = "yes or no"
 about = "Does a sign hang on it?"
+
+[kind.Frame.load_kg]
+holds = "number"
+about = "What hangs on it, in kilograms."
 
 [kind.Pit]
 about = "Where a ride ends."

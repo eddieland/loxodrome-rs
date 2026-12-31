@@ -14,7 +14,7 @@ import pytest
 
 GUIDE = Path("docs/rewrite-0.2.md")
 PARK = Path("tests/rewrite")
-KINDS = ("Chute", "Frame", "Permit", "Pit", "Post")
+KINDS = ("Chute", "Frame", "Permit", "Pit", "Post", "Weight")
 PAIR = re.compile(r"^Old\n\n```python\n(.*?)^```\n\nNew\n\n```python\n(.*?)^```\n", re.S | re.M)
 
 
@@ -124,6 +124,104 @@ def test_only_the_new_rules_name_their_skips(place: Path) -> None:
     assert {one["reason"] for one in json.loads(text)["skipped"]} >= {"short ride"}
     text = lox(place / "before", "judge", ".", "--map", "../map.json", "--record-skips", "--json", status=4)
     assert not json.loads(text)["skipped"]
+
+
+# Remove this once units are on main. Until then both forms round.
+needs_units = pytest.mark.skipif(not hasattr(loxodrome.rules, "pct"), reason="the new form rounds until units are here")
+
+
+def findings(folder: Path) -> dict[str, float]:
+    text = lox(folder, "judge", ".", "--map", "../map.json", "--json", status=4)
+    said = json.loads(text)
+    assert not said["problems"] and not said["stopped"]
+    return {one["key"]: one["measured"] for one in said["findings"]}
+
+
+@needs_units
+def test_a_rewrite_that_keeps_every_digit_changes_a_verdict(place: Path) -> None:
+    folder = place / "digits"
+    (folder / "rules").mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", folder)
+    text = (place / "park" / "rules" / "frame_load.py").read_text()
+    kept = '.rounded("kg")'
+    assert text.count(kept) == 1
+    text = text.replace(kept, "").replace("load_kg=200.4)", "load_kg=200.0)")
+    text = text.replace('Weight(201, "kg")', 'Weight(401, "kg") / 2')
+    (folder / "rules" / "frame_load.py").write_text(text)
+    was = {key: n for key, n in findings(place / "before").items() if key.startswith("frame.load/")}
+    assert was == {"frame.load/M": 201, "frame.load/O": 201, "frame.load/R": 320}
+    assert findings(folder) == {
+        "frame.load/L": 200.4,
+        "frame.load/M": 200.5,
+        "frame.load/O": 200.6,
+        "frame.load/R": 320,
+    }
+
+
+DIGITS = '''from loxodrome.rules import AtMost, Example, Length, Measured, Result, check, draw, fails, limit, mm, rule
+from kinds import Frame, Weight
+
+
+@rule("frame.digits", version=1, severity="error"{old})
+def digits(frame: Frame{new}) -> {gives}:
+    """Show the reading."""
+    return {answer}
+
+
+EXAMPLES = [
+    Example("Nothing", [draw(Frame, "F", [(0, 0), (2, 0)], load_kg=0.0)]),
+    Example("Something", [draw(Frame, "F", [(0, 0), (2, 0)], load_kg=700.0)], fails("F", {seven}, at=(0, 0))),
+]
+'''
+
+
+@needs_units
+def test_the_table_of_recorded_numbers(place: Path, tmp_path: Path) -> None:
+    [table] = re.findall(r"^\| Recorded \|.*\n\| --- .*\n((?:\|.*\n)+)", GUIDE.read_text(), re.M)
+    rows = [[one.strip(" `") for one in row.strip("|\n").split("|")] for row in table.splitlines()]
+    assert len(rows) == 4
+    whole = json.loads((PARK / "map.json").read_text())
+    whole["frame"] = [
+        {"id": f"F{i}", "geometry": [[0, 0], [17986, 0]], "load_kg": float(row[0])} for i, row in enumerate(rows)
+    ]
+    (tmp_path / "map.json").write_text(json.dumps(whole))
+
+    def readings(way: str, written: str, exact: bool = True, most: int = 0) -> dict[str, float]:
+        kind, word, unit = ("Weight", "kg", 'Weight({}, "kg")') if "Weight" in written else ("Length", "mm", "mm({})")
+        reading = written.replace("n", "frame.load_kg", 1)
+        words = dict(old="", new="", gives="Result", answer=f"check({reading} <= max_{word})", seven=unit.format(700))
+        if way == "old":
+            words |= dict(gives="Measured", answer=f"Measured({reading})")
+            words["old"] = f', limit=AtMost("max_{word}", {kind}, value={most}, exact={exact}, why="Show it")'
+        else:
+            how = "exact=True" if exact else f"round_to={unit.format(1)}"
+            words["new"] = f', max_{word}: AtMost[{kind}] = limit({unit.format(most)}, {how}, why="Show it")'
+        folder = tmp_path / f"{way}_{word}_{exact}"
+        if not folder.exists():
+            (folder / "rules").mkdir(parents=True)
+            shutil.copy(PARK / "schema.toml", folder)
+        (folder / "rules" / "digits.py").write_text(DIGITS.format(**words))
+        return {key.removeprefix("frame.digits/"): n for key, n in findings(folder).items()}
+
+    for i, (_, written, old, new) in enumerate(rows):
+        assert readings("old", written)[f"F{i}"] == float(old), written
+        assert readings("new", written)[f"F{i}"] == float(new), written
+        least = "kg" if "Weight" in written else "um"
+        assert readings("new", f'{written}.rounded("{least}")')[f"F{i}"] == float(old), written
+    # The last row against 5 mm, rounded to whole ones: the old form comes to 6, the new one to 5.
+    assert readings("old", "mm(n)", False, 5)["F3"] == 6
+    assert "F3" not in readings("new", "mm(n)", False, 5)
+
+
+@pytest.mark.parametrize(("kind", "unit"), [("Slope", "pct"), ("Duration", "s"), ("Speed", "m/s")])
+def test_a_column_holds_only_the_kinds_of_the_last_release(tmp_path: Path, kind: str, unit: str) -> None:
+    text = (PARK / "schema.toml").read_text()
+    text += f'\n[kind.Chute.grade]\nholds = "{kind}"\nunit = "{unit}"\nabout = "How steep."\n'
+    (tmp_path / "schema.toml").write_text(text)
+    result = subprocess.run(
+        [Path(sys.executable).parent / "lox", "check", ".", "--text"], cwd=tmp_path, text=True, capture_output=True
+    )
+    assert result.returncode and f'holds "{kind}"' in result.stdout + result.stderr
 
 
 def fuzz(root: Path, rule: str, status: int) -> dict[str, Any]:

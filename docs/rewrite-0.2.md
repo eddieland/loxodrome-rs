@@ -125,6 +125,70 @@ def chute_rope(
 Any other step, such as `round_to=mm(5)`, changes verdicts. Do that later,
 as a change of its own.
 
+### A recorded number that gets its unit in the rule
+
+This can change a verdict close to a limit. No message warns you, and the
+reports show it only if the map has such a number. It is about a bare number
+of the map that the rule gives a unit, as in `mm(post.depth_mm)`. A field that
+has its unit in the schema, such as `post.depth`, reads the same in both forms.
+
+The old form rounds such a number at once, to the smallest unit of its kind.
+That is the micrometre for a length, and the unit that counts 1 for a quantity
+of your schema. The new form keeps every digit, and only the limit rounds.
+Here `Weight` has the units `{ kg = 1 }`.
+
+| Recorded | Written | Old reading | New reading |
+| --- | --- | --- | --- |
+| 200.4 | `Weight(n, "kg")` | 200 | 200.4 |
+| 600.4 | `mm(n)` | 600.4 | 600.4 |
+| 5.0004 | `mm(n)` | 5 | 5.0004 |
+| 5.4996 | `mm(n)` | 5.5 | 5.4996 |
+
+At an exact limit of 200 kg the first one passes in the old form and fails in
+the new one. With `round_to=mm(1)` and a limit of 5 mm the last one fails in the
+old form, which rounds twice, to 5.5 and then to 6. The new form rounds once,
+to 5, and passes.
+
+**To keep the old answer, round to the smallest unit yourself.** Write
+`.rounded("kg")` here and `.rounded("um")` after `mm(…)`, `meters(…)` or
+`Length(…)`.
+
+Old
+
+```python
+@rule(
+    "frame.load",
+    version=1,
+    severity="error",
+    limit=AtMost("max_load_kg", Weight, value=200, exact=True, why="The hooks bend"),
+)
+def frame_load(frame: Frame) -> Measured:
+    """Do the hooks hold what hangs on the frame?"""
+    return Measured(Weight(frame.load_kg, "kg"))
+```
+
+New
+
+```python
+@rule("frame.load", version=1, severity="error")
+def frame_load(
+    frame: Frame, max_load_kg: AtMost[Weight] = limit(Weight(200, "kg"), exact=True, why="The hooks bend")
+) -> Result:
+    """Do the hooks hold what hangs on the frame?"""
+    return check(Weight(frame.load_kg, "kg").rounded("kg") <= max_load_kg)
+```
+
+The full reading is often the better one. Take the `.rounded("kg")` out later,
+as a change of its own with a new version.
+
+- **Several readings.** The old form rounds each number before you add or
+  compare it, so round each one, not the sum.
+- **Helpers.** A helper follows the rule that calls it. With `.rounded(…)` inside
+  it answers an old rule and a new one alike.
+- **Written numbers.** A new rule refuses `mm(1.0004)`, and `mm(10 / 7)` in a
+  constant. The old form took the nearest micrometre, so write
+  `Length(1000, "um")` and `Length(1429, "um")` to keep that.
+
 ### Several limits, a setting and a skip
 
 Old
@@ -740,6 +804,8 @@ Nothing stops these. Only the comparison of the reports shows them.
 - Two limits in the other order. The finding names the other one.
 - Two readings in the other order. The gap names the other thing.
 - `exact=True` where the old rule rounded, or the other way round.
+- `mm(post.depth_mm)` or `Weight(frame.load_kg, "kg")` without `.rounded(…)`. The new
+  form [keeps digits](#a-recorded-number-that-gets-its-unit-in-the-rule) that the old one rounded away.
 - `Skip` for a gap, or `Gap` for a skip.
 - `at=` where the old rule had no pin.
 - `emit(frame, check(…))` where the old rule had a `lambda`. A gap on one
@@ -748,7 +814,7 @@ Nothing stops these. Only the comparison of the reports shows them.
 
 ## Units and heights
 
-<!-- A sketch until units.md and heights.md are on main. Then link both and build a block for each. -->
+<!-- Units are settled, heights are a sketch. Link units.md and heights.md once both are on main. -->
 
 Slopes, speeds, areas, turns, bearings and heights are kinds of their own in
 0.2.0. An old rule that counts millimetres for each metre goes on as a count.
@@ -761,3 +827,7 @@ Slopes, speeds, areas, turns, bearings and heights are kinds of their own in
 - **A slope is a change of its own.** `slope(fall, run)` does not round to a whole
   millimetre for each metre, so verdicts at the limit can move. Rewrite first,
   compare, then change the kind with a new name, a new unit and a new version.
+- **A column of the map holds what it held in 0.1.1.** With a unit that is
+  `Length` or a quantity of your own, and no slope, area, speed, angle, bearing or
+  duration. For a slope record a plain number, `holds = "number"`, and write
+  `pct(chute.grade)` in the rule. That keeps every digit.
