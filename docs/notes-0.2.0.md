@@ -14,6 +14,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 - In a plain check a number that the rule gives a unit, such as `mm(post.depth_mm)`, keeps every digit, and only the limit rounds. A rule in the old style rounds it as before, so a rewrite can change a verdict close to a limit. The guide says [how to keep the old answer](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/rewrite-0.2.md#a-recorded-number-that-gets-its-unit-in-the-rule).
 
 **New in the command**
+- `lox check` now says `ok` only for a Python rule that `lox judge` takes too: it type checks and compiles each rule as well as running its examples. A rule that passed in 0.1.1 can therefore fail in `lox check` now, where `lox judge` would have set it aside. If your CI runs it, expect that and a longer first run. It leaves your files as they are, while `lox try` and `lox judge` can still tidy them with Ruff.
 - `lox fuzz` goes on until it has reached every exception of a rule, as far as its time allows, and names those it did not reach.
 - `LOX_PAGING=always` lets `lox judge` work on a map [larger than the memory](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/large-maps.md#when-the-map-is-larger-than-the-memory), on 64-bit Linux.
 - `lox init` starts with a plain check.
@@ -29,7 +30,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 - A forbidden band and a count that stops at the edge of the survey have only the old form.
 - `lox fuzz` against a compiled old rule counts a new `Skip` as a difference. The guide has a way round it.
 - Do not give a helper file and a folder the same name, such as `words.py` beside `words/`. Python reads the folder and `lox judge` the file, so a rule can pass wrongly.
-- `lox check` runs a rule as plain Python. Use `lox try` to see that it also compiles.
+- `lox check` compiles a rule but runs its examples as Python only. `lox try` and `lox judge` run them in the compiled rule too.
 - Two lines that touch only at a tip can measure about a billionth of a micrometre apart in place of zero. Only a rule that compares the full number with exactly zero sees it.
 - Do not save a rule or its helpers while `lox judge` builds them. Two runs that both refresh `kinds.py` at the same moment can stop one of them; run it again.
 - No Windows yet. Wheels for Linux (Intel and ARM) and Macs with Apple silicon, Python 3.12 to 3.14.

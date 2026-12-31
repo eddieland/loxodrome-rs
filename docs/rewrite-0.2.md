@@ -630,9 +630,10 @@ lox judge . --map ../map.json --record-passes --json > ../before.json
 **2. Rewrite one file** in `park/`. Leave the id, the version, the names of
 the numbers and the examples alone. Do not improve the rule on the way.
 
-**3. Check, then try the examples.** `lox check` reads the source and names
-the line of a mistake. `lox try` builds the rule and runs its examples.
-Both can tidy the file with Ruff.
+**3. Check, then try the examples.** `lox check` names the line of a mistake,
+runs the examples as Python and compiles the rule, without changing a file.
+`lox try` also runs the examples in the compiled rule and tries the map. It can
+tidy the file with Ruff.
 
 ```sh
 cd park

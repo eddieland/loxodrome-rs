@@ -87,8 +87,9 @@ lox judge . --map map.json --record-passes --json > before.json
 lox compile rules/bin_fill.py --out old/bin_fill.wasm
 ```
 
-Rewrite one file. The first command here names the line of a mistake, the
-second runs the examples. Then judge the same map again.
+Rewrite one file. The first command here names the line of a mistake and
+compiles the rule. The second runs the examples in the compiled rule and can
+tidy the file. Then judge the same map again.
 
 ```sh
 lox check .
