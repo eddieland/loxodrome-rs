@@ -1142,6 +1142,11 @@ def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
     same("judge . --map map.json --text", 4)
     assert "Finding" in same("explain bin.fill/B . --map map.json --text", 0)
     same("report . --map map.json --time now --out page.html", 4)
+    # A comment gives a source no id. Without its module nobody knows it.
+    pair.write("rules/bin_low.ts", b"// Stricter than `bin.fill`\n" + FOREIGN.replace("bin.fill", "bin.low").encode())
+    said = same("explain bin.fill/B . --map map.json --text", 0)
+    assert said.startswith("Finding") and said.count("Not compiled: rules/bin_low.ts. This answer") == 1
+    assert '"files": [' in same("explain bin.fill/B . --map map.json --json", 0)
 
 
 @pytest.mark.parametrize("start", ["exec ", ""])
