@@ -26,6 +26,12 @@ Rebuild the layout, rules, measurements and hosts together for survey windows an
 
 ## Recover a refused build
 
+Look up the `code` beside the explanation in `stopped`. A changed
+playground layout gives `M005`. Changed words give `M006`. Run
+`lox help M006` to see an example and the repair. For a source check,
+read `cli.problems[].code`. A change to the wording leaves the
+[code](https://github.com/eddieland/loxodrome-rs/blob/main/docs/codes.md) alone.
+
 Read the refusal in [rule.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rule.rs). Start with the schema and helper files the program actually opened. Rebuild the measurements first, regenerate the layout with those editions present, then rebuild the calling rules and check their examples. In the park, `make measures` builds the measurements. The [[tour|A tour]] command does that step too. Never repair just the number in the JSON.
 
 The trade is extra builds for a simple check. A harmless comment in a helper can invalidate a rule. The [digest algorithm](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-digest-is) detects mix-ups. It cannot tell who built a module or prove that its code is honest.

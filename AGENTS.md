@@ -23,6 +23,9 @@ Use `nearest_pin` only to choose where to point.
 Read [the command guide](docs/command.md) for output selection and exits.
 Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
 Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
+Match the [diagnostic code](docs/codes.md) on each check problem,
+stop or gap, including those under `tried`. For example, run `lox help G001`
+to find out what a missing value means. Older reports can lack codes.
 The old local `--json` on judge still writes the portable report.
 
 ## Where to start

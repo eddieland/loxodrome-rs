@@ -1021,9 +1021,19 @@ Source runs of `lox judge` add `map_digest`, the same digest over the exact byte
 
 The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/louvre.md) can show different samples of the results. Both count the whole run.
 
+Every `lox check` problem in `cli.problems` has a string `code` beside
+`message`. In a judgement each `stopped` entry has a `code` beside `why`,
+including under `tried`. A single entry combining several explanations
+uses the first failure's code. Keep the complete sentence. End the text
+diagnostic with the code in square brackets. Look up that code with
+`lox help CODE`. Keep published codes and their meanings permanently.
+
 A gap adds a stable string `code` beside `reason`. Keep `about` and
 `cause` unchanged. A job without a verdict also carries its code beside
-the reason, derived on join from that reason. No code changes a key,
+the reason, derived on join from that reason. For a stopped job, `code`
+explains the missing verdict and `stop_code` identifies the rule failure.
+The optional `stop_check` covers the latter and the original reply check.
+A worker predating these fields gives `S026` on join. No code changes a key,
 the sort order, a guest reason number or the format. See the
 [code list](docs/codes.md). Accept older reports without these fields.
 

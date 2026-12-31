@@ -11,6 +11,13 @@ Match a gap by its [code](codes.md) or its existing `reason`. Run
 `cause`, the key of the finding that blocked the comparison. Older
 reports can lack `code`. The same fields apply under `tried`.
 
+If the park rule stops, read `stopped[].code` beside `why`. For example,
+`S022` means the rule used up its native step allowance. An explicit
+step cap also gives a `G016` gap for the whole rule. In text, look at
+the end of the line for `[S022]`. In a source check, read
+`cli.problems[].code` beside `message`. A single entry with several
+errors keeps the whole explanation and the code of the first error.
+
 Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
