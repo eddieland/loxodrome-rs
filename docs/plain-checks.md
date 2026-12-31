@@ -3,6 +3,7 @@
 Put the map subjects first, then the numbers. A limit tells the engine how to
 compare a reading. A setting gives the rule a value it can use in ordinary
 Python. These are the checks for the [park chute](../tests/plain/rules/chute_run.py).
+To bring a rule from 0.1.1 to this form, see [old and new side by side](rewrite-0.2.md).
 
 ```python
 from loxodrome.rules import AtMost, Height, Length, Result, Skip, check, height_at, limit, mm, rule, setting

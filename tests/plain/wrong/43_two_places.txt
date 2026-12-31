@@ -1,6 +1,6 @@
 # numbers in the signature and in a .toml file
 # beside it, a .toml file with: max_tether_mm = 1500
-# line 15: max_tether_mm has a number here, and there is a .toml file beside the rule. Keep the numbers in one place
+# line 15: max_tether_mm has a number here, and there is a .toml file beside the rule. Keep one. Either move all of the file here and delete it, an except as exceptions=[When({"age_group": "toddlers"}, limits={"max_gap_mm": mm(200)})] on @rule. Or write limit(round_to=mm(1)) and leave number, range and why to the file
 # seen by mypy: no
 from loxodrome.rules import Length, mm
 

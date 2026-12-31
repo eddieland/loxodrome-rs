@@ -1,0 +1,5 @@
+FRAME = draw(Frame, "F", [(0, 0), (5, 0)])
+EXAMPLES = [
+    Example("One", [FRAME, draw(Post, "P", [(0.5, 0)])]),
+    Example("Two", [FRAME, draw(Post, "P", [(0.5, 0)]), draw(Post, "Q", [(-0.5, 0)])], fails("F", 2, at=(0, 0))),
+]

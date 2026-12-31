@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from tests.test_console import OLD_FORM
+
 LEVEL = 'try:\n    level = int("800")\nexcept ValueError:\n    level = 0\n'
 DEPTH = '''
 class Depth(Quantity):
@@ -140,7 +142,8 @@ def prepare(folder: Path, case: Case, tool: list[str]) -> None:
     folder.mkdir(exist_ok=True)
     run(folder, "init", tool=tool)
     rule = folder / "rules/bin_fill.py"
-    text = rule.read_text().replace("mm(800)", f"mm({case.example})", 1)
+    examples = rule.read_text()[rule.read_text().index("EXAMPLES =") :]
+    text = (OLD_FORM + examples).replace("mm(800)", f"mm({case.example})", 1)
     header, _, definitions = case.imports.partition("\n\n")
     text = header + "\n" + text.replace("@rule(", definitions + "\n@rule(")
     rule.write_text(text.replace("return Measured(bin.level)", case.body))

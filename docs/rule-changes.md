@@ -4,6 +4,8 @@ Append one line when a stable promise changes. Use the form below. Include a
 command for every edit that can be automated. Keep the old entries.
 
 Run `lox upgrade FOLDER` to see a diff. Only `--write` edits files.
+It repairs what examples expect. To bring a rule from 0.1.1 to plain checks
+by hand, see [old and new side by side](rewrite-0.2.md).
 It reads source without importing it. Check the drawing before applying a
 change. A rule may give a reason on purpose.
 

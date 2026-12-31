@@ -130,7 +130,10 @@ fn declaration(arg: &Parameter, height: bool) -> Done<Expr> {
       _ => {
         return Err(Problem::new(
           at,
-          format!("{}: say how it compares: exact=True, or round_to=mm(1)", arg.name),
+          format!(
+            "{}: say how it compares: exact=True, or round_to= one step in the unit of its name",
+            arg.name
+          ),
         ));
       }
     };

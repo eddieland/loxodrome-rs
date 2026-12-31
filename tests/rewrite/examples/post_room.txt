@@ -1,0 +1,11 @@
+POST = draw(Post, "P", [(0, 0)])
+FAR = draw(Post, "Q", [(9, 0)])
+EXAMPLES = [
+    Example("At the limit", [POST, FAR, draw(Frame, "A", [(-1, 1.5), (1, 1.5)], posts=["Q"])]),
+    Example(
+        "One close, one its own",
+        [POST, FAR, draw(Frame, "A", [(-1, 1), (1, 1)], posts=["Q"]), draw(Frame, "B", [(0, 0), (1, 0)], posts=["P"])],
+        fails("P@A", mm(1000), at=(0, 1)),
+    ),
+    Example("No list", [POST, draw(Frame, "B", [(-1, -1), (1, -1)])], no_verdict("P", "missing_link")),
+]

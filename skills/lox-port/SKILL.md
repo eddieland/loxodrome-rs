@@ -1,6 +1,6 @@
 ---
 name: lox-port
-description: Move an existing check from another system to loxodrome. Match its verdicts, compare against the old checker and collect differences for human review.
+description: Move an existing check from another system to loxodrome. Match its verdicts, compare against the old checker and collect differences for human review. To rewrite an old loxodrome rule in the new style use lox-write.
 ---
 
 # Port one check
@@ -23,9 +23,11 @@ description: Move an existing check from another system to loxodrome. Match its 
    ```sh
    lox find . --words "crosses itself"
    ```
-3. Work out edge examples before coding. Return the reading. For Python,
-   put severity and exceptions on `@rule` and each value and reason on its
-   limit. Write literals even if the old check named a constant. Use TOML
+3. Work out edge examples before coding. For Python follow
+   [the shape of a rule](references/python.md). Put severity and exceptions
+   on `@rule` and each limit in the signature. Return `check(…)`, or
+   `Pass()` and `Fail("reason")` if the old check has no number. Write
+   literals even if the old check named a constant. Use TOML
    for shared numbers, shared rules or independent review.
    Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)

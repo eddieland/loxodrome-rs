@@ -1,5 +1,5 @@
 # one of the limits left out
-# line 31: this check leaves out max_end_mm. Each check needs every limit of its rule
+# line 31: this check leaves out max_end_mm. Each check needs every limit of its rule: check(reading <= max_start_mm, reading <= max_end_mm). A rule that compares only some of them on a path keeps the old form
 # seen by mypy: no
 from loxodrome.rules import Length, mm
 

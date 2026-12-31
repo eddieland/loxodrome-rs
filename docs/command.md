@@ -1,6 +1,6 @@
 # Use lox at a terminal or in a tool
 
-The 0.1.1 wheel includes `lox init`, `lox help` and shell completion.
+The wheel includes `lox init`, `lox help` and shell completion.
 With `lox` installed, run the following in an empty folder. In a checkout
 use `uv run --locked lox` and give `init` a new folder. Enter that folder
 for the remaining commands. See `lox help COMMAND` for examples, exit codes
@@ -16,7 +16,7 @@ lox explain bin.fill/B --map map.json
 ```
 
 The starter writes three files in an empty or new folder. Its Python rule
-puts settings directly on `@rule`. Use `lox said . bin.fill` to read them.
+is a [plain check](plain-checks.md) with its limit in the signature. Use `lox said . bin.fill` to read them.
 Shared rules can keep [settings in TOML](settings-decorator.md) instead.
 B has 801 mm
 of grain and a limit of 800 mm. Judge exits 4. F lacks a lid flag, so it has

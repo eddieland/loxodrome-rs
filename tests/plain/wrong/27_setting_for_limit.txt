@@ -1,5 +1,5 @@
 # `setting(…)` for a limit, or `limit(…)` for a setting
-# line 9: crowded_at is a limit, so write limit(…)
+# line 9: crowded_at is a limit, so write limit(…, why="…")
 # seen by mypy: yes
 from tests.park.kinds import Post
 from loxodrome.rules import Below, Result, check, rule, setting
