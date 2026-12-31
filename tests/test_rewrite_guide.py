@@ -482,6 +482,11 @@ def test_a_length_that_old_and_new_rules_share(tmp_path: Path, made: str, file: 
     for name in "ab":
         bad = f"FAILS rules/{name}.py" in said or f"FAILS post.{name}" in said
         assert bad == (name in refused.split()), said
+    # An old rule names the other file. A new one refuses the number wherever it stands.
+    assert ("This value comes from the file of a rule that returns Result" in said) == (
+        "b" in refused and forms == "new old"
+    )
+    assert ("Rules that return Measured round this value" in said) == bool(refused)
 
 
 HEIGHTS = [

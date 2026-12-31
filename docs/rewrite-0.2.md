@@ -661,10 +661,12 @@ lox judge . --map ../map.json --record-passes --json > ../before.json
 **2. Rewrite one file** in `park/`. Leave the id, the version, the names of
 the numbers and the examples alone. Do not improve the rule on the way.
 
-If other files import a length from this one, look at it first. A new rule refuses
-`STEP = mm(10 / 7)`, wherever it stands, and an old rule refuses to read it from a file
-with a new rule. Write `STEP = Length(1429, "um")`, the value that the old form rounded it
-to. Old and new rules can both read that, so the files can follow one at a time.
+If other files import a constant such as `STEP = mm(10 / 7)` from this one, change it
+first. Write `STEP = Length(1429, "um")`, the value that the old form rounded it to. Old and
+new rules can both read that, so the files can follow one at a time. Left as it is, an old
+rule that imports it is refused as soon as this file has a new rule: ``This value comes from
+the file of a rule that returns Result``. In a helper file of its own the old rules can read
+it again, but a new rule refuses it there too, also once the last old rule is rewritten.
 
 **3. Check, then try the examples.** `lox check` names the line of a mistake,
 runs the examples as Python and compiles the rule, without changing a file.
