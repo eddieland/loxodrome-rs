@@ -576,7 +576,7 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 Python's [`each=pairs(…)`](docs/plain-checks.md#judge-a-pair) compiles to a rule on the first kind with a null `link`. The search imports `near_pair(thing, kinds, within)` with the signature of `near_thing`. The answer uses `emit` for a reading and `emit_decided` for a decision or a recorded skip. A single kind adds the same `precedes` test as a loop with `once_per_pair=True`. Two disjoint kinds keep argument order. The radius supplies `reach`.
 
-Numeric pairs keep format 3 for exact or one-unit comparisons without skip reasons. Other rounding steps and skip reasons require format 4. In both formats the optional `rule.distance_limits` lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half step for rounded `>` and `<=` comparisons.
+Every pair rule requires format 4. The 0.1.1 reader knows neither the `near_pair` import nor the optional `rule.distance_limits` field. The latter lists the limits compared directly with the pair distance. Their values, range ends, exceptions and profile edits must fit within `reach`, with another half step for rounded `>` and `<=` comparisons.
 
 For a same-kind pair the spatial index supplies candidates beyond the boundary. The shorter of the distances measured from the two ends decides membership and supplies `thing_distance` in either order within that judgement. Coverage and reach still use the declared radius. Ordinary `near_thing` and two-kind pairs keep the first end's plane.
 

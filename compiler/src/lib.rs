@@ -32,6 +32,8 @@ mod check;
 mod code;
 pub mod command;
 mod declare;
+#[cfg(test)]
+mod format_four;
 mod helpers;
 mod lex;
 mod lines;
@@ -312,19 +314,6 @@ fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -
   if world.form != plain::Form::Legacy {
     // Build input only. Keep source checks out of the executable section.
     section.as_object_mut().unwrap().shift_remove("plain_source");
-  }
-  // Older declarations can still describe numeric rules completely.
-  // Never advertise format 3 for a new return code, import or rounding step.
-  let declared = &section["rule"];
-  if section["format"] == 3
-    && (world.form == plain::Form::Decisions
-      || declared["limit"].is_null()
-      || declared["limit"].get("round_to").is_some()
-      || declared["numbers"]
-        .as_array()
-        .is_some_and(|ns| ns.iter().any(|n| n.get("round_to").is_some())))
-  {
-    section["format"] = json!(4);
   }
   section["properties"] = json!(world.properties_of(&code.used));
   section["kinds"] = json!(world.tables_of(&code.used));

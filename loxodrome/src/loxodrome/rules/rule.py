@@ -1193,13 +1193,6 @@ def no_verdict(on: str, reason: str) -> Expected:
 
 def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
     """What a rule says about itself, without the file beside it."""
-    # The original numeric pair form needs no new return codes or step.
-    numeric_pair = rule.pair is not None and rule.limit is not None and not rule.reasons
-    format_three = numeric_pair and all(
-        n._round_to is None or (n._round_to["count"] == 1 and "denominator" not in n._round_to)
-        for n in (rule.limit, *rule.numbers)
-        if n is not None
-    )
 
     def declaration(n: Limit) -> dict[str, Any]:
         data: dict[str, Any] = dict(
@@ -1207,12 +1200,12 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
         )
         if n.exact is not None:
             data["exact"] = n.exact
-        if n._round_to is not None and not format_three:
+        if n._round_to is not None:
             data["round_to"] = n._round_to
         return data
 
     said: dict[str, Any] = {
-        "format": 3 if format_three else 4,
+        "format": 4,
         "words_of_core": core.WORDS_OF_CORE,
         "schema": json.loads(schema.layout)["digest"],
         "rule": {

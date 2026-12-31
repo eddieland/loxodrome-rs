@@ -114,9 +114,9 @@ a separate answer such as `Skip("late")` could discard earlier emissions.
 Declare `-> Result` on a helper that decides without limits. Return its answer
 with `return decide(chute)` or write `emit(other, lambda: decide(chute))`.
 The lambda keeps any gap on that emission. Rebuild the rules for 0.2.0.
-Decisions and recorded skips use format 4. A numeric pair rule without
-skip reasons keeps format 3 for exact comparisons and one-unit steps.
-Old format 3 modules remain readable and have no recorded skip reasons.
+Every pair rule uses format 4, even a numeric check with `exact=True`.
+The 0.1.1 host cannot run the pair search. The new host still reads
+format 3 modules and replays their original answers.
 
 ## Choose the numbers
 

@@ -102,9 +102,11 @@ def test_decide_each_pair(tmp_path: Path, same: bool, finish: str) -> None:
 
 def test_pair_formats_and_rounding_margin(tmp_path: Path) -> None:
     for step in ["round_to=mm(1)", "exact=True"]:
-        _, wasm = compile_rule(tmp_path, PAIR.replace("round_to=mm(1)", step))
+        rule, wasm = compile_rule(tmp_path, PAIR.replace("round_to=mm(1)", step))
+        assert json.loads(rule.section(SCHEMA))["format"] == 4
         section = json.loads(core.rule_section(wasm))
-        assert section["format"] == 3 and "round_to" not in section["rule"]["limit"]
+        assert section["format"] == 4
+        assert ("round_to" in section["rule"]["limit"]) == step.startswith("round_to")
         assert "near_pair" in section["reads"] and "emit_decided" not in section["reads"]
 
     # Readings just above an inclusive maximum can still round down to it.

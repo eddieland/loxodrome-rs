@@ -3,6 +3,49 @@
 
 use serde_json::Value;
 
+/// What the 0.1.1 rule reader can express. The writer also knows whether
+/// the code can return a decision or skip directly, without any import.
+///
+/// # Errors
+/// The first feature that requires a newer rule format.
+pub fn check_format_three(section: &Value, decisions: bool) -> Result<(), &'static str> {
+  let rule = &section["rule"];
+  if rule.get("limit").is_none() {
+    return Err("A format 3 rule needs a limit");
+  }
+  if rule.get("distance_limits").is_some() {
+    return Err("Pair distance limits need rule format 4");
+  }
+  let numbers = ["numbers", "ends"]
+    .into_iter()
+    .flat_map(|key| rule[key].as_array().into_iter().flatten());
+  if std::iter::once(&rule["limit"])
+    .chain(numbers)
+    .any(|n| n.get("round_to").is_some())
+  {
+    return Err("A rounding step needs rule format 4");
+  }
+  for read in section["reads"].as_array().into_iter().flatten() {
+    if matches!(read.as_str(), Some("near_pair" | "emit_decided")) {
+      return Err("Pair searches and emitted decisions need rule format 4");
+    }
+  }
+  if decisions {
+    return Err("A decision or skip needs rule format 4");
+  }
+  Ok(())
+}
+
+/// Finish the declaration after lowering, when the actual imports are known.
+/// Keep an older declaration only when the older host can read the result.
+pub fn finish_rule(section: &mut Value, mut reads: Vec<impl Ord + Into<String>>, decisions: bool) {
+  reads.sort_unstable();
+  section["reads"] = reads.into_iter().map(|s| Value::String(s.into())).collect();
+  if section["format"] == 3 && check_format_three(section, decisions).is_err() {
+    section["format"] = 4.into();
+  }
+}
+
 /// Canonical positive ratio for a rounding step in format 4. Both components
 /// must be exact whole numbers in every host. A decimal may need wider
 /// intermediate values before cancelling common factors.
