@@ -13,6 +13,7 @@ from loxodrome.rules.expectations import Schema
 from loxodrome.rules.find import alike, index, measurements, words
 from loxodrome.rules.find.uses import Use, dependencies, inventory
 from loxodrome.rules.fuzz.maps import Record
+from loxodrome.rules.left import left_out
 
 _LIMITS = (
     "Possible uses include computed operands, drawing pins and ambiguous paths. No map or external profile was run."
@@ -86,6 +87,8 @@ def run(args: argparse.Namespace) -> int:
         if not reference:
             raise SchemaError(f"no rule file {args.like}")
     entries = list(index.sections(schema, reference))
+    ids = {file: section["rule"]["id"] for file, section in entries}
+    left = left_out(args.folder, ids, set(ids.values()))
     corpus = None
     draft = None
     if args.words or reference:
@@ -178,6 +181,8 @@ def run(args: argparse.Namespace) -> int:
             unused=unused,
             limitations=_LIMITS,
         )
+        if left:
+            response["left_out"] = left
         if args.structured:
             args.result = response
         else:
@@ -202,6 +207,8 @@ def run(args: argparse.Namespace) -> int:
         print(f"No matching measurements for {text!r}. Try lox find {quote(str(args.folder))} --measurements.")
     if not (hits or unused or found):
         _empty(args, text, len(entries), reference, exact)
+    if left:
+        print("Warning · " + left["why"])
     return 0
 
 

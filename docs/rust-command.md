@@ -110,6 +110,11 @@ exit code.
 - `LOX_PAGING=always` with its note where the map stays in memory.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
+- Slopes, areas and heights in [`tests/test_rust_units.py`](../tests/test_rust_units.py),
+  on every map of the park, and `schema-change` to other units of a slope.
+- What is left out in [`tests/test_rust_left.py`](../tests/test_rust_left.py): each kind
+  of source beside each kind of module, in `explain` with and without `--rule`,
+  in `find` and in `report`.
 - `layout`, `describe` and `types` on six schemas.
 - Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
   which pass, fail with a reason or skip without a number, judge pairs and
@@ -164,10 +169,11 @@ every other case the Python code is right.
 | Completed words in bash | file names are quoted | all are | Each stays one word for the shell |
 | Completion of a damaged kept run | its keys if the JSON can be read | nothing | The digest of the report is checked |
 | On Python 3.12.3, an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept it, and then nothing differs |
-| `lox-rs --version` | `lox 0.1.0` | `lox-rs 0.1.0` | So that nobody confuses the two. The envelope is the same |
+| `lox-rs --version` | `lox 0.2.0` | `lox-rs 0.2.0` | So that nobody confuses the two. The envelope is the same |
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
 | A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
-| A module in `rules/` that cannot be read | left out by `report`, `find` and `schema-change` | refused with exit 2 | A missing rule can look like a pass. `explain` names it in both |
+| A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
+| A module in `rules/` that cannot be read | named by `report` and `find`, left out by `schema-change` | refused with exit 2 | A missing rule can look like a pass. `explain` names it in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
@@ -346,18 +352,25 @@ nothing of it is built here.
   a folder with sources is left over and does not count, so its key is that of
   an unknown rule. Name such a module with `--rule`. `lox report` still
   judges one that has an id of its own.
-- **A pass stands alone only if every rule was looked at.** What `explain`
-  cannot read or load refuses no call and stops none: a source without a
-  module that says its id, a rule in Python that does not load, a link to
-  nothing. The answer names it in the text and in `left_out`.
+- **An answer names every file that it says nothing about.** One function in
+  each program, [`left.py`](../loxodrome/src/loxodrome/rules/left.py) and
+  [`left.rs`](../cli/src/left.rs), begins with all sources and modules in
+  `rules/` as left out. A file comes off when it was loaded for this very
+  question and holds measurements, a rule that is answered, or with `explain`
+  another rule than the one asked for. A module speaks for the Rust or
+  TypeScript source of its name if it says an id. `explain`, `find` and
+  `report` put what is left into `left_out` and the text, with any options.
+  Keys of the schema and kept runs read no `rules/`, so they have no list.
+- **Measurements for one rule lie in `measures/`.** `explain` in both programs
+  ignores those in `rules/` beside `schema.toml`. `report` takes them.
 - **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
   or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
   schema.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` refuses with exit 2, even with a module of the same name
-  beside it. It cannot tell whether that module is an older build. `find`
-  and `schema-change` judge nothing. They take the module and refuse only a
-  source that has none, as `lox` does.
+  beside it. It cannot tell whether that module is an older build. `report`,
+  `find` and `schema-change` take the module, as `lox` does. They refuse a
+  rule that has none, and `report` also every `.py`.
 - **What `find` says about the Python library** is a table in
   [`library.json`](../cli/src/find/library.json), which
   [`library.py`](../cli/library.py) writes from the installed package. A

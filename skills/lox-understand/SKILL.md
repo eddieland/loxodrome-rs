@@ -6,9 +6,12 @@ description: Explain how loxodrome judges maps. Use for concepts and small worke
 # What got judged?
 
 A schema names the kinds, fields, units and links on a map. A rule asks
-one question about each thing of a kind, or each link. It measures.
-Settings give limits and exceptions. The engine compares. A rule can
-also give separate answers for several partners.
+one question about each thing of a kind, each link or each pair of
+neighbours. It measures. Settings give limits and exceptions. The engine
+compares. In Python that reads `return check(bin.level <= max_level_mm)`.
+A question without a number ends in `Pass()` or `Fail("not signed")`.
+A rule can also give separate answers for several partners. An older rule
+returns `Measured(bin.level)` and names its limit above. It means the same.
 
 Suppose a bin holds at most 800 mm of grain.
 
@@ -16,7 +19,7 @@ Suppose a bin holds at most 800 mm of grain.
 | --- | --- | --- |
 | 801 mm | Finding. The comparison broke the limit. | A key, reading and limit in `findings` |
 | Depth unknown | Gap. It could pass or fail. | A reason in `gaps`, no passing key |
-| Bin retired and explicitly excluded | Skip. No comparison was due. | No verdict key. Check the scope or off switch. |
+| Bin retired and explicitly excluded | Skip. No comparison was due. | No verdict key. A `Skip` gives its reason in `skipped` if recorded. Else check the scope or off switch. |
 | 800 mm | Pass. The comparison ran and met the limit. | Its key in `passed` if recorded |
 
 A gap still needs evidence. Counting it as success could clear an overfull

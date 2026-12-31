@@ -1,0 +1,10 @@
+FRAME = draw(Frame, "F", [(0, 0), (0, 2)], posts=["P"])
+EXAMPLES = [
+    Example("Just short enough", [FRAME, draw(Post, "P", [(1.4997, 0)])]),
+    Example(
+        "Just too long",
+        [FRAME, draw(Post, "P", [(1.5003, 0)])],
+        fails("F/P", mm(1500.3), at=(1.5003, 0), start=(0, 0)).within(mm(0.2)),
+    ),
+    Example("No list", [draw(Frame, "F", [(0, 0), (0, 2)])], no_verdict("F", "missing_link")),
+]

@@ -17,7 +17,8 @@ from urllib.parse import unquote
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import Use, declared_id, printed, shared
+from loxodrome.rules.left import left_out, module_id
+from loxodrome.rules.load import Use, declared_id, files, printed, shared
 
 Record = dict[str, Any]
 
@@ -116,12 +117,13 @@ def explain(
     with TemporaryDirectory(prefix="lox_explain_") as temp, redirect_stdout(sys.stderr):
         builds = Builds(Path(temp).resolve())
         folder = use
-        built, left = None, []
+        built, left = None, None
         if not selected.startswith("schema."):
             if rule is None or rule.suffix != ".wasm":
                 builds.stage(use, measures=make, partial=True)
                 folder = builds.root / use
-            built, left = _build(builds, use, selected, rule, make)
+            built, loaded = _build(builds, use, selected, rule, make)
+            left = left_out(use, loaded, [selected] if built else [], selected, make=make)
         layout = printed("layout", folder / "schema.toml")
         files["schema"] = _source(folder / "schema.toml", use / "schema.toml")
         if built:
@@ -158,7 +160,7 @@ def explain(
     result = judge(raw)
     result.update(format=1, key=key, map=str(rows), profile=str(profile) if profile else None)
     if left:
-        result["left_out"] = _left_out(left, make)
+        result["left_out"] = left
     if report and current:
         result["build"] = current
         changed = [k for k in current if previous.get(k) is not None and current[k] != previous[k]]
@@ -241,37 +243,10 @@ def _source(path: Path, original: Path | None = None) -> Record:
     return {"file": str(original or path), "text": path.read_text(encoding="utf-8")}
 
 
-def _left_out(files: list[Path], make: bool) -> Record:
-    """Nobody can know the id of a rule without its module, so an answer has to name it."""
-    names = sorted(map(str, files))
-    it, one = ("it", "It") if len(names) == 1 else ("them", "One")
-    how = (
-        f"make could not build {it}."
-        if make
-        else "The wheel compiles Python rules. For Rust or TypeScript use make in a checkout."
-    )
-    why = f"This answer leaves {it} out. {one} could be another rule with this id. {how}"
-    return {"files": names, "why": f"Not compiled: {', '.join(names)}. {why}"}
-
-
-def _look_at(
-    builds: Builds, use: Path, taken: dict[Path, Path], selected: str, make: bool
-) -> tuple[list[Path], list[Path]]:
-    """Look at every rule that judge takes. Return those with this id, and those that say none."""
-    named, left = [], []
-    python = _python(builds, use) if any(rule.suffix == ".py" for rule in taken) else {}
-    for rule, file in sorted(taken.items(), key=lambda pair: pair[1]):
-        name = python.get(file) if file.suffix == ".py" else _id(builds, file, make)
-        # A rule in Python that does not load can still be the one that was asked for.
-        if name == selected or (name is None and file.suffix == ".py" and declared_id(file) == selected):
-            named.append(file)
-        elif name is None:
-            left.append(rule)
-    return named, left
-
-
 def _python(builds: Builds, use: Path) -> dict[Path, str]:
     """The ids of the rules in Python that load, and on standard error why others do not."""
+    if not files(use / "rules"):
+        return {}
     errors: dict[Path, str] = {}
     try:
         # Not there yet if the chosen rule is a module.
@@ -289,15 +264,10 @@ def _python(builds: Builds, use: Path) -> dict[Path, str]:
     return {file: name for file, name in ids.items() if file not in broken}
 
 
-def _id(builds: Builds, file: Path, make: bool) -> str | None:
-    """The id that the module of this rule says. Measurements say an empty one."""
-    if file.suffix != ".wasm" and not make:
-        return None
+def _made(builds: Builds, file: Path) -> str | None:
+    """The id of a rule in Rust or TypeScript once make has built it."""
     try:
-        module = builds.module(file, explain=True)
-        if file.suffix == ".wasm" and core.measures_in(module)[1]:
-            return ""
-        name = json.loads(core.rule_section(module))["rule"]["id"]
+        name = json.loads(core.rule_section(builds.module(file, explain=True)))["rule"]["id"]
         return name if isinstance(name, str) else None
     except (SchemaError, OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
         return None
@@ -305,22 +275,31 @@ def _id(builds: Builds, file: Path, make: bool) -> str | None:
 
 def _build(
     builds: Builds, use: Path, selected: str, rule: Path | None, make: bool
-) -> tuple[tuple[Path, bytes] | None, list[Path]]:
-    """The rule with its module, and the rules that nobody could look at."""
-    # With make a chosen rule is the only one that is built.
-    taken = {} if rule and make else build.judged(use, make=make, allow_empty=bool(rule))
-    named, left = _look_at(builds, use, taken, selected, make)
+) -> tuple[tuple[Path, bytes] | None, dict[Path, str]]:
+    """The rule with its module, and the ids of all files that were loaded to find it."""
+    taken = build.judged(use, make=make, allow_empty=bool(rule))
+    loaded = _python(builds, use)
     if rule:
-        files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
-    elif len(named) > 1:
-        raise SchemaError(
-            f"The id {selected} is not clear because {', '.join(map(str, named[:-1]))} and {named[-1]} share it. "
-            "Choose one with --rule FILE."
-        )
+        chosen = [rule if rule.suffix == ".wasm" else build._relative(rule)]
     else:
+        for file in taken.values():
+            if file.suffix != ".py":
+                name = module_id(file) if file.suffix == ".wasm" else _made(builds, file) if make else None
+                loaded.update({file: name} if name is not None else {})
+        # A rule in Python that does not load can still be the one that was asked for.
+        named = sorted(
+            file
+            for file in taken.values()
+            if (loaded[file] if file in loaded else declared_id(file) if file.suffix == ".py" else None) == selected
+        )
+        if len(named) > 1:
+            raise SchemaError(
+                f"The id {selected} is not clear because {', '.join(map(str, named[:-1]))} and {named[-1]} share it. "
+                "Choose one with --rule FILE."
+            )
         # With make the error of a build is worth more than an unknown rule.
-        files = named or (left if make else [])
-    for file in files:
+        chosen = named or [file for file in sorted(taken) if make and taken[file] not in loaded]
+    for file in chosen:
         if not file.is_file():
             raise SchemaError(f"there is no rule {file}")
         if file.suffix != ".wasm" and file.parent != use / "rules":
@@ -338,6 +317,8 @@ def _build(
         declaration = json.loads(core.rule_section(data))
         if not isinstance(declaration, dict) or not isinstance(declaration.get("rule"), dict):
             raise SchemaError(f"{file} has no rule declaration")
-        if declaration["rule"].get("id") == selected:
-            return (file, data), left
-    return None, left
+        if isinstance(name := declaration["rule"].get("id"), str):
+            loaded[file] = name
+        if name == selected:
+            return (file, data), loaded
+    return None, loaded

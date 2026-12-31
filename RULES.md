@@ -157,7 +157,7 @@ For a helper that counts linked posts, import `Links` from `loxodrome.rules` in 
 
 For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. A reverse list gives each source once in ascending map ID byte order, even if it wrote the link several times. Use [`incoming(post, Post.carries)`](docs/geometry.md#which-row-came-first) for every mounting in table and row order, including repeats. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
-`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
+`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=m(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
 A minimum count uses only the neighbours found, so “0, at least 1” can stand even if an undrawn neighbour might have been within reach.
 
@@ -238,7 +238,7 @@ return Measured(least.value).at(least.at).show(beside=least.beside)
 
 Walk the first side, measuring to the nearest place anywhere on the second. A side can be several lines in order, meeting end to end, each drawn either way. For matching places the same fraction of the way along both sides, use `paired_gap`. In TypeScript these are `nearestGap` and `pairedGap`. Rust uses the Python names with `?` after the calls.
 
-Keep the result as `p` for [more than one question](docs/geometry.md#a-value-all-along-a-line). To count the fraction of a walk with less than 850 mm of room, ask `p.share_below(mm(850))`. For a walk of at most 10 m use `p.up_to(meters(10))` (`upTo` in TypeScript). To require all 10 m use `p.first(meters(10))`. Trimming 1 m from each end of a 10 m stretch leaves 8 m. A missing or empty stretch gives no verdict, `too_short`. Multiply the share by the stretch's `.length()` for the total length under the limit. Separate narrow patches all contribute to that total.
+Keep the result as `p` for [more than one question](docs/geometry.md#a-value-all-along-a-line). To count the fraction of a walk with less than 850 mm of room, ask `p.share_below(mm(850))`. For a walk of at most 10 m use `p.up_to(m(10))` (`upTo` in TypeScript). To require all 10 m use `p.first(m(10))`. Trimming 1 m from each end of a 10 m stretch leaves 8 m. A missing or empty stretch gives no verdict, `too_short`. Multiply the share by the stretch's `.length()` for the total length under the limit. Separate narrow patches all contribute to that total.
 
 ## Pitfalls in the examples
 

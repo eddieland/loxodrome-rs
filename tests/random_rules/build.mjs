@@ -2,7 +2,7 @@
 // source before asking whether either translator supports it.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { constants, open, places, problems, told } from "../../typescript/project.mjs";
 import { read, Refused } from "../../typescript/read.mjs";
@@ -10,6 +10,7 @@ import { written } from "../../typescript/scripts-in-node.mjs";
 import { reference } from "../reference.mjs";
 import { examples } from "./examples.mjs";
 import { limit, source, title } from "./print.mjs";
+import { RAMP } from "./recorded.mjs";
 
 export const folder = "target/random_rules/park";
 const schema = `${folder}/schema.toml`;
@@ -26,13 +27,13 @@ function prepare(r, suffix) {
   const extra = r.family === "height" && r.extra
     ? `\n[numbers]\nmax_depth_mm = { value = ${r.offset}, why = "Check the depth too" }\n` : "";
   const low = -1000000000000;
-  const usual = r.family === "height" ? 1000 : limit(r) === "max_gap_mm" ? 800 + 100 * r.threshold : r.threshold;
-  const limits = r.family === "height" ? [usual, low] : [low, usual];
+  const usual = r.family === "height" ? 1000 : r.family === "recorded" ? r.threshold : limit(r) === "max_gap_mm" ? 800 + 100 * r.threshold : r.threshold;
+  const limits = r.family === "height" || r.family === "recorded" ? [usual, low] : [low, usual];
   writeFileSync(`${base}.toml`, `severity = "warning"
 ${limit(r)} = ${limits[0]}
 range = [${low}, 1000000000000]
 why = "Check the threshold"
-${extra}`);
+${r.gap ? `\n[comparison]\n${limit(r)} = "exact"\n` : ""}${extra}`);
   // Reveal numbers on the passing side too, including negative measurements.
   const profiles = ["", `["random.measure"]\nversion = 1\n${limit(r)} = ${limits[1]}\nwhy = "Vary the threshold"\n`];
   return { r, name, base, langs, profiles, limits, file: resolve(`${base}.ts`) };
@@ -46,7 +47,7 @@ export function interpret(python) {
 
 export async function build(rules, suffix = "") {
   mkdirSync(`${folder}/rules`, { recursive: true });
-  copyFileSync("tests/park/schema.toml", schema);
+  writeFileSync(schema, readFileSync("tests/park/schema.toml", "utf8") + RAMP);
   const layout = JSON.parse(print("layout"));
   for (const [lang, suffix] of [["python", "py"], ["typescript", "ts"], ["rust", "rs"]]) {
     writeFileSync(`${folder}/kinds.${suffix}`, print(lang));

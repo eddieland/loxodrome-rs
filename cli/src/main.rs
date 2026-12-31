@@ -14,6 +14,7 @@ mod find;
 mod folder;
 mod format;
 mod judge;
+mod left;
 mod replay;
 mod report;
 mod rows;

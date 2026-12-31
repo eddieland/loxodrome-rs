@@ -1,0 +1,8 @@
+EXAMPLES = [
+    Example("At the limit", [draw(Frame, "F", [(0, 0), (2, 0)], load_kg=200.0)]),
+    Example("Rounded down", [draw(Frame, "F", [(0, 0), (2, 0)], load_kg=200.4)]),
+    Example(
+        "Too heavy", [draw(Frame, "F", [(0, 0), (2, 0)], load_kg=200.5)], fails("F", Weight(201, "kg"), at=(0, 0))
+    ),
+    Example("Unknown", [draw(Frame, "F", [(0, 0), (2, 0)])], no_verdict("F", "missing_value")),
+]

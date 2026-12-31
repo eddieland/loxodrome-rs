@@ -1,0 +1,5 @@
+EXAMPLES = [
+    Example("Deep enough", [draw(Post, "P", [(0, 0)], depth=mm(600))]),
+    Example("Too shallow", [draw(Post, "P", [(0, 0)], depth=mm(599))], fails("P", mm(599), at=(0, 0))),
+    Example("Unknown", [draw(Post, "P", [(0, 0)])], no_verdict("P", "missing_value")),
+]

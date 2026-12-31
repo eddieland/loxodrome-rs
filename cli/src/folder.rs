@@ -5,10 +5,10 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use loxodrome_digest::module::single_section;
 use loxodrome_host::Measures;
 use serde_json::{Value, json};
 
+use crate::left::module_id;
 use crate::schemas::beside;
 
 /// Extensions of rules that someone has to compile first.
@@ -34,7 +34,19 @@ impl Folder {
   /// A folder to judge: at least one compiled rule, and no source that could
   /// be newer than its module.
   pub fn open(given: &str) -> Result<Self, String> {
-    let folder = Self::read(given, |_| true)?;
+    Self::compiled(given, |_| true)
+  }
+
+  /// A folder to report on. As in lox, a module stands for the Rust or
+  /// TypeScript source beside it.
+  pub fn with_sources(given: &str) -> Result<Self, String> {
+    Self::compiled(given, |file| {
+      file.ends_with(".py") || !Path::new(&beside(file, "wasm")).is_file()
+    })
+  }
+
+  fn compiled(given: &str, refused: impl Fn(&str) -> bool) -> Result<Self, String> {
+    let folder = Self::read(given, refused)?;
     if let Some(file) = folder.unread.first() {
       let error = fs::read(file).err().map_or_else(String::new, |error| error.to_string());
       return Err(format!("{file}: {error}"));
@@ -127,48 +139,38 @@ impl Folder {
     self.sources.is_empty() && self.rules().is_empty()
   }
 
-  /// Rules that this program cannot look at, one for each name: those in
-  /// Python, and the others without a module that says which one they are.
-  /// Without any source these are the modules themselves.
-  pub fn uncompiled(&self) -> Result<Vec<&String>, String> {
-    // As in lox, a Python rule stands before the others of its name.
-    let mut all: Vec<_> = self.sources.iter().collect();
-    all.dedup_by_key(|source| beside(source, "wasm"));
-    if self.sources.is_empty() {
-      all.extend(self.rules());
-    }
-    let mut left = Vec::new();
-    for rule in all {
-      let module = beside(rule, "wasm");
-      if rule.ends_with(".py") || !self.rules().contains(&module) || self.id(&module)?.is_none() {
-        left.push(rule);
-      }
-    }
-    left.sort();
-    Ok(left)
-  }
-
   /// The compiled rules that have this id, in the order of the files.
-  pub fn called(&self, id: &str) -> Result<Vec<&String>, String> {
+  pub fn called(&self, id: &str) -> Vec<&String> {
     let mut found = Vec::new();
     for file in self.judged() {
-      if self.id(file)?.as_deref() == Some(id) {
+      if module_id(file).as_deref() == Some(id) {
         found.push(file);
       }
     }
     found.sort();
-    Ok(found)
+    found
   }
 
-  fn id(&self, file: &String) -> Result<Option<String>, String> {
-    if self.unread.contains(file) {
-      return Ok(None);
-    }
-    declared(file)
+  /// Those of `measures/`, or of a flat folder. As in `lox`, one that lies
+  /// beside the sources in `rules/` does not count for a single rule.
+  pub fn measures(&self) -> impl Iterator<Item = &String> {
+    let inside = join(&self.path, "rules/");
+    let is_flat = self.schema.ends_with(".json");
+    let all = self.modules[self.count..].iter();
+    all.filter(move |file| is_flat || !file.starts_with(&inside))
   }
 
-  pub fn measures(&self) -> &[String] {
-    &self.modules[self.count..]
+  /// The ids of all rules here.
+  pub fn ids(&self) -> Vec<String> {
+    self.rules().iter().filter_map(|file| module_id(file)).collect()
+  }
+
+  /// Old modules of a rule that judge takes.
+  fn old(&self) -> Vec<&String> {
+    let taken = self.judged();
+    let ids: Vec<_> = taken.iter().map(|file| module_id(file)).collect();
+    let is_old = |file: &&String| !taken.contains(file) && module_id(file).is_some_and(|id| ids.contains(&Some(id)));
+    self.rules().iter().filter(is_old).collect()
   }
 
   /// Rules that share an id, as entries for `stopped`. None of them can be
@@ -176,10 +178,11 @@ impl Folder {
   pub fn twins(&self) -> Result<Vec<Value>, String> {
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     // The words name them in the order of the files, as in lox.
-    let mut files = self.judged();
+    let old = self.old();
+    let mut files: Vec<_> = self.rules().iter().filter(|file| !old.contains(file)).collect();
     files.sort();
     for file in files {
-      if let Some(id) = declared(file)? {
+      if let Some(id) = module_id(file) {
         named.entry(id).or_default().push(file);
       }
     }
@@ -208,10 +211,14 @@ impl Folder {
     Ok(twins)
   }
 
-  /// The modules without those that were set aside.
+  /// The modules without those that were set aside and without old ones.
   pub fn left(&self, aside: &[Value]) -> impl Iterator<Item = &String> {
     let is_aside = |file: &String| aside.iter().any(|entry| entry["file"] == **file);
-    self.modules.iter().filter(move |file| !is_aside(file))
+    let old = self.old();
+    self
+      .modules
+      .iter()
+      .filter(move |file| !is_aside(file) && !old.contains(file))
   }
 
   /// Refuse to write over anything that the command reads.
@@ -249,12 +256,6 @@ impl Folder {
     let none = || format!("there is no map. Add --map FILE, or put one into {data}");
     maps.into_iter().next().ok_or_else(none)
   }
-}
-
-/// As [`id_in`]. The host has the words for a module without an id.
-fn declared(file: &str) -> Result<Option<String>, String> {
-  let bytes = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
-  Ok(id_in(&bytes))
 }
 
 pub fn join(folder: &str, name: &str) -> String {
@@ -348,13 +349,6 @@ pub fn rules_in(rules: &str) -> Result<(Vec<String>, Vec<String>), String> {
   sources.retain(|file| *file != package);
   sources.sort_by_key(stem);
   Ok((modules, sources))
-}
-
-/// The id of the rule in a module, read from its section. Nothing is compiled.
-pub fn id_in(module: &[u8]) -> Option<String> {
-  let section = single_section(module, "rule").ok()??;
-  let said: Value = serde_json::from_slice(section).ok()?;
-  said["rule"]["id"].as_str().map(str::to_owned)
 }
 
 /// The modules that `lox compile --out` wrote beside `schema.json`.

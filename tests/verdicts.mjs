@@ -53,7 +53,7 @@ def height(
     top_mm: AtMost[Length] = limit(mm(2000), round_to=mm(5), why="Platform height"),
 ) -> Result:
     """Check the height at the start of the chute."""
-    return check(height_at(chute, chute.start()) <= top_mm)
+    return check(height_at(chute, chute.start()).above_datum() <= top_mm)
 
 
 EXAMPLES = [

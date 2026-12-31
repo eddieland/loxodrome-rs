@@ -1,0 +1,19 @@
+@rule("frame.foot", version=1, severity="warning", reach=meters(1))
+def frame_foot(frame: Frame, min_depth_mm: AtLeast[Length] = limit(mm(600), round_to=mm(1), why="Below the frost")) -> Result:
+    """Does each post under a frame reach deep enough?"""
+    for post in near(Post, frame, meters(1)):
+        place = frame.nearest(post.place())
+        emit(post, lambda: _deep(post, place, min_depth_mm), along=place)
+    return Done()
+
+
+def _deep(post: Post, place: Place, least: AtLeast[Length]) -> Checked:
+    return check(post.depth >= least, at=place)
+
+
+FRAME = draw(Frame, "F", [(0, 0), (1, 0), (4, 0)])
+EXAMPLES = [
+    Example("Deep", [FRAME, draw(Post, "P", [(1, 0)], depth=mm(600))]),
+    Example("Low", [FRAME, draw(Post, "P", [(1, 0)], depth=mm(599))], fails("F@P#1", mm(599), at=(1, 0))),
+    Example("Unknown", [FRAME, draw(Post, "P", [(1, 0)])], no_verdict("F@P#1", "missing_value")),
+]

@@ -1,0 +1,5 @@
+A = draw(Post, "A", [(0, 0)])
+EXAMPLES = [
+    Example("A metre apart", [A, draw(Post, "B", [(1, 0)])]),
+    Example("Closer", [A, draw(Post, "B", [(0.999, 0)])], fails("A@B", mm(999), at=(0, 0), other=(0.999, 0))),
+]

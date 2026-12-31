@@ -1,6 +1,6 @@
 # Use lox at a terminal or in a tool
 
-The 0.1.1 wheel includes `lox init`, `lox help` and shell completion.
+The wheel includes `lox init`, `lox help` and shell completion.
 With `lox` installed, run the following in an empty folder. In a checkout
 use `uv run --locked lox` and give `init` a new folder. Enter that folder
 for the remaining commands. See `lox help COMMAND` for examples, exit codes
@@ -16,7 +16,7 @@ lox explain bin.fill/B --map map.json
 ```
 
 The starter writes three files in an empty or new folder. Its Python rule
-puts settings directly on `@rule`. Use `lox said . bin.fill` to read them.
+is a [plain check](plain-checks.md) with its limit in the signature. Use `lox said . bin.fill` to read them.
 Shared rules can keep [settings in TOML](settings-decorator.md) instead.
 B has 801 mm
 of grain and a limit of 800 mm. Judge exits 4. F lacks a lid flag, so it has
@@ -181,10 +181,10 @@ If several rules share an id, judge and report set all of them aside with
 exit 1. Explain exits 2 and names the files, unless `--rule` chooses one.
 Beside sources a compiled module in `rules/` counts only for the Rust or
 TypeScript rule of the same name. Judge and explain ignore any other.
-Explain cannot know the id of such a rule without its module, nor of one in
-Python that does not load. It answers without them and says so. Even if that
-leaves no rule at all it exits 0, where 0.1.1 had 2. A script reads `status`
-and `left_out` in the [JSON](explain.md#running-it) instead.
+Explain, find and report name each file in `rules/` that their answer says
+nothing about, as [explain describes](explain.md#left-out). That sets no exit
+code. Even if it leaves no rule at all explain exits 0, where 0.1.1 had 2.
+A script reads `status` and `left_out` in the JSON instead.
 
 ## Design references
 
