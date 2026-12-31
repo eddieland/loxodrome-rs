@@ -69,9 +69,23 @@ Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
 into the rule's own `texts` (−1 for a pass), independent of map text
 numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
 and contain no control characters or line breaks. Whitespace and invisible
-formatting characters alone are empty. Every string in format 4 `texts`
-must meet these requirements, including unused entries. A map literal
-that cannot be a reason has the single key `literal`, as in
+characters alone are empty, but may stand beside visible text. These are
+the exact code points, in hexadecimal. The list is frozen for format 4.
+
+```text
+control characters and line breaks
+  0000-001F 007F-009F 2028-2029
+whitespace
+  0020 00A0 1680 2000-200A 202F 205F 3000
+invisible
+  00AD 034F 0600-0605 061C 06DD 070F 0890-0891 08E2 115F-1160 17B4-17B5
+  180B-180F 200B-200F 202A-202E 2060-206F 2800 3164 FE00-FE0F FEFF FFA0
+  FFF0-FFFB 110BD 110CD 13430-1343F 1BCA0-1BCA3 1D173-1D17A E0000-E0FFF
+```
+
+Every string in format 4 `texts` must meet these requirements, including
+unused entries. A map literal that cannot be a reason has the single key
+`literal`, as in
 `["survey missing", {"literal":""}]`. The second slot supplies an empty
 string for map comparisons. Selecting it for a failure or skip stops the
 rule. Format 3 still uses plain strings throughout.
@@ -110,12 +124,13 @@ they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
-Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
+Stable releases of the Python and the npm package share a version.
 The layout format and core revision below are independent of that number.
 
 Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
 older declaration may retain format 3 only for rules that 0.1.1 can load.
-Decisions, explicit skips, rounding steps and pair searches require format 4.
+Decisions, explicit skips, rounding steps, pair searches and the
+[newer units](#units-in-python-rules) require format 4.
 A numeric rule has a primary limit. A decision omits that field. Omit
 `limit`, `range` and `horizon` when absent. Format 4 refuses null for
 any of these fields. The layout and measurement modules stay at format 3
@@ -449,6 +464,78 @@ inputs. In Rust and TypeScript, the example helpers take a Length per
 vertex. The engine checks the height in the survey unit after conversion.
 JSON files that differ only in writing `2000.0` or `2000` have different
 source digests because `map_digest` hashes the original bytes.
+
+## Units in Python rules
+
+A quantity still occupies one base-unit f64. For a quantity absent from
+the layout, use the [default scales](digest/src/units.rs). Explicit
+tables keep their meaning. A measurement using a default type
+includes its units in the printed layout. A column can hold a length or a
+quantity of the schema's own. Refuse a schema or a layout whose column holds
+another default type, since a map rounds a column to whole base units. A rule using the type alone
+needs no new layout entry. The module still records the named units it
+uses. A rule with a unit, a kind of quantity or an operation that 0.1.1
+does not know declares format 4, so that 0.1.1 refuses it at the header.
+A host refuses a format 3 rule that names such a kind without a table in
+the layout.
+
+A base count must have magnitude strictly below 2⁵³. Check the scaled
+count before wrapping a bearing and check the result of each quantity
+operation, including each addition in a sum. Test `abs(value) < 2^53`
+so that infinities and NaN fail too. In plain checks and rules using
+new units or operations, use [fault 15](digest/src/module.rs) to stop the
+call. A new operation such as dividing two lengths, even inside a helper,
+requires checks throughout the rule. Rules using only 0.1.1 syntax and
+operations keep their original Wasm instructions and checks. An unused
+import leaves those checks alone. The Python judge uses the same choice. A non-finite
+`in_order` key still gives an arithmetic gap on the first affected thing,
+including when a helper computes the key. A finite key outside the quantity
+range stops the rule under the new checks.
+
+A constructor on a recorded or computed number never rounds. Multiply the
+number and the unit factor as f64. Take the nearest whole base count
+instead only if dividing it by the factor gives the very same number, so
+that 1.001 m is 1,001,000 µm. `held` in [the scales](digest/src/units.rs)
+says it for every host. A number written in the source, also as a named
+constant, must have such a whole count. Otherwise refuse the build and
+name the nearest number that has one. A constant worked out by arithmetic,
+as in `deg(360 / 7)`, keeps its fraction like a recorded number. Calling a
+base unit directly, as in `um(0.5)`, may write a fraction.
+
+0.1.1 had `mm`, `meters`, `Length` and the quantities of a schema. In a rule
+that returns `Measured`, and so in every TypeScript and Rust rule, these
+round any count to whole base units, halfway away from zero, as they did.
+The declaration's format says nothing about this, since an old source built
+again gets format 4 too. A unit times a number (`5.04 * mm`) and every later
+constructor follow the rule above in either style. A helper follows the rule
+that calls it, in the module and in the Python judge. Python works out a
+constant or a default once for all rules, so refuse one there whose count is
+worked out and not whole, as in `mm(10 / 7)`, in a rule that returns `Result`.
+
+Two built-in quantities of the same kind divide to give a plain f64.
+For built-in slopes, speeds, areas and angles, both spellings of a unit
+and the two-argument constructor accept only numeric literals, module
+constants built from literals by arithmetic, or numeric columns read
+directly. Check the argument at its use, before emitting a module.
+Lengths and durations still take computed counts.
+Schema quantities keep `part_of` for ratios. For a slope in mm/m,
+multiply the signed fall in µm by 1000 before dividing by the horizontal
+run in µm. For the fall in µm multiply the slope in mm/m by the run in
+µm, then divide by 1000. For area in dm² multiply the lengths in µm then
+divide by 10¹⁰, or multiply the polygon measurement in m² by 100.
+For speed in mm/s divide µm by ms. Keep fractions in each operation.
+Division by either signed zero leaves an arithmetic gap. The existing
+`part_of` keeps its zero fallback.
+
+A bearing is a direction in [0°, 360°), stored locally as whole
+nanodegrees. Check the range after multiplying degrees by 10⁹ or an
+angle in millidegrees by 10⁶. Wrap the original input into one turn
+before scaling it, round to nearest with ties to even and reduce modulo
+360,000,000,000 to a nonnegative remainder. To add a turn, reduce the
+turn first, then reduce the sum. For `a.turn_to(b)`, subtract a from b.
+Subtract one circle above 180,000,000,000 or add one circle at or below
+−180,000,000,000. Divide by 10⁶ for the angle in millidegrees.
+A reversal is always +180°.
 
 ## Map coverage
 

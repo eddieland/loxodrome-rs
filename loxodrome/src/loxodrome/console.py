@@ -11,7 +11,7 @@ COMMANDS = {
     "describe": ("Read the schema", "describe .", "describe . > schema.md", "find ."),
     "find": ("Find rules by fields or words", "find . Bin.level", "find . --words full", "check ."),
     "said": ("Read a rule declaration and its settings", "said . bin.fill", "said . rules/bin_fill.py", "try ."),
-    "check": ("Check the schema and Python examples", "check .", "check . bin.fill", "try ."),
+    "check": ("Check the schema, and compile and test Python rules", "check .", "check . bin.fill", "try ."),
     "try": (
         "Compile and test examples, optionally on a map",
         "try .",

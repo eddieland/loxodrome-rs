@@ -1,0 +1,85 @@
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+limits_by = ["staffed"]
+
+[quantity.Weight]
+about = "How heavy something is."
+units = { kg = 1 }
+
+[kind.Post]
+about = "A post in the ground."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "Its foot."
+
+[kind.Post.depth]
+holds = "Length"
+unit = "mm"
+about = "How far it reaches into the ground."
+
+[kind.Post.carries]
+links = "Frame"
+reverse = "posts"
+about = "What hangs on it."
+
+[kind.Frame]
+about = "A frame that hangs on posts."
+
+[kind.Frame.geometry]
+holds = "line"
+required = true
+about = "Along its top."
+
+[kind.Frame.posts]
+links = "Post"
+about = "What holds it up."
+
+[kind.Frame.has_sign]
+holds = "yes or no"
+about = "Does a sign hang on it?"
+
+[kind.Frame.load_kg]
+holds = "number"
+about = "What hangs on it, in kilograms."
+
+[kind.Pit]
+about = "Where a ride ends."
+
+[kind.Pit.geometry]
+holds = "point"
+required = true
+about = "Its centre."
+
+[kind.Pit.sand]
+holds = "Length"
+unit = "mm"
+may_be_none = true
+about = "Depth of the sand. None: a rubber mat."
+
+[kind.Chute]
+about = "A ride, drawn from the top."
+
+[kind.Chute.geometry]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "park"
+about = "Along its bed."
+
+[kind.Chute.into]
+link = "Pit"
+about = "Where it ends."
+
+[kind.Chute.staffed]
+holds = "yes or no"
+about = "Does somebody help the riders down?"
+
+[kind.Permit]
+about = "Permission to open."
+
+[kind.Permit.signed]
+holds = "yes or no"
+about = "Has the inspector signed it?"

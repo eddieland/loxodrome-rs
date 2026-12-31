@@ -86,7 +86,7 @@ enum Expected {
 }
 
 impl Example {
-  pub(crate) fn check_findings(&self, decision: bool) -> Result<(), String> {
+  pub(crate) fn check_findings(&self, measured: Option<&crate::rule::Limit>) -> Result<(), String> {
     for expected in &self.expect {
       if let Expected::Finding {
         on,
@@ -97,20 +97,49 @@ impl Example {
         ..
       } = expected
       {
-        if decision {
-          if !reason.as_deref().is_some_and(loxodrome_digest::module::valid_reason)
-            || value.is_some()
-            || limit.is_some()
-            || tolerance.is_some()
-          {
-            return Err(format!("{on}: expect a reason alone for a decision"));
-          }
-        } else if reason.is_some() || value.is_none() {
-          return Err(format!("{on}: expect a value for a numeric finding"));
+        let Some(primary) = measured else {
+          reason_alone(
+            on,
+            reason.as_deref(),
+            value.is_some(),
+            limit.is_some() || tolerance.is_some(),
+          )?;
+          continue;
+        };
+        if reason.is_some() || value.is_none() {
+          let of = |key: &str| primary.value[key].as_str();
+          let such = match (of("of"), of("unit")) {
+            (Some("Length"), Some(unit @ ("mm" | "m"))) => format!("{unit}(3)"),
+            (Some(quantity), Some(unit)) => format!("{quantity}(3, \"{unit}\")"),
+            _ => "3".to_owned(),
+          };
+          return Err(format!(
+            "{on}: the rule measures, so expect the reading in place of a reason, such as fails(\"{on}\", {such}) \
+             for {}",
+            primary.name
+          ));
         }
       }
     }
     Ok(())
+  }
+}
+
+/// A rule without a number is expected to give its reason and nothing else.
+fn reason_alone(on: &str, reason: Option<&str>, value: bool, comparison: bool) -> Result<(), String> {
+  match reason {
+    _ if value => Err(format!(
+      "{on}: the rule answers with a reason and measures nothing. Expect that reason in place of the number, \
+       such as fails(\"{on}\", \"not signed\")"
+    )),
+    Some(reason) if loxodrome_digest::module::valid_reason(reason) && !comparison => Ok(()),
+    Some(_) if comparison => Err(format!(
+      "{on}: expect a reason alone for a decision. It has no limit to break and no reading to come close to, \
+       so leave out .breaking(…) and .within(…)"
+    )),
+    _ => Err(format!(
+      "{on}: expect a reason alone for a decision, as visible text on one line, up to 512 UTF-8 bytes"
+    )),
   }
 }
 
@@ -465,9 +494,12 @@ impl Example {
             .position(|one| one["key"] == *key && one["reason"].as_str() == reason.as_deref());
           let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
           if let Some(reason) = reason {
-            if reason.trim().is_empty() || value.is_some() || limit.is_some() || tolerance.is_some() {
-              return Err(format!("{on}: expect a reason alone for a decision"));
-            }
+            reason_alone(
+              on,
+              Some(reason),
+              value.is_some(),
+              limit.is_some() || tolerance.is_some(),
+            )?;
           } else {
             let value = value.as_ref().ok_or("expect a value or a failure reason")?;
             let name = text(&found["limit"]["name"]);
@@ -530,7 +562,10 @@ impl Example {
               &found["shown"][name]
             };
             if there.is_null() {
-              return Err(format!("{on}: the finding does not show {name}"));
+              return Err(format!(
+                "{on}: the finding does not show {name}. The rule gives a place its name, \
+                 as in check(…, {name}=place) or .show({name}=place)"
+              ));
             }
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
             if apart > NEAR_UM {
@@ -580,7 +615,7 @@ fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option
 
 #[cfg(test)]
 mod tests {
-  use super::{Example, HOMES};
+  use super::{Example, HOMES, reason_alone};
   use crate::frame::nearest_on_segment;
   use crate::measure::{Home, drawn_at, nearest};
   use crate::tests::open;
@@ -607,6 +642,24 @@ mod tests {
       end
     });
     assert_eq!(ends, [0, 1, 0, 1]);
+  }
+
+  #[test]
+  fn a_reason_stands_alone_and_the_refusal_names_what_is_wrong() {
+    let long = "n".repeat(513);
+    let said = |reason, value, comparison| reason_alone("P", reason, value, comparison);
+    assert_eq!(said(Some("not signed"), false, false), Ok(()));
+    for (reason, value, comparison, says) in [
+      (None, true, false, "in place of the number"),
+      (Some("not signed"), false, true, "leave out .breaking(…) and .within(…)"),
+      (Some(" "), false, false, "visible text"),
+      (Some(long.as_str()), false, false, "up to 512 UTF-8 bytes"),
+      (None, false, false, "expect a reason alone"),
+    ] {
+      let error = said(reason, value, comparison).unwrap_err();
+      assert!(error.starts_with("P: ") && error.contains(says), "{error}");
+      assert!(value || !error.contains("in place of"), "{error}");
+    }
   }
 
   #[test]

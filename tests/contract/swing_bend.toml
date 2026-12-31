@@ -1,0 +1,10 @@
+severity = "error"
+max_bend_pct = 3
+range = [1, 5]
+why = "A steep bar lets a child slide to one side"
+except = [
+  { where = { age_group = "toddlers" }, max_bend_pct = 2, severity = "warning" },
+]
+
+[comparison]
+max_bend_pct = "exact"

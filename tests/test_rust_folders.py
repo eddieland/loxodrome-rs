@@ -216,8 +216,9 @@ def test_explain_takes_the_rules_of_judge(
     _put(use / "map.json", "file", MAPS["deep"])
     # What judge takes: the id, and the kind of rule if something can run it.
     taken: list[tuple[str, str]] = []
-    uncompiled: list[str] = []
-    left: list[tuple[str, str, str]] = []
+    # The id of each file, if anything can tell.
+    ids: dict[str, str] = {}
+    left: list[tuple[str, str]] = []
     is_source = False
     is_python = False
     for stem in ("a", "bin_one", "z"):
@@ -244,27 +245,25 @@ def test_explain_takes_the_rules_of_judge(
             _put(use / "rules" / f"{stem}.{ending}", what, data)
         if "py" in found:
             is_python = True
-            if found["py"][0]:
-                taken.append(found["py"])
-            else:
-                uncompiled.append(f"place/rules/{stem}.py")
+            taken += [found["py"]] if found["py"][0] else []
         elif "rs" in found or "ts" in found:
             is_source = True
-            if found.get("wasm", ("", ""))[0]:
-                taken.append(found["wasm"])
-            else:
-                uncompiled.append(f"place/rules/{stem}.{'rs' if 'rs' in found else 'ts'}")
+            taken += [found["wasm"]] if found.get("wasm", ("", ""))[0] else []
         elif "wasm" in found:
-            left.append((*found["wasm"], f"place/rules/{stem}.wasm"))
+            left.append(found["wasm"])
+        for ending, (name, _) in found.items():
+            # Nobody can read Rust or TypeScript, but its own module says what it is.
+            is_foreign = ending in ("rs", "ts")
+            ids[f"place/rules/{stem}.{ending}"] = found.get("wasm", ("", ""))[0] if is_foreign else name
     if not is_source and not is_python:
-        taken = [(name, kind) for name, kind, _ in left if name]
-        uncompiled = [file for name, _, file in left if not name]
+        taken = [(name, kind) for name, kind in left if name]
     same = [kind for name, kind in taken if name == "one"]
     context = sorted(file.name for file in (use / "rules").glob("*"))
-    if len(same) > 1 or not (taken or uncompiled):
+    if len(same) > 1 or not ids:
         expected = 2, None
     else:
         expected = 0, {"plain": "finding", "low": "pass"}.get(same[0] if same else "", "unknown_rule")
+    unseen = sorted(file for file, name in ids.items() if not name or (name == "one" and not same))
     line = ["explain", "bin.one/A", "place", "--map", "place/map.json", "--json"]
     for program in (LOX, RUST):
         done = _run(program, tmp_path, line)
@@ -274,7 +273,7 @@ def test_explain_takes_the_rules_of_judge(
         result = json.loads(done.stdout) if not done.returncode else {}
         status = result.get("status")
         if result:
-            assert result.get("left_out", {}).get("files", []) == uncompiled, (program, context)
+            assert result.get("left_out", {}).get("files", []) == unseen, (program, context)
         assert (done.returncode, status) == expected, (program, context, done.stderr)
         assert (b"is not clear because" in done.stderr) == (len(same) > 1), (program, context)
 

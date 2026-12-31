@@ -1,0 +1,10 @@
+EXAMPLES = [
+    Example("At both limits", [draw(Chute, "C", geometry=[(0, 0, mm(2000)), (4, 0, mm(500))])]),
+    Example("Too high", [draw(Chute, "C", geometry=[(0, 0, mm(2001)), (4, 0, mm(600))])], fails("C", mm(2001), at=(0, 0))),
+    Example(
+        "A long drop",
+        [draw(Chute, "C", geometry=[(0, 0, mm(1900)), (4, 0, mm(399))])],
+        fails("C", mm(1501), at=(0, 0)).breaking("max_drop_mm"),
+    ),
+    Example("No survey of the exit", [draw(Chute, "C", geometry=[(0, 0, mm(1900)), (4, 0, None)])], no_verdict("C", "missing_height")),
+]

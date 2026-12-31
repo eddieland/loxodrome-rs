@@ -32,6 +32,22 @@ Use [JSON pages](command.md) for a first look. Try `lox judge nursery --map nurs
 
 ## What changed
 
+`lox check` builds Python rules with the loader, type checker and compiler of
+`judge`, in the same place, so `judge` can reuse the modules. With ids or paths
+it checks only those files. It never changes a rule file. If Ruff would, `check`
+tests the text that `judge` will get and names the file, still with exit 0.
+The compiler's lines on stderr then count from that text. The rule then runs in a
+copy of the folder tree that links to the other files, so a recursive search from the project
+root that does not enter linked folders can find less than in `judge`.
+On a read-only checkout with an up-to-date `kinds.py` it builds in a temporary directory.
+
+mypy takes a source of the same size and the same whole second for unchanged.
+If you saved a source in the current second, `check` first waits for it to end,
+at most one second.
+
+`check` does not run the built modules. Those examples run in `try` and `judge`.
+A local `math.py` that hides Python's own can differ only there, so use `lox try`.
+
 One process loads a folder. It checks types and formats up to 64 files at a time.
 If one fails it checks the survivors again. It remembers successful compiles
 under `target/try`. It checks the compiler, sources including helpers and
@@ -164,7 +180,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   alone could still fail if someone changed the limit by one.
 - Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
   rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
-- `uv run lox check .` tests Python alone. The compiler accepts [part of Python](python/subset.md). Keep the measuring
+- `uv run lox check .` runs the examples as Python and compiles each rule. The compiler accepts [part of Python](python/subset.md). Keep the measuring
   function simple, without dictionaries, and put test data in `EXAMPLES`.
   For a subfolder `yard` run `lox judge yard` from its parent and write `from yard.kinds import Tree`.
 - Building Rust and TypeScript sources, custom Rust measurements and the map viewer needs

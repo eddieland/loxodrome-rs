@@ -1,0 +1,4 @@
+EXAMPLES = [
+    Example("Rounds down", [draw(Chute, "C", [(0, 0), (10.4, 0)])]),
+    Example("Too long", [draw(Chute, "C", [(0, 0), (11, 0)])], fails("C", meters(11), at=(0, 0))),
+]

@@ -20,6 +20,7 @@ use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
+use crate::left::left_out;
 use crate::spelling::{Dump, path, tags};
 use crate::{Done, Failure, brand, replay, spelling};
 
@@ -60,7 +61,7 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
     (None, Some(saved)) => Path::new(saved).with_file_name("map.json").display().to_string(),
     (None, None) => return Err("Give the map to judge with --map FILE.".to_owned().into()),
   };
-  let folder = Folder::open(&use_)?;
+  let folder = Folder::with_sources(&use_)?;
   let map = folder.map(Some(&map))?;
   if let Some(profile) = profile.as_ref().filter(|file| !Path::new(file).is_file()) {
     return Err(format!("there is no profile {profile}").into());
@@ -69,6 +70,10 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   let budgets = Some(join(&folder.path, "budgets.toml")).filter(|file| Path::new(file).is_file());
   folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
   let aside = folder.set_aside()?;
+  let left = left_out(&folder.path, &[], &folder.ids(), None)?;
+  if let Some(left) = &left {
+    eprintln!("Warning · {}", left["why"].as_str().unwrap_or_default());
+  }
   let saved = saved.map(|file| read(&file)).transpose()?;
   // A saved report decides what this run records.
   let holds = |name: &str, asked: bool| saved.as_ref().map_or(asked, |saved| saved.contains_key(name));
@@ -113,8 +118,12 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   }
   let layout = serde_json::from_str(&folder.layout).map_err(|error| error.to_string())?;
   let profile = profile.map_or(String::new(), |file| last(&file));
-  let result = result(&call.out, &run, Some(&map));
-  let data = snapshot(run, &layout, &rows, rules, None);
+  let mut result = result(&call.out, &run, Some(&map));
+  let mut data = snapshot(run, &layout, &rows, rules, None);
+  if let Some(left) = left {
+    data["left_out"] = left.clone();
+    result.data.insert("left_out".into(), left);
+  }
   call.finish(data, &map, &profile, result)
 }
 

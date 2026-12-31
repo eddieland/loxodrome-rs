@@ -1,0 +1,5 @@
+EXAMPLES = [
+    Example("At the limit", [draw(Chute, "C", geometry=[(0, 0, mm(500)), (1, 0, mm(0))])]),
+    Example("Too steep", [draw(Chute, "C", geometry=[(0, 0, mm(501)), (1, 0, mm(0))])], fails("C", 501, at=(0, 0))),
+    Example("No heights", [draw(Chute, "C", [(0, 0), (1, 0)])], no_verdict("C", "missing_height")),
+]

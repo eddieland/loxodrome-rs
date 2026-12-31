@@ -1,0 +1,18 @@
+@rule("frame.held", version=1, severity="warning", reach=meters(1))
+def frame_held(frame: Frame, max_near: AtMost[int] = limit(1, why="One post for each end")) -> Result:
+    """How many posts stand at the start of a frame?"""
+    return _near(frame.start(), max_near)
+
+
+def _near(end: Place, most: AtMost[int]) -> Result:
+    if not near(Post, end, meters(1)):
+        return Skip("no post")
+    return check(len(near(Post, end, meters(1))) <= most, at=end)
+
+
+FRAME = draw(Frame, "F", [(0, 0), (5, 0)])
+EXAMPLES = [
+    Example("None", [FRAME]),
+    Example("One", [FRAME, draw(Post, "P", [(0.5, 0)])]),
+    Example("Two", [FRAME, draw(Post, "P", [(0.5, 0)]), draw(Post, "Q", [(-0.5, 0)])], fails("F", 2, at=(0, 0))),
+]

@@ -1,0 +1,9 @@
+POST = draw(Post, "P", [(0, 0)])
+EXAMPLES = [
+    Example("One", [POST, draw(Frame, "A", [(0, 0), (1, 0)], posts=["P"])]),
+    Example(
+        "Two",
+        [POST, draw(Frame, "A", [(0, 0), (1, 0)], posts=["P"]), draw(Frame, "B", [(0, 0), (0, 1)], posts=["P"])],
+        fails("P", 2, at=(0, 0)),
+    ),
+]

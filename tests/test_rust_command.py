@@ -500,7 +500,10 @@ def _limits(folder: Path) -> tuple[Pair, dict[int, bytes], dict[int, str]]:
     """The starter without rules, and its rule at two limits. Bin B reads 801 mm."""
     pair = _mill(folder)
     rule = (pair.python / "rules/bin_fill.py").read_text()
-    text = {mm: rule.replace("value=800", f"value={mm}").replace("801", f"{mm + 1}") for mm in (800, 900)}
+    text = {
+        mm: rule.replace("mm(800), round_to", f"mm({mm}), round_to").replace("801", f"{mm + 1}") for mm in (800, 900)
+    }
+    assert text[900].count("mm(900)") == 2 and rule == text[800]
     modules = {}
     for mm, one in text.items():
         alone = folder / f"limit{mm}"
@@ -538,13 +541,15 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
         pair.write("rules/z.ts", text.encode())
         for more in ("", " --rule rules/a.wasm"):
             said = pair.same(forms[0] + more + " --text", 0)
-            assert said.startswith("Pass") and said.count("Warning · Not compiled: rules/z.ts. This answer") == 1
+            assert said.startswith("Pass") and said.count("Warning · Left out: rules/z.ts. This answer") == 1
             pair.same(forms[1] + more, 0)
     pair.same(forms[0] + " --html page.html", 0)
     assert (pair.python / "page.html").read_bytes() == (pair.rust / "page.html").read_bytes()
     pair.write("rules/b.rs", b"")
     pair.write("rules/b.ts", b"")
-    assert "Not compiled: rules/b.rs, rules/z.ts. This answer leaves them" in pair.same(forms[0] + " --text", 0)
+    assert "Left out: rules/b.rs, rules/b.ts, rules/z.ts. This answer says nothing about them" in pair.same(
+        forms[0] + " --text", 0
+    )
     for side in (pair.python, pair.rust):
         (side / "rules/b.rs").unlink()
         (side / "rules/b.ts").unlink()
@@ -558,12 +563,13 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     for data in broken.values():
         pair.write("rules/z.wasm", data)
         for form in (forms[0] + " --text", forms[0] + " --rule rules/a.wasm --text", forms[1]):
-            assert "Not compiled: rules/z.ts. This answer" in pair.same(form, 0) or form.startswith("--json")
+            words = "Left out: rules/z.ts, rules/z.wasm. This answer"
+            assert words in pair.same(form, 0) or form.startswith("--json")
         for side in (pair.python, pair.rust):
             (side / "rules/a.ts").rename(side / "a.ts")
             (side / "rules/z.ts").rename(side / "z.ts")
         said = pair.same(forms[0] + " --text", 0)
-        assert said.startswith("Pass") and "Not compiled: rules/z.wasm. This answer" in said
+        assert said.startswith("Pass") and "Left out: rules/z.wasm. This answer" in said
         for side in (pair.python, pair.rust):
             (side / "a.ts").rename(side / "rules/a.ts")
             (side / "z.ts").rename(side / "rules/z.ts")
@@ -572,23 +578,23 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
         (side / "rules/z.ts").unlink()
         (side / "rules/z.ts").symlink_to("nowhere")
     said = pair.same(forms[0] + " --text", 0)
-    assert said.startswith("Pass") and said.count("Not compiled: rules/z.ts. This answer") == 1
+    assert said.startswith("Pass") and said.count("Left out: rules/z.ts. This answer") == 1
     pair.same(forms[1], 0)
     # A module that is a link to nothing is none either, and lox-rs cannot load a rule in Python.
     for side in (pair.python, pair.rust):
         (side / "rules/z.wasm").symlink_to("nowhere")
-    assert "Not compiled: rules/z.ts. This answer" in pair.same(forms[0] + " --text", 0)
+    assert "Left out: rules/z.ts, rules/z.wasm. This answer" in pair.same(forms[0] + " --text", 0)
     for side in (pair.python, pair.rust):
         (side / "rules/z.wasm").unlink()
         (side / "rules/z.py").symlink_to("nowhere")
     line = f"{forms[0]} --rule rules/a.wasm --text".split()
     done = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
-    assert "Not compiled: rules/z.py. This answer" in done.stdout
+    assert "Left out: rules/z.py, rules/z.ts. This answer" in done.stdout
     assert done.stdout == rust(*line, cwd=pair.rust, code=0).stdout
     assert "rules/z.py: lox-rs" in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
     pair.write("rules/fine.py", b"")
     said = rust(*line, cwd=pair.rust, code=0).stdout
-    assert "Not compiled: rules/fine.py, rules/z.py. This answer leaves them out." in said
+    assert "Left out: rules/fine.py, rules/z.py, rules/z.ts. This answer says nothing about them" in said
     for side in (pair.python, pair.rust):
         (side / "rules/z.py").unlink()
         (side / "rules/fine.py").unlink()

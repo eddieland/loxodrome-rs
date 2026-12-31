@@ -36,6 +36,7 @@ For a map with [a survey window](coverage.md), `outside_coverage` names the tabl
 If the chute table is absent, rules starting there have no chute to judge and give no gap.
 Even on exit 0, check `report.get("missing_tables", {}).get("chute", [])` for their ids, including trial rules.
 An explicit `"chute": []` gives no notice. Older reports lack this field, so check the original map for coverage.
+In Python, `Judge.all`, `Judge.again` and the outcome of `Judge.some` from `said()` have the same notice in `missing_tables`, even if nothing could be selected.
 
 ## Which build ran?
 

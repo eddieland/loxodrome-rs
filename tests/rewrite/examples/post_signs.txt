@@ -1,0 +1,14 @@
+def _signs(*signs: bool | None) -> list[Drawn]:
+    post = draw(Post, "P", [(0, 0)])
+    return [post] + [
+        draw(Frame, f"F{i}", [(0, i), (1, i)], posts=["P"], **({} if one is None else {"has_sign": one}))
+        for i, one in enumerate(signs)
+    ]
+
+
+EXAMPLES = [
+    Example("One", _signs(True, False)),
+    Example("Two", _signs(True, True), fails("P", 2, at=(0, 0))),
+    Example("Two are enough to know", _signs(True, True, None), fails("P", 2, at=(0, 0))),
+    Example("One and perhaps another", _signs(True, None), no_verdict("P", "missing_value")),
+]

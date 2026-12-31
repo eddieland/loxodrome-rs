@@ -36,7 +36,7 @@ flag matters. At 801 mm either limit fails.
 `rules/bin_fill.py`
 
 ```python
-from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Length, Result, When, check, draw, fails, limit, mm, no_verdict, rule
 
 from kinds import Bin
 
@@ -45,12 +45,16 @@ from kinds import Bin
     "bin.fill",
     version=1,
     severity="warning",
-    limit=AtMost("max_level_mm", Length, value=800, range=(700, 900), why="Leave room to shut the lid."),
-    exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+    exceptions=[When({"open_top": True}, limits={"max_level_mm": mm(700)})],
 )
-def bin_fill(bin: Bin) -> Measured:
+def bin_fill(
+    bin: Bin,
+    max_level_mm: AtMost[Length] = limit(
+        mm(800), round_to=mm(1), range=(mm(700), mm(900)), why="Leave room to shut the lid."
+    ),
+) -> Result:
     """Is the bin too full?"""
-    return Measured(bin.level)
+    return check(bin.level <= max_level_mm)
 
 
 EXAMPLES = [
@@ -63,7 +67,9 @@ EXAMPLES = [
 ]
 ```
 
-Choose `error`, `warning` or `info`. Add `trial=True` to keep results
+The bin comes first and its limit after it. The engine compares, so an
+unknown level is a gap without a line of code. Choose `error`, `warning`
+or `info`. Add `trial=True` to keep results
 under `tried` during review. A range permits local overrides.
 Bump the rule version when its answers change.
 
@@ -78,8 +84,8 @@ Bump the rule version when its answers change.
 ```
 
 Map positions are longitude first in integer nanodegrees. For local
-offsets, import `position` and `meters` from `loxodrome.rules` in the map
-loader. Use `position(lon_deg, lat_deg, meters(east), meters(north))`
+offsets, import `position` and `m` from `loxodrome.rules` in the map
+loader. Use `position(lon_deg, lat_deg, m(east), m(north))`
 before judging. Draw examples in metres. The default pin is the first
 position. Check the compiled draft against existing rules too.
 
