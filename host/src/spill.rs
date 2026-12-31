@@ -116,6 +116,14 @@ impl Spill {
     })
   }
 
+  /// In the folder that already takes the map.
+  pub fn beside(paging: &crate::judging::paged::Paging) -> Self {
+    Self {
+      dir: paging.dir.clone(),
+      lists: Default::default(),
+    }
+  }
+
   pub fn commit(&mut self, trial: bool, mut batch: Batch, last: Value) -> Result<Value, String> {
     batch.add(last)?;
     for (out, runs) in self.lists[usize::from(trial)].0.iter_mut().zip(batch.lists.0) {

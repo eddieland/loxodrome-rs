@@ -157,6 +157,13 @@ Ids and texts each use a contiguous string with end offsets and a lookup
 table. A shared map has one spatial tree and separate temporary lines and
 projection caches for each worker.
 
+The host can keep these columns in scratch files when the map may not fit into
+memory ([`paged.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/judging/paged.rs)).
+Its allocator maps a file for each allocation of 1 MiB or more, so the engine
+reads the same slices and knows nothing of it. The general reader makes many
+small allocations instead, which stay in memory. See
+[how to use it](https://github.com/eddieland/loxodrome-rs/blob/main/docs/large-maps.md#when-the-map-is-larger-than-the-memory).
+
 A row can give `2000`, `2000.0` or `2e3` for a height, coordinate or count. Both the streaming line reader and the general reader check for a whole value with magnitude below 2^53 before converting it. The schema gives the survey unit. In `mm`, a height of `2000.5` breaks the survey. Use `um` and rescale the heights or round before import. When streaming fails, the general reader checks for repeated keys and identifies the problem in the original row.
 
 **A damaged survey still has a plan.** A bad height or a missing required whole number gives one schema finding and blocks reads of that promise. A bad choice, unknown property, invalid shape or quantity with no unit rejects the row and contributes a schema finding. A required forward link without a written id rejects the row with `schema.required_link`. A destination of the wrong kind rejects its source. An absent destination leaves the source and its written entries in place. A rule can still count entries or judge the other links. Following the missing link needs the destination tables and their coverage. Only global evidence of absence gives `schema.missing_target`. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.

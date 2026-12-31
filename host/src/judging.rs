@@ -8,6 +8,8 @@
 //! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
 //! `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
+//! A map that may not fit into the free memory goes to scratch files too, in
+//! that folder or the usual one. `LOX_PAGING` can be `always` or `never`.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -22,6 +24,8 @@
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
 
+pub mod paged;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -33,6 +37,7 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
+use self::paged::Paging;
 use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
@@ -178,6 +183,12 @@ impl Arguments {
     }
     Ok(args)
   }
+
+  /// Hold the result until the map is gone.
+  fn page(&self, spill: Option<&Spill>) -> Result<Option<Paging>, String> {
+    let map = self.files.get(1);
+    map.map_or(Ok(None), |map| paged::for_map(map, spill.map(|s| &*s.dir)))
+  }
 }
 
 /// As [with_sources], including files the builder set aside before judging.
@@ -194,6 +205,20 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     }
   };
   let mut spill = args.spill.take();
+  let paging = match args.page(spill.as_ref()) {
+    Ok(paging) => paging,
+    Err(error) => {
+      eprintln!("{error}");
+      return 2;
+    }
+  };
+  // The answers of so large a map can be long too.
+  if let Some(paging) = &paging
+    && !args.text
+    && spill.is_none()
+  {
+    spill = Some(Spill::beside(paging));
+  }
   let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
   match judge_files(args, sources, spill.as_mut()) {
     Ok(mut said) => {
@@ -439,6 +464,7 @@ pub fn from_files(
   let mut args = Arguments::parse(given)?;
   args.cost = cost;
   args.passes = record_passes;
+  let _paging = args.page(None)?;
   judge_files(args, sources, None)
 }
 

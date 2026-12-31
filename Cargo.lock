@@ -829,6 +829,7 @@ name = "loxodrome-host"
 version = "0.0.1"
 dependencies = [
  "flate2",
+ "libc",
  "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-schema",

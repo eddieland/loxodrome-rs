@@ -268,6 +268,20 @@ def test_flag_paths_and_spill() -> None:
     invoke(full["cli"]["next"].removeprefix("lox "))
 
 
+def test_a_paged_map_gets_the_same_answer(tmp_path: Path) -> None:
+    invoke("init")
+    # The package must install the allocator too, not only the native command.
+    for args in ("judge . --map map.json --json --record-passes", "judge . --map map.json --text"):
+        usual = invoke(args, 4, LOX_PAGING="never")
+        paged = invoke(args, 4, LOX_PAGING="always", TMPDIR=str(tmp_path))
+        assert paged.stdout == usual.stdout and "scratch" not in usual.stderr
+        if sys.platform == "linux":
+            assert "scratch files in" in paged.stderr
+    result = machine("--json judge . --map map.json", 4, LOX_PAGING="always")
+    assert result["findings"] and not result["cli"]["problems"]
+    assert "LOX_PAGING" in invoke("judge . --map map.json --text", 2, LOX_PAGING="on").stderr
+
+
 def test_bad_spill_is_never_published() -> None:
     invoke("init")
     script = """
