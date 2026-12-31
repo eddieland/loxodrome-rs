@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use loxodrome_digest::codes::{Code, Diagnostic};
 use serde::Deserialize;
 use serde_json::{Map as Object, Value, json};
 
@@ -256,6 +257,14 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
 /// Call it once everything on the map is judged, in place of
 #[doc = "[`judge_said`](crate::judge::judge_said).\n\n# Errors\nSays what the rule or its host did wrong."]
 pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
+  Ok(difference(rule, number)?.map_or_else(String::new, |error| error.message))
+}
+
+/// As [`example_differs`], retaining the reason for each mismatch.
+///
+/// # Errors
+/// An invalid handle, drawing index or rule answer.
+pub fn difference(rule: i32, number: usize) -> Result<Option<Diagnostic>, String> {
   let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
@@ -284,12 +293,12 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
             (false, false, true) => "a finding one unit beyond",
             (false, false, false) => "a pass exactly at",
           };
-          differs = Some(format!("add an example with {what} {name}"));
+          differs = Some(Code::Edge.error(format!("add an example with {what} {name}")));
           break;
         }
       }
     }
-    Ok(differs.map_or_else(String::new, |text| example.about(number, &text)))
+    Ok(differs.map(|error| error.code.error(example.about(number, &error.message))))
   })
 }
 
@@ -432,7 +441,7 @@ impl Example {
     heights
   }
 
-  fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), String> {
+  fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), Diagnostic> {
     let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
     let (mut findings, mut gaps) = (list("findings"), list("gaps"));
     let absent = said["not_in_data"].as_object().is_some_and(|absent| !absent.is_empty());
@@ -470,14 +479,16 @@ impl Example {
           if found.is_none() && reason == "schema" {
             let heights = self.decimal_heights(&rule.schema, on);
             if !heights.is_empty() {
-              return Err(format!(
+              return Err(Code::ExpectedGap.error(format!(
                 "expected a schema gap on {on}. Whole decimal heights are now valid ({}). \
                  The rule reported “{told}”. Update the expected result and rebuild the rule.",
                 heights.join(", ")
-              ));
+              )));
             }
           }
-          gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
+          gaps.swap_remove(
+            found.ok_or_else(|| Code::ExpectedGap.error(format!("no {reason} on {on}. It says: {told}")))?,
+          );
         }
         Expected::Finding {
           on,
@@ -492,21 +503,26 @@ impl Example {
           let found = findings
             .iter()
             .position(|one| one["key"] == *key && one["reason"].as_str() == reason.as_deref());
-          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
+          let found = findings.swap_remove(
+            found.ok_or_else(|| Code::ExpectedFinding.error(format!("no finding on {on}. It says: {told}")))?,
+          );
           if let Some(reason) = reason {
             reason_alone(
               on,
               Some(reason),
               value.is_some(),
               limit.is_some() || tolerance.is_some(),
-            )?;
+            )
+            .map_err(|e| Code::Expectation.error(e))?;
           } else {
-            let value = value.as_ref().ok_or("expect a value or a failure reason")?;
+            let value = value
+              .as_ref()
+              .ok_or_else(|| Code::Expectation.error("expect a value or a failure reason"))?;
             let name = text(&found["limit"]["name"]);
             if let Some(expected) = limit
               && expected != name
             {
-              return Err(format!("{on}: broke {name}, expected {expected}"));
+              return Err(Code::Limit.error(format!("{on}: broke {name}, expected {expected}")));
             }
             let unit = rule
               .section
@@ -517,17 +533,28 @@ impl Example {
               .map_or(&rule.unit, |n| &n.unit);
             let exact = found["limit"]["comparison"] == "exact";
             let expected = if exact {
-              unit.expected_base(&rule.schema, value)?
+              unit
+                .expected_base(&rule.schema, value)
+                .map_err(|e| Code::Expectation.error(e))?
             } else if found["limit"]["round_to"].as_f64().is_some_and(|s| s.fract() != 0.) {
-              unit.expected_base(&rule.schema, value)? / unit.factor
+              unit
+                .expected_base(&rule.schema, value)
+                .map_err(|e| Code::Expectation.error(e))?
+                / unit.factor
             } else {
-              unit.count(&rule.schema, value)?
+              unit
+                .count(&rule.schema, value)
+                .map_err(|e| Code::Expectation.error(e))?
             };
             let tolerance = match tolerance {
               Some(value) => {
-                let distance = unit.expected_base(&rule.schema, value)?;
+                let distance = unit
+                  .expected_base(&rule.schema, value)
+                  .map_err(|e| Code::Expectation.error(e))?;
                 if !exact || distance <= 0. {
-                  return Err(format!("{on}: use a positive tolerance only for an exact quantity"));
+                  return Err(
+                    Code::Tolerance.error(format!("{on}: use a positive tolerance only for an exact quantity")),
+                  );
                 }
                 distance
               }
@@ -544,15 +571,17 @@ impl Example {
                 expected
               };
               let unit = &unit.name;
-              return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
+              return Err(
+                Code::Reading.error(format!("{on}: {} {unit} measured, {count} expected", found["measured"])),
+              );
             }
           }
           if at.is_none() != (found["no_place"] == true) {
-            return Err(if at.is_none() {
+            return Err(Code::Pin.error(if at.is_none() {
               format!("{on}: expected no place, but the finding has a pin")
             } else {
               format!("{on}: expected a pin, but the finding has no place")
-            });
+            }));
           }
           let places = shown.iter().map(|(name, at)| (name.as_str(), at));
           for (name, at) in at.iter().map(|p| ("", p)).chain(places) {
@@ -562,12 +591,12 @@ impl Example {
               &found["shown"][name]
             };
             if there.is_null() {
-              return Err(format!(
+              return Err(Code::Witness.error(format!(
                 "{on}: the finding does not show {name}. The rule gives a place its name, \
                  as in check(…, {name}=place) or .show({name}=place)"
-              ));
+              )));
             }
-            let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
+            let apart = apart_um(home, *at, there).ok_or_else(|| Code::Pin.error("a position is no place"))?;
             if apart > NEAR_UM {
               let what = if name.is_empty() { "the finding" } else { name };
               let hint = if found["nearest"][name] == true {
@@ -575,28 +604,28 @@ impl Example {
               } else {
                 ""
               };
-              return Err(format!(
+              return Err(Code::Pin.error(format!(
                 "{on}: {what} points {:.0} mm away from ({}, {}){hint}",
                 apart / 1e3,
                 at[0],
                 at[1]
-              ));
+              )));
             }
           }
         }
       }
     }
     if !findings.is_empty() {
-      return Err(format!("a finding that is not expected. It says: {told}"));
+      return Err(Code::ExtraFinding.error(format!("a finding that is not expected. It says: {told}")));
     }
     if let Some(gap) = gaps.first() {
       let (key, reason, about) = (text(&gap["key"]), text(&gap["reason"]), text(&gap["about"]));
-      return Err(format!(
+      return Err(Code::ExtraGap.error(format!(
         "unexpected gap on {key} ({reason}, {about}). If intended, expect this gap in the example."
-      ));
+      )));
     }
     if absent {
-      return Err(format!("no verdict where one is expected. It says: {told}"));
+      return Err(Code::AbsentColumn.error(format!("no verdict where one is expected. It says: {told}")));
     }
     Ok(())
   }

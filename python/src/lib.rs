@@ -877,6 +877,14 @@ mod rules {
     example::example_open(rule, number).map_err(PyValueError::new_err)
   }
 
+  /// The mismatch with its report code. None if all is well.
+  #[pyfunction]
+  fn example_problem(rule: i32, number: usize) -> PyResult<Option<(String, &'static str)>> {
+    example::difference(rule, number)
+      .map(|problem| problem.map(|error| (error.message, error.code.id())))
+      .map_err(PyValueError::new_err)
+  }
+
   /// What the example expects and the rule did not say. Empty if all is well.
   #[pyfunction]
   fn example_differs(rule: i32, number: usize) -> PyResult<String> {

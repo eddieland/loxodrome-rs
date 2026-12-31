@@ -464,7 +464,30 @@ catalogue! {
     "Give one post object as the whole table.",
     "Put even a single row inside an array.";
 }
+/// A report code paired with the original, possibly contextual, sentence.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Diagnostic {
+  /// Permanent meaning for tools.
+  pub code: Code,
+  /// Sentence for the reader, without a code suffix.
+  pub message: String,
+}
+
+impl From<Diagnostic> for String {
+  fn from(error: Diagnostic) -> Self {
+    error.message
+  }
+}
+
 impl Code {
+  /// Keep the original message at the point where its meaning is known.
+  pub fn error(self, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+      code: self,
+      message: message.into(),
+    }
+  }
+
   /// Look up a code printed by any host.
   pub fn lookup(id: &str) -> Option<Self> {
     Self::ALL.iter().copied().find(|code| code.id() == id)

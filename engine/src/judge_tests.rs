@@ -2989,3 +2989,21 @@ fn each_module_reason_has_a_permanent_report_code() {
     assert_eq!(gaps[0]["code"], Code::gap(reason).unwrap().id());
   }
 }
+
+#[test]
+fn example_codes_ignore_names_and_drawing_order() {
+  let mut declaration = section();
+  declaration["examples"][0]["name"] = json!("unexpected gap on the mower");
+  declaration["examples"][0]["expect"] =
+    json!([{"on": "a", "value": {"count": 1, "unit": "mm", "of": "Length"}, "at": [0, 0]}]);
+  declaration["examples"][1]["expect"] = json!([]);
+  let rule = open(&declaration).unwrap();
+  for at in 0..example_count(rule).unwrap() {
+    let map = example_open(rule, at).unwrap();
+    judge(rule, &[2], width);
+    let error = crate::example::difference(rule, at).unwrap().unwrap();
+    assert_eq!(error.code.id(), if at < 4 { "E007" } else { "E014" });
+    crate::session::drop_map(map);
+  }
+  drop_rule(rule);
+}
