@@ -294,6 +294,7 @@ class Judge:
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None
         self._selected_skips = False
+        self._selected_missing: dict[str, list[str]] = {}
         self._running = False
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
@@ -386,16 +387,20 @@ class Judge:
         try:
             self._batch(core.subjects(self.judges))
             out = self.said()[0]
-            out.missing_tables = core.missing_tables([(self.rule.rule.id, self.judges)])
+            out.missing_tables = self._missing_tables()
             return out
         finally:
             core.judge_skips(self.number, 0)
             if record_passes:
                 core.judge_passes(self.number, 0)
 
+    def _missing_tables(self) -> dict[str, list[str]]:
+        return core.missing_tables([(self.rule.rule.id, self.judges)])
+
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
         """Recheck one internal thing number and return its outcome and reads.
 
+        The outcome names absent starting tables like `all`.
         The list holds internal dependency numbers for later edits. Use map
         numbers from this session, never string ids from the input.
         """
@@ -412,6 +417,8 @@ class Judge:
         rows still contribute gaps. Repeated numbers are judged repeatedly.
         Set `record_skips=True` to include explicit skips and their reasons.
         Set `record_passes=True` to retain passing comparisons as in `all`.
+        Each call also notes which starting tables the map leaves out, even
+        if nothing could be selected. Read them in `missing_tables`.
         Repeated calls accumulate until `said()`. Even after `some([])`,
         call `said()` before changing recording mode or calling `all`,
         `again` or `lay`. Otherwise these calls raise SchemaError.
@@ -444,6 +451,7 @@ class Judge:
         if self._selected_passes:
             core.judge_passes(self.number, 0)
         self._selected_passes = None
+        self._selected_missing = {}
         if self._selected_skips:
             core.judge_skips(self.number, 0)
             self._selected_skips = False
@@ -478,6 +486,8 @@ class Judge:
                     core.judge_skips(self.number, 1)
                 self._selected_skips = record_skips
                 self._selected_passes = record_passes
+                # The map can change or close before said().
+                self._selected_missing = self._selected_missing | self._missing_tables()
             with self.asked.here():
                 limit = self.rule.rule.limit
                 token = _emitted_type.set((limit.of or int) if limit else Pass)
@@ -512,13 +522,18 @@ class Judge:
     def said(self) -> tuple[Outcome, list[int]]:
         """Collect the pending outcome and any recorded dependency numbers.
 
-        Call after `some`. This consumes the pending answers.
+        Call after `some`. This consumes the pending answers. As with `all`,
+        check gaps and `missing_tables` before treating an empty finding list
+        as success. The notice names each starting table that was absent when
+        a selection was judged. A supplied empty table gets none. Without a
+        selection, nothing was judged and the outcome is empty.
         Calling it while this judge is running raises SchemaError.
         """
         self._require_idle()
         return self._collect()
 
     def _collect(self) -> tuple[Outcome, list[int]]:
+        missing = self._selected_missing
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
@@ -533,6 +548,7 @@ class Judge:
         _source_ids(out.findings)
         _source_ids(out.gaps)
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
+        out.missing_tables = missing
         return out, said.get("reads", [])
 
     def _plain(self, things: tuple[Thing, ...]) -> Measured:
@@ -700,7 +716,12 @@ class Live:
         return before
 
     def outcome(self) -> Outcome:
-        """Combine current rule answers. Read schema findings separately on the map."""
+        """Combine current rule answers. Read schema findings separately on the map.
+
+        Only this outcome names absent starting tables. The single answers in
+        `said` leave `missing_tables` empty, because an edit can supply a
+        table without any of them being judged again.
+        """
         out = Outcome()
         if self._record_passes:
             out.passed = []

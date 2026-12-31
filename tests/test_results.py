@@ -13,7 +13,7 @@ from urllib.parse import unquote
 import pytest
 from loxodrome.rules import Measured, NoVerdict, SchemaError, core, emit, logarithm, meters, mm, near, square_root
 from loxodrome.rules.load import Use
-from loxodrome.rules.run import Judge, Live, Map
+from loxodrome.rules.run import Judge, Live, Map, Outcome
 
 from example.judge import judge
 from tests.park.kinds import Frame, Post
@@ -107,6 +107,64 @@ def test_live_table_presence_changes_without_any_subjects() -> None:
                 else:
                     core.rule_texts(single.number)
                 assert live.outcome().missing_tables == single.all().missing_tables == expected
+        finally:
+            for one in live.judges:
+                one.close()
+
+
+def test_a_selection_names_absent_starting_tables() -> None:
+    use, crs = Use(PARK), {"crs": "OGC:CRS84"}
+    absent = {"post": ["post.clear"]}
+    with closing(Judge(use.schema, use.rule("post.clear"))) as judge:
+        with closing(Map.of_rows(use.schema, {**crs, "net": [], "slide": []})) as on:
+            for recording in ({}, {"record_passes": True, "record_skips": True}):
+                whole = judge.all(**recording)
+                judge.some([], **recording)
+                assert vars(judge.said()[0]) == vars(whole)
+                assert whole.missing_tables == absent
+            assert judge.again(0)[0].missing_tables == absent
+            judge.some([12345])  # Nothing that this rule can judge.
+            assert judge.said()[0].missing_tables == absent
+            judge.lay(profile='["post.clear"]\nversion=5\ntrial=true\nwhy="under review"')
+            assert judge.again(0)[0].missing_tables == absent
+
+            # Each selection keeps what held on the map that it judged.
+            judge.some([])
+            on.change({**crs, "post": []})
+            judge.some([])
+            assert judge.said()[0].missing_tables == absent
+            judge.some([])
+            assert vars(judge.said()[0]) == vars(judge.all())
+            assert judge.again(0)[0].missing_tables == judge.all().missing_tables == {}
+            judge.some([])
+            on.change({**crs, "post": None})
+            assert judge.said()[0].missing_tables == {}
+            assert judge.again(0)[0].missing_tables == absent
+            judge.some([])
+        # The map is closed, and the answer still says what it lacked.
+        assert judge.said()[0].missing_tables == absent
+
+
+def test_selections_of_several_rules_name_each_absent_table() -> None:
+    use, both = Use(PARK), Outcome()
+    with closing(Map.of_rows(use.schema, {"crs": "OGC:CRS84", "net": []})):
+        for name in ("post.near", "post.room", "post.clear"):
+            with closing(Judge(use.schema, use.rule(name))) as judge:
+                judge.some([])
+                both.add(judge.said()[0])
+    assert both.missing_tables == {"slide": ["post.near"], "post": ["post.clear", "post.room"]}
+
+
+def test_live_answers_leave_absent_tables_to_the_outcome() -> None:
+    crs: dict[str, Any] = {"crs": "OGC:CRS84"}
+    rows = {**crs, "post": [], "slide": [{"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": []}]}
+    with closing(Map.of_rows(USE.schema, rows)) as on:
+        live = Live(on, [USE.rule("post.near")])
+        try:
+            assert live.said and live.outcome().missing_tables == {"net": ["post.near"]}
+            # S is not judged again, so its answer may not keep the old notice.
+            live.change({**crs, "net": []})
+            assert live.said and live.outcome().missing_tables == {}
         finally:
             for one in live.judges:
                 one.close()
