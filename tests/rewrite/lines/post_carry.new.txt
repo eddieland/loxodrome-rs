@@ -1,0 +1,14 @@
+@rule("post.carry", version=1, severity="warning")
+def post_carry(post: Post, max_carried: AtMost[int] = limit(1, why="Two frames pull a post over")) -> Result:
+    """How many frames hang on a post?"""
+    count, place = carried(post)
+    return check(count <= max_carried, at=place)
+
+
+POST = draw(Post, "P", [(0, 0)])
+ONE = draw(Frame, "F", [(0, 0), (4, 0)], posts=["P"])
+TWO = draw(Frame, "G", [(0, 0), (0, 4)], posts=["P"])
+EXAMPLES = [
+    Example("One", [POST, ONE]),
+    Example("Two", [POST, ONE, TWO], fails("P", 2, at=(0, 0))),
+]

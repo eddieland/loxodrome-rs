@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -78,6 +81,9 @@ class Number:
     pair_distance: bool = False
 
 
+IN_ORDER = "pass each helper argument once in order, without its name, and give the helper no defaults"
+
+
 def no(node: ast.expr | ast.stmt | ast.arg, text: str) -> NoReturn:
     """Refuse at this line."""
     raise Refused(f"line {node.lineno}: {text}")
@@ -86,6 +92,11 @@ def no(node: ast.expr | ast.stmt | ast.arg, text: str) -> NoReturn:
 def name(node: ast.AST | None) -> str | None:
     """The name, if it is just one."""
     return node.id if isinstance(node, ast.Name) else None
+
+
+def is_read(node: ast.AST) -> bool:
+    """Whether it is a name that is read, not one that is bound here."""
+    return isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
 
 
 def is_call(node: ast.AST | None, *words: str) -> bool:
@@ -108,6 +119,8 @@ class Literals:
     millimetres: set[str] | None = None
     decimals: list[ast.Constant] = field(default_factory=list)
     steps: set[ast.expr] = field(default_factory=set)
+    #: The number that is read, as its author can write it.
+    such: str = "mm(…)"
 
     def refused(self, line: int) -> SchemaError:
         """The repair for a computed value on a legacy decorator."""
@@ -172,15 +185,118 @@ class Literals:
                 return self._amount(node, word, arg, unit, key)
         if self.millimetres is not None or path:
             raise self.refused(node.lineno)
-        no(node, f"{key}: write the number itself, such as mm(1500). The build reads it without running the file")
+        if isinstance(node, ast.Call):
+            no(
+                node,
+                f"{key}: write the number itself instead of {ast.unparse(node)}, such as {self.such}",
+            )
+        no(
+            node,
+            f"{key}: write a literal here, one number such as {self.such} or one text for why, instead of "
+            f"{ast.unparse(node)}. The build reads it without running the file",
+        )
 
     def _amount(self, node: ast.expr, word: str, arg: ast.expr, unit: str, key: str) -> Amount:
         if word in ("pct", "mm_per_m", "Slope") and isinstance(arg, ast.BinOp):
-            no(arg, "For a grade, write slope(fall, run). For a five percent limit, write pct(5).")
+            no(arg, f"For a grade, write slope(fall, run). For a limit write one number, such as {self.such}")
         count = self(arg, key)
         if type(count) not in (int, float):
             raise self.refused(node.lineno)
         return Amount(word, count, unit)
+
+
+class Own(str):
+    """The name of a quantity that the schema declares."""
+
+    file: Path
+    source: ast.ImportFrom
+    called: str
+
+    def units(self) -> dict[str, float]:
+        """Its units in the generated file, read without running it. Empty if it is not there."""
+        parts = (self.source.module or "").split(".") if self.source.module else []
+        above = [Path(), *self.file.absolute().parents]
+        if self.source.level:
+            above = [self.file.absolute().parents[self.source.level - 1]]
+        for root in above:
+            kinds = root.joinpath(*parts).with_suffix(".py") if parts else root / "__init__.py"
+            if not kinds.is_file():
+                continue
+            try:
+                body = ast.parse(kinds.read_bytes()).body
+            except SyntaxError:
+                return {}
+            for one in body:
+                if isinstance(one, ast.ClassDef) and one.name == self.called:
+                    for line in one.body:
+                        if isinstance(line, ast.Assign) and name(line.targets[0]) == "units":
+                            return dict(ast.literal_eval(line.value))
+            # The schema takes over a quantity of the library.
+            return units_of(self.called)
+        return {}
+
+
+def units_of(of: str | None) -> dict[str, float]:
+    """The units that a limit of this quantity can have. Empty for a count or for what is not known."""
+    if isinstance(of, Own):
+        return of.units()
+    # A limit on a height is a length above the datum.
+    kinds = {one.__name__: one for one in quantities._BUILTINS}
+    kind = kinds.get("Length" if of == "Height" else str(of))
+    return dict(kind.units) if kind else {}
+
+
+def unit_of(key: str, of: str | None) -> str | None:
+    """The unit that the name of a number ends in."""
+    units = units_of(of)
+    fitting = [unit for unit in units if key.endswith(suffix(unit))]
+    if fitting:
+        return max(fitting, key=len)
+    if units:
+        return None
+    # Only the schema knows how it writes this unit.
+    end = re.search(r"[^_]+(_per_[^_]+)?$", key)
+    return end[0].replace("_per_", "/") if end else key
+
+
+def spelled(key: str, of: str | None, value: object = "…") -> str:
+    """A number of this limit as the author writes it, in the unit that its name ends in."""
+    if of in ("int", None):
+        return str(value)
+    return written(of, unit_of(key, of) or "…", value)
+
+
+def written(of: str | None, unit: str, value: object) -> str:
+    """A number with this unit. Only some units of the library have a word of their own."""
+    of = "Length" if of == "Height" else of
+    word = unit.replace("/", "_per_")
+    if not isinstance(of, Own) and word in UNITS and UNITS[word].kind.__name__ == of:
+        return f"{word}({value})"
+    return f'{of}({value}, "{unit}")'
+
+
+def converted(key: str, of: str | None, value: Any) -> str:
+    """The same amount in the unit of the name, or an open place if that is no whole number."""
+    count: object = base(value) if isinstance(value, int | float | Amount) else "…"
+    if isinstance(value, Amount):
+        units, unit = units_of(of), unit_of(key, of)
+        if value.unit in units and unit in units:
+            exact = Fraction(str(value.count)) * Fraction(units[value.unit]) / Fraction(units[unit])
+            count = exact.numerator if exact.denominator == 1 else "…"
+        elif value.unit != unit:
+            count = "…"
+    return spelled(key, of, count)
+
+
+def default(key: str, kind: str | None, of: str | None, value: object = "…", why: str = "…", ends: str = "") -> str:
+    """The whole default of a limit or setting, ready to be copied."""
+    step = f", round_to={spelled(key, of, 1)}" if kind and of != "int" else ""
+    return f'{"limit" if kind else "setting"}({spelled(key, of, value)}{step}{ends}, why="{why}")'
+
+
+def bare(node: ast.expr) -> str:
+    """The digits of a written number, with or without its unit."""
+    return ast.unparse(node.args[0] if isinstance(node, ast.Call) and node.args else node)
 
 
 def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
@@ -191,50 +307,101 @@ def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
     return None, name(hint)
 
 
-def read_number(arg: ast.arg, default: ast.expr | None, beside: bool | None, literal: Literals) -> Number | None:
+def read_number(
+    arg: ast.arg, value: ast.expr | None, beside: bool | None, literal: Literals, own: dict[str, Own]
+) -> Number | None:
     """Read one parameter of the rule. None for a thing of the map."""
     key = arg.arg
     kind, of = limit_type(arg.annotation)
+    of = own.get(of, of) if of else of
     want = "limit" if kind else "setting"
-    if default is None:
-        if kind or of in ("Length", "int"):
-            no(arg, f"{key} has no number. Give it a default: {want}(…)")
+    literal.such = spelled(key, of, 5 if of in ("int", None) else "…")
+    if (kind or value is not None or of == "Length") and units_of(of) and not unit_of(key, of):
+        ends = ", ".join(suffix(unit) for unit in units_of(of))
+        no(arg, f"{key} is a {of}, so its name has to end in the unit that reports show, one of {ends}")
+    if value is None:
+        if arg.annotation and (kind or of in ("Length", "int")):
+            no(arg, f"{key} has no number. Write {key}: {ast.unparse(arg.annotation)} = {default(key, kind, of)}")
         return None
-    if not isinstance(default, ast.Call) or name(default.func) not in ("limit", "setting"):
-        no(arg, f"{key}: write its default as {want}(…), with a reason")
-    if name(default.func) != want:
-        no(arg, f"{key} is {'a limit' if kind else 'no limit'}, so write {want}(…)")
-    if not of or len(default.args) > 1:
+    written = ast.unparse(arg.annotation) if arg.annotation else "no type"
+    if isinstance(arg.annotation, ast.Subscript) and not kind or isinstance(arg.annotation, ast.Call):
+        word = name(arg.annotation.value if isinstance(arg.annotation, ast.Subscript) else arg.annotation.func)
+        if word == "Band":
+            no(
+                arg,
+                "only the old form has a Band. Put this file back as it was before the rewrite and leave it",
+            )
+        if word in KINDS:
+            no(arg, f"{key}: {written} is no type. Write {key}: {word}[Length], or the quantity it has, or {word}[int]")
+        no(
+            arg,
+            f"{key}: {written} is no type for a number. A setting has a plain type, such as {key}: Length = setting(…)",
+        )
+    if not isinstance(value, ast.Call) or name(value.func) not in ("limit", "setting"):
+        no(arg, f"{key}: write its default as {default(key, kind, of)}")
+    if name(value.func) != want:
+        if kind:
+            no(arg, f"{key} is a limit, so write {default(key, kind, of)}")
+        no(
+            arg,
+            f"{key} is a plain {of}. If check(…) compares with it, its type is AtMost[{of}], AtLeast[{of}], "
+            f"Below[{of}] or Above[{of}]. If the rule only uses it, write {default(key, None, of)}, without "
+            f"round_to or exact",
+        )
+    if not of or len(value.args) > 1:
         no(arg, f"{key}: give one literal number and its type")
     given: dict[str, Any] = {}
-    for option in default.keywords:
-        if option.arg not in ("exact", "round_to", "range", "why") or option.arg in given:
-            no(option.value, f"{key}: write each of exact, round_to, range and why at most once")
+    for option in value.keywords:
+        if option.arg == "value":
+            no(
+                option.value,
+                f"{key}: the number comes first, without value=. Write {default(key, kind, of, bare(option.value))}",
+            )
+        if option.arg not in ("exact", "round_to", "range", "why"):
+            no(option.value, f"{key}: {want}(…) has no option {option.arg}. Write {default(key, kind, of)}")
+        if option.arg in given:
+            no(option.value, f"{key}: write {option.arg} once")
         given[option.arg] = literal(option.value, key)
         if option.arg == "round_to" and isinstance(option.value, ast.Call) and option.value.args:
             literal.steps.add(option.value.args[0])
         elif option.arg == "round_to" and isinstance(option.value, ast.BinOp):  # 0.5 * mm
             literal.steps.add(option.value.left)
-    value = literal(default.args[0], key) if default.args else None
-    number = Number(kind, of, value, arg, default, **given)
-    if not default.args:
+    call, value = value, literal(value.args[0], key) if value.args else None
+    number = Number(kind, of, value, arg, call, **given)
+    if not call.args:
         if not beside:
-            no(arg, f"{key} has no number, here or in a .toml file")
+            no(
+                arg,
+                f"{key} has no number, here or in a .toml file. Take number and why "
+                f"from the old rule or its file in version control and write {default(key, kind, of)}",
+            )
         if given.keys() & {"range", "why"}:
-            no(arg, f"{key}: its number is in the .toml file, so its range and reason belong there too")
+            no(
+                arg,
+                f"{key}: its number is in the .toml file, so its range and why belong there too. Leave them out here",
+            )
     else:
         check_number(arg, number, beside)
     if not kind or of == "int":
         if given.keys() & {"exact", "round_to"}:
             no(arg, f"{key}: only a limit on a quantity takes exact or round_to")
     elif ("exact" in given) == ("round_to" in given) or ("exact" in given and number.exact is not True):
-        no(arg, f"{key}: say how it compares: exact=True, or round_to=mm(1)")
+        no(
+            arg,
+            f"{key}: say how it compares: round_to={spelled(key, of, 1)} as an old limit without exact does, "
+            "or exact=True if the old one had it, for the full reading. "
+            "Only with round_to drop a .rounded(…) to the same step",
+        )
     elif "round_to" in given:
         if not isinstance(number.round_to, Amount) or number.round_to.count <= 0:
-            no(arg, f"{key}: round_to takes a step with a unit, such as mm(1)")
+            no(arg, f"{key}: round_to takes a step with a unit, such as {spelled(key, of, 1)}")
         step = number.round_to
         if not matches(key, number, step):
-            no(arg, f"{key}: round_to must use the quantity and unit of the limit")
+            no(
+                arg,
+                f"{key}: round_to must use the quantity and unit of the limit. "
+                f"Write round_to={spelled(key, of, 1)}, as the old rule rounds",
+            )
         if step.count >= 2**53 or max(step.ratio()) >= 2**53:
             no(arg, f"{key}: give a rounding step with numerator and denominator below 2^53")
         # Settings are whole, so a reduced step divides them exactly when its numerator does.
@@ -264,7 +431,14 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
     """Refuse a number, range or reason that cannot be meant."""
     key, value, ends = arg.arg, number.value, number.range
     if beside is not None:
-        no(arg, f"{key} has a number here, and there is a .toml file beside the rule. Keep the numbers in one place")
+        no(
+            arg,
+            f"{key} has a number here, and there is a .toml file beside the rule. "
+            'Keep one. Either move all of the file here and delete it, an except as exceptions=[When({"age_group": '
+            '"toddlers"}, limits={"max_gap_mm": mm(200)})] on @rule. Or write '
+            f"limit({'' if number.of == 'int' else f'round_to={spelled(key, number.of, 1)}'}) and leave number, range"
+            " and why to the file",
+        )
     if not isinstance(value, Amount | int | float) or isinstance(value, bool):
         no(arg, f"{key}: {value!r} is no number")
     if number.of == "int":
@@ -273,13 +447,14 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
         if not isinstance(value, int):
             no(arg, f"{key} is a count, so write a whole number")
     elif not isinstance(value, Amount):
-        unit = {"Slope": "pct", "AreaSize": "m2", "Angle": "deg", "Speed": "m_per_s", "Duration": "s"}.get(
-            number.of, "mm"
-        )
-        no(arg, f"{key} is a {number.of}, so give the number its unit, such as {unit}({value})")
+        no(arg, f"{key} is a {number.of}, so give the number its unit: {spelled(key, number.of, value)}")
     elif not key.endswith(suffix(unit := value.unit)):
-        why = "profiles and reports show the bare number under that name"
-        no(arg, f"{key} is given in {unit}, so its name must end in {suffix(unit)}: {why}")
+        no(
+            arg,
+            f"{key} is given in {unit}. Write it in the unit of its name, {converted(key, number.of, value)}, "
+            f"because reports show the bare number. Another unit rounds differently and "
+            f"needs a name ending in {suffix(unit)}",
+        )
     elif not matches(key, number, value):
         no(arg, f"{key}: give a {number.of} in the unit of its name")
     if not isinstance(number.why, str) or not number.why.strip():
@@ -287,23 +462,29 @@ def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
     if ends is None:
         return
     if not isinstance(ends, tuple) or len(ends) != 2:
-        no(arg, f"{key}: range takes two numbers, the lowest and the highest")
+        no(
+            arg,
+            f"{key}: write range=({spelled(key, number.of)}, {spelled(key, number.of)}) "
+            "in round brackets, the lowest and the highest",
+        )
     if any(not matches(key, number, one) for one in ends):
-        like = Amount(value.word, 1000, value.unit) if isinstance(value, Amount) else 1
-        no(arg, f"{key}: write its range like its number, such as {like}")
+        both = ", ".join(converted(key, number.of, one) for one in ends)
+        no(arg, f"{key}: write its range like its number: range=({both})")
     if base(ends[0]) > base(ends[1]):
         no(arg, f"{key}: its range runs backwards")
     if not base(ends[0]) <= base(value) <= base(ends[1]):
         no(arg, f"{key}: {value} lies outside its own range")
 
 
-def read_numbers(judge: ast.FunctionDef, beside: bool | None, literal: Literals) -> dict[str, Number]:
+def read_numbers(
+    judge: ast.FunctionDef, beside: bool | None, literal: Literals, own: dict[str, Own]
+) -> dict[str, Number]:
     """All limits and settings of the rule, in the order of its signature."""
     if judge.args.kwonlyargs or judge.args.posonlyargs or judge.args.vararg or judge.args.kwarg:
         no(judge, "write the subjects and numbers as ordinary parameters")
     args, defaults = judge.args.args, judge.args.defaults
     padded = [None] * (len(args) - len(defaults)) + defaults
-    found = {arg.arg: read_number(arg, default, beside, literal) for arg, default in zip(args, padded)}
+    found = {arg.arg: read_number(arg, default, beside, literal, own) for arg, default in zip(args, padded)}
     return {key: number for key, number in found.items() if number}
 
 
@@ -317,7 +498,7 @@ def check_changes(changes: Any, numbers: dict[str, Number], where: str) -> None:
             raise SchemaError(f"{where}: an exception names {key}, and the rule declares no such limit")
         why = f"{where}: the exception for {key}"
         if not matches(key, number, value):
-            raise SchemaError(f"{why} needs a number of the same kind")
+            raise SchemaError(f"{why} needs a number like the limit's own: {converted(key, number.of, value)}")
         if number.round_to and base(value) % number.round_to.ratio()[0]:
             raise SchemaError(f"{why}: {value} is no multiple of its step {number.round_to}")
         if number.range and not base(number.range[0]) <= base(value) <= base(number.range[1]):
@@ -337,11 +518,15 @@ def ends_with_answer(body: list[ast.stmt]) -> bool:
 class Checker:
     """Look at every use of a limit and at every answer."""
 
-    def __init__(self, tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number]) -> None:
+    def __init__(
+        self, tree: ast.Module, judge: ast.FunctionDef, numbers: dict[str, Number], own: Iterable[str] = ()
+    ) -> None:
         self.judge, self.numbers = judge, numbers
         self.helpers = {one.name: one for one in tree.body if isinstance(one, ast.FunctionDef) and one is not judge}
         # Index parents once. Examples can be longer than the rule itself.
         self.up = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        #: What the author wrote or imported. It can have the name of a word of the old form.
+        self.own = {*own, *self.helpers}
         self.returns: list[ast.Return] = []
         self.limits = {key: key for key, one in numbers.items() if one.kind}
         self.pair: set[str] = set()
@@ -365,7 +550,84 @@ class Checker:
         self.visit(self.judge, self.limits)
         for key, number in self.numbers.items():
             if key not in self.used:
-                no(self.judge, f"{key} is declared and never {'checked' if number.kind else 'used'}")
+                no(
+                    self.judge,
+                    f"{key} is declared and never checked. Write return {self.form()}"
+                    if number.kind
+                    else f"{key} is declared and never used",
+                )
+
+    def form(self, at: str = "") -> str:
+        """The check that this rule needs."""
+        readings = [f"reading {SIGNS[KINDS[one.kind].sign]} {key}" for key, one in self.numbers.items() if one.kind]
+        return f"check({', '.join(readings)}{at})" if readings else 'Pass() or Fail("reason")'
+
+    def nothing(self) -> str:
+        """What a path without a comparison returns."""
+        emits = any(is_call(node, "emit") for node in ast.walk(self.judge))
+        return "return Done()" if emits else 'return Skip("why there is nothing to compare")'
+
+    def reached(self) -> list[ast.FunctionDef]:
+        """The rule and the helpers of this file that it uses, also through one another."""
+        found = [self.judge]
+        for function in found:
+            names = [node for node in ast.walk(function) if isinstance(node, ast.Name | ast.arg)]
+            local = {one.arg if isinstance(one, ast.arg) else one.id for one in names if not is_read(one)}
+            used = {one.id for one in names if isinstance(one, ast.Name)} - local
+            found += [one for word, one in self.helpers.items() if word in used and one not in found]
+        return found
+
+    def leftovers(self) -> None:
+        """Name the new word for each one of the old form, at its own line.
+
+        The file can still hold helpers that only old rules import. Those stay as they are.
+        """
+        chains = {
+            "at": "Write the pin inside: {form}",
+            "show": "Write each place by its name inside: check(…, near=place)",
+            "lower_bound": "Write check(…, could_grow=Gap(reason, thing))",
+        }
+        old = "Only the old form can say it. Put this file back as it was before the rewrite and leave it"
+        calls = [node for one in self.reached() for node in ast.walk(one) if isinstance(node, ast.Call)]
+        for node in sorted(calls, key=lambda n: (n.lineno, n.col_offset)):
+            word, called = name(node.func), node.func
+            if word in self.own:
+                continue
+            if isinstance(called, ast.Attribute):
+                inner: ast.expr = called.value
+                while isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute):
+                    inner = inner.func.value
+                first = inner.func if isinstance(inner, ast.Call) else inner
+                if name(first) in self.own:
+                    continue
+                if is_call(inner, "check", "Measured") and called.attr in ("so_far", "upper_bound"):
+                    no(node, f".{called.attr}(…) has no place in a plain check. {old}")
+                if is_call(inner, "check") and called.attr in chains:
+                    no(
+                        node,
+                        f"check(…) has no .{called.attr}(…). "
+                        + chains[called.attr].format(form=self.form(", at=place")),
+                    )
+                if name(inner) == "Measured" and called.attr == "nothing":
+                    no(node, f"Measured belongs to the old form. Here write {self.nothing()}")
+            if word == "Measured":
+                up = self.up[node]
+                bound = isinstance(up, ast.Attribute) and up.attr
+                if bound not in ("so_far", "upper_bound"):
+                    more = " A helper takes the limit as a parameter of that type" if self.numbers else ""
+                    no(node, f"Measured(…) belongs to the old form. Write {self.form(', at=place')}.{more}")
+            if word == "also":
+                no(node, f"also(…) belongs to the old form. Give one check all readings: {self.form()}")
+            if (
+                word == "setting"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and type(node.args[0].value) is str
+            ):
+                key = node.args[0].value
+                of = name(node.args[1]) if len(node.args) > 1 else "int"
+                declared = "" if key in self.numbers else f": {key}: {of} = {default(key, None, of)}"
+                no(node, f"write {key} itself. It is a parameter of the rule now{declared}")
 
     def visit(self, function: ast.FunctionDef, limits: dict[str, str]) -> None:
         """Check one function."""
@@ -378,7 +640,11 @@ class Checker:
         nodes = [node for one in function.body for node in ast.walk(one)]
         emits = any(is_call(node, "emit") for node in nodes)
         if emits and function is not self.judge:
-            no(function, "emit in the rule itself and return one answer from the helper")
+            no(
+                function,
+                f"emit(…) has to stand in the rule itself. Write emit(other, lambda: {function.name}(…)) there "
+                "and return one check(…) here",
+            )
         for node in nodes:
             if isinstance(node, ast.Return):
                 self.answer(node, emits)
@@ -394,7 +660,7 @@ class Checker:
             elif isinstance(node, ast.Call):
                 self.call(node, limits)
         if not ends_with_answer(function.body):
-            no(function.body[-1], "the rule can end here without an answer. Return one on every path")
+            no(function.body[-1], f"the rule can end here without an answer. Add {self.nothing()}")
 
     def name(self, node: ast.Name, limits: dict[str, str]) -> None:
         """Check one use of a name that may be a limit."""
@@ -445,7 +711,7 @@ class Checker:
                 no(compare, "`and` would drop a comparison. Give check(…) both, with a comma")
             no(compare, "`or` would drop a comparison, and check(…) needs every comparison to hold")
         if isinstance(up, ast.If | ast.While | ast.IfExp | ast.UnaryOp | ast.Assert | ast.comprehension):
-            text = "is no yes or no. Return check(…) and let the engine decide"
+            text = "is no yes or no. Return check(…) and let the engine decide, without Pass or Fail"
             no(compare, f"a comparison with the limit {key} {text}")
         if isinstance(up, ast.Expr):
             no(compare, "this comparison goes nowhere. Return check(…)")
@@ -465,7 +731,7 @@ class Checker:
                     no(value, f"{name(value)} is {want}. Give {arg.arg} in {helper.name}(…) that type to pass it on")
                 inside[arg.arg] = key
         if not inside or len(call.args) != len(helper.args.args) or call.keywords or helper.args.defaults:
-            no(call, "pass each helper argument once in order, including its limits")
+            no(call, IN_ORDER)
         self.placement(call)
         self.visit(helper, inside)
 
@@ -491,6 +757,13 @@ class Checker:
         word = name(node.func)
         if word in self.helpers:
             if not parent or not isinstance(parent.args[1], ast.Lambda):
+                returns = self.helpers[word].returns
+                if returns is not None and name(returns) not in ("Result", "Checked", *ANSWERS):
+                    no(
+                        self.helpers[word],
+                        f"{word} gives a value, so it cannot return Gap(…) or another answer. "
+                        'For a gap write raise NoVerdict("cannot_measure", thing) there',
+                    )
                 no(node, f"return {word}(…) or send its answer with emit(other, lambda: {word}(…))")
             return
         if parent:
@@ -522,10 +795,20 @@ class Checker:
                 self.hand_over(node, limits)
             else:
                 helper = self.helpers[word]
+                if any(name(option.value) in limits for option in node.keywords):
+                    no(node, IN_ORDER)
+                for part in ast.walk(helper):
+                    if isinstance(part, ast.Name) and part.id in self.limits:
+                        one = self.numbers[part.id]
+                        no(
+                            part,
+                            f"{part.id} is a limit of the rule. Hand it on: {word}(…, {part.id}), "
+                            f"and declare {part.id}: {one.kind}[{one.of}] in {word}",
+                        )
                 if name(helper.returns) != "Result":
                     no(helper, f"write -> Result on {word} to return a decision, skip or gap")
                 if len(node.args) != len(helper.args.args) or node.keywords or helper.args.defaults:
-                    no(node, "pass each helper argument once in order")
+                    no(node, IN_ORDER)
                 self.visit(helper, {})
         if word == "check":
             self.check(node, limits)
@@ -567,7 +850,18 @@ class Checker:
                     self.name(part, limits)
                     found.append(limits[part.id])
             if not found:
-                no(one, "check(…) takes comparisons with a limit from the signature, and this is none")
+                if not self.numbers:
+                    no(
+                        one,
+                        "check(…) compares a reading with a limit from the signature. Declare it there, such as "
+                        f"max_side_mm: AtMost[Length] = {default('max_side_mm', 'AtMost', 'Length')}, and write "
+                        "reading <= max_side_mm",
+                    )
+                no(
+                    one,
+                    f"check(…) takes comparisons with a limit from the signature, and this is none. Write "
+                    f"{self.form()}",
+                )
             if len(found) != 1 or not (isinstance(one, ast.Compare) or is_call(one, *WORDS)):
                 no(one, "give each reading one comparison with a limit")
             keys += found
@@ -579,10 +873,16 @@ class Checker:
                 no(node, f"this check compares with {key} twice")
         for key, number in self.numbers.items():
             if number.kind and key not in keys:
-                no(node, f"this check leaves out {key}. Each check needs every limit of its rule")
+                no(
+                    node,
+                    f"this check leaves out {key}. Each check needs every limit of its rule: {self.form()}. "
+                    "A rule that compares only some of them on a path keeps the old form",
+                )
         for option in node.keywords:
             if option.arg is None:
                 no(node, "write each place directly in check(…)")
+            if isinstance(option.value, ast.Dict):
+                no(node, "write each place by its name: check(…, near=place)")
             if option.arg == "could_grow":
                 if len(node.args) > 1:
                     no(node, "could_grow takes a check with one comparison")
@@ -594,11 +894,21 @@ class Checker:
         if node.value is None:
             if emits:
                 return
-            no(node, "this path returns no answer")
+            no(node, f"this path returns no answer. Write {self.nothing()}")
+        if is_call(node.value, "emit"):
+            no(node, "write emit(other, answer) on its own line, without return, and end the rule with return Done()")
         if emits and not is_call(node.value, "Done", "Gap"):
-            no(node, "this rule sends its answers with emit(…), so end it with Done()")
+            no(
+                node,
+                "this rule sends its answers with emit(…), so write return Done() on every path, also an early one",
+            )
         if is_call(node.value, "Done") and not emits:
-            no(node, "Done() says that answers were sent with emit(…), and none were")
+            no(
+                node,
+                "Done() ends a rule that calls emit(…) itself, not in a helper. If a helper has it, write "
+                "emit(other, lambda: helper(…)) here. With nothing to compare write "
+                'return Skip("why there is nothing to compare")',
+            )
 
 
 def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Number]) -> bool:
@@ -612,6 +922,8 @@ def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Numbe
         no(each, f"for a link, write each={ast.unparse(each.args[0])}")
     if len(each.keywords) != 1 or each.keywords[0].arg != "within":
         no(each, "give pairs a distance, such as within=meters(1)")
+    if isinstance(each.keywords[0].value, ast.Constant):
+        no(each, f"within needs a unit, such as within=m({each.keywords[0].value.value})")
     if "reach" in options or "horizon" in options:
         no(each, "within sets the search bounds for pairs. Leave out reach and horizon")
     kinds = [name(arg) for arg in each.args]
@@ -628,16 +940,61 @@ def _pairs(judge: ast.FunctionDef, decorator: ast.Call, numbers: dict[str, Numbe
     return True
 
 
+WHEN = 'When({"age_group": "toddlers"}, limits={"max_gap_mm": mm(200)})'
+OPTIONS = ("version", "each", "reach", "horizon", "severity", "trial", "when", "exceptions")
+
+
+def parameter(key: str, kind: str | None, of: str, value: object = "…", why: str = "…", ends: str = "") -> str:
+    """One number of the rule as a parameter."""
+    return f"{key}: {f'{kind}[{of}]' if kind else of} = {default(key, kind, of, value, why, ends)}"
+
+
+def moved(decorator: ast.Call, own: dict[str, Own]) -> str:
+    """The limits and inputs of an old decorator, written as parameters. Empty if one is not plain enough."""
+    found = []
+    for item in decorator.keywords:
+        for one in (
+            [item.value] if item.arg == "limit" else getattr(item.value, "elts", []) if item.arg == "numbers" else []
+        ):
+            if not isinstance(one, ast.Call) or not one.args or not isinstance(one.args[0], ast.Constant):
+                return ""
+            kind, key, given = name(one.func), str(one.args[0].value), {k.arg: k.value for k in one.keywords}
+            of = name(one.args[1]) if len(one.args) > 1 else "int"
+            of = own.get(of, of) if of else of
+            if kind not in (*KINDS, "Input") or not of or "exact" in given:
+                return ""
+            value, why, ends = given.get("value"), given.get("why"), given.get("range")
+            span = ""
+            if isinstance(ends, ast.Tuple | ast.List) and len(ends.elts) == 2:
+                span = f", range=({', '.join(spelled(key, of, ast.unparse(end)) for end in ends.elts)})"
+            text = str(why.value) if isinstance(why, ast.Constant) else "…"
+            number = ast.unparse(value) if value else "…"
+            found.append(parameter(key, None if kind == "Input" else kind, of, number, text, span))
+    return ", ".join(found)
+
+
 def read(
     tree: ast.Module, judge: ast.FunctionDef, decorator: ast.Call, beside: bool | None, literal: Literals
 ) -> dict[str, Number]:
     """Check the entire rule before running any of it. A blank side file still counts."""
     if any(item.arg is None for item in decorator.keywords):
         no(decorator, "write the options directly on @rule")
+    own: dict[str, Own] = {}
+    for one in tree.body:
+        if isinstance(one, ast.ImportFrom) and one.module != "loxodrome.rules":
+            for item in one.names:
+                word = item.asname or item.name
+                own[word] = Own(word)
+                own[word].file, own[word].source, own[word].called = literal.file, one, item.name
     if any(item.arg in ("limit", "numbers") for item in decorator.keywords):
-        no(decorator, "keep the numbers in one place. Remove limit= and numbers= from @rule")
-    numbers = read_numbers(judge, beside, literal)
-    checker = Checker(tree, judge, numbers)
+        no(
+            decorator,
+            "the numbers stand in the signature now. Remove limit= and numbers= from @rule and give the rule "
+            + (moved(decorator, own) or "each as a parameter, such as " + parameter("max_side_mm", "AtMost", "Length")),
+        )
+    numbers = read_numbers(judge, beside, literal, own)
+    checker = Checker(tree, judge, numbers, own)
+    checker.leftovers()
     paired = _pairs(judge, decorator, numbers)
     if paired:
         checker.pair = {arg.arg for arg in judge.args.args[:2]}
@@ -649,14 +1006,41 @@ def read(
                 if not node.args or name(node.args[0]) != partner:
                     no(node, f"send this pair's answer to its partner with emit({partner}, …)")
     checker.run()
+    for item in decorator.keywords:
+        if item.arg not in OPTIONS:
+            hint = f"It takes {', '.join(OPTIONS)}"
+            if item.arg == "why":
+                hint = 'Give each limit its own: limit(…, why="…")'
+            elif str(item.arg).startswith("except"):
+                hint = f"The except of a file becomes exceptions=[{WHEN}]"
+            no(item.value, f"@rule has no option {item.arg}. {hint}")
+        if item.arg == "each" and isinstance(item.value, ast.List | ast.Tuple):
+            no(item.value, "for each pair of neighbours write each=pairs(Post, within=m(2))")
+        if item.arg == "exceptions" and isinstance(item.value, ast.List):
+            for change in item.value.elts:
+                words = ("where", "any_of", "limits", "severity", "why", "off")
+                if not is_call(change, "When") or any(k.arg not in words for k in getattr(change, "keywords", ())):
+                    no(
+                        change,
+                        f"write an exception as {WHEN}, or with off=True",
+                    )
     if checker.unnumbered and checker.limits:
-        no(checker.unnumbered, "a rule with limits must return check(…). Pass or Fail would bypass a comparison")
+        no(
+            checker.unnumbered,
+            "a rule with limits must return check(…). Pass or Fail would bypass a comparison. "
+            'If this path has nothing to compare, write return Skip("why")',
+        )
     if not checker.limits and not checker.unnumbered:
         no(judge, "give a decision with Pass() or Fail(…) or declare a limit for check(…)")
     if not checker.limits and any(k.arg == "horizon" for k in decorator.keywords):
         no(decorator, "a decision has no limit for a horizon")
     if name(judge.returns) != "Result" or len(judge.decorator_list) != 1:
-        no(judge, "write @rule above a function returning Result")
+        no(
+            judge,
+            "write @rule alone above the function"
+            if name(judge.returns) == "Result"
+            else "a plain check returns Result. Write -> Result here",
+        )
     _imports(tree, judge, numbers, checker.up, paired)
 
     def valid(value: ast.expr | None) -> bool:
@@ -666,7 +1050,11 @@ def read(
 
     for answer in checker.returns:
         if not valid(answer.value):
-            no(answer, "return a check, a decision, a gap, a skip, Done() or a helper that checks the limits")
+            no(
+                answer,
+                f"return an answer: {checker.form()}. With nothing to compare "
+                f'{checker.nothing()}. If it cannot be known, return Gap("cannot_measure", thing)',
+            )
     # Format 4 puts the primary first, then additional limits, then inputs.
     return dict(sorted(numbers.items(), key=lambda item: item[1].kind is None))
 
@@ -709,6 +1097,10 @@ def _imports(
                 no(number.arg, f"the schema's {number.of} and the built-in {number.of} cannot mix")
     for node in parents:
         if isinstance(node, ast.Name) and node.id in reserved:
+            if any(
+                isinstance(one, ast.Name) and one.id == node.id and one.ctx.__class__ is ast.Store for one in parents
+            ):
+                no(node, f"{node.id} is a word of loxodrome.rules. Give your variable another name")
             if node.id not in direct or not isinstance(node.ctx, ast.Load):
                 no(node, f"write from loxodrome.rules import {node.id} above @rule and keep that name")
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in reserved:

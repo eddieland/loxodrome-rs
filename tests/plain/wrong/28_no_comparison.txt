@@ -1,5 +1,5 @@
 # nothing on how it compares, both ways, or `exact=False`
-# line 14: max_tether_mm: say how it compares: exact=True, or round_to=mm(1)
+# line 14: max_tether_mm: say how it compares: round_to=mm(1) as an old limit without exact does, or exact=True if the old one had it, for the full reading. Only with round_to drop a .rounded(…) to the same step
 # seen by mypy: yes
 from loxodrome.rules import Length, mm
 

@@ -848,9 +848,23 @@ impl Tried<'_> {
     if let Some(choices) = rule.get_mut("comparison").and_then(Value::as_object_mut) {
       choices.remove(&old_name);
     }
+    // A limit on the distance of a pair must lie within the search. The one
+    // of this probe lies beyond every reading on purpose, so it is none.
+    if let Some(near) = rule.get_mut("distance_limits").and_then(Value::as_array_mut) {
+      near.retain(|name| *name != old_name);
+    }
     // Probe in the smallest unit, independently of the declared step.
     rule["limit"].as_object_mut().unwrap().remove("round_to");
-    rule["limit"]["name"] = json!(self.smallest());
+    // The rule can have another number of that name.
+    let taken = |name: &str| {
+      let others = ["numbers", "ends"].map(|key| rule[key].as_array().into_iter().flatten());
+      others.into_iter().flatten().any(|one| one["name"] == name)
+    };
+    let mut probe = self.smallest();
+    while taken(&probe) {
+      probe.insert(0, '_');
+    }
+    rule["limit"]["name"] = json!(probe);
     rule["limit"]["shared"] = Value::Null;
     // This probe forces a failure on every reading. A real upper end
     // would hide the readings that pass above the band.

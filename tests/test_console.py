@@ -302,6 +302,27 @@ def test_judge_text() -> None:
     assert machine("--json judge --map map.json", 3)["cli"]["problems"]
 
 
+OLD_FORM = '''\
+from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule
+
+from kinds import Bin
+
+
+@rule(
+    "bin.fill",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_level_mm", Length, value=800, why="Leave room to shut the lid."),
+    exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+)
+def bin_fill(bin: Bin) -> Measured:
+    """Is the bin too full?"""
+    return Measured(bin.level)
+
+
+'''
+
+
 def test_diagnostics() -> None:
     invoke("init")
     path = Path("rules/bin_fill.py")
@@ -311,7 +332,14 @@ def test_diagnostics() -> None:
     assert issue["rule"] == "bin.fill" and issue["file"] == str(path)
     assert "urgent" in path.read_text().splitlines()[issue["line"] - 1]
     assert "reported line" in issue["action"]
-    path.write_text('print("source noise")\n' + original.replace('fails("B", mm(801)', 'fails("B", mm(802)'))
+    # A plain check with a call at the top is refused before Python imports it.
+    path.write_text('print("source noise")\n' + original)
+    refused = invoke("check . --json", 1)
+    assert "source noise" not in refused.stdout + refused.stderr
+    assert json.loads(refused.stdout)["cli"]["problems"][0]["line"] == 1
+    # A rule in the old form is imported, so what it prints must stay off stdout.
+    examples = original[original.index("EXAMPLES = ") :].replace('fails("B", mm(801)', 'fails("B", mm(802)')
+    path.write_text('print("source noise")\n' + OLD_FORM + examples)
     result = invoke("check . --json", 1)
     assert "source noise" in result.stderr and "source noise" not in result.stdout
     issue = json.loads(result.stdout)["cli"]["problems"][0]
@@ -357,9 +385,10 @@ def test_pages_and_empty_returns() -> None:
     assert "No measurements" not in invoke(args + " --text").stdout
     rule = Path("rules/bin_fill.py")
     rule.write_text(
-        rule.read_text().replace(
-            "return Measured(bin.level)",
-            "if bin.level == mm(799):\n        return Measured.nothing()\n    return Measured(bin.level)",
+        rule.read_text()
+        .replace("import AtMost,", "import Skip, AtMost,")
+        .replace(
+            "    return check(", '    if bin.level == mm(799):\n        return Skip("just below")\n    return check('
         )
     )
     rows["bin"][0]["level"] = 799

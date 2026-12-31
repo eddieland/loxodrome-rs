@@ -45,7 +45,7 @@ holds = "yes or no"
 about = "Does it lack a lid?"
 """,
     "rules/bin_fill.py": '''\
-from loxodrome.rules import AtMost, Example, Length, Measured, When, draw, fails, mm, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Length, Result, When, check, draw, fails, limit, mm, no_verdict, rule
 
 from kinds import Bin
 
@@ -54,12 +54,16 @@ from kinds import Bin
     "bin.fill",
     version=1,
     severity="warning",
-    limit=AtMost("max_level_mm", Length, value=800, range=(700, 900), why="Leave room to shut the lid."),
-    exceptions=[When({"open_top": True}, limits={"max_level_mm": 700})],
+    exceptions=[When({"open_top": True}, limits={"max_level_mm": mm(700)})],
 )
-def bin_fill(bin: Bin) -> Measured:
+def bin_fill(
+    bin: Bin,
+    max_level_mm: AtMost[Length] = limit(
+        mm(800), round_to=mm(1), range=(mm(700), mm(900)), why="Leave room to shut the lid."
+    ),
+) -> Result:
     """Is the bin too full?"""
-    return Measured(bin.level)
+    return check(bin.level <= max_level_mm)
 
 
 EXAMPLES = [

@@ -1,12 +1,17 @@
 ---
 name: lox-write
-description: Write or change a loxodrome rule from a requirement. Search for an existing check, settle edge cases, set limits and test examples. For matching another system use lox-port.
+description: Write or change a loxodrome rule from a requirement, or rewrite an old rule that returns Measured as a plain check. Search for an existing check, settle edge cases, set limits and test examples. For matching another system use lox-port.
 ---
 
 # Write one rule
 
 Work in the folder with `schema.toml`. Only build trusted code. Source commands
 import it and Ruff can edit it. The wheel builds Python.
+
+A Python rule takes its things first and then its numbers, and returns a
+`check`, `Pass()`, `Fail("reason")`, `Skip("reason")` or a `Gap`. A rule from
+0.1.1 returns `Measured` and still works. To bring one to this form follow
+[rewrite](references/rewrite.md) instead of the steps below.
 
 1. Read the schema. Search **before writing**. Substitute your field and question.
 
@@ -20,7 +25,7 @@ import it and Ruff can edit it. The wheel builds Python.
 
    Before writing a measurement or computing it outside the rule, search
    by what it does. Check the measurements even if no rule matches. See
-   “Find a measurement” in the Python guide under “Write a rule”.
+   <https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/write.md#find-a-measurement>.
    Import `own_crossings` for one line or `crossings` for two from `kinds.py`.
 
    Read the closest rule and its settings. A field hit means it can read the
@@ -37,17 +42,18 @@ import it and Ruff can edit it. The wheel builds Python.
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
    Repeat for exceptions. Omit a needed field.
-   For a permit without geometry, use `Measured(int(not permit.signed))`
-   and `fails("P", 1)` for an unsigned permit. Omit the pin only if no
+   For a permit without geometry, return `Pass()` or `Fail("not signed")`
+   and expect `fails("P", "not signed")`. Omit the pin only if no
    kind in the key declares geometry. Optional drawings count.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Start with the [complete Python rule](references/bin.md). Put severity and
-   exceptions on `@rule`, value and reason on each limit. Write each value
-   literally, including inside `When`. Use a separate TOML file for shared
-   numbers, shared rules or independent review. Use only one form.
-   See <https://github.com/eddieland/loxodrome-rs/blob/main/docs/settings-decorator.md>.
-   Put the question first in the docstring. Return the measurement even
-   when it passes. Let the engine apply limits. For rounding, bands, counts,
+   exceptions on `@rule`, each limit in the signature with its value, unit,
+   rounding and reason. Write each value literally, including inside `When`.
+   Use a separate TOML file for shared numbers, shared rules or independent
+   review. Keep the numbers in one place.
+   See <https://github.com/eddieland/loxodrome-rs/blob/main/docs/plain-checks.md>.
+   Put the question first in the docstring. Return the `check` even
+   when it passes. Never test a limit with `if`. For rounding, bands, counts,
    links, geometry or multiple answers see [choices](references/choices.md).
    For a search radius in settings, a tie and missing heights, copy
    [the nearest boardwalk](references/nearest.md).
@@ -80,8 +86,8 @@ For a join import `line_through` from `loxodrome.rules` and
     join = line_through([a, b])
     pin = place_along(join, join.length() * 0.5)
     if pin is None:
-        raise NoVerdict("too_short", join)
-    return Measured(value).at(pin)
+        return Gap("too_short", walk)
+    return check(value <= max_step_mm, at=pin)
 
 Repeat the start to close a ring. Call `own_crossings` on the ring to
 include both joins. A collapsed line or a vertex over 20 km from the
@@ -91,7 +97,10 @@ side can leave a simple triangle. Never search from this line or its pins.
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.
 A build error or refused map leaves the last comparison in place.
-Read fuzz advice and missed branches even on exit 0. Keep the seed and
+Read fuzz advice and missed branches even on exit 0. An entry under
+`branches.missing` is a line and a way through it that no drawn map took.
+Several on one line can be checks added by the compiler. Look only for a line
+of your own that nothing reached. Keep the seed and
 exact failing rows. Verify any suggested expectation by hand. Exit 1 means
 a failure, 2 a setup error or incomplete search. Report what remains untested.
 

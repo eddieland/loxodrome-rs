@@ -1,0 +1,22 @@
+# The reading of a pair comes from nearest_gap.
+@rule(
+    "chute.beside",
+    version=1,
+    severity="warning",
+    limit=AtLeast("min_gap_mm", Length, value=1000, why="Room to walk between"),
+    reach=meters(2),
+)
+def chute_beside(chute: Chute) -> Measured:
+    """Is there room between two chutes?"""
+    for other in near(Chute, chute, meters(2)):
+        if chute.precedes(other):
+            gap = nearest_gap(chute, other).min()
+            emit(other, Measured(gap.value).at(gap.at))
+    return Measured.nothing()
+
+
+A = draw(Chute, "A", [(0, 0), (4, 0)])
+EXAMPLES = [
+    Example("Room", [A, draw(Chute, "B", [(2, 1), (2, 5)])]),
+    Example("Too close", [A, draw(Chute, "B", [(2, 0.9), (2, 5)])], fails("A@B", mm(900), at=(2, 0))),
+]
