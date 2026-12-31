@@ -70,7 +70,7 @@ export interface Results {
     limits: { value: number; upper?: number }[];
   }[] }[];
   not_in_data: Record<string, number>;
-  stopped: { rule: string | null; why: string }[];
+  stopped: { rule: string | null; why: string; code: string }[];
 }
 export interface Report extends Results {
   /** One entry per loaded rule id, including trial rules. */

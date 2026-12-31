@@ -86,7 +86,7 @@ function axis(swings, index, size) {
 function verdict(said, id) {
   const [{ state }] = said.rules;
   if (state !== "up to date") return ["unknown", state];
-  if (said.stopped.length) return ["unknown", said.stopped[0].why];
+  if (said.stopped.length) return ["unknown", `${said.stopped[0].why} [${said.stopped[0].code}]`];
   const about = ({ subjects }) => subjects.includes(id);
   const finding = said.findings.find(about);
   if (finding) {

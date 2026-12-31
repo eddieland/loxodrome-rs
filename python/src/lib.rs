@@ -78,6 +78,16 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  fn diagnostic_error(error: loxodrome_digest::codes::Diagnostic) -> PyErr {
+    let wrong = PyValueError::new_err(error.message);
+    Python::attach(|py| {
+      if let Err(error) = wrong.value(py).setattr("code", error.code.id()) {
+        return error;
+      }
+      wrong
+    })
+  }
+
   /// Resolve a symbolic diagnostic from a Python host.
   #[pyfunction]
   fn diagnostic(name: &str) -> PyResult<&'static str> {
@@ -490,7 +500,7 @@ mod rules {
   /// file beside it and a profile on top, or empty texts. Gives its number.
   #[pyfunction]
   fn open_rule(schema: &str, rule: &str, file: &str, profile: &str) -> PyResult<i32> {
-    judge::open_rule(schema, rule, file, profile).map_err(PyValueError::new_err)
+    judge::open_diagnostic(schema, rule, file, profile).map_err(diagnostic_error)
   }
 
   /// Check a fresh source declaration and apply its adjacent settings.
@@ -667,8 +677,27 @@ mod rules {
         .map_err(PyValueError::new_err)
     }
 
+    fn problems(&self, layout: &str, section: &str) -> PyResult<Vec<(String, Vec<(String, &'static str)>)>> {
+      let mut rule = self.0.again(layout, section).map_err(PyValueError::new_err)?;
+      let examples = rule.example_problems().map_err(diagnostic_error)?;
+      Ok(
+        examples
+          .into_iter()
+          .map(|(name, problems)| {
+            (
+              name,
+              problems
+                .into_iter()
+                .map(|error| (error.message, error.code.id()))
+                .collect(),
+            )
+          })
+          .collect(),
+      )
+    }
+
     fn lay(&mut self, layout: &str, file: &str, profile: &str) -> PyResult<bool> {
-      self.0.lay(layout, file, profile).map_err(PyValueError::new_err)?;
+      self.0.apply(layout, file, profile).map_err(diagnostic_error)?;
       Ok(self.0.is_on_trial())
     }
 

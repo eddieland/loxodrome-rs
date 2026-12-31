@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 
+use loxodrome_digest::codes::{Code, Diagnostic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -527,28 +528,34 @@ impl Section {
   /// Malformed rule JSON, reserved id, incompatible revisions or a
   /// missing explanation of the rule or its limit.
   pub fn parse(text: &str) -> Result<Self, String> {
+    Self::parsed(text).map_err(String::from)
+  }
+
+  fn parsed(text: &str) -> Result<Self, Diagnostic> {
     #[derive(Deserialize)]
     struct Form {
       format: u32,
     }
-    let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
+    let wrong = |error: serde_json::Error| {
+      Code::Declaration.error(format!("Rebuild the rule. Its declaration is invalid: {error}"))
+    };
     let mut raw = loxodrome_digest::json::read(text).map_err(wrong)?;
     let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
     if format != FORMAT && format != 3 {
-      return Err(format!(
+      return Err(Code::Format.error(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
-      ));
+      )));
     }
     if raw["rule"].get("limit").is_some_and(Value::is_null) {
-      return Err("Omit limit for a decision or declare the numeric limit".into());
+      return Err(Code::Declaration.error("Omit limit for a decision or declare the numeric limit"));
     }
     if format == 3 {
-      loxodrome_digest::module::check_format_three(&raw, false)?;
+      loxodrome_digest::module::check_format_three(&raw, false).map_err(|e| Code::Format.error(e))?;
     } else {
       // Serde's Option treats an explicit null like an absent field.
       for field in ["range", "horizon"] {
         if raw["rule"].get(field).is_some_and(Value::is_null) {
-          return Err(format!("Omit {field} or give it a value"));
+          return Err(Code::Declaration.error(format!("Omit {field} or give it a value")));
         }
       }
     }
@@ -568,38 +575,40 @@ impl Section {
           *entry = literal.take();
           continue;
         }
-        return Err(format!(
+        return Err(Code::Declaration.error(format!(
           "texts[{i}] needs visible text on one line of at most 512 UTF-8 bytes without control characters"
-        ));
+        )));
       }
     }
     let section: Self = serde_json::from_value(raw).map_err(wrong)?;
     if format == FORMAT {
       for example in &section.examples {
-        example.check_findings(section.rule.limit.as_ref())?;
+        example
+          .check_findings(section.rule.limit.as_ref())
+          .map_err(|e| Code::Expectation.error(e))?;
       }
       let pair = section.pair_search();
       if pair && section.rule.reach.is_none() {
-        return Err("A pair search needs reach".into());
+        return Err(Code::Declaration.error("A pair search needs reach"));
       }
       if !pair && !section.rule.distance_limits.is_empty() {
-        return Err("distance_limits needs a pair search".into());
+        return Err(Code::Declaration.error("distance_limits needs a pair search"));
       }
     }
     let id = &section.rule.id;
     if id == "shared" {
-      return Err("Choose another rule id because [shared] holds folder settings".into());
+      return Err(Code::Declaration.error("Choose another rule id because [shared] holds folder settings"));
     }
     if id.starts_with("schema.") {
-      return Err("Rule names beginning with schema. belong to the engine.".into());
+      return Err(Code::Declaration.error("Rule names beginning with schema. belong to the engine."));
     }
     if section.words_of_core != WORDS {
-      return Err(format!("{id} requires other core words, rebuild for revision {WORDS}."));
+      return Err(Code::Core.error(format!("{id} requires other core words, rebuild for revision {WORDS}.")));
     }
     if section.rule.text.trim().is_empty() {
-      return Err(format!(
+      return Err(Code::Declaration.error(format!(
         "{id} does not say what it measures: begin its file with a text"
-      ));
+      )));
     }
     let Some(limit) = &section.rule.limit else {
       let rule = &section.rule;
@@ -614,18 +623,18 @@ impl Section {
           .iter()
           .any(|e| e.limit.is_some() || !e.numbers.is_empty())
       {
-        return Err(format!("{id}: a decision has no limits"));
+        return Err(Code::Declaration.error(format!("{id}: a decision has no limits")));
       }
       return Ok(section);
     };
     if limit.name.is_empty() {
-      return Err("Give the limit a name".into());
+      return Err(Code::Declaration.error("Give the limit a name"));
     }
     if limit.why.trim().is_empty() {
-      return Err(format!("{id}: say with `why` where the limit comes from"));
+      return Err(Code::Settings.error(format!("{id}: say with `why` where the limit comes from")));
     }
     if ![-1, 1].contains(&limit.stricter) {
-      return Err(format!("{id}: `stricter` is 1 or -1"));
+      return Err(Code::Declaration.error(format!("{id}: `stricter` is 1 or -1")));
     }
     Ok(section)
   }
@@ -635,32 +644,36 @@ impl Section {
   /// # Errors
   /// Bad JSON, reserved id, incompatible format, inputs or dependencies.
   pub fn read(schema: &Schema, text: &str) -> Result<Self, String> {
-    let mut section = Self::parse(text)?;
+    Self::checked(schema, text).map_err(String::from)
+  }
+
+  pub(crate) fn checked(schema: &Schema, text: &str) -> Result<Self, Diagnostic> {
+    let mut section = Self::parsed(text)?;
     let id = &section.rule.id;
     if section.schema != schema.digest {
-      return Err(format!(
+      return Err(Code::Layout.error(format!(
         "{id} was built for another schema than {}, version {}, as it is now, so rebuild it.",
         schema.name, schema.version
-      ));
+      )));
     }
     if let Some((file, _)) = section
       .words
       .iter()
       .find(|(file, was)| schema.words.get(*file) != Some(was))
     {
-      return Err(format!(
+      return Err(Code::Words.error(format!(
         "{id} was built with other words than {file} has now, so rebuild it."
-      ));
+      )));
     }
     for (name, was) in &section.measures {
       let now = schema
         .measures
         .get(name)
-        .ok_or_else(|| format!("{id} asks for {name}, which this schema does not measure"))?;
+        .ok_or_else(|| Code::Edition.error(format!("{id} asks for {name}, which this schema does not measure")))?;
       if now.edition.as_ref() != Some(was) {
-        return Err(format!(
+        return Err(Code::Edition.error(format!(
           "{id} was built with another edition of the measurement {name}, so rebuild it."
-        ));
+        )));
       }
     }
     if section.format == 3 {
@@ -671,10 +684,13 @@ impl Section {
         .chain(numbers)
         .find(|of| schema.newer_units.contains(of))
       {
-        return Err(format!("{of} is a new kind of unit and needs rule format 4"));
+        return Err(Code::Format.error(format!("{of} is a new kind of unit and needs rule format 4")));
       }
     }
-    section.rule.check_numbers(schema)?;
+    section
+      .rule
+      .check_numbers(schema)
+      .map_err(|e| Code::Settings.error(e))?;
     Ok(section)
   }
 }

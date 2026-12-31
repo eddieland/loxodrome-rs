@@ -23,6 +23,13 @@ function answer(text) {
 /** A call of the core with a text. */
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
+/** Resolve host failures in the same Rust catalogue as the native command. */
+export const diagnostic = (core, kind) => ask(core, "diagnostic", kind);
+
+function refusal(core, kind, message) {
+  return Object.assign(new Error(message), { code: diagnostic(core, kind) });
+}
+
 /** Tie the displayed threshold to its limit and explain a variable breach. */
 export function describeLimit({ name, upper, break_at, certain, alternatives, comparison }, threshold) {
   if (break_at) threshold += " (equality fails)";
@@ -83,8 +90,8 @@ export function heard(core, rule, options) {
   try {
     const said = rule.all(options);
     return { id, trial, kinds, build, said, notes: ask(core, "rule_notes", "", rule.number) };
-  } catch ({ message }) {
-    return { id, trial, kinds, build, why: message };
+  } catch ({ message, code }) {
+    return { id, trial, kinds, build, why: message, code: code ?? diagnostic(core, "Answer") };
   }
 }
 
@@ -109,7 +116,7 @@ function byCodePoint(a, b) {
 }
 
 /** What stands in a report for a rule that `new Rule` refused. */
-export const notThere = ({ rule = null, message, trial = false, build }) => ({ id: rule, trial, build, why: message });
+export const notThere = ({ rule = null, message, trial = false, build, code }) => ({ id: rule, trial, build, why: message, code });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
 export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false, recordSkips = false) {
@@ -129,10 +136,10 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
   for (const finding of checks.findings) out.findings.push(finding);
   const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
   for (const note of checks.notes) notes.push(note);
-  for (const { id, trial, said: one, why, notes: own } of all) {
+  for (const { id, trial, said: one, why, code, notes: own } of all) {
     const said = trial ? out.tried : out;
     if (!one) {
-      said.stopped.push({ rule: id, why });
+      said.stopped.push({ rule: id, why, code: code ?? diagnostic(core, "Module") });
       continue;
     }
     if (recordSkips) {
@@ -193,16 +200,22 @@ export class Rule {
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const sections = WebAssembly.Module.customSections(this.module, "rule");
-    if (!sections.length) throw new Error("this module does not say which rule it is");
-    if (sections.length > 1) throw new Error("the rule section appears twice");
+    if (!sections.length) throw refusal(core, "Section", "this module does not say which rule it is");
+    if (sections.length > 1) throw refusal(core, "Section", "the rule section appears twice");
     const said = decoder.decode(sections[0]);
     this.schema = schema;
     this.said = said;
     try {
-      this.number = ask(core, "open_rule", JSON.stringify([schema, said, file, profile]));
+      const opened = ask(core, "open_diagnostic", JSON.stringify([schema, said, file, profile]));
+      if (opened.Err) {
+        const [message, code] = opened.Err;
+        throw Object.assign(new Error(message), { code });
+      }
+      this.number = opened.Ok;
     } catch (wrong) {
       // So that `report` can say which one is not there.
-      const rule = JSON.parse(said).rule;
+      let rule;
+      try { rule = JSON.parse(said)?.rule; } catch { throw wrong; }
       const build = rule && { version: rule.version, module: core.digest(bytes) };
       throw Object.assign(wrong, { rule: rule?.id, build });
     }
@@ -211,20 +224,20 @@ export class Rule {
       this.build = { version: this.facts.version, module: core.digest(bytes) };
       const reads = WebAssembly.Module.imports(this.module).filter(i => i.module === "core").map(i => i.name).sort();
       if (this.facts.reads && JSON.stringify(reads) !== JSON.stringify(this.facts.reads)) {
-        throw new Error("The rule's recorded reads disagree with its imports.");
+        throw refusal(core, "Reads", "The rule's recorded reads disagree with its imports.");
       }
       const called = Object.entries(this.facts.measures).map(([name, edition]) => {
         // Not only the name: they can be open for another edition of the schema.
         const one = measures.find(({ facts }) => facts.measures[name] === edition);
         if (one) return one;
-        throw new Error(`${this.facts.id} calls ${name}, and nobody handed over the module that measures it, in the edition ${edition}`);
+        throw refusal(core, "Measure", `${this.facts.id} calls ${name}, and nobody handed over the module that measures it, in the edition ${edition}`);
       });
       this.measures = [...new Set(called)];
       // No map yet, so none of the texts is there.
       this.start(absent);
     } catch (wrong) {
       this.close();
-      throw Object.assign(wrong, { rule: this.facts?.id, build: this.build });
+      throw Object.assign(wrong, { rule: this.facts?.id, build: this.build, code: wrong.code ?? diagnostic(core, this.facts ? "Start" : "Bind") });
     }
   }
 
@@ -265,25 +278,45 @@ export class Rule {
    * backwards, because a rule that keeps something from one thing to the next can be right in one order only.
    */
   check() {
+    return this.problems().map(({ message }) => message);
+  }
+
+  /** Keep the original order and the first reason for each distinct sentence. */
+  problems() {
     const { core, number } = this;
     const before = core.selected();
-    const wrong = new Set();
-    const count = ask(core, "example_count", "", number);
+    const wrong = new Map();
+    let count;
+    try {
+      count = ask(core, "example_count", "", number);
+    } catch (error) {
+      throw refusal(core, this.facts.examples ? "NoFailure" : "EmptySuite", error.message);
+    }
     for (let at = 0; at < count; at += 1) {
-      const map = ask(core, "example_open", JSON.stringify([number, at]));
+      let map;
+      try {
+        map = ask(core, "example_open", JSON.stringify([number, at]));
+      } catch (error) {
+        throw refusal(core, "Drawing", error.message);
+      }
       try {
         this.start();
         for (const backwards of [false, true]) {
           this.everything(backwards);
-          const differs = ask(core, "example_differs", JSON.stringify([number, at]));
-          if (differs) wrong.add(differs);
+          const problem = ask(core, "example_problem", JSON.stringify([number, at]));
+          if (problem) {
+            const [message, code] = problem;
+            if (!wrong.has(message)) wrong.set(message, { message, code });
+          }
         }
+      } catch (error) {
+        throw Object.assign(error, { code: error.code ?? diagnostic(core, "ExampleRun") });
       } finally {
         core.drop_map(map);
         core.select(before);
       }
     }
-    return [...wrong];
+    return [...wrong.values()];
   }
 
   /**

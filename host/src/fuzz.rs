@@ -96,6 +96,7 @@ impl Fuzzer {
     rule
       .check_drawings(example::drawings(rule.number, false)?, |_| {})
       .map(|problems| problems.is_empty())
+      .map_err(String::from)
   }
 
   /// A replayable JSON map, with a deliberately invalid row if requested.
@@ -256,6 +257,7 @@ impl Rule {
     self
       .check_drawings(example::drawings(self.number, false)?, observe)
       .map(|_| ())
+      .map_err(String::from)
   }
 
   /// Read a probe from an instrumented copy after it has judged a map.

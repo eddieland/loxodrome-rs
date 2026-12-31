@@ -3007,3 +3007,21 @@ fn example_codes_ignore_names_and_drawing_order() {
   }
   drop_rule(rule);
 }
+
+#[test]
+fn incompatible_builds_keep_their_codes_and_original_sentences() {
+  for (field, replacement, code) in [
+    ("format", json!(99), "M003"),
+    ("words_of_core", json!(99), "M004"),
+    ("schema", json!("old"), "M005"),
+    ("words", json!({"words.rs":"old"}), "M006"),
+    ("measures", json!({"shed":"old"}), "M007"),
+  ] {
+    let mut decl = section();
+    decl["rule"]["id"] = json!("mower.requires other core words");
+    decl[field] = replacement;
+    let error = crate::judge::open_diagnostic(&on().to_string(), &decl.to_string(), "", "").unwrap_err();
+    assert_eq!(error.code.id(), code);
+    assert_eq!(error.message, open(&decl).unwrap_err());
+  }
+}

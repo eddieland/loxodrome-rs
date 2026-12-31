@@ -54,6 +54,7 @@ mod watch;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use loxodrome_digest::codes::{Code, Diagnostic};
 use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::session::{self, with};
@@ -493,9 +494,20 @@ impl Rule {
   /// Says why this is no rule, why it does not fit the schema, or which
   /// measurement it misses.
   pub fn new(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, String> {
-    let section = rule_section(bytes)?;
+    Self::load(host, schema, bytes, measures).map_err(String::from)
+  }
+
+  fn load(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, Diagnostic> {
+    let section = rule_section(bytes).map_err(|e| {
+      let kind = if bytes.starts_with(b"\0asm") {
+        Code::Section
+      } else {
+        Code::Module
+      };
+      kind.error(e)
+    })?;
     Self::saying(
-      Module::new(&host.0, bytes).map_err(said)?,
+      Module::new(&host.0, bytes).map_err(|e| Code::Module.error(said(e)))?,
       json!({"module":loxodrome_digest::digest(bytes)}),
       schema,
       section,
@@ -534,38 +546,41 @@ impl Rule {
     section: &str,
     measures: &[Measures],
     watch: Option<Watch>,
-  ) -> Result<Self, String> {
-    let number = judge::open_rule(schema, section, "", "")?;
+  ) -> Result<Self, Diagnostic> {
+    let number = judge::open_diagnostic(schema, section, "", "")?;
     let text = section.to_owned();
     let section: Value = serde_json::from_str(section).unwrap_or_default();
     let examples = section["examples"].as_array().into_iter().flatten();
     let examples = examples.map(|one| one["name"].as_str().unwrap_or_default().to_owned());
-    let ready = judge::rule_facts(number).and_then(|facts| {
-      let mut reads: Vec<_> = module
-        .imports()
-        .filter(|i| i.module() == "core")
-        .map(|i| i.name())
-        .collect();
-      reads.sort_unstable();
-      if !facts["reads"].is_null() && facts["reads"] != serde_json::json!(reads) {
-        return Err("The rule's recorded reads disagree with its imports.".into());
-      }
-      let properties = whole_numbers(&facts["properties"]);
-      let measures = called(&facts, measures)?;
-      let part = Part { module, facts };
-      // No map yet, so none of the texts is there.
-      let running = Running::start(
-        &part,
-        absent(&part),
-        &with_texts(&measures, |one| Ok(absent(&one.part)))?,
-        false,
-        // Nobody has said yet how much it may take. It judges nothing before
-        // it is started again.
-        loxodrome_schema::MOST,
-        watch,
-      )?;
-      Ok((part, properties, measures, running))
-    });
+    let ready = judge::rule_facts(number)
+      .map_err(|e| Code::Bind.error(e))
+      .and_then(|facts| {
+        let mut reads: Vec<_> = module
+          .imports()
+          .filter(|i| i.module() == "core")
+          .map(|i| i.name())
+          .collect();
+        reads.sort_unstable();
+        if !facts["reads"].is_null() && facts["reads"] != serde_json::json!(reads) {
+          return Err(Code::Reads.error(Code::Reads.sentence()));
+        }
+        let properties = whole_numbers(&facts["properties"]);
+        let measures = called(&facts, measures).map_err(|e| Code::Measure.error(e))?;
+        let part = Part { module, facts };
+        // No map yet, so none of the texts is there.
+        let running = Running::start(
+          &part,
+          absent(&part),
+          &with_texts(&measures, |one| Ok(absent(&one.part))).map_err(|e| Code::Measure.error(e))?,
+          false,
+          // Nobody has said yet how much it may take. It judges nothing before
+          // it is started again.
+          loxodrome_schema::MOST,
+          watch,
+        )
+        .map_err(|e| Code::Start.error(e))?;
+        Ok((part, properties, measures, running))
+      });
     let (part, properties, measures, running) = ready.inspect_err(|_| {
       judge::drop_rule(number);
     })?;
@@ -604,10 +619,18 @@ impl Rule {
   /// The layout, settings or profile do not fit this declaration.
   /// A failure opening the replacement leaves the old rule selected.
   pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
-    let number = judge::open_rule(schema, &self.section, file, profile)?;
+    self.apply(schema, file, profile).map_err(String::from)
+  }
+
+  /// As [`Self::lay`], with a diagnostic for reporting a refused override.
+  ///
+  /// # Errors
+  /// Returns the setting or module refusal without replacing the rule.
+  pub fn apply(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), Diagnostic> {
+    let number = judge::open_diagnostic(schema, &self.section, file, profile)?;
     judge::judge_reuse(self.number, number);
     judge::drop_rule(std::mem::replace(&mut self.number, number));
-    self.part.facts = judge::rule_facts(number)?;
+    self.part.facts = judge::rule_facts(number).map_err(|e| Code::Bind.error(e))?;
     Ok(())
   }
 
@@ -723,9 +746,9 @@ impl Rule {
   pub fn check(&mut self) -> Result<Vec<String>, String> {
     Ok(
       self
-        .check_drawings(example::example_count(self.number)?, |_| {})?
+        .problems()?
         .into_iter()
-        .map(|(_, text)| text)
+        .map(|(_, problem)| problem.message)
         .collect(),
     )
   }
@@ -735,28 +758,54 @@ impl Rule {
   /// # Errors
   /// As [Self::check].
   pub fn check_examples(&mut self) -> Result<Vec<(String, Vec<String>)>, String> {
+    Ok(
+      self
+        .example_problems()?
+        .into_iter()
+        .map(|(name, problems)| (name, problems.into_iter().map(|problem| problem.message).collect()))
+        .collect(),
+    )
+  }
+
+  /// Each example with the reasons for its differences.
+  ///
+  /// # Errors
+  /// As [`Self::check_examples`].
+  pub fn example_problems(&mut self) -> Result<Vec<(String, Vec<Diagnostic>)>, Diagnostic> {
     let mut examples: Vec<_> = self.examples.iter().map(|name| (name.clone(), Vec::new())).collect();
-    for (index, text) in self.check_drawings(example::example_count(self.number)?, |_| {})? {
-      examples[index].1.push(text);
+    for (index, error) in self.problems()? {
+      examples[index].1.push(error);
     }
     Ok(examples)
+  }
+
+  fn problems(&mut self) -> Result<Vec<(usize, Diagnostic)>, Diagnostic> {
+    let count = example::example_count(self.number).map_err(|e| {
+      let code = if self.examples.is_empty() {
+        Code::EmptySuite
+      } else {
+        Code::NoFailure
+      };
+      code.error(e)
+    })?;
+    self.check_drawings(count, |_| {})
   }
 
   fn check_drawings(
     &mut self,
     count: usize,
     mut observe: impl FnMut(&mut Self),
-  ) -> Result<Vec<(usize, String)>, String> {
+  ) -> Result<Vec<(usize, Diagnostic)>, Diagnostic> {
     let before = with(|session| session.selected());
     let mut wrong = Vec::new();
     for at in 0..count {
-      let map = example::example_open(self.number, at)?;
+      let map = example::example_open(self.number, at).map_err(|e| Code::Drawing.error(e))?;
       let both = self.start().and_then(|()| {
         [false, true]
           .into_iter()
           .map(|backwards| {
             self.everything(backwards)?;
-            example::example_differs(self.number, at)
+            example::difference(self.number, at)
           })
           .collect::<Result<Vec<_>, _>>()
       });
@@ -772,10 +821,10 @@ impl Rule {
         if let Some(watch) = self.watch {
           (watch.failed_example)(index);
         }
-        format!("example {}: {why}", name().map_or("", String::as_str))
+        Code::ExampleRun.error(format!("example {}: {why}", name().map_or("", String::as_str)))
       });
-      for differs in both? {
-        if !differs.is_empty() && !wrong.iter().any(|(_, text)| *text == differs) {
+      for differs in both?.into_iter().flatten() {
+        if !wrong.iter().any(|(_, text)| *text == differs) {
           wrong.push((index, differs));
         }
       }

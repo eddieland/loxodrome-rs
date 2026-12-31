@@ -76,7 +76,7 @@ function draw({ kinds }, rows, said) {
     lines.push([`The ${table} table is absent from the map. Supply it or write "${table}": [] if it is empty. Affected rules include ${rules.join(", ")}.`]);
   }
   for (const [told, more] of [[said, ""], [said.tried, ", on trial"]]) {
-    for (const { rule, why } of told.stopped) lines.push([`stopped${more}: ${rule ?? "a file"}: ${why}`]);
+    for (const { rule, why, code } of told.stopped) lines.push([`stopped${more}: ${rule ?? "a file"}: ${why} [${code}]`]);
     for (const { rule, subjects, measured, bound, unit, severity, limit, at, detail, reason, no_place } of told.findings) {
       for (const id of subjects) look(id, severity);
       if (detail) {

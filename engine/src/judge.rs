@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use loxodrome_digest::codes::Code;
+use loxodrome_digest::codes::{Code, Diagnostic};
 use serde_json::{Map as Object, Value, json};
 
 use crate::map::{Omitted, Shape, Thing};
@@ -231,18 +231,32 @@ fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -
 /// Rejects an incompatible layout or module declaration, unresolved
 /// kinds or properties, and inconsistent settings.
 pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Result<i32, String> {
-  let schema = Arc::new(Schema::read(layout)?);
-  let section = Section::read(&schema, source)?;
+  open_diagnostic(layout, source, file, profile).map_err(String::from)
+}
+
+/// As [`open_rule`], with the cause of a refusal for a host report.
+///
+/// # Errors
+/// An incompatible declaration, schema, helper, measurement or setting.
+pub fn open_diagnostic(layout: &str, source: &str, file: &str, profile: &str) -> Result<i32, Diagnostic> {
+  let schema = Arc::new(Schema::read(layout).map_err(|e| Code::Schema.error(e))?);
+  let section = Section::checked(&schema, source)?;
   let filled = if file.is_empty() {
     None
   } else {
-    Some(settings::fill(layout, source, file)?)
+    let text = settings::fill(layout, source, file).map_err(|e| Code::Settings.error(e))?;
+    Some(Section::checked(&schema, &text)?)
   };
   let id = section.rule.id.clone();
-  let filled = filled.map(|text| Section::read(&schema, &text)).transpose()?;
-  let mut rule = Rule::new(schema, section, source).map_err(|error| format!("{id}: {error}"))?;
-  let laid = rule.lay(filled.as_ref(), profile);
-  laid.map_err(|error| format!("{id}: {error}"))?;
+  let mut rule = Rule::new(schema, section, source).map_err(|error| Code::Bind.error(format!("{id}: {error}")))?;
+  rule.lay(filled.as_ref(), profile).map_err(|error| {
+    let code = if profile.is_empty() {
+      Code::Settings
+    } else {
+      Code::Profile
+    };
+    code.error(format!("{id}: {error}"))
+  })?;
   RULES.with_borrow_mut(|all| {
     all.push(Some(rule));
     Ok(all.len() as i32 - 1)

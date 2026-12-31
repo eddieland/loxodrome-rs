@@ -226,7 +226,7 @@ assert.equal(aside.status, 1);
 assert.equal(aside.stderr, "");
 assert.equal(JSON.parse(aside.stdout).findings.length, 2);
 const repeated = JSON.parse(aside.stdout);
-assert.deepEqual(repeated.stopped, [{rule:"post.near",why:"another rule is called post.near too. Give one of them another id"}]);
+assert.deepEqual(repeated.stopped, [{rule:"post.near",code:"C007",why:"another rule is called post.near too. Give one of them another id"}]);
 assert.deepEqual(await judge(read(layout), samples[0], [rule, rule]), repeated);
 const [twice] = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows", "--repeat"], {input:JSON.stringify([samples[0]])}));
 assert.deepEqual(compiled(twice, rule), repeated);

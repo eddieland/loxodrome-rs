@@ -256,10 +256,14 @@ class _Watch:
         trial = False
         try:
             trial = self.rule.lay(self.layout, override, profile)
-            examples = self.rule.check(self.layout, section)
-            wrong = "\n".join(line for _, errors in examples for line in errors)
+            checked = self.rule.problems(self.layout, section)
+            examples = [(name, [line for line, _ in problems]) for name, problems in checked]
+            errors = [problem for _, problems in checked for problem in problems]
+            wrong = "\n".join(line for line, _ in errors)
+            code = errors[0][1] if errors else None
         except ValueError as error:
             wrong = str(error)
+            code = getattr(error, "code", None) or core.diagnostic("Declaration")
         result = dict(build=dict(rule=self.name, file=str(self.file)), examples=dict(examples))
         if self.map_stamp != current["rows"] or not current["rows"]:
             data = self.rows.read_text(encoding="utf-8")
@@ -289,7 +293,7 @@ class _Watch:
             path = self.override.with_suffix(".wasm")
             report["notes"] = [n for n in report["notes"] if n["rule"] != self.name]
             side = report["tried"] if trial else report
-            side["stopped"].append(dict(rule=self.name, file=str(path), why=f"{path}: {wrong}"))
+            side["stopped"].append(dict(rule=self.name, file=str(path), why=f"{path}: {wrong}", code=code))
         return dict(result, judge=report, calls=calls)
 
 
@@ -384,6 +388,8 @@ def _text(result: Record, changes: list[Record]) -> str:
             detail = "running again" if entry["change"] == "gone" else item["why"].splitlines()[0]
         else:
             detail = item["text"]
+        if kind in ("stopped", "gap") and item.get("code") and entry["change"] != "gone":
+            detail = f"{detail.rstrip()} [{item['code']}]"
         lines.append(f"{label}  {detail}".rstrip())
     return "\n".join(lines) or "No change."
 

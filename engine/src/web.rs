@@ -6,6 +6,8 @@
 use std::alloc::{Layout, alloc, dealloc};
 use std::borrow::Cow;
 
+use loxodrome_digest::codes::Code;
+
 use crate::map::{Map, Thing};
 use crate::schema::Schema;
 use crate::session::{WORDS, with};
@@ -159,6 +161,18 @@ unsafe extern "C" fn text_call(
     "id_of" => answer(Ok(on_known(|map| map.id(thing).to_owned()))),
     "text" => answer(Ok(on_known(|map| map.texts.name(thing).to_owned()))),
     "words" => answer(Ok(WORDS)),
+    "diagnostic" => answer(
+      Code::named(&given)
+        .map(Code::id)
+        .ok_or_else(|| format!("Unknown diagnostic {given}")),
+    ),
+    "open_diagnostic" => answer(two(&given).map(|[schema, rule, file, profile]: [String; 4]| {
+      judge::open_diagnostic(&schema, &rule, &file, &profile).map_err(|e| (e.message, e.code.id()))
+    })),
+    "example_problem" => answer(
+      two(&given)
+        .and_then(|(rule, at)| example::difference(rule, at).map(|problem| problem.map(|e| (e.message, e.code.id())))),
+    ),
     "open_rule" => answer(
       two(&given)
         .and_then(|[schema, rule, file, profile]: [String; 4]| judge::open_rule(&schema, &rule, &file, &profile)),

@@ -152,6 +152,12 @@ fn aside(name: &str, bad: Vec<u8>, why: &str) {
   let (report, ended_well) = judged(name, 3, &[rule("post.sound", "", 1), bad]);
   let stopped = report["stopped"].as_array().cloned().unwrap_or_default();
   assert_eq!(stopped.len(), 1, "{report:#}");
+  match name {
+    "examples" => assert_eq!(stopped[0]["code"], "E009"),
+    "twice" => assert_eq!(stopped[0]["code"], "C007"),
+    "nothing" => assert_eq!(stopped[0]["code"], "M001"),
+    _ => {}
+  }
   assert!(
     stopped[0]["why"].as_str().is_some_and(|text| text.contains(why)),
     "{report:#}"

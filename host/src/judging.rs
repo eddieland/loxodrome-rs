@@ -30,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use loxodrome_digest::codes::{Code, Diagnostic};
 use loxodrome_engine::map::Map;
 use loxodrome_engine::rows;
 use loxodrome_engine::schema::Schema;
@@ -373,7 +374,7 @@ pub(crate) fn lines(report: &Value) -> String {
     let (findings, gaps, stopped) = (list(&said["findings"]), list(&said["gaps"]), list(&said["stopped"]));
     for one in &stopped {
       let rule = one["rule"].as_str().unwrap_or("a file");
-      out += &format!("stopped{on_trial}: {rule}: {}\n", text(&one["why"]));
+      out += &format!("stopped{on_trial}: {rule}: {}{}\n", text(&one["why"]), suffix(one));
     }
     for one in &findings {
       if one["rule"].as_str().is_some_and(|rule| rule.starts_with("schema."))
@@ -729,7 +730,7 @@ pub(crate) fn judge(
     beside,
   } in rules
   {
-    let mut read = Rule::new(&host, schema, bytes, &measures);
+    let mut read = Rule::load(&host, schema, bytes, &measures);
     if let Ok(rule) = &mut read
       && let Some(source) = source
     {
@@ -741,17 +742,17 @@ pub(crate) fn judge(
       .map(|rule| (rule.id().to_owned(), rule.build.clone()));
     let read = read.and_then(|mut rule| {
       rule.allow(budgets.get(rule.id()).map_or(1, |budget| budget.times));
-      rule.lay(schema, beside, profile)?;
+      rule.apply(schema, beside, profile)?;
       Ok(rule)
     });
     // One that its files do not fit is on no trial: that is the fault of the
     // files.
     let on_trial = read.as_ref().is_ok_and(Rule::is_on_trial);
     let granted = |rule: Rule| match budgets.get(rule.id()) {
-      Some(budget) if budget.times > *grants => Err(format!(
+      Some(budget) if budget.times > *grants => Err(Code::Grant.error(format!(
         "it asks for {} times the usual budget, and this run grants {grants}. Its reason: {}",
         budget.times, budget.why
-      )),
+      ))),
       _ => Ok(rule),
     };
     let read = read.and_then(granted);
@@ -759,7 +760,7 @@ pub(crate) fn judge(
       && all.iter().any(|other| other.id() == rule.id())
     {
       let list = if on_trial { &mut tried } else { &mut aside };
-      list.push(json!({"rule":rule.id(),"why":format!("another rule is called {} too. Give one of them another id", rule.id())}));
+      list.push(json!({"rule":rule.id(),"code":Code::Duplicate.id(),"why":format!("another rule is called {} too. Give one of them another id", rule.id())}));
       continue;
     }
     match read.and_then(sound) {
@@ -772,13 +773,13 @@ pub(crate) fn judge(
         }
         all.push(rule);
       }
-      Err(why) => {
+      Err(Diagnostic { code, message: why }) => {
         let id = build.map(|(id, build)| {
           stopped_builds.insert(id.clone(), build);
           id
         });
         let list = if on_trial { &mut tried } else { &mut aside };
-        list.push(json!({ "rule": id, "file": name, "why": format!("{name}: {why}") }));
+        list.push(json!({ "rule": id, "file": name, "code":code.id(), "why": format!("{name}: {why}") }));
       }
     }
   }
@@ -856,13 +857,15 @@ pub(crate) fn judge(
 }
 
 /// A rule that says what its examples expect.
-fn sound(mut rule: Rule) -> Result<Rule, String> {
-  let wrong = rule.check()?;
-  if wrong.is_empty() {
-    Ok(rule)
-  } else {
-    Err(wrong.join("\n"))
-  }
+fn sound(mut rule: Rule) -> Result<Rule, Diagnostic> {
+  let wrong = rule.problems()?;
+  let Some((_, first)) = wrong.first() else {
+    return Ok(rule);
+  };
+  // A stopped entry retains its original joined text. Its first failure
+  // explains why the rule was set aside.
+  let messages: Vec<_> = wrong.iter().map(|(_, problem)| problem.message.as_str()).collect();
+  Err(first.code.error(messages.join("\n")))
 }
 
 #[cfg(test)]
