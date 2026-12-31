@@ -53,9 +53,13 @@ def test_repairs(tmp_path: Path, expression: str) -> None:
     assert str(python.value) in str(compiler.value)
 
 
-def test_build_explains_mypy_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_build_explains_mypy_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from loxodrome.rules.build import _validate
 
+    # A cached mypy diagnostic can name a previous run's temporary path.
+    monkeypatch.setenv("MYPY_CACHE_DIR", str(tmp_path / "mypy"))
     file = tmp_path / "double.py"
     file.write_text(IMPORTS + RULE.replace("READING", "h * 2"))
     assert _validate([file]) == 1
