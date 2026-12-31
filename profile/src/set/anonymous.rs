@@ -40,9 +40,10 @@ const FOUND: Keep = Fields(&[
   ("steps", Each(&Fields(&[("up_to", Number), ("searches", Number)]))),
 ]);
 const OPTION: Keep = Fields(&[
-  ("option", Ours),
-  ("ceiling_ms", Number),
-  ("ceiling_share", Number),
+  ("counted", Ours),
+  ("bounds", Ours),
+  ("ms", Number),
+  ("share", Number),
   ("cannot_tell", Ours),
   ("reasoning", Ours),
   ("overlaps", Each(&Ours)),
@@ -107,8 +108,8 @@ const REPORT: Keep = Fields(&[
       ("again_in_another_rule", Number),
       ("for_the_same_thing", Number),
       ("again", TIME),
-      ("from_shared_spots", Number),
-      ("shared_spots", Number),
+      ("from_shared_things", Number),
+      ("shared_things", Number),
       (
         "groups",
         Each(&Fields(&[("rules", Each(&Number)), ("served", Number), ("time", TIME)])),
@@ -140,7 +141,7 @@ const TEXTS: [&str; 11] = [
   "measure",
   "read",
   "hand",
-  // Why there is no ceiling.
+  // Why there is no number.
   "the runs differ too much",
   "it is within the noise",
   "the clock around each call costs too much here to split the time",
@@ -150,7 +151,9 @@ const TEXTS: [&str; 11] = [
 fn is_ours(text: &str) -> bool {
   TEXTS.contains(&text)
     || WORDS.contains(&text)
-    || CHANGES.iter().any(|change| change.name == text || change.why == text)
+    || CHANGES
+      .iter()
+      .any(|change| [change.counted, change.bounds, change.why].contains(&text))
 }
 
 /// The same report without a name of the author or of the map. Rules keep

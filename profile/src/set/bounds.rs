@@ -1,7 +1,8 @@
-//! What an option could save at most, from times that all have their noise.
+//! How much time one change could take away, from times that all have their
+//! noise. Each ceiling holds for the change that its line names and no other.
 //!
-//! A ceiling is the time of the work that the option could make unnecessary,
-//! plus twice the noise of that time. It leaves out whatever the option would
+//! A ceiling is the time of the work that this change could make unnecessary,
+//! plus twice the noise of that time. It leaves out whatever the change would
 //! cost. Where the time is not above the noise there is no number.
 
 /// A time and how far it can be off, in milliseconds.
@@ -94,10 +95,10 @@ impl Unsure {
 /// Runs that differ by more than this say nothing about parts of them.
 const RESTLESS: f64 = 0.1;
 
-/// Milliseconds that nobody can save more than. `count` is how much work there
-/// is to save, and without any it is zero. `uneven` is how far the runs of the
-/// whole set differ, as a share. Then even the counts are of no use, since what
-/// they stand beside is not known.
+/// Milliseconds that the change cannot save more than. `count` is how much work
+/// there is to save, and without any it is zero. `uneven` is how far the runs
+/// of the whole set differ, as a share. Then even the counts are of no use,
+/// since what they stand beside is not known.
 pub fn ceiling(work: Time, count: u64, uneven: f64) -> Result<f64, Unsure> {
   if uneven > RESTLESS {
     Err(Unsure::Restless)

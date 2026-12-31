@@ -1,6 +1,6 @@
 //! Measures a whole set of rules on one map: what they ask, what they ask
-//! twice, where the time goes, and what each way to run them together could
-//! save at most. An experiment. The report can change or go.
+//! twice, where the time goes, and how much of it some changes could take away.
+//! An experiment. The report can change or go.
 //!
 //! Three kinds of runs keep each other honest. Clean ones have no counters and
 //! give every total. One run counts. A few more have a clock around each word
@@ -150,35 +150,53 @@ struct Shared {
   time: Time,
 }
 
-/// Something that somebody could change about how a set runs.
+/// Time that one change to how a set runs could take away.
 struct Change {
-  name: &'static str,
-  /// How its ceiling is reached.
+  /// What is counted.
+  counted: &'static str,
+  /// The only change that it limits.
+  bounds: &'static str,
+  /// How it is reached, and what it leaves out.
   why: &'static str,
   /// Others with a part of the same time in them.
   overlaps: &'static [&'static str],
 }
 
+const SEARCHES: &str = "all searches";
+const SHARED: &str = "searches from one thing that one search could answer";
+const CROSSINGS: &str = "crossings between rules and engine";
+const REST: &str = "all but searches, measurements, reads, starts and reports";
+
 /// In the order of the ceilings in [`Report`].
-const CHANGES: [Change; 4] = [
+const CHANGES: [Change; 5] = [
   Change {
-    name: "remove crossings",
-    why: "All calls between rules and engine, times what one empty call takes here. One module for many rules saves only a part of them: it still asks the engine.",
-    overlaps: &["batch work"],
+    counted: SEARCHES,
+    bounds: "any change to searching",
+    why: "The time inside every search. However clever a rewrite is, it cannot take more than this out of searching. The calls for it, and what a rule does with the answers, are not in it.",
+    overlaps: &[SHARED],
   },
   Change {
-    name: "share searches",
-    why: "All searches from one spot, less the dearest of them. One search that is wide enough could serve all of these, for every kind and as far as any of them, and it takes at least as long as the dearest. A thing that is a point and its position are one spot. Any other position is another one, and so is a whole line or area. Keeping, cutting and filtering an answer are free here, and the call for it stays.",
-    overlaps: &[],
+    counted: SHARED,
+    bounds: "one search around each thing, wide enough for all that any rule asks from it",
+    why: "All searches from one thing or from any place on it, less the dearest of them, since the wide one takes at least as long. It is no limit for another rewrite, such as one search for several things. Only the time inside searches counts. A rule that asks once also calls and lists less.",
+    overlaps: &[SEARCHES],
   },
   Change {
-    name: "batch work",
-    why: "For each rule all time that is neither search, measurement, reading, start nor report: its own code, crossings, lists that change hands and the step from one thing to the next. It cannot all go. The rule still has to decide, and that step also compares with the limit.",
-    overlaps: &["remove crossings"],
+    counted: CROSSINGS,
+    bounds: "calls between rules and engine that cost nothing, with as many of them",
+    why: "All calls, times what one empty call takes here. One module for many rules still asks the engine, so it saves only a part of this.",
+    overlaps: &[REST],
   },
   Change {
-    name: "start fewer modules",
-    why: "What all starts take on an empty map, less the quickest one. One more start after each gap that broke off a judgement counts too.",
+    counted: REST,
+    bounds: "a rule that decides on all its things in one go and in no time, while it searches, measures and reads as before",
+    why: "The code of each rule, its crossings, the lists that change hands and the step from one thing to the next. It cannot all go, since the rule still has to decide. A batch that also searches or measures less can save more.",
+    overlaps: &[CROSSINGS],
+  },
+  Change {
+    counted: "all module starts but the quickest",
+    bounds: "one start for the whole set",
+    why: "What the starts take on an empty map. One more start after each gap that broke off a judgement counts too.",
     overlaps: &[],
   },
 ];
@@ -208,7 +226,7 @@ pub struct Report {
   again: Time,
   shared: Vec<Shared>,
   /// What each of [`CHANGES`] could make unnecessary at most.
-  ceilings: [Result<f64, Unsure>; 4],
+  ceilings: [Result<f64, Unsure>; 5],
 }
 
 /// Why there is no report.
@@ -226,6 +244,14 @@ impl<T: Into<String>> From<T> for Failed {
       step: "The rules could not be measured",
       why: why.into(),
     }
+  }
+}
+
+/// Somebody else has to look at the map, and not at the rules.
+pub fn map_refused(why: String) -> Failed {
+  Failed {
+    step: "The map was refused",
+    why,
   }
 }
 
@@ -256,10 +282,7 @@ pub fn look(
   // Every rule starts there as it does on any map, and has nothing to judge.
   options.runs = options.runs.max(3);
   let nothing = open_map(schema, r#"{"crs":"OGC:CRS84"}"#)?;
-  let map = open_map(schema, rows).map_err(|why| Failed {
-    step: "The map was refused",
-    why,
-  })?;
+  let map = open_map(schema, rows).map_err(map_refused)?;
   let made = Runs {
     nothing,
     map,
@@ -526,7 +549,7 @@ impl Runs {
       }
       took.push(searches);
     }
-    out.together.push(repeats.by_spot(&took).0 as f64 / 1e6);
+    out.together.push(repeats.by_origin(&took).0 as f64 / 1e6);
     if out.least.is_empty() {
       out.least.clone_from(&took);
     }
@@ -612,16 +635,17 @@ impl Runs {
     } else {
       // The quickest run of the dearest, so that no slow one counts as work
       // that has to stay.
-      let stays = Time::new(repeats.by_spot(&clocked.least).1 as f64 / 1e6, 0.0);
-      let spare = repeats.together - repeats.spots;
+      let stays = Time::new(repeats.by_origin(&clocked.least).1 as f64 / 1e6, 0.0);
+      let spare = repeats.together - repeats.origins;
       let time = Time::of(clocked.together).minus(stays);
       bounds::ceiling(time.minus(costs.clock.times(spare as f64)), spare, uneven)
     };
     // Each rule has its own part that it could save, or none.
     let batch = sum(|one| one.split.batched());
     let ceilings = [
-      bounds::ceiling(split.crossing, words_asked + judged, uneven),
+      bounds::ceiling(split.search, repeats.calls + left_out, uneven),
       share,
+      bounds::ceiling(split.crossing, words_asked + judged, uneven),
       bounds::ceiling_of_rest(batch, judged, uneven, over),
       bounds::ceiling(start, start_count, uneven),
     ];
@@ -1118,7 +1142,7 @@ about = "Where the leaves are."
   fn the_json_has_the_shape_that_others_read() {
     let report = report();
     let shared = anonymous(&report);
-    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(3)));
+    assert_eq!((&shared["experimental"], &shared["format"]), (&json!(true), &json!(4)));
     assert_eq!(
       shared["set"],
       json!({"rules": 4, "stopped": 0, "set_aside": 1, "things": 4})
@@ -1135,7 +1159,7 @@ about = "Where the leaves are."
     );
     // The fourth asks from there too, though not for the same and in vain.
     assert_eq!(
-      (&searches["from_shared_spots"], &searches["shared_spots"]),
+      (&searches["from_shared_things"], &searches["shared_things"]),
       (&json!(16), &json!(4))
     );
     let near = rule(&report, "quokka.near");
@@ -1159,13 +1183,12 @@ about = "Where the leaves are."
     }
     for option in shared["options"].as_array().expect("options") {
       // Either a number or a reason why there is none.
-      assert_ne!(
-        option["ceiling_ms"].is_null(),
-        option["cannot_tell"].is_null(),
-        "{option}"
-      );
+      assert_ne!(option["ms"].is_null(), option["cannot_tell"].is_null(), "{option}");
       assert!(
-        option["reasoning"].is_string() && option["overlaps"].is_array(),
+        ["counted", "bounds", "reasoning"]
+          .iter()
+          .all(|name| option[name].is_string())
+          && option["overlaps"].is_array(),
         "{option}"
       );
     }

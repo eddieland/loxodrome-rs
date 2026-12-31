@@ -27,7 +27,7 @@ have no names. Several maps count as pieces of one.
 lox-profile --set [--json [--anonymous]] [--share FILE] [--key FILE] SCHEMA.json MODULE.wasm… MAP.json
             [--runs N] [--set-aside FILE]… [--budgets FILE]
 
-EXPERIMENTAL. What the rules of a whole set ask twice on one map, and what running them together could save at most. The
+EXPERIMENTAL. What the rules of a whole set ask twice on one map, and how much time that and other parts take. The
 report has the names of rules, files, kinds and fields. Settings in a .toml beside a module hold.
 
 --share      write a new FILE for somebody else, always without names, and print what is in it. JSON if it ends in
@@ -114,13 +114,19 @@ fn run_set(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result
   for file in share.iter().chain(&key) {
     can_write(Path::new(file))?;
   }
+  let absolute = |file: &String| std::path::absolute(file).ok();
+  if share.is_some() && share.as_ref().and_then(absolute) == key.as_ref().and_then(absolute) {
+    return Err(Failed {
+      step: "--share and --key give the same file",
+      why: "--share and --key give the same file".to_owned(),
+    });
+  }
   options.map.clone_from(map);
   let schema = text(Path::new(schema))?;
-  let rows = text(Path::new(map))?;
+  // It is also refused if it is no text.
+  let rows = text(Path::new(map)).map_err(set::map_refused)?;
   let named = set::look(&schema, &rules, &measures, &rows, budgets, options)?.json();
-  if let Some(file) = key {
-    write_new(&file, &set::key(&named))?;
-  }
+  let keys = set::key(&named);
   let report = if anonymous || share.is_some() {
     set::anonymous(&named)
   } else {
@@ -133,18 +139,24 @@ fn run_set(mut given: impl Iterator<Item = String>, budgets: &Budgets) -> Result
       set::text(&report)
     }
   };
-  let Some(file) = share else {
-    return Ok(shown(as_json));
-  };
-  let is_json = file.ends_with(".json");
-  let text = shown(is_json);
-  write_new(&file, &text)?;
-  eprintln!("Wrote the file. Read it before you hand it on. Nothing was sent.");
-  Ok(if as_json && !is_json {
-    format!("{:#}\n", json!({"experimental": true, "shared": text}))
+  let out = if let Some(file) = share {
+    let is_json = file.ends_with(".json");
+    let text = shown(is_json);
+    write_new(&file, &text)?;
+    eprintln!("Wrote the file. Read it before you hand it on. Nothing was sent.");
+    if as_json && !is_json {
+      format!("{:#}\n", json!({"experimental": true, "shared": text}))
+    } else {
+      text
+    }
   } else {
-    text
-  })
+    shown(as_json)
+  };
+  // Last, so that the names never get to where the other file belongs.
+  if let Some(file) = key {
+    write_new(&file, &keys)?;
+  }
+  Ok(out)
 }
 
 fn not_written(why: String) -> Failed {

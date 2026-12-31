@@ -458,9 +458,12 @@ impl Session {
     self.lists.get(list).map(Vec::as_slice)
   }
 
-  /// Where a place is, for whoever looks on. It notes nothing either.
-  pub fn position(&self, place: i32) -> Option<crate::grid::GridPosition> {
-    self.places.get(place)?.ok().map(|place| place.position)
+  /// The thing that a place is on, −1 for a free one, and where that is, for
+  /// whoever looks on. It notes nothing either.
+  pub fn whereabouts(&self, place: i32) -> Option<(i32, crate::grid::GridPosition)> {
+    let place = self.places.get(place)?.ok()?;
+    let made = self.map().and_then(|map| map.owner(&place));
+    Some((made.unwrap_or(place.thing) as i32, place.position))
   }
 
   /// From here to the next judgement a rule may look so far, in micrometers.

@@ -13,7 +13,7 @@ use super::{CHANGES, One, Report, work_of};
 use crate::report::round;
 
 /// Goes up when a field goes or means something else.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 /// Groups of rules that ask the same are listed up to so many.
 const GROUPS: usize = 12;
 
@@ -32,9 +32,10 @@ impl Report {
     words.sort_by(|one, other| other["calls"].as_u64().cmp(&one["calls"].as_u64()));
     let options = CHANGES.iter().zip(self.ceilings).map(|(change, ceiling)| {
       json!({
-        "option": change.name,
-        "ceiling_ms": ceiling.ok().map(round),
-        "ceiling_share": ceiling.ok().map(share),
+        "counted": change.counted,
+        "bounds": change.bounds,
+        "ms": ceiling.ok().map(round),
+        "share": ceiling.ok().map(share),
         "cannot_tell": ceiling.err().map(super::Unsure::why),
         "reasoning": change.why,
         "overlaps": change.overlaps,
@@ -79,8 +80,8 @@ impl Report {
         "again_in_another_rule": self.repeats.between_rules,
         "for_the_same_thing": self.repeats.same_thing,
         "again": time(self.again),
-        "from_shared_spots": self.repeats.together,
-        "shared_spots": self.repeats.spots,
+        "from_shared_things": self.repeats.together,
+        "shared_things": self.repeats.origins,
         "groups": groups.collect::<Value>(),
         "more_groups": self.shared.len().saturating_sub(GROUPS),
       },
@@ -209,7 +210,7 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
   let whole = number(&times["whole"]["ms"]);
   writeln!(
     out,
-    "EXPERIMENTAL: this report can change or go. It holds ceilings, and no promises."
+    "EXPERIMENTAL: this report can change or go. It holds what was counted, and no promises."
   )?;
   let has_names = report["has_names"] == true;
   let about = if has_names {
@@ -302,24 +303,28 @@ fn write_text(out: &mut String, report: &Value) -> std::fmt::Result {
     times["compile_once_ms"]
   )?;
 
-  writeln!(out, "\nWHAT EACH OPTION COULD SAVE AT MOST")?;
+  writeln!(out, "\nTIME THAT A CHANGE COULD TAKE AWAY")?;
+  writeln!(
+    out,
+    "  Each line counts one part of the time above. It is a limit for the one change that it names, and for no other."
+  )?;
   for one in array(&report["options"]) {
-    let name = one["option"].as_str().unwrap_or_default();
+    let said = |name: &str| one[name].as_str().unwrap_or_default();
     let what = match one["cannot_tell"].as_str() {
       Some(why) => format!("cannot tell: {why}"),
       None => format!(
         "{:>9} ms {:>5}",
-        short(number(&one["ceiling_ms"])),
-        percent(number(&one["ceiling_share"]))
+        short(number(&one["ms"])),
+        percent(number(&one["share"]))
       ),
     };
-    writeln!(out, "  {name:<36}{what}")?;
-    for line in wrapped(one["reasoning"].as_str().unwrap_or_default(), 100) {
+    writeln!(out, "  {:<58}{what}", said("counted"))?;
+    for line in wrapped(&format!("Limits {}. {}", said("bounds"), said("reasoning")), 100) {
       writeln!(out, "      {line}")?;
     }
     let overlaps: Vec<_> = array(&one["overlaps"]).filter_map(Value::as_str).collect();
     if !overlaps.is_empty() {
-      writeln!(out, "      Do not add it to: {}.", overlaps.join(", "))?;
+      writeln!(out, "      Do not add it to: {}.", overlaps.join("; "))?;
     }
   }
 
@@ -345,8 +350,8 @@ fn write_searches(out: &mut String, report: &Value) -> std::fmt::Result {
   writeln!(out, "\nSEARCHES")?;
   writeln!(
     out,
-    "  {} in all. {} start where another one does, from {} spots. Sharing is the most that could go of these.",
-    searches["calls"], searches["from_shared_spots"], searches["shared_spots"]
+    "  {} in all. {} start from a thing, or a place on it, that another one starts from. These are {} things.",
+    searches["calls"], searches["from_shared_things"], searches["shared_things"]
   )?;
   writeln!(
     out,

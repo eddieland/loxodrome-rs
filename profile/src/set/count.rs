@@ -244,28 +244,25 @@ impl Seen {
 fn asked_for(word: usize, judged: i32, [from, kinds]: [i32; 2], within: f64, answer: i32) -> Asked {
   let is_place = session::WORDS[word].starts_with("near_place");
   let (spot, kinds, found) = with(|session| {
-    // A point and the place where it is are the same spot.
     let spot = if is_place {
-      session.position(from)
+      session.whereabouts(from).map(|(thing, at)| Spot {
+        thing,
+        place: Some((at.lon_ndeg, at.lat_ndeg)),
+      })
     } else {
-      let point = session.map().filter(|map| map.ecef(from as u32).len() == 1);
-      point.and_then(|map| map.position(from as u32, 0).ok())
+      Some(Spot {
+        thing: from,
+        place: None,
+      })
     };
-    let spot = spot.map(|spot| Spot::Place(spot.lon_ndeg, spot.lat_ndeg));
     let kinds = session.list(kinds).filter(|_| answer >= 0);
     (
-      spot.or_else(|| (!is_place).then_some(Spot::Thing(from))),
+      spot,
       kinds.map(|kinds| kinds.iter().fold(0_u64, |all, &kind| all | 1 << (kind as u64 % 64))),
       session.list(answer).map_or(0, <[f64]>::len),
     )
   });
-  let key = spot.zip(kinds).map(|(spot, kinds)| Key {
-    word,
-    // The search has read this place already, so asking again changes nothing.
-    thing: if is_place { session::place_thing(from) } else { from },
-    spot,
-    kinds,
-  });
+  let key = spot.zip(kinds).map(|(spot, kinds)| Key { word, spot, kinds });
   Asked {
     key,
     spot,
