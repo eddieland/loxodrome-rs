@@ -10,9 +10,6 @@ each point to a grid of about 0.1 mm that the survey never had.
 
 ## What it should do
 
-This section assumes the proposals [to settle in review](#to-settle-in-review).
-None of them is decided. Another answer changes the rows that rest on it.
-
 The schema names the frame and the size of one count.
 
 ```toml
@@ -33,7 +30,7 @@ Positions are `[x, y]` in whole counts of the resolution.
 | What may the resolution be? | A whole number of micrometres, at least one. An inch is 25,400. A sixteenth of an inch is 1587.5 and is refused. The layout stores that number, so `1 mm` and `1000 um` give one digest. |
 | What about heights? | They keep the unit and datum of their own column. The resolution covers x and y only. |
 | Where is it measured? | On the 1 µm plane the engine already uses. Counts convert exactly. Crossings, nearest points and other new places round to 1 µm, whatever the resolution. |
-| Which way is north? | Nowhere. y lies 90° to the left of x. Turns, angles between lines and sides work. `direction_deg` and `line_direction_deg` are refused. |
+| Which way is north? | Nowhere. y lies 90° to the left of x. Turns along one line and sides work. `direction_deg` and `line_direction_deg` are refused, so `angle_between` has no bearings from the map. For an [opening at B](geometry.md#turns-at-corners) take `turns(line_through([a, b, c]))`. It is 180° minus the size of the turn. |
 | How far does it reach? | Coordinates stay within ±500 km. The map stores micrometres, not counts, and five bytes hold about ±549.755 km of them at any resolution. A feature stays within 20 km of its first point and a search reaches 20 km, as now. A corner of a [coverage shell](coverage.md) stays within 600 km of the first one. The full square is 1,414 km across, so one shell cannot cover it. |
 | How does it meet other maps? | It does not. A loader brings data into one frame first and uses the rules of that frame. The engine transforms nothing. |
 
@@ -56,16 +53,17 @@ Three allowances assume the grid of longitude and latitude. Three more do not.
 E1 derives the first three from how far rounding can move a vertex and tests
 each at that distance. The first can change a verdict.
 
-### To settle in review
+### What is settled
 
-These are proposals. The owner settles 1 to 3 before P3 merges, 4 before E2
-and 5 before E3.
+The owner agreed to these. The target is 0.3.0, and nothing of flat maps goes
+into main before v0.2.0.
 
-1. The spelling of `crs` in the schema, and `resolution` as text with a unit.
-2. No default resolution. Leaving it out is an error.
-3. No bearings in a flat frame, instead of a declared north. If so, also
-   whether a flat schema refuses `bearing()` from #112. It takes a number and
-   reads no map.
+1. `crs` is spelled as above, with `resolution` as text with a unit.
+2. There is no default resolution. Leaving it out is an error.
+3. A flat frame has no bearings and no declared north. The cost: a rule cannot
+   compare a line with a fixed direction, and one that takes the angle between
+   two lines from `direction_deg` has to join their places into one path first.
+   `bearing()` stays allowed on a recorded number, because it reads no map.
 4. `origin` is required, with the characters allowed in an id.
 5. A finding on a flat map gives `at` as `x_um` and `y_um`. `lon_ndeg` and
    `lat_ndeg` never hold anything but nanodegrees.
@@ -106,10 +104,13 @@ work moves less of them.
 - P3 also makes `lox describe` and `lox types` refuse a flat schema. They read
   it without the engine and would call it CRS84. T6 lifts this.
 - **The test opening** is a Cargo feature of the engine, `flat-maps`, off by
-  default. The host, the profiler, the page and the Python extension pass it
-  on in their `Cargo.toml`. One target in the `Makefile` and one job in
-  `.github/workflows/ci.yml` build with it and run the flat tests. No release build names it. Without it E3 to E6 cannot test a host or
-  a tool, because `cfg(test)` ends at the engine crate. E7 removes the feature.
+  default. The host, the profiler and the Python extension pass it on in
+  their `Cargo.toml`. The page has none. The `Makefile` builds its engine,
+  as it does `page/pieces.wasm` with `--features pieces`, so the feature goes
+  there. One target in the `Makefile` and one job in
+  `.github/workflows/ci.yml` build with it and run the flat tests. No release build names it. Without it E3 to E6 cannot test
+  a host or a tool, because `cfg(test)` ends at the engine crate. E7 removes
+  the feature.
 
 ### Stage 2: judge a flat map
 
@@ -120,7 +121,7 @@ work moves less of them.
 | E3 | Give flat pins, keys and the origin in a report | E2 | `engine/src/pin.rs`, `engine/src/judge.rs`, `engine/src/session.rs`, `host/src/lib.rs`, `host/src/judging.rs`, `host/src/trying.rs`, `page/rules.mjs`, `page/index.d.mts`, `rules/run.py`, `rules/measure.py` |
 | E4 | Try the examples of a rule on a flat plane | E3 | `engine/src/example.rs` |
 | E5 | Refuse bearings in a flat frame | E3, #112, `next/heights` | `engine/src/session/geometry.rs`, `engine/src/measures.rs`, `engine/src/rule.rs`, `host/src/lib.rs`, `page/rules.mjs`, `rules/rule.py`, `rules/run.py`, `rules/find/uses.py`, `rules/find/measurements.py`, the message in `compiler/` |
-| E6 | Refuse flat maps where a tool cannot read them yet | P1, P2, P3 | `engine/src/fuzz.rs`, `engine/src/map/window.rs`, `engine/src/map/snapshot.rs`, `engine/src/judge/pieces.rs`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/columns.rs`, `ext/_arrow.py`, `rules/report/data.py`, `page/show.mjs` |
+| E6 | Refuse flat maps where a tool cannot read them yet | E2 | `engine/src/fuzz.rs`, `engine/src/map/window.rs`, `engine/src/map/snapshot.rs`, `engine/src/judge/pieces.rs`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/columns.rs`, `ext/_arrow.py`, `rules/report/data.py`, `page/show.mjs` |
 | E7 | Judge flat maps | E1 to E6 | the gate in `engine/src/schema.rs`, the test opening, new `tests/mower/`, `Makefile`, `contract.md`, `docs/geometry.md`, `docs/results.md`, `docs/rule-stability.md` |
 
 - **E1** adds the second variant of `Space`. A flat point is `[x, y, 0]` in
@@ -136,7 +137,9 @@ work moves less of them.
   compare one. It draws at several origins and at quarter turns.
 - E4 places an example on the 1 µm plane and not on the counts of the map.
   Otherwise `draw()` in metres falls between two counts of most schemas in
-  inches. `north_up` follows point 3.
+  inches. The tolerances still follow the resolution of the schema. Otherwise
+  `lox check` could pass a rule that `lox judge` answers differently.
+  `north_up` follows point 3.
 - **E5** cannot rely on `reads`. An interpreted rule records it only for pair
   searches and a measurement module never does. In `tests/park`, `slide_total`
   calls `leaning`, and only the module of `leaning` imports `direction_deg`.
@@ -145,7 +148,8 @@ work moves less of them.
   also stop the rule on a flat map, which covers interpreted rules. It never
   becomes a gap or a pass.
 - E5 also keeps `lox find` from offering bearings for a flat schema.
-- **E6** comes before the gate opens, so no tool can show a flat count as a
+- **E6** follows E2, because the reader refuses every flat map until then.
+  It comes before the gate opens, so no tool can show a flat count as a
   longitude. Each guard says which tool cannot read flat maps yet. The
   author looks for tools that this list misses.
 - **E7** is the first change that a user can see. Its test folder has the
