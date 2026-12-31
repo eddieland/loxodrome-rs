@@ -26,6 +26,7 @@ const diagnoses = document.createElement("div");
 drawing.before(diagnoses);
 let rows, rounds;
 let passed = new Set();
+let skipped = new Map();
 
 function start() {
   try {
@@ -41,10 +42,11 @@ function start() {
   choice.onchange();
 }
 
-// This rule compares one swing at a time. Keep its passes for drawing
+// This rule compares one swing at a time. Keep passes and skips for drawing
 // without adding them to the ordinary report.
 function hear(rule) {
-  const result = heard(core, rule, { recordPasses: true });
+  const result = heard(core, rule, { recordPasses: true, recordSkips: true });
+  skipped = new Map(result.said?.skipped.map(({ subjects, reason }) => [subjects[0], reason]));
   passed = new Set(result.said?.passed.map(key => decodeURIComponent(key.split("/")[1])));
   return result;
 }
@@ -88,12 +90,14 @@ function verdict(said, id) {
   const about = ({ subjects }) => subjects.includes(id);
   const finding = said.findings.find(about);
   if (finding) {
+    if (finding.reason) return ["fails", finding.reason];
     const { bound, measured, limit, unit } = finding;
     const prefix = bound === "lower" ? "at least " : bound === "upper" ? "at most " : "";
     return ["fails", `${prefix}${measured} of ${limit.value} ${unit} (${limit.name}${limit.comparison ? ", " + limit.comparison : ""})`];
   }
   const gap = said.gaps.find(about);
   if (gap) return ["unknown", gap.reason];
+  if (skipped.has(id)) return ["unknown", skipped.get(id)];
   return passed.has(id) ? ["passes", "passes"] : ["unknown", "unknown"];
 }
 

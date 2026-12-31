@@ -49,7 +49,10 @@ console.log(report.tried);
 For a survey window give a `covers` header of type `Covers` with a shell of longitude and latitude pairs in integer nanodegrees. A search or incoming link beyond the guaranteed extent gives `outside_coverage`. See [map coverage](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage).
 
 Pass more rule and measurement modules in the same list. The fourth argument accepts `profile` (TOML text),
-`engine` (bytes, if your bundler relocates the engine) and `recordPasses` (off by default).
+`engine` (bytes, if your bundler relocates the engine), `recordPasses` and `recordSkips` (both off by default).
+With `recordSkips: true`, read `skipped` in the main and trial results for keys, subjects and reasons.
+A format 4 decision finding has a literal `reason`. Show it as written. Only a numeric finding has
+`measured`, `unit` and `limit`. In TypeScript, test `finding.limit` before using its fields.
 With `recordPasses: true`, read `report.passed` and `report.tried.passed` for the sorted keys of passing
 comparisons. Each link occurrence and emitted target has its own key. A stopped rule contributes none.
 Use trusted modules only. The browser and Node

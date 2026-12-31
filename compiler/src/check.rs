@@ -42,6 +42,8 @@ pub struct Code {
   pub functions: Vec<Compiled>,
   pub order_subject: bool,
   pub checked_units: bool,
+  /// Such a rule needs format 4.
+  pub newer_units: bool,
   /// What `judge` takes: one kind, or two for a link.
   pub judges: Vec<Type>,
   /// Texts that the code names by number.
@@ -82,6 +84,8 @@ struct Signature {
 struct Shared<'a> {
   world: &'a World,
   checked_units: bool,
+  /// It has a unit or an operation that 0.1.1 does not know.
+  newer_units: bool,
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
@@ -99,6 +103,10 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
+  fn new_units(&mut self) {
+    (self.checked_units, self.newer_units) = (true, true);
+  }
+
   /// What a function takes and gives. It is compiled later.
   fn signature(&mut self, number: usize) -> Done<Signature> {
     if let Some(known) = self.signatures.get(&number) {
@@ -166,13 +174,14 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
-  compile(world, limit, numbers, world.plain)
+  compile(world, limit, numbers, world.form != crate::plain::Form::Legacy)
 }
 
 fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
   let mut shared = Shared {
     world,
     checked_units,
+    newer_units: false,
     limit,
     numbers,
     signatures: HashMap::new(),
@@ -184,6 +193,10 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     measures: Vec::new(),
     left: BUDGET,
   };
+  let of = |kind: &Type| matches!(kind, Type::Quantity(one) if crate::units::is_new(one.number));
+  if of(&shared.limit) || numbers.iter().any(|one| of(&one.kind)) {
+    shared.new_units();
+  }
   let judge = world.rule()?;
   let signature = shared.signature(judge)?;
   let (at, name) = (
@@ -218,6 +231,7 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   Ok(Code {
     functions,
     checked_units: shared.checked_units,
+    newer_units: shared.newer_units,
     order_subject: shared.checked_units && world.orders,
     judges: signature.takes,
     texts: shared.texts,
@@ -806,7 +820,7 @@ impl<'s, 'a> Body<'s, 'a> {
           return Err(Problem::new(unit.at, message));
         }
         let symbol = *symbol;
-        self.shared.checked_units = true;
+        self.shared.new_units();
         symbol
       }
       _ => {
@@ -816,6 +830,9 @@ impl<'s, 'a> Body<'s, 'a> {
         ));
       }
     };
+    if crate::units::is_new(quantity) {
+      self.shared.new_units();
+    }
     let Some((name, factor)) = known.units.iter().find(|one| one.0 == *name) else {
       let known = names().collect::<Vec<_>>().join(", ");
       let text = format!(

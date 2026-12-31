@@ -209,6 +209,7 @@ pub fn checking() {
 pub fn begin(number: i32, rule: &Inputs) -> Result<(), String> {
   check_links(rule)?;
   judge::judge_reads(number, 1);
+  judge::judge_skips(number, i32::from(rule.record_skips));
   judge::judge_passes(number, i32::from(rule.record_passes));
   on(number, |r| {
     r.met.all.clear();
@@ -299,7 +300,10 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
     job.answer(Status::Passed)
   };
   // A successful job can have zero, one or many passing comparisons.
-  if answer.status != Status::Passed || (rule.record_passes && !said["passed"][0].is_null()) {
+  if answer.status != Status::Passed
+    || (rule.record_skips && !said["skipped"][0].is_null())
+    || (rule.record_passes && !said["passed"][0].is_null())
+  {
     answer.said = Some(said);
   }
   answer.met = met;
@@ -335,7 +339,10 @@ impl Heard {
       if rule.record_passes && said.get("pass_readings").is_some() && self.said.get("pass_readings").is_none() {
         self.said["pass_readings"] = json!([]);
       }
-      for key in ["findings", "gaps", "passed", "pass_readings"] {
+      if rule.record_skips && self.said.get("skipped").is_none() {
+        self.said["skipped"] = json!([]);
+      }
+      for key in ["findings", "gaps", "passed", "pass_readings", "skipped"] {
         if let Some(rows) = self.said.get_mut(key).and_then(Value::as_array_mut) {
           rows.extend(said[key].as_array().into_iter().flatten().cloned());
         }
@@ -490,9 +497,12 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     for job in &mut jobs {
       if heard[job.rule].why.is_some()
         && let Some(said) = &mut job.said
-        && let Some(keys) = said.get_mut("passed").and_then(Value::as_array_mut)
       {
-        keys.clear();
+        for field in ["passed", "skipped"] {
+          if let Some(keys) = said.get_mut(field).and_then(Value::as_array_mut) {
+            keys.clear();
+          }
+        }
         said.as_object_mut().unwrap().remove("pass_readings");
       }
     }

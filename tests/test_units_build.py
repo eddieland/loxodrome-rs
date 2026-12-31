@@ -37,7 +37,7 @@ def both(tmp_path: Path, source: str) -> None:
     rule, wasm = compile_rule(tmp_path, source)
     assert not check(SCHEMA, rule)
     section = core.rule_section(wasm)
-    assert json.loads(section)["format"] == 3
+    assert json.loads(section)["format"] == 4
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, section) == [(example.name, []) for example in rule.examples]
@@ -113,11 +113,22 @@ def test_scale_first(tmp_path: Path, fall: int, run: int) -> None:
     both(tmp_path, old.replace("EXPECT", ""))
 
 
-@pytest.mark.parametrize("step", ["mm_per_m(2)", "7 * mm_per_m", "0.5 * mm_per_m"])
-def test_step(tmp_path: Path, step: str) -> None:
+@pytest.mark.parametrize(
+    ("step", "fall"), [("mm_per_m(2)", 500.9), ("4 * mm_per_m", 501.9), ("0.5 * mm_per_m", 500.24)]
+)
+def test_step(tmp_path: Path, step: str, fall: float) -> None:
+    """A reading just below half a step passes, and half a step fails."""
+    high = GRADE.replace("round_to=mm_per_m(1)", "round_to=" + step).replace("mm_per_m(501)", "mm_per_m(504)")
+    both(tmp_path, high.replace("READING", f"mm_per_m({fall})").replace("EXPECT", ""))
+    count = float(step.replace("mm_per_m", "").strip(" *()"))
+    found = f'fails("C", mm_per_m({500 + count}), at=(0, 0))'
+    both(tmp_path, high.replace("READING", f"mm_per_m({500 + count / 2})").replace("EXPECT", found))
+
+
+def test_step_that_misses_the_limit(tmp_path: Path) -> None:
     file = tmp_path / "step.py"
-    file.write_text(GRADE.replace("round_to=mm_per_m(1)", "round_to=" + step))
-    with pytest.raises(SchemaError, match=r"format 4 in 0\.2\.0"):
+    file.write_text(GRADE.replace("round_to=mm_per_m(1)", "round_to=7 * mm_per_m"))
+    with pytest.raises(SchemaError, match="no multiple of its step"):
         settings.read(file)
 
 

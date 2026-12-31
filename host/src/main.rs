@@ -1,5 +1,9 @@
 use std::process::ExitCode;
 
+// For LOX_PAGING=always.
+#[global_allocator]
+static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
+
 fn main() -> ExitCode {
   let args: Vec<_> = std::env::args().skip(1).collect();
   if args.iter().any(|a| a == "--keep") {

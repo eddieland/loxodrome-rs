@@ -171,7 +171,12 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   helpers.iter().for_each(|helper| write(&helper_body(*helper)));
   own.iter().for_each(|one| write(&one.body()));
   code.functions.iter().for_each(|function| write(&function.body));
-  write(&entry(code, STEPS * i64::from(times), marked));
+  write(&entry(
+    code,
+    STEPS * i64::from(times),
+    marked,
+    world.form == crate::plain::Form::Decisions,
+  ));
 
   let mut module = Module::new();
   module.section(&types.section()).section(&imports).section(&functions);
@@ -211,8 +216,9 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   let mut needs = needs.clone();
   let mut reads: Vec<_> = words.iter().map(|&word| WORDS[word].name).collect();
   reads.extend(code.measures.iter().filter(|m| m.from == FROM).map(|m| m.name.as_str()));
-  reads.sort_unstable();
-  needs["reads"] = serde_json::json!(reads);
+  let newer = code.newer_units || world.form == crate::plain::Form::Decisions;
+  loxodrome_digest::module::finish_rule(&mut needs, reads, newer);
+  loxodrome_digest::module::mark_map_literals(&mut needs);
   module.section(&CustomSection {
     name: Cow::Borrowed("rule"),
     data: Cow::Owned(needs.to_string().into_bytes()),
@@ -353,7 +359,7 @@ fn helper_body(helper: Helper) -> Body {
 }
 
 /// Starts each call afresh, and puts the answer where the host reads it.
-fn entry(code: &Code, steps: i64, marked: bool) -> Body {
+fn entry(code: &Code, steps: i64, marked: bool, decisions: bool) -> Body {
   let mut ops = vec![
     W::I32Const(0),
     W::GlobalSet(FAILED),
@@ -425,6 +431,18 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
     W::If(BlockType::Empty),
   ]);
   more.extend(end(1));
+  if decisions {
+    more.extend([
+      W::LocalGet(2),
+      W::I32Load(at(crate::code::STATUS, 2)),
+      W::If(BlockType::Empty),
+      W::I32Const(0),
+      W::LocalGet(2),
+      W::I32Load(at(MEASURED_AT + 4, 2)),
+      W::I32Store(at(crate::code::REASON, 2)),
+      W::Else,
+    ]);
+  }
   let float = code.limit != Type::Int;
   more.extend([W::I32Const(0), W::LocalGet(2)]);
   more.extend(if float {
@@ -432,6 +450,9 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
   } else {
     [W::I64Load(at(MEASURED_AT + 4, 3)), W::I64Store(at(VALUE, 3))]
   });
+  if decisions {
+    more.push(W::End);
+  }
   for (from, to) in [(MEASURED_AT, PLACE), (MEASURED_AT + 12, SHOWN)] {
     more.extend([
       W::I32Const(0),
@@ -450,7 +471,11 @@ fn entry(code: &Code, steps: i64, marked: bool) -> Body {
       W::I32Store(at(56, 2)),
     ]);
   }
-  more.push(W::I32Const(0));
+  if decisions {
+    more.extend([W::LocalGet(2), W::I32Load(at(crate::code::STATUS, 2))]);
+  } else {
+    more.push(W::I32Const(0));
+  }
   ops.extend(more.into_iter().map(Op::W));
   Body {
     takes: vec![ValType::I32; 2],

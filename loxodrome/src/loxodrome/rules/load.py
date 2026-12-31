@@ -85,10 +85,10 @@ class Loaded:
             try:
                 checked, self.checked_units = core.check_source(str(file), kinds)
             except ValueError as wrong:
-                if self._settings.signature or not _legacy_imports(file):
+                if self._settings.subjects or not _legacy_imports(file):
                     raise SchemaError(str(wrong)) from None
             else:
-                if checked != self.source or (self._settings.signature and checked != self._settings.digest):
+                if checked != self.source or (self._settings.subjects and checked != self._settings.digest):
                     raise SchemaError(f"{file}: the source changed while loading the rule. Try again")
         if module is None:
             token = _checked_units.set(self.checked_units)
@@ -147,7 +147,7 @@ class Loaded:
         return declaration
 
     def section(self, schema: Schema) -> str:
-        """The format 3 declaration used by a judge."""
+        """The module declaration used by a judge."""
         try:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:

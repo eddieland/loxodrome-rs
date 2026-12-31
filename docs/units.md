@@ -112,9 +112,9 @@ EXAMPLES = [
 ```
 
 Keep the unit at the end of each [limit or setting](plain-checks.md).
-Use `exact=True` for the full reading. Format 3 supports `round_to` of
-one named unit, with halves away from zero. Other positive steps need
-format 4 in 0.2.0. Settings have no rounding option.
+Use `exact=True` for the full reading. `round_to` takes a positive step in
+that unit, such as `pct(0.5)`, with halves away from zero. Settings have no
+rounding option. These units need rule format 4, which 0.1.1 refuses.
 
 These types need no quantity tables. `Area` still names a drawing.
 If your schema declares its own type, including `[quantity.Angle]`,

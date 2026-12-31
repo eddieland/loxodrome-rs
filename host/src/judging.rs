@@ -1,13 +1,15 @@
-//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE]
-//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the
-//! examples of each rule, judges the map, and prints the report, with `--text`
-//! as lines for people. The modules are rules, and the measurements that they
-//! call. `--cost` says on the error output what each rule asked of each of them
-//! on the map. `--jobs N` judges up to N whole rules at once on the same map.
-//! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
-//! `--packed` reads a LOXROW1 file instead of JSON.
+//! `lox-judge [--text] [--record-passes] [--record-skips] [--cost] [--timings]
+//! [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets
+//! FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
+//! checks the examples of each rule, judges the map, and prints the report,
+//! with `--text` as lines for people. The modules are rules, and the
+//! measurements that they call. `--cost` says on the error output what each
+//! rule asked of each of them on the map. `--jobs N` judges up to N whole rules
+//! at once on the same map. `--rule-steps [ID=]N` lowers the aggregate guest
+//! fuel ceiling. `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
+//! `LOX_PAGING=always` keeps the map itself in scratch files, in that folder
+//! or the usual one, for a map that does not fit into the free memory.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -22,6 +24,8 @@
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
 
+pub mod paged;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -33,11 +37,12 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
+use self::paged::Paging;
 use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--record-skips] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -111,6 +116,7 @@ struct Arguments {
   text: bool,
   human: bool,
   passes: bool,
+  skips: bool,
 }
 
 impl Arguments {
@@ -133,6 +139,7 @@ impl Arguments {
         "--cost" => args.cost = true,
         "--timings" => args.timings = true,
         "--packed" => args.packed = true,
+        "--record-skips" => args.skips = true,
         "--record-passes" => args.passes = true,
         "--text" => args.text = true,
         "--human" => {
@@ -186,16 +193,31 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     println!("{USAGE}");
     return 0;
   }
-  let mut args = match Arguments::parse(given) {
+  let args = match Arguments::parse(given) {
     Ok(args) => args,
     Err(error) => {
       eprintln!("{error}");
       return 2;
     }
   };
+  let timings = args.timings;
+  let mut paging = None;
+  let code = answer(args, sources, failed, &mut paging);
+  // The report is written and gone.
+  finish(paging, timings);
+  code
+}
+
+/// Judge and write the report. The answer is the exit code.
+fn answer(
+  mut args: Arguments,
+  sources: &BTreeMap<String, String>,
+  failed: Vec<Value>,
+  paging: &mut Option<Paging>,
+) -> u8 {
   let mut spill = args.spill.take();
   let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
-  match judge_files(args, sources, spill.as_mut()) {
+  match judge_files(args, sources, spill.as_mut(), paging) {
     Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
         // The original --text protocol also returns a portable refusal.
@@ -362,6 +384,15 @@ pub(crate) fn lines(report: &Value) -> String {
         _ if one["no_place"] == true => "no place".to_owned(),
         _ => "place unknown".to_owned(),
       };
+      if let Some(reason) = one["reason"].as_str() {
+        out += &format!(
+          "{}{on_trial}: {}: {}: {place}: {reason}\n",
+          text(&one["severity"]),
+          text(&one["rule"]),
+          subjects.join(", ")
+        );
+        continue;
+      }
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       let bound = bound(one);
@@ -378,6 +409,9 @@ pub(crate) fn lines(report: &Value) -> String {
         },
         describe_limit(&one["limit"], &format!("{}{unit}", one["limit"]["value"])),
       );
+    }
+    for skip in list(&said["skipped"]) {
+      out += &format!("skipped{on_trial}: {}: {}\n", text(&skip["key"]), text(&skip["reason"]));
     }
     for pass in list(&said["pass_readings"]) {
       for reading in list(&pass["readings"]) {
@@ -439,13 +473,34 @@ pub fn from_files(
   let mut args = Arguments::parse(given)?;
   args.cost = cost;
   args.passes = record_passes;
-  judge_files(args, sources, None)
+  let timings = args.timings;
+  let mut paging = None;
+  let report = judge_files(args, sources, None, &mut paging);
+  finish(paging, timings);
+  report
+}
+
+fn finish(paging: Option<Paging>, timings: bool) {
+  if let Some(text) = paging.and_then(Paging::finish) {
+    note(timings, &format!("{text}."));
+  }
+}
+
+/// On stderr, as a line of its own form where a program reads each line.
+fn note(timings: bool, text: &str) {
+  if timings {
+    eprintln!("{}", json!({"stage":"note","rule":null,"text":text}));
+  } else {
+    eprintln!("note: {text}");
+  }
 }
 
 fn judge_files(
   args: Arguments,
   sources: &BTreeMap<String, String>,
   spill: Option<&mut Spill>,
+  // Outlives the map, all workers and the report.
+  paging: &mut Option<Paging>,
 ) -> Result<Value, String> {
   let (timings, packed, as_text) = (args.timings, args.packed, args.text);
   let mut unmeasured = Vec::new();
@@ -462,6 +517,7 @@ fn judge_files(
     .iter()
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
+  let scratch = spill.as_ref().map(|spill| spill.dir.clone());
   let options = Options {
     unmeasured: args.coverage.then_some(&mut unmeasured),
     source: as_text.then_some(rows),
@@ -471,10 +527,18 @@ fn judge_files(
     limits: args.limits,
     spill,
     record_passes: args.passes,
+    record_skips: args.skips,
   };
+  let is_paged = paged::is_asked()?;
   let mut identity = None;
   let mut report = judge(&schema, &modules, options, &asked, &args.profile, || {
     let start = || timings.then(|| Clock::start(false));
+    if is_paged {
+      match paged::begin(rows, scratch.as_deref()) {
+        Ok(begun) => *paging = Some(begun),
+        Err(why) => note(timings, &format!("The map stays in memory: {why}.")),
+      }
+    }
     let load = start();
     let before_links = || {
       let links = start();
@@ -511,6 +575,9 @@ fn judge_files(
       let tree = Clock::start(false);
       map.tree();
       tree.end("tree", None);
+    } else if paging.is_some() {
+      // Workers do not page. Build here what all of them share.
+      map.tree();
     }
     Ok(Some(map))
   })?;
@@ -559,6 +626,7 @@ pub(crate) struct Options<'a> {
   pub jobs: usize,
   pub limits: BTreeMap<String, u64>,
   pub record_passes: bool,
+  pub record_skips: bool,
 }
 
 fn text(name: &str) -> Result<String, String> {
@@ -615,6 +683,7 @@ pub(crate) fn judge(
     spill,
     unmeasured,
     record_passes,
+    record_skips,
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
@@ -718,7 +787,10 @@ pub(crate) fn judge(
     let report = timed_report(
       &mut all,
       profile,
-      record_passes,
+      crate::Recording {
+        passes: record_passes,
+        skips: record_skips,
+      },
       timings,
       pool.as_ref(),
       spill,
@@ -731,7 +803,15 @@ pub(crate) fn judge(
     Ok(report)
   };
   let mut said = match input() {
-    Err(problem) => return Ok(crate::refused(problem, record_passes)),
+    Err(problem) => {
+      return Ok(crate::refused(
+        problem,
+        crate::Recording {
+          passes: record_passes,
+          skips: record_skips,
+        },
+      ));
+    }
     Ok(Some(map)) => on(map, evaluate)?,
     Ok(None) => evaluate()?,
   };

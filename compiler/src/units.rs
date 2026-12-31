@@ -14,6 +14,11 @@ pub const ANGLE: usize = 5;
 pub const BEARING_ADVICE: &str = "Use a.turn_to(b) for the signed turn between bearings.";
 pub const UNIT_PRODUCT: &str = "Give each unit a number before multiplying, as in m(5) * m(2).";
 
+/// Kinds that 0.1.1 does not have. A schema's own `Angle` is another one.
+pub fn is_new(quantity: usize) -> bool {
+  (DURATION..=ANGLE).contains(&quantity)
+}
+
 pub fn quantity(name: &str) -> Option<usize> {
   QUANTITIES.iter().position(|q| q.0 == name)
 }

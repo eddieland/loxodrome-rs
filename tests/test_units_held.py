@@ -6,13 +6,15 @@ import struct
 import subprocess
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.quantities import _BUILTINS
 from loxodrome.rules.run import Map
 
+from tests.test_plain_build import SCHEMA as PARK
 from tests.test_plain_build import compile_rule
 from tests.test_plain_park import build, compiled, interpreted
 from tests.test_units_build import both
@@ -71,19 +73,42 @@ def _held(count: float, factor: float) -> float:
     return near if near / factor == count else count * factor
 
 
-def test_constructors_keep_a_recorded_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = Path.cwd()
+def judged(tmp_path: Path, folder: Path, sizes: list[float]) -> list[dict[str, Any]]:
+    """What ordinary Python, the native host and the page say of each recorded number."""
+    root = Path(__file__).parent.parent
+    use = Use(folder)
+    modules = build(use, tmp_path)
+    ramps = [dict(id=f"R{i}", size=size, steps=i) for i, size in enumerate(sizes)]
+    rows = json.dumps({"crs": "OGC:CRS84", "ramp": ramps})
+    with closing(Map.of_rows(use.schema, rows)) as on:
+        reports = [json.loads(interpreted(use, rows, "")), json.loads(compiled(on, "", modules))]
+    if (root / "page/engine.wasm").exists():
+        files = []
+        for name, wasm, _, _ in modules:
+            (tmp_path / name).write_bytes(wasm)
+            files.append(str(tmp_path / name))
+        inputs = json.dumps(dict(layout=use.schema.layout, rows=rows, files=files))
+        run = ["node", "--input-type=module", "-e", PAGE]
+        reports.append(json.loads(subprocess.check_output(run, input=inputs, text=True, cwd=root)))
+    return reports
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
-    folder = Path("held_ramps")
+    folder = Path(f"held_{tmp_path.name}")
     (folder / "rules").mkdir(parents=True)
     (folder / "schema.toml").write_text(SCHEMA)
+    return folder
+
+
+def test_constructors_keep_a_recorded_number(tmp_path: Path, folder: Path) -> None:
     factors = {}
     for kind, unit, factor in UNITS:
         word, of = unit.replace("/", "_per_"), kind.__name__
         ways = {"pair": f'{of}(ramp.size, "{unit}")', "steps": f'{of}(ramp.steps, "{unit}")'}
-        direct = unit not in {"in", "ft"}
-        if direct:
+        if unit not in {"in", "ft"}:  # no words of their own
             ways |= {"call": f"{word}(ramp.size)", "times": f"ramp.size * {word}", "product": f"{word}(1) * ramp.size"}
         for way, reading in ways.items():
             name = f"{word}_{way}"
@@ -96,35 +121,50 @@ def test_constructors_keep_a_recorded_number(tmp_path: Path, monkeypatch: pytest
             )
             (folder / f"rules/{name}.py").write_text(source)
             factors[f"ramp.{name}"] = factor, way
-    use = Use(folder)
-    modules = build(use, tmp_path)
-    ramps = [dict(id=f"R{i}", size=size, steps=i) for i, size in enumerate(NEAR)]
-    rows = json.dumps({"crs": "OGC:CRS84", "ramp": ramps})
     failed, passed = {}, set()
     for rule, (factor, way) in factors.items():
         for i, size in enumerate(NEAR):
             count = float(i) if way == "steps" else size
             if count > 5:
                 base = count * factor if way == "product" else _held(count, factor)
-                failed[f"{rule}/R{i}"] = base / factor  # a finding has the unit of its limit
+                failed[f"{rule}/R{i}"] = struct.pack(">d", base / factor)  # a finding has the unit of its limit
             else:
                 passed.add(f"{rule}/R{i}")
-    with closing(Map.of_rows(use.schema, rows)) as on:
-        reports = [json.loads(interpreted(use, rows, "")), json.loads(compiled(on, "", modules))]
-    if (root / "page/engine.wasm").exists():
-        files = []
-        for name, wasm, _, _ in modules:
-            (tmp_path / name).write_bytes(wasm)
-            files.append(str(tmp_path / name))
-        inputs = json.dumps(dict(layout=use.schema.layout, rows=rows, files=files))
-        run = ["node", "--input-type=module", "-e", PAGE]
-        reports.append(json.loads(subprocess.check_output(run, input=inputs, text=True, cwd=root)))
-    for report in reports:
-        measured = {f["key"]: f["measured"] for f in report["findings"]}
-        assert {key: struct.pack(">d", value) for key, value in measured.items()} == {
-            key: struct.pack(">d", value) for key, value in failed.items()
-        }
-        assert set(report["passed"]) == passed, list(report["passed"])[:3]
+    for report in judged(tmp_path, folder, NEAR):
+        assert {f["key"]: struct.pack(">d", f["measured"]) for f in report["findings"]} == failed
+        assert set(report["passed"]) == passed
+
+
+@pytest.mark.parametrize(
+    ("kind", "word", "limit", "step", "below", "half"),
+    [
+        ("Slope", "pct", 5, 0.5, 5.2499, 5.25),
+        ("Slope", "mm_per_m", 50, 5, 52.4999, 52.5),
+        ("AreaSize", "m2", 10, 5, 12.4999, 12.5),
+        ("Speed", "m_per_s", 3, 0.25, 3.1249, 3.125),
+        ("Angle", "deg", 30, 15, 37.4999, 37.5),
+        ("Duration", "s", 60, 10, 64.9999, 65),
+        ("Length", "mm", 300, 0.5, 300.2499, 300.25),
+    ],
+)
+def test_only_the_limit_rounds(
+    tmp_path: Path, folder: Path, kind: str, word: str, limit: int, step: float, below: float, half: float
+) -> None:
+    source = RULE.format(
+        folder=folder,
+        name="step",
+        kind=kind,
+        word=word,
+        names=f", {word}",
+        five=f"{word}({limit})",
+        over=f"{word}({2 * limit})",
+        reading=f"{word}(ramp.size)",
+    )
+    source = source.replace("exact=True", f"round_to={word}({step})").replace("size=5.5", f"size={2 * limit}.0")
+    (folder / "rules/step.py").write_text(source.replace("size=5.0", f"size={below}"))
+    for report in judged(tmp_path, folder, [float(limit), below, half]):
+        assert report["passed"] == ["ramp.step/R0", "ramp.step/R1"]
+        assert [(f["key"], f["measured"]) for f in report["findings"]] == [("ramp.step/R2", limit + step)]
 
 
 @pytest.mark.parametrize(
@@ -192,3 +232,13 @@ def test_refusal_of_a_ratio_shows_no_scaling(tmp_path: Path) -> None:
     with pytest.raises(SchemaError) as refused:
         compile_rule(tmp_path, grade("", "pct(mm(60) / m(1))"))
     assert "To scale" not in str(refused.value)
+
+
+def test_new_units_belong_to_format_four(tmp_path: Path) -> None:
+    """0.1.1 stops at the header. Under an older header no host takes such a rule either."""
+    source = grade("", "slope(mm(60), m(1))").replace("round_to=mm_per_m(1)", "exact=True")
+    _, wasm = compile_rule(tmp_path, source)
+    assert wasm.count(b'{"format":4,') == 1
+    older = wasm.replace(b'{"format":4,', b'{"format":3,')
+    with pytest.raises(ValueError, match="Slope is a new kind of unit and needs rule format 4"):
+        core.WatchRule(PARK.layout, older, [], 1)

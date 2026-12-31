@@ -123,7 +123,7 @@ def test_horizon(tmp_path: Path) -> None:
             compile_rule(tmp_path, one.replace("each=pairs", f"{option}=m(1), each=pairs"))
     rule, wasm = compile_rule(tmp_path, one)
     section = json.loads(core.rule_section(wasm))
-    assert section["format"] == 3 and section["rule"]["link"] is None
+    assert section["format"] == 4 and section["rule"]["link"] is None
     assert section["rule"]["reach"] == {"count": 1000000, "unit": "um", "of": "Length"}
     assert "horizon" not in section["rule"]
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
