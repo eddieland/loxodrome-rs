@@ -312,6 +312,7 @@ host-bin:
 combinations:
 	.venv/bin/python -m tests.test_combinations > target/combinations.json
 host-checks: host-bin combinations
+	node tests/closed.mjs
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
