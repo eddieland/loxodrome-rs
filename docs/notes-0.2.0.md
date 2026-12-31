@@ -10,7 +10,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 - [Plain checks](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/plain-checks.md) in Python: `return check(start <= max_start_mm, end <= max_end_mm)`. Each limit says whether it compares the full reading or a rounded one.
 - `Pass()`, `Fail("not signed")` and `Skip("short ride")` for questions without a number, in Python. Rust and TypeScript have only the old form. `--record-skips` lists what was skipped and why.
 - Rules about two neighbours with `each=pairs(Post, within=m(2))`. Each pair is judged once.
-- [Units](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/units.md) for slopes, speeds, areas, turns and bearings, and [heights](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/heights.md) that cannot be mistaken for lengths. Both are for plain checks in Python.
+- [Units](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/units.md) for slopes, speeds, areas, turns and bearings, and [heights](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/heights.md) that cannot be mistaken for lengths. Subtract two for a fall. Doubling a height, adding two or comparing one with a length is refused, because the answer would hang on the datum of the survey. Both are for plain checks in Python, and rules in the old style read heights as before.
 - In a plain check a number that the rule gives a unit, such as `mm(post.depth_mm)`, keeps every digit, and only the limit rounds. A rule in the old style rounds it as before, so a rewrite can change a verdict close to a limit. The guide says [how to keep the old answer](https://github.com/eddieland/loxodrome-rs/blob/v0.2.0/docs/rewrite-0.2.md#a-recorded-number-that-gets-its-unit-in-the-rule).
 
 **New in the command**
@@ -28,6 +28,7 @@ Rules can be written shorter: the limits stand in the signature, and the body sa
 
 **Known limits**
 - A forbidden band, a count that stops at the edge of the survey, a reading that could only be smaller, and an unfinished count in a rule with several limits have only the old form.
+- A column of the map cannot hold a slope, speed, area, angle, bearing or duration yet. Record a plain number and give it the unit in the rule, `pct(chute.grade)`.
 - `lox fuzz` against a compiled old rule counts a new `Skip` as a difference. The guide has a way round it.
 - Do not give a helper file and a folder the same name, such as `words.py` beside `words/`. Python reads the folder and `lox judge` the file, so a rule can pass wrongly.
 - `lox check` compiles a rule but runs its examples as Python only. `lox try` and `lox judge` run them in the compiled rule too.

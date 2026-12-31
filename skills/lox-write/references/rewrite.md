@@ -61,6 +61,9 @@ A distance that can only shrink was `upper_bound`, so `could_grow` is wrong for 
   `.rounded("kg")`, the smallest unit in the schema, to a quantity of your own.
   Round each number, not the sum. A field with a unit in the schema, such as
   `bin.level`, needs nothing.
+- **A length that files share.** A new rule refuses `STEP = mm(10 / 7)`, and an old
+  rule refuses it from a file with a new rule. Write `Length(1429, "um")`, the
+  value that the old form rounded it to, before you rewrite either file.
 - **Order.** The limit from `limit=` comes first in the signature. Read the
   values in the old order. The first one missing names the gap.
 - **Pin.** No `.at(…)` before means no `at=` now. Never measure to the pin.
@@ -70,7 +73,8 @@ A distance that can only shrink was `upper_bound`, so `could_grow` is wrong for 
 - **Everything else** stays, `frame.name_in_finding()` included. A constant
   reading goes into `check` like any other, `check(mm(0) >= min_room_mm)`.
 - **Measurements** stay, `chute.geometry.height_at(place)`, `nearest_gap`, `heights`
-  and `.distance_to(…)` included. So do `reach=`, `horizon=` and an `emit`
+  and `.distance_to(…)` included. `height_at(chute, place)` gives a `Height` for
+  `AtMost[Height]`, or `.above_datum()` for a length. Two subtracted are a length. So do `reach=`, `horizon=` and an `emit`
   without a `lambda`.
 - **A yes or no** changes the report. The finding has a `reason` and no
   `measured`, and `fails("P", 1)` becomes `fails("P", "not signed")`. If somebody

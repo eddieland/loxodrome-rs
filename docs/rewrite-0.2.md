@@ -661,6 +661,11 @@ lox judge . --map ../map.json --record-passes --json > ../before.json
 **2. Rewrite one file** in `park/`. Leave the id, the version, the names of
 the numbers and the examples alone. Do not improve the rule on the way.
 
+If other files import a length from this one, look at it first. A new rule refuses
+`STEP = mm(10 / 7)`, wherever it stands, and an old rule refuses to read it from a file
+with a new rule. Write `STEP = Length(1429, "um")`, the value that the old form rounded it
+to. Old and new rules can both read that, so the files can follow one at a time.
+
 **3. Check, then try the examples.** `lox check` names the line of a mistake,
 runs the examples as Python and compiles the rule, without changing a file.
 `lox try` also runs the examples in the compiled rule and tries the map. It can
@@ -891,16 +896,54 @@ profile, or keep the count.
 
 ## Units and heights
 
-<!-- Units are settled, heights are a sketch. Link units.md and heights.md once both are on main. -->
+[Slopes, speeds, areas, turns and bearings](units.md) and [heights](heights.md) are
+kinds of their own in 0.2.0, for plain checks. An old rule that counts millimetres for
+each metre goes on as a count.
 
-Slopes, speeds, areas, turns, bearings and heights are kinds of their own in
-0.2.0. An old rule that counts millimetres for each metre goes on as a count.
+A height is a level above the datum of the survey. In a new rule it can no longer be
+mistaken for a length.
 
-- **Keep the reading while you rewrite.** `chute.geometry.height_at(place)` still
-  gives the length above the datum, so it still fits a limit in millimetres.
-- **The new word gives another kind.** `height_at(chute, place)` in a plain check
-  gives a `Height`. The difference of two is a length. Against a length limit
-  write `height_at(chute, place).above_datum()`.
+Old
+
+```python
+@rule(
+    "chute.drop",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_top_mm", Length, value=2000, why="The crane reaches no higher"),
+    numbers=[AtMost("max_drop_mm", Length, value=1500, why="A short ride")],
+)
+def chute_drop(chute: Chute) -> Measured:
+    """Is the top low enough in the survey, and the drop to the exit short enough?"""
+    top = chute.geometry.height_at(chute.start())
+    also("max_drop_mm", top - chute.geometry.height_at(chute.end()))
+    return Measured(top)
+```
+
+New
+
+```python
+@rule("chute.drop", version=1, severity="warning")
+def chute_drop(
+    chute: Chute,
+    max_top_mm: AtMost[Height] = limit(mm(2000), round_to=mm(1), why="The crane reaches no higher"),
+    max_drop_mm: AtMost[Length] = limit(mm(1500), round_to=mm(1), why="A short ride"),
+) -> Result:
+    """Is the top low enough in the survey, and the drop to the exit short enough?"""
+    top = height_at(chute, chute.start())
+    return check(top <= max_top_mm, top - height_at(chute, chute.end()) <= max_drop_mm)
+```
+
+Both report the same. A level has the limit `AtMost[Height]`, and two levels subtracted
+are a `Length`. In the module and in a profile a height is a length as before.
+
+- **You need not change the reading.** `chute.geometry.height_at(place)` still gives the
+  length above the datum and fits `AtMost[Length]`. Do that first if the rule is hard.
+- **To keep a length limit with the new word**, write
+  `height_at(chute, place).above_datum() <= max_top_mm`.
+- **A refusal can uncover an old mistake.** A new rule refuses to double a height, to add
+  two or to compare one with a length. If the old rule did that, its answer hangs on the
+  datum. [Mend it](heights.md) as a change of its own, with a new version.
 - **A slope is a change of its own.** `slope(fall, run)` does not round to a whole
   millimetre for each metre, so verdicts at the limit can move. Rewrite first,
   compare, then change the kind with a new name, a new unit and a new version.

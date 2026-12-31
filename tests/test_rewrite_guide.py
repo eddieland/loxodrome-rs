@@ -148,10 +148,6 @@ def test_only_the_new_rules_name_their_skips(place: Path) -> None:
     assert not json.loads(text)["skipped"]
 
 
-# Remove this once units are on main. Until then both forms round.
-needs_units = pytest.mark.skipif(not hasattr(loxodrome.rules, "pct"), reason="the new form rounds until units are here")
-
-
 COUNTS = """from loxodrome.rules import Place
 from kinds import Post
 
@@ -202,7 +198,6 @@ def findings(folder: Path) -> dict[str, float]:
     return {one["key"]: one["measured"] for one in said["findings"]}
 
 
-@needs_units
 def test_a_rewrite_that_keeps_every_digit_changes_a_verdict(place: Path) -> None:
     folder = place / "digits"
     (folder / "rules").mkdir(parents=True)
@@ -240,7 +235,6 @@ EXAMPLES = [
 '''
 
 
-@needs_units
 def test_the_table_of_recorded_numbers(place: Path, tmp_path: Path) -> None:
     [table] = re.findall(r"^\| Recorded \|.*\n\| --- .*\n((?:\|.*\n)+)", GUIDE.read_text(), re.M)
     rows = [[one.strip(" `") for one in row.strip("|\n").split("|")] for row in table.splitlines()]
@@ -440,3 +434,91 @@ def test_the_refusals_in_the_guide_are_the_words_of_lox_check(place: Path, tmp_p
     with ThreadPoolExecutor(2) as pool:
         for want, got in zip(said, pool.map(check, range(len(WRONG))), strict=True):
             assert want in got
+
+
+# A length that two files share: the file it stands in, how the two rules are written, and which of them are refused.
+SHARED = [
+    ("mm(10 / 7)", "rules.a", "old old", ""),
+    ("mm(10 / 7)", "rules.a", "new old", "a b"),
+    ("mm(10 / 7)", "rules.a", "new new", "a b"),
+    ("mm(10 / 7)", "sizes", "new old", "a"),
+    ('Length(1429, "um")', "rules.a", "new old", ""),
+    ('Length(1429, "um")', "rules.a", "old new", ""),
+    ('Length(1429, "um")', "rules.a", "new new", ""),
+]
+SHARES = """from loxodrome.rules import AtLeast, Example, Length, Measured, Result, check, draw, fails, limit, mm, rule
+from kinds import Post
+{step}
+
+@rule("post.{name}", version=1, severity="error"{old})
+def judge(post: Post{new}) -> {gives}:
+    \"\"\"Is it deeper than a step?\"\"\"
+    return {answer}
+
+
+EXAMPLES = [
+    Example("Deep", [draw(Post, "P", [(0, 0)], depth=Length(1429, "um"))]),
+    Example("Low", [draw(Post, "P", [(0, 0)], depth=Length(1428, "um"))], fails("P", um(-1), at=(0, 0))),
+]
+"""
+
+
+@pytest.mark.parametrize(("made", "file", "forms", "refused"), SHARED)
+def test_a_length_that_old_and_new_rules_share(tmp_path: Path, made: str, file: str, forms: str, refused: str) -> None:
+    (tmp_path / "rules").mkdir()
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    if file == "sizes":
+        (tmp_path / "sizes.py").write_text(f"from loxodrome.rules import Length, mm\n\nSTEP = {made}\n")
+    for name, form in zip("ab", forms.split(), strict=True):
+        step = f"\nSTEP = {made}\n" if file == f"rules.{name}" else f"from {file} import STEP\n"
+        words = dict(old="", new=', least_um: AtLeast[Length] = limit(um(0), exact=True, why="A step")', gives="Result")
+        words["answer"] = "check(post.depth - STEP >= least_um)"
+        if form == "old":
+            words = dict(old=', limit=AtLeast("least_um", Length, value=0, exact=True, why="A step")', new="")
+            words |= dict(gives="Measured", answer="Measured(post.depth - STEP)")
+        text = SHARES.format(step=step, name=name, **words).replace(" rule\n", " rule, um\n", 1)
+        (tmp_path / "rules" / f"{name}.py").write_text(text)
+    said = lox(tmp_path, "--text", "check", ".", status=1 if refused else 0)
+    for name in "ab":
+        bad = f"FAILS rules/{name}.py" in said or f"FAILS post.{name}" in said
+        assert bad == (name in refused.split()), said
+
+
+HEIGHTS = [
+    ("top.above_datum() <= max_top_mm", "AtMost[Length]", ""),
+    ("chute.geometry.height_at(chute.start()) <= max_top_mm", "AtMost[Length]", ""),
+    ("top * 2 <= max_top_mm", "AtMost[Height]", "Subtract two heights for a fall"),
+    ("top + top <= max_top_mm", "AtMost[Height]", "Subtract two heights for a fall"),
+    ("top <= max_top_mm", "AtMost[Length]", "Subtract two heights for a fall"),
+]
+
+
+@pytest.mark.parametrize(("reading", "limit", "says"), HEIGHTS)
+def test_a_height_and_a_length(tmp_path: Path, reading: str, limit: str, says: str) -> None:
+    code, examples = pairs()["chute_drop"][1], (PARK / "examples" / "chute_drop.txt").read_text()
+    code = code.replace("top <= max_top_mm", reading).replace("max_top_mm: AtMost[Height]", f"max_top_mm: {limit}")
+    (tmp_path / "rules").mkdir()
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    (tmp_path / "rules" / "chute_drop.py").write_text(source(code + examples))
+    assert says in " ".join(lox(tmp_path, "--text", "check", ".", status=1 if says else 0).split())
+
+
+def test_a_profile_sets_a_height_like_the_length_before(place: Path, tmp_path: Path) -> None:
+    said = []
+    (tmp_path / "low.toml").write_text('["chute.drop"]\nversion = 1\nwhy = "A lower crane"\nmax_top_mm = 1499\n')
+    for side in ("before", "park"):
+        folder = tmp_path / side
+        (folder / "rules").mkdir(parents=True)
+        shutil.copy(PARK / "schema.toml", folder)
+        text = (place / side / "rules" / "chute_drop.py").read_text()
+        ranged = {
+            "value=2000": "value=2000, range=(1000, 3000)",
+            "mm(2000), ": "mm(2000), range=(mm(1000), mm(3000)), ",
+        }
+        for was, now in ranged.items():
+            text = text.replace(was, now)
+        (folder / "rules" / "chute_drop.py").write_text(text)
+        profile = (str(place / "map.json"), "--profile", "../low.toml", "--record-passes", "--json")
+        said.append(json.loads(lox(folder, "judge", ".", "--map", *profile, status=4)))
+    assert said[0]["findings"] == said[1]["findings"] and said[0]["passed"] == said[1]["passed"]
+    assert {one["key"][-1] for one in said[1]["findings"]} == set("bcfg")
