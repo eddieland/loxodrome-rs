@@ -96,6 +96,24 @@ fn plain_numeric_three_survives_until_a_skip_or_step_needs_four() {
 }
 
 #[test]
+fn empty_text_stays_a_map_literal_in_both_formats() {
+  let source = NUMERIC
+    .replace(", each=pairs(Post, within=m(1))", "")
+    .replace("other: Post, ", "")
+    .replace("distance(post, other)", r#"(mm(10) if "" in "oak" else mm(25))"#);
+  let mut said = declaration(&source);
+  assert_eq!(
+    written(&source, said.clone(), Build::Normal)["texts"],
+    json!(["", "oak"])
+  );
+  said["format"] = json!(4);
+  assert_eq!(
+    written(&source, said, Build::Normal)["texts"],
+    json!([{"literal":""}, "oak"])
+  );
+}
+
+#[test]
 fn either_new_import_or_a_new_field_upgrades_an_old_declaration() {
   use loxodrome_digest::module::finish_rule;
 

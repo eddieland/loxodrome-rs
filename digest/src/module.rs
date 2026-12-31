@@ -46,6 +46,20 @@ pub fn finish_rule(section: &mut Value, mut reads: Vec<impl Ord + Into<String>>,
   }
 }
 
+/// Distinguish map literals like the empty string in a truth test from
+/// verdict reasons. Preserve the module's text indices and format 3 bytes.
+pub fn mark_map_literals(section: &mut Value) {
+  if section["format"] == 4
+    && let Some(texts) = section.get_mut("texts").and_then(Value::as_array_mut)
+  {
+    for text in texts {
+      if text.as_str().is_some_and(|s| !valid_reason(s)) {
+        *text = serde_json::json!({"literal": text.take()});
+      }
+    }
+  }
+}
+
 /// Canonical positive ratio for a rounding step in format 4. Both components
 /// must be exact whole numbers in every host. A decimal may need wider
 /// intermediate values before cancelling common factors.

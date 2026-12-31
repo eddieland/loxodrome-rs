@@ -69,8 +69,13 @@ Return 3 for a pass or 4 for a failure. At byte 32 write an i32 index
 into the rule's own `texts` (−1 for a pass), independent of map text
 numbers. Reasons must contain visible text, fit in 512 UTF-8 bytes
 and contain no control characters or line breaks. Whitespace and invisible
-formatting characters alone are empty. In format 4 every entry of `texts`
-must meet these requirements, including unused entries. Use bytes 24 and 28 as for a reading, with
+formatting characters alone are empty. Every string in format 4 `texts`
+must meet these requirements, including unused entries. A map literal
+that cannot be a reason has the single key `literal`, as in
+`["survey missing", {"literal":""}]`. The second slot supplies an empty
+string for map comparisons. Selecting it for a failure or skip stops the
+rule. Format 3 still uses plain strings throughout.
+Use bytes 24 and 28 as for a reading, with
 −1 and 0 for a pass. Call `judge_decided(rule, code, reason, place)`.
 For an emission use `emit_decided(other, code, reason, place)` with four
 i32 arguments and the same result and station rules as `emit`.

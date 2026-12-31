@@ -152,6 +152,40 @@ fn even_unused_texts_need_one_visible_line_in_512_utf8_bytes() {
 }
 
 #[test]
+fn a_map_literal_can_never_supply_a_reason() {
+  use crate::judge::on;
+  let mut s = survey();
+  s["texts"] = json!([{"literal":""}, "survey missing", {"literal":"a\nb"}]);
+  let rule = open_rule(&schema().to_string(), &s.to_string(), "", "").unwrap();
+  let parsed = Section::parse(&s.to_string()).unwrap();
+  assert_eq!(parsed.texts, ["", "survey missing", "a\nb"]);
+  for code in [4, 5] {
+    assert!(on(rule, |r| r.outcome(code, 1, -1)).is_ok());
+    for index in [0, 2] {
+      assert!(on(rule, |r| r.outcome(code, index, -1)).is_err());
+    }
+  }
+  drop_rule(rule);
+  for invalid in [
+    json!({}),
+    json!({"literal":null}),
+    json!({"literal":42}),
+    json!({"literal":"visible"}),
+    json!({"literal":"","extra":0}),
+  ] {
+    s["texts"][0] = invalid;
+    refused(&s);
+  }
+  let mut old = spacing();
+  old["format"] = json!(3);
+  old["rule"].as_object_mut().unwrap().remove("distance_limits");
+  old["rule"]["limit"].as_object_mut().unwrap().remove("round_to");
+  old["reads"] = json!([]);
+  old["texts"] = json!([{"literal":""}]);
+  refused(&old);
+}
+
+#[test]
 fn expected_decisions_need_a_reason_and_a_pin_field() {
   let mut s = survey();
   s["examples"][0]["expect"][0]["at"] = Value::Null; // An explicit absence of geometry is allowed.

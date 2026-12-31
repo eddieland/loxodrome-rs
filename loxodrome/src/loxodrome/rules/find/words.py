@@ -78,7 +78,8 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
         add("message", rule["when"], file)
     if section.get("format") == 4:
         for literal in section.get("texts", []):
-            add("message", literal, file)
+            if isinstance(literal, str):
+                add("message", literal, file)
     for example in section.get("examples", []):
         add("example", example["name"], file)
     settings = read(file).path

@@ -214,6 +214,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   let mut reads: Vec<_> = words.iter().map(|&word| WORDS[word].name).collect();
   reads.extend(code.measures.iter().filter(|m| m.from == FROM).map(|m| m.name.as_str()));
   loxodrome_digest::module::finish_rule(&mut needs, reads, world.form == crate::plain::Form::Decisions);
+  loxodrome_digest::module::mark_map_literals(&mut needs);
   module.section(&CustomSection {
     name: Cow::Borrowed("rule"),
     data: Cow::Owned(needs.to_string().into_bytes()),

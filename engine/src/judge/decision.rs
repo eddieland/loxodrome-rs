@@ -37,8 +37,9 @@ impl Rule {
       return Err("invalid decision".into());
     }
     let index = reason as usize;
-    if index >= self.section.texts.len() {
-      return Err("unknown reason in rule texts".into());
+    let text = self.section.texts.get(index).ok_or("unknown reason in rule texts")?;
+    if !loxodrome_digest::module::valid_reason(text) {
+      return Err("a map literal cannot be a reason".into());
     }
     Ok(if status == 5 {
       Outcome::Skip(index)

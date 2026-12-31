@@ -524,7 +524,7 @@ impl Section {
       format: u32,
     }
     let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
-    let raw = loxodrome_digest::json::read(text).map_err(wrong)?;
+    let mut raw = loxodrome_digest::json::read(text).map_err(wrong)?;
     let Form { format } = Form::deserialize(&raw).map_err(wrong)?;
     if format != FORMAT && format != 3 {
       return Err(format!(
@@ -544,19 +544,29 @@ impl Section {
         }
       }
     }
-    let section: Self = serde_json::from_value(raw).map_err(wrong)?;
-    if format == FORMAT {
-      // The code can select any literal by index, including on a branch
-      // that none of the examples exercise.
-      if let Some(i) = section
-        .texts
-        .iter()
-        .position(|text| !loxodrome_digest::module::valid_reason(text))
-      {
+    if format == FORMAT
+      && let Some(texts) = raw.get_mut("texts").and_then(Value::as_array_mut)
+    {
+      for (i, entry) in texts.iter_mut().enumerate() {
+        use loxodrome_digest::module::valid_reason;
+        if entry.as_str().is_some_and(valid_reason) {
+          continue;
+        }
+        if let Some(obj) = entry.as_object_mut()
+          && obj.len() == 1
+          && let Some(literal) = obj.get_mut("literal")
+          && literal.as_str().is_some_and(|s| !valid_reason(s))
+        {
+          *entry = literal.take();
+          continue;
+        }
         return Err(format!(
           "texts[{i}] needs visible text on one line of at most 512 UTF-8 bytes without control characters"
         ));
       }
+    }
+    let section: Self = serde_json::from_value(raw).map_err(wrong)?;
+    if format == FORMAT {
       for example in &section.examples {
         example.check_findings(section.rule.limit.is_none())?;
       }
