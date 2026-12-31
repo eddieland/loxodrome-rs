@@ -2,6 +2,7 @@ from loxodrome.rules import (
     AtMost,
     Drawn,
     Example,
+    Height,
     Length,
     Result,
     Skip,
@@ -28,10 +29,10 @@ from tests.park.kinds import Chute
 )
 def chute_run(
     chute: Chute,
-    max_start_mm: AtMost[Length] = limit(
+    max_start_mm: AtMost[Height] = limit(
         mm(2000), round_to=mm(1), range=(mm(1500), mm(2500)), why="Height of the platform"
     ),
-    max_end_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), range=(mm(100), mm(500)), why="One step down"),
+    max_end_mm: AtMost[Height] = limit(mm(300), round_to=mm(1), range=(mm(100), mm(500)), why="One step down"),
     min_run_mm: Length = setting(mm(1000), range=(mm(500), mm(1500)), why="Exclude short steps"),
 ) -> Result:
     """Both ends of a ride must be low enough."""

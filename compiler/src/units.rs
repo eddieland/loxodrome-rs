@@ -11,6 +11,10 @@ pub const AREA_SIZE: usize = 2;
 pub const SPEED: usize = 3;
 pub const SLOPE: usize = 4;
 pub const ANGLE: usize = 5;
+pub const HEIGHT_ADVICE: &str =
+  "Subtract two heights for a fall, or write height.above_datum() for the length above the datum.";
+/// The same for a rule in the style of 0.1.1, which had no free `height_at`.
+pub const OLD_HEIGHT_ADVICE: &str = "This rule returns Measured, so write chute.geometry.height_at(place) with your own line for a length above the datum, or return Result.";
 pub const BEARING_ADVICE: &str = "Use a.turn_to(b) for the signed turn between bearings.";
 pub const UNIT_PRODUCT: &str = "Give each unit a number before multiplying, as in m(5) * m(2).";
 
@@ -70,8 +74,9 @@ pub fn held(factor: f64, [count, base, near]: [u32; 3]) -> [Op; 13] {
 
 /// Repairs for errors where naming the two types alone leaves the author stuck.
 pub fn repair(left: &crate::types::Type, right: &crate::types::Type) -> Option<&'static str> {
-  use crate::types::Type::Quantity;
+  use crate::types::Type::{Height, Quantity};
   match (left, right) {
+    (Height, _) | (_, Height) => Some(HEIGHT_ADVICE),
     (Quantity(a), Quantity(b)) => match (a.number, b.number) {
       (LENGTH, ANGLE) | (ANGLE, LENGTH) => Some("Compare lengths with m(5) and angles with deg(5)."),
       (LENGTH, AREA_SIZE) | (AREA_SIZE, LENGTH) => Some("Use one side for a length, or compare the area with m2(5)."),
@@ -346,5 +351,24 @@ def some(post: Post) -> Measured:
         assert_eq!(beside(true, made, default), None, "{made}");
       }
     }
+  }
+
+  #[test]
+  fn an_old_rule_is_told_the_old_way_to_a_height() {
+    let of = |reading: &str| {
+      problem(&format!(
+        r#"from loxodrome.rules import AtMost, Height, Length, Measured, mm, rule
+from kinds import Post
+
+@rule("post.some", version=1, limit=AtMost("max_mm", Length, value=5, why="So"))
+def some(post: Post) -> Measured:
+    """Some."""
+    return Measured({reading})
+"#
+      ))
+    };
+    assert_eq!(of("Height(mm(4)) * 2").as_deref(), Some(OLD_HEIGHT_ADVICE));
+    assert_eq!(of("Height(mm(4)) - Height(mm(1))"), None);
+    assert_eq!(of("Height(mm(4)).above_datum()"), None);
   }
 }

@@ -290,7 +290,12 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
 }
 
 fn checked(world: &World, rule: &declare::Rule) -> Result<check::Code, Problem> {
-  let code = check::check(world, rule.limit_type.clone(), &rule.numbers)?;
+  let code = check::check(world, rule.limit_type.clone(), &rule.numbers).map_err(|mut problem| {
+    if world.form == plain::Form::Legacy && problem.text == units::HEIGHT_ADVICE {
+      problem.text = units::OLD_HEIGHT_ADVICE.into();
+    }
+    problem
+  })?;
   let each = rule.each.iter().zip(&code.judges);
   if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
     return Err(Problem::new(

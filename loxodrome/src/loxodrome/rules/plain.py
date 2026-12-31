@@ -256,7 +256,8 @@ def matches(key: str, number: Number, value: Any) -> bool:
     if not isinstance(value, Amount):
         return False
     of = UNITS[value.word].kind.__name__ if value.word in UNITS else value.word
-    return number.of == of and key.endswith(suffix(value.unit))
+    same = number.of == of or (number.kind is not None and number.of == "Height" and of == "Length")
+    return same and key.endswith(suffix(value.unit))
 
 
 def check_number(arg: ast.arg, number: Number, beside: bool | None) -> None:
@@ -692,7 +693,11 @@ def _imports(
             key = item.asname or item.name
             if key == "*":
                 no(statement, "name the imports of a plain check")
-            if ours and (item.name in UNITS or item.name in {unit.kind.__name__ for unit in UNITS.values()}):
+            if ours and (
+                item.name == "Height"
+                or item.name in UNITS
+                or item.name in {unit.kind.__name__ for unit in UNITS.values()}
+            ):
                 reserved.add(item.name)
             if key in reserved:
                 if not ours or item.asname or key in direct or statement.lineno > judge.lineno:

@@ -483,3 +483,30 @@ def test_python_alone_does_not_judge_such_an_old_rule(
         Judge(use.schema, use.rule("ramp.stale"))
     with closing(Judge(use.schema, use.rule("ramp.fresh"))) as judge:
         assert judge.examples == 2
+
+
+@pytest.mark.parametrize(
+    ("line", "edge"),
+    [
+        ("import HERErules.fresh as fresh", "fresh.EDGE"),
+        ("from HERErules import fresh", "fresh.EDGE"),
+        ("from HEREevery import EDGE", "EDGE"),
+        ("from .fresh import EDGE", "EDGE"),
+        ("from HEREbetween import EDGE", "EDGE"),
+        ("from HEREsizes import EDGE", "EDGE"),
+    ],
+)
+def test_nor_one_whose_import_the_compiler_refuses(folder: Path, line: str, edge: str) -> None:
+    """The compiler stops at such an import, before it sees that the other rule is a new one."""
+    where = f"{folder}."
+    (folder / "between.py").write_text(f"import {where}rules.fresh as fresh\n\nEDGE = fresh.EDGE\n")
+    (folder / "every.py").write_text(f"from {where}rules.fresh import *\n")
+    (folder / "sizes").mkdir()
+    (folder / "sizes/__init__.py").write_text(f"from {where}rules.fresh import EDGE\n")
+    (folder / "rules/fresh.py").write_text(new(folder, "fresh", "mm(ramp.size)") + "\n\nEDGE = mm(1.0006)\n")
+    reading = f"(mm(6) if mm(ramp.size) > {edge} else mm(4))"
+    source = old(folder, "stale", reading, over="mm(6)", helper=line.replace("HERE", where) + "\n")
+    (folder / "rules/stale.py").write_text(source)
+    use = Use(folder)
+    with pytest.raises(SchemaError):
+        Judge(use.schema, use.rule("ramp.stale"))

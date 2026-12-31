@@ -191,6 +191,7 @@ const TAKEN: [&str; 24] = [
 
 const LOX: &[&str] = &[
   "Bearing",
+  "Height",
   "area",
   "bearing",
   "slope",
@@ -902,6 +903,7 @@ impl World {
       (_, Some(Item::Kind(number))) => Type::Thing(self.kinds[*number].kinds.clone()),
       (_, Some(Item::Quantity(number))) => self.quantity_type(*number),
       (_, Some(Item::Known("Bearing"))) => Type::Bearing,
+      (_, Some(Item::Known("Height"))) => Type::Height,
       (_, Some(Item::Known("Place"))) => Type::Place,
       (_, Some(Item::Known(name @ ("GeoLine" | "GeoLineZ" | "GeoLineMaybeZ" | "GeoPoint" | "GeoPolygon")))) => {
         Type::Geometry(name)

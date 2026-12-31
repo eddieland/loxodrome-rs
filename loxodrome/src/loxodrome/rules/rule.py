@@ -21,7 +21,7 @@ from loxodrome.rules.drawing import GeoLineMaybeZ, GeoLineZ, Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
-from loxodrome.rules.quantities import AreaSize, Length, Quantity, Slope, _Threshold
+from loxodrome.rules.quantities import _HEIGHT_ADVICE, AreaSize, Height, Length, Quantity, Slope, _Threshold
 from loxodrome.rules.schema import Area, Line, Point, Property, Schema, Thing
 from loxodrome.rules.settings import Settings, Severity, Timing, When, snapshot
 
@@ -46,6 +46,7 @@ class Limit(_Threshold):
     stricter = 1
     upper: str | None = None
     break_at = False
+    _height = False
     _round_to: dict[str, str | int] | None = None
     __settings: dict[str, object] | None = None
 
@@ -83,7 +84,7 @@ class Limit(_Threshold):
         return self.__settings or {}
 
 
-_T = TypeVar("_T", bound=Value, default=Any)
+_T = TypeVar("_T", bound=Value | Height, default=Any)
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,7 @@ class Comparison:
     `if`, `and` or `or` raises TypeError.
     """
 
-    reading: Value
+    reading: Value | Height
     limit: Limit
 
     def __bool__(self) -> NoReturn:
@@ -105,8 +106,8 @@ class Comparison:
 
 # A strict limit is still a legacy AtMost or AtLeast. Its inherited
 # inclusive comparison accepts no reading unless this is a limit() default.
-_Reading = TypeVar("_Reading", bound=Value, contravariant=True, default=Any)
-_Inclusive = TypeVar("_Inclusive", bound=Value, contravariant=True, default=Never)
+_Reading = TypeVar("_Reading", bound=Value | Height, contravariant=True, default=Any)
+_Inclusive = TypeVar("_Inclusive", bound=Value | Height, contravariant=True, default=Never)
 
 
 class AtMost(Limit, Generic[_Reading]):
@@ -135,7 +136,7 @@ class AtLeast(Limit, Generic[_Reading]):
         return Comparison(reading, self)
 
 
-class Below(AtMost[_Inclusive], Generic[_T, _Inclusive]):
+class Below(AtMost[_Inclusive], Generic[_Reading, _Inclusive]):
     """Require less than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
@@ -143,11 +144,11 @@ class Below(AtMost[_Inclusive], Generic[_T, _Inclusive]):
 
     break_at = True
 
-    def __gt__(self, reading: _T) -> Comparison:
+    def __gt__(self, reading: _Reading) -> Comparison:
         return Comparison(reading, self)
 
 
-class Above(AtLeast[_Inclusive], Generic[_T, _Inclusive]):
+class Above(AtLeast[_Inclusive], Generic[_Reading, _Inclusive]):
     """Require more than the named setting. Equality fails.
 
     Omit `of` for counts or supply the quantity type named by the unit suffix.
@@ -155,7 +156,7 @@ class Above(AtLeast[_Inclusive], Generic[_T, _Inclusive]):
 
     break_at = True
 
-    def __lt__(self, reading: _T) -> Comparison:
+    def __lt__(self, reading: _Reading) -> Comparison:
         return Comparison(reading, self)
 
 
@@ -198,20 +199,31 @@ class Input(Limit):
 
 _numbers: ContextVar[tuple[Limit, ...]] = ContextVar("numbers", default=())
 _Q = TypeVar("_Q", bound=Quantity)
+_Setting = TypeVar("_Setting", bound=Value)
 
 
-class _Fits(Above[_T, _T], Below[_T, _T]):
-    """The signature supplies the direction when the rule is bound."""
+class _Fits(Above[_T | _Inclusive, _T | _Inclusive], Below[_T | _Inclusive, _T | _Inclusive]):
+    """A length default also fits a Height limit. The annotation chooses the reading."""
 
 
 @typing.overload
 def limit(value: int, *, range: tuple[int, int] | None = None, why: str) -> _Fits[int]: ...
+@typing.overload
+def limit(
+    value: Length, *, exact: Literal[True], range: tuple[Length, Length] | None = None, why: str
+) -> _Fits[Length, Height]: ...
+@typing.overload
+def limit(
+    value: Length, *, round_to: Length, range: tuple[Length, Length] | None = None, why: str
+) -> _Fits[Length, Height]: ...
 @typing.overload
 def limit(value: _Q, *, exact: Literal[True], range: tuple[_Q, _Q] | None = None, why: str) -> _Fits[_Q]: ...
 @typing.overload
 def limit(value: _Q, *, round_to: _Q, range: tuple[_Q, _Q] | None = None, why: str) -> _Fits[_Q]: ...
 @typing.overload
 def limit(*, exact: Literal[True]) -> _Fits[Any]: ...
+@typing.overload
+def limit(*, round_to: Length) -> _Fits[Length, Height]: ...
 @typing.overload
 def limit(*, round_to: _Q) -> _Fits[_Q]: ...
 @typing.overload
@@ -294,7 +306,7 @@ def setting(name: str, of: type[_Q]) -> _Q: ...
 
 
 @typing.overload
-def setting(value: _T, /, *, range: tuple[_T, _T] | None = None, why: str) -> _T: ...
+def setting(value: _Setting, /, *, range: tuple[_Setting, _Setting] | None = None, why: str) -> _Setting: ...
 
 
 @typing.overload
@@ -609,7 +621,10 @@ class _Signature:
         declarations: list[Limit] = []
         for key, number in author.signature.items():
             of = None
-            if number.of != "int":
+            is_height = number.kind is not None and vars(module).get(number.of) is Height
+            if is_height:
+                of = Length
+            elif number.of != "int":
                 of = vars(module).get(number.of)
                 if not isinstance(of, type) or not issubclass(of, Quantity) or of.__name__ != number.of:
                     raise SchemaError(f"{key}: {number.of} must be a quantity")
@@ -621,6 +636,7 @@ class _Signature:
                 declared._round_to = {"count": count, "unit": step.unit, "ties": "away_from_zero"}
                 if denominator != 1:
                     declared._round_to["denominator"] = denominator
+            declared._height = is_height
             declarations.append(declared)
         first = declarations.pop(0) if declarations and not isinstance(declarations[0], Input) else None
         assert first is None or isinstance(first, (AtMost, AtLeast))
@@ -939,7 +955,9 @@ def check(
             raise SchemaError("A Slope limit needs slope(fall, run) for a grade, or pct(5) for five percent.")
         if pair.limit.of is Length and isinstance(pair.reading, AreaSize):
             raise SchemaError("Use one side for a length, or compare the area with m2(5).")
-        values[pair.limit.name] = pair.reading
+        if isinstance(pair.reading, Height) != pair.limit._height and not isinstance(pair.limit, _Fits):
+            raise SchemaError(_HEIGHT_ADVICE)
+        values[pair.limit.name] = pair.reading.above_datum() if isinstance(pair.reading, Height) else pair.reading
     for key in additional:
         if key not in values:
             raise SchemaError(f"this check leaves out {key}")
@@ -970,14 +988,14 @@ class _SurveyedLine(Protocol):
     def geometry(self) -> GeoLineZ | GeoLineMaybeZ: ...
 
 
-def height_at(line: _SurveyedLine, place: Ground) -> Length:
+def height_at(line: _SurveyedLine, place: Ground) -> Height:
     """Read the surveyed height at a place on a line, interpolating between vertices.
 
     For the starting height use `height_at(chute, chute.start())`.
     A missing sample needed for the reading raises NoVerdict with reason
     `missing_height`.
     """
-    return line.geometry.height_at(place)
+    return Height(line.geometry.height_at(place))
 
 
 def knows_height(line: _SurveyedLine, place: Ground) -> bool:
