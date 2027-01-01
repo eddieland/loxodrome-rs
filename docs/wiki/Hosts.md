@@ -4,7 +4,7 @@ A host runs a rule and collects its answers. Use the native host for a command o
 
 [[Three hosts]] explains what must agree. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls. The engine owns limits and severity. Keep those decisions in [[Rules]].
 
-Python can open one table per kind. Supply coordinates, Shapely objects or Arrow data. On a line with optional heights, NaN in the third slot means the height is unknown. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. The strict table adapter raises `SchemaError` if any row would be lost, including a source with a dangling link. Use `open_map(..., recover=True)` for partial recovery through the JSON reader. Both paths accept `covers`. On sound maps rules see the same kinds, places and values. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
+Python can open one table per kind. Supply coordinates, Shapely objects or Arrow data. On a line with optional heights, NaN in the third slot means the height is unknown. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. In strict mode it converts at most 8,192 Arrow drawings at a time. The strict table adapter raises `SchemaError` if any row would be lost, including a source with a dangling link. Use `open_map(..., recover=True)` for partial recovery through the JSON reader. Both paths accept `covers`. On sound maps rules see the same kinds, places and values. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
 
 | | Native host | Page | Python |
 | --- | --- | --- | --- |

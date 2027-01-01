@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import sys
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field, replace
 from numbers import Integral
 from pathlib import Path
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     from ._positions import Positions
 
 __all__ = ["Table", "open_map", "to_arrow", "kept_to_arrow"]
+
+# Convert the drawings of so many Arrow rows at a time.
+_BLOCK_ROWS = 8192
 
 
 @dataclass(frozen=True)
@@ -102,15 +105,28 @@ def open_map(schema: Schema, **tables: Any) -> Map:
 
     # A later table can still refuse an id or a column. Only convert
     # coordinates after every strict table has passed those checks.
-    def draw(index: int) -> Positions | None:
+    # The engine asks for the blocks of one table in order.
+    cuts: dict[int, Iterator[Any]] = {}
+
+    def draw(index: int, start: int = 0, count: int | None = None) -> Positions | None:
         data = drawings[index]
-        return _positions_of(batches[index], data) if data is not None else None
+        if data is None:
+            return None
+        batch = batches[index]
+        if count is not None:
+            if start == 0:
+                from ._arrow import blocks
+
+                cuts[index] = blocks(data, batch.table.geometry, count)
+            data = next(cuts[index])
+        return _positions_of(batch, data, start, count)
 
     if covers is not None:
         if rows is None:
             rows = {"crs": "OGC:CRS84"}
         rows["covers"] = covers
-    result = Map._from_tables(schema, batches, rows, recover, draw)
+    arrow = {i: _BLOCK_ROWS for i, data in enumerate(drawings) if data is not None and not isinstance(data, Mapping)}
+    result = Map._from_tables(schema, batches, rows, recover, draw, arrow)
     if isinstance(result, Map):
         return result
     target = next(iter(result["subjects"]), None)
@@ -333,17 +349,6 @@ def _read(
             batch.texts.append((prop.number, cells, empty))
         else:
             batch.numbers.append((prop.number, cells))
-    # The row reader supplies an unknown cell for every omitted property.
-    # This also controls whether the engine knows a kind is present.
-    for prop in schema.of(kind):
-        if prop.reverse_of or issubclass(prop.type, Geometry) or prop.name in batch.names:
-            continue
-        if prop.links:
-            batch.links.append((prop.number, [None] * len(ids)))
-        elif prop.type is str:
-            batch.texts.append((prop.number, [None] * len(ids), set()))
-        else:
-            batch.numbers.append((prop.number, [math.nan] * len(ids)))
     # A standalone batch is ready for the native loader. A whole map
     # defers its drawings until the last header has been checked.
     if drawings is not None:
@@ -353,7 +358,7 @@ def _read(
     return batch
 
 
-def _positions_of(batch: _Batch, data: Any) -> Positions:
+def _positions_of(batch: _Batch, data: Any, start: int = 0, count: int | None = None) -> Positions:
     table = batch.table
     if isinstance(data, Mapping):
         try:
@@ -365,8 +370,8 @@ def _positions_of(batch: _Batch, data: Any) -> Positions:
     else:
         from ._arrow import geometry
 
-        points = geometry(data, batch.kind, table)
-    if len(points.starts) != len(batch.ids) + 1:
+        points = geometry(data, batch.kind, table, start)
+    if len(points.starts) != (len(batch.ids) if count is None else count) + 1:
         raise SchemaError(f"{batch.kind.table}.{table.geometry}: length differs from {table.id}")
     return points
 
@@ -510,10 +515,16 @@ def _json_cell(value: Any) -> Any:
     return value
 
 
+# Allow 64 digits, or a minus sign and 63 digits.
+_ID_MIN = -(10**63)
+_ID_MAX = 10**64
+
+
 def _id(value: Any, where: str) -> str:
     if type(value) is int or (isinstance(value, Integral) and not isinstance(value, bool)):
-        if -(10**63) < int(value) < 10**64:
-            return str(int(value))
+        number = int(value)
+        if _ID_MIN < number < _ID_MAX:
+            return str(number)
     if not isinstance(value, str) or not re.fullmatch("[!-~]{1,64}", value):
         raise SchemaError(
             f"{where}: expected a whole number or an id of 1 to 64 printable ASCII characters without spaces"

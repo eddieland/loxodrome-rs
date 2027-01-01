@@ -35,6 +35,12 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
       schema: Schema::open(&new)?,
     },
   );
+  // Nothing below asks the engine, which refuses a flat schema.
+  for side in [&before, &after] {
+    let layout = &side.schema.layout;
+    let crs = serde_json::from_value(layout["crs"].clone()).map_err(|error| error.to_string())?;
+    loxodrome_schema::refuse_flat(text(&layout["name"]), &crs, "lox schema-change")?;
+  }
   let mut found = Vec::new();
   if std::path::Path::new(&old).is_dir() {
     let files = Files::of(&old)?;
