@@ -77,8 +77,9 @@ impl Files {
   /// Every file with a reason that is not one of these:
   ///
   /// - one of those `judged`, by its path and whatever id another file has,
-  /// - the source or the compiled form of one that was judged, with the same
-  ///   name and id,
+  /// - the source or the compiled form of one that was judged. That is every
+  ///   file with the same name, unless an id that can be read says that it is
+  ///   another rule,
   /// - no rule but measurements, or
   /// - known to be another rule than the one that was `asked` for. If the
   ///   person has `chosen` a file for that id, the others with this id were not
@@ -104,15 +105,14 @@ impl Files {
       let own = forms.iter().find_map(|form| answer(form));
       let ending = Path::new(file).extension().unwrap_or_default().to_string_lossy();
       let mut id = ids[file].clone();
-      if id.is_none() && ending != "wasm" {
-        id = if ending != "py" {
-          // Another form speaks for one that nobody built.
-          let mut speaking = forms.iter().filter_map(|form| ids.get(form)?.clone());
-          speaking.find(|id| !id.is_empty())
-        } else {
-          let is_form = asked.is_none() && own.is_some_and(|id| !id.is_empty());
-          is_form.then(|| rule_id(file)).flatten()
-        };
+      if id.is_none() && matches!(&*ending, "rs" | "ts") {
+        // Another form speaks for one that nobody built.
+        let mut speaking = forms.iter().filter_map(|form| ids.get(form)?.clone());
+        id = speaking.find(|id| !id.is_empty());
+      } else if id.is_none() && asked.is_none() {
+        let own = own.filter(|id| !id.is_empty()).map(str::to_owned);
+        let read = || (ending == "py").then(|| rule_id(file)).flatten();
+        id = own.map(|own| read().unwrap_or(own));
       }
       let is_other = |id: &str| asked.is_some_and(|asked| id != asked || chosen);
       match id {

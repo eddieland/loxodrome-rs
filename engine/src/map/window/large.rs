@@ -8,6 +8,7 @@ use super::Outline;
 use crate::frame::{LocalFrame, ecef};
 use crate::grid::GridPosition;
 use crate::rows::edit;
+use crate::space::Space;
 use crate::tests::open;
 
 fn at(pole: i32, x: f64, y: f64) -> [i64; 2] {
@@ -42,7 +43,7 @@ fn town_and_county_across_the_date_line_and_around_each_pole() {
     let p = |x, y| at(pole, x, y);
     for (w, h) in [(30_000., 20_000.), (150_000., 100_000.)] {
       let corners = vec![p(-w, -h), p(w, -h), p(w, h), p(-w, h)];
-      let outline = Outline::read(corners).unwrap();
+      let outline = Outline::read(Space::WGS84, corners).unwrap();
       for (x, y) in [(0., 0.), (w - 500., h - 500.), (-w + 500., 0.), (0., -h + 500.)] {
         assert!(fits(&outline, &[p(x, y)], 400.));
       }
@@ -56,15 +57,18 @@ fn town_and_county_across_the_date_line_and_around_each_pole() {
       assert!(fits(&outline, &line, 10.));
       assert!(!fits(&outline, &line, 20.));
       // Both endpoints and the first disk fit. The path crosses a dent.
-      let dent = Outline::read(vec![
-        p(-w, -h),
-        p(w, -h),
-        p(w, h),
-        p(100., h),
-        p(0., -500.),
-        p(-100., h),
-        p(-w, h),
-      ])
+      let dent = Outline::read(
+        Space::WGS84,
+        vec![
+          p(-w, -h),
+          p(w, -h),
+          p(w, h),
+          p(100., h),
+          p(0., -500.),
+          p(-100., h),
+          p(-w, h),
+        ],
+      )
       .unwrap();
       let line = [p(-500., 0.), p(500., 0.)];
       for end in line {
@@ -83,14 +87,21 @@ fn an_unsplit_chord_would_let_a_disk_escape() {
   let east = 2_000_000_000_i64;
   let top = 45_000_000_000_i64;
   let middle = ((1. / 2_f64.to_radians().cos()).atan().to_degrees() * 1e9).round() as i64;
-  let south = Outline::read(vec![
-    [-east, top],
-    [east, top],
-    [east, top - 2 * east / 3],
-    [-east, top - 2 * east / 3],
-  ])
+  let south = Outline::read(
+    Space::WGS84,
+    vec![
+      [-east, top],
+      [east, top],
+      [east, top - 2 * east / 3],
+      [-east, top - 2 * east / 3],
+    ],
+  )
   .unwrap();
-  let north = Outline::read(vec![[-east, top], [east, top], [east, top + east], [-east, top + east]]).unwrap();
+  let north = Outline::read(
+    Space::WGS84,
+    vec![[-east, top], [east, top], [east, top + east], [-east, top + east]],
+  )
+  .unwrap();
   for (survey, sign) in [(&south, -1), (&north, 1)] {
     assert!(!fits(survey, &[[0, middle - sign * 9_000]], 0.));
     assert!(!fits(survey, &[[0, middle + sign * 9_000]], 2.));
@@ -123,5 +134,5 @@ fn only_survey_corners_get_the_larger_limit() {
     "every position within 20000 m of the first"
   );
   let too_far = vec![[0, 0], [6_000_000_000_i64, 0], [0, 10000]];
-  assert!(Outline::read(too_far).unwrap_err().contains("600000 m"));
+  assert!(Outline::read(Space::WGS84, too_far).unwrap_err().contains("600000 m"));
 }

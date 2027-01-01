@@ -37,6 +37,12 @@ COMMANDS = {
         "judge . --map map.json --keep run.lox",
         "explain bin.fill/B --map map.json",
     ),
+    "shadow": (
+        "Compare active and candidate rules on one map",
+        "shadow park candidate --map park.json",
+        "shadow park candidate --map park.json --json",
+        "help judge",
+    ),
     "explain": (
         "Trace one comparison key",
         "explain bin.fill/B --map map.json",
@@ -86,7 +92,7 @@ COMMANDS = {
 _GROUPS = {
     "Start": "init describe find said",
     "Write": "check try watch fuzz profile",
-    "Inspect": "judge explain report replay",
+    "Inspect": "judge shadow explain report replay",
     "Build": "compile types layout json-schema schema-change upgrade",
     "Shell": "completion",
 }

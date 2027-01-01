@@ -45,6 +45,68 @@ Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, t
 Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
 To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
 
+## Try a candidate folder
+
+Run two trusted Python projects against one snapshot. Each build can
+generate kinds and apply Ruff fixes, just as on judge.
+
+```sh
+lox shadow park candidate --map park.json --text
+lox shadow park candidate --map park.json --json > comparison.json
+lox shadow park candidate --map park.json --html comparison.html
+```
+
+Only the active judgement sets the [exit code](#exit-codes-and-incomplete-runs).
+A setup error in either folder gives 2. Check `incomplete` even on exit 0.
+Read `active` and `candidate` for both full reports, including `builds`,
+`tried` and each judge's `cli.exit`. The command records passes and skips.
+It reads the original map once and keeps both reports in memory.
+Use `--html FILE` for a printable offline page.
+Open a key to see the observations side by side, including pins and
+witnesses. The page can contain private map data.
+
+**Each side is judged as `lox judge` would judge that folder in the same
+environment.** One thing more is refused with exit 2. A module under the package
+name of either side has to come from the side's own folder. All other imports
+are the environment, also the packages above the folder and a helper that lies
+in or beside the other one. Under each side a line such as
+`candidate also runs park.helpers`, in JSON `also_runs`, names the modules from
+outside its folder. Installed packages and an empty `__init__.py` are left out.
+
+Shadow reads the package name from the import of the kinds. With
+`from kinds import Post` there is none, so the rule holds for `kinds` and
+`rules`. For `from example.park.kinds import Post` copy the folder above it.
+
+```sh
+mkdir new && cp -r example new/
+lox shadow example/park new/example/park --map park.json
+```
+
+A copy beside the original, such as `example/candidate/`, has to write its own
+name in all of its imports.
+
+In `changes` look up the whole escaped `key` and the `trial` flag.
+[`lox help shadow`](command.md) and the page explain each word.
+Each side gives the observations with their counts. A version bump alone
+leaves a finding `same`. A different reading, limit, reason or other evidence
+makes it `changed`. A candidate finding can be `new` even when both totals
+agree. Only matching recorded passes make a finding `gone`. They show what
+the candidate decided about the same park. Nothing on the map moved.
+
+A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
+`unclear` when a key disappears or repetitions cannot be paired safely.
+It also marks an equal finding that [may break a second limit](#which-limit-broke).
+A report has only the name of that limit, so its reading or value could differ.
+Only if both sides have the same compiled module is such a finding `same`.
+Identical pass groups take no line. Check both sides for missing tables,
+unmeasured rules and absent columns even when there are no keys to list.
+
+Use shadow while you change what rules say, to read what becomes of each
+finding. When the answers have to stay as they are, as after a rewrite, use the
+[script that compares two reports](rewrite-0.2.md#rewrite-one-rule). It gives
+exit 1 on any difference, also in the reading of a pass, and takes reports from
+another version or with a profile.
+
 ## Judge only some rows
 
 Load the rows to judge together with everything around them. Then choose
@@ -302,6 +364,9 @@ the finding by `cause`. Only map refusals appear under `problems`.
 | 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
 | 4 | At least one regular finding. |
 | 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](results.md) before claiming a pass. |
+
+On [shadow](#try-a-candidate-folder), apply this order to the active side
+after setup.
 
 Trial results in `tried` never set the status. A source that fails to build counts
 as an active stop even if its settings request a trial.

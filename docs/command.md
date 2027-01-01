@@ -45,6 +45,22 @@ That form is an experiment. It names your rules. `--share FILE` writes a new fil
 somebody else and prints it. For JSON without names give `--json --anonymous`. If these fail, they
 say only which step did. Run the same command without the option for the reason.
 
+## Compare rule folders
+
+Run [shadow](results.md#try-a-candidate-folder) on two trusted Python
+projects. The first folder sets the exit code. Read both sides even on 0.
+Each side is judged as `lox judge` would judge its folder in the same
+environment, but a module under the package name of either side has to come from
+the side's own folder.
+
+```sh
+lox shadow park candidate --map park.json --html comparison.html
+lox shadow park candidate --map park.json --json
+```
+
+Shadow always returns the full comparison. Check `incomplete`
+and inspect each report's gaps, missing tables, stops and trials.
+
 ## Completion for the current shell
 
 Run just one line, in Bash, Zsh (after compinit), or Fish respectively.
@@ -174,8 +190,8 @@ folder. You can delete the folder at any time. Verdicts are never kept. See
 | 0 | Completed. Check gaps, missing tables, unmeasured rules and trial results. |
 | 1 | Failed check, build, comparison, search or rule. Inspect stopped rules and examples. |
 | 2 | Bad invocation, setup failure or incomplete fuzz search. |
-| 3 | Refused map on judge, report, watch or explain. |
-| 4 | Active findings on judge or report, including warnings. |
+| 3 | Refused map on judge, report, watch or explain, or the active side of shadow. |
+| 4 | Active findings on judge, shadow or report, including warnings. |
 | 5 | Report publication failed. The offline file remains. |
 | 130 | Interrupted. |
 
@@ -223,7 +239,7 @@ folders and prints the table. Do not edit it by hand.
 | a second rule with the id | `explain` 0 → 2 | `report` 1 → 0, `profile` 2 → 0 | `profile` 2 → 0, `schema-change` 0 → 2 | `profile` 2 → 0 |
 | `.py`, a link to nothing<br>`.py`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `report` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
 | `.py` without the right to read it | `judge` `report` `check` `compile` `try` 2 → 1, `profile` `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 |
-| `.py`, empty | `report` 2 → 1, `profile` `explain` 2 → 0, `schema-change` 0 → 2 | `report` 2 → 1, `schema-change` 0 → 2, `explain` 2 → 0 | `report` 2 → 1, `schema-change` 0 → 2, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
+| `.py`, empty | `report` 2 → 1, `profile` `explain` 2 → 0, `schema-change` 0 → 2 | `report` 2 → 1, `schema-change` 0 → 2, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
 | `.py` with a syntax error | `profile` `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 |
 | `.py` that the checks refuse<br>`.wasm` with another id | `profile` 2 → 0 |  |  |  |
 | `.py` that does not load | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
@@ -231,8 +247,8 @@ folders and prints the table. Do not edit it by hand.
 | `.ts`, a link to nothing<br>`.ts`, a folder | `judge` `report` `compile` `try` `fuzz` `find` `schema-change` 0 → 2 | `report` `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2, `explain` 2 → 0 |
 | `.ts` without the right to read it | `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `explain` 2 → 0 |
 | `.wasm` with the id, as from before a new name | `report` 1 → 0, `profile` 2 → 0 | `explain` 0 → 2 |  |  |
-| `.wasm`, empty or cut off | `profile` 2 → 0 | `explain` 2 → 0 |  | `explain` 2 → 0 |
-| `.wasm`, a link to nothing<br>`.wasm`, a folder | `report` 0 → 1, `profile` 2 → 0, `find` `schema-change` 0 → 2 | `report` 0 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |  | `report` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.wasm`, empty or cut off | `profile` 2 → 0, `fuzz` 0 → 2 | `explain` 2 → 0 |  | `explain` 2 → 0 |
+| `.wasm`, a link to nothing<br>`.wasm`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `report` 0 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |  | `report` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
 | `.wasm` without the right to read it | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |  | `report` 2 → 1, `explain` 2 → 0 |
 | nobody may read `rules/` | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 |
 

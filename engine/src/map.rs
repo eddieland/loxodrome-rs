@@ -15,13 +15,14 @@ pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
 
-use crate::frame::{Ecef, chord_m, ecef};
-use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
+use crate::frame::{Ecef, chord_m};
+use crate::grid::GridPosition;
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
 use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
+use crate::space::Space;
 
 /// Map-local number, stable across edits of an id. A link may allocate it
 /// before its row arrives. Check [`Map::kind`] for [`NOT_HERE`].
@@ -346,6 +347,8 @@ pub struct Columns {
   pub(crate) piece_columns: Vec<bool>,
   pub(crate) incomplete: Coverage,
   pub(crate) window: Option<Window>,
+  // What the positions lie on. The schema admits only one so far.
+  space: Space,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -425,6 +428,11 @@ impl Map {
       made: Made::default(),
       delivery: None,
     })
+  }
+
+  /// What the positions of this map lie on.
+  pub fn space(&self) -> Space {
+    self.space
   }
 
   /// Build the spatial index lazily on the first query after an edit.
@@ -841,7 +849,7 @@ impl Columns {
     let line = schema.of(batch.kind).find(|p| p.geometry());
     // Project sound batches together. Only retry row by row when the grid
     // is invalid, so a bad drawing cannot discard a sound neighbour.
-    let projected = project(&batch.lat_ndeg, &batch.lon_ndeg).ok();
+    let projected = project(self.space, &batch.lat_ndeg, &batch.lon_ndeg).ok();
     self.positions.reserve(batch.lat_ndeg.len());
     self.ecef.reserve(batch.lat_ndeg.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
@@ -854,7 +862,7 @@ impl Columns {
       let vertices = if let Some(all) = &projected {
         Ok(&all[range.clone()])
       } else {
-        single = project(shape.0, shape.1);
+        single = project(self.space, shape.0, shape.1);
         single.as_deref().map_err(Clone::clone)
       };
       let (points, geometry) = match vertices {
@@ -871,7 +879,7 @@ impl Columns {
         {
           (points, Err("a line needs two distinct positions".to_string()))
         }
-        Ok(points) => (points, check_shape(kind.shape, points, MAX_EXTENT_M)),
+        Ok(points) => (points, check_shape(kind.shape, points, Space::MAX_EXTENT_M)),
       };
       let located = geometry.is_ok();
       let defect = defects
@@ -1500,12 +1508,17 @@ impl Column {
 }
 
 // All untrusted map coordinates, including coverage shells, enter here.
-fn project(lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
-  for (&y, &x) in lat.iter().zip(lon) {
-    check_grid(y, x)?;
+fn project(space: Space, lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
+  for (&lat_ndeg, &lon_ndeg) in lat.iter().zip(lon) {
+    space.check(GridPosition { lat_ndeg, lon_ndeg })?;
   }
-  let some =
-    |lat: &[i64], lon: &[i64]| -> Vec<Ecef> { lat.iter().zip(lon).map(|(&lat, &lon)| ecef(lat, lon)).collect() };
+  let some = |lat: &[i64], lon: &[i64]| -> Vec<Ecef> {
+    let grid = lat
+      .iter()
+      .zip(lon)
+      .map(|(&lat_ndeg, &lon_ndeg)| GridPosition { lat_ndeg, lon_ndeg });
+    grid.map(|at| space.place(at)).collect()
+  };
   if lat.len() < MANY || cfg!(target_arch = "wasm32") {
     return Ok(some(lat, lon));
   }
@@ -1534,17 +1547,9 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_grid(lat: i64, lon: i64) -> Result<(), String> {
-  if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-    return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
-  }
-  if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-    return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
-  }
-  if lat.abs() == 90 * NDEG && lon != 0 {
-    return Err("longitude 0 at a pole".into());
-  }
-  Ok(())
+// A kept row is checked while it is read, before there is a map to ask.
+fn check_grid(lat_ndeg: i64, lon_ndeg: i64) -> Result<(), String> {
+  Space::WGS84.check(GridPosition { lat_ndeg, lon_ndeg })
 }
 
 fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
@@ -1565,6 +1570,7 @@ fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> 
 
 #[test]
 fn stored_grid_round_trips_at_both_ends_and_across_zero() {
+  use crate::grid::NDEG;
   assert_eq!(size_of::<PackedPosition>(), 10);
   for lat in [-90 * NDEG, -1, 0, 1, 90 * NDEG] {
     for lon in [-180 * NDEG, -1, 0, 1, 180 * NDEG - 1] {

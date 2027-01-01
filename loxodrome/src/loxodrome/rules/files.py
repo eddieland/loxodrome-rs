@@ -14,6 +14,8 @@ from loxodrome.rules.errors import SchemaError
 
 SOURCES = (".py", ".rs", ".ts")
 MODULE = ".wasm"
+#: Why nobody can tell which rule a module is.
+UNKNOWN = ("cannot be read", "no id")
 
 
 class Files:
@@ -94,7 +96,8 @@ class Files:
         """Every file with a reason that is not one of these.
 
         - one of those `judged`, by its path and whatever id another file has,
-        - the source or the compiled form of one that was judged, with the same name and id,
+        - the source or the compiled form of one that was judged. That is every file with the
+          same name, unless an id that can be read says that it is another rule,
         - no rule but measurements, or
         - known to be another rule than the one that was `asked` for. If the person
           has `chosen` a file for that id, the others with this id were not wanted.
@@ -114,17 +117,17 @@ class Files:
             own = next((answers[_place(form)] for form in forms if _place(form) in answers), None)
             name = ids[file]
             if _read(file) is None:
-                left[file] = "cannot be read"
+                left[file] = UNKNOWN[0]
                 continue
             if name is None and file.suffix in (".rs", ".ts"):
                 # Another form speaks for one that nobody built. With make the module can be an old one.
                 speaking = forms[:-1] if make else forms
                 name = next((ids[form] for form in speaking if ids.get(form)), None)
-            elif name is None and file.suffix == ".py" and asked is None and own:
-                name = core.rule_id(str(file))
+            elif name is None and asked is None and own:
+                name = (core.rule_id(str(file)) if file.suffix == ".py" else None) or own
             if name == "" or (name and (name == own or (asked is not None and (name != asked or chosen)))):
                 continue
-            left[file] = name or {".py": "not loaded", MODULE: "no id"}.get(file.suffix, "not compiled")
+            left[file] = name or {".py": "not loaded", MODULE: UNKNOWN[1]}.get(file.suffix, "not compiled")
         return left
 
 

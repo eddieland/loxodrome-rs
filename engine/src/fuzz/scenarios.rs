@@ -2,7 +2,7 @@
 //! reach. Decide populations before assigning ids, so every other generated
 //! link still points into the final map.
 
-use super::{Edge, Generator, Property, Role, Value, drawn_at, json};
+use super::{Edge, Generator, Property, Role, Space, Value, json};
 
 pub(super) enum Scenario<'a> {
   Ordinary,
@@ -291,7 +291,7 @@ fn link(p: &Property, id: &Value) -> Value {
 const BEND: [(i32, i32); 6] = [(1, -1), (1, 0), (1, 1), (3, 1), (3, 0), (3, -1)];
 
 fn point(x: f64, y: f64) -> Value {
-  let pos = drawn_at(0.0, 0.0, 0.0, [x, y]).expect("small drawing").position;
+  let pos = Space::WGS84.offset(0.0, 0.0, 0.0, [x, y]).expect("small drawing");
   json!([pos.lon_ndeg, pos.lat_ndeg])
 }
 

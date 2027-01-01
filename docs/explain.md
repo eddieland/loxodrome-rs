@@ -45,7 +45,8 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   then name each source and compiled module beside their answer, unless it is
 
   - the file that the answer comes from, which is `file` in the JSON,
-  - the source or the compiled module of that file, with the same name and id,
+  - the source or the compiled module of that file. That is one with the same name, unless its id can
+    be read and is another one. `explain` also names one whose id it cannot read,
   - a module of measurements, or
   - with `explain` a file that loads and holds another rule.
 
