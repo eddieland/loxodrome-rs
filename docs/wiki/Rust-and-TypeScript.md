@@ -10,16 +10,21 @@ stem the choice is Python, then Rust, then TypeScript. Use `make module
 rule=example/playground/rules/swing_room.ts` to choose one file.
 
 The key includes the language, build mode, rule, settings, schema, budgets,
-measurement modules, build recipes, locks, tools and shared crates. Cargo
-lists dependencies of both the native declaration and Wasm. Rust rules
-can name other rule modules, so the builder also follows those names.
-When adding a crate, copy the playground’s `build.rs`. Its `LOX_KINDS`
-dependency makes Cargo regenerate types even if an edit to the schema or
-`words.rs` preserved the timestamp.
-TypeScript lists the project's sources, including imports used only to draw
-examples. A missing list or a different module digest forces a build.
-Keep these local files in a trusted checkout. Use a separate checkout for
-another build running at the same time.
+measurement modules, build recipes, locks, tools and shared crates. Cargo and
+TypeScript list the sources they read, also those outside the folder. The
+builder follows the other rules that a Rust rule names. It also takes Cargo's
+merged settings, with those in your home and in the folders above, the `CARGO…` and
+`RUST…` variables, and each variable whose name stands in a Rust source.
+A missing list or a different module digest forces a build.
+
+An edit can come and go while a build runs. So the builder compares the change
+time of each input, which no program can set back, and asks you to try again.
+`.cargo/config.toml` makes Cargo
+compare contents too, because a restored timestamp hid an edit from it. When
+adding a crate, copy the playground’s `build.rs`. Cargo still takes the time for
+files that only a `build.rs` reads, and `LOX_KINDS` gives it their contents.
+
+Keep these local files in a trusted checkout.
 
 ## Rust
 

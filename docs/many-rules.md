@@ -54,7 +54,8 @@ successful compiles under `target/try`. The key covers the compiler, Python,
 mypy and Ruff versions, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
-local to a trusted checkout. Use a separate checkout for concurrent builds.
+local to a trusted checkout. If a source changes during its build, `lox` keeps
+no module and asks you to try again.
 
 In a checkout, `make modules use=example/playground` and `make judge use=example/playground`
 share those builds. They choose Python, Rust, then TypeScript for matching names.
@@ -70,7 +71,7 @@ They count calls even when the compiler would produce identical bytes.
 | Save a rule or its settings, even with the old length and timestamp | That rule and any rules importing the changed source |
 | Change a helper, including one used for examples | Rules using that helper |
 | Edit the schema or install a new measurement edition | Rules in that folder |
-| Replace the compiler, change a tool version or edit a shared crate | Rules using that toolchain |
+| Replace the compiler, change a tool version, a Cargo setting or a variable it reads, or edit a shared crate | Rules using that toolchain |
 | Damage a module, its stamp or its dependency list | That module |
 | Move a swing on the map or change a limit in the run profile | None |
 

@@ -108,7 +108,7 @@ def compile_rule(
     key = None
     if cache:
         key = cache.inputs.python(one, declared, flags)
-        if cache.current(base, module, key):
+        if cache.current(base, module, key.text):
             return 0
     said = Path(f"{base}.said.json")
     with pending(said) as declaration, pending(module) as built:
@@ -117,8 +117,10 @@ def compile_rule(
         status = core.command("compile", args)
         if status:
             return status
+        if cache and key and not cache.inputs.settled(key):
+            raise SchemaError(f"{one.file}: a source changed during the build. Try again")
         declaration.publish()
-        built.publish_module(base, key)
+        built.publish_module(base, key.text if key else None)
     return 0
 
 

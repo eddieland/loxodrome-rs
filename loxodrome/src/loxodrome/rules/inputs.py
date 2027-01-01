@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
@@ -17,6 +18,21 @@ from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
 from loxodrome.rules.load import Loaded
 
+Stamp = tuple[int, int, int, int]
+
+
+def stamp(path: Path | str) -> Stamp | None:
+    """Every save moves the change time, even one that restores the old text and timestamp."""
+    try:
+        s = os.stat(path)
+    except FileNotFoundError:
+        # A dangling settings link still competes with a decorator.
+        try:
+            s = os.lstat(path)
+        except FileNotFoundError:
+            return None
+    return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
+
 
 def digest(path: Path) -> str:
     """Hash the bytes, even after a same-size save that preserved the timestamp."""
@@ -24,145 +40,118 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _key(*parts: object) -> str:
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+# This process keeps the library that it began with, also after another one is installed.
+_LIBRARY = Path(__file__).parent
+_LOADED = {p: stamp(p) for p in [Path(_loxodrome_rs.__file__), _LIBRARY / "rule.toml", *_LIBRARY.glob("*.py")]}
 
 
-def _files(paths: Iterable[Path]) -> str:
-    return _key({str(p): digest(p) if p.is_file() else None for p in paths})
+@dataclass(frozen=True)
+class Key:
+    """What a module is built from, and the files to look at again after the build."""
+
+    text: str
+    files: frozenset[Path]
 
 
 class Inputs:
-    """Read the common inputs once, and only for the languages being built."""
+    """Read each common input once, and only for the languages being built."""
 
     def __init__(self, use: Path) -> None:
         self.use = use
-        self._libraries: dict[tuple[Path, ...], str] = {}
+        self._read: dict[Path, tuple[Stamp | None, object]] = {}
 
-    def python(self, one: Loaded, declared: str, flags: list[str]) -> str:
+    def settled(self, key: Key, since: int | None = None) -> bool:
+        """Whether no input was saved after it was read, or after a build began that named it only at its end."""
+        for path in key.files:
+            before = _LOADED.get(path, self._read[path][0])
+            if stamp(path) != before or (since and before and before[2] > since):
+                return False
+        return True
+
+    def python(self, one: Loaded, declared: str, flags: list[str]) -> Key:
         """Compare the loaded declaration too. Trusted Python can construct examples at import time."""
-        return _key(
-            self._python,
-            self.schema,
-            core.compiler_sources(str(one.file)),
-            one.settings,
-            declared,
-            one.times,
-            flags,
-            bool(one.rule._received),
-        )
+        names = [name for name, _ in core.compiler_sources(str(one.file))]
+        helpers = [Path(*name.split(".")).with_suffix(".py") for name in names[1:]]
+        tools = [sys.version, version("mypy"), version("ruff")]
+        said = [one.settings, declared, one.times, flags, bool(one.rule._received)]
+        compiler = Path(_loxodrome_rs.__file__)
+        return self._key([tools, names, said], [*_LOADED, compiler, *self._schema, one.file, *helpers])
 
-    @cached_property
-    def schema(self) -> str:
-        """Include the installed editions of custom measurements."""
-        return _files([self.use / "schema.toml", *(self.use / "measures").glob("*.wasm")])
-
-    @cached_property
-    def _python(self) -> str:
-        library = Path(__file__).parent
-        return _key(
-            sys.version,
-            version("mypy"),
-            version("ruff"),
-            digest(Path(_loxodrome_rs.__file__)),
-            _files([library / "rule.toml", *library.glob("*.py")]),
-        )
-
-    def foreign(self, file: Path, target: str, imports: list[Path]) -> str:
-        """Make chooses different recipes for a normal module and one with source locations."""
-        # Many projects read exactly the same TypeScript declarations.
-        libraries = tuple(p for p in imports if "node_modules" in p.parts)
-        if libraries not in self._libraries:
-            self._libraries[libraries] = _files(libraries)
-        files = [file, file.with_suffix(".toml"), self.use / "budgets.toml"]
-        files.extend(p for p in imports if "node_modules" not in p.parts)
-        # The notice fixtures borrow Python's decorator settings.
-        if self.use == Path("tests/notices"):
-            files.append(file.with_suffix(".py"))
-        language = self._typescript if file.suffix == ".ts" else self._rust_rule(file)
-        return _key(target, self.schema, self._checkout, language, self._libraries[libraries], _files(files))
+    def foreign(self, file: Path | None, target: str, imports: list[Path]) -> Key:
+        """Make chooses different recipes for a normal module, one with source locations and the measurements."""
+        files = [*imports, *map(Path, _CHECKOUT)]
+        tools = self._cargo
+        if file is None:
+            # These are built before anything can load their own edition.
+            files.extend([self.use / "schema.toml", *self._words])
+        else:
+            # Without settings of its own a rule can borrow those of the Python rule beside it.
+            own = file.with_suffix(".toml")
+            files.extend([file, own, self.use / "budgets.toml", *self._schema])
+            if not own.is_file():
+                files.append(file.with_suffix(".py"))
+            if file.suffix == ".ts":
+                tools = [*tools, *self._node]
+                files.extend([self.use / "words.ts", *map(Path, _TYPESCRIPT), *Path("typescript").rglob("*")])
+            else:
+                files.extend([*self._words, *self._shared, *self._siblings(file)])
+        return self._key([target, tools], files)
 
     @cached_property
     def rust_kinds(self) -> str:
-        """Cargo still uses timestamps for build scripts, even with checksum freshness."""
-        return _files([self.use / "schema.toml", *self.use.glob("words*.rs")])
+        """Cargo compares only the times of what a build script reads, even with checksum freshness."""
+        return self._key([], [self.use / "schema.toml", *self._words]).text
 
-    def measurements(self) -> str:
-        """The module of custom measurements is built before loading its own edition."""
-        sources = self.use / "measures"
-        paths = (p for p in sources.rglob("*") if p.is_file() and p.suffix != ".wasm")
-        return _key(self._checkout, self._rust, self.rust_kinds, _files(paths))
+    def _key(self, parts: list[object], files: Iterable[Path]) -> Key:
+        paths = frozenset(files)
+        for path in paths - self._read.keys():
+            # Look at the time first, so that a save between the two counts as one after the reading.
+            self._read[path] = stamp(path), _content(path)
+        read = {str(p): self._read[p][1] for p in paths}
+        return Key(hashlib.sha256(json.dumps([parts, read], sort_keys=True).encode()).hexdigest(), paths)
 
     @cached_property
-    def _checkout(self) -> str:
-        paths = [
-            Path(name)
-            for name in (
-                "Makefile",
-                "Cargo.toml",
-                "Cargo.lock",
-                "rust-toolchain.toml",
-                ".cargo/config",
-                ".cargo/config.toml",
-            )
-        ]
-        flags = {
-            k: v
-            for k, v in os.environ.items()
-            if k.startswith(
-                ("CARGO_PROFILE_", "CARGO_TARGET_", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTUP_TOOLCHAIN")
-            )
-        }
-        return _key(
-            _tool("make", "--version"),
+    def _schema(self) -> list[Path]:
+        """Include the installed editions of custom measurements."""
+        return [self.use / "schema.toml", *(self.use / "measures").glob("*.wasm")]
+
+    @cached_property
+    def _words(self) -> list[Path]:
+        return list(self.use.glob("words.*rs"))
+
+    @cached_property
+    def _cargo(self) -> list[object]:
+        names = ("CARGO", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN")
+        return [
             _tool("cargo", "--version"),
             _tool("rustc", "-vV"),
-            flags,
-            _files(paths),
-            _crates("schema", "engine", "digest"),
-        )
-
-    @cached_property
-    def _typescript(self) -> str:
-        paths = [
-            Path("tsconfig.json"),
-            Path("package.json"),
-            Path("pnpm-lock.yaml"),
-            Path("node_modules/typescript/package.json"),
-            self.use / "words.ts",
-            *Path("typescript").rglob("*"),
+            _tool("clippy-driver", "--version"),
+            # Cargo also reads settings of the user and of every folder above, and what those include.
+            _tool("cargo", "-Zunstable-options", "config", "get", "--format=json"),
+            {k: v for k, v in os.environ.items() if k.startswith(names)},
         ]
-        return _key(_tool("node", "--version"), os.getenv("NODE_OPTIONS"), _files(paths), _crates("compiler"))
 
     @cached_property
-    def _rust(self) -> str:
-        return _key(_tool("clippy-driver", "--version"), _files([Path(".clippy.toml")]), _crates("rust"))
+    def _node(self) -> list[object]:
+        return [_tool("node", "--version"), os.getenv("NODE_OPTIONS")]
 
     @cached_property
-    def _crate(self) -> str:
-        paths = [
-            p
-            for p in self.use.rglob("*.rs")
-            if p.parent != self.use / "rules" and not p.is_relative_to(self.use / "target")
-        ]
-        # Shared code can itself refer back to a rule. Ignore the registry's
-        # list of modules and doc comments when looking for those references.
+    def _shared(self) -> set[Path]:
+        """The rules that the rest of the crate refers back to, so that any rule can reach them."""
         shared = set()
-        for path in paths:
+        for path in self.use.rglob("*.rs"):
+            # `say.rs` takes every rule by name, one after the other.
+            if path.parent == self.use / "rules" or path == self.use / "say.rs":
+                continue
+            # Ignore the registry's list of modules, and comments.
             text = re.sub(r"(?m)^\s*//.*$", "", path.read_text(encoding="utf-8"))
-            text = re.sub(r"rules!\s*\([\w,\s]*\)", "", text)
-            for name in self._rules.keys() & set(re.findall(r"\w+", text)):
-                shared.update(self._siblings(self._rules[name]))
+            names = set(re.findall(r"\w+", re.sub(r"rules!\s*\([\w,\s]*\)", "", text)))
+            shared |= self._reached(names)
         # Trait implementations and exported macros can affect an unnamed caller.
         for rule, names in self._names.items():
             if names & {"impl", "macro_export"}:
-                shared.update(self._siblings(rule))
-        return _files([self.use / "Cargo.toml", *paths, *shared])
-
-    def _rust_rule(self, file: Path) -> str:
-        # The registry lists all the rules. A rule can also import a sibling
-        # directly (including a re-export of another rule's examples).
-        return _key(self._rust, self._crate, _files(self._siblings(file) - {file}))
+                shared |= self._siblings(rule)
+        return shared
 
     @cached_property
     def _rules(self) -> dict[str, Path]:
@@ -173,28 +162,36 @@ class Inputs:
         return {p: set(re.findall(r"\w+", p.read_text(encoding="utf-8"))) for p in self._rules.values()}
 
     def _siblings(self, file: Path) -> set[Path]:
-        seen = {file}
-        pending = [file]
+        """A rule can import another one directly, including a re-export of its examples."""
+        return {file} | self._reached(self._names[file])
+
+    def _reached(self, names: set[str]) -> set[Path]:
+        seen: set[Path] = set()
+        pending = [names]
         while pending:
-            names = self._names[pending.pop()]
+            names = pending.pop()
             # Reading the registry can take the example builder of any rule.
-            if "all" in names and ("super" in names or "rules" in names):
+            if "all" in names and names & {"super", "rules"}:
                 return set(self._rules.values())
-            for name in self._rules.keys() & names:
-                path = self._rules[name]
-                if path not in seen:
-                    seen.add(path)
-                    pending.append(path)
+            found = {self._rules[name] for name in self._rules.keys() & names} - seen
+            seen |= found
+            pending.extend(self._names[path] for path in found)
         return seen
 
 
+_CHECKOUT = "Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".clippy.toml"
+_TYPESCRIPT = "tsconfig.json", "package.json", "pnpm-lock.yaml", "node_modules/typescript/package.json"
+
+
 def _tool(*args: str) -> str:
-    return subprocess.check_output(args, text=True).strip()
+    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
 
 
-def _crates(*names: str) -> str:
-    files = []
-    for name in names:
-        root = Path(name)
-        files.extend([root / "Cargo.toml", root / "build.rs", *(root / "src").rglob("*")])
-    return _files(files)
+def _content(path: Path) -> object:
+    if not path.is_file():
+        return None
+    if path.suffix != ".rs" or b"env" not in (data := path.read_bytes()):
+        return digest(path)
+    # `env!("SEATS")` and a build script compile the environment in. Take every quoted name that stands there.
+    asked = {name.decode() for name in re.findall(rb'"(\w+)"', data)}
+    return hashlib.sha256(data).hexdigest(), {name: os.environ[name] for name in sorted(asked & os.environ.keys())}

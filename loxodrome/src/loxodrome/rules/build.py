@@ -7,13 +7,13 @@ import ast
 import json
 import os
 import pickle
-import shlex
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -596,64 +596,100 @@ def _make(target: str, *variables: str) -> None:
 
 
 def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: Path) -> None:
-    """Only a successful make in a fresh directory can supply a new module."""
-    sources = Path(f"{base}.imports")
-    imports = _imports(sources)
-    if imports is not None:
-        key = cache.inputs.foreign(file, target, imports)
-        if cache.current(base, module, key):
-            return
+    wasm = Path("target" if target == "foreign" else "target/lines", _RULES, f"{file.parent.parent.name}.d")
+    rust = [Path(f"target/debug/{file.parent.parent.name}-says.d"), wasm]
+    lists = [Path("target/debug/lox-compile.d")] if file.suffix == ".ts" else rust
 
-    # The import list can grow during a build. Never stamp an earlier output
-    # with a later save of a known input. Make regenerates kinds.ts itself.
-    watched = [p for p in imports or [] if p != file.parent.parent / "kinds.ts"]
-    before = cache.inputs.foreign(file, target, watched)
-    with TemporaryDirectory(dir=base.parent) as work:
-        prefix = Path(work) / base.name
+    def make(work: Path) -> Path:
+        prefix = work / base.name
         kinds = [f"LOX_KINDS={cache.inputs.rust_kinds}"] if file.suffix == ".rs" else []
         _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}", *kinds)
+        return Path(f"{prefix}.wasm")
+
+    _publish(cache, target, file, base, module, make, lists)
+
+
+def _measurements(cache: folder.Cache, use: Path) -> None:
+    manifest = use / "measures/Cargo.toml"
+    try:
+        name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
+    except (KeyError, TypeError, ValueError) as wrong:
+        raise SchemaError(f"{manifest}: cannot read the package name") from wrong
+    base = Path("target/try", use, ".measures")
+    base.parent.mkdir(parents=True, exist_ok=True)
+
+    def make(work: Path) -> Path:
+        out = work / "measures.wasm"
+        _make("own-measures", f"use={use}", f"measures_out={out}", f"LOX_KINDS={cache.inputs.rust_kinds}")
+        return out
+
+    lists = [Path("target", _RULES, f"{name.replace('-', '_')}.d")]
+    _publish(cache, "own-measures", None, base, manifest.with_name(f"{name}.wasm"), make, lists)
+
+
+#: Where Cargo leaves the modules of rules, and beside each a list of its sources.
+_RULES = "wasm32-unknown-unknown/rule"
+
+
+def _publish(
+    cache: folder.Cache,
+    target: str,
+    file: Path | None,
+    base: Path,
+    module: Path,
+    make: Callable[[Path], Path],
+    lists: list[Path],
+) -> None:
+    """Only a successful make in a fresh directory can supply a new module, and only if its inputs stood still."""
+    sources = Path(f"{base}.imports")
+
+    def current() -> bool:
+        imports = _imports(sources)
+        key = cache.inputs.foreign(file, target, imports or [])
+        return imports is not None and cache.current(base, module, key.text, rule=file is not None)
+
+    if current():
+        return
+    with TemporaryDirectory(dir=base.parent) as work:
+        since = os.stat(work).st_ctime_ns
+        made = make(Path(work))
+        imports = set(_cargo_imports([*lists, Path("target/debug/lox-schema.d")]))
+        if file is not None and file.suffix == ".ts":
+            listed = _imports(made.with_suffix(".imports"))
+            if listed is None:
+                raise SchemaError(f"{file}: missing TypeScript build inputs")
+            # Make prints the kinds from the schema for each build.
+            imports.update(p for p in listed if p != file.parent.parent / "kinds.ts")
+        if file is not None:
+            imports = {p for p in imports if p.parent != file.parent or p.suffix != ".rs"}
+        key = cache.inputs.foreign(file, target, sorted(imports))
         with folder.pending(module) as built:
-            shutil.copyfile(f"{prefix}.wasm", built.path)
-            if file.suffix == ".ts":
-                paths = Path(f"{prefix}.imports")
-                imports = _imports(paths)
-                if imports is None:
-                    raise SchemaError(f"{file}: missing TypeScript build inputs")
-            else:
-                imports = _rust_imports(file.parent.parent, target)
-            key = cache.inputs.foreign(file, target, imports)
-            if before != cache.inputs.foreign(file, target, watched):
-                raise SchemaError(f"{file}: the source changed during the build. Try again")
-            folder.write_text(sources, json.dumps(list(map(str, imports))))
-            built.publish_module(base, key)
+            shutil.copyfile(made, built.path)
+            if not cache.inputs.settled(key, since):
+                raise SchemaError(f"{file or module}: a source changed during the build. Try again")
+            folder.write_text(sources, json.dumps(sorted(map(str, imports))))
+            built.publish_module(base, key.text)
 
 
-def _rust_imports(use: Path, target: str) -> list[Path]:
+def _cargo_imports(lists: list[Path]) -> Generator[Path]:
     """Cargo also sees path dependencies and files included from outside the crate."""
-    root = Path("target") if target == "foreign" else Path("target/lines")
-    native = Path("target/debug") / f"{use.name}-says.d"
-    wasm = root / "wasm32-unknown-unknown/rule" / f"{use.name}.d"
-    imports = set()
-    for manifest in (native, wasm):
-        dependencies = shlex.split(manifest.read_text(encoding="utf-8").partition(": ")[2])
+    for manifest in lists:
+        _, _, names = manifest.read_text(encoding="utf-8").partition(": ")
+        # Cargo writes a backslash before a space, and before nothing else.
+        dependencies = [name.replace("\\ ", " ") for name in re.findall(r"(?:\\ |\S)+", names)]
         if not dependencies:
             raise SchemaError(f"{manifest}: missing Rust build inputs")
         for name in dependencies:
             path = Path(os.path.relpath(name))
-            # Generated kinds depend on the schema. The shared crates and
-            # registered rule files are accounted for separately.
-            if path.parts[0] in {"target", "engine", "schema", "rust", "digest"}:
+            # Generated kinds depend on the schema.
+            if path.parts[0] == "target":
                 continue
-            if path.parent != use / "rules" or path.suffix != ".rs":
-                imports.add(path)
-            # Cargo lists the sources of a path dependency, but can omit
-            # its package manifest and the script defining its build.
-            if path.suffix == ".rs" and not path.is_relative_to(use):
-                for parent in path.parents:
-                    if (parent / "Cargo.toml").is_file():
-                        imports.update((parent / "Cargo.toml", parent / "build.rs"))
-                        break
-    return sorted(imports)
+            yield path
+            # Cargo can omit the manifest of a package and the script defining its build.
+            for parent in path.parents if path.suffix == ".rs" else ():
+                if (parent / "Cargo.toml").is_file():
+                    yield from (parent / "Cargo.toml", parent / "build.rs")
+                    break
 
 
 def _imports(path: Path) -> list[Path] | None:
@@ -664,20 +700,3 @@ def _imports(path: Path) -> list[Path] | None:
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         return None
     return list(map(Path, paths))
-
-
-def _measurements(cache: folder.Cache, use: Path) -> None:
-    manifest = use / "measures/Cargo.toml"
-    try:
-        name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
-    except (KeyError, TypeError, ValueError) as wrong:
-        raise SchemaError(f"{manifest}: cannot read the package name") from wrong
-    module = manifest.with_name(f"{name}.wasm")
-    base = Path("target/try", use, ".measures")
-    base.parent.mkdir(parents=True, exist_ok=True)
-    key = cache.inputs.measurements()
-    if cache.current(base, module, key, rule=False):
-        return
-    with folder.pending(module) as built:
-        _make("own-measures", f"use={use}", f"measures_out={built.path}", f"LOX_KINDS={cache.inputs.rust_kinds}")
-        built.publish_module(base, key)
