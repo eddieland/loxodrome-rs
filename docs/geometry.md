@@ -517,6 +517,56 @@ For a calculation of your own, `for reading in water.readings():` visits both en
 
 See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [TypeScript](../tests/park/rules/post_passage.ts) and [Rust](../tests/park/rules/post_passage.rs). [How the engine measures](wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
 
+### How far does a chute fall over exactly 5 m?
+
+In `chute_drop` above, use a `Length` limit in mm and import `heights`, `m`
+and `mm` from `loxodrome.rules`. Use this body to pin the start of the
+steepest 5 m.
+
+```python
+line = heights(chute)
+w = m(5)
+last = line.length() - w
+worst, top = line.at(mm(0)).value - line.at(w).value, mm(0)
+for bend in line.readings():
+    for start in (bend.after, bend.after - w):
+        if mm(0) <= start <= last:
+            fall = line.at(start).value - line.at(start + w).value
+            if fall > worst:
+                worst, top = fall, start
+return Measured(worst).at(line.at(top).at)
+```
+
+Going to the first drawn place at least 5 m on can count extra fall beyond
+5 m and miss a window that starts between drawn places.
+Try each bend at **either** end of the window. Between those starts the
+fall changes linearly, so one of them gives the greatest fall.
+
+A chute drawn 5 m east at 51° north measures **4,999.97 mm** on the map grid.
+The first `line.at(w)` then gives a gap, `too_short`. If the rule says to
+judge a shorter chute in full, set `w = min(m(5), line.length())` instead.
+
+### How far does it fall within 5 m?
+
+A chute that drops 400 mm and climbs back 200 mm can lose 400 mm within
+5 m even when its ends are only 200 mm apart in height. Try the same starts
+and take the lowest place up to 5 m ahead, including on the last part of
+the chute. A chute that only climbs has zero fall.
+
+```python
+line = heights(chute)
+w = m(5)
+worst, top = mm(0), mm(0)
+for bend in line.readings():
+    for start in (bend.after, bend.after - w):
+        if mm(0) <= start < line.length():
+            low = line.between(start, min(start + w, line.length())).min()
+            fall = line.at(start).value - low.value
+            if fall > worst:
+                worst, top = fall, start
+return Measured(worst).at(line.at(top).at)
+```
+
 ## Measurements for all three
 
 In a source checkout, if rules in several languages need the same measurement, write it once, as a module that they call. The schema says what it takes and gives:

@@ -2,9 +2,18 @@
 
 Run `make bench-along` at the root. Each number is **microseconds per stream**, the median of 11 runs after three warmups. Edges and lines are per bank. Splitting a bank into eight lines keeps the same shape.
 
-One question finds the least gap. Five add the greatest, mean by length, share below 2 m and greatest absolute change per meter. In each of the [six rules](rules) there is one report. For five questions the report combines all five results into one number and shows the place of the minimum. Each method shares the work of one walk.
+One question finds the least gap. Five add the greatest, mean by length, share below 2 m and greatest absolute change per meter. In each of the [six clearance rules](rules) there is one report. For five questions the report combines all five results into one number and shows the place of the minimum. Each method shares the work of one walk.
 
 **Nearest and loop ask about the same clearance.** The loop checks the nearest place on each opposite line at each drawn position on the first bank, keeping an improvement over 1 mm. For five questions it interpolates between samples. Nearest considers the whole walk, including where the closest segment changes. Paired measures [something different](design.md) and is here to show what the choice costs.
+
+## Surveyed banks
+
+The `survey` rows time the [window and tilt loops](../../docs/windows-and-traces.md#what-a-loop-costs-today).
+Both banks fall about 20 %. The first eight edges of the left bank fall
+1,250 mm in all, but they cover more than 5 m. Compare `fall_drawn` with
+`fall_over` to see the cost of taking exactly 5 m. On this descending bank
+`within_five` gives the same fall as `fall_over`. The width varies across
+900 mm so the midpoint test sees both narrow and wide stretches.
 
 ## Straight opposite bank
 

@@ -6,7 +6,7 @@ import { loadCore } from "../../page/core.mjs";
 import { Rule, openMap } from "../../page/rules.mjs";
 
 const folder = "target/try/bench/along";
-const files = ["along_one", "along_five", "loop_one", "loop_five", "paired_one", "paired_five"];
+const clearance = ["along_one", "along_five", "loop_one", "loop_five", "paired_one", "paired_five"];
 const warm = 3;
 const runs = Number(process.env.RUNS ?? 11);
 assert(Number.isSafeInteger(runs) && runs >= 5);
@@ -14,9 +14,13 @@ const core = await loadCore(readFileSync("page/engine.wasm"));
 const schema = readFileSync(`${folder}/schema.json`, "utf8");
 console.log(`${runs} runs after ${warm} warmups, median µs per stream`);
 console.log("plan rule edges lines native wasm steps words");
-for (const plan of ["straight", "winding"]) compare(plan);
+for (const plan of ["straight", "winding"]) compare(plan, clearance);
+compare("survey", [
+  "fall_drawn", "fall_over", "within_five", "within_hundred", "bump_drawn",
+  "tilt_sample", "both_sample", "rise_max", "rise_width",
+]);
 
-function compare(plan) {
+function compare(plan, files) {
   const cases = [];
   for (const [size, count] of [[16, 128], [256, 16], [4096, 2]]) {
     for (const lines of [1, 8]) {
@@ -27,16 +31,24 @@ function compare(plan) {
           const id = name + i;
           const at = Array.from({ length: per + 1 }, (_, j) => {
             const k = per * i + j;
+            if (plan === "survey") {
+              // A steeper stretch at the head, then a steady fall. Keep
+              // the same height on both copies of a join between lines.
+              const extra = [89, 27, 0, 0, 0, 0, 0, -27, -89][k] ?? 0;
+              const height = extra - 134 * k;
+              const width = Math.round(8000 + 2000 * Math.sin(k / 4));
+              return [6000 * k, right ? width : 0, right ? height - 60 : height];
+            }
             // The foot stays inside a straight opposite bank. Each left
             // edge has affine clearance and its turns are all drawn. The
             // old loop can answer all five questions on this control.
             if (plan === "straight") {
               const north = right ? -14000 : 1000 * Math.min(k % 16, 16 - k % 16);
-              return [6000 * k + (right ? (k === 0 ? -1700 : 1700) : 0), north];
+              return [6000 * k + (right ? (k === 0 ? -1700 : 1700) : 0), north, 0];
             }
             const north = Math.round(2000 * Math.sin(k / 18) + (right ? 18000 + 5000 * Math.cos(k / 13) : 0));
             const east = 6000 * k + (right && k > 0 && k < size ? 1700 : 0);
-            return [east, north];
+            return [east, north, 0];
           });
           bank.push({ id, geometry: at });
           return id;
@@ -65,6 +77,10 @@ function compare(plan) {
         if (file.startsWith("along")) control.set(key, answers);
         else assert.deepEqual(answers, control.get(key), key);
       }
+      // Eight edges fall 1,250 mm. Exactly 5 m leaves about 0.514
+      // of the last edge (196 mm of fall) outside the window.
+      if (file === "fall_drawn") assert.equal(expected.findings[0].measured, 1250);
+      if (file === "fall_over" || file === "within_five") assert.equal(expected.findings[0].measured, 1149);
       const map = openMap(core, schema, input);
       const samples = [];
       for (let i = 0; i < warm + runs; i++) {

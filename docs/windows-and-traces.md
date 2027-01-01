@@ -1,9 +1,11 @@
 # Windows and traces
 
-**A design, not built.** It extends [a value all along a line](geometry.md#a-value-all-along-a-line).
-The code under "after" does not compile yet. The code under "before" does.
+**Accepted and being built.** All three words extend [a value all along a line](geometry.md#a-value-all-along-a-line).
+The examples marked "after" need the new words. Those marked "before" work today.
 
-Two questions have no good answer today.
+For a chute, start with the [Python recipes](geometry.md#how-far-does-a-chute-fall-over-exactly-5-m).
+
+Two questions led to this design.
 
 1. **How steep is any 5 m of a chute?** `rate_at` and `max_rate` look at one
    edge. Two survey points 10 cm apart, one of them 2 cm too high, turn a 20 %
@@ -38,12 +40,13 @@ profiles without a change, and no new unit appears.
 ## Is there something simpler?
 
 For the window, nearly. An exact loop needs no new word, and for a line of 256
-edges it takes 0.13 ms. Speed alone does not justify a word. These do.
+edges it took 0.26 ms natively. Speed alone does not justify a word. These do.
 
 - **The loop that people write first is wrong.** It goes from each drawn place
   to the first drawn place at least 5 m on. On the timing map below it finds a
-  fall of 1,250 mm where no 5 m falls more than 1,149 mm. That is 9 % too much.
-  With "at most 5 m" it finds too little and passes.
+  fall of 1,250 mm where the greatest fall over 5 m rounds to 1,149 mm. That is 9 % too much.
+  Stopping at the last drawn place within 5 m gives just 1,054 mm and
+  passes a limit of 1,100 mm.
 - **The exact loop has to start at each bend and also 5 m before each bend.**
   Without the second half it misses windows that end at a bend.
 - Among equal windows the loop points at the one it meets first, which need not
@@ -52,7 +55,7 @@ edges it takes 0.13 ms. Speed alone does not justify a word. These do.
 For the tilt, a loop over `width.readings()` is close. It misses a worst place
 that lies between two readings. Of 200,000 random stretches between rims 40 to
 80 cm apart, the worst case read 10.9 % where the tilt was 12.0 %. So
-`along_ratio` comes last, and can wait for the first rule on tilt.
+`along_ratio` comes last.
 
 For "both at once" a loop has no good answer. It would have to work out where
 each profile crosses its limit.
@@ -69,33 +72,32 @@ Two simpler ideas do not work.
 Each number is microseconds for one judgement with one line on each side.
 The maps have surveyed heights, drawn places about 0.67 m apart and a fall of
 about 20 %. The loops are those of this page, returning a `Measured` and with
-limits that suit the map. The native example behind `make bench-along` and the
-page's host ran them, with 11 timed runs after three warmups. A local copy of
-that bench's driver made the maps. [Step 1](#order-of-work) adds it. The table has the median of three or four such passes. Single passes came out up to twice
-as long, so read small differences as noise. Steps do not vary.
+limits that suit the map. Run `make bench-along` and read the `survey`
+rows with one line per bank. The [driver](../bench/along/run.mjs) compares
+every page report with the native report. Times are medians of 11 runs after
+three warmups on each host. Steps count one judgement.
 
 | Question, by hand | 16 edges, native / page | 256 edges | 4,096 edges | Steps at 4,096 |
 | --- | ---: | ---: | ---: | ---: |
-| Fall over 5 m, drawn places only (wrong) | 7 / 8 | 36 / 31 | 530 / 500 | 64,842,835 |
-| Fall over 5 m, exact | 10 / 9 | 130 / 80 | 2,400 / 1,500 | 391,733,350 |
-| Fall within 5 m, exact | 16 / 16 | 240 / 220 | 4,100 / 4,000 | 689,558,883 |
-| Fall within 100 m, exact | 13 / 13 | 570 / 670 | 15,000 / 18,000 | 859,653,401 |
-| Spike against 200 mm on each side | 9 / 11 | 78 / 51 | 1,400 / 970 | 227,212,623 |
-| Tilt at the readings (can miss) | 14 / 22 | 130 / 120 | 2,300 / 1,900 | 291,294,022 |
-| Steep and narrow, sampled (can miss) | 8 / 8 | 140 / 120 | 2,500 / 2,200 | 404,978,748 |
+| Fall over 5 m, drawn places only (wrong) | 26 / 15 | 76 / 59 | 777 / 931 | 145,762,160 |
+| Fall over 5 m, exact | 34 / 30 | 258 / 215 | 4,946 / 3,790 | 391,675,136 |
+| Fall within 5 m, exact | 34 / 48 | 414 / 479 | 7,836 / 6,982 | 689,558,803 |
+| Fall within 100 m, exact | 21 / 18 | 1,182 / 1,267 | 32,590 / 30,910 | 859,653,361 |
+| Spike against 200 mm on each side | 27 / 20 | 193 / 109 | 2,752 / 2,684 | 227,212,607 |
+| Tilt at the readings (can miss) | 36 / 25 | 330 / 247 | 4,159 / 4,433 | 291,311,847 |
+| Steep and narrow, sampled (can miss) | 33 / 23 | 262 / 207 | 6,547 / 4,958 | 417,607,540 |
 
-Nothing was prototyped. Two rules with today's words do the same work as the
-new ones, so they give the cost to expect.
+Two rules with today's words give an estimate of the cost of the new words.
 
 | Stands in for | Rule | 16 edges, native / page | 256 edges | 4,096 edges | Steps at 4,096 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `change_over(w).min()` | `height_above(a, b).max()`, which merges two sets of bends | 7 / 9 | 31 / 34 | 430 / 480 | 2,449,935 |
-| Opening both profiles of a tilt | `height_above(a, b).max()` and `paired_gap(a, b).min()` | 11 / 13 | 77 / 89 | 1,200 / 1,300 | 4,894,775 |
+| `change_over(w).min()` | `height_above(a, b).max()`, which merges two sets of bends | 9 / 20 | 43 / 77 | 795 / 1,345 | 2,449,935 |
+| Opening both profiles of a tilt | `height_above(a, b).max()` and `paired_gap(a, b).min()` | 33 / 29 | 193 / 212 | 2,921 / 2,924 | 4,894,777 |
 
-- **Time.** On 4,096 edges expect a window about five times as fast natively and
-  three times on a page. At 16 edges there is little to gain. For a tilt expect
-  less than twice as fast.
-- **Steps.** Expect about a hundredth. Each word costs 5,000 steps, and the exact
+- **Time.** On 4,096 edges the merge took about a sixth of the time of the
+  exact window loop natively and a third on a page. Opening both profiles
+  took about two thirds of the time of the tilt loop on either host.
+- **Steps.** The merge took about one step for every 160 of the exact loop. Each word costs 5,000 steps, and the exact
   window takes 19 words for each edge. A rule has [`STEPS`](../host/src/lib.rs) for a
   map and `STEPS_EACH` more for each thing. With the exact loop a line of about 1,000
   edges spends its own `STEPS_EACH`. Eighteen lines of 4,096 edges stop the rule.
@@ -207,8 +209,8 @@ short window is where a spike looks like a cliff again.
   profile has length zero and still answers `min`, `max`, `at` and `mean`.
 - If the stretch is shorter there is no verdict, `too_short`. To judge a short
   chute as a whole, write `line.change_over(min(m(5), line.length()))`.
-- **Use that form in examples too.** Map positions lie on a grid of about 0.1 mm.
-  A chute drawn from 0 to 5 m measures 4,999.97 mm, so a window of 5 m does not
+- **Watch the grid in examples.** Map positions lie on a grid of about 0.1 mm.
+  A chute drawn 5 m east at 51° north measures 4,999.97 mm, so a window of 5 m does not
   fit. Today `first(m(5))` gives no verdict on it for the same reason.
 - `line.first(m(10)).change_over(m(5))` has the windows that lie in the first
   10 m. `line.change_over(m(5)).first(m(10))` has those that *start* there.
@@ -356,7 +358,7 @@ exactly 1 m it is a change of only 20 cm.
 Today's words answer it, exactly. Start at each bend and at `w` before each bend,
 and take the lowest place of that slice.
 
-**Before, and after.** In Python:
+**With today's words.** In Python:
 
 ```python
 line = heights(chute)
@@ -416,7 +418,7 @@ Ok(measured(worst).at(line.at(top)?.at))
 - **On a line that only falls** it equals the greatest fall over exactly `w`. Then
   use `change_over`.
 - **The cost** grows with the edges in a window. With 5 m and with 100 m it took
-  4 and 15 ms on 4,096 edges. If a real rule runs out of steps, build
+  7.8 and 32.6 ms natively on 4,096 edges. If a real rule runs out of steps, build
   `along_within(profile, how, w)`. It returns one reading with the two places, in
   linear time, with a queue that holds the lowest bends of the current window.
   A trial of that in plain Python agreed with brute force on 400 random lines.
@@ -830,10 +832,10 @@ with two gaps each need a rule that asks for it.
 
 ## To decide
 
-1. **No 5 m window on a chute of 4.99 m: a gap?** This page says yes, and gives
-   `min(m(5), line.length())` to those who want the whole chute judged. The other choice is to
-   do that silently. Then a chute of 20 cm is judged over 20 cm, and the spike is back.
-2. **Is the step from 2 to 3 worth a split?** It keeps each pull request small, and leaves
-   Python authors without the word for the time between.
-3. **The names.** `change_over` says that it is signed and a length. `slope_over` would promise
-   a slope, which this does not return.
+Eddie accepted these decisions.
+
+1. A window that does not fit gives a gap, `too_short`. Use
+   `min(m(5), line.length())` to judge a shorter chute in full.
+2. Steps 2 and 3 stay separate. The engine and Rust come first, then Python and TypeScript.
+3. Keep `along_change`, `along_stretches` and `along_ratio` and their library names.
+   In particular, `change_over` returns a signed length.

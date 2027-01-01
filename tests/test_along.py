@@ -57,6 +57,20 @@ def test_height_is_weighted_by_length_and_only_unknown_where_needed() -> None:
         on.close()
 
 
+def test_five_meters_on_the_drawing_can_be_too_short_for_a_window() -> None:
+    run = [[*position(2, 51, meters(x), mm(0)), z] for x, z in [(0, 800), (5, 0)]]
+    on = Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": run}]})
+    try:
+        [chute] = _lines()
+        line = heights(chute)
+        assert round(line.length().count("mm"), 2) == 4999.97
+        with pytest.raises(NoVerdict):
+            line.at(meters(5))
+        assert line.at(min(meters(5), line.length())).value == mm(0)
+    finally:
+        on.close()
+
+
 def _draw(name: str, *xy: tuple[float, float]) -> dict[str, object]:
     # Near the date line, with no coordinates shared between the banks of the bend.
     at = [position(179.99999, 42, meters(x), meters(y)) for x, y in xy]
