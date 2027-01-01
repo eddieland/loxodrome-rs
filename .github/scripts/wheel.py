@@ -86,6 +86,11 @@ def main() -> None:
     settings = source.with_suffix(".toml")
     settings.write_text(re.sub(r"trial = true", "trial = false", settings.read_text()))
     assert "stopped" in lox("judge", "--text", status=1)
+    # No release is built with the feature flat-maps.
+    Path("lawn").mkdir()
+    flat = 'name = "lawn"\nversion = 1\ncrs = { flat = "mower", resolution = "1 mm" }\n'
+    Path("lawn/schema.toml").write_text(flat + '[kind.Post]\nabout = "It stands in the lawn."\n')
+    assert "Flat maps are not built yet" in lox("check", "lawn", "--text", status=2)
     print(f"loxodrome {package.version} on {sys.version}")
 
 

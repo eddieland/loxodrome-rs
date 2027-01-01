@@ -113,6 +113,8 @@ exit code.
 - Slopes, areas and heights in [`tests/test_rust_units.py`](../tests/test_rust_units.py),
   on every map of the park, and `schema-change` to other units of a slope.
 - `layout`, `describe` and `types` on six schemas.
+- A flat frame, which nothing opens yet, in `judge`, `replay`, `describe`, `types`,
+  `explain`, `find`, `report` and `schema-change`, and in a kept run.
 - Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
   which pass, fail with a reason or skip without a number, judge pairs and
   round to a step, with `--record-skips` in the report, its pages and `replay`.
@@ -180,6 +182,9 @@ every other case the Python code is right.
 | A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | handed over, or refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
 | `profile` of a folder with only compiled rules | says that the folder has no rules | says that `lox profile` takes rules in Python | Exit 2 in both. To install `lox` would not help. No name is in the words, as `--share` and `--anonymous` promise |
+| `judge` on a schema with a flat frame | a `set aside` line for each rule in Python, then `target/try/FOLDER/schema.json:` and the refusal | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | Python meets it first while it compiles, and then in the layout that it wrote. The sentence and exit 2 are the same |
+| `report` on a schema with a flat frame | `target/try/FOLDER/schema.json:` and the refusal. With rules in Python `FOLDER/rules/x.py:` and the line | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | As for `judge`. Exit 2 in both |
+| `explain` on a schema with a flat frame | exit 3, or 2 with a rule in Python | exit 3 | Python cannot build such a rule, so it does not come to the map. With modules both say `Map refused` |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |

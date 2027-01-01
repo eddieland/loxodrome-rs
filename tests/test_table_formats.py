@@ -6,6 +6,7 @@ import re
 import struct
 import subprocess
 import sys
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,125 @@ def test_separated_coordinates_across_slices() -> None:
         open_map(schema, post=Table(_native("point", points, crs="EPSG:3857"), crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="post.geometry.*edges"):
         open_map(schema, post=_native("point", points, edges="spherical"))
+
+
+def test_posts_past_the_first_8192_rows_keep_their_own_places() -> None:
+    count = 8194
+    xy = pa.struct([pa.field(name, pa.float64(), nullable=False) for name in "xy"])
+    points = pa.array([(i / 1e6, -i / 1e6) for i in range(count)], type=xy)
+    wkb = pa.array([struct.pack("<BIdd", 1, 1, i / 1e6, -i / 1e6) for i in range(count)])
+    for data in (
+        _native("point", points),
+        _native("point", pa.chunked_array([points.slice(0, 5000), points.slice(5000)])),
+        pa.table({"id": range(count), "geometry": wkb}),
+    ):
+        with closing(open_map(schema, post=Table(data, crs="OGC:CRS84"))) as on:
+            assert not on.findings
+            assert len(core.things(schema.kinds.index(schema.module.Post))) == count
+            for i in (0, 4999, 5000, 8191, 8192, 8193):
+                place = core.place_on(i, 0)
+                assert core.id_of(i) == str(i)
+                assert (core.place_lon_ndeg(place), core.place_lat_ndeg(place)) == (i * 1000, -i * 1000)
+
+
+def test_arrow_drawings_are_read_in_blocks_of_8192_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.ext import _arrow
+
+    read = []
+    geometry = _arrow.geometry
+
+    def spy(data: Any, kind: Any, table: Table, offset: int = 0) -> Any:
+        read.append((offset, len(data)))
+        return geometry(data, kind, table, offset)
+
+    monkeypatch.setattr(_arrow, "geometry", spy)
+    data = pa.table({"id": range(8194), "geometry": [point] * 8194})
+    with closing(open_map(schema, post=Table(data, crs="OGC:CRS84"))) as on:
+        assert not on.findings
+    assert read == [(0, 8192), (8192, 2)]
+
+
+def test_a_chunk_for_each_row_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.ext import _arrow
+
+    class Unsliced:
+        """Slicing a table walks all chunks before the cut, again for each block."""
+
+        def __init__(self, data: Any) -> None:
+            self.data = data
+
+        def __getattr__(self, name: str) -> Any:
+            assert name != "slice", "cut the whole table once for each block"
+            return getattr(self.data, name)
+
+        def __getitem__(self, name: str) -> Any:
+            return self.data[name]
+
+    as_table = _arrow.as_table
+    monkeypatch.setattr(_arrow, "as_table", lambda *args: Unsliced(as_table(*args)))
+    xy = pa.struct([pa.field(name, pa.float64(), nullable=False) for name in "xy"])
+    data = _native("point", pa.array([(i / 1e6, 0.0) for i in range(8194)], type=xy))
+    single = pa.Table.from_batches(data.to_batches(max_chunksize=1))
+    assert single["geometry"].num_chunks == 8194
+    with closing(open_map(schema, post=single)) as on:
+        assert not on.findings
+        assert [core.place_lon_ndeg(core.place_on(i, 0)) for i in range(8194)] == [i * 1000 for i in range(8194)]
+
+
+@pytest.mark.parametrize("lengths", [[7], [3, 3, 1], [1] * 7, [0, 5, 0, 2, 0], [4, 3], [2, 5]])
+def test_blocks_keep_every_row_and_the_declarations(lengths: list[int]) -> None:
+    from loxodrome.ext._arrow import blocks
+
+    rows = pa.array(range(sum(lengths)))
+    starts = [sum(lengths[:i]) for i in range(len(lengths))]
+    column = pa.chunked_array([rows.slice(at, n) for at, n in zip(starts, lengths)], type=rows.type)
+    layout = pa.schema([pa.field("n", rows.type, metadata={"unit": "m"})], metadata={"geo": "{}"})
+    data = pa.Table.from_arrays([column], schema=layout)
+    for size in range(1, 9):
+        cut = list(blocks(data, "n", size))
+        assert [len(one) for one in cut] == [min(size, 7 - at) for at in range(0, 7, size)]
+        assert [n for one in cut for n in one["n"].to_pylist()] == list(range(7))
+        assert all(one.schema.equals(layout, check_metadata=True) for one in cut)
+
+
+_LINE = [(0.0, 0.0), (0.00001, 0.0)]
+_RING = [(0.0, 0.0), (0.00001, 0.0), (0.0, 0.00001), (0.0, 0.0)]
+
+
+def _wkb_line(coords: Sequence[tuple[float, ...]]) -> bytes:
+    flat = [v for vertex in coords for v in vertex]
+    return struct.pack(f"<BII{len(flat)}d", 1, 1002 if len(coords[0]) == 3 else 2, len(coords), *flat)
+
+
+@pytest.mark.parametrize("null_before", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "good", "bad", "z", "why"),
+    [
+        ("chute", _wkb_line(_LINE), b"short", None, "invalid WKB"),
+        ("chute", _wkb_line([(*v, 0.0) for v in _LINE]), _wkb_line(_LINE), "m", "expected XYZ, got XY"),
+        ("chute", _wkb_line(_LINE), _wkb_line([(*v, 0.0) for v in _LINE]), None, "Z differs from declaration"),
+        ("chute", _wkb_line(_LINE), _wkb_line([(0.0, 0.0), (181.0, 0.0)]), None, "longitude outside"),
+        ("chute", _LINE, _LINE[:1], None, "fewer than 2 positions"),
+        ("chute", _LINE, [(0.0, 0.0), (181.0, 0.0)], None, "longitude outside"),
+        ("chute", _LINE, [(0.0, 0.0), None], None, "null geometry or vertex"),
+        ("pit", [_RING], [[*_RING[:3], (0.0, 0.00002)]], None, "ring must close"),
+        ("pit", [_RING], [_RING, _RING], None, "empty polygon or hole"),
+    ],
+)
+def test_a_bad_drawing_past_the_first_8192_rows_names_its_source_row(
+    kind: str, good: Any, bad: Any, z: Any, why: str, null_before: bool
+) -> None:
+    drawings = [good] * 8192 + [None if null_before else good, bad, good]
+    storage = pa.binary()
+    encoding = "wkb"
+    if not isinstance(good, bytes):
+        storage = pa.list_(pa.struct([(name, pa.float64()) for name in "xy"]))
+        encoding = "linestring"
+        if kind == "pit":
+            storage, encoding = pa.list_(storage), "polygon"
+    data = _native(encoding, pa.array(drawings, type=storage))
+    with pytest.raises(SchemaError, match=f"{kind}.geometry row 8193: .*{why}"):
+        open_map(schema, **{kind: Table(data, z=z)})
 
 
 @pytest.mark.parametrize("height", [0.001, 0.0005])

@@ -22,6 +22,7 @@ from struct import pack
 from typing import Any
 
 import pytest
+from loxodrome.rules import core
 
 from tests.test_pairs import LOOP, ONCE, PAIR
 
@@ -291,6 +292,102 @@ def test_schemas(mill: Pair, park: Pair) -> None:
             mill.same(f"{form} bare", 2)
         for folder in (".", *SCHEMAS):
             mill.same(f"{command} {folder}", 0)
+
+
+def _flat(pair: Pair) -> None:
+    schema = (pair.python / "schema.toml").read_bytes()
+    assert schema.count(b'crs = "OGC:CRS84"') == 1
+    pair.write("schema.toml", schema.replace(b'"OGC:CRS84"', b'{ flat = "mower", resolution = "1 mm" }'))
+
+
+def test_no_command_calls_a_flat_frame_longitude_and_latitude(tmp_path: Path) -> None:
+    pair = _mill(tmp_path)
+    _flat(pair)
+    for line, name in (
+        ("describe .", "describe"),
+        ("--json describe .", "describe"),
+        ("types .", "types"),
+        ("--json types .", "types"),
+        ("--text layout .", "layout --text"),
+    ):
+        pair.same(line, 2)
+        said = rust(*line.split(), cwd=pair.rust, code=2)
+        assert f'the flat frame "mower". lox {name} cannot say what its positions mean yet' in said.stderr
+        assert "longitude" not in said.stdout.lower()
+    for line in ("layout .", "--json layout ."):
+        assert json.loads(pair.same(line, 0))["crs"] == {"flat": "mower", "resolution_um": 1000}
+
+
+def test_no_command_judges_a_flat_schema(tmp_path: Path) -> None:
+    """Python refuses while it compiles, so the words around the refusal differ."""
+    pair = _mill(tmp_path)
+    pair.same("judge . --map map.json --keep run.lox", 4)
+    _flat(pair)
+    layout = pair.same("layout .", 0).encode()
+    (tmp_path / "built").mkdir()
+    shutil.copy(pair.rust / "rules/bin_fill.wasm", tmp_path / "built")
+    (tmp_path / "built/schema.json").write_bytes(layout)
+    python = subprocess.run([LOX, "judge", ".", "--map", "map.json"], cwd=pair.python, capture_output=True, text=True)
+    here = rust("judge", ".", "--map", "map.json", cwd=pair.rust, code=2)
+    built = rust("judge", str(tmp_path / "built"), "--map", "map.json", cwd=pair.rust, code=2)
+    for done in (python, here, built):
+        assert done.returncode == 2 and not done.stdout
+        assert 'the flat frame "mower". Flat maps are not built yet' in done.stderr
+        assert "Rebuild" not in done.stderr
+    # A run that only the test opening of docs/flat-maps.md can keep.
+    head, _, packed = (pair.rust / "run.lox").read_bytes().partition(b"\n")
+    manifest, body = json.loads(head), zlib.decompress(packed)
+    first = manifest["parts"][0]
+    assert first["name"] == "schema"
+    body = layout + body[first["bytes"] :]
+    first.update(bytes=len(layout), digest=core.digest(layout))
+    pair.write("flat.lox", json.dumps(manifest, separators=(",", ":")).encode() + b"\n" + zlib.compress(body))
+    pair.same("replay flat.lox", 2)
+    pair.same("--json replay flat.lox", 2)
+    assert "Flat maps are not built yet" in rust("replay", "flat.lox", cwd=pair.rust, code=2).stderr
+    for line in ("explain bin.fill/B flat.lox", "report flat.lox --out page.html"):
+        for form in (line, f"--json {line}"):
+            pair.same(form, 2)
+        assert "Flat maps are not built yet" in rust(*line.split(), cwd=pair.rust, code=2).stderr
+    assert not (pair.rust / "page.html").exists()
+
+
+def test_no_command_looks_into_a_flat_schema(tmp_path: Path) -> None:
+    pair = _mill(tmp_path)
+    pair.write("round.toml", (pair.python / "schema.toml").read_bytes())
+    _flat(pair)
+    # Both read the same module here. Python would refuse a source while it builds that.
+    shutil.rmtree(pair.python / "rules")
+    shutil.copytree(pair.rust / "rules", pair.python / "rules")
+    unknown, closed = "cannot say what its positions mean yet", "Flat maps are not built yet"
+    for line, code, words in (
+        ("explain bin.fill/B . --map map.json", 3, closed),
+        ("explain bin.fill/B . --map map.json --rule rules/bin_fill.wasm", 3, closed),
+        ("explain schema.duplicate_id/B/bin/1@id . --map map.json", 3, closed),
+        ("find . Bin", 2, closed),
+        ("find . --words full", 2, closed),
+        ("find . --unused", 2, closed),
+        # One of them would say that nothing changed from one frame to the other.
+        ("schema-change . round.toml", 2, unknown),
+        ("schema-change round.toml .", 2, unknown),
+        ("schema-change round.toml schema.toml", 2, unknown),
+        ("schema-change . .", 2, unknown),
+    ):
+        for form in (line, f"--json {line}"):
+            pair.same(form, code)
+        said = rust(*line.split(), cwd=pair.rust, code=code)
+        assert (
+            f'The schema mill uses the flat frame "mower". {"lox schema-change " if words == unknown else ""}{words}'
+            in (said.stdout + said.stderr)
+        )
+    pair.same("schema-change round.toml round.toml", 0)
+    line = "report . --map map.json --out page.html".split()
+    python = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
+    other = rust(*line, cwd=pair.rust, code=2)
+    assert python.returncode == 2 and closed in other.stderr and not python.stdout and not other.stdout
+    # Python writes the layout first and names that.
+    assert python.stderr.replace("target/try/schema.json", "schema.toml") == other.stderr
+    assert not (pair.python / "page.html").exists() and not (pair.rust / "page.html").exists()
 
 
 def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:

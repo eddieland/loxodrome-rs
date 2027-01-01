@@ -13,6 +13,10 @@ crate-type = ["cdylib"]
 doctest = false
 test = false
 
+[features]
+# Only for tests, see the engine.
+flat-maps = ["loxodrome-engine/flat-maps", "loxodrome-host/flat-maps", "loxodrome-profile/flat-maps"]
+
 [dependencies]
 loxodrome-digest = { path = "../digest" }
 loxodrome-compiler = { path = "../compiler" }

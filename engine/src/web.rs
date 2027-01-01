@@ -113,10 +113,6 @@ fn answer<T: serde::Serialize>(said: Result<T, String>) -> *mut u8 {
   reply(&text.unwrap_or_default())
 }
 
-fn on_map<T>(call: impl FnOnce(&mut Map) -> Result<T, String>) -> Result<T, String> {
-  with(|session| call(session.map_mut().ok_or("no map is open")?))
-}
-
 /// The calls of the Python build that take or give a text, by name. Each takes
 /// one text and one number.
 ///
@@ -139,7 +135,7 @@ unsafe extern "C" fn text_call(
       answer(map.map(|map| with(|session| session.hold_map(map))))
     }
     "fatal" => answer(two(&given).map(|[layout, data, error]: [String; 3]| rows::refused(&layout, &data, &error))),
-    "edit" => answer(on_map(|map| rows::edit(map, &given))),
+    "edit" => answer(with(|session| session.edit(&given))),
     "validation" => answer(crate::session::validation(&given)),
     "missing_tables" => answer(two(&given).map(crate::session::missing_tables)),
     #[cfg(feature = "pieces")]
