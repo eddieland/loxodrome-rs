@@ -1,6 +1,7 @@
 """Compare the answers of this checkout with those of the last release, where tests/same_answers.py does not look.
 
     make since-release
+    make since-release first=1000   # Other maps, from this seed on.
 
 It takes the last stable release from PyPI with uv. Both judge the Python rules of tests/park on the same random maps:
 whole, in a kept run, after live edits, and from Arrow tables longer than one block.
@@ -40,9 +41,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PARK = Path("tests/park")
 TURN, POLE = 180_000_000_000, 90_000_000_000
 HOMES = [(0, 0), (-TURN, 0), (TURN - 7, 10**10), (0, POLE), (77_000_000_000, 1000 - POLE), (5, 48_000_000_000)]
+FAR = [30 * 10**9, 30 * 10**9]
 # Nanodegrees. A metre is about 9000 of them at the equator, so many distances tie or nearly tie.
 STEPS = [0, 1, 2, 4491, 4492, 8983, 8984, 13474, 17966, 26949]
-KEPT = ["slide.gap", "frame.posts", "post.near", "chute.band", "chute.grade", "walk.pace"]
+KEPT = ["slide.gap", "frame.posts", "post.near", "chute.band", "chute.ends", "chute.grade", "walk.pace"]
 # Rows of an Arrow table that open_map reads at a time.
 BLOCK = 8192
 SHOWN = 5
@@ -58,13 +60,14 @@ EXPECTED = {
 Rows = dict[str, Any]
 
 
-def random_map(r: random.Random) -> Rows:
-    home, doubt = r.choice(HOMES), r.choice([0, 0.2])  # Half of the maps say everything.
+def random_map(r: random.Random, home: tuple[int, int]) -> Rows:
+    doubt = r.choice([0, 0.2])  # Half of the maps say everything.
 
     def at() -> list[int]:
         x, y = (r.choice(STEPS) * r.choice([1, -1]) for _ in "xy")
-        lat = home[1] + y
-        return [(home[0] + x + TURN) % (2 * TURN) - TURN, 2 * POLE - lat if lat > POLE else lat]
+        # A place beyond a pole comes back, and a pole has longitude 0.
+        lat = max(-2 * POLE - home[1] - y, min(2 * POLE - home[1] - y, home[1] + y))
+        return [0 if abs(lat) == POLE else (home[0] + x + TURN) % (2 * TURN) - TURN, lat]
 
     def line(*heights: int | None) -> Callable[[], Any]:
         return lambda: [at() + ([r.choice(heights)] if heights else []) for _ in range(r.choice([2, 2, 3, 5]))]
@@ -74,10 +77,12 @@ def random_map(r: random.Random) -> Rows:
 
     lost = one("gone", "gone", "N0")
 
-    def links(kind: str, most: int) -> Callable[[], Any]:
+    def links(kind: str, least: int, most: int) -> Callable[[], Any]:
         """Ids with repeats. In doubt some are on no map or belong to another kind."""
         known = one(*(name(kind, i) for i in range(3)))
-        return lambda: [(lost if r.random() < doubt else known)() for _ in range(r.randrange(most))]
+        return lambda: [
+            (lost if r.random() < doubt else known)() for _ in range(r.randrange(0 if doubt else least, most))
+        ]
 
     def name(kind: str, i: int) -> str:
         return f"{kind}{i}" + "/@%" * (i == 1)
@@ -94,7 +99,7 @@ def random_map(r: random.Random) -> Rows:
 
     corners = ["old", "new", "newest"]
     ages = one("all", "toddlers", None)
-    frame = {"posts": links("P", 4), "corner": one(None, None, *corners), "age_group": ages}
+    frame = {"posts": links("P", 0, 4), "corner": one(None, None, *corners), "age_group": ages}
     flag, kerb = one(True, False), one("K0", "K1/@%", "K2")
     tables = {
         "corner": [{"id": k, "part_of": of} for k, of in zip(corners, [None, *corners])],
@@ -113,7 +118,14 @@ def random_map(r: random.Random) -> Rows:
         ),
         "kerb": rows("K", 4, line(0, None)),
         "walk": rows(
-            "W", 5, line(), pace=one(4, 5, 6, 100, 101), beside=links("W", 4), left=kerb, right=kerb, kerb=links("K", 3)
+            "W",
+            5,
+            line(),
+            pace=one(4, 5, 6, 100, 101),
+            beside=links("W", 0, 4),
+            left=kerb,
+            right=kerb,
+            kerb=links("K", 1, 3),
         ),
         "permit": rows("Q", 4, None, signed=flag),
     }
@@ -122,6 +134,7 @@ def random_map(r: random.Random) -> Rows:
     for _, row in things(tables):
         if "geometry" in row and r.random() < doubt / 3:
             row["geometry"] = [1]
+    tables.get("post", []).append({"id": "far", "geometry": FAR})
     return {"crs": "OGC:CRS84", "units": {"pit": {"depth": "mm"}, "net": {"tested_with": "kg"}}, **tables}
 
 
@@ -129,11 +142,19 @@ def things(rows: Rows) -> list[tuple[str, Rows]]:
     return [(k, row) for k, v in rows.items() if isinstance(v, list) for row in v]
 
 
-def edit(r: random.Random, rows: Rows, refused: set[str]) -> tuple[Rows, Rows]:
+def edit(r: random.Random, home: tuple[int, int], rows: Rows, refused: set[str], turn: int) -> tuple[Rows, Rows]:
     """A live edit, and the rows after it. A row that was refused goes last when it is given again."""
     rows, change = deepcopy(rows), {"crs": rows["crs"], "units": rows["units"]}
-    gone = r.random() < 0.6
-    if not (left := [x for x in things(rows) if not gone or x[0] in ["post", "kerb", "walk"]]):
+    if turn == 0:  # The far post comes into reach of rows that never read it.
+        near = {"id": "far", "geometry": list(home), "age_group": "all"}
+        posts = [near if row["id"] == "far" else row for row in rows.get("post", [near])]
+        return change | {"post": [near]}, rows | {"post": posts}
+    if turn == 1:  # Only the links of a new slide reach the post.
+        new = {"id": "late", "geometry": [FAR, [FAR[0], FAR[1] + 9000]], "posts": ["P0", "P0"], "corner": None}
+        return change | {"slide": [new]}, rows | {"slide": [*rows.get("slide", []), new]}
+    gone = r.random() < 0.3
+    left = [x for x in things(rows) if not gone or x[0] in ["post", "kerb", "walk"]]
+    if not left:
         return change, rows
     kind, row = r.choice([x for x in left if not gone and x[1]["id"] in refused] or left)
     i = rows[kind].index(row)
@@ -141,38 +162,48 @@ def edit(r: random.Random, rows: Rows, refused: set[str]) -> tuple[Rows, Rows]:
     # Alone in its edit, a row that others name is the only reason to judge them again.
     if gone:
         return change | {"removed": [row["id"]]}, rows
-    other = next((x for k, x in things(random_map(r)) if k == kind), row) | {"id": row["id"]}
+    other = next((x for k, x in things(random_map(r, home)) if k == kind), row) | {"id": row["id"]}
     rows[kind].insert(len(rows[kind]) if row["id"] in refused else i, other)
     return change | {kind: [other]}, rows
 
 
 def long_table(r: random.Random, n: int) -> tuple[str, Any, dict[int, str]]:
-    """Posts, or chutes with heights, in many chunks as WKB or GeoArrow, and the axis that is bad in each bad row."""
+    """Posts, chutes with heights or pits in many chunks, as WKB or GeoArrow, and the bad axis of each bad row."""
     pa = import_module("pyarrow")  # Only the environment of make since-release has it.
-    line, form = n % 2 == 1, ["wkb", "struct", "list"][n // 2 % 3]
-    spots = [[i % 90 * 1e-5 + r.choice([0, 2e-6]), i // 90 * 1e-5] for i in range(BLOCK + 1 + r.randrange(BLOCK))]
-    bad = {i: r.choice(["longitude", "latitude"]) for i in r.sample(range(len(spots)), r.choice([0, 0, 0, 1, 2, 5]))}
+    deep, form = n % 3, ["wkb", "struct", "list"][n // 3 % 3]
+    kind, shape = [("post", "point"), ("chute", "linestring"), ("pit", "polygon")][deep]
+    spots = [[i % 90 * 1e-5 + r.choice([0, 2e-6]), i // 90 * 1e-5] for i in range(BLOCK + 9 + r.randrange(BLOCK))]
+    # In every fourth table the first block is good.
+    some = r.sample(range(BLOCK, len(spots)), r.choice([1, 2, 5])) if n % 4 == 3 else []
+    some = some or r.sample(range(len(spots)), r.choice([0, 0, 0, 1, 2, 5]))
+    bad = {i: r.choice(["longitude", "latitude"]) for i in some}
     for i, axis in bad.items():
         spots[i][axis == "latitude"] = r.choice([181.0, float("nan")])
-    rows = [[[*p, r.randrange(9) * 1.0], [1e-3, 1e-3, r.randrange(99_000) * 1.0]] if line else [p] for p in spots]
-    names, double = "xyz" if line else "xy", pa.float64()
+    to, by = [1e-3, 1e-3], [1e-3, 0.0]
+    cells: list[Any] = [[p] for p in spots]
+    if kind == "chute":
+        cells = [[[*p, r.randrange(9) * 1.0], [*to, r.randrange(99_000) * 1.0]] for p in spots]
+    elif kind == "pit":
+        cells = [[to, p, by, to] for p in spots]
+    names, double = "xyz" if kind == "chute" else "xy", pa.float64()
     storage, meta = pa.binary(), {}
     if form == "wkb":
-        head = [1, 1002, 2] if line else [1, 1]
-        cells: list[Any] = [struct.pack(f"<B{len(head) - 1}I{len(sum(c, []))}d", *head, *sum(c, [])) for c in rows]
+        head = [[1], [1002, 2], [3, 1, 4]][deep]
+        cells = [struct.pack(f"<B{len(head)}I{len(sum(c, []))}d", 1, *head, *sum(c, [])) for c in cells]
     else:
         storage = pa.struct([(k, double) for k in names]) if form == "struct" else None
         storage = storage or pa.list_(pa.field(names, double), len(names))
-        cells = [[dict(zip(names, p)) if form == "struct" else p for p in c] for c in rows]
-        storage, cells = (pa.list_(storage), cells) if line else (storage, [c for [c] in cells])
-        meta = {"ARROW:extension:name": "geoarrow.linestring" if line else "geoarrow.point"}
+        cells = [[dict(zip(names, p)) if form == "struct" else p for p in c] for c in cells]
+        cells = [c[0] if kind == "post" else [c] if kind == "pit" else c for c in cells]
+        for _ in range(deep):
+            storage = pa.list_(storage)
+        meta = {"ARROW:extension:name": f"geoarrow.{shape}"}
     array = pa.array(cells, storage)
     cuts = sorted(r.sample(range(len(cells)), 20))
     chunks = [array.slice(a, b - a) for a, b in zip([0, *cuts], [*cuts, len(cells)])]
     fields = [pa.field("id", pa.string()), pa.field("geometry", storage, metadata=meta)]
     ids = pa.array([f"R{i}" for i in range(len(cells))])
-    table = pa.table([ids, pa.chunked_array(chunks)], schema=pa.schema(fields))
-    return "chute" if line else "post", table, bad
+    return kind, pa.table([ids, pa.chunked_array(chunks)], schema=pa.schema(fields)), bad
 
 
 def read(skip: list[str]) -> tuple[Any, dict[str, str]]:
@@ -189,8 +220,8 @@ def unread() -> None:
     print(json.dumps([version("loxodrome"), read([])[1]]))
 
 
-def side(count: int, skip: list[str]) -> None:
-    """Answer everything with the loxodrome of this Python, one line each."""
+def side(half: int, first: int, count: int, skip: list[str]) -> None:
+    """Answer every second map and table with the loxodrome of this Python, one line for each answer."""
     from loxodrome.ext.tables import Table, open_map
     from loxodrome.rules import core
     from loxodrome.rules.errors import SchemaError
@@ -199,8 +230,7 @@ def side(count: int, skip: list[str]) -> None:
     use, unable = read(skip)
     if unable:
         sys.exit(f"Cannot read {unable}")
-    rules = use.rules
-    judges = {rule.rule.id: Judge(use.schema, rule) for rule in rules}
+    judges = {rule.rule.id: Judge(use.schema, rule) for rule in use.rules}
 
     def tell(name: str, said: object) -> None:
         print(name, json.dumps(said, default=str), sep="\t")
@@ -228,16 +258,17 @@ def side(count: int, skip: list[str]) -> None:
 
     modules: list[tuple[str, bytes, str | None, str]] = []
     with tempfile.TemporaryDirectory() as tmp:
-        for rule in rules:
+        for rule in use.rules:
             if rule.rule.id in KEPT:
                 about, wasm = Path(tmp, "rule.json"), Path(tmp, "rule.wasm")
                 about.write_text(rule.said(use.schema))
                 args = ["--kinds", use.schema.module.__name__, str(rule.file), str(about), str(wasm), str(rule.times)]
                 assert core.command("compile", args) == 0
                 modules.append((rule.rule.id, wasm.read_bytes(), None, ""))
-    for n in range(count):
+    for n in range(first + half, first + count, 2):
         r = random.Random(n)
-        rows = random_map(r)
+        home = r.choice(HOMES)
+        rows = random_map(r, home)
         whole, _, refused = judge(rows)
         tell(f"{n} whole", whole)
         run = core.Kept.capture(use.schema.layout, "", "", True, modules, json.dumps(rows), skips=True)
@@ -246,9 +277,9 @@ def side(count: int, skip: list[str]) -> None:
         if not same:
             tell(f"{n} kept check", text.split(". ")[0])
         with contextlib.closing(Map.of_rows(use.schema, rows)) as on:
-            live = Live(on, rules, record_passes=True, record_skips=True)
-            for i in range(4):
-                change, rows = edit(r, rows, refused)
+            live = Live(on, use.rules, record_passes=True, record_skips=True)
+            for i in range(5):
+                change, rows = edit(r, home, rows, refused, i)
                 live.change(change)
                 said = verdicts(live.outcome())
                 tell(f"{n} edit {i}", said)
@@ -258,13 +289,13 @@ def side(count: int, skip: list[str]) -> None:
                 on.use()
             for j in live.judges:
                 j.close()
-    for n in range(max(6, count // 5)):
+    for n in range(first + half, first + max(6, count // 4), 2):
         kind, table, bad = long_table(random.Random(n), n)
         given: Any = {kind: Table(table, crs="OGC:CRS84", z="mm" if kind == "chute" else None)}
         for recover in [False, True] if bad else [False]:
             try:
                 with contextlib.closing(open_map(use.schema, recover=recover, **given)) as on:
-                    judge_one = judges.get("post.pair" if kind == "post" else "chute.steep")
+                    judge_one = judges.get({"post": "post.pair", "chute": "chute.steep", "pit": "pit.sides"}[kind])
                     tell(f"{n} arrow {recover}", [on.findings, judge_one and vars(judge_one.all(record_passes=True))])
             except SchemaError as wrong:
                 tell(f"{n} arrow {recover}", str(wrong))
@@ -275,7 +306,8 @@ def side(count: int, skip: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--maps", type=int, default=120)
+    parser.add_argument("--maps", type=int, default=100)
+    parser.add_argument("--first", type=int, default=0, help="the seed of the first map")
     args = parser.parse_args()
     if not Path(loxodrome.__file__ or "").is_relative_to(ROOT):
         sys.exit("This Python has another loxodrome than the checkout. Run make since-release.")
@@ -291,15 +323,19 @@ def main() -> int:
         print(f"Release {release} from PyPI and this checkout")
         for file, why in skip.items():
             print(f"left out: {file}, which {release} cannot read: {why}")
-        files = [Path(tmp, "release"), Path(tmp, "checkout")]
+        read(list(skip))  # So that the two below find the kinds.py of the checkout as it should be.
         runs = []
-        for python, cwd, file in zip([old_side, [sys.executable, "-B", "-c"]], [tmp, ROOT], files):
-            with file.open("w") as out:
-                command = [*python, f"{start}side({args.maps}, {list(skip)})"]
-                runs.append(subprocess.Popen(command, stdout=out, cwd=cwd))
+        for who, python, cwd in [("release", old_side, tmp), ("checkout", [sys.executable, "-B", "-c"], ROOT)]:
+            for half in range(2):
+                with Path(tmp, f"{who} {half}").open("w") as out:
+                    command = [*python, f"{start}side({half}, {args.first}, {args.maps}, {list(skip)})"]
+                    runs.append(subprocess.Popen(command, stdout=out, cwd=cwd))
         if any([run.wait() for run in runs]):
             return 2
-        old, new = (dict(line.split("\t", 1) for line in file.read_text().splitlines()) for file in files)
+        old, new = (
+            dict(line.split("\t", 1) for part in Path(tmp).glob(f"{who} *") for line in part.read_text().splitlines())
+            for who in ["release", "checkout"]
+        )
     count: Counter[str] = Counter()
     shown: dict[str, list[str]] = {"differs": [], "failed": [], "failed, and in the release too": []}
     for name in old | new:

@@ -497,7 +497,7 @@ hunt: hunt-grid measures ## Compare park rules and generated rules in three host
 
 .PHONY: since-release
 since-release: measures ## Compare answers with the last release on PyPI, before the next one
-	uv run -q --locked --with-editable './loxodrome[arrow]' python tests/since_release.py
+	uv run -q --locked --with-editable './loxodrome[arrow]' python tests/since_release.py $(if $(first),--first $(first))
 
 .PHONY: docs-site
 docs-site: ## Build the Python manual without compiling Rust
