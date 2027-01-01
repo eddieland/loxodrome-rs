@@ -1,9 +1,9 @@
 [package]
 name = "notices"
 description = "Free text on notice boards in the park."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

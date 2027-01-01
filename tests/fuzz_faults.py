@@ -104,8 +104,12 @@ def rust(root: Path, name: str, output: Path) -> None:
         + f"pub mod rules {{ loxodrome_rules::rules!({name}); }}"
     )
     manifest = (PARK / "Cargo.toml").read_text().replace("../../", Path.cwd().as_posix() + "/")
-    profiles = Path("Cargo.toml").read_text().split("[profile.release]")[1]
-    (root / "Cargo.toml").write_text(manifest + "\n[workspace]\n[profile.release]" + profiles)
+    workspace = Path("Cargo.toml").read_text()
+    package = workspace.split("[workspace.package]")[1].split("\n\n")[0]
+    profiles = workspace.split("[profile.release]")[1]
+    (root / "Cargo.toml").write_text(
+        manifest + "\n[workspace]\n[workspace.package]" + package + "\n[profile.release]" + profiles
+    )
     shutil.copy("Cargo.lock", root / "Cargo.lock")
     target = (root.parent / "cargo").resolve()
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), RULE=name)
