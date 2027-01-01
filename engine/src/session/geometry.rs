@@ -219,9 +219,10 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
 }
 
 /// For the pin, not for measuring. Prefer the first edge within about a third
-/// of a millimetre of the minimum. Rounding can tip the choice either way at
-/// the cutoff. All languages agree on the native host and the page.
-/// Returns −1 if unavailable. See [`crate::measure::nearest_pin`].
+/// of a millimetre of the minimum. An edge within the cutoff always counts, and
+/// rounding can admit one just beyond it. All languages agree on the native
+/// host and the page. Returns −1 if unavailable. See
+/// [`crate::measure::nearest_pin`].
 pub fn nearest_pin(drawing: i32, spot: i32) -> i32 {
   handle(with(|session| {
     let pin = session.at(drawing, spot, |map, home, line, place| {
