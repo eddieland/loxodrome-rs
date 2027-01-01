@@ -55,7 +55,8 @@ impl NoVerdict {
   pub fn on(reason: Reason, thing: impl Thing) -> Self {
     Self::about(reason, thing.number())
   }
-  #[cfg_attr(feature = "explain", track_caller)]
+  // Inlined, the calls of several lines can become one, which then has no line.
+  #[cfg_attr(feature = "explain", track_caller, inline(never))]
   pub(crate) fn about(reason: Reason, thing: i32) -> Self {
     #[cfg(all(feature = "explain", target_arch = "wasm32"))]
     core::fault(std::panic::Location::caller().line() as i32);
