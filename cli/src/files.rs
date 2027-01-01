@@ -71,7 +71,7 @@ impl Files {
     let ids: HashMap<_, _> = self.all.iter().map(|file| (file.clone(), id(file))).collect();
     let mut left = Vec::new();
     for file in self.all.iter().filter(|file| answer(file).is_none()) {
-      let Ok(text) = fs::read(file) else {
+      let Some(text) = read(file) else {
         left.push((file, "cannot be read".to_owned()));
         continue;
       };
@@ -124,6 +124,11 @@ impl Files {
   }
 }
 
+fn read(file: &str) -> Option<Vec<u8>> {
+  // Never wait for a pipe.
+  Path::new(file).is_file().then(|| fs::read(file).ok())?
+}
+
 /// Where a file lies, without following the file itself. Two links to one
 /// target are two entries.
 fn place(file: &str) -> PathBuf {
@@ -138,7 +143,7 @@ fn place(file: &str) -> PathBuf {
 /// The id that a module says, or an empty one if it holds measurements. None
 /// if nobody can tell.
 pub fn module_id(file: &str) -> Option<String> {
-  let bytes = fs::read(file).ok()?;
+  let bytes = read(file)?;
   if Measures::said_in(&bytes).1.is_empty() {
     declared(&bytes)
   } else {
