@@ -18,7 +18,7 @@ from loxodrome.rules.run import Judge, Map
 from .check import PARK
 
 OUT = Path("target/hunt")
-ENGINE = Path("target/wasm32-unknown-unknown/small/loxodrome_engine.wasm")
+ENGINE = Path("page/pieces.wasm")
 MEASURES = Path("tests/park/measures/park-measures.wasm")
 LAYOUT = OUT / "schema.json"
 

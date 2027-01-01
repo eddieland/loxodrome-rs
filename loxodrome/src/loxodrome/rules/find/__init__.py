@@ -93,6 +93,7 @@ def run(args: argparse.Namespace) -> int:
         # It was resolved above, and can be a link in this folder.
         searched.update({file: searched[reference] for file in table.all if file.resolve() == reference})
     left = table.left_out(searched)
+    unread = table.unread_ids(searched)
     corpus = None
     draft = None
     if args.words or reference:
@@ -187,6 +188,8 @@ def run(args: argparse.Namespace) -> int:
         )
         if left:
             response["left_out"] = left
+        if unread:
+            response["unread_ids"] = unread
         if args.structured:
             args.result = response
         else:
@@ -213,6 +216,8 @@ def run(args: argparse.Namespace) -> int:
         _empty(args, text, len(entries), reference, exact)
     if left:
         print("Warning · " + left["why"])
+    if unread:
+        print("Warning · " + unread["why"])
     return 0
 
 

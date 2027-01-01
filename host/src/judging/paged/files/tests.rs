@@ -2,25 +2,20 @@
 
 use std::path::PathBuf;
 
-use super::super::{Paging, begin};
+use super::super::Paging;
 use super::{LONG, Paged, is_full, keeps_reserved};
 
 #[global_allocator]
 static MEMORY: Paged = Paged;
 
-/// Page to a folder beside this program. A checkout on another file system
-/// than ext4 or xfs cannot run these. CI can.
-fn page(name: &str) -> Option<(PathBuf, Paging)> {
+/// Exercise the allocator independently of the choice of scratch folder.
+/// These bounded fixtures reserve real files even on a checkout on overlayfs.
+fn page(name: &str) -> (PathBuf, Paging) {
   let dir = std::env::current_exe().unwrap().with_file_name(format!("paged-{name}"));
   std::fs::create_dir_all(&dir).unwrap();
-  match begin("no map yet", Some(&dir)) {
-    Ok(paging) => Some((dir, paging)),
-    Err(why) => {
-      assert!(std::env::var_os("CI").is_none(), "{why}");
-      eprintln!("not checked: {why}");
-      None
-    }
-  }
+  super::check().unwrap();
+  super::open(&dir, 64 << 20, |_| true).unwrap();
+  (dir, Paging(std::marker::PhantomData))
 }
 
 /// How many nameless files in this folder the process writes to. A private
@@ -39,7 +34,7 @@ fn counted(all: &[u64]) -> bool {
 fn long_columns_keep_their_values_in_files_and_after_them() {
   // Before, across and after the time in which allocations go to files.
   let mut early: Vec<u64> = (0..200_000).collect();
-  let Some((dir, paging)) = page("columns") else { return };
+  let (dir, paging) = page("columns");
   assert_eq!(mapped(&dir), 0);
   let zeros = vec![0_u8; 3 * LONG + 1];
   assert_eq!(mapped(&dir), 1);
@@ -78,7 +73,7 @@ fn long_columns_keep_their_values_in_files_and_after_them() {
   assert_eq!(status, 0);
   assert!(counted(&grown));
   // The next run can take them again.
-  let (dir, paging) = page("columns").unwrap();
+  let (dir, paging) = page("columns");
   grown.extend(300_000..1_000_000);
   assert_eq!(mapped(&dir), 1);
   drop(paging);
@@ -99,7 +94,7 @@ fn private(at: *const u64) -> u64 {
 
 #[test]
 fn the_end_of_a_run_copies_nothing() {
-  let Some((_, paging)) = page("uncopied") else { return };
+  let (_, paging) = page("uncopied");
   let mut all: Vec<u64> = (0..1_000_000).collect();
   let at = all.as_ptr();
   drop(paging);
@@ -119,13 +114,13 @@ fn the_end_of_a_run_copies_nothing() {
 /// As under `ulimit -d`, where the system refuses every mapping of its own.
 #[test]
 fn a_limit_for_memory_does_not_end_a_finished_run() {
-  let Some((_, paging)) = page("refused") else { return };
+  let (_, paging) = page("refused");
   drop(paging);
   // SAFETY: the limit holds for the child alone, which has one thread.
   let status = unsafe {
     let child = libc::fork();
     if child == 0 {
-      let (_, paging) = page("refused").unwrap();
+      let (_, paging) = page("refused");
       let all: Vec<u64> = (0..300_000).collect();
       let none = libc::rlimit {
         rlim_cur: 0,
@@ -151,9 +146,7 @@ fn threads_that_start_together_page_alone() {
       scope.spawn(move || {
         for _ in 0..10 {
           start.wait();
-          let Some((dir, paging)) = page(&format!("thread{n}")) else {
-            return;
-          };
+          let (dir, paging) = page(&format!("thread{n}"));
           let all: Vec<u64> = (0..200_000).collect();
           assert_eq!(mapped(&dir), 1);
           // Another thread frees one, and does not page itself.
@@ -177,13 +170,13 @@ fn threads_that_start_together_page_alone() {
 /// As a server does that starts workers while a request is judged.
 #[test]
 fn a_child_forked_in_the_middle_holds_no_files() {
-  let Some((dir, paging)) = page("middle") else { return };
+  let (dir, paging) = page("middle");
   drop(paging);
   let is_done = std::sync::atomic::AtomicBool::new(false);
   std::thread::scope(|scope| {
     scope.spawn(|| {
       while !is_done.load(super::Relaxed) {
-        let (_, paging) = page("middle").unwrap();
+        let (_, paging) = page("middle");
         let all: Vec<u64> = (0..300_000).collect();
         drop(paging);
         assert!(counted(&all));
@@ -240,4 +233,57 @@ fn only_a_disk_that_writes_in_place_keeps_what_it_reserved() {
   ] {
     assert!(!keeps_reserved(kind));
   }
+}
+
+mod map {
+  include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/paging/map.rs"));
+}
+
+/// Keep the real memory ceiling even when the CLI must refuse to page to
+/// this checkout. Set the limit only in a fresh copy of this test process.
+#[test]
+fn the_paged_map_fits_under_the_data_limit() {
+  use std::process::Command;
+
+  const CHILD: &str = "LOX_TEST_LIMITED_MAP";
+  let child = std::env::var_os(CHILD);
+  let dir = child.as_ref().map(PathBuf::from).unwrap_or_else(|| {
+    std::env::current_exe()
+      .unwrap()
+      .with_file_name(format!("paged-map-{}", std::process::id()))
+  });
+  let judge = || {
+    let files = ["schema.json", "map.json"].map(|name| dir.join(name).to_str().unwrap().to_owned());
+    crate::judging::from_files(files.into(), &Default::default(), false, false).unwrap()
+  };
+  if child.is_some() {
+    let (_, paging) = page("limited");
+    let answer = judge();
+    assert_eq!(paging.finish(), None);
+    std::fs::write(dir.join("answer"), answer.to_string()).unwrap();
+    return;
+  }
+  std::fs::create_dir_all(&dir).unwrap();
+  map::write(&dir);
+  let expected = judge();
+  assert!(expected.to_string().contains("schema.missing"));
+  let test = format!(
+    "{}::the_paged_map_fits_under_the_data_limit",
+    module_path!().split_once("::").unwrap().1
+  );
+  let result = Command::new("sh")
+    .args(["-c", r#"ulimit -d 24576 && exec "$0" --exact "$1" --test-threads=1"#])
+    .arg(std::env::current_exe().unwrap())
+    .arg(test)
+    .env(CHILD, &dir)
+    .env_remove("LOX_PAGING")
+    .output()
+    .unwrap();
+  assert!(result.status.success(), "{result:?}");
+  let answer = dir.join("answer");
+  assert_eq!(std::fs::read_to_string(&answer).unwrap(), expected.to_string());
+  for file in ["answer", "map.json", "schema.json"] {
+    std::fs::remove_file(dir.join(file)).unwrap();
+  }
+  std::fs::remove_dir(dir).unwrap();
 }

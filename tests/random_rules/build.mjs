@@ -1,5 +1,6 @@
 // Batch the type checkers but build separate, ordinary modules. Check every
 // source before asking whether either translator supports it.
+import "../root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

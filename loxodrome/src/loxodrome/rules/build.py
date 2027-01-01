@@ -490,6 +490,8 @@ def _validate(
     run = [sys.executable, "-m"]
     with TemporaryDirectory() as temp:
         args = [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"]
+        # Both tools can be told to colour a pipe. Their lines are matched below and go into the report.
+        args.append("--no-color-output")
         for i, (file, data) in enumerate(shadows.items()):
             path = Path(temp, f"rule{i}.py")
             path.write_bytes(data)
@@ -516,7 +518,7 @@ def _validate(
             print(NEAREST, file=sys.stderr)
         return checked.returncode
     config = Path(__file__).with_name("rule.toml")
-    ruff = [*run, "ruff", "--config", str(config)]
+    ruff = [*run, "ruff", "--color", "never", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
     if run_ruff is _rewrite:
         print(

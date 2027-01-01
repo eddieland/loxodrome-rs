@@ -19,6 +19,8 @@ from loxodrome.rules.fuzz.maps import Layout
 from loxodrome.rules.fuzz.worker import _module
 from loxodrome.rules.load import schema_at
 
+from tests.clock import clock_from, run_to_end
+
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
 
@@ -157,22 +159,27 @@ EXAMPLES = []
 '''
     source.write_text(base)
 
+    imported = tmp_path / "imported"
+    env = dict(os.environ, TMPDIR=str(tmp_path), PYTHONPATH=clock_from(tmp_path, imported.name))
+
     def run(*args: str, status: int = 0, cases: int = 6) -> dict[str, Any]:
         result = subprocess.run(
             [LOX, "fuzz", *args, "--json", "--seed", "82", "--cases", str(cases)],
             text=True,
             capture_output=True,
             cwd=tmp_path,
-            env=dict(os.environ, TMPDIR=str(tmp_path)),
+            env=env,
         )
         assert result.returncode == status, result.stdout + result.stderr
         return dict(json.loads(result.stdout)["rules"][0])
 
     kinds = tmp_path / "kinds.py"
     kinds.write_text("a hand edit")
-    # Importing the private copy takes longer than the entire search budget.
-    (folder / "__init__.py").write_text("import time\ntime.sleep(0.6)\n")
-    assert run(".", "--seconds", "0.4", cases=1)["cases"] == 1
+    # By the clock, importing the private copy takes an hour: longer than the entire search budget.
+    (folder / "__init__.py").write_text(f"from pathlib import Path\nPath({str(imported)!r}).write_text('yes')\n")
+    assert run(".", "--seconds", "60", cases=1)["cases"] == 1
+    # No other run is about time. Without the file their clock stands still.
+    imported.unlink()
     (folder / "__init__.py").write_text("")
     clean = run(".")
     assert kinds.read_text() == "a hand edit"
@@ -249,11 +256,14 @@ with open("running", "w") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     Path("reference.pid").write_text(str(os.getpid()))
     time.sleep(30)
+    Path("reference.pid").write_text("not interrupted")
 """)
     marker = folder / "reference.pid"
     marker.unlink(missing_ok=True)
+    # The reference ends by itself long before these, so waiting for the command needs no limit here.
+    limits = ["--seconds", "3600", "--reference-seconds", "3600"]
     with subprocess.Popen(
-        [LOX, "fuzz", "rules/fruit.py", "--against", f"{mode}:{sys.executable} find.py"],
+        [LOX, "fuzz", "rules/fruit.py", "--against", f"{mode}:{sys.executable} find.py", *limits],
         cwd=folder,
         env=dict(os.environ, TMPDIR=str(folder)),
         stdout=subprocess.DEVNULL,
@@ -262,13 +272,13 @@ with open("running", "w") as lock:
     ) as process:
         reference = None
         try:
-            deadline = monotonic() + 5
-            while (not marker.exists() or not marker.stat().st_size) and monotonic() < deadline:
+            while not marker.exists() or not marker.stat().st_size:
+                assert process.poll() is None, "reference did not start"
                 sleep(0.01)
-            assert marker.exists(), "reference did not start"
             reference = int(marker.read_text())
             process.send_signal(signal.SIGINT)
-            assert process.wait(timeout=5) in (-signal.SIGINT, 130)
+            assert process.wait() in (-signal.SIGINT, 130)
+            assert marker.read_text() == str(reference)
             if sys.platform == "linux":
                 with pytest.raises(ProcessLookupError):
                     os.kill(reference, 0)
@@ -351,17 +361,29 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["rules"][0]["checks"]["against"] == 1
 
-    program.write_text("import time\ntime.sleep(3.5)\n" + program.read_text())
-    short = subprocess.run(args, text=True, capture_output=True)
+    # In the worker, starting the command takes 3.5 seconds by the clock: more than it gets without an option.
+    (tmp_path / "sitecustomize.py").write_text("""from itertools import cycle
+from loxodrome.rules.fuzz import reference
+
+begin = reference.monotonic()
+reference.monotonic = cycle([begin, begin + 3.5]).__next__
+""")
+    slow = dict(os.environ, PYTHONPATH=str(tmp_path))
+    short = subprocess.run([*args, "--tolerance-mm", "1"], text=True, capture_output=True, env=slow)
     assert short.returncode == 2
     assert "timed out" in json.loads(short.stdout)["rules"][0]["error"]
-    longer = subprocess.run([*args, "--tolerance-mm", "1", "--reference-seconds", "6"], text=True, capture_output=True)
-    assert longer.returncode == 0, longer.stdout + longer.stderr
+    longer = [*args, "--tolerance-mm", "1", "--reference-seconds", "60"]
+    result = subprocess.run(longer, text=True, capture_output=True, env=slow)
+    assert result.returncode == 0, result.stdout + result.stderr
 
-    program.write_text("import time\ntime.sleep(60)\n")
-    stopped = subprocess.run([*args, "--seconds", "1"], text=True, capture_output=True, timeout=6)
-    assert stopped.returncode == 2
-    reply = json.loads(stopped.stdout)["rules"][0]
+    # By the real clock, a command that never answers ends at either limit.
+    program.write_text("import signal\nsignal.pause()\n")
+    status, stuck, _ = run_to_end([*args, "--reference-seconds", "0.3"])
+    assert status == 2
+    assert "timed out" in json.loads(stuck)["rules"][0]["error"]
+    status, stopped, _ = run_to_end([*args, "--seconds", "1", "--reference-seconds", "3600"])
+    assert status == 2
+    reply = json.loads(stopped)["rules"][0]
     assert reply.get("error") or reply.get("incomplete")
 
 

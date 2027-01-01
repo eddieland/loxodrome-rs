@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 from argparse import Namespace
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,22 +38,65 @@ def limit(mm: int) -> str:
     return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n'
 
 
+def swap(path: Path, text: str) -> None:
+    """Replace a file in one step. A live watch may look between truncating it and writing."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(text)
+    new.replace(path)
+
+
+class Answers:
+    """Keep whole lines already read from the pipe, even if the writer has gone quiet."""
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.pending = bytearray()
+
+    def __call__(self, burst: range | None = None) -> Record:
+        deadline = time.monotonic() + 180
+        while True:
+            while b"\n" not in self.pending:
+                left = deadline - time.monotonic()
+                assert left > 0 and select.select([self.fd], [], [], left)[0], "no answer"
+                chunk = os.read(self.fd, 65536)
+                assert chunk, f"watch ended with {self.pending!r}"
+                self.pending.extend(chunk)
+            line, _, self.pending = self.pending.partition(b"\n")
+            reply = dict(json.loads(line))
+            if burst is None:
+                return reply
+            # A save may settle before the next one. Every answer must advance through the edits.
+            value = reply["judge"]["findings"][0]["limit"]["value"]
+            assert value in burst, reply
+            if value == burst[-1]:
+                return reply
+            burst = burst[burst.index(value) + 1 :]
+
+
+def test_burst_already_in_the_pipe() -> None:
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as incoming, os.fdopen(write, "wb") as outgoing:
+
+        def line(value: int) -> bytes:
+            return json.dumps({"judge": {"findings": [{"limit": {"value": value}}]}}).encode() + b"\n"
+
+        outgoing.write(line(1301) + line(1306) + line(1309) + line(1250))
+        outgoing.flush()
+        answer = Answers(incoming.fileno())
+        assert answer(range(1300, 1310)) == json.loads(line(1309))
+        assert answer() == json.loads(line(1250))
+
+
 @contextmanager
-def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Callable[[], Record]]:
+def watching(root: Path, source: Path = RULE, *, structured: bool = False) -> Generator[Answers]:
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = dict(os.environ, TMPDIR=str(scratch))
     args: list[str | Path] = ["--json", "watch", source, PARK] if structured else ["watch", source, PARK, "--json"]
-    with subprocess.Popen([LOX, *args, "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
-
-        def answer() -> Record:
-            assert proc.stdout and select.select([proc.stdout], [], [], 180)[0], "no answer"
-            line = proc.stdout.readline()
-            assert line, proc.poll()
-            return dict(json.loads(line))
-
+    with subprocess.Popen([LOX, *args, "--map", MAP], cwd=root, env=env, stdout=subprocess.PIPE) as proc:
+        assert proc.stdout
         try:
-            yield answer
+            yield Answers(proc.stdout.fileno())
         finally:
             if proc.poll() is None:
                 proc.send_signal(signal.SIGINT)
@@ -88,9 +131,9 @@ def test_each_save_is_one_json_line(tmp_path: Path) -> None:
     park(tmp_path)
     with watching(tmp_path, structured=True) as answer:
         assert answer()["cli"]["exit"] == 0
-        (tmp_path / MAP).write_text('{"crs":"wrong"}')
+        swap(tmp_path / MAP, '{"crs":"wrong"}')
         assert answer()["cli"]["exit"] == 3
-        (tmp_path / MAP).write_text(MAP.read_text())
+        swap(tmp_path / MAP, MAP.read_text())
         assert answer()["cli"]["ok"]
 
 
@@ -154,14 +197,14 @@ def test_escaped_repeated_keys_and_gaps(tmp_path: Path) -> None:
         assert changes(a).count(("finding", "new", key)) == 3
         data = json.loads((tmp_path / MAP).read_text())
         data["slide"][0]["posts"].pop()
-        (tmp_path / MAP).write_text(json.dumps(data))
+        swap(tmp_path / MAP, json.dumps(data))
         assert changes(answer()).count(("finding", "gone", key)) == 1
-        (tmp_path / MAP).write_text(MAP.read_text())
+        swap(tmp_path / MAP, MAP.read_text())
         gap = "post.near/L/R"
         assert ("gap", "new", gap) in changes(answer())
         data = json.loads(MAP.read_text())
         data["slide"][3]["age_group"] = "toddlers"
-        (tmp_path / MAP).write_text(json.dumps(data))
+        swap(tmp_path / MAP, json.dumps(data))
         turned = changes(answer())
         assert ("gap", "gone", gap) in turned and ("finding", "new", gap) in turned
 
@@ -292,7 +335,7 @@ def test_save_during_judging(
         mm = result["judge"]["findings"][0]["limit"]["value"]
         if mm > 1250:
             tick(1)
-            SETTINGS.write_text(limit(mm - 125))
+            swap(SETTINGS, limit(mm - 125))
         return diff(last, result)
 
     monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
@@ -309,17 +352,54 @@ def test_save_during_judging(
     assert "behind" in err
 
 
-def test_save_paused_after_truncation(tmp_path: Path) -> None:
+def test_save_paused_after_truncation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     park(tmp_path)
-    path = tmp_path / SETTINGS
-    with watching(tmp_path) as answer:
-        assert answer()["calls"] == 4
-        with path.open("w") as out:
-            time.sleep(3 * watch.POLL)
-            out.write(limit(1250))
-        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
-        path.write_text("")
-        assert "min_room_mm" in answer()["build"]["error"]
+    monkeypatch.chdir(tmp_path)
+    # The writer pauses for three polls, then later leaves the file empty.
+    # Advance the watch clock through every edit, however long the build takes.
+    edits = [(2, ""), (5, limit(1250)), (10, "")]
+    elapsed = 0.0
+
+    def tick(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+        while edits and edits[0][0] * watch.POLL <= elapsed:
+            SETTINGS.write_text(edits.pop(0)[1])
+        if elapsed >= 20 * watch.POLL:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
+    args = Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)
+    assert watch.run(args) == 130
+    first, saved, empty = map(json.loads, capsys.readouterr().out.splitlines())
+    assert first["calls"] == 4
+    assert saved["judge"]["findings"][0]["limit"]["value"] == 1250
+    assert "min_room_mm" in empty["build"]["error"]
+
+
+def test_a_burst_gets_one_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # The live burst below can be split on a busy machine. Here each poll meets another save.
+    edits = [limit(value) for value in range(1300, 1310)]
+    idle = 0
+
+    def tick(_: float) -> None:
+        nonlocal idle
+        if edits:
+            swap(SETTINGS, edits.pop(0))
+        elif (idle := idle + 1) == 20:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: 0.0))
+    args = Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)
+    assert watch.run(args) == 130
+    [only] = map(json.loads, capsys.readouterr().out.splitlines())
+    assert only["judge"]["findings"][0]["limit"]["value"] == 1309
 
 
 def test_burst_replace_and_branch(tmp_path: Path) -> None:
@@ -345,20 +425,17 @@ def test_burst_replace_and_branch(tmp_path: Path) -> None:
     git("commit", "-qam", "Move the posts")
     with watching(tmp_path) as answer:
         assert answer()["calls"] == 4
-        for i in range(10):
-            (tmp_path / SETTINGS).write_text(limit(1300 + i))
-            time.sleep(0.005)
-        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1309
-        other = tmp_path / "next"
-        other.write_text(limit(1250))
-        other.replace(tmp_path / SETTINGS)
+        edits = range(1300, 1310)
+        for value in edits:
+            swap(tmp_path / SETTINGS, limit(value))
+        assert answer(edits)["judge"]["findings"][0]["limit"]["value"] == 1309
+        swap(tmp_path / SETTINGS, limit(1250))
         assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
         git("switch", "-q", "first")
         assert answer()["judge"]["findings"][0]["limit"]["value"] == 1500
-        (tmp_path / RULE).write_text("def broken(")
+        swap(tmp_path / RULE, "def broken(")
         assert "error" in answer()["build"]
-        time.sleep(0.2)
-        (tmp_path / RULE).write_text(RULE.read_text())
+        swap(tmp_path / RULE, RULE.read_text())
         assert not answer()["diff"]
     assert not (tmp_path / "target").exists()
     assert not (tmp_path / PARK / "kinds.py").exists()
@@ -375,10 +452,10 @@ def test_input_edit_cannot_reuse_readings(tmp_path: Path) -> None:
         override = tmp_path / "target/try" / PARK / "chute_run.toml"
         override.parent.mkdir(parents=True)
         settings = source.with_suffix(".toml").read_text()
-        override.write_text(settings.replace("value = 300", "value = 310"))
+        swap(override, settings.replace("value = 300", "value = 310"))
         next_limit = answer()
         assert next_limit["calls"] == 0 and comparable(next_limit["judge"]) == comparable(full(tmp_path))
-        override.write_text(settings.replace("value = 1000", "value = 600"))
+        swap(override, settings.replace("value = 1000", "value = 600"))
         next_input = answer()
         assert next_input["calls"] == first["calls"] and comparable(next_input["judge"]) == comparable(full(tmp_path))
         assert any(item["key"] == "chute.run/h" for item in next_input["judge"]["findings"])
@@ -389,15 +466,13 @@ def test_interrupt_build(tmp_path: Path) -> None:
     (tmp_path / RULE).write_text(
         'import os, time\nfrom pathlib import Path\nPath("worker").write_text(str(os.getpid()))\ntime.sleep(60)\n'
     )
-    with watching(tmp_path):
-        for _ in range(200):
-            files = list((tmp_path / "scratch").glob("lox_watch_*/source/worker"))
-            if files and files[0].stat().st_size:
-                pid = int(files[0].read_text())
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("did not start the private build")
+    with watching(tmp_path) as answer:
+        started = (tmp_path / "scratch").glob
+        while not any(file.stat().st_size for file in started("lox_watch_*/source/worker")):
+            # The first answer needs the build, so an answer now means that it never ran.
+            assert not select.select([answer.fd], [], [], 0.05)[0], "did not start the private build"
+        [worker] = started("lox_watch_*/source/worker")
+        pid = int(worker.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
@@ -502,7 +577,7 @@ def languages() -> None:
                         if rng.random() < 0.15:
                             text += "trial = true\n"
                     for copy in (root, oracle):
-                        (copy / path).write_text(text)
+                        swap(copy / path, text)
                     observed = answer()
                     assert "judge" in observed, (suffix, i, observed)
                     expected = full(oracle, "--make")
@@ -527,8 +602,9 @@ def languages() -> None:
             assert comparable(answer()["judge"]) == comparable(full(oracle, "--make"))
             for copy in (root, oracle):
                 code = copy / PARK / "measures/lib.rs"
-                code.write_text(
-                    code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)")
+                swap(
+                    code,
+                    code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)"),
                 )
             changed = answer()
             assert comparable(changed["judge"]) == comparable(full(oracle, "--make"))
@@ -536,4 +612,6 @@ def languages() -> None:
 
 
 if __name__ == "__main__":
+    # As in conftest.py, for a script that starts this with &.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     languages()

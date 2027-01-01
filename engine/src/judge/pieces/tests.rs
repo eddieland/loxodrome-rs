@@ -315,6 +315,63 @@ fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
 }
 
 #[test]
+fn an_edit_cannot_settle_what_a_piece_leaves_unknown() {
+  use crate::map::Batch;
+  use crate::session::{self, link_count, with};
+
+  let layout = with_points();
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let rules = [rule];
+  let layout = layout.to_string();
+  // A likes a post, so nobody knows who likes B. In the second map the row
+  // in doubt lies in the other piece, and this one left out nothing.
+  let posts = json!({"crs":"OGC:CRS84","left":[{"id":"P","plan":[10,0]}],
+    "thing":[{"id":"B","plan":[-20,0],"likes":[]},{"id":"A","plan":[-10,0],"likes":["P"]}]});
+  let apart = json!({"crs":"OGC:CRS84",
+    "thing":[{"id":"B","plan":[-20,0],"likes":[]},{"id":"D","plan":[20,0]}]});
+  for (data, left_out) in [(posts, true), (apart, false)] {
+    let cut = cut(&layout, &data.to_string(), &rules, &[vec![0], vec![]], 10).unwrap();
+    let work = prepare(&layout, &rules, &cut.plan.pieces[0], &cut.rows[0]).unwrap();
+    let keys = || with(|s| json!(s.map().unwrap().validation("").unwrap().findings)).to_string();
+    let b = with(|s| s.map().unwrap().ids.find("B").unwrap()) as i32;
+    let unknown = || {
+      session::begin(b, -1);
+      assert_eq!(link_count(b, 3), -1);
+    };
+    let before = keys();
+    assert_eq!(before.contains("schema.wrong_link_kind/A@likes"), left_out);
+    unknown();
+    let why = "Cannot edit a piece of a map. Rows outside it are missing here. Edit the original map and cut it again.";
+    for change in [
+      r#"{"crs":"OGC:CRS84"}"#,
+      r#"{"crs":"OGC:CRS84","thing":[{"id":"far","plan":[-30,0],"likes":[]}]}"#,
+      r#"{"crs":"OGC:CRS84","removed":["A"]}"#,
+      r#"{"crs":"OGC:CRS84","left":null}"#,
+    ] {
+      assert_eq!(with(|s| s.edit(change)).unwrap_err(), why, "{change}");
+      assert_eq!(keys(), before);
+      unknown();
+    }
+    let typed = Batch {
+      kind: 2,
+      starts: vec![0],
+      ..Batch::default()
+    };
+    assert_eq!(with(|s| s.map_mut().unwrap().add(&typed)).unwrap_err(), why);
+    // Removing rows cannot fail, so the evidence has to last.
+    with(|s| {
+      let map = s.map_mut().unwrap();
+      map.remove(&["P"]);
+      map.connect();
+    });
+    assert_eq!(keys().contains("schema.wrong_link_kind/A@likes"), left_out);
+    unknown();
+    session::drop_map(work.map);
+  }
+}
+
+#[test]
 fn checking_and_execution_both_catch_unplanned_reads() {
   use crate::{judge, session};
   let layout = schema();

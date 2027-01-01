@@ -74,6 +74,29 @@ impl Files {
     Some(json!({"files":files,"why":why}))
   }
 
+  /// Say which sources in Python have an id that nobody can read beside a
+  /// module that was judged. `unseen` takes them for one rule. But the module
+  /// can be an old one of a rule with a new name. Nobody reads an id in Rust or
+  /// TypeScript, where the module always says it.
+  pub fn unread_ids(&self, judged: &[(String, String)]) -> Option<Value> {
+    let answers: HashMap<PathBuf, &str> = judged.iter().map(|(file, id)| (place(file), id.as_str())).collect();
+    let is_unread = |file: &&String| {
+      let module = answers.get(&place(&beside(file, "wasm")));
+      file.ends_with(".py")
+        && !answers.contains_key(&place(file))
+        && module.is_some_and(|id| !id.is_empty())
+        && read(file).is_some()
+        && rule_id(file).is_none()
+    };
+    let found: Vec<_> = self.all.iter().filter(is_unread).map(String::as_str).collect();
+    let why = format!(
+      "Cannot read the id in {}. This answer is from the module of the same name, \
+       which could be an old build of another rule.",
+      found.join(", ")
+    );
+    (!found.is_empty()).then(|| json!({"files":found,"why":why}))
+  }
+
   /// Every file with a reason that is not one of these:
   ///
   /// - one of those `judged`, by its path and whatever id another file has,

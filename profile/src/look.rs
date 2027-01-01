@@ -139,6 +139,10 @@ enum Key {
 #[derive(Default)]
 struct Look {
   mode: Mode,
+  /// Each word takes one tick and the rule one before it, whatever the clock
+  /// says.
+  #[cfg(test)]
+  is_steady: bool,
   begun: Option<Instant>,
   times: Times,
   /// The tick up to which everything is counted.
@@ -406,6 +410,10 @@ impl Look {
   /// What went by before this word is the rule's own.
   #[inline]
   fn before(&mut self, caller: &mut Caller<'_, State>) {
+    #[cfg(test)]
+    if self.is_steady {
+      TICK.fetch_add(1, Ordering::Relaxed);
+    }
     self.tick(caller.as_context_mut(), None);
   }
 
@@ -418,6 +426,10 @@ impl Look {
     answer: Number,
     elapsed: Option<Duration>,
   ) {
+    #[cfg(test)]
+    if self.is_steady {
+      TICK.fetch_add(1, Ordering::Relaxed);
+    }
     match self.mode {
       Mode::Stacks => self.tick(caller.as_context_mut(), Some(word)),
       Mode::Counts => self.count(caller, word, given, answer, elapsed),
@@ -516,4 +528,23 @@ impl Look {
       entry.site = self.stacks.here(caller.as_context_mut());
     }
   }
+}
+
+/// As [`stacks`], with one tick before each word and one in it instead of a
+/// clock. Nothing else in the process may look at a rule meanwhile.
+#[cfg(test)]
+pub fn steady<T>(stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
+  look(|look| {
+    look.mode = Mode::Stacks;
+    look.is_steady = true;
+    look.stacks = stacks;
+    look.seen = TICK.load(Ordering::Relaxed);
+  });
+  let given = judge();
+  let stacks = look(|look| {
+    look.mode = Mode::Nothing;
+    look.is_steady = false;
+    std::mem::take(&mut look.stacks)
+  });
+  (given, stacks)
 }
