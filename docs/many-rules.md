@@ -79,7 +79,8 @@ For Rust and TypeScript, use the checkout’s `module`, `modules`, `try` and
 `judge` targets. They have no key. [Cargo and Node run each time](wiki/Rust-and-TypeScript.md#rebuilding-a-folder)
 and know what changed. A module counts as reused if it came out the same.
 The [language benchmark](../bench/languages.py) checks that one edit to an
-independent rule in a hundred leaves 99 modules untouched.
+independent rule in a hundred leaves 99 modules untouched. An edit that brings
+new library code into a Rust rule can change the bytes of the others, not their answers.
 
 | `lox compile --make` of 100 rules, in seconds | Python | Rust | TypeScript |
 | --- | ---: | ---: | ---: |

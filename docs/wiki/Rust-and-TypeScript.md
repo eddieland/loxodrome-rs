@@ -15,9 +15,11 @@ of a second when nothing did. TypeScript reads all rules in one process. The ste
 after that take some milliseconds for each rule, so they run each time too. We keep
 no list of inputs and no cache for these two languages.
 
-All rules of a folder go through one call of Cargo. An edit in one rule changes
-only its own module. `lox` counts a module as reused if the new build gave the
-same bytes, and leaves the file as it was. Two commands at once wait for each other.
+All rules of a folder go through one call of Cargo. An edit in one rule mostly
+changes only its own module. If it brings in new library code, such as `format!` or a
+`BTreeMap`, the others can get other bytes too. Their answers and steps stay the same.
+`lox` counts a module as reused if the new build gave the same bytes, and leaves the
+file as it was. Two commands at once wait for each other.
 The Rust rules of a folder are one crate, so if one does not compile none of them builds.
 Cargo names the file. Rules in Python and TypeScript still build.
 
