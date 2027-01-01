@@ -541,7 +541,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "frozen"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -794,7 +794,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loxodrome-cli"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "clap",
  "flate2",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-compiler"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "gimli 0.34.1",
  "loxodrome-digest",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-digest"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-engine"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "libm",
  "loxodrome-digest",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-host"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "libc",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-profile"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "addr2line 0.27.1",
  "gimli 0.34.1",
@@ -902,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-rules"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "serde_json",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-schema"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "loxodrome-digest",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "notices"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "park"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "park-measures"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1066,7 +1066,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "playground"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1448,7 +1448,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "survey"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
