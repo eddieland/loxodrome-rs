@@ -10,17 +10,18 @@ The timer covers strict `open_map` through link checking.
 
 | Input | Time before | Peak before | Time after | Peak after |
 | --- | ---: | ---: | ---: | ---: |
-| 1,000,000 posts | 2.3660 s | 483 MiB | 1.8770 s | 303 MiB |
-| 100,000 slides | 1.0699 s | 781 MiB | 0.4985 s | 451 MiB |
+| 1,000,000 posts | 1.2658 s | 491 MiB | 0.9575 s | 302 MiB |
+| 100,000 slides | 0.5470 s | 785 MiB | 0.3647 s | 448 MiB |
+| 1,000,000 posts, each in a batch of its own | 3.1217 s | 1,557 MiB | 3.3624 s | 1,223 MiB |
 
 These are medians from five fresh processes per input and version.
-The highest peak for posts fell from 484 to 306 MiB and for slides from
-782 to 451 MiB. Each pair compared `34ccfbbf` with `adecb85`, alternating
+The highest peak for posts fell from 494 to 305 MiB and for slides from
+786 to 455 MiB. Each pair compared `babc9bca` with `44b7fccb`, alternating
 which version ran first. The timer excludes
 input generation, a one-row warm-up and checks of the row count, ids,
 vertices and final positions. Peak RSS includes the input and imports.
 Both builds used the pinned Rust nightly in release mode on Linux x86-64
-with four CPUs, Python 3.12.14, PyArrow 27.0.0 and NumPy 2.5.5.
+with four CPUs, Python 3.13.18, PyArrow 27.0.0 and NumPy 2.5.5.
 
 The slides contain 6,400,000 vertices. A copy of both coordinate arrays
 alone takes about 98 MiB. The reader now converts at most 8,192 drawings
@@ -28,12 +29,19 @@ at a time and can read a single Arrow chunk directly. It still keeps
 the input table, ids and property columns. For posts it also saves a
 copy of each id and a column of missing age groups.
 
+Arrow's `Table.slice` walks every chunk before the cut. Cutting each block
+that way took 6.2178 s for the posts in batches of their own, because their
+1,000,000 chunks were walked again for each of 123 blocks. The reader now
+goes through the chunks once. That leaves it about 0.2 s behind the old
+reader, which joined the whole column and held a second copy of it.
+
 Use the same [benchmark](tables.py) with each build. Repeat each command
 in a fresh process.
 
 ```bash
 .venv/bin/python -m bench.tables post 1000000 1
 .venv/bin/python -m bench.tables slide 100000 64
+.venv/bin/python -m bench.tables batches 1000000 1
 ```
 
 ## What changed

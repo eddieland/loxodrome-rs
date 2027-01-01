@@ -328,6 +328,25 @@ exceptions in `Judge.notes()` without another judgement. The
 The [engine tests](../engine/src/tests.rs) also check the state that a
 snapshot leaves out, including the reader’s temporary handles.
 
+## What a native host refuses
+
+`open_map` checks its columns in Python. A host that fills typed batches
+itself, with `core.load_tables` in Python or `Map::add` and
+`Session::load_tables` in Rust, gets these refusals from the engine. Each
+names the table, the row and what it found. Rows count from 1, for a whole
+load across all batches of their table. The map stays as it was.
+
+| In a batch | Refused |
+| --- | --- |
+| A whole number, a quantity in base units or a yes or no cell | A fraction, such as 2.5. Give 1 for yes and 0 for no. |
+| Any number | A magnitude of 2⁵³ or more. |
+| An id, in Python | One marked as an integer without decimal digits after its prefix, or one shorter than its prefix. |
+
+Use NaN for an unknown number and infinity for a known absence. A plain
+decimal keeps its fraction. Batches of one table must also agree on the
+length of the id prefix. `core.open_tables` and `core.table_sources` check
+ids in the same way.
+
 ## What the owner says
 
 The same choices apply to Python columns and Arrow fields. Give Python columns in row order and with the same length. `nulls` and `units` use source names, including any suffix.
