@@ -15,6 +15,8 @@ from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.builds import _module
 from loxodrome.rules.load import schema_at
 
+from tests.clock import clock_from
+
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
 
@@ -213,6 +215,22 @@ def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.Mo
     )
     parent = tmp_path / "parent.py"
     parent.write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, {str(child)!r}])\n")
+    # Hold the clock, and the worker at the start of the reference, until the child runs.
+    monkeypatch.setenv("PYTHONPATH", clock_from(tmp_path, marker.name))
+    with (tmp_path / "clock/sitecustomize.py").open("a") as file:
+        file.write(f"""
+import subprocess
+
+
+class Started(subprocess.Popen):
+    def __init__(self, args, **options):
+        super().__init__(args, **options)
+        while args[-1] == {str(parent)!r} and not time.monotonic() and self.poll() is None:
+            time.sleep(0.01)
+
+
+subprocess.Popen = Started
+""")
     result = run(
         "chute_run.py",
         "--against",

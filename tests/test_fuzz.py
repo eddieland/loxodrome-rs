@@ -19,6 +19,8 @@ from loxodrome.rules.fuzz.maps import Layout
 from loxodrome.rules.fuzz.worker import _module
 from loxodrome.rules.load import schema_at
 
+from tests.clock import clock_from
+
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
 
@@ -157,22 +159,29 @@ EXAMPLES = []
 '''
     source.write_text(base)
 
-    def run(*args: str, status: int = 0, cases: int = 6) -> dict[str, Any]:
+    env = dict(os.environ, TMPDIR=str(tmp_path))
+
+    def run(*args: str, status: int = 0, cases: int = 6, env: dict[str, str] = env) -> dict[str, Any]:
         result = subprocess.run(
             [LOX, "fuzz", *args, "--json", "--seed", "82", "--cases", str(cases)],
             text=True,
             capture_output=True,
             cwd=tmp_path,
-            env=dict(os.environ, TMPDIR=str(tmp_path)),
+            env=env,
         )
         assert result.returncode == status, result.stdout + result.stderr
         return dict(json.loads(result.stdout)["rules"][0])
 
     kinds = tmp_path / "kinds.py"
     kinds.write_text("a hand edit")
-    # Importing the private copy takes longer than the entire search budget.
-    (folder / "__init__.py").write_text("import time\ntime.sleep(0.6)\n")
-    assert run(".", "--seconds", "0.4", cases=1)["cases"] == 1
+    # By the clock, importing the private copy takes an hour: longer than the entire search budget.
+    imported = tmp_path / "imported"
+    (folder / "__init__.py").write_text(f"from pathlib import Path\nPath({str(imported)!r}).write_text('yes')\n")
+    assert (
+        run(".", "--seconds", "60", cases=1, env=env | {"PYTHONPATH": clock_from(tmp_path, imported.name)})["cases"]
+        == 1
+    )
+    assert imported.exists()
     (folder / "__init__.py").write_text("")
     clean = run(".")
     assert kinds.read_text() == "a hand edit"

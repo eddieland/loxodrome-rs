@@ -1,12 +1,15 @@
 """The messages and the repairs a rule author sees."""
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.clock import clock_from
 
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
@@ -127,7 +130,9 @@ def test_time_expired_inside_a_cycle_keeps_the_exact_map(tmp_path: Path) -> None
     # before the shrinker can start deleting rows.
     (tmp_path / "budgets.toml").write_text('["post.depth"]\ntimes = 20\nwhy = "Follow a long chain"\n')
     args = [str(LOX), "fuzz", str(rule), "--seed", "17", "--cases", "1", "--seconds", "0.1"]
-    result = subprocess.run([*args, "--json"], cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    # The time starts when the worker has written down the map that it will judge.
+    env = dict(os.environ, TMPDIR=str(tmp_path), PYTHONPATH=clock_from(tmp_path, "lox_fuzz_*/last-0.json"))
+    result = subprocess.run([*args, "--json"], cwd=tmp_path, capture_output=True, text=True, env=env)
     assert result.returncode == 2
     [report] = json.loads(result.stdout)["rules"]
     assert "time expired judging a map" in report["incomplete"]
@@ -135,7 +140,7 @@ def test_time_expired_inside_a_cycle_keeps_the_exact_map(tmp_path: Path) -> None
     assert report["cases"] == report["refused"] == 0
     rows = report["last"]["map"]
     assert rows["corner"][-1]["part_of"] == rows["corner"][0]["id"]
-    again = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    again = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, env=env)
     assert again.returncode == 2
     assert "seed 17" in again.stderr and "case 0" in again.stderr
     assert "0 maps   0 refused" in again.stderr
