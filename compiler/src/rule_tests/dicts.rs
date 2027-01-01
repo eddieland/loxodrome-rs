@@ -1,5 +1,7 @@
 //! Dicts that a rule fills itself. Each answer is what Python gives.
 
+use loxodrome_digest::module::Fault;
+
 use super::{Yard, compiles, gives, gives_below, made, refused, refused_below};
 
 #[test]
@@ -386,8 +388,14 @@ fn what_stays_refused() {
     ),
     ("counts = {1: 2}\ndel counts[1]", "nothing has to be deleted; if n > 0"),
     ("counts = {1: 2}\ncounts.pop(1)", "pop; if n > 0"),
-    ("counts = {1: 2}\ncounts.keys()[0] = 1", "read-only"),
+    ("counts = {1: 2}\ncounts.keys()[0] = 1", "only show what a dict holds"),
+    (
+      "counts = {1: 2}\ncounts.values().append(3)",
+      "only show what a dict holds",
+    ),
+    ("counts = {1: 2}\nother = dict(counts)", "no `dict(…)`; For a copy"),
     ("counts = {1: 2}\ncounts |= {3: 4}", "counts[key] = …"),
+    ("count = 1\ncount |= 2", "`|=` does not work with int"),
     ("same = {1: 2} == {1: 2}", "dict"),
     ("used = {post: 1}", "sizes[key] = …"),
     (
@@ -446,15 +454,143 @@ fn nobody_fills_a_table_of_the_file() {
   }
 }
 
-/// A rule that fills nothing keeps its module. See `World::fills`.
+/// `| None` in its annotation changes nothing: it is a table of the file.
+#[test]
+fn nobody_fills_a_table_of_the_file_that_could_be_none() {
+  for top in [
+    "SIZES: dict[int, int] | None = {}",
+    "SIZES: dict[int, int] | None = {1: 3}",
+  ] {
+    refused_below(
+      top,
+      &[
+        ("SIZES[1] = 5", "read-only; counts: dict[str, int]"),
+        ("SIZES[1] += 5", "read-only"),
+        ("if SIZES is not None: SIZES[1] = 5", "read-only"),
+        ("SIZES.setdefault(1, 5)", "read-only"),
+        ("other = SIZES\nother[1] = 5", "read-only"),
+        ("other: dict[int, int] | None = SIZES", "Mapping"),
+      ],
+    );
+  }
+}
+
+#[test]
+fn a_table_of_the_file_can_say_none() {
+  gives_below(
+    "SIZES: dict[int, int] | None = {1: 2}\nEMPTY: dict[int, int] | None = {}",
+    &[
+      ("return 0 if SIZES is None else SIZES[1]", "2"),
+      ("return 7 if SIZES is not None else 8", "7"),
+      (
+        "total = 0\nfor k, v in SIZES.items(): total += k * 10 + v\nreturn total",
+        "12",
+      ),
+      ("return 5 if EMPTY is None else len(EMPTY)", "0"),
+    ],
+  );
+}
+
+#[test]
+fn a_new_list_can_hold_mappings() {
+  let top = "from collections.abc import Mapping\ndef first(all: list[Mapping[int, int]]) -> int:\n    return all[0][1]\n\n\
+             def give(x: int) -> list[Mapping[int, int]]:\n    return [{1: x}]\nSIZES = {1: 9}";
+  gives_below(
+    top,
+    &[
+      ("x: list[Mapping[int, int]] = [{1: 2}]\nreturn x[0][1]", "2"),
+      (
+        "x: list[Mapping[int, int]] = [{1: 2}]\nx = [{1: 3}, {4: 5}]\nreturn x[0][1]",
+        "3",
+      ),
+      (
+        "one = {1: 2}\nx: list[Mapping[int, int]] = [one]\none[1] = 6\nreturn x[0][1]",
+        "6",
+      ),
+      (
+        "x: list[Mapping[int, int]] = [{1: k} for k in range(3, 5)]\nreturn x[1][1]",
+        "4",
+      ),
+      ("x: list[Mapping[int, int]] = [{1: 2}, SIZES]\nreturn x[1][1]", "9"),
+      (
+        "x: list[list[Mapping[int, int]]] = [[{1: 2}], []]\nx.append([{1: 8}])\nreturn x[2][0][1]",
+        "8",
+      ),
+      ("x: list[Mapping[int, int]] | None = [{1: 2}]\nreturn len(x)", "1"),
+      (
+        "x: list[Mapping[int, int]] = [{1: 2}] if post.is_wet else [{1: 2}, {1: 4}]\nreturn x[0][1]",
+        "2",
+      ),
+      (
+        "x: dict[int, list[Mapping[int, int]]] = {5: [{1: 2}]}\nx[6] = [{1: 7}]\nreturn x[6][0][1]",
+        "7",
+      ),
+      (
+        "x: tuple[list[Mapping[int, int]], int] = ([{1: 2}], 3)\nreturn x[0][0][1]",
+        "2",
+      ),
+      ("return first([{1: 4}]) * 10 + first(give(3))", "43"),
+    ],
+  );
+  refused_below(
+    top,
+    &[
+      (
+        "x = [{1: 2}]\none = first(x)",
+        "`list[dict[int, int]]` as the type there",
+      ),
+      (
+        "x = [{1: 2}]\ny: list[Mapping[int, int]] = x",
+        "`list[dict[int, int]]` as the type there",
+      ),
+      (
+        "x: list[dict[int, int]] = give(1)",
+        "`list[Mapping[int, int]]` as the type there",
+      ),
+      // Otherwise the table of the file could be written through the list.
+      (
+        "x = [{1: 2}]\ny: list[list[Mapping[int, int]]] = [x]",
+        "list[dict[int, int]]",
+      ),
+      ("x: list[dict[int, int]] = [SIZES]", "list[Mapping[int, int]]"),
+    ],
+  );
+}
+
+/// Whether a loop in a module asks if its dict has changed: it has the stop
+/// for it, at any line.
+fn asks_for_growth(module: &[u8]) -> bool {
+  (0..40).any(|line| {
+    // `i32.const`, and the number in parts of seven bits.
+    let (mut wanted, mut rest) = (vec![0x41], (Fault::Changed as u32) << 24 | line);
+    while rest > 63 {
+      wanted.push((rest & 127) as u8 | 128);
+      rest >>= 7;
+    }
+    wanted.push(rest as u8);
+    module.windows(wanted.len()).any(|part| part == wanted)
+  })
+}
+
+/// A rule that fills no dict keeps its module.
 #[test]
 fn only_a_rule_that_fills_looks_for_growth() {
-  let loops = "total = 0\nfor k in SIZES: total += k\nreturn Measured(total)";
-  let plain = made("SIZES = {1: 3, 2: 4}", loops).unwrap();
-  let fills = made("SIZES = {1: 3, 2: 4}", &format!("one = {{1: 2}}\none[1] = 3\n{loops}")).unwrap();
-  assert!(plain.len() < fills.len());
-  assert_eq!(Yard::open(&plain).judge(0), "3");
-  assert_eq!(Yard::open(&fills).judge(0), "3");
+  let add = "SIZES = {1: 3, 2: 4}\ndef add(one: dict[int, int]) -> None:\n    one[5] = 6\n";
+  let loops = "total = 0\nfor k in SIZES: total += k\n";
+  for (asks, more) in [
+    (false, ""),
+    (false, "one = [1, 2]\none[0] = 3\none[1] += 3\n"),
+    (false, "one = {k: 1 for k in range(3)}\n"),
+    // The write can come after the loop, and in a helper.
+    (true, "one = {1: 2}\none[1] = 3\n"),
+    (true, "one = {1: 2}\none[1] += 3\n"),
+    (true, "one = {1: 2}\none.setdefault(1, 3)\n"),
+    (true, "add({1: 2})\n"),
+  ] {
+    let bytes = made(add, &format!("{loops}{more}return Measured(total)")).unwrap();
+    assert_eq!(asks_for_growth(&bytes), asks, "{more}");
+    assert_eq!(Yard::open(&bytes).judge(0), "3", "{more}");
+  }
 }
 
 /// Run with `cargo test -p loxodrome-compiler time_dict -- --ignored

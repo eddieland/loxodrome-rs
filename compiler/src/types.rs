@@ -275,6 +275,23 @@ impl Type {
     })
   }
 
+  /// The same type, in which nobody can write to a dict.
+  pub fn read_only(&self) -> Self {
+    match self {
+      Self::Table(table) => Self::Table(Box::new(Table {
+        key: table.key.clone(),
+        value: table.value.read_only(),
+        view: table.view,
+        fixed: true,
+      })),
+      Self::List(of) => Self::List(Box::new(of.read_only())),
+      Self::Links(of) => Self::Links(Box::new(of.read_only())),
+      Self::Maybe(of) => of.read_only().maybe(),
+      Self::Tuple(all) => Self::Tuple(all.iter().map(Self::read_only).collect()),
+      other => other.clone(),
+    }
+  }
+
   /// Whether a value of this type can stand where the other one is wanted.
   pub fn fits(&self, wanted: &Self) -> bool {
     self.join(wanted).as_ref() == Some(wanted)

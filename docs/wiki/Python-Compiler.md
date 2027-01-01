@@ -86,8 +86,9 @@ hold one address, so an alias needs no care.
 - **Loops.** Python raises `RuntimeError` if a dict has another size when a loop
   asks for its next key, also after the last one. The loop compares the
   count at the same moment and gives stop 17. It can only be seen while the
-  rule runs, since a helper can hold the dict under another name. If no
-  function of a rule writes to a dict, its loops leave the comparison out.
+  rule runs, since a helper can hold the dict under another name. Loops ask
+  for it only if `judge` or a helper that it reaches can give some dict a key.
+  Other rules keep their bytes.
 - **Order of a write.** In `d[k] = v` Python works out `v`, `d`, `k`. In
   `d[k] += v` it is `d`, `k`, the old value, `v`. A value can fill the same
   dict, so the row is looked for after all of them.

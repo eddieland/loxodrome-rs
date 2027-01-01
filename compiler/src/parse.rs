@@ -170,6 +170,11 @@ impl Parser {
     matches!(&self.word().0, Token::Sign(known) if *known == sign)
   }
 
+  /// `|=`, which the lexer gives as two signs.
+  fn merges(&self) -> bool {
+    self.is("|") && matches!(self.words.get(self.at + 1), Some((Token::Sign("="), _)))
+  }
+
   fn is_word(&self, word: &str) -> bool {
     matches!(&self.word().0, Token::Name(name) if name == word)
   }
@@ -709,6 +714,9 @@ impl Parser {
       if let Some((_, sign)) = changes.into_iter().find(|(change, _)| self.is(change)) {
         self.at += 1;
         Do::Change(target, sign, self.expression()?)
+      } else if self.merges() {
+        self.at += 2;
+        Do::Change(target, "|", self.expression()?)
       } else if self.takes(":") {
         let kind = self.expression()?;
         self.expect("=", "give it a value at once")?;
@@ -883,15 +891,12 @@ impl Parser {
   fn math(&mut self, signs: &[&'static str], inner: fn(&mut Self) -> Read<Expr>) -> Read<Expr> {
     let mut left = inner(self)?;
     let mut parts = 1;
-    while let Some(sign) = signs.iter().find(|sign| self.is(sign)) {
+    while let Some(sign) = signs.iter().find(|sign| self.is(sign) && !self.merges()) {
       parts += 1;
       if parts > MOST_PARTS {
         return self.wrong("this has too many parts. Use a list and `sum`");
       }
       self.at += 1;
-      if *sign == "|" && self.is("=") {
-        return self.wrong("set each entry by itself: `counts[key] = …`");
-      }
       let right = inner(self)?;
       left = Expr {
         at: left.at.to(right.at),
@@ -1052,20 +1057,27 @@ impl Parser {
     if !self.takes("for") {
       return Ok(value);
     }
+    let at = value.at;
+    let each = self.rest_of(value)?;
+    Ok(Expr {
+      at: at.to(self.before()),
+      kind: Kind::Each(Box::new(each)),
+    })
+  }
+
+  /// What follows `value for`.
+  fn rest_of(&mut self, value: Expr) -> Read<Each> {
     let target = self.targets()?;
     let list = self.either()?;
     let condition = if self.takes("if") { Some(self.either()?) } else { None };
     if self.is_word("for") || self.is_word("if") {
       return self.wrong("a compiled rule has one `for` and one `if` in here; write a loop");
     }
-    Ok(Expr {
-      at: value.at.to(self.before()),
-      kind: Kind::Each(Box::new(Each {
-        value,
-        target,
-        list,
-        condition,
-      })),
+    Ok(Each {
+      value,
+      target,
+      list,
+      condition,
     })
   }
 
@@ -1125,18 +1137,12 @@ impl Parser {
           }
           self.at += 1;
           let value = self.expression()?;
-          if all.is_empty() && self.is_word("for") {
-            let pair = Expr {
-              at: name.at.to(value.at),
-              kind: Kind::Tuple(vec![name, value]),
-            };
-            let Kind::Each(each) = self.each(pair)?.kind else {
-              return self.wrong("a value is missing");
-            };
+          if all.is_empty() && self.takes("for") {
+            let each = self.rest_of(value)?;
             self.expect("}", "after the comprehension")?;
             return Ok(Expr {
               at: at.to(self.before()),
-              kind: Kind::DictEach(each),
+              kind: Kind::DictEach(Box::new(name), Box::new(each)),
             });
           }
           all.push((name, value));

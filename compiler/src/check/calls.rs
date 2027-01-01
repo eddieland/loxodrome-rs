@@ -400,6 +400,9 @@ impl Body<'_, '_> {
       _ => {}
     }
     if !super::BUILT_IN.contains(&name) {
+      if name == "dict" {
+        return Err(Problem::new(at, super::tables::COPY));
+      }
       let near: Vec<&str> = self.shared.world.names_in(self.file).chain(super::BUILT_IN).collect();
       let text = format!("a compiled rule knows no function `{name}`{}", hint(name, near));
       return Err(Problem::new(at, text));
@@ -1400,7 +1403,7 @@ impl Body<'_, '_> {
     let kind = self.value(owner, out)?;
     if let Type::Table(mut table) = kind {
       if table.view != View::Table {
-        return Err(Problem::new(at, super::tables::FIXED));
+        return Err(Problem::new(at, super::tables::SHOWS));
       }
       let fixed = table.fixed;
       match (name, values, named) {
@@ -1654,7 +1657,7 @@ impl Body<'_, '_> {
       }
       (Type::List(of), "append") => {
         let list = self.keep(&kind, out)[0];
-        let got = self.value(&values[0], out)?;
+        let got = self.declared_value(&values[0], Some(of), out)?;
         self.holds(owner, &kind, &got);
         self.convert(&got, of, "this list holds", values[0].at, out)?;
         self.add(list, of, at, out);

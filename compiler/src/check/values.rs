@@ -230,12 +230,17 @@ impl Body<'_, '_> {
         Type::Bearing => return Err(Problem::new(at, BEARING_ADVICE)),
         other => return Err(Problem::new(at, format!("{} has no negative", other.shown()))),
       },
-      Kind::Choice(condition, one, other) => self.either(condition, one, other, at, out)?,
-      Kind::Tuple(all) if !all.is_empty() => small(
-        Type::Tuple(all.iter().map(|part| self.value(part, out)).collect::<Done<_>>()?),
-        at,
-      )?,
-      Kind::List(all) => small(self.list(all, at, out)?, at)?,
+      Kind::Choice(condition, one, other) => self.either(condition, [one, other], declared, at, out)?,
+      Kind::Tuple(all) if !all.is_empty() => {
+        let wanted = match declared {
+          Some(Type::Tuple(wanted)) if wanted.len() == all.len() => wanted.as_slice(),
+          _ => &[],
+        };
+        let parts = all.iter().enumerate();
+        let kinds = parts.map(|(at, part)| self.declared_value(part, wanted.get(at), out));
+        small(Type::Tuple(kinds.collect::<Done<_>>()?), at)?
+      }
+      Kind::List(all) => small(self.list(all, declared, at, out)?, at)?,
       Kind::Math(sign, left, right) => self.math(sign, left, right, at, out)?,
       Kind::Index(list, index) => self.position(list, index, at, out)?,
       Kind::Attribute(owner, name) => self.attribute(owner, name, at, out)?,
@@ -260,13 +265,18 @@ impl Body<'_, '_> {
       Kind::Star(_) => return Err(Problem::new(at, "`*` can stand only among names that get a value")),
       Kind::Slice(..) => return Err(Problem::new(at, "this belongs between square brackets")),
       Kind::Dict(entries) => small(self.table(entries, declared, at, out)?, at)?,
-      Kind::DictEach(each) => small(self.table_of(each, declared, at, out)?, at)?,
+      Kind::DictEach(key, each) => small(self.table_of(key, each, declared, at, out)?, at)?,
       Kind::Tuple(_) => return Err(Problem::new(at, "an empty tuple has no use here")),
     })
   }
 
-  fn list(&mut self, all: &[Expr], at: Span, out: &mut Vec<Op>) -> Done<Type> {
-    let (list, of) = match all {
+  fn list(&mut self, all: &[Expr], declared: Option<&Type>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let wanted = match declared {
+      Some(Type::List(of)) => Some(&**of),
+      Some(Type::Maybe(of)) => of.holds(),
+      _ => None,
+    };
+    let (list, mut of) = match all {
       [each] if matches!(each.kind, Kind::Each(_)) => self.collect(each, out)?,
       [] => {
         // Without room, since nobody knows yet how large a value is.
@@ -274,10 +284,20 @@ impl Body<'_, '_> {
         (self.help(Helper::New, at, out), Type::Unknown)
       }
       _ => {
-        let kinds: Vec<Type> = all.iter().map(|one| self.value(one, out)).collect::<Done<_>>()?;
+        let kinds: Vec<Type> = all
+          .iter()
+          .map(|one| self.declared_value(one, wanted, out))
+          .collect::<Done<_>>()?;
         self.gather(&kinds, at, out)?
       }
     };
+    // Nobody else knows the new list yet, so its dicts can become read-only.
+    if let Some(wanted) = wanted
+      && of.fits(wanted)
+      && of.read_only() == wanted.read_only()
+    {
+      of = wanted.clone();
+    }
     out.push(get(list));
     Ok(Type::List(Box::new(of)))
   }
@@ -303,16 +323,23 @@ impl Body<'_, '_> {
     Ok(kind)
   }
 
-  fn either(&mut self, condition: &Expr, one: &Expr, other: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  fn either(
+    &mut self,
+    condition: &Expr,
+    [one, other]: [&Expr; 2],
+    declared: Option<&Type>,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
     let (yes, no) = self.truth(condition, false, out)?;
     let before = self.known.clone();
     let (mut first, mut second) = (Vec::new(), Vec::new());
     self.depth += 1;
     self.learn_all(yes);
-    let one_kind = self.value(one, &mut first)?;
+    let one_kind = self.declared_value(one, declared, &mut first)?;
     self.known.clone_from(&before);
     self.learn_all(no);
-    let other_kind = self.value(other, &mut second)?;
+    let other_kind = self.declared_value(other, declared, &mut second)?;
     self.known = before;
     self.join_both((&one_kind, one.at, first), (&other_kind, other.at, second), at, out)
   }
@@ -427,9 +454,10 @@ impl Body<'_, '_> {
                   "leave off Final and write the table itself, or use Mapping to check for writes",
                 ));
               }
-              // Nobody fills it, whatever its annotation is called.
-              world.type_of(*file, e).map(|kind| match kind {
-                Type::Table(table) => Type::Table(Box::new(crate::types::Table { fixed: true, ..*table })),
+              // Nobody fills it, whatever its annotation is called. It is
+              // never None either.
+              world.type_of(*file, e).map(|kind| match kind.read_only() {
+                Type::Maybe(of) => *of,
                 other => other,
               })
             })

@@ -21,7 +21,7 @@ use wasm_encoder::{BlockType, Ieee64, Instruction as W, ValType};
 use crate::ast::{Do, Expr, Function, Kind, Span, Statement};
 use crate::code::{ABOUT_TEXT, ABOUT_THING, Body as Made, FAILED, Helper, Op, Own, STEPS_LEFT, at as offset};
 use crate::parse::SELF;
-use crate::types::{Type, View};
+use crate::types::Type;
 use crate::words::{REASONS, number, reason};
 use crate::world::{Item, Used, Word, World};
 use crate::{Problem, hint};
@@ -90,8 +90,8 @@ struct Shared<'a> {
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
-  /// Some function can give a dict a new key. Only then a loop looks whether
-  /// its dict has grown, so other rules pay nothing for it.
+  /// A function that `judge` reaches can give a dict a new key. Only then a
+  /// loop looks whether its dict has grown, so other rules pay nothing for it.
   fills: bool,
   signatures: HashMap<usize, Signature>,
   /// Functions that are used, in the order in which they were first called.
@@ -178,17 +178,23 @@ const MOST_LOCALS: usize = 40_000;
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
 pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
-  compile(world, limit, numbers, world.form != crate::plain::Form::Legacy)
+  compile(world, limit, numbers, world.form != crate::plain::Form::Legacy, false)
 }
 
-fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], checked_units: bool) -> Done<Code> {
+fn compile(
+  world: &World,
+  limit: Type,
+  numbers: &[crate::declare::Number],
+  checked_units: bool,
+  fills: bool,
+) -> Done<Code> {
   let mut shared = Shared {
     world,
     checked_units,
     newer_units: false,
     limit,
     numbers,
-    fills: world.fills(),
+    fills,
     signatures: HashMap::new(),
     wanted: Vec::new(),
     calls: HashMap::new(),
@@ -230,8 +236,9 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
   // An old import can be used in a new way, even in the last helper.
   // Re-emit earlier operations with guards too. A genuine legacy rule
   // keeps its original instructions and digest.
-  if !checked_units && shared.checked_units {
-    return compile(world, shared.limit, numbers, true);
+  // The same goes for loops before the first write to a dict.
+  if (checked_units, fills) != (shared.checked_units, shared.fills) {
+    return compile(world, shared.limit, numbers, shared.checked_units, shared.fills);
   }
   Ok(Code {
     functions,
@@ -298,7 +305,7 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
       }
       _ => false,
     };
-    if matches!(part.kind, Kind::DictEach(_)) && wrong.is_none() {
+    if matches!(part.kind, Kind::DictEach(..)) && wrong.is_none() {
       wrong = Some((part.at, "write each table entry out in full"));
     }
     if fails(part) && wrong.is_none() {
@@ -1093,7 +1100,11 @@ impl<'s, 'a> Body<'s, 'a> {
   /// `count += 1` and `list[i] += 1`.
   fn change(&mut self, target: &Expr, sign: &'static str, value: &Expr, out: &mut Vec<Op>) -> Done {
     // Only looks at what kind of value it is.
-    if let Type::List(_) = self.value(target, &mut Vec::new())? {
+    let kind = self.value(target, &mut Vec::new())?;
+    if sign == "|" {
+      return Err(Problem::new(target.at, tables::merged(&kind)));
+    }
+    if let Type::List(_) = kind {
       let text =
         format!("`{sign}=` changes a list wherever it is known. Write `append`, or `… = … {sign} …` for a new list");
       return Err(Problem::new(target.at, text));
@@ -1115,9 +1126,7 @@ impl<'s, 'a> Body<'s, 'a> {
     let lists = self.hold(" list", list, out)?;
     let places = match self.names[" list"].kind.clone() {
       Type::Table(table) => {
-        if table.fixed || table.view != View::Table {
-          return Err(Problem::new(list.at, tables::FIXED));
-        }
+        tables::writable(&table, list.at)?;
         let (kind, line) = (table.key.clone(), index.at.line);
         let slots = self.key(index, &table, out)?;
         self.learn(" place".to_owned());
@@ -1139,7 +1148,7 @@ impl<'s, 'a> Body<'s, 'a> {
     if let Kind::Index(list, index) = &target.kind {
       // `sizes[1] = {}` needs the type that the outer one says.
       let inner = match &value.kind {
-        Kind::Dict(_) | Kind::DictEach(_) => match self.value(list, &mut Vec::new()) {
+        Kind::Dict(_) | Kind::DictEach(..) | Kind::List(_) => match self.value(list, &mut Vec::new()) {
           Ok(Type::Table(table)) => Some(table.value),
           Ok(Type::List(of)) => Some(*of),
           _ => None,
@@ -1150,15 +1159,14 @@ impl<'s, 'a> Body<'s, 'a> {
       let slots = self.keep(&got, out);
       let kind = self.value(list, out)?;
       if let Type::Table(table) = &kind {
-        if table.fixed || table.view != View::Table {
-          return Err(Problem::new(list.at, tables::FIXED));
-        }
+        tables::writable(table, list.at)?;
         let address = self.keep(&kind, out)[0];
         let key = self.key(index, table, out)?;
         gets(&slots, out);
         self.hint(value, &got, &table.value);
         self.convert(&got, &table.value, "this dict holds", value.at, out)?;
         let slots = self.keep(&table.value, out);
+        self.shared.fills = true;
         return self.put_entry(address, table, &key, &slots, target.at, out);
       }
       let Type::List(of) = &kind else {
@@ -1186,8 +1194,8 @@ impl<'s, 'a> Body<'s, 'a> {
       return Ok(());
     }
     // `counts = {}` begins again with what `counts` holds already.
-    let known = match (&target.kind, &value.kind) {
-      (Kind::Name(name), Kind::Dict(_) | Kind::DictEach(_)) => self.names.get(name).map(|one| one.kind.clone()),
+    let known = match &target.kind {
+      Kind::Name(name) => self.names.get(name).map(|one| one.kind.clone()),
       _ => None,
     };
     let got = self.declared_value(value, known.as_ref(), out)?;
@@ -1368,6 +1376,7 @@ impl<'s, 'a> Body<'s, 'a> {
       if let Some(repair) = crate::units::repair(got, wanted) {
         return Err(Problem::new(at, repair));
       }
+      let inside;
       let more = match (got, wanted) {
         (Type::Quantity(a), Type::Quantity(b)) if a.name == b.name => {
           return Err(Problem::new(
@@ -1383,6 +1392,13 @@ impl<'s, 'a> Body<'s, 'a> {
         }
         (Type::Float, Type::Int) => ". `round(…)`, `floor(…)` and `int(…)` give a whole number",
         (Type::Maybe(of), wanted) if of.fits(wanted) => ". Test it first with `if … is not None`",
+        (got, wanted) if got.read_only() == wanted.read_only() => {
+          inside = format!(
+            ". Write `{}` as the type there: what a list or a dict holds has to be of exactly the same type",
+            got.shown()
+          );
+          &inside
+        }
         _ => "",
       };
       return Err(Problem::new(

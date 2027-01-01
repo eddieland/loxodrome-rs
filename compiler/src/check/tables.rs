@@ -20,6 +20,8 @@ use crate::types::{Table, Type, View};
 
 pub(super) const FIXED: &str = "a table at the top of a file is read-only, and so is a `Mapping`. Fill a dict that a function makes, such as `counts: dict[str, int] = {}`";
 pub(super) const WORDS: &str = "A dict has `counts[key] = …`, `get`, `setdefault`, `keys`, `values` and `items`. To leave entries out write `{k: n for k, n in counts.items() if n > 0}`";
+pub(super) const SHOWS: &str = "`keys`, `values` and `items` only show what a dict holds. Change the dict itself, as in `counts[key] = …`, or make a list of them, such as `list(counts.keys())`";
+pub(super) const COPY: &str = "a compiled rule has no `dict(…)`. For a copy write `{k: n for k, n in counts.items()}`, and for an empty one `counts: dict[str, int] = {}`";
 const KEYS: &str = "Write whole numbers, text, choices, bools, things or tuples of these as keys. Floats and quantities can compare equal after rounding";
 const NONE: &str = "a table key cannot be None. Check `if key is not None` before looking it up";
 const UNKNOWN: &str = "say what the empty list holds before putting it in a table, such as `sizes: list[int] = []`";
@@ -87,6 +89,24 @@ fn valid(kind: &Type) -> bool {
   }
 }
 
+/// Whether a rule can write to this dict.
+pub(super) fn writable(table: &Table, at: Span) -> Done {
+  match (table.view, table.fixed) {
+    (View::Table, false) => Ok(()),
+    (View::Table, true) => Err(Problem::new(at, FIXED)),
+    _ => Err(Problem::new(at, SHOWS)),
+  }
+}
+
+/// What to write instead of `|=`.
+pub(super) fn merged(kind: &Type) -> String {
+  match kind {
+    Type::Table(table) if table.fixed => FIXED.into(),
+    Type::Table(_) => "set each entry by itself: `counts[key] = …`".into(),
+    other => format!("`|=` does not work with {}", other.shown()),
+  }
+}
+
 fn declared_table(declared: Option<&Type>, at: Span) -> Done<Option<&Table>> {
   match declared {
     Some(Type::Table(table)) if !valid(&table.key) => Err(Problem::new(at, KEYS)),
@@ -132,7 +152,7 @@ impl Body<'_, '_> {
     let mut value_type = Type::Unknown;
     for (key, value) in entries {
       let mut k = self.value(key, out)?;
-      let mut v = self.value(value, out)?;
+      let mut v = self.declared_value(value, declared.map(|table| &table.value), out)?;
       if let Some(table) = declared {
         if !matches_key(key, &table.key) {
           return Err(Problem::new(
@@ -175,16 +195,18 @@ impl Body<'_, '_> {
 
   /// `{key: value for … in … if …}`: the last value of a key counts, and its
   /// first place.
-  pub(super) fn table_of(&mut self, each: &Each, declared: Option<&Type>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  pub(super) fn table_of(
+    &mut self,
+    key: &Expr,
+    each: &Each,
+    declared: Option<&Type>,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
     let declared = declared_table(declared, at)?.map(|table| Box::new(table.clone()));
-    let Kind::Tuple(pair) = &each.value.kind else {
-      return Err(Problem::new(at, "write `{key: value for … in …}`"));
-    };
-    let [key, value] = pair.as_slice() else {
-      return Err(Problem::new(at, "write `{key: value for … in …}`"));
-    };
+    let value = &each.value;
     let keys = Expr {
-      at: each.value.at,
+      at: key.at.to(value.at),
       kind: Kind::Each(Box::new(Each {
         value: key.clone(),
         ..each.clone()
@@ -194,7 +216,7 @@ impl Body<'_, '_> {
     // Without room, since nobody knows yet how large an entry is.
     out.extend([Op::W(W::I32Const(0)), Op::W(W::I32Const(0))]);
     let list = self.help(Helper::New, at, out);
-    let mut made = declared.clone();
+    let mut made = Type::Unknown;
     self.walk(&keys, &source, out, |own, kind, out| {
       let wanted = declared.as_ref().map_or(kind, |table| &table.key);
       let slots = own.as_key(key, kind, wanted, out)?;
@@ -214,13 +236,11 @@ impl Body<'_, '_> {
       own.convert(&got, &table.value, "this dict holds", value.at, out)?;
       let values = own.keep(&table.value, out);
       own.put_entry(list, &table, &slots, &values, at, out)?;
-      made = Some(table);
+      made = Type::Table(table);
       Ok(())
     })?;
     out.push(get(list));
-    made
-      .map(Type::Table)
-      .ok_or_else(|| Problem::new(at, "write `{key: value for … in …}`"))
+    Ok(made)
   }
 
   /// Work out a key that is going to be written.
@@ -273,6 +293,7 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
+    self.shared.fills = true;
     let list = self.keep(&Type::Place, out)[0];
     let key = self.key(index, table, out)?;
     self.fitting(default, &table.value, "this dict holds", out)?;

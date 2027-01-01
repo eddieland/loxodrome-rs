@@ -319,7 +319,7 @@ class _Author:
                 f"{one} = {other}",
                 f"{one} = {{}}",
                 f"{one} = {{k: n for k, n in {other}.items() if n > 2}}",
-                f"{one} = {{{{}}.get(k, k) % 3: n for k, n in {other}.items()}}".replace("{}.get(k, k)", "k"),
+                f"{one} = {{k % 3: n for k, n in {other}.items()}}",
                 f"total = _mix(total, sum([_grow({one}, k) for k in {other}]))",
                 f"total = _mix(total, max((_grow({one}, k) for k in {other}), default=_grow({other}, {k})))",
                 f"total = _mix(total, 1 if any(_grow({one}, k) > 2 for k in {other}) else 0)",
