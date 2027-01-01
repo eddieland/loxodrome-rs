@@ -868,6 +868,7 @@ impl Layout {
     said
   }
 
+  /// A kind that others extend has no rows of its own.
   pub(crate) fn tables(&self) -> impl Iterator<Item = (&String, &Kind)> {
     self.kinds.iter().filter(|(name, _)| !self.has_children(name))
   }

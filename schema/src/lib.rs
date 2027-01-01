@@ -32,7 +32,6 @@
 //! [`read`] needs only the TOML. [`open`] also looks for neighbouring
 //! source and measurement files. Use [`print()`] to regenerate kinds.
 //! [`Layout::json_schema`] describes a map file for a JSON Schema validator.
-//! [`Layout::row_schemas`] gives standalone schemas for individual rows.
 //! See [surveyed geometry](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md),
 //! [changes to a schema](https://github.com/eddieland/loxodrome-rs/blob/main/docs/schema-change.md) and
 //! [the build contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).

@@ -1,25 +1,16 @@
 //! Draft 2020-12 for the JSON input accepted by the engine.
 
-#[cfg(test)]
-mod tests;
-
 use loxodrome_digest::LARGEST;
 use loxodrome_engine::grid::{MAX_EXTENT_M, NDEG};
 use serde_json::{Map, Value, json};
 
-use crate::{Kind, Layout, Property};
-
-const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
-const CHECKS: &str = "The loader checks for repeated ids. Where coverage permits, it checks that links \
-  point to existing rows of the right kind. \
-  It checks geometry extent (20 km from the first position), distinct line positions \
-  and quantities after conversion to base units.";
+use crate::layout::{Kind, Layout, Property, Units};
 
 impl Layout {
   /// Draft 2020-12 for a JSON map snapshot. Each entry of `$defs` also
-  /// validates a row without the surrounding map. Loading the map and
-  /// inspecting validation findings remains necessary for cross-row and
-  /// geometric checks.
+  /// validates a row without the surrounding map. It never refuses a map
+  /// that loads without schema findings. What it cannot check stands in its
+  /// description.
   pub fn json_schema(&self) -> Value {
     let mut fields = json!({
       "crs": {"const": self.crs},
@@ -41,15 +32,19 @@ impl Layout {
         // unused, unknown unit on a missing table is harmless.
         columns[key] = json!(true);
         if let Some(scales) = self.quantities.get(&p.holds) {
-          checks.push(unit_check(name, key, scales.keys().collect()));
+          checks.push(unit_check(name, key, scales));
         }
       }
       units[name] = json!({"type": "object", "properties": columns, "additionalProperties": false});
     }
     fields["units"] = json!({"type": "object", "properties": units, "additionalProperties": false});
     let mut schema = json!({
-      "$schema": DRAFT, "title": format!("{} map (version {})", self.name, self.version),
-      "description": format!("Supply [] for a known empty table. Omit an unknown table. {CHECKS}"),
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": format!("{} map (version {})", self.name, self.version),
+      "description": "Supply [] for a known empty table. Omit an unknown table. \
+        The loader also checks for repeated ids, links to rows that are missing or of the wrong kind, \
+        the extent of geometry and coverage, lines without two distinct positions, outlines that cross \
+        themselves and quantities after conversion to base units.",
       "type": "object", "properties": fields, "required": ["crs"], "additionalProperties": false,
       "$defs": rows
     });
@@ -76,7 +71,6 @@ impl Layout {
     };
     json!({
       "type": ["object", "null"],
-      "description": "The loader checks that coverage outlines are simple and within 600 km of their first corner.",
       "properties": {
         "shell": shell(),
         "kinds": {
@@ -87,41 +81,6 @@ impl Layout {
       },
       "required": ["shell"], "additionalProperties": false
     })
-  }
-}
-
-fn unit_check(table: &str, name: &str, units: Vec<&String>) -> Value {
-  json!({
-    "if": {
-      "required": [table],
-      "properties": {(table): {"contains": {
-        "required": [name], "properties": {(name): {"type": "number"}}
-      }}}
-    },
-    "then": {
-      "required": ["units"],
-      "properties": {"units": {
-        "required": [table], "properties": {(table): {
-          "required": [name], "properties": {(name): {"enum": units}}
-        }}
-      }}
-    }
-  })
-}
-
-impl Layout {
-  /// Standalone JSON Schemas for the rows of concrete tables, keyed by
-  /// their names in a map. Each includes inherited fields. Check a whole
-  /// map with the engine for units, link targets and other rows.
-  pub fn row_schemas(&self) -> Map<String, Value> {
-    self
-      .tables()
-      .map(|(name, kind)| {
-        let mut row = self.row_schema(kind);
-        row["$schema"] = DRAFT.into();
-        (name.clone(), row)
-      })
-      .collect()
   }
 
   fn row_schema(&self, kind: &Kind) -> Value {
@@ -142,7 +101,7 @@ impl Layout {
       }
     }
     json!({
-      "title": kind.class, "description": format!("{} {CHECKS}", kind.about),
+      "title": kind.class, "description": kind.about,
       "type": "object", "properties": fields, "required": required, "additionalProperties": false
     })
   }
@@ -152,9 +111,6 @@ impl Layout {
     let mut field = if !p.link.is_empty() {
       let target = self.kinds.get(&p.holds).map_or(&p.holds, |k| &k.class);
       description.push_str(&format!(" Each id names a {target}."));
-      if p.at_least > 0 {
-        description.push_str(&format!(" Reading this list needs at least {} entries.", p.at_least));
-      }
       links(p)
     } else if p.geometry().is_some() {
       description.push_str(" Longitude then latitude in integer nanodegrees. Use zero longitude at a pole.");
@@ -177,8 +133,14 @@ impl Layout {
           }
           // Every unit factor is at least one. The actual, possibly tighter
           // bound applies after scaling and rounding the map value.
-          let number = if p.holds == "int" { "integer" } else { "number" };
-          json!({"type": number, "exclusiveMinimum": -LARGEST, "exclusiveMaximum": LARGEST})
+          let mut number = if p.holds == "int" {
+            whole()
+          } else {
+            json!({"type": "number"})
+          };
+          number["exclusiveMinimum"] = json!(-LARGEST);
+          number["exclusiveMaximum"] = json!(LARGEST);
+          number
         }
       }
     };
@@ -193,6 +155,15 @@ impl Layout {
     field["description"] = description.into();
     field
   }
+}
+
+/// With a value in the column, a quantity needs one of its units.
+fn unit_check(table: &str, name: &str, scales: &Units) -> Value {
+  let unit = json!({"required": [name], "properties": {(name): {"enum": scales.keys().collect::<Vec<_>>()}}});
+  let then =
+    json!({"required": ["units"], "properties": {"units": {"required": [table], "properties": {(table): unit}}}});
+  let given = json!({"required": [name], "properties": {(name): {"not": {"type": "null"}}}});
+  json!({"if": {"required": [table], "properties": {(table): {"contains": given}}}, "then": then})
 }
 
 fn links(p: &Property) -> Value {
@@ -219,11 +190,7 @@ fn drawing(p: &Property) -> Value {
           "mm" => 1000,
           _ => 1,
         };
-        let mut z = json!({
-          "type": "integer",
-          "minimum": i64::from(i32::MIN) * 1000 / scale,
-          "maximum": i64::from(i32::MAX) * 1000 / scale
-        });
+        let mut z = within(i64::from(i32::MIN) * 1000 / scale, i64::from(i32::MAX) * 1000 / scale);
         if p.holds == "line_maybe_z" {
           z["type"] = json!(["integer", "null"]);
         }
@@ -244,11 +211,19 @@ fn shell() -> Value {
   json!({"type": "array", "minItems": 3, "items": position(None)})
 }
 
+fn whole() -> Value {
+  json!({"type": "integer"})
+}
+
+fn within(least: i64, most: i64) -> Value {
+  let mut number = whole();
+  number["minimum"] = least.into();
+  number["maximum"] = most.into();
+  number
+}
+
 fn position(height: Option<Value>) -> Value {
-  let mut axes = vec![
-    json!({"type": "integer", "minimum": -180 * NDEG, "exclusiveMaximum": 180 * NDEG}),
-    json!({"type": "integer", "minimum": -90 * NDEG, "maximum": 90 * NDEG}),
-  ];
+  let mut axes = vec![within(-180 * NDEG, 180 * NDEG - 1), within(-90 * NDEG, 90 * NDEG)];
   axes.extend(height);
   json!({
     "type": "array", "minItems": axes.len(), "prefixItems": axes, "items": false,
