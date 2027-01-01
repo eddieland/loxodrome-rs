@@ -188,11 +188,36 @@ Beside sources a compiled module in `rules/` counts only for the Rust or
 TypeScript rule of the same name. Judge and explain take no other.
 Judge, explain, find and report name each file in `rules/` that their answer
 says nothing about, as [explain describes](explain.md#left-out). That sets no
-exit code. Even if it leaves no rule at all explain exits 0, where 0.1.1 had 2.
-A script reads `status` and `left_out` in the JSON instead. If `rules/` cannot
-be read there is no answer and the exit code is 2. Judge sets a rule in Python
+exit code. Even if it leaves no rule at all explain exits 0. A script reads
+`status` and `left_out` in the JSON instead. Schema-change says whether a change
+is safe, so there such a file is no warning but exit 2. If `rules/` cannot be
+read there is no answer and the exit code is 2. Judge sets a rule in Python
 aside with exit 1 if it cannot be read or built. It refuses Rust and TypeScript
 without make, a link to nothing included, with exit 2.
+
+Rules are the files directly in `rules/` that end in `.py`, `.rs`, `.ts` or
+`.wasm` in lower case. So `b.PY`, `rules/more/b.py` and a rule in
+`rules/__init__.py` are not rules for any command, and none names them.
+
+### Changed since 0.2.0
+
+In 0.2.0 a command could pass over a file in `rules/` without a word. A script
+that compares exit codes can meet these. Below, a dead file is a link to
+nothing, a folder with the name of a rule or a file without the right to read it.
+
+| Command | In `rules/`, or asked for | 0.2.0 | Now | Why |
+| --- | --- | --- | --- | --- |
+| `judge`, `compile`, `try`, `fuzz` | a dead `.rs` or `.ts` | 0 | 2 | The same as for one that is there, which the wheel cannot build |
+| `judge` | only a dead `.py` | 2 | 1 | Set aside, as beside other rules |
+| `fuzz` | a dead `.py` | 0 | 2 | Incomplete, as with any source that does not load |
+| `report` | a dead source or module | 0 | 2 | A report has every rule or is not written |
+| `report` | `z.py` and an old `b.wasm` with the same id | 1 | 0 or 4, with a warning | Judge takes `z.py` as well. Both were set aside before |
+| `find`, `schema-change` | a dead module | 0 | 2 | It would be searched |
+| `schema-change` | any file that it cannot look at, or whose rule it does not know | 0 | 2 | It could be the rule that the change breaks |
+| `explain` | two rules with the id | 0 | 2 | It took the first one. `--rule` chooses |
+| `explain` | no rule that loads | 2 | 0, `unknown_rule` | A warning names the files |
+| `report --out` | `schema.toml` or another input | 0 | 2 | It was overwritten |
+| `check`, `find`, `schema-change`, `explain --rule` | `rules/` itself cannot be read | 0 | 2 | It looked like an empty folder |
 
 ## Design references
 

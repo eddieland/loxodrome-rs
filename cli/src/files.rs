@@ -49,7 +49,23 @@ impl Files {
     Ok(Self { modules, sources, all })
   }
 
-  /// Name every file beside the answer that is not one of these:
+  /// Say beside an answer what `unseen` names.
+  pub fn left_out(&self, judged: &[(String, String)], asked: Option<&str>, chosen: bool) -> Option<Value> {
+    let left = self.unseen(judged, asked, chosen);
+    if left.is_empty() {
+      return None;
+    }
+    let (it, one) = if left.len() == 1 { ("it", "it") } else { ("them", "one") };
+    let mut why = format!("Left out: {}. This answer says nothing about {it}", named(&left));
+    why += &asked.map_or(".".into(), |_| format!(", and {one} may be a rule with this id."));
+    if left.iter().any(|(_, why)| why == "not compiled") {
+      why += " Compile Rust or TypeScript with make in a checkout.";
+    }
+    let files: Vec<_> = left.iter().map(|(file, _)| file).collect();
+    Some(json!({"files":files,"why":why}))
+  }
+
+  /// Every file with a reason that is not one of these:
   ///
   /// - one of those `judged`, by its path and whatever id another file has,
   /// - the source or the compiled form of one that was judged, with the same
@@ -61,7 +77,7 @@ impl Files {
   ///
   /// What nobody can read is always named. Nobody loads a source without Python
   /// or a compiler.
-  pub fn left_out(&self, judged: &[(String, String)], asked: Option<&str>, chosen: bool) -> Option<Value> {
+  pub fn unseen(&self, judged: &[(String, String)], asked: Option<&str>, chosen: bool) -> Vec<(&String, String)> {
     let answers: HashMap<PathBuf, &str> = judged.iter().map(|(file, id)| (place(file), id.as_str())).collect();
     let answer = |file: &str| answers.get(&place(file)).copied();
     let id = |file: &String| {
@@ -109,19 +125,13 @@ impl Files {
         }
       }
     }
-    if left.is_empty() {
-      return None;
-    }
-    let (it, one) = if left.len() == 1 { ("it", "it") } else { ("them", "one") };
-    let said: Vec<_> = left.iter().map(|(file, why)| format!("{file} ({why})")).collect();
-    let mut why = format!("Left out: {}. This answer says nothing about {it}", said.join(", "));
-    why += &asked.map_or(".".into(), |_| format!(", and {one} may be a rule with this id."));
-    if left.iter().any(|(_, why)| why == "not compiled") {
-      why += " Compile Rust or TypeScript with make in a checkout.";
-    }
-    let files: Vec<_> = left.iter().map(|(file, _)| file).collect();
-    Some(json!({"files":files,"why":why}))
+    left
   }
+}
+
+pub fn named(left: &[(&String, String)]) -> String {
+  let said: Vec<_> = left.iter().map(|(file, why)| format!("{file} ({why})")).collect();
+  said.join(", ")
 }
 
 fn read(file: &str) -> Option<Vec<u8>> {

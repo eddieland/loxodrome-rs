@@ -54,7 +54,7 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   is always named. `make explain` builds Rust and TypeScript, but beside a `rule=FILE` it does not
   build the others. Standard error has the reason why a rule in Python does not load.
 - **In a script** do not take exit 0 for a pass. If no rule in `rules/` could be looked at, the
-  exit code is 0 with the status `unknown_rule`. Up to 0.1.1 it was 2. Read `status` in the
+  exit code is 0 with the status `unknown_rule`. Up to 0.2.0 it was 2. Read `status` in the
   JSON, and accept a `pass` only if there is no `left_out`.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
