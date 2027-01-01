@@ -195,6 +195,7 @@ def _run(args: argparse.Namespace) -> int:
     directory = args.command in ("compile", "try", "profile") and args.rule.is_dir()
     lines = args.command == "profile" and not directory
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
+    table = None
     if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
@@ -321,6 +322,7 @@ def _run(args: argparse.Namespace) -> int:
         return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
     assert rows is not None
     if multi:
+        assert table is not None
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
         if args.record_skips:
