@@ -82,12 +82,19 @@ fn a_table_can_live_with_the_words_of_a_project() {
   let rule = written("from words import SIZES", "return Measured(SIZES['shed'])");
   let bytes = made_with(&[("rules.some", &rule), ("kinds", KINDS), ("words", words)]).unwrap();
   assert_eq!(Yard::open(&bytes).judge(0), "5");
+  gives_below(
+    "from typing import Literal\nSIZES: dict[Literal['wood', 'steel'], int] = {'wood': 7, 'steel': 5}",
+    &[("SIZES[post.made_of]", "7")],
+  );
   compiles("WIDTHS: dict[str, Length] = {}", "width = WIDTHS.get('shed', mm(900))");
 }
 
 #[test]
 fn tables_are_fixed_and_unambiguous() {
   refused(&[
+    ("sizes = {**other}", "write each table entry"),
+    ("sizes = {i: i for i in range(3)}", "comprehension"),
+    ("sizes = {1: 3}\nsizes |= {2: 5}", "read-only"),
     ("sizes = {}", "empty table; dict[str, int]"),
     ("sizes = {True: 3, 1: 4}", "same key"),
     ("sizes = {(False, 2): 3, (0, 2): 4}", "same key"),
@@ -95,6 +102,10 @@ fn tables_are_fixed_and_unambiguous() {
     ("sizes = {1.0: 3}", "rounding"),
     ("sizes = {(mm(5), 2): 3}", "rounding"),
     ("sizes = {post: 3}", "keys"),
+    ("size: int = {1: 3}.get(1)", "None"),
+    ("size: int = {1: True}[1]", "True or False"),
+    ("size: float = {1: 3}.get(1, 5)", "whole number"),
+    ("sizes: dict[float, int] = {}", "rounding"),
     ("sizes = {1: 3, 2: 4.0}", "one type; int; float"),
     ("sizes = {1: 3}\nx = sizes[1.0]", "rounding"),
     ("sizes = {1: 3}\nx = post in sizes", "keys"),
@@ -105,6 +116,15 @@ fn tables_are_fixed_and_unambiguous() {
     ("sizes = {1: 3}\nother = sizes\nother.update({2: 5})", "read-only"),
     ("sizes = {1: 3}\nsizes.clear()", "read-only"),
   ]);
+  for change in [
+    "OLD = SIZES.pop(1)",
+    "IGNORED = change(SIZES)",
+    "SIZES[1] = 4",
+    "SIZES.clear()",
+  ] {
+    let (_, why) = made(&format!("SIZES = {{1: 3}}\n{change}"), "size = SIZES[1]").unwrap_err();
+    assert!(why.contains("table"), "{change}: {why}");
+  }
   assert!(made("SIZES = {1: ([2], 3)}", "sizes = SIZES").is_err());
   assert!(made("SIZES = {1: 3}", "other = SIZES\nother[1] = 5").is_err());
 }

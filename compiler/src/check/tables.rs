@@ -11,9 +11,54 @@ use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{Helper, Op};
 use crate::types::{Table, Type, View};
+use crate::world::{Item, Used, World};
 
 pub(super) const FIXED: &str = "a table is read-only. Write all its entries together, or use a list of pairs";
-const KEYS: &str = "write whole numbers, text, choices, bools or tuples of these as keys. Floats and quantities can compare equal after rounding";
+const KEYS: &str = "Write whole numbers, text, choices, bools or tuples of these as keys. Floats and quantities can compare equal after rounding";
+
+/// Even an unused constant runs at import. Do not let it hand a table
+/// to unchecked code or change it with e.g. `OLD = SIZES.pop("shed")`.
+pub(super) fn check_imports(world: &World, used: &Used) -> Done {
+  let tables: HashSet<_> = used
+    .constants
+    .iter()
+    .copied()
+    .filter(|&n| matches!(world.constants[n].1.value.kind, Kind::Dict(_)))
+    .collect();
+  if tables.is_empty() {
+    return Ok(());
+  }
+  let mut wrong = None;
+  let mut check = |file, value: &Expr| {
+    let mut read = None;
+    value.walk(&mut |part| match &part.kind {
+      Kind::Index(owner, _) => read = Some(owner.at),
+      Kind::Attribute(owner, word) if matches!(word.as_str(), "get" | "keys" | "items" | "values") => {
+        read = Some(owner.at)
+      }
+      Kind::Name(name)
+        if Some(part.at) != read && matches!(world.item(file, name), Some(Item::Constant(n)) if tables.contains(n)) =>
+      {
+        wrong.get_or_insert(part.at);
+      }
+      _ => {}
+    });
+  };
+  for (file, constant) in &world.constants {
+    check(*file, &constant.value);
+  }
+  for word in &world.functions {
+    for default in word.function.parameters.iter().filter_map(|arg| arg.default.as_ref()) {
+      check(word.file, default);
+    }
+  }
+  wrong.map_or(Ok(()), |at| {
+    Err(Problem::new(
+      at,
+      "a table is read-only. At the top of a file use an entry such as SIZES[key], or read the table inside the rule",
+    ))
+  })
+}
 
 /// Python counts True as 1 and False as 0, also inside a tuple.
 #[derive(Eq, Hash, PartialEq)]
@@ -33,6 +78,20 @@ fn literal(key: &Expr) -> Done<Key<'_>> {
   })
 }
 
+/// A literal text can stand for a member of a declared schema choice.
+/// Both use the same text slot. Never reinterpret a bool as an int here:
+/// iterating the keys must still give a bool.
+fn matches_key(expr: &Expr, kind: &Type) -> bool {
+  match (&expr.kind, kind) {
+    (Kind::Text(s), Type::Choice(all)) => all.contains(s),
+    (Kind::Text(_), Type::Text) | (Kind::Int(_), Type::Int) | (Kind::Bool(_), Type::Bool) => true,
+    (Kind::Tuple(parts), Type::Tuple(types)) => {
+      parts.len() == types.len() && parts.iter().zip(types).all(|(part, kind)| matches_key(part, kind))
+    }
+    _ => false,
+  }
+}
+
 fn valid(kind: &Type) -> bool {
   match kind {
     Type::Int | Type::Bool | Type::Text | Type::Choice(_) => true,
@@ -49,6 +108,11 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
+    let declared = match declared {
+      Some(Type::Table(table)) if !valid(&table.key) => return Err(Problem::new(at, KEYS)),
+      Some(Type::Table(table)) => Some(table),
+      _ => None,
+    };
     let mut seen = HashSet::new();
     for (key, _) in entries {
       if !seen.insert(literal(key)?) {
@@ -59,15 +123,12 @@ impl Body<'_, '_> {
       }
     }
     if entries.is_empty() {
-      let Some(Type::Table(table)) = declared else {
+      let Some(table) = declared else {
         return Err(Problem::new(
           at,
           "say what the empty table holds, such as `sizes: dict[str, int] = {}`",
         ));
       };
-      if !valid(&table.key) {
-        return Err(Problem::new(at, KEYS));
-      }
       out.extend([Op::W(W::I32Const(0)), Op::W(W::I32Const(table.row().stride()))]);
       let list = self.help(Helper::New, at, out);
       out.push(get(list));
@@ -77,8 +138,19 @@ impl Body<'_, '_> {
     let mut key_type = Type::Unknown;
     let mut value_type = Type::Unknown;
     for (key, value) in entries {
-      let k = self.value(key, out)?;
-      let v = self.value(value, out)?;
+      let mut k = self.value(key, out)?;
+      let mut v = self.value(value, out)?;
+      if let Some(table) = declared {
+        if !matches_key(key, &table.key) {
+          return Err(Problem::new(
+            key.at,
+            format!("write a key of type {}", table.key.shown()),
+          ));
+        }
+        k = table.key.clone();
+        self.convert(&v, &table.value, "the table holds", value.at, out)?;
+        v = table.value.clone();
+      }
       if key_type != Type::Unknown && key_type != k {
         return Err(Problem::new(key.at, "write all keys of a table with the same type"));
       }

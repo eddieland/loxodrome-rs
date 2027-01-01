@@ -379,7 +379,15 @@ impl Body<'_, '_> {
           out.push(get(*slot));
           return Ok(kind.clone());
         }
-        super::constant(world, *file, &constant.value, "at the top of a file")?;
+        let check = |part| super::constant(world, *file, part, "at the top of a file");
+        if let Kind::Dict(entries) = &constant.value.kind {
+          for (key, value) in entries {
+            check(key)?;
+            check(value)?;
+          }
+        } else {
+          check(&constant.value)?;
+        }
         if self.constants == super::DEEPEST {
           return Err(Problem::new(at, "too many values at the top build on each other"));
         }
