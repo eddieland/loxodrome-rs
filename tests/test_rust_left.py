@@ -91,6 +91,7 @@ LINES = {
     "judge": ["judge", "place", "--map", "map.json", "--full"],
     "report": ["report", "place", "--map", "map.json", "--out", "page.html", "--time", "now"],
     "find": ["find", "place", "--any", "Bin", "--full"],
+    "schema-change": ["schema-change", "place", "place/schema.toml", "--full"],
     "explain": EXPLAIN,
     "explain the chosen": [*EXPLAIN, "--rule", "chosen.wasm"],
 }
@@ -167,6 +168,11 @@ def _judged(command: str, root: Path, said: dict[str, Any], files: dict[str, str
         return {str(said["file"]): None} if "file" in said else {}
     if command == "find":
         return {hit["file"]: None for hit in said["rules"]}
+    if command == "schema-change":
+        # It gives ids. Of each name it takes the module, and two files never have one id.
+        ids = {rule["id"].removeprefix("bin.") for rule in said["rules"]}
+        first = (file for file in files if file.endswith(".wasm") or f"{file.rpartition('.')[0]}.wasm" not in files)
+        return {file: None for file in first if files[file] in ids}
     run = read_snapshot(root / "page.html")["run"] if command == "report" else said
     digests = {digest for build in run["builds"].values() for digest in build.values()}
     kept = {file for file in files if (root / file).is_file() and core.digest((root / file).read_bytes()) in digests}
@@ -181,7 +187,7 @@ def _to_name(command: str, truth: dict[str, str], judged: dict[str, str | None],
     if command.startswith("explain") and program is RUST:
         # It cannot load a rule in Python, so it cannot know that it is another one.
         ids.update({file: None for file in truth if file.endswith(".py")})
-    if command == "find":
+    if command in ("find", "schema-change"):
         # It reads the text of a source beside a module that it searched. That of a broken one has the id too.
         ids.update({file: "fill" for file, what in truth.items() if what == "broken" and file.endswith(".py")})
     ids.update({file: id.removeprefix("bin.") for file, id in judged.items() if id})

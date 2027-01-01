@@ -197,12 +197,23 @@ def test_tell_both_sides_to_update_an_optional_measurement(tmp_path: Path) -> No
 
 def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     old = park(tmp_path, "net_tested")
-    # An old build takes precedence over any sources beside it.
-    (old / "rules/net_tested.py").write_text('raise AssertionError("unexpected import")')
+    # An old build takes precedence over a source with its id beside it, and nobody imports that.
+    (old / "rules/net_tested.py").write_text('raise AssertionError("net.tested")')
     shutil.copyfile(PARK / "rules/net_tested.toml", old / "rules/net_tested.toml")
     schema = old / "schema.toml"
     edit = schema.read_text() + '\n[kind.Lamp]\nabout = "A light."\n'
     assert compare(old, edit)["net.tested"]["status"] == "FITS"
+    # It cannot tell whether these are rules that the change breaks.
+    source = old / "rules/net_tested.py"
+    source.write_text('raise AssertionError("another.rule")')
+    assert "net_tested.py (not loaded)" in command(old, schema, status=2)
+    source.write_text('raise AssertionError("net.tested")')
+    for name, why in (("gone.py", "cannot be read"), ("gone.ts", "cannot be read"), ("new.ts", "not compiled")):
+        file = old / "rules" / name
+        file.write_text("") if why == "not compiled" else file.symlink_to("nowhere")
+        assert f"{name} ({why})" in command(old, schema, status=2)
+        file.unlink()
+    command(old, schema, status=0)
     layout = printed("layout", tmp_path / "new/schema.toml")
     module = (old / "rules/net_tested.wasm").read_bytes()
     with pytest.raises(ValueError, match="another schema"):

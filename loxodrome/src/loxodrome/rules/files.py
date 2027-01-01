@@ -66,7 +66,27 @@ class Files:
         chosen: bool = False,
         make: bool = False,
     ) -> dict[str, Any] | None:
-        """Name every file beside the answer that is not one of these.
+        """Say beside an answer what `unseen` names."""
+        left = self.unseen(judged, loaded=loaded, asked=asked, chosen=chosen, make=make)
+        if not left:
+            return None
+        it, one = ("it", "it") if len(left) == 1 else ("them", "one")
+        why = f"Left out: {named(left)}. This answer says nothing about {it}"
+        why += f", and {one} may be a rule with this id." if asked is not None else "."
+        if not make and "not compiled" in left.values():
+            why += " Compile Rust or TypeScript with make in a checkout."
+        return {"files": list(map(str, left)), "why": why}
+
+    def unseen(
+        self,
+        judged: Mapping[Path, str],
+        *,
+        loaded: Mapping[Path, str] | None = None,
+        asked: str | None = None,
+        chosen: bool = False,
+        make: bool = False,
+    ) -> dict[Path, str]:
+        """Every file with a reason that is not one of these.
 
         - one of those `judged`, by its path and whatever id another file has,
         - the source or the compiled form of one that was judged, with the same name and id,
@@ -101,15 +121,12 @@ class Files:
             if name == "" or (name and (name == own or (asked is not None and (name != asked or chosen)))):
                 continue
             left[file] = name or {".py": "not loaded", MODULE: "no id"}.get(file.suffix, "not compiled")
-        if not left:
-            return None
-        it, one = ("it", "it") if len(left) == 1 else ("them", "one")
-        why = f"Left out: {', '.join(f'{file} ({reason})' for file, reason in left.items())}."
-        why += f" This answer says nothing about {it}"
-        why += f", and {one} may be a rule with this id." if asked is not None else "."
-        if not make and "not compiled" in left.values():
-            why += " Compile Rust or TypeScript with make in a checkout."
-        return {"files": list(map(str, left)), "why": why}
+        return left
+
+
+def named(left: Mapping[Path, str]) -> str:
+    """The files with their reasons, as every command says them."""
+    return ", ".join(f"{file} ({reason})" for file, reason in left.items())
 
 
 def module_id(file: Path) -> str | None:

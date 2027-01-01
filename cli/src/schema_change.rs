@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::envelope::{Answer, problem};
 use crate::explain::{limits, list};
-use crate::files::Files;
+use crate::files::{Files, named};
 use crate::folder::join;
 use crate::format::{Format, Mode};
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
@@ -20,6 +20,7 @@ const LOOK: &str = "LOOK AT IT";
 const EDIT: &str = "BUILD AGAIN CANNOT HELP";
 const BLIND: &str =
   "Cannot see new meanings in unchanged words, external profiles or every computed read. Rebuild and test every rule.";
+const MEND: &str = "Build or correct what is a rule and remove the rest";
 
 pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let word = |name: &str| path(given.get_one::<String>(name).expect("clap requires both schemas"));
@@ -34,13 +35,27 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
       schema: Schema::open(&new)?,
     },
   );
-  let files = if std::path::Path::new(&old).is_dir() {
-    rules(&old, &Files::of(&old)?)?
-  } else {
-    Vec::new()
-  };
+  let mut found = Vec::new();
+  if std::path::Path::new(&old).is_dir() {
+    let files = Files::of(&old)?;
+    found = sections(&before.schema, &rules(&old, &files)?, &[], false)?;
+    let id = |section: &Value| text(&section["rule"]["id"]).to_owned();
+    let searched: Vec<_> = found
+      .iter()
+      .map(|(file, section)| (file.clone(), id(section)))
+      .collect();
+    let left = files.unseen(&searched, None, false);
+    if !left.is_empty() {
+      // A rule that nobody looked at could be the one that the change breaks.
+      let why = format!(
+        "Cannot tell whether {old} fits the new schema without {}. {MEND}",
+        named(&left)
+      );
+      return Err(why.into());
+    }
+  }
   let mut reports = Vec::new();
-  for (_, section) in sections(&before.schema, &files, &[], false)? {
+  for (_, section) in found {
     reports.push(Rule::new(&before, &after, &section).check()?);
   }
   reports.sort_by(|one, other| text(&one["id"]).cmp(text(&other["id"])));

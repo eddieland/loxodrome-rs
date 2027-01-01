@@ -7,7 +7,7 @@ from pathlib import Path
 
 from loxodrome.rules import expectations
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.files import Files
+from loxodrome.rules.files import Files, named
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.quantities import Angle, AreaSize, Duration, Slope, Speed
 
@@ -19,13 +19,21 @@ _EDIT = "BUILD AGAIN CANNOT HELP"
 _BLIND = (
     "Cannot see new meanings in unchanged words, external profiles or every computed read. Rebuild and test every rule."
 )
+_MEND = "Build or correct what is a rule and remove the rest"
 
 
 def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
-    files = expectations.rules(Files(old)) if old.is_dir() else []
-    reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
+    found: list[tuple[Path, Record]] = []
+    if old.is_dir():
+        table = Files(old)
+        found = list(expectations.sections(before, expectations.rules(table)))
+        left = table.unseen({file: section["rule"]["id"] for file, section in found})
+        if left:
+            # A rule that nobody looked at could be the one that the change breaks.
+            raise SchemaError(f"Cannot tell whether {old} fits the new schema without {named(left)}. {_MEND}")
+    reports = [_Rule(before, after, section).check() for _, section in found]
     rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)
     if result is not None:
