@@ -1,5 +1,5 @@
 // Compare rules for required and optional surveys, including incomplete searches.
-import "./engine.mjs";
+import "./tools.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

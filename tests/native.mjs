@@ -1,6 +1,6 @@
 // Outside of a browser, a rule in each language says what Python says. `node tests/native.mjs`, from the folder above.
 
-import "./root.mjs";
+import "./tools.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 

@@ -1,7 +1,7 @@
 // A built rule says what Python says about the small map, and what its examples expect, whatever language it is written
 // in. `node tests/wasm.mjs`, from the folder above.
 
-import "./engine.mjs";
+import "./tools.mjs";
 import assert from "node:assert/strict";
 import "./verdicts.mjs";
 import { spawnSync } from "node:child_process";
