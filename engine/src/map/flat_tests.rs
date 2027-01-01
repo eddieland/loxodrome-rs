@@ -30,7 +30,7 @@ fn line(map: &mut Map, id: &str, points: &[[i64; 2]]) -> Thing {
 }
 
 #[test]
-fn a_mower_lane_keeps_its_exact_length_and_end() {
+fn a_mown_strip_keeps_its_exact_length_and_end() {
   for n in [1, 123, 20_000_000_000] {
     for x in [0, 2, 262_143_999_996, EDGE - n, -EDGE] {
       let mut map = mower(1);
