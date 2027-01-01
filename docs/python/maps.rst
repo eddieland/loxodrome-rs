@@ -6,6 +6,10 @@ Loading rules
 
 Import from ``loxodrome.rules.load``.
 
+Use one Python process per project. A second project with the same module
+names, such as ``words``, can get the first project's helpers, so open it
+in a Python of its own.
+
 .. automodule:: loxodrome.rules.load
    :members: Use, Loaded, schema_at
 
