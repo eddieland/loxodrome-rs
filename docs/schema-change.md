@@ -18,6 +18,12 @@ builds a private copy. It takes one rule per filename stem, preferring a module,
 then Python, Rust and TypeScript with matching `.toml` settings. The wheel builds
 Python. Use a [checkout](../CONTRIBUTING.md) for the other compilers.
 
+A rule that nobody looked at could be the one that the change breaks. So the
+command stops with exit 2 and names every source or module in `rules/` that it
+did not take: a link to nothing, a source that nobody compiled, a helper without
+a rule, or a source in Python beside a module if its text does not have the id of
+that module. Build or correct what is a rule and move the rest out of `rules/`.
+
 The check follows compiled reads, links, searches, default pins and settings on
 both ends of a link. This includes reads by helpers called through a function
 table in a measurement module. It checks declared meanings even when the digest
