@@ -88,7 +88,7 @@ pub fn root(paging: bool) -> Command {
     Command::new(name).about(about).arg(folder)
   };
   Command::new("lox-rs")
-    .version(crate::version())
+    .version(crate::VERSION)
     .about("Judge maps with compiled rules. Needs no Python.")
     .after_help(
       "Put --json or --text before the command to choose the output, or set LOX_OUTPUT.\n\
