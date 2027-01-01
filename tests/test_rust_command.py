@@ -18,6 +18,8 @@ from struct import pack
 import pytest
 from loxodrome.rules import core
 
+pytestmark = pytest.mark.usefixtures("rust_command")
+
 LOX = Path(sys.executable).with_name("lox")
 RUST = Path("target/debug/lox-rs").resolve()
 PARK = Path("tests/park").resolve()
@@ -98,11 +100,6 @@ def _built(text: bytes) -> bytes:
     text = re.sub(rb"Ruff may rewrite [^\n]*\n", b"", text)
     text = re.sub(rb',\s*"source": ?"[0-9a-f]{16}"(?=\s*\})', b"", text)
     return re.sub(rb"(?:target/try/(?:tests/park/)?|(?:tests/park/)?rules/)(\w+\.wasm)", rb"MODULES/\1", text)
-
-
-@pytest.fixture(scope="module", autouse=True)
-def binary() -> None:
-    assert RUST.is_file(), "Run make cli-bin first"
 
 
 @pytest.fixture(scope="module")

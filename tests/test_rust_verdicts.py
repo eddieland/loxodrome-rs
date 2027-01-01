@@ -13,6 +13,8 @@ import pytest
 
 from tests.test_rust_command import LOX, RUST, Pair
 
+pytestmark = pytest.mark.usefixtures("rust_command")
+
 SCHEMA = """
 name = "yard"
 version = 1

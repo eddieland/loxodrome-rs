@@ -38,6 +38,12 @@ def page_engine(pytestconfig: pytest.Config) -> None:
     subprocess.run(["make", "-s", "--no-print-directory", "page/engine.wasm"], cwd=pytestconfig.rootpath, check=True)
 
 
+@pytest.fixture(scope="session")
+def rust_command(pytestconfig: pytest.Config) -> None:
+    """Build the current lox-rs for the checks that compare it with the Python command."""
+    subprocess.run(["make", "-s", "--no-print-directory", "cli-bin"], cwd=pytestconfig.rootpath, check=True)
+
+
 @pytest.fixture(autouse=True)
 def default_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start subprocess tests from the documented default unless they opt in."""
