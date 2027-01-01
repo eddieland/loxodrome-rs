@@ -681,7 +681,9 @@ lox try rules/post_depth.py --map ../map.json
 ```
 
 **4. Judge the same map again** and compare the reports with the script
-below. Save it as `same.py` beside the map.
+below. Save it as `same.py` beside the map. It ends with exit 1 on any difference,
+also in the reading of a pass. To change what a rule says and read what becomes of
+each finding, use [`lox shadow`](results.md#try-a-candidate-folder) instead.
 
 ```sh
 cd park
