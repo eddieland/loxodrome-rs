@@ -359,3 +359,18 @@ def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
     assert "example/playground/words.ts" in paths
     assert "typescript/rules.ts" in paths
     assert any(path.endswith("/lib.es5.d.ts") for path in paths)
+
+
+def test_cargo_sees_an_edit_with_an_old_timestamp(tmp_path: Path) -> None:
+    """The compiler of Python rules comes from Cargo too."""
+    for name in (".cargo/config.toml", "rust-toolchain.toml"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        shutil.copy(name, tmp_path / name)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "swing"\nedition = "2024"\n[workspace]\n')
+    source = tmp_path / "src/main.rs"
+    source.parent.mkdir()
+    for seats in "23":
+        source.write_text(f'fn main() {{ print!("{seats}"); }}')
+        os.utime(source, (1, 1))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CARGO_TARGET")}
+        assert subprocess.check_output(["cargo", "run", "-q"], cwd=tmp_path, env=env, text=True) == seats

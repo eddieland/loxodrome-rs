@@ -63,12 +63,7 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) --text "$(rule)"
 
-# A checkout restored with old mtimes can fool Cargo after the content key missed.
-# The pinned nightly can check the crate sources by content too.
-checkout_builds = own-measures foreign foreign-lines foreign-plain foreign-try
-.PHONY: $(checkout_builds)
-$(checkout_builds): export CARGO_UNSTABLE_CHECKSUM_FRESHNESS = true
-$(checkout_builds): export CARGO_BUILD_FINGERPRINT = content
+.PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
 foreign-plain:
 	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
