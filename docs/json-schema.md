@@ -103,3 +103,7 @@ drawing stays within 20 km of its first position. The upright chute
 in [results.json](../tests/park/results.json) passes the schema but
 gives a geometry finding because only its height changes. The engine
 also checks coverage outlines for crossings and their 600 km extent.
+
+The loader refuses a name that comes twice in one JSON object. Python and
+Ajv validate what is left after decoding, where the last one wins, so
+`{"crs":"OGC:CRS84","post":null,"post":[]}` passes there.

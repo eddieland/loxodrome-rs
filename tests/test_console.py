@@ -42,6 +42,7 @@ def test_first_steps() -> None:
     assert "again" in profile and "across" in profile
     assert "lox init" in invoke("--help").stdout
     assert invoke("judge --help").stdout.startswith("usage: lox judge")
+    assert "Only the loader checks repeated ids" in invoke("help json-schema").stdout
     for name in COMMANDS:
         help_text = invoke("help " + name).stdout
         assert help_text.startswith("Output: raw JSON" if name in ("said", "layout", "json-schema") else "Output: text")

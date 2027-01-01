@@ -119,10 +119,16 @@ pub fn root(paging: bool) -> Command {
         .after_help("Exit 0 same answers, 1 changed answers, 2 usage or setup."),
     )
     .subcommand(schema("layout", "Print the compiled schema as JSON"))
-    .subcommand(schema(
-      "json-schema",
-      "Print JSON Schema 2020-12 to check maps in an editor (layout is for the engine)",
-    ))
+    .subcommand(
+      schema(
+        "json-schema",
+        "Print JSON Schema 2020-12 to check maps in an editor (layout is for the engine)",
+      )
+      .after_help(
+        "Only the loader checks repeated ids, link targets, extent, lines without\n\
+         two distinct places, and quantities after conversion.",
+      ),
+    )
     .subcommand(schema("describe", "Print the schema as a page to read"))
     .subcommand(schema("types", "Print TypeScript types for the rows"))
     .subcommand(

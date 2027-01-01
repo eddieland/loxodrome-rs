@@ -164,8 +164,9 @@ checks a snapshot. The entries in `$defs` check individual rows.
 [The Rust printer](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/json_schema.rs)
 works from the resolved layout. Its tests compare a Draft 2020-12 validator
 with the engine, including validation findings on maps that open successfully.
-A clean load must pass. See [editor and Python examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/json-schema.md)
-for the checks that still need the engine.
+A clean load must pass. Only the loader checks repeated ids, link targets, extent,
+lines without two distinct places, and quantities after conversion.
+See [editor and Python examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/json-schema.md).
 
 ## The digest
 

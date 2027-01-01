@@ -450,6 +450,7 @@ def test_help_version_and_completion(mill: Pair) -> None:
     assert rust("--version", cwd=here, code=0).stdout.startswith("lox-rs ")
     assert rust("help", "judge", cwd=here, code=0).stdout.startswith("Output: text (default)\n")
     assert rust("help", "layout", cwd=here, code=0).stdout.startswith("Output: raw JSON (0.1.0)\n")
+    assert "Only the loader checks repeated ids" in rust("help", "json-schema", cwd=here, code=0).stdout
     assert "--record-passes" in rust("judge", "--help", cwd=here, code=0).stdout
     asked = json.loads(rust("--json", "judge", "--help", cwd=here, code=0).stdout)
     assert asked["output"] == "Output: json (--json)" and "4 findings" in asked["help"]

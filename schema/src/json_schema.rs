@@ -41,8 +41,8 @@ impl Layout {
       "title": format!("{} map (version {})", self.name, self.version),
       "description": "Supply [] for a known empty table. Omit an unknown table. \
         The loader also checks for repeated ids, links to rows that are missing or of the wrong kind, \
-        the extent of geometry and coverage, lines without two distinct positions, outlines that cross \
-        themselves and quantities after conversion to base units.",
+        the extent of geometry and coverage, lines without two distinct positions, coverage outlines \
+        that cross themselves and quantities after conversion to base units.",
       "type": "object", "properties": fields, "required": ["crs"], "additionalProperties": false,
       "$defs": rows
     });

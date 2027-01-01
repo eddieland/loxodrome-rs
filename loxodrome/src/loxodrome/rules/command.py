@@ -262,6 +262,11 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
         prefix = "Use a full finding key, including escapes. Builds in a private directory.\n"
+    if name == "json-schema":
+        prefix = (
+            "Only the loader checks repeated ids, link targets, extent, lines without\n"
+            "two distinct places, and quantities after conversion.\n"
+        )
     if name in ("judge", "report"):
         prefix = "Trials do not set the exit code. Check gaps and missing tables even on 0.\n"
     extras = ", " + codes[name] if name in codes else ""

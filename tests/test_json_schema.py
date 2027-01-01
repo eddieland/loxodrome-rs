@@ -225,7 +225,7 @@ def test_every_map_of_the_park(park: Pack, file: Path) -> None:
         ("schema.geometry", "extent of geometry", {"slide": [{"id": "S", "geometry": [[0, 0], [10**9, 0]]}]}),
         ("schema.geometry", "two distinct positions", {"slide": [{"id": "S", "geometry": [[0, 0], [0, 0]]}]}),
         ("refused", "and coverage", {"covers": {"shell": [[0, 0], [10**10, 0], [0, 10**10]]}}),
-        ("refused", "cross themselves", {"covers": {"shell": [[0, 0], [9, 9], [9, 0], [0, 8]]}}),
+        ("refused", "coverage outlines that cross themselves", {"covers": {"shell": [[0, 0], [9, 9], [9, 0], [0, 8]]}}),
         (
             "schema.invalid_number",
             "after conversion",
@@ -239,6 +239,16 @@ def test_what_only_the_loader_sees(park: Pack, rule: str, note: str, fields: dic
     park.validator.validate(data)
     assert rule in [one["rule"] for one in park.problems(json.dumps(data))]
     assert json.dumps(park.document).count(note) == 1 and note in park.document["description"]
+
+
+def test_an_area_may_cross_itself(park: Pack) -> None:
+    park.agree({"pit": [{"id": "P", "geometry": {"shell": [[0, 0], [9, 9], [9, 0], [0, 8]]}}]}, True)
+
+
+def test_a_repeated_name_is_gone_before_validation(park: Pack) -> None:
+    text = '{"crs":"OGC:CRS84","post":null,"post":[]}'
+    assert [one["rule"] for one in park.problems(text)] == ["refused"]
+    park.validator.validate(json.loads(text))
 
 
 def test_what_an_editor_shows(park: Pack) -> None:
