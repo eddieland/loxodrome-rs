@@ -242,13 +242,14 @@ has only the features `std`, `help`, `usage`, `error-context` and
   `lox compile --out` writes it. Measurements lie in `measures/` or beside
   the rules, as for `lox find`. Copy `budgets.toml` along if there is one.
 - **One function lists every folder**, in the order of the names. Rules sort
-  by name without the ending, as in `lox`. A link to nothing counts as a file
-  and stops the command, because the rest alone could look like a pass. Only
-  `explain` goes on and names it. A folder that cannot be read is an error, and
-  not an empty one.
+  by name without the ending, as in `lox`. A link to nothing counts as a file.
+  `judge`, `report` and `schema-change` stop at it, because the rest alone could
+  look like a pass or a safe change. `explain` goes on and names it. So does
+  `find`, unless it is a module, which it would have to search, or a `.py`, which
+  needs Python. A folder that cannot be read is an error, and not an empty one.
 - **Two rules with one id are both set aside**, even if one is on trial, and
   the run cannot be kept. The host alone would judge the first. `report` does
-  the same, and `explain` refuses such an id and names the files. Until 0.1.1
+  the same, and `explain` refuses such an id and names the files. Until 0.2.0
   both took the first one in `lox` as well, which could say Pass for a rule
   that judge does not run.
 - **`explain` counts the rules that judge takes**, in both programs. A module
@@ -266,7 +267,7 @@ has only the features `std`, `help`, `usage`, `error-context` and
 - **Measurements for one rule lie in `measures/`.** `explain` in both programs
   ignores those in `rules/` beside `schema.toml`. `report` takes them.
 - **`report --out` replaces no input**, such as `schema.toml`, `budgets.toml`
-  or a rule. Until 0.1.1 `lox` protected fewer files and would overwrite the
+  or a rule. Until 0.2.0 `lox` protected fewer files and would overwrite the
   schema.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
   `lox-rs judge` refuses with exit 2, even with a module of the same name
