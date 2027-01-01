@@ -727,8 +727,14 @@ def _listed(lists: list[Path]) -> Listed | None:
     # A build script can also name a whole folder.
     if not all(path.is_file() for path in files):
         return None
-    variables, scripted = set(), set()
-    for crate in {next((p for p in path.parents if (p / "Cargo.toml").is_file()), None) for path in files} - {None}:
+    crates, variables, scripted = set(), set(), set()
+    for path in files:
+        crate = next((p for p in path.parents if (p / "Cargo.toml").is_file()), None)
+        if crate is None:
+            # Without its package nobody can tell which script belongs to it.
+            return None
+        crates.add(crate)
+    for crate in crates:
         package = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8")).get("package", {})
         name, script = package.get("name"), package.get("build", "build.rs")
         if not isinstance(script, str):

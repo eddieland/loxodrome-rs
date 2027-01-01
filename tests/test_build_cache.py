@@ -154,6 +154,8 @@ class Checkout:
         self.printed = dict.fromkeys(("park", "shed"), "cargo::rerun-if-env-changed=LOX_KINDS\n")
         for name in " ".join(self.lists.values()).split():
             self.change(Path(name))
+        # The workspace takes in each file that no package holds.
+        self.change(Path("Cargo.toml"))
         for crate in self.printed:
             Path(crate, "Cargo.toml").write_text(f'[package]\nname = "{crate}"\n# A')
         Path("park/lib.rs").write_text("loxodrome_rules::rules!(post_clear, post_near);\n// LOX_KINDS A")
@@ -417,7 +419,9 @@ def test_a_rule_that_can_change_the_others_unnamed(checkout: Checkout, text: str
 
 
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
-@pytest.mark.parametrize("unknown", ["no list", "folder", "no output", "cut short", "no contents", "no variable"])
+@pytest.mark.parametrize(
+    "unknown", ["no list", "folder", "no output", "no package", "cut short", "no contents", "no variable"]
+)
 def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: str) -> None:
     both = [checkout.rule, checkout.other]
     checkout.compile(*both)
@@ -430,6 +434,8 @@ def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: st
     elif unknown == "no output":
         shutil.rmtree("target/debug/build")
         del checkout.printed["park"]
+    elif unknown == "no package":
+        Path("Cargo.toml").unlink()
     elif unknown == "cut short":
         checkout.during = Path("target/debug/build/park/1f/run/stdout").unlink
     elif unknown == "no contents":
