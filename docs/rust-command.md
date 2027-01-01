@@ -18,11 +18,13 @@ is already Rust or could be. A folder of compiled rules is what
 | `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--record-skips` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
 | `replay FILE` | `--jobs` | None | |
 | `layout FOLDER` | | None | |
+| `json-schema FOLDER` | | None | |
 | `describe FOLDER` | | None | Today it imports the generated `kinds.py` |
 | `types FOLDER` | | None | As `describe` |
 | `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--record-skips` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
 | `explain KEY [FOLDER or RUN.lox]` | `--map` `--profile` `--rule` `--report` `--html` | None on `.wasm` and kept runs | Rule, built with answer locations |
 | `find [FOLDER] [TERM…]` | `--any` `--without` `--only` `--words` `--measurements` `--like` `--unused` | None on compiled rules | Rule. Python signatures come from the installed library |
+| `shadow ACTIVE CANDIDATE` | `--map` `--html` | Rule | Each side builds its sources in an interpreter of its own |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |
 | `init [FOLDER]` | | None | It writes a Python rule |
 | `completion SHELL` | | None | Rule ids and keys come from a Python helper today |
@@ -57,8 +59,9 @@ The interpreter on examples is a deliberate second opinion. It stays.
 
 1. **This page.**
 2. **The frame and four kinds of work**: `judge` on compiled rules,
-   `replay`, `completion`, and the schema with `layout`, `describe` and
-   `types`. There is no `lox schema`, so the last three stand for it.
+   `replay`, `completion`, and the schema with `layout`, `json-schema`,
+   `describe` and `types`. There is no `lox schema`, so the last four stand
+   for it.
 3. **`report` and `explain`** of compiled rules and kept runs, then
    `schema-change` and `find` on compiled rules, which read the same modules.
 4. **A prototype that starts Python** for a rule in Python, measured. It
@@ -77,8 +80,8 @@ uv run --locked lox compile example/playground --out target/built
 target/debug/lox-rs judge target/built --map example/data/playground.json --text
 ```
 
-`judge` with all its options, `replay`, `layout`, `describe`, `types`,
-`completion` and `help`. The rest names the Python command.
+`judge` with all its options, `replay`, `layout`, `json-schema`, `describe`,
+`types`, `completion` and `help`. The rest names the Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
 the wheel uses. `judging::outcome` gives the report and the exit code before
@@ -101,7 +104,7 @@ exit code.
 - `LOX_PAGING=always` with its note where the map stays in memory.
 - `replay` on runs that either command kept, on the runs of 0.1.0 in `tests/`
   and on damaged files.
-- `layout`, `describe` and `types` on six schemas.
+- `layout`, `json-schema`, `describe` and `types` on six schemas.
 - Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
   which pass, fail with a reason or skip without a number, judge pairs and
   round to a step, with `--record-skips` in the report, its pages and `replay`.

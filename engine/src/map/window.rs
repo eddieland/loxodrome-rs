@@ -17,9 +17,9 @@ use serde_json::Value;
 use self::outline::Outline;
 use super::{Column, Holds, Map, Thing};
 use crate::frame::{Ecef, LocalFrame};
-use crate::grid::MAX_EXTENT_M;
 use crate::nearby;
 use crate::rows::Ordinate;
+use crate::space::Space;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,20 +62,21 @@ impl Window {
     }
     let schema = &map.schema;
     let covers = Covers::deserialize(value).map_err(|e| e.to_string())?;
-    let common = Outline::read(covers.shell)?;
+    let common = Outline::read(map.space(), covers.shell)?;
     let mut tables = vec![Some(common); schema.tables().count()];
     for (name, area) in covers.kinds {
       tables[schema.kind(&name)? as usize] = match area {
-        Override::Outline { shell } => Some(Outline::read(shell)?),
+        Override::Outline { shell } => Some(Outline::read(map.space(), shell)?),
         Override::Scope(scope) if scope == "world" => None,
         Override::Scope(_) => return Err(format!("{name} needs a shell or \"world\"")),
       };
     }
     let mut radius_um = BTreeMap::new();
     for (column, meters) in covers.incoming_m {
-      if !(0.0..=MAX_EXTENT_M).contains(&meters) {
+      if !(0.0..=Space::MAX_EXTENT_M).contains(&meters) {
         return Err(format!(
-          "incoming_m.{column} must be between 0 and {MAX_EXTENT_M} meters"
+          "incoming_m.{column} must be between 0 and {} meters",
+          Space::MAX_EXTENT_M
         ));
       }
       let mut found = false;
@@ -142,7 +143,7 @@ impl Window {
     let Some(&start) = map.ecef(target).first() else {
       return Some(first);
     };
-    let plane = LocalFrame::at(map.vertex(target, 0));
+    let plane = map.space().plane(map.vertex(target, 0));
     self.outside(sources, start, &plane, &nearby::shape(map, &plane, target), radius)
   }
 }
@@ -196,7 +197,7 @@ mod tests {
 
   #[test]
   fn a_closed_disk_can_touch_the_border() {
-    let outline = Outline::read(serde_json::from_value(square()).unwrap()).unwrap();
+    let outline = Outline::read(Space::WGS84, serde_json::from_value(square()).unwrap()).unwrap();
     let start = ecef(0, 0);
     let plane = LocalFrame::at(GridPosition {
       lat_ndeg: 0,

@@ -45,6 +45,22 @@ That form is an experiment. It names your rules. `--share FILE` writes a new fil
 somebody else and prints it. For JSON without names give `--json --anonymous`. If these fail, they
 say only which step did. Run the same command without the option for the reason.
 
+## Compare rule folders
+
+Run [shadow](results.md#try-a-candidate-folder) on two trusted Python
+projects. The first folder sets the exit code. Read both sides even on 0.
+Each side is judged as `lox judge` would judge its folder in the same
+environment, but a module under the package name of either side has to come from
+the side's own folder.
+
+```sh
+lox shadow park candidate --map park.json --html comparison.html
+lox shadow park candidate --map park.json --json
+```
+
+Shadow always returns the full comparison. Check `incomplete`
+and inspect each report's gaps, missing tables, stops and trials.
+
 ## Completion for the current shell
 
 Run just one line, in Bash, Zsh (after compinit), or Fish respectively.
@@ -91,8 +107,9 @@ write generated types or save a report.
 | Gemini CLI | `GEMINI_CLI=1` | [core 0.74.1](https://registry.npmjs.org/@google/gemini-cli-core/-/gemini-cli-core-0.74.1.tgz), package/dist/src/services/shellExecutionService.js sets GEMINI_CLI_IDENTIFICATION_ENV_VAR in baseEnv. |
 
 A harness marker alone leaves these streams unchanged so redirects still work.
-`types` writes TypeScript, `describe` writes Markdown, `layout` and `said` write
-JSON, `schema-change` writes its report, `upgrade` writes a patch and
+`types` writes TypeScript and `describe` writes Markdown. `layout`, `said`
+and [`json-schema`](json-schema.md) write JSON.
+`schema-change` writes its report, `upgrade` writes a patch and
 `completion` writes shell code. `judge --record-passes` keeps its portable
 report. Use `lox --json COMMAND` to request CLI metadata for any of them.
 
@@ -165,8 +182,8 @@ This field belongs to the command. Kept evidence and host comparisons omit it.
 | 0 | Completed. Check gaps, missing tables, unmeasured rules and trial results. |
 | 1 | Failed check, build, comparison, search or rule. Inspect stopped rules and examples. |
 | 2 | Bad invocation, setup failure or incomplete fuzz search. |
-| 3 | Refused map on judge, report, watch or explain. |
-| 4 | Active findings on judge or report, including warnings. |
+| 3 | Refused map on judge, report, watch or explain, or the active side of shadow. |
+| 4 | Active findings on judge, shadow or report, including warnings. |
 | 5 | Report publication failed. The offline file remains. |
 | 130 | Interrupted. |
 

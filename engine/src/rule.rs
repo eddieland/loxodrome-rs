@@ -24,9 +24,9 @@ use serde_json::Value;
 /// Current rule module format. Layouts and measurements version separately.
 pub const FORMAT: u32 = 4;
 use crate::example::Example;
-use crate::grid::MAX_EXTENT_M;
 use crate::rows::whole;
 use crate::schema::Schema;
+use crate::space::Space;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
 pub const WORDS: u32 = 3;
@@ -793,10 +793,10 @@ impl Declared {
   pub fn reach(&self, schema: &Schema) -> Result<Option<f64>, String> {
     let Some(reach) = &self.reach else { return Ok(None) };
     match quantity(schema, reach)? {
-      Some((um, of)) if of == "Length" && um > 0.0 && um <= MAX_EXTENT_M * 1e6 => Ok(Some(um)),
+      Some((um, of)) if of == "Length" && um > 0.0 && um <= Space::MAX_EXTENT_M * 1e6 => Ok(Some(um)),
       _ => Err(format!(
         "`reach` is a length above 0 and up to {} km, not {reach}",
-        MAX_EXTENT_M / 1e3
+        Space::MAX_EXTENT_M / 1e3
       )),
     }
   }

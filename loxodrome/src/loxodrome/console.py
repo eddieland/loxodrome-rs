@@ -37,6 +37,12 @@ COMMANDS = {
         "judge . --map map.json --keep run.lox",
         "explain bin.fill/B --map map.json",
     ),
+    "shadow": (
+        "Compare active and candidate rules on one map",
+        "shadow park candidate --map park.json",
+        "shadow park candidate --map park.json --json",
+        "help judge",
+    ),
     "explain": (
         "Trace one comparison key",
         "explain bin.fill/B --map map.json",
@@ -63,6 +69,12 @@ COMMANDS = {
     ),
     "types": ("Print TypeScript row types", "types .", "types . > kinds.ts", "check ."),
     "layout": ("Print the compiled schema", "layout .", "layout . > layout.json", "compile ."),
+    "json-schema": (
+        "Print JSON Schema 2020-12 to check maps in an editor (lox layout is for the engine)",
+        "json-schema .",
+        "json-schema . > map.schema.json",
+        "layout .",
+    ),
     "schema-change": (
         "Check a proposed schema against existing rules and data",
         "schema-change . schema.toml",
@@ -80,8 +92,8 @@ COMMANDS = {
 _GROUPS = {
     "Start": "init describe find said",
     "Write": "check try watch fuzz profile",
-    "Inspect": "judge explain report replay",
-    "Build": "compile types layout schema-change upgrade",
+    "Inspect": "judge shadow explain report replay",
+    "Build": "compile types layout json-schema schema-change upgrade",
     "Shell": "completion",
 }
 
@@ -122,7 +134,7 @@ _LOCAL_JSON = {"schema-change", "try", "judge", "watch", "explain", "profile", "
 
 
 # These streams are commonly redirected to files or sourced by a shell.
-_FILE_OUTPUT = {"completion", "describe", "layout", "said", "schema-change", "types", "upgrade"}
+_FILE_OUTPUT = {"completion", "describe", "json-schema", "layout", "said", "schema-change", "types", "upgrade"}
 
 
 def _format(flags: list[str]) -> tuple[str, str]:
@@ -180,7 +192,9 @@ def _main(args: list[str], mode: str, reason: str) -> int:
 def help_for(command: str, mode: str, reason: str, body: str) -> int:
     """State the decision even when help itself is machine readable."""
     if mode == "legacy":
-        if command in ("said", "layout") or reason == "local --json":
+        if command == "json-schema":
+            mode = "raw JSON"
+        elif command in ("said", "layout") or reason == "local --json":
             mode, reason = "raw JSON", "0.1.0"
         else:
             mode = "text"

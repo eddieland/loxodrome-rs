@@ -228,6 +228,7 @@ fn page(name: &str, given: &ArgMatches, format: &Format) -> Result<Option<(usize
 /// State the choice of format even when help itself is for a machine.
 fn help(name: &str, format: &Format, body: &str) -> io::Result<u8> {
   let (mode, reason) = match format.mode {
+    Mode::Plain if name == "json-schema" => ("raw JSON", format.reason.as_str()),
     Mode::Plain if name == "layout" || format.is_local() => ("raw JSON", "0.1.0"),
     Mode::Plain | Mode::Text => ("text", format.reason.as_str()),
     Mode::Json => ("json", format.reason.as_str()),

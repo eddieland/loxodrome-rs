@@ -866,13 +866,22 @@ impl Layout {
     said
   }
 
+  /// A kind that others extend has no rows of its own.
+  pub(crate) fn tables(&self) -> impl Iterator<Item = (&String, &Kind)> {
+    self.kinds.iter().filter(|(name, _)| !self.has_children(name))
+  }
+
+  fn has_children(&self, name: &str) -> bool {
+    self.kinds.values().any(|kind| kind.is.iter().any(|base| base == name))
+  }
+
   /// Lists of kinds and of properties, because their order gives the numbers.
   fn said(&self) -> Value {
     let mut count = 0..;
     let mut kinds = Vec::new();
     let mut tables = 0..;
     for (name, kind) in &self.kinds {
-      let split = self.kinds.values().any(|other| other.is.contains(name));
+      let split = self.has_children(name);
       let own = kind.properties.iter().filter(|(_, one)| one.of == *name);
       let own: Vec<Value> = own
         .zip(&mut count)

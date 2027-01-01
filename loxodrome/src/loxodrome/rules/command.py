@@ -180,12 +180,28 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
     command("layout", "Print the schema as JSON")
+    command("json-schema", COMMANDS["json-schema"][0])
     proposal = "Check old rules and data against a proposed schema"
     change = commands.add_parser("schema-change", help=proposal, description=proposal)
     change.add_argument("old", type=Path, metavar="OLD", help="folder with schema.toml and rules/, or just a schema")
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
+    from loxodrome.rules.shadow.display import PROMISE, WORDS
+
+    shadow = commands.add_parser(
+        "shadow",
+        help=COMMANDS["shadow"][0],
+        description=COMMANDS["shadow"][0],
+        epilog=f"{PROMISE}\nEach line is a change, a key, then the active and the candidate side.\n{WORDS}",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    shadow.add_argument("active", type=Path, metavar="ACTIVE", help="folder whose judgement sets the exit code")
+    shadow.add_argument("candidate", type=Path, metavar="CANDIDATE", help="folder to try alongside it")
+    shadow.add_argument("--map", required=True, type=Path, metavar="MAP", help="one JSON map for both folders")
+    shadow.add_argument("--html", type=Path, metavar="FILE", help="write an offline comparison page")
+    shadow.add_argument("--json", action="store_true", help="include both reports and the comparison")
+    shadow.add_argument("--text", action="store_true", help="print the comparison by key")
     replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
     replay.add_argument("file", type=Path, metavar="FILE")
     replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
@@ -220,6 +236,7 @@ def _options(name: str, parser: argparse.ArgumentParser) -> None:
 
 def _guide(name: str, parser: argparse.ArgumentParser) -> None:
     codes = {
+        "shadow": "3 active map refusal, 1 active stop, 4 active findings",
         "judge": "3 refused map, 1 stopped, 4 findings",
         "report": "5 failed publish, 3 refused map, 1 stopped, 4 findings",
         "watch": "3 refused map, 1 stopped",
@@ -255,12 +272,20 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"
             "Use zsh in place of bash, or lox completion fish --text | source.\n"
         )
+    if name == "shadow":
+        examples = "Examples with two trusted rule folders"
+        prefix = f"{parser.epilog}\nOnly the active judgement sets the exit code.\n"
     if name == "watch":
         prefix = f"{parser.epilog}\nJSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
         prefix = "Use a full finding key, including escapes. Builds in a private directory.\n"
+    if name == "json-schema":
+        prefix = (
+            "Only the loader checks repeated ids, link targets, extent, lines without\n"
+            "two distinct places, and quantities after conversion.\n"
+        )
     if name in ("judge", "report"):
         prefix = "Trials do not set the exit code. Check gaps and missing tables even on 0.\n"
     extras = ", " + codes[name] if name in codes else ""
@@ -294,6 +319,10 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules.upgrade import run as apply_edits
 
         return apply_edits(given.use, given.write, given.result if given.structured else None)
+    if given.command == "shadow":
+        from loxodrome.rules import shadow
+
+        return shadow.run(given)
     if given.command == "replay":
         from loxodrome.rules import keep
 
@@ -333,7 +362,14 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules import build
 
         return build.run(given)
-    direct = {"check": _check, "said": _said, "layout": _layout, "describe": _describe, "types": _types}
+    direct = {
+        "check": _check,
+        "said": _said,
+        "layout": _layout,
+        "json-schema": _layout,
+        "describe": _describe,
+        "types": _types,
+    }
     return direct[given.command](given)
 
 
@@ -456,9 +492,9 @@ def _types(given: argparse.Namespace) -> int:
 def _layout(given: argparse.Namespace) -> int:
     from loxodrome.rules.load import printed
 
-    if given.force_text:
+    if given.command == "layout" and given.force_text:
         return _describe(given)
-    text = printed("layout", given.use / "schema.toml")
+    text = printed(given.command, given.use / "schema.toml")
     if given.structured:
         given.result = json.loads(text)
     else:

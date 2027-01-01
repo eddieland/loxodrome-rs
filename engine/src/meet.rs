@@ -2,9 +2,7 @@
 //! rounding.
 
 use crate::frame::{PlanePoint, nearest_on_segment};
-
-/// Allow 0.1 mm of sideways drift from rounding map positions.
-const RETRACE_UM: i128 = 100;
+use crate::space::Space;
 
 /// Edges in one box, so that far ones are passed over together.
 const BLOCK: usize = 16;
@@ -167,7 +165,12 @@ pub fn meet(one: (&[PlanePoint], bool), other: (&[PlanePoint], bool)) -> Vec<At>
 /// when the shared run exceeds 0.1 mm.
 #[doc = include_str!("docs/meet-meet_itself.md")]
 pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
-  self_contacts(points, is_closed, RETRACE_UM)
+  meet_itself_within(points, is_closed, Space::WGS84.retrace_um())
+}
+
+/// The same with the drift that the grid of a map allows.
+pub(crate) fn meet_itself_within(points: &[PlanePoint], is_closed: bool, retrace_um: i128) -> Vec<At> {
+  self_contacts(points, is_closed, retrace_um)
 }
 
 /// Area and survey checks need exact contacts, even on a very thin ring.
@@ -428,12 +431,12 @@ mod tests {
   #[test]
   fn a_star_turns_the_same_way_but_goes_round_twice() {
     let ring = [[0, 10], [6, -8], [-10, 3], [10, 3], [-6, -8]];
-    assert!(!turns_once(&edges(&ring, true), RETRACE_UM));
+    assert!(!turns_once(&edges(&ring, true), Space::WGS84.retrace_um()));
     assert_eq!(meet_itself(&ring, true).len(), 5);
     let square = [[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]];
-    assert!(turns_once(&edges(&square, true), RETRACE_UM));
+    assert!(turns_once(&edges(&square, true), Space::WGS84.retrace_um()));
     let reversed: Vec<_> = square.into_iter().rev().collect();
-    assert!(turns_once(&edges(&reversed, true), RETRACE_UM));
+    assert!(turns_once(&edges(&reversed, true), Space::WGS84.retrace_um()));
   }
 
   /// Every pair, without a look at boxes.
