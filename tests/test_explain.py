@@ -410,7 +410,8 @@ def test_recovery_and_window(tmp_path: Path) -> None:
     rows = write(tmp_path, covers=dict(shell=cover), post=[dict(id="P", geometry=[99000, 0])])
     edge = one("post.pair/P", rows, "gap")
     assert edge["gap"]["reason"] == "outside_coverage"
-    assert edge["missing"]["within_mm"] == 2000 and len(edge["window"]) == 4
+    assert edge["missing"]["within_mm"] == 2000
+    assert [[corner["lon_ndeg"], corner["lat_ndeg"]] for corner in edge["window"]] == cover
     rows.write_text('{"crs":"wrong"}')
     assert explain("post.pair/P", PARK, rows)["status"] == "refused"
 

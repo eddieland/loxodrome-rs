@@ -1,6 +1,7 @@
 //! How a report names a place. Findings, gaps, explanations and kept rows
-//! write their pins here and read them back here, so that nobody else has to
-//! know what the numbers of a pin are called.
+//! write their pins here and read them back. Some places still name the
+//! numbers of a pin themselves. The notes to P2 in `docs/flat-maps.md` list
+//! them.
 //!
 //! ```
 //! use loxodrome_engine::grid::GridPosition;
@@ -16,9 +17,9 @@
 //! assert_eq!(pin::read(Space::WGS84, &written), Some(shed));
 //! ```
 //!
-//! Some hosts keep the order of the fields, so it is part of a report. A pin
-//! has the latitude first, and one from a row has the longitude first as the
-//! row does.
+//! Some hosts keep the order of the fields, so it is part of a report.
+//! [`write()`] puts the latitude first. [`from_row`] puts the longitude first
+//! as the row does, and so does [`put`] in an object without a pin.
 
 use serde_json::{Map as Object, Value};
 
@@ -57,8 +58,8 @@ pub fn from_row(space: Space, vertex: &Value) -> Value {
   object([(x_name, vertex[0].clone()), (y_name, vertex[1].clone())])
 }
 
-/// Move the pin in an object to this position, or give it one. Its other
-/// fields stay.
+/// Move the pin in an object to this position, or give it one, longitude
+/// first. Its other fields stay, and a pin that is there keeps its order.
 ///
 /// # Panics
 /// The value is neither an object nor null.
@@ -155,6 +156,7 @@ mod tests {
     let mut pin = json!({"id": "shed"});
     put(SPACE, &mut pin, SHED);
     assert_eq!(pin["id"], "shed");
+    assert_eq!(keys(&pin)[1..], in_order(["lon_ndeg", "lat_ndeg"]));
     assert_eq!(read(SPACE, &pin), Some(SHED));
   }
 
