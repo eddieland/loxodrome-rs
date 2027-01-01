@@ -110,6 +110,10 @@ cargo test -q -p loxodrome-engine nearby
 ```
 
 ```bash
+cargo test -q -p loxodrome-cli --test contract   # exit codes, --json, help and refusals of lox-rs, without Python
+```
+
+```bash
 uv run pytest -q tests/test_schema.py
 ```
 

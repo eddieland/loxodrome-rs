@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, io};
 
+use crate::outside::Env;
+
 /// The full path of the Python `lox`, or `off`.
 pub const SETTING: &str = "LOX_PYTHON";
 /// Set for the program that is started. If it comes back, it is not Python's.
@@ -16,8 +18,8 @@ pub const HINT: &str = "Install lox on PATH, or give its full path in LOX_PYTHON
 
 /// The program to run. Never one from the folder of a project, which can come
 /// from elsewhere: a virtual environment counts once it is on PATH.
-pub fn program() -> Option<PathBuf> {
-  let found = choose(env::var_os(SETTING), env::var_os("PATH"))?;
+pub fn program(outside: Env) -> Option<PathBuf> {
+  let found = choose(outside(SETTING), outside("PATH"))?;
   // A link with the name of lox could lead back here.
   let own = env::current_exe().and_then(|own| own.canonicalize()).ok()?;
   (found.canonicalize().ok()? != own).then_some(found)
@@ -25,8 +27,8 @@ pub fn program() -> Option<PathBuf> {
 
 /// Whether the program that was started came back here, as a script with the
 /// name of `lox` can. It would do so for ever.
-pub fn is_back() -> bool {
-  env::var_os(MARK).is_some()
+pub fn is_back(outside: Env) -> bool {
+  outside(MARK).is_some()
 }
 
 fn choose(setting: Option<OsString>, path: Option<OsString>) -> Option<PathBuf> {
@@ -41,11 +43,11 @@ fn choose(setting: Option<OsString>, path: Option<OsString>) -> Option<PathBuf> 
     .find(|file| file.is_file())
 }
 
-/// Become that program. Returns only where a process cannot be replaced, or
-/// if it does not start.
-pub fn run(program: &Path) -> io::Result<u8> {
+/// Become that program, with the same words. Returns only where a process
+/// cannot be replaced, or if it does not start.
+pub fn run(program: &Path, words: &[OsString]) -> io::Result<u8> {
   let mut command = Command::new(program);
-  command.args(env::args_os().skip(1)).env(MARK, "1");
+  command.args(words).env(MARK, "1");
   #[cfg(unix)]
   {
     Err(std::os::unix::process::CommandExt::exec(&mut command))
