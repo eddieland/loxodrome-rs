@@ -22,6 +22,8 @@ from tests.test_python_subset import _lox
 from tests.test_units_build import both
 from tests.test_units_ratios import grade
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 SCHEMA = """name = "park"
 version = 1
 crs = "OGC:CRS84"
@@ -84,14 +86,13 @@ def judged(tmp_path: Path, folder: Path, sizes: list[float]) -> list[dict[str, A
     rows = json.dumps({"crs": "OGC:CRS84", "ramp": ramps})
     with closing(Map.of_rows(use.schema, rows)) as on:
         reports = [json.loads(interpreted(use, rows, "")), json.loads(compiled(on, "", modules))]
-    if (root / "page/engine.wasm").exists():
-        files = []
-        for name, wasm, _, _ in modules:
-            (tmp_path / name).write_bytes(wasm)
-            files.append(str(tmp_path / name))
-        inputs = json.dumps(dict(layout=use.schema.layout, rows=rows, files=files))
-        run = ["node", "--input-type=module", "-e", PAGE]
-        reports.append(json.loads(subprocess.check_output(run, input=inputs, text=True, cwd=root)))
+    files = []
+    for name, wasm, _, _ in modules:
+        (tmp_path / name).write_bytes(wasm)
+        files.append(str(tmp_path / name))
+    inputs = json.dumps(dict(layout=use.schema.layout, rows=rows, files=files))
+    run = ["node", "--input-type=module", "-e", PAGE]
+    reports.append(json.loads(subprocess.check_output(run, input=inputs, text=True, cwd=root)))
     return reports
 
 

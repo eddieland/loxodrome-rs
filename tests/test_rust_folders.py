@@ -61,9 +61,8 @@ def cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
 
 
 @pytest.fixture(scope="module")
-def rules(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[str, bytes]]:
+def rules(rust_command: None, tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[str, bytes]]:
     """Source and module by id and by whether the rule is on trial or strict."""
-    assert RUST.is_file(), "Run make cli-bin first"
     found = {}
     for kind, trial, most in (("plain", "", 800), ("trial", "trial=True, ", 800), ("low", "", 900 - 1)):
         folder = tmp_path_factory.mktemp(kind)

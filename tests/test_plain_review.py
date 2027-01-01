@@ -163,7 +163,7 @@ def frame_count(frame: Frame, cap: {kind}[int] = limit(2, why="Post count")) -> 
     result = command(tmp_path, "--json", "compile", file.relative_to(tmp_path), status=1)
     assert f"frame_count.py:7: cap is {kind}, so compare with {right}, not {wrong}" in result
     typed = subprocess.run(
-        [sys.executable, "-m", "mypy", "--strict", "--explicit-package-bases", str(file)],
+        [sys.executable, "-m", "mypy", "--no-color-output", "--strict", "--explicit-package-bases", str(file)],
         capture_output=True,
         text=True,
     )

@@ -2,7 +2,8 @@
 //! for paging and for somebody who does not.
 #![cfg(all(target_os = "linux", target_pointer_width = "64"))]
 
-use std::fmt::Write;
+#[path = "paging/map.rs"]
+mod map;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -12,34 +13,29 @@ use serde_json::Value;
 fn folder(name: &str) -> PathBuf {
   let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
   std::fs::create_dir_all(&dir).unwrap();
-  let schema = r#"name = "walks"
-version = 1
-crs = "OGC:CRS84"
-[kind.Path]
-about = "One stage of a walk."
-[kind.Path.geometry]
-holds = "line"
-required = true
-about = "Walking direction."
-[kind.Path.next]
-link = "Path"
-about = "The stage after it."
-"#;
-  let schema = loxodrome_schema::read("schema.toml", schema).unwrap();
-  std::fs::write(dir.join("schema.json"), schema.json()).unwrap();
-  let mut map = String::from(r#"{"crs":"OGC:CRS84","path":["#);
-  for row in 0..30_000 {
-    let comma = if row == 0 { "" } else { "," };
-    write!(map, r#"{comma}{{"id":"W{row}","next":"W{}","geometry":["#, row + 1).unwrap();
-    for x in 0..10 {
-      let comma = if x == 0 { "" } else { "," };
-      write!(map, "{comma}[{},{}]", 1_000_000 + x * 9, 2_000_000 + row * 9).unwrap();
-    }
-    map += "]}";
-  }
-  map += "]}";
-  std::fs::write(dir.join("map.json"), &map).unwrap();
+  map::write(&dir);
   dir
+}
+
+/// The command tries TMPDIR and then /var/tmp. On a container's overlay
+/// both can be ineligible, in which case the command must say exactly why.
+fn fallback(dir: &Path) -> String {
+  let folders = [dir, Path::new("/var/tmp")];
+  for folder in folders {
+    let kind = Command::new("stat")
+      .args(["-f", "-c", "%t"])
+      .arg(folder)
+      .output()
+      .unwrap();
+    assert!(kind.status.success());
+    if matches!(kind.stdout.as_slice(), b"ef53\n" | b"58465342\n") {
+      return String::new();
+    }
+  }
+  format!(
+    "The map stays in memory: {} is not on ext4 or xfs, /var/tmp is not on ext4 or xfs. Set TMPDIR or --spill DIR.",
+    dir.display()
+  )
 }
 
 /// Judge that map without rules, after `limits` of a shell.
@@ -71,10 +67,17 @@ fn a_map_larger_than_the_memory_gets_the_same_report() {
   // Paged, this map took less than 18 MiB. In memory it took more than 30.
   let limit = "ulimit -d 24576;";
   assert!(!String::from_utf8_lossy(&judge(&dir, limit, None, files).stdout).contains("schema.missing"));
-  let paged = judge(&dir, limit, Some("always"), files);
+  let note = fallback(&dir);
+  let paged = judge(&dir, if note.is_empty() { limit } else { "" }, Some("always"), files);
   assert_eq!(paged.status.code(), free.status.code());
   assert!(paged.stdout == free.stdout);
-  assert_eq!((said(&free), said(&paged)), ("", ""));
+  assert_eq!(said(&free), "");
+  let expected = if note.is_empty() {
+    note
+  } else {
+    format!("note: {note}\n")
+  };
+  assert_eq!(said(&paged), expected);
   assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
   assert_eq!(judge(&dir, "", Some("sometimes"), files).status.code(), Some(2));
 }
@@ -109,11 +112,19 @@ fn each_line_of_the_timings_is_json() {
     let lines = said(&out)
       .lines()
       .map(|line| serde_json::from_str::<Value>(line).unwrap());
-    let stages: Vec<_> = lines.map(|line| line["stage"].as_str().unwrap().to_owned()).collect();
-    assert!(stages.iter().any(|one| one == "tree"));
-    stages.iter().filter(|one| *one == "note").count()
+    let lines: Vec<_> = lines.collect();
+    assert!(lines.iter().any(|one| one["stage"] == "tree"));
+    lines
+      .into_iter()
+      .filter(|one| one["stage"] == "note")
+      .map(|one| one["text"].as_str().unwrap().to_owned())
+      .collect::<Vec<_>>()
   };
-  assert_eq!(notes("", None), 0);
-  assert_eq!(notes("", Some("always")), 0);
-  assert_eq!(notes("ulimit -f 1;", Some("always")), 1);
+  assert!(notes("", None).is_empty());
+  let expected = fallback(&dir);
+  assert_eq!(notes("", Some("always")), expected.lines().collect::<Vec<_>>());
+  assert_eq!(
+    notes("ulimit -f 1;", Some("always")),
+    ["The map stays in memory: this process has a limit for the size of a file (ulimit -f)."]
+  );
 }

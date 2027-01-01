@@ -81,9 +81,22 @@ def lox(args: str, code: int, /, limits: str = "", **env: str) -> subprocess.Com
 
 def test_a_paged_map_gets_the_same_answer(tmp_path: Path) -> None:
     lox("init", 0)
+    if sys.platform != "linux" or sys.maxsize < 2**32:
+        note = "note: The map stays in memory: only Linux on 64 bits can page.\n"
+    else:
+        kinds = subprocess.check_output(["stat", "-f", "-c", "%t", tmp_path, "/var/tmp"], text=True).splitlines()
+        note = ""
+        if not {"ef53", "58465342"}.intersection(kinds):
+            note = (
+                f"note: The map stays in memory: {tmp_path} is not on ext4 or xfs, "
+                "/var/tmp is not on ext4 or xfs. Set TMPDIR or --spill DIR.\n"
+            )
     for args in ("judge . --map map.json --json --record-passes", "judge . --map map.json --text"):
         usual, paged = lox(args, 4), lox(args, 4, LOX_PAGING="always", TMPDIR=str(tmp_path))
-        assert (paged.stdout, paged.stderr) == (usual.stdout, usual.stderr)
+        assert paged.stdout == usual.stdout
+        if note:
+            assert paged.stderr.count(note) == 1
+        assert paged.stderr.replace(note, "", 1) == usual.stderr
     assert "LOX_PAGING" in lox("judge . --map map.json --text", 2, LOX_PAGING="on").stderr
 
 
