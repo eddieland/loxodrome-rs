@@ -1,5 +1,6 @@
 // Direct Node runs need the same Cargo freshness check as the make targets.
 // ES modules run once, even when several checks import the page host.
+import "./root.mjs";
 import { spawnSync } from "node:child_process";
 
 export function build(file) {

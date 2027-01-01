@@ -1,6 +1,8 @@
 """The host running pytest can itself be a coding agent."""
 
+import os
 import subprocess
+from contextlib import chdir
 from pathlib import Path
 
 import pytest
@@ -12,11 +14,18 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """Prepare shared fixtures once, before collection imports any generated kinds."""
     if hasattr(session.config, "workerinput"):
         return
-    result = subprocess.run(["make", "-s", "--no-print-directory", "measures", "page/engine.wasm"])
-    if result.returncode:
-        raise pytest.UsageError("Cannot build test fixtures. Run make measures page/engine.wasm.")
-    for folder in ("example/playground", "tests/park", "tests/survey"):
-        schema_at(Path(folder))
+    with chdir(session.config.rootpath):
+        result = subprocess.run(["make", "-s", "--no-print-directory", "measures", "page/engine.wasm"])
+        if result.returncode:
+            raise pytest.UsageError("Cannot build test fixtures. Run make measures page/engine.wasm.")
+        for folder in ("example/playground", "tests/park", "tests/survey"):
+            schema_at(Path(folder))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection(session: pytest.Session) -> None:
+    """Keep the launch directory until xdist has passed relative paths to workers."""
+    os.chdir(session.config.rootpath)
 
 
 @pytest.fixture(autouse=True)

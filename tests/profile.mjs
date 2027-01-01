@@ -1,6 +1,7 @@
 // A profile names what the author of a rule wrote, whatever the language, and no folder of whoever built it. Run it with
 // `make test-profile`.
 
+import "./root.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
