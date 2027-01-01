@@ -30,19 +30,19 @@ use crate::space::Space;
 fn names(space: Space) -> [&'static str; 2] {
   match space {
     Space::WGS84 => ["lon_ndeg", "lat_ndeg"],
+    Space::Flat { .. } => ["x_um", "y_um"],
   }
 }
 
-/// The two numbers, in the same order.
-fn numbers(space: Space, at: GridPosition) -> [i64; 2] {
-  match space {
-    Space::WGS84 => [at.lon_ndeg, at.lat_ndeg],
-  }
+/// The two numbers, in the same order. On a flat plane `lon_ndeg` holds x and
+/// `lat_ndeg` y, see [`Space::Flat`].
+fn numbers(at: GridPosition) -> [i64; 2] {
+  [at.lon_ndeg, at.lat_ndeg]
 }
 
 /// The pin of a position.
 pub fn write(space: Space, at: GridPosition) -> Value {
-  let ([x, y], [x_name, y_name]) = (numbers(space, at), names(space));
+  let ([x, y], [x_name, y_name]) = (numbers(at), names(space));
   object([(y_name, y.into()), (x_name, x.into())])
 }
 
@@ -64,7 +64,7 @@ pub fn from_row(space: Space, vertex: &Value) -> Value {
 /// # Panics
 /// The value is neither an object nor null.
 pub fn put(space: Space, into: &mut Value, at: GridPosition) {
-  for (name, number) in names(space).into_iter().zip(numbers(space, at)) {
+  for (name, number) in names(space).into_iter().zip(numbers(at)) {
     into[name] = number.into();
   }
 }
@@ -73,12 +73,10 @@ pub fn put(space: Space, into: &mut Value, at: GridPosition) {
 /// without one. The position is not checked.
 pub fn read(space: Space, pin: &Value) -> Option<GridPosition> {
   let [x, y] = names(space).map(|name| pin[name].as_i64());
-  match space {
-    Space::WGS84 => Some(GridPosition {
-      lon_ndeg: x?,
-      lat_ndeg: y?,
-    }),
-  }
+  Some(GridPosition {
+    lon_ndeg: x?,
+    lat_ndeg: y?,
+  })
 }
 
 fn object(fields: [(&str, Value); 2]) -> Value {
@@ -174,5 +172,19 @@ mod tests {
     ] {
       assert_eq!(read(SPACE, &other), None, "{other}");
     }
+  }
+
+  #[test]
+  fn a_pin_of_a_flat_map_never_looks_like_one_on_earth() {
+    let flat = Space::Flat { resolution_um: 1_000 };
+    let mower = GridPosition {
+      lon_ndeg: -4_000,
+      lat_ndeg: 9_000,
+    };
+    let pin = write(flat, mower);
+    assert_eq!(pin, json!({"x_um": -4_000, "y_um": 9_000}));
+    assert_eq!(read(flat, &pin), Some(mower));
+    assert_eq!(read(SPACE, &pin), None);
+    assert_eq!(read(flat, &write(SPACE, mower)), None);
   }
 }
