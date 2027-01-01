@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use loxodrome_engine::FORMAT;
+use loxodrome_engine::schema::Crs;
 use serde_json::{Value, json};
 
 /// Units of a quantity, and what each one counts in the smallest.
@@ -16,8 +17,8 @@ pub struct Layout {
   /// Author's revision, independent of the layout format and excluded from the
   /// digest.
   pub version: u32,
-  /// `OGC:CRS84` means longitude, then latitude in map rows.
-  pub crs: String,
+  /// What the coordinates in map rows count.
+  pub crs: Crs,
   /// Names allowed in local exceptions. Empty disables place selectors.
   pub limits_by: Vec<String>,
   /// Numbers that several limits may name.
@@ -454,9 +455,6 @@ impl Layout {
   /// Names the property and says what it can be.
   pub(crate) fn check(&self) -> Result<(), Wrong> {
     {
-      if self.crs != "OGC:CRS84" {
-        return Err(("crs".into(), "use OGC:CRS84 (longitude then latitude)".into()));
-      }
       let mut datum = None;
       for kind in self.kinds.values() {
         if kind.properties.values().filter(|p| p.geometry().is_some()).count() > 1 {

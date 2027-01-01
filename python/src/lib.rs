@@ -307,6 +307,19 @@ mod rules {
     loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
   }
 
+  /// Refuse a layout whose positions this command cannot explain yet.
+  /// A schema made from its classes alone has none.
+  #[pyfunction]
+  fn refuse_flat(layout: &str, command: &str) -> PyResult<()> {
+    if layout.is_empty() {
+      return Ok(());
+    }
+    let layout: serde_json::Value = serde_json::from_str(layout).map_err(invalid)?;
+    let crs = serde_json::from_value(layout["crs"].clone()).map_err(invalid)?;
+    let name = layout["name"].as_str().unwrap_or_default();
+    loxodrome_schema::refuse_flat(name, &crs, command).map_err(PyValueError::new_err)
+  }
+
   #[pyfunction]
   fn expectations(layout: &str, module: &[u8], measures: Vec<Vec<u8>>) -> PyResult<String> {
     loxodrome_profile::expectations::read(layout, module, &measures).map_err(PyValueError::new_err)
