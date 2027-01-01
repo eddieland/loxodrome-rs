@@ -144,6 +144,7 @@ fn ends(map: &Map, side: &[(Thing, bool)]) -> [Place; 2] {
 fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answer<Vec<Edge>> {
   let frame = origin.space.plane(origin.position);
   let home = origin.ecef;
+  let is_beyond = |point| origin.space.is_beyond(home, point, Space::MAX_EXTENT_M);
   let mut result = Vec::with_capacity(side.iter().map(|&(line, _)| map.ecef(line).len() - 1).sum());
   let mut before = 0.;
   let mut last_height = None;
@@ -168,7 +169,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
     }
     for i in 1..points.len() {
       let (a, b) = (index(i - 1), index(i));
-      if chord_m(home, points[b]) > Space::MAX_EXTENT_M || (i == 1 && chord_m(home, points[a]) > Space::MAX_EXTENT_M) {
+      if is_beyond(points[b]) || (i == 1 && is_beyond(points[a])) {
         return Err(Error::Short(line));
       }
       let next = at(b);
