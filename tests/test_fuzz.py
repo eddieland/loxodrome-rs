@@ -351,19 +351,27 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["rules"][0]["checks"]["against"] == 1
 
-    # A blocked command cannot race the timeout. The exact cutoffs on
-    # either side of 3.5 seconds are checked with a controlled clock.
-    reply = program.read_text()
-    program.write_text("import signal\nsignal.pause()\n")
-    short = subprocess.run(args, text=True, capture_output=True)
+    # In the worker, starting the command takes 3.5 seconds by the clock: more than it gets without an option.
+    (tmp_path / "sitecustomize.py").write_text("""from itertools import cycle
+from loxodrome.rules.fuzz import reference
+
+begin = reference.monotonic()
+reference.monotonic = cycle([begin, begin + 3.5]).__next__
+""")
+    slow = dict(os.environ, PYTHONPATH=str(tmp_path))
+    short = subprocess.run([*args, "--tolerance-mm", "1"], text=True, capture_output=True, env=slow)
     assert short.returncode == 2
     assert "timed out" in json.loads(short.stdout)["rules"][0]["error"]
-    program.write_text(reply)
-    longer = subprocess.run([*args, "--tolerance-mm", "1", "--reference-seconds", "6"], text=True, capture_output=True)
-    assert longer.returncode == 0, longer.stdout + longer.stderr
+    longer = [*args, "--tolerance-mm", "1", "--reference-seconds", "60"]
+    result = subprocess.run(longer, text=True, capture_output=True, env=slow)
+    assert result.returncode == 0, result.stdout + result.stderr
 
+    # By the real clock, a command that never answers ends at either limit.
     program.write_text("import signal\nsignal.pause()\n")
-    stopped = subprocess.run([*args, "--seconds", "1"], text=True, capture_output=True, timeout=6)
+    stuck = subprocess.run([*args, "--reference-seconds", "0.3"], text=True, capture_output=True)
+    assert stuck.returncode == 2
+    assert "timed out" in json.loads(stuck.stdout)["rules"][0]["error"]
+    stopped = subprocess.run([*args, "--seconds", "1", "--reference-seconds", "3600"], text=True, capture_output=True)
     assert stopped.returncode == 2
     reply = json.loads(stopped.stdout)["rules"][0]
     assert reply.get("error") or reply.get("incomplete")
