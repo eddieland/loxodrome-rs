@@ -10,8 +10,8 @@ For the pin, use `nearest_pin(drawing, place)` from the generated kinds
 third of a millimetre** of the unrounded minimum. Count repeated edges and
 close an area last. The example points near (0, 0) at all four turns.
 
-At the 0.32 mm cutoff, floating-point rounding can tip the choice either
-way. For the same drawing and query, Python, Rust and TypeScript agree
+An edge within the 0.32 mm cutoff always counts. Floating-point rounding
+can admit one beyond it by less than 0.0001 µm. For the same drawing and query, Python, Rust and TypeScript agree
 on the native host and the page.
 
 ## Why about a third of a millimetre?
