@@ -35,6 +35,8 @@ posts = bench.posts  # links to two posts
 gap = mm(850)  # a Length
 seats = [3, 1, 2]
 sizes = {3: 9, 1: 7, 2: 4}
+used: dict[Post, int] = {}
+by_rest: dict[int, list[int]] = {}
 total = 0
 ```
 
@@ -87,13 +89,44 @@ Use `.get(key)` for a missing entry and test the result with `is None`.
 With `.get(key, default)` Python works out the default even on a hit.
 Use a default of the value type. A stored `None` stays `None`.
 A local table can hold the same values as a list. At file scope keep
-the values constant too, including every part of a tuple. An optional
-`Mapping` annotation from `collections.abc` lets a type checker catch
-writes. `Final` alone would still allow changing an entry.
+the values constant too, including every part of a tuple. Nobody can write
+to a table at the top of a file or behind a `Mapping` annotation from
+`collections.abc`. `Final` alone would still allow changing an entry.
 
-Leave out dictionary comprehensions and `**` unpacking.
+Leave out `**` unpacking.
 Keep limits in the rule signature or its TOML file. Reports and settings
 need them before the rule looks anything up.
+
+### Dicts that a rule fills
+
+A dict that a function makes can grow. Say what an empty one holds, as in
+`used: dict[Post, int] = {}`. Keys are whole numbers, text, schema choices,
+bools, things of the map and tuples of these. Two things are one key if they
+are the same row of the map, as with `==`.
+
+| For | Write |
+| --- | --- |
+| Counting | `for post in posts: used[post] = used.get(post, 0) + 1`, `sizes[count] += 1` |
+| Writing | `sizes[8] = 5`, `sizes.setdefault(8, 5)` |
+| Grouping | `for seat in seats: by_rest.setdefault(seat % 2, []).append(seat)` |
+| Making one | `{post: 0 for post in posts}`, `{seat: at for at, seat in enumerate(seats)}` |
+| Leaving entries out | `{key: size for key, size in sizes.items() if size > 4}` |
+| Starting again | `sizes = {}` |
+| Largest and smallest | `max(sizes.values())`, `max(sizes, key=lambda key: sizes[key])`, `min(sizes.values(), default=0)` |
+| Lists of it | `sorted(sizes)`, `list(sizes)`, `sum(sizes.values())` |
+| In a helper | `def _seen(sizes: dict[int, int], key: int) -> int: return sizes.setdefault(key, 0)` |
+
+Entries stay in the order of their first write. A second name, a dict in a
+list or dict and the parameter of a helper are all the same dict. A helper
+that only reads takes a `Mapping`. It can then also get a table from the top of
+a file.
+
+A new key under a loop over the same dict stops the rule, as in Python.
+Writing to a key that is there is fine. Loop over `list(sizes)` to add keys.
+
+Each read or write looks through the entries in order. With the usual budget
+one judgement can count about 10,000 different things. Beyond that the rule
+stops. See [what a table costs](https://github.com/eddieland/loxodrome-rs/blob/main/skills/lox-profile/references/cost.md).
 
 ### Checks
 
@@ -204,6 +237,9 @@ A rule with a good reason can ask for more in `budgets.toml`.
 | `count // (count - 3)` | arithmetic | arithmetic |
 | `raise NoVerdict("cannot_measure", bench)` | cannot_measure | cannot_measure |
 | `sizes[8]` | KeyError | key missing from table. Check membership first or use .get(key, default) |
+| `sizes[8] += 1` | KeyError | key missing from table. Check membership first or use .get(key, default) |
+| `for key in sizes: sizes[key + 10] = 1` | RuntimeError | a dict got a new key while a loop went through it. Loop over a copy of the keys, such as list(counts) |
+| `while count > 0: sizes[len(sizes) + 10] = 1` | never ends | the rule ran out of steps |
 | `seats[3]` | IndexError | index out of bounds. Check the length before indexing |
 | `max(seats[3:])` | ValueError | the list is empty. Check its length before taking a value |
 | `first, last = seats` | ValueError | wrong number of values to unpack. Check the length of the list |
@@ -216,10 +252,13 @@ Any other message stops the whole rule. So does an error in Python, which is why
 
 | Refused | Message | Instead |
 | --- | --- | --- |
-| `sizes[2] = 5` | a table is read-only. Write all its entries together, or use a list of pairs | `widths = {3: 9, 1: 7, 2: 5}` |
+| `SPACES["wood"] = 5` | a table at the top of a file is read-only, and so is a `Mapping`. Fill a dict that a function makes, such as `counts: dict[str, int] = {}` | `{"wood": 5, "steel": 5}` |
+| `del sizes[1]` | nothing has to be deleted. For a dict without some entries write `{k: n for k, n in counts.items() if n > 0}` | `{key: size for key, size in sizes.items() if key != 1}` |
+| `sizes.pop(1)` | no `pop` here. A dict has `counts[key] = …`, `get`, `setdefault`, `keys`, `values` and `items`. To leave entries out write `{k: n for k, n in counts.items() if n > 0}` | `sizes.get(1)` |
+| `{count: 1}` | write the key itself here, or in a line below: `sizes[key] = …`. Write whole numbers, text, choices, bools, things or tuples of these as keys. Floats and quantities can compare equal after rounding | `sizes[count] = 1` |
 | `widths = {}` | say what the empty table holds, such as `sizes: dict[str, int] = {}` | `widths: dict[str, Length] = {}` |
 | `{1: 2, True: 3}` | the same key occurs twice. Write each key once (True equals 1 and False equals 0) | `{1: 3}` |
-| `{1.0: 3}`, `{mm(900): 3}` | write the key itself here. Write whole numbers, text, choices, bools or tuples of these as keys. Floats and quantities can compare equal after rounding | `{900: 3}` |
+| `{1.0: 3}`, `{mm(900): 3}` | write the key itself here, or in a line below: `sizes[key] = …`. Write whole numbers, text, choices, bools, things or tuples of these as keys. Floats and quantities can compare equal after rounding | `{900: 3}` |
 | `{1: 3, 2: 4.0}` | a table holds values of one type, and here are int and float | `{1: 3.0, 2: 4.0}` |
 | `{1, 2}` | a set has no order, so use a list. Here is `,` | `[1, 2]` |
 | `count ** 2` | a compiled rule has no powers: write `x * x`. Here is `**` | `count * count` |

@@ -1,6 +1,6 @@
 # Which language should I write this rule in?
 
-Start with **Python** for field checks, links and geometry, especially if you edit many rules together. Choose **TypeScript** if your team knows it and the rule fits the operations below. Use **Rust** if you need a growing dictionary, recursion or a crate that runs in WebAssembly.
+Start with **Python** for field checks, links and geometry, especially if you edit many rules together. Choose **TypeScript** if your team knows it and the rule fits the operations below. Use **Rust** if you need recursion, a dictionary with more than a few thousand keys or a crate that runs in WebAssembly.
 
 | Writing and running a rule | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Local function value | Vague refusal for a called lambda | Clear refusal for a local arrow | Closure |
 | Catch an exception | Clear refusal | Clear refusal | `catch_unwind` built, panic stopped the rule |
 | Text | Compare choices, clear refusal for `+` | Compare choices, clear refusal for `+` | `format!` |
-| Dictionary | [Fixed table](python/subset.md#fixed-tables), including `.get` and ordered iteration | Fixed table, clear refusal for `Map.get` | `BTreeMap` |
+| Dictionary | [Fixed table](python/subset.md#fixed-tables), or a dict that [the rule fills](python/subset.md#dicts-that-a-rule-fills) | Fixed table, clear refusal for `new Map` | `BTreeMap` |
 | Set membership | Clear refusal | `new Set([…]).has(x)` | `BTreeSet` |
 | Recursive call | Clear refusal | Clear refusal | Works for a short countdown |
 | Standard library | `from math import sqrt`, clear refusal for `sin` | `Math.sqrt`, clear refusal for `Math.sin` | `sqrt` and `sin` |

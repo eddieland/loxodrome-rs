@@ -260,6 +260,7 @@ impl Body<'_, '_> {
       Kind::Star(_) => return Err(Problem::new(at, "`*` can stand only among names that get a value")),
       Kind::Slice(..) => return Err(Problem::new(at, "this belongs between square brackets")),
       Kind::Dict(entries) => small(self.table(entries, declared, at, out)?, at)?,
+      Kind::DictEach(each) => small(self.table_of(each, declared, at, out)?, at)?,
       Kind::Tuple(_) => return Err(Problem::new(at, "an empty tuple has no use here")),
     })
   }
@@ -426,7 +427,11 @@ impl Body<'_, '_> {
                   "leave off Final and write the table itself, or use Mapping to check for writes",
                 ));
               }
-              world.type_of(*file, e)
+              // Nobody fills it, whatever its annotation is called.
+              world.type_of(*file, e).map(|kind| match kind {
+                Type::Table(table) => Type::Table(Box::new(crate::types::Table { fixed: true, ..*table })),
+                other => other,
+              })
             })
             .transpose();
           declared.and_then(|declared| {
@@ -652,7 +657,7 @@ impl Body<'_, '_> {
         self.truth(&Expr { at: one.at, kind }, true, out)?;
       }
     } else if let Some(source) = self.source_or_text(list, out)? {
-      if let super::loops::Source::Table(address, table) = &source
+      if let super::loops::Source::Table(address, table, _) = &source
         && matches!(table.view, View::Table | View::Keys)
       {
         let part = self.names[" one"].clone();

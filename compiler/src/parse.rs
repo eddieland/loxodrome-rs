@@ -44,7 +44,10 @@ const REFUSED: [(&str, &str); 12] = [
   ("async", "a rule has nothing to wait for"),
   ("await", "a rule has nothing to wait for"),
   ("class", "classes stand at the top of a schema"),
-  ("del", "nothing has to be deleted"),
+  (
+    "del",
+    "nothing has to be deleted. For a dict without some entries write `{k: n for k, n in counts.items() if n > 0}`",
+  ),
   (
     "global",
     "keep nothing from one thing to the next: the result would depend on their order",
@@ -887,7 +890,7 @@ impl Parser {
       }
       self.at += 1;
       if *sign == "|" && self.is("=") {
-        return self.wrong("a table is read-only. Write all its entries together");
+        return self.wrong("set each entry by itself: `counts[key] = …`");
       }
       let right = inner(self)?;
       left = Expr {
@@ -1121,10 +1124,22 @@ impl Parser {
             return self.wrong("a set has no order, so use a list");
           }
           self.at += 1;
-          all.push((name, self.expression()?));
-          if self.is_word("for") {
-            return self.wrong("write each table entry out in full, without a comprehension");
+          let value = self.expression()?;
+          if all.is_empty() && self.is_word("for") {
+            let pair = Expr {
+              at: name.at.to(value.at),
+              kind: Kind::Tuple(vec![name, value]),
+            };
+            let Kind::Each(each) = self.each(pair)?.kind else {
+              return self.wrong("a value is missing");
+            };
+            self.expect("}", "after the comprehension")?;
+            return Ok(Expr {
+              at: at.to(self.before()),
+              kind: Kind::DictEach(each),
+            });
           }
+          all.push((name, value));
           if !self.is("}") {
             self.expect(",", "between entries, or `}` after the last one")?;
           }

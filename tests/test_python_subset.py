@@ -144,7 +144,7 @@ def _guide() -> tuple[dict[str, str], str, dict[str, list[Row]]]:
     text = PAGE.read_text()
     names, words, *blocks = re.findall(r"^```python\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
     assert not blocks
-    values = {line.split(" = ")[0]: line.split("  #")[0] for line in names.splitlines()}
+    values = {re.split("[ :]", line)[0]: line.split("  #")[0] for line in names.splitlines()}
     rows: dict[str, list[Row]] = {}
     head: list[str] = []
     for line in text.splitlines():
@@ -195,6 +195,7 @@ MAIN = 'LAST = 0\nif __name__ == "__main__":\n    print({"last": LAST})'
 GIVES = {"float": "grade", "Bench": "bench", "list[int]": "seats", "str": "sign"} | dict.fromkeys(
     ("Links[Post]", "tuple[Post, ...]"), "posts"
 )
+GIVES["dict[int, int]"] = "sizes"
 
 
 def _parts(code: str) -> tuple[str, str]:
@@ -207,6 +208,8 @@ def _parts(code: str) -> tuple[str, str]:
             return code, f"value = {node.name}({', '.join(given)})"
         case ast.ClassDef():
             return code, f"value = {node.name}(count)"
+        case ast.Assign(targets=[ast.Subscript()]):
+            return "", code
         case ast.Assign() | ast.AnnAssign() if (names := sorted(_made(code))) and names[0].isupper():
             return code, f"value = {names[0]}"
         case ast.Expr(value=ast.Call(func=ast.Attribute(attr="append" | "sort"))):
@@ -243,6 +246,10 @@ def _made(code: str) -> set[str]:
     return {node.id for target in targets for node in ast.walk(target) if isinstance(node, ast.Name)}
 
 
+def _key(key: Any) -> str:
+    return f"bench.posts[{'PQ'.index(key.id)}]" if isinstance(key, Thing) else repr(key)
+
+
 def _same(name: str, value: Any) -> list[str]:
     """Conditions that hold only for this value."""
     match value:
@@ -258,7 +265,7 @@ def _same(name: str, value: Any) -> list[str]:
         case Thing():
             return [f"{name} == bench" if value.id == "B" else f"{name} == bench.posts[{'PQ'.index(value.id)}]"]
         case dict():
-            inside = [part for key, one in value.items() for part in _same(f"{name}[{key!r}]", one)]
+            inside = [part for key, one in value.items() for part in _same(f"{name}[{_key(key)}]", one)]
             return [f"len({name}) == {len(value)}", *inside]
         case list() | tuple():
             inside = [part for at, one in enumerate(value) for part in _same(f"{name}[{at}]", one)]

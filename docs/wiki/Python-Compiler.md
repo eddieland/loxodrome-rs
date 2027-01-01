@@ -42,7 +42,7 @@ See the [operation order and park comparisons](https://github.com/eddieland/loxo
 
 **The compiler never runs Python.** A separate step, `lox said`, loads the file as Python and records what the rule says about itself. The compiler reads id, version, kind, link, limit and reach again from the source. If the six fields disagree, it refuses the rule. That check cannot detect old examples. Use the `make try` command in [[A tour]] to run both steps in order.
 
-## Fixed tables
+## Tables and dicts
 
 A [fixed dictionary](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/tables.rs)
 uses list storage for pairs in source order. Each function initialises a
@@ -56,7 +56,7 @@ the rules that depend on it.
 
 A lookup compares typed slots in a loop charged to the rule. Text and
 schema choices share interned text numbers. Thing handles also occupy
-32 bits but cannot be keys. Compare whole numbers as signed 64-bit values.
+32 bits and are equal by number in Python too, so things can be keys. Compare whole numbers as signed 64-bit values.
 Extend bools for comparison with whole numbers, including inside tuples.
 Check duplicate keys with the same equality before emitting code.
 A separate presence flag distinguishes a stored `None` from a miss.
@@ -65,6 +65,35 @@ in order before the search.
 
 Limits stand in the signature or settings file. Reading a table to choose
 a limit would leave the settings reader without a number before judgement.
+
+A dict that a function makes has the same rows and can grow. The type tells
+the two apart. A table of the file and a `Mapping` are fixed, a `dict` is not.
+A dict fits where a `Mapping` is wanted, and never the other way round. Inside
+a list or another dict the types have to be equal, because a write through the
+list could otherwise put a fixed table where somebody fills a dict. Two names
+hold one address, so an alias needs no care.
+
+- **Growth.** A row has 8 bytes for each part of key and value. Full
+  storage moves to twice the room. Its old bytes stay taken until the next
+  thing is judged. No memory left is stop 4.
+- **Cost.** A read or a write scans the rows and pays for each. There is no
+  index: a rule counts some dozens of things, and for those a scan is faster.
+  A count over `n` different keys takes `n²` steps or so. About 10,000
+  use up the usual budget in 0.1 s, and that is stop 3.
+- **No `del`.** Of five rules that wanted a dict, none got shorter with
+  `del` or `pop`. Without them a row keeps its index, the order is that of
+  the first write, and the count alone tells whether a dict has changed.
+- **Loops.** Python raises `RuntimeError` if a dict has another size when a loop
+  asks for its next key, also after the last one. The loop compares the
+  count at the same moment and gives stop 17. It can only be seen while the
+  rule runs, since a helper can hold the dict under another name. If no
+  function of a rule writes to a dict, its loops leave the comparison out.
+- **Order of a write.** In `d[k] = v` Python works out `v`, `d`, `k`. In
+  `d[k] += v` it is `d`, `k`, the old value, `v`. A value can fill the same
+  dict, so the row is looked for after all of them.
+
+[Random rules](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_filled_dicts.py)
+compare all this with Python.
 
 ## What it refuses
 
@@ -77,7 +106,7 @@ Most refusals suggest a way to rewrite the code. Try the first case with `an_und
 - **Catching an unknown.** A `try` could hide a missing value and turn a gap into a pass.
 - **Implicit conditions.** A quantity is neither true nor false, as in Python. Compare it. A list, a number or a text works as a condition.
 - **Unordered values.** Avoid sets and ordering comparisons between things.
-- **Unsupported constructs.** These include growing dictionaries, dictionary comprehensions, powers, user-defined decorators, nested functions, files and wildcard imports.
+- **Unsupported constructs.** These include `del`, `**` unpacking, powers, user-defined decorators, nested functions, files and wildcard imports.
 
 A mistake of the author gets the same care. If a name is not there, the message names the nearest one that is. A quantity that is added to a plain number gets the unit to write.
 

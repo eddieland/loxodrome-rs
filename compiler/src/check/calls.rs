@@ -1402,7 +1402,10 @@ impl Body<'_, '_> {
       if table.view != View::Table {
         return Err(Problem::new(at, super::tables::FIXED));
       }
+      let fixed = table.fixed;
       match (name, values, named) {
+        ("setdefault", [index, default], []) if !fixed => return self.or_put(&table, index, default, at, out),
+        ("setdefault", ..) if !fixed => return Err(Problem::new(at, "write `table.setdefault(key, default)`")),
         ("get", [index, ..], []) if values.len() <= 2 => {
           return self.lookup(&table, index, values.get(1), false, at, out);
         }
@@ -1410,7 +1413,8 @@ impl Body<'_, '_> {
         ("keys", [], []) => table.view = View::Keys,
         ("values", [], []) => table.view = View::Values,
         ("items", [], []) => table.view = View::Items,
-        _ => return Err(Problem::new(at, super::tables::FIXED)),
+        _ if fixed => return Err(Problem::new(at, super::tables::FIXED)),
+        _ => return Err(Problem::new(at, format!("no `{name}` here. {}", super::tables::WORDS))),
       }
       return Ok(Type::Table(table));
     }

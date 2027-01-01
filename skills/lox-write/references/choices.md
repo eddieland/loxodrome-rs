@@ -151,7 +151,21 @@ Import helpers from `loxodrome.rules` and generated geometry functions
 from `kinds`. For a fixed lookup write `WIDTHS = {"shed": mm(900), "mower": mm(700)}`
 in the file or in `words.py`. Use `WIDTHS.get(name)` and check for `None`
 if the name may be missing. Write each entry once and leave the table
-unchanged. Keep limits in the signature or TOML. For a numeric sort key
+unchanged. Keep limits in the signature or TOML.
+To count or group, fill a dict in the function. This gives the lawn that one
+mower cuts most often, with things as keys.
+
+```python
+times: dict[Lawn, int] = {}
+for trip in mower.trips:
+    for lawn in trip.lawns:
+        times[lawn] = times.get(lawn, 0) + 1
+most = max(times.values(), default=0)
+```
+
+For lists use `by_day.setdefault(trip.day, []).append(trip)`. See
+<https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/subset.md#dicts-that-a-rule-fills>.
+For a numeric sort key
 use `in_order(walks, key=lambda w: w.pace)` from `loxodrome.rules`.
 Ties follow id order.
 For a list of links in a helper use `Links[Book]`.

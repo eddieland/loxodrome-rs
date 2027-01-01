@@ -113,8 +113,7 @@ fn tables_are_fixed_and_unambiguous() {
       "is not None",
     ),
     ("sizes = {**other}", "write each table entry"),
-    ("sizes = {i: i for i in range(3)}", "comprehension"),
-    ("sizes = {1: 3}\nsizes |= {2: 5}", "read-only"),
+    ("sizes = {1: 3}\nsizes |= {2: 5}", "each entry by itself"),
     ("sizes = {}", "empty table; dict[str, int]"),
     ("sizes = {True: 3, 1: 4}", "same key"),
     ("sizes = {(False, 2): 3, (0, 2): 4}", "same key"),
@@ -130,11 +129,11 @@ fn tables_are_fixed_and_unambiguous() {
     ("sizes = {1: 3}\nx = sizes[1.0]", "rounding"),
     ("sizes = {1: 3}\nx = post in sizes", "keys"),
     ("sizes = {1: 3}\nx = sizes.get(1, 2.0)", "int; float"),
-    ("sizes = {1: 3}\nsizes[1] = 5", "read-only"),
-    ("sizes = {1: 3}\nsizes[1] += 5", "read-only"),
-    ("sizes = {1: 3}\nsizes = {2: 4}", "read-only"),
-    ("sizes = {1: 3}\nother = sizes\nother.update({2: 5})", "read-only"),
-    ("sizes = {1: 3}\nsizes.clear()", "read-only"),
+    (
+      "sizes = {1: 3}\nother = sizes\nother.update({2: 5})",
+      "update; setdefault",
+    ),
+    ("sizes = {1: 3}\nsizes.clear()", "clear; if n > 0"),
   ]);
   for change in ["SIZES[1] = 4", "SIZES.clear()"] {
     let (_, why) = made(&format!("SIZES = {{1: 3}}\n{change}"), "size = SIZES[1]").unwrap_err();

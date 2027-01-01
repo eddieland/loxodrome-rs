@@ -59,6 +59,8 @@ pub struct Table {
   pub key: Type,
   pub value: Type,
   pub view: View,
+  /// It stands at the top of a file, or somebody gets it only to read it.
+  pub fixed: bool,
 }
 
 impl Table {
@@ -132,7 +134,16 @@ impl Type {
       Self::Quantity(one) => one.name.to_string(),
       Self::Thing(kinds) => kinds.0[0].name.to_string(),
       Self::Geometry(name) => name.to_string(),
-      Self::Table(table) => format!("dict[{}, {}]", table.key.shown(), table.value.shown()),
+      Self::Table(table) => {
+        let name = if table.fixed { "Mapping" } else { "dict" };
+        let of = match table.view {
+          View::Table => "",
+          View::Keys => "the keys of ",
+          View::Values => "the values of ",
+          View::Items => "the items of ",
+        };
+        format!("{of}{name}[{}, {}]", table.key.shown(), table.value.shown())
+      }
       Self::List(of) if **of == Self::Unknown => "an empty list".into(),
       Self::List(of) => format!("list[{}]", of.shown()),
       Self::Links(of) => format!("Links[{}]", of.shown()),
@@ -241,6 +252,13 @@ impl Type {
       (Self::Thing(one), Self::Thing(two)) => {
         let both = one.0.iter().position(|kind| two.is(kind.number))?;
         Self::Thing(Kinds(one.0[both..].into()))
+      }
+      // Any dict can be read as a fixed one, and never the other way round.
+      (Self::Table(one), Self::Table(two)) if (&one.key, &one.value, one.view) == (&two.key, &two.value, two.view) => {
+        Self::Table(Box::new(Table {
+          fixed: one.fixed || two.fixed,
+          ..(**one).clone()
+        }))
       }
       // What lies in memory already keeps its form.
       (Self::List(one), Self::List(two)) if one.is_open() || two.is_open() => Self::List(boxed(one, two)?),

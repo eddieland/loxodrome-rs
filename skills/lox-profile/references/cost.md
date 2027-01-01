@@ -49,3 +49,8 @@ Each call builds the tables it uses, even when all entries are constants.
 Calling a helper 1,100 times with a 1,000-entry table inside it can exhaust
 the memory budget. Build the table once before the loop and pass it to
 the helper as a `Mapping`, or pass just the entry it needs.
+
+A dict that the rule fills scans its entries on each read and write too.
+Ten thousand counts took 0.3 ms with 10 keys, 1.5 ms with 100 and 12 ms with
+1,000 on one machine. With the usual budget a rule stops at about 10,000
+different keys. Counting neighbours or links stays far below that.

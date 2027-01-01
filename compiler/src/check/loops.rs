@@ -14,7 +14,11 @@ pub(super) enum Source {
   Range(u32, u32, i64),
   /// A list, and what it holds.
   List(u32, Type),
-  Table(u32, Box<Table>),
+  /// The last is how many entries there were when Python began to read, if
+  /// that was before the loop.
+  Table(u32, Box<Table>, Option<u32>),
+  /// The address of each row of this many bytes.
+  Rows(u32, i32),
   /// With numbers from a start on.
   Counted(Option<(u32, Span)>, Box<Self>),
   /// With the place of `strict=True`, if it is there.
@@ -122,6 +126,8 @@ impl Body<'_, '_> {
     work: impl FnOnce(&mut Self, &Type, &mut Vec<Op>) -> Done,
   ) -> Done {
     let counter = self.local(ValType::I64);
+    let mut began = Vec::new();
+    self.begin(source, &mut began, out);
     out.extend([
       Op::W(W::I64Const(0)),
       set(counter),
@@ -130,6 +136,9 @@ impl Body<'_, '_> {
     ]);
     self.depth += 3;
     self.loops.push((self.depth - 3, self.depth - 1));
+    if !began.is_empty() {
+      self.unchanged(source, &mut began.into_iter(), counter, at, out);
+    }
     if let Source::Nearby(list, item, _) = source {
       out.extend([get(*list), get(counter), Op::W(W::I32WrapI64)]);
       Self::word("list_at", out);
@@ -172,13 +181,78 @@ impl Body<'_, '_> {
     Ok(())
   }
 
+  /// Remember how many entries each dict has, in the order of the source.
+  fn begin(&mut self, source: &Source, began: &mut Vec<u32>, out: &mut Vec<Op>) {
+    match source {
+      Source::Table(_, _, Some(known)) => began.push(*known),
+      Source::Table(list, _, None) if self.shared.fills => began.push(self.size_now(*list, out)),
+      Source::Counted(_, of) => self.begin(of, began, out),
+      Source::Zip(all, _) => all.iter().for_each(|one| self.begin(one, began, out)),
+      _ => {}
+    }
+  }
+
+  /// Python begins to read each dict of this source now, and not at the loop.
+  fn mark(&mut self, source: &mut Source, out: &mut Vec<Op>) {
+    match source {
+      Source::Table(list, _, known @ None) if self.shared.fills => *known = Some(self.size_now(*list, out)),
+      Source::Counted(_, of) => self.mark(of, out),
+      Source::Zip(all, _) => all.iter_mut().for_each(|one| self.mark(one, out)),
+      _ => {}
+    }
+  }
+
+  fn size_now(&mut self, list: u32, out: &mut Vec<Op>) -> u32 {
+    let count = self.local(ValType::I32);
+    out.extend([get(list), Op::W(W::I32Load(offset(COUNT, 2))), set(count)]);
+    count
+  }
+
+  /// End the call where Python says that a dict changed its size: when it is
+  /// asked for the next value, also after the last one. An entry never goes
+  /// away, so the count tells it.
+  fn unchanged(
+    &mut self,
+    source: &Source,
+    began: &mut impl Iterator<Item = u32>,
+    counter: u32,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) {
+    match source {
+      Source::Table(list, ..) => {
+        let Some(count) = began.next() else { return };
+        out.extend([
+          get(*list),
+          Op::W(W::I32Load(offset(COUNT, 2))),
+          get(count),
+          Op::W(W::I32Ne),
+        ]);
+        self.fail_if(code(Fault::Changed, at), out);
+      }
+      Source::Counted(_, of) => self.unchanged(of, began, counter, at, out),
+      Source::Zip(all, _) => {
+        // Python asks nobody after the first that has ended.
+        out.push(Op::W(W::Block(BlockType::Empty)));
+        for one in all {
+          self.unchanged(one, began, counter, at, out);
+          out.push(get(counter));
+          self.times(one, out);
+          out.extend([Op::W(W::I64GeU), Op::W(W::BrIf(0))]);
+        }
+        out.push(Op::W(W::End));
+      }
+      _ => {}
+    }
+  }
+
   /// How many values there are. A list is asked again in each round, since the
   /// loop can add to it.
   fn times(&mut self, source: &Source, out: &mut Vec<Op>) {
     match source {
       Source::Nearby(..) => unreachable!("a direct search loop never counts"),
       Source::Range(_, times, _) | Source::Back(times, _) | Source::Measured(_, times, ..) => out.push(get(*times)),
-      Source::List(list, _) | Source::Table(list, _) => {
+      Source::List(list, _) | Source::Table(list, ..) | Source::Rows(list, _) => {
         out.extend([get(*list), Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)])
       }
       Source::Counted(_, of) => self.times(of, out),
@@ -216,7 +290,7 @@ impl Body<'_, '_> {
         ]);
         Type::Int
       }
-      Source::Table(list, table) => {
+      Source::Table(list, table, _) => {
         let row = table.row();
         let (from, kind) = match table.view {
           View::Table | View::Keys => (0, &table.key),
@@ -229,6 +303,11 @@ impl Body<'_, '_> {
       Source::List(list, of) => {
         self.element(*list, counter, of.stride(), 0, of, out);
         of.clone()
+      }
+      Source::Rows(list, stride) => {
+        let address = Self::place_of(self.local(ValType::I32), *list, counter, *stride, out);
+        out.push(get(address));
+        Type::Place
       }
       Source::Nearby(_, item, of) => {
         out.extend([get(*item), Op::W(W::I32TruncSatF64S)]);
@@ -263,7 +342,11 @@ impl Body<'_, '_> {
   }
 
   fn element(&mut self, list: u32, counter: u32, stride: i32, from: i32, of: &Type, out: &mut Vec<Op>) {
-    let address = self.local(ValType::I32);
+    let address = Self::place_of(self.local(ValType::I32), list, counter, stride, out);
+    Self::load(address, from, of, out);
+  }
+
+  fn place_of(address: u32, list: u32, counter: u32, stride: i32, out: &mut Vec<Op>) -> u32 {
     out.extend([
       get(list),
       Op::W(W::I32Load(offset(VALUES, 2))),
@@ -274,7 +357,7 @@ impl Body<'_, '_> {
       Op::W(W::I32Add),
       set(address),
     ]);
-    Self::load(address, from, of, out);
+    address
   }
 
   /// Work out what stands after `in`, once.
@@ -308,7 +391,9 @@ impl Body<'_, '_> {
               Some((self.keep(&Type::Int, out)[0], start.at))
             }
           };
-          return Ok(Some(Source::Counted(start, of)));
+          let mut source = Source::Counted(start, of);
+          self.mark(&mut source, out);
+          return Ok(Some(source));
         }
         ("zip", [_, _, ..], _) => {
           let strict = match named.as_slice() {
@@ -334,7 +419,9 @@ impl Body<'_, '_> {
             let text = "a compiled rule has `zip(…, strict=True)` only outside. Make a list of it: `list(zip(…))`";
             return Err(Problem::new(list.at, text));
           }
-          return Ok(Some(Source::Zip(all, strict.then_some(list.at))));
+          let mut source = Source::Zip(all, strict.then_some(list.at));
+          self.mark(&mut source, out);
+          return Ok(Some(source));
         }
         ("reversed", [inner], []) => {
           let of = Box::new(self.source(inner, out)?);
@@ -356,7 +443,7 @@ impl Body<'_, '_> {
     let kind = self.value(list, out)?;
     match kind {
       Type::Text | Type::Choice(_) => Ok(None),
-      Type::Table(table) => Ok(Some(Source::Table(self.keep(&Type::Place, out)[0], table))),
+      Type::Table(table) => Ok(Some(Source::Table(self.keep(&Type::Place, out)[0], table, None))),
       Type::List(of) | Type::Links(of) => {
         let slots = self.keep(&Type::Place, out);
         Ok(Some(Source::List(slots[0], *of)))
@@ -440,7 +527,12 @@ impl Body<'_, '_> {
   /// the next value of the call.
   pub(super) fn stream(&mut self, values: &Expr, out: &mut Vec<Op>) -> Done<Source> {
     match &values.kind {
-      Kind::Each(each) => self.source(&each.list, out),
+      Kind::Each(each) => {
+        // Python begins to read here, before the next value of the call.
+        let mut source = self.source(&each.list, out)?;
+        self.mark(&mut source, out);
+        Ok(source)
+      }
       _ => self.source(values, out),
     }
   }

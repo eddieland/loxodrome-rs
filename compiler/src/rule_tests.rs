@@ -8,6 +8,7 @@
 mod calls;
 mod command;
 mod contract;
+mod dicts;
 mod drawings;
 mod flow;
 mod lexing;

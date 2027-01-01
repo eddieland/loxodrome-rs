@@ -71,6 +71,8 @@ pub enum Kind {
   List(Vec<Expr>),
   Dict(Vec<(Expr, Expr)>),
   Each(Box<Each>),
+  /// `{key: value for …}`. The value of the loop is the pair of both.
+  DictEach(Box<Each>),
   /// Only from TypeScript.
   Fold(Box<Fold>),
   /// Names, and the value.
@@ -235,7 +237,7 @@ impl Expr {
         see(name);
         see(value);
       }),
-      Kind::Each(each) => {
+      Kind::Each(each) | Kind::DictEach(each) => {
         [&each.list, &each.target, &each.value].into_iter().for_each(&mut *see);
         each.condition.iter().for_each(see);
       }

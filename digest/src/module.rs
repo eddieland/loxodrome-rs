@@ -131,8 +131,10 @@ pub enum Fault {
   ShortLine = 14,
   /// A quantity cannot retain its base-unit precision.
   Quantity = 15,
-  /// A required entry was absent from a fixed table.
+  /// A required entry was absent from a table.
   Key = 16,
+  /// A dict grew under a loop that reads it.
+  Changed = 17,
 }
 
 /// Shared by the compiler, native host and page.
@@ -185,6 +187,10 @@ pub fn fault(number: u32, file: &str) -> String {
     (
       Key,
       "key missing from table. Check membership first or use .get(key, default)",
+    ),
+    (
+      Changed,
+      "a dict got a new key while a loop went through it. Loop over a copy of the keys, such as list(counts)",
     ),
     (Reach, "the search exceeds reach. Increase reach or shorten the search"),
   ];

@@ -938,6 +938,7 @@ impl World {
             key,
             value: self.type_of(file, value)?,
             view: View::Table,
+            fixed: self.is_script || what != "dict",
           })))
         }))
       }
@@ -967,6 +968,33 @@ impl World {
       }
       _ => None,
     }
+  }
+
+  /// Whether any function could give a dict a new key. A list with the same
+  /// signs counts too.
+  pub fn fills(&self) -> bool {
+    use std::cell::Cell;
+    let found = Cell::new(false);
+    for statement in self.functions.iter().flat_map(|word| &word.function.body) {
+      statement.walk(
+        &mut |part| {
+          if matches!(&part.kind, Kind::Attribute(_, word) if word == "setdefault") {
+            found.set(true);
+          }
+        },
+        &mut |target, _| {
+          if matches!(target.kind, Kind::Index(..)) {
+            found.set(true);
+          }
+        },
+      );
+    }
+    found.get() && !self.is_script
+  }
+
+  /// Nothing in a TypeScript rule fills a table.
+  pub const fn is_script(&self) -> bool {
+    self.is_script
   }
 
   /// Kind and name of each property that a rule uses.

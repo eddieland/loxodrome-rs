@@ -21,7 +21,7 @@ use wasm_encoder::{BlockType, Ieee64, Instruction as W, ValType};
 use crate::ast::{Do, Expr, Function, Kind, Span, Statement};
 use crate::code::{ABOUT_TEXT, ABOUT_THING, Body as Made, FAILED, Helper, Op, Own, STEPS_LEFT, at as offset};
 use crate::parse::SELF;
-use crate::types::Type;
+use crate::types::{Type, View};
 use crate::words::{REASONS, number, reason};
 use crate::world::{Item, Used, Word, World};
 use crate::{Problem, hint};
@@ -90,6 +90,9 @@ struct Shared<'a> {
   /// Type of the limit.
   limit: Type,
   numbers: &'a [crate::declare::Number],
+  /// Some function can give a dict a new key. Only then a loop looks whether
+  /// its dict has grown, so other rules pay nothing for it.
+  fills: bool,
   signatures: HashMap<usize, Signature>,
   /// Functions that are used, in the order in which they were first called.
   wanted: Vec<usize>,
@@ -185,6 +188,7 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     newer_units: false,
     limit,
     numbers,
+    fills: world.fills(),
     signatures: HashMap::new(),
     wanted: Vec::new(),
     calls: HashMap::new(),
@@ -294,6 +298,9 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
       }
       _ => false,
     };
+    if matches!(part.kind, Kind::DictEach(_)) && wrong.is_none() {
+      wrong = Some((part.at, "write each table entry out in full"));
+    }
     if fails(part) && wrong.is_none() {
       wrong = Some((part.at, "write the value itself here"));
     }
@@ -1106,7 +1113,18 @@ impl<'s, 'a> Body<'s, 'a> {
       })
     };
     let lists = self.hold(" list", list, out)?;
-    let places = self.hold(" place", index, out)?;
+    let places = match self.names[" list"].kind.clone() {
+      Type::Table(table) => {
+        if table.fixed || table.view != View::Table {
+          return Err(Problem::new(list.at, tables::FIXED));
+        }
+        let (kind, line) = (table.key.clone(), index.at.line);
+        let slots = self.key(index, &table, out)?;
+        self.learn(" place".to_owned());
+        self.names.insert(" place".to_owned(), Variable { kind, slots, line })
+      }
+      _ => self.hold(" place", index, out)?,
+    };
     let place = Expr {
       at: target.at,
       kind: Kind::Index(called(" list", list), called(" place", index)),
@@ -1119,11 +1137,29 @@ impl<'s, 'a> Body<'s, 'a> {
 
   fn assign(&mut self, target: &Expr, kind: Option<&Expr>, value: &Expr, out: &mut Vec<Op>) -> Done {
     if let Kind::Index(list, index) = &target.kind {
-      let got = self.value(value, out)?;
+      // `sizes[1] = {}` needs the type that the outer one says.
+      let inner = match &value.kind {
+        Kind::Dict(_) | Kind::DictEach(_) => match self.value(list, &mut Vec::new()) {
+          Ok(Type::Table(table)) => Some(table.value),
+          Ok(Type::List(of)) => Some(*of),
+          _ => None,
+        },
+        _ => None,
+      };
+      let got = self.declared_value(value, inner.as_ref(), out)?;
       let slots = self.keep(&got, out);
       let kind = self.value(list, out)?;
-      if matches!(kind, Type::Table(_)) {
-        return Err(Problem::new(list.at, tables::FIXED));
+      if let Type::Table(table) = &kind {
+        if table.fixed || table.view != View::Table {
+          return Err(Problem::new(list.at, tables::FIXED));
+        }
+        let address = self.keep(&kind, out)[0];
+        let key = self.key(index, table, out)?;
+        gets(&slots, out);
+        self.hint(value, &got, &table.value);
+        self.convert(&got, &table.value, "this dict holds", value.at, out)?;
+        let slots = self.keep(&table.value, out);
+        return self.put_entry(address, table, &key, &slots, target.at, out);
       }
       let Type::List(of) = &kind else {
         return Err(Problem::new(list.at, format!("{} cannot be changed", kind.shown())));
@@ -1149,7 +1185,12 @@ impl<'s, 'a> Body<'s, 'a> {
       }
       return Ok(());
     }
-    let got = self.value(value, out)?;
+    // `counts = {}` begins again with what `counts` holds already.
+    let known = match (&target.kind, &value.kind) {
+      (Kind::Name(name), Kind::Dict(_) | Kind::DictEach(_)) => self.names.get(name).map(|one| one.kind.clone()),
+      _ => None,
+    };
+    let got = self.declared_value(value, known.as_ref(), out)?;
     self.unpack(target, &got, out)
   }
 
@@ -1243,7 +1284,12 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// Store what lies on the stack in a variable.
   fn put(&mut self, name: &str, at: Span, kind: &Type, out: &mut Vec<Op>) -> Done {
-    if self.knows(name) && self.names.get(name).is_some_and(|v| matches!(v.kind, Type::Table(_))) {
+    if self.knows(name)
+      && self
+        .names
+        .get(name)
+        .is_some_and(|v| matches!(&v.kind, Type::Table(t) if t.fixed))
+    {
       return Err(Problem::new(at, tables::FIXED));
     }
     let variable = match self.names.get(name) {
@@ -1300,10 +1346,15 @@ impl<'s, 'a> Body<'s, 'a> {
   /// A value of exactly this type.
   fn fitting(&mut self, value: &Expr, wanted: &Type, what: &str, out: &mut Vec<Op>) -> Done {
     let got = self.declared_value(value, Some(wanted), out)?;
+    self.hint(value, &got, wanted);
+    self.convert(&got, wanted, what, value.at, out)
+  }
+
+  /// A name that began empty stands where the type is known.
+  fn hint(&mut self, value: &Expr, got: &Type, wanted: &Type) {
     if let (Kind::Name(name), true) = (&value.kind, got.is_open() && got.fits(wanted)) {
       self.hints.insert(name.clone(), wanted.clone());
     }
-    self.convert(&got, wanted, what, value.at, out)
   }
 
   /// Make another type of the value on the stack: any value can stand for one
@@ -1327,6 +1378,9 @@ impl<'s, 'a> Body<'s, 'a> {
         (Type::Ground, Type::Place) => ". Get Place from the thing itself, as in `slide.nearest(post.place())`",
         (Type::Int | Type::Float, Type::Quantity(_)) => ". Give the number a unit, such as mm(300)",
         (Type::Int | Type::Bool, Type::Float) => ". In Python it stays a whole number: write `2.0` or `float(…)`",
+        (Type::Table(got), Type::Table(wanted)) if got.fixed && !wanted.fixed => {
+          ". Take it as `Mapping[…]` from `collections.abc` if you only read it, or fill a dict of this function"
+        }
         (Type::Float, Type::Int) => ". `round(…)`, `floor(…)` and `int(…)` give a whole number",
         (Type::Maybe(of), wanted) if of.fits(wanted) => ". Test it first with `if … is not None`",
         _ => "",
@@ -1365,6 +1419,9 @@ impl<'s, 'a> Body<'s, 'a> {
           self.convert(one, two, what, at, out)?;
         }
       }
+      // The same dict, and nobody writes to it under the new type. Inside a
+      // list the types have to be equal: both names of the list could add one.
+      (Type::Table(_), Type::Table(_)) => {}
       // What lies in memory cannot get another form.
       _ if !same_form(got, wanted) => {
         return Err(Problem::new(at, NO_FORM));

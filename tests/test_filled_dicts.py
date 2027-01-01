@@ -1,0 +1,475 @@
+"""Dicts that a rule fills itself: plain Python and the compiled module must agree.
+
+Five park rules stand here with and without a dict. Random rules do what no author would write: they
+change a dict under a loop, under a second name or inside an expression, on maps with unknown values.
+"""
+
+import json
+import random
+from collections import Counter
+from contextlib import closing
+from pathlib import Path
+from textwrap import indent
+from typing import Any
+
+import pytest
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Judge, Map
+
+SCHEMA = """name = "yard"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Lawn]
+about = "Grass."
+[kind.Lawn.number]
+holds = "whole number"
+about = "It is painted on a stone."
+
+[kind.Mower]
+about = "It cuts grass."
+[kind.Mower.number]
+holds = "whole number"
+about = "It is painted on the lid."
+[kind.Mower.width]
+holds = "whole number"
+about = "In centimetres."
+[kind.Mower.blade]
+choice = ["reel", "rotary", "robot"]
+may_be_none = true
+about = "None: nobody looked."
+
+[kind.Round]
+about = "One trip over some lawns."
+[kind.Round.mower]
+link = "Mower"
+about = "What was pushed."
+[kind.Round.day]
+holds = "whole number"
+about = "Of the month."
+[kind.Round.early]
+holds = "yes or no"
+about = "Before noon."
+[kind.Round.leaves]
+holds = "yes or no"
+about = "The mower goes out. Otherwise it comes back."
+[kind.Round.lawns]
+links = "Lawn"
+about = "In the order of work."
+
+[kind.Shed]
+about = "Mowers sleep here."
+[kind.Shed.number]
+holds = "whole number"
+about = "Below 2 only in the examples."
+[kind.Shed.rounds]
+links = "Round"
+about = "Of its own mowers."
+[kind.Shed.lent]
+links = "Round"
+about = "Of mowers from elsewhere."
+"""
+RULE = '''from collections.abc import Mapping
+from typing import Literal
+
+from loxodrome.rules import AtMost, Example, Links, Measured, draw, fails, rule
+from {folder}.kinds import Lawn, Mower, Round, Shed
+
+
+def _mix(total: int, more: int) -> int:
+    return (total * 31 + more) % 1000003
+
+
+{top}
+
+
+@rule("{id}", version=1, limit=AtMost("most"))
+def judge(shed: Shed) -> Measured:
+    """Judge a shed."""
+    if shed.number < 2:
+        return Measured(shed.number - 1)
+{body}
+
+
+EXAMPLES = [
+    Example("No rule is reached", [draw(Shed, "S", number=0)]),
+    Example("Too many", [draw(Shed, "S", number=1)], fails("S", 0)),
+]
+'''
+#: Name, helpers, with a dict, and as it is written without one.
+FIVE = [
+    (
+        "same_lawn",
+        "",
+        """
+times: dict[Lawn, int] = {}
+for round in shed.rounds:
+    for lawn in round.lawns:
+        times[lawn] = times.get(lawn, 0) + 1
+return Measured(max(times.values(), default=0))
+""",
+        """
+passes: list[Lawn] = []
+for round in shed.rounds:
+    for lawn in round.lawns:
+        passes.append(lawn)
+return Measured(max([len([1 for other in passes if other == one]) for one in passes], default=0))
+""",
+    ),
+    (
+        "uneven_days",
+        "",
+        """
+by_day: dict[int, list[int]] = {}
+for round in shed.rounds:
+    by_day.setdefault(round.day, []).append(round.mower.width)
+return Measured(len([1 for widths in by_day.values() if max(widths) - min(widths) > 20]))
+""",
+        """
+trips: list[tuple[int, int]] = []
+days: list[int] = []
+for round in shed.rounds:
+    trips.append((round.day, round.mower.width))
+    if round.day not in days:
+        days.append(round.day)
+uneven = 0
+for day in days:
+    widths = [width for other, width in trips if other == day]
+    if max(widths) - min(widths) > 20:
+        uneven += 1
+return Measured(uneven)
+""",
+    ),
+    (
+        "same_order",
+        "def _place(lawns: list[Lawn], wanted: Lawn) -> int | None:\n    found: int | None = None\n"
+        "    for at, lawn in enumerate(lawns):\n        if lawn == wanted:\n            found = at\n    return found",
+        """
+turned = 0
+for first, second in zip(shed.rounds, shed.rounds[1:], strict=False):
+    place = {lawn: at for at, lawn in enumerate(first.lawns)}
+    steps = [place[lawn] for lawn in second.lawns if lawn in place]
+    turned += len([1 for one, other in zip(steps, steps[1:], strict=False) if other < one])
+return Measured(turned)
+""",
+        """
+turned = 0
+for first, second in zip(shed.rounds, shed.rounds[1:], strict=False):
+    lawns = list(first.lawns)
+    steps: list[int] = []
+    for lawn in second.lawns:
+        at = _place(lawns, lawn)
+        if at is not None:
+            steps.append(at)
+    turned += len([1 for one, other in zip(steps, steps[1:], strict=False) if other < one])
+return Measured(turned)
+""",
+    ),
+    (
+        "same_slot",
+        "def _add(rounds: Links[Round], slots: dict[tuple[int, bool], int]) -> None:\n    for round in rounds:\n"
+        "        slot = (round.day, round.early)\n        slots[slot] = slots.get(slot, 0) + 1\n\n\n"
+        "def _slots(rounds: Links[Round]) -> list[tuple[int, bool]]:\n"
+        "    return [(round.day, round.early) for round in rounds]",
+        """
+slots: dict[tuple[int, bool], int] = {}
+_add(shed.rounds, slots)
+_add(shed.lent, slots)
+return Measured(max(slots.values(), default=0))
+""",
+        """
+slots = _slots(shed.rounds) + _slots(shed.lent)
+most = 0
+for day, early in slots:
+    same = 0
+    for other, other_early in slots:
+        if other == day and other_early == early:
+            same += 1
+    most = max(most, same)
+return Measured(most)
+""",
+    ),
+    (
+        "not_back",
+        "",
+        """
+out: dict[Mower, bool] = {}
+for round in shed.rounds:
+    out[round.mower] = round.leaves
+return Measured(len([1 for gone in out.values() if gone]))
+""",
+        """
+gone: list[Mower] = []
+for round in shed.rounds:
+    mower = round.mower
+    gone = [one for one in gone if one != mower]
+    if round.leaves:
+        gone.append(mower)
+return Measured(len(gone))
+""",
+    ),
+]
+#: What a stop is called in plain Python, and in the report on a module.
+STOPS = {
+    "KeyError": "key missing from table",
+    "changed size during iteration": "a dict got a new key while a loop went through it",
+    "ValueError": "the list is empty",
+}
+
+
+def _map(dice: random.Random, unknown: bool) -> dict[str, Any]:
+    """One shed with its rounds, in any order of rows and links."""
+    mowers = [
+        {"id": f"M{n}", "number": n, "width": dice.randrange(30, 70), "blade": dice.choice(["reel", "rotary", "robot"])}
+        for n in range(4)
+    ]
+    rounds = [
+        {
+            "id": f"R{n}",
+            "mower": f"M{dice.randrange(4)}",
+            "day": dice.randrange(4),
+            "early": dice.random() < 0.5,
+            "leaves": dice.random() < 0.6,
+            "lawns": [f"L{dice.randrange(5)}" for _ in range(dice.randrange(5))],
+        }
+        for n in range(dice.randrange(7))
+    ]
+    if unknown:
+        for row in mowers:
+            if dice.random() < 0.4:
+                row["blade"] = None
+            if dice.random() < 0.3:
+                del row["width"]
+        for row in rounds:
+            if dice.random() < 0.3:
+                del row[dice.choice(["day", "early", "mower", "lawns"])]
+    names = [row["id"] for row in rounds]
+    dice.shuffle(names)
+    cut = dice.randrange(len(names) + 1)
+    rows: dict[str, Any] = {
+        "lawn": [{"id": f"L{n}", "number": n} for n in range(5)],
+        "mower": mowers,
+        "round": rounds,
+        "shed": [{"id": "S", "number": 2, "rounds": names[:cut] + names[:1], "lent": names[cut:]}],
+    }
+    for table in rows.values():
+        dice.shuffle(table)
+    return {"crs": "OGC:CRS84", **rows}
+
+
+class _Author:
+    """Writes the lines of a rule that fills five dicts.
+
+    `a` and `b` hold whole numbers, `m` counts mowers, `t` has pairs as keys, `c` blades, and `g` holds lists.
+    """
+
+    def __init__(self, dice: random.Random) -> None:
+        self.dice = dice
+
+    def number(self, deep: int = 0) -> str:
+        """A whole number. It can fill a dict, stop or need what is not known."""
+        pick = self.dice.random()
+        one = self.dice.choice("ab")
+        if deep > 1 or pick < 0.45:
+            return self.dice.choice(["r.day", "r.day", "r.mower.number", "len(r.lawns)", "total % 5", "2", "7"])
+        inner = self.number(deep + 1)
+        return self.dice.choice(
+            [
+                f"{one}.get({inner}, {self.number(deep + 1)})",
+                f"{one}.setdefault({inner}, {self.number(deep + 1)})",
+                f"_grow({one}, {inner})",
+                f"(1 if {inner} in {one} else 2)",
+                f"len({one})",
+                f"max({one}, default={inner})",
+                f"max({one}.values(), default={inner})",
+                f"sum({one}.values())",
+                f"m.get(r.mower, {inner})",
+                f"len(g.get({inner}, [1]))",
+                "r.mower.width",
+                f"{one}[{inner}]" if self.dice.random() < 0.3 else f"{one}.get({inner}, 3)",
+            ]
+        )
+
+    def line(self, deep: int = 0) -> str:
+        """A statement inside of a loop over rounds."""
+        one, other = self.dice.choice("ab"), self.dice.choice("ab")
+        n, k = self.number(), self.number()
+        if deep < 2 and self.dice.random() < 0.25:
+            body = indent("\n".join(self.line(deep + 1) for _ in range(self.dice.randint(1, 2))), "    ")
+            head = self.dice.choice(
+                [
+                    f"if {k} % 2 == 0:",
+                    f"for k in list({one}):",
+                    f"for k in {one}:\n    if {one}.get(k, 0) > 4:\n        break",
+                    f"for k, n in {one}.items():\n    total = _mix(total, k * n)",
+                    f"for at, n in enumerate({one}.values()):\n    total = _mix(total, at + n)",
+                    f"for k, n in zip({one}, {other}.values(), strict=False):\n    total = _mix(total, k + n)",
+                ]
+            )
+            return f"{head}\n{body}"
+        return self.dice.choice(
+            [
+                f"{one}[{k}] = {n} % 97",
+                f"{one}[{k}] = {one}.get({k}, 0) + 1",
+                f"if {one}.get(r.day) is not None:\n    {one}[r.day] += {n} % 97",
+                f"_grow({one}, {k})",
+                f"total = _mix(total, {n})",
+                f"{one} = {other}",
+                f"{one} = {{}}",
+                f"{one} = {{k: n for k, n in {other}.items() if n > 2}}",
+                f"{one} = {{{{}}.get(k, k) % 3: n for k, n in {other}.items()}}".replace("{}.get(k, k)", "k"),
+                f"total = _mix(total, sum([_grow({one}, k) for k in {other}]))",
+                f"total = _mix(total, max((_grow({one}, k) for k in {other}), default=_grow({other}, {k})))",
+                f"total = _mix(total, 1 if any(_grow({one}, k) > 2 for k in {other}) else 0)",
+                "m[r.mower] = m.get(r.mower, 0) + 1",
+                f"m.setdefault(r.mower, {n} % 97)",
+                f"t[{k}, r.early] = t.get(({k}, True), 1) + 1",
+                f"t[1, r.early] = {n} % 97",
+                "if r.mower.blade is not None:\n    c[r.mower.blade] = c.get(r.mower.blade, 0) + 1",
+                'c["reel"] += 2',
+                f"g.setdefault({k}, []).append({n} % 97)",
+                f"if {k} not in g:\n    g[2] = []\nelse:\n    g[2] = list({one})",
+                f"h.setdefault(r.early, {{}})[{k}] = {n} % 97",
+                f"h[r.early] = {one}",
+            ]
+        )
+
+    def rule(self) -> str:
+        """Fill, and then mix every entry of every dict into one number, in order."""
+        lines = "\n".join(self.line() for _ in range(self.dice.randint(2, 6)))
+        return f"""total = 0
+a: dict[int, int] = {{}}
+b: dict[int, int] = {{9: 1, 3: 2}}
+m: dict[Mower, int] = {{}}
+t: dict[tuple[int, bool], int] = {{}}
+c: dict[Literal["reel", "rotary", "robot"], int] = {{"reel": 0}}
+g: dict[int, list[int]] = {{}}
+h: dict[bool, dict[int, int]] = {{}}
+for r in shed.rounds:
+{indent(lines, "    ")}
+for mower, n in m.items():
+    total = _mix(total, mower.number * 100 + n)
+for (day, early), n in t.items():
+    total = _mix(total, day * 1000 + n * 2 + (1 if early else 0))
+for blade, n in c.items():
+    total = _mix(total, n * 3 + (1 if blade == "reel" else 2 if blade == "robot" else 0))
+for day, all in g.items():
+    total = _mix(total, day)
+    for n in all:
+        total = _mix(total, n)
+for early, inner in h.items():
+    total = _mix(_mix(total, 1 if early else 0), _read(inner))
+return Measured(_mix(_mix(total, _read(a)), _read(b)))"""
+
+
+RANDOM_TOP = """def _grow(one: dict[int, int], key: int) -> int:
+    one[key % 11] = one.get(key % 11, 0) + 1
+    return one[key % 11]
+
+
+def _read(one: Mapping[int, int]) -> int:
+    total = len(one)
+    for key, value in one.items():
+        total = _mix(_mix(total, key), value)
+    return total"""
+
+
+def _project(folder: str, rules: list[tuple[str, str]]) -> Use:
+    """Write these rules, each as helpers and lines, and load them in Python."""
+    home = Path(folder, "rules")
+    home.mkdir(parents=True)
+    Path(folder, "schema.toml").write_text(SCHEMA)
+    for at, (top, body) in enumerate(rules):
+        text = RULE.format(folder=folder, id=f"shed.n{at}", top=top, body=indent(body.strip(), "    "))
+        (home / f"n{at}.py").write_text(text)
+        (home / f"n{at}.toml").write_text('severity = "warning"\nwhy = "A test."\nmost = -1\n')
+    return Use(Path(folder))
+
+
+def _build(use: Use, tmp: Path) -> list[tuple[str, bytes, str | None, str]]:
+    modules = []
+    for one in use.rules:
+        said, out = tmp / "said.json", tmp / "rule.wasm"
+        said.write_text(one.said(use.schema))
+        flags = ["--kinds", use.schema.module.__name__, str(one.file), str(said), str(out)]
+        assert not core.command("compile", flags), one.file.read_text()
+        modules.append((one.file.with_suffix(".wasm").name, out.read_bytes(), one.source, ""))
+    return modules
+
+
+def _in_python(use: Use, on: Map) -> dict[str, object]:
+    """What each rule says: a number, a gap or the kind of a stop."""
+    answers: dict[str, object] = {}
+    for one in use.rules:
+        on.use()
+        with closing(Judge(use.schema, one)) as judge:
+            try:
+                out = judge.all()
+            except SchemaError as error:
+                known = [name for name in STOPS if name in str(error)]
+                assert len(known) == 1, error
+                answers[one.rule.id] = known[0]
+                continue
+        answers[one.rule.id] = _answer(out.findings, out.gaps)
+    return answers
+
+
+def _answer(findings: list[Any], gaps: list[Any]) -> object:
+    [one] = [*findings, *gaps]
+    return one["measured"] if findings else (one["reason"], one.get("about"))
+
+
+def _compiled(on: Map, modules: list[tuple[str, bytes, str | None, str]]) -> dict[str, object]:
+    on.use()
+    report = json.loads(core.Kept.capture(on.schema.layout, "", "", True, modules, None).output(False)[1])
+    answers: dict[str, object] = {}
+    for stop in report["stopped"]:
+        [answers[stop["rule"]]] = [name for name, text in STOPS.items() if text in stop["why"]] or [stop["why"]]
+    for id in {one["rule"] for one in report["findings"] + report["gaps"]}:
+        answers[id] = _answer(*([one for one in report[part] if one["rule"] == id] for part in ("findings", "gaps")))
+    return answers
+
+
+def test_five_rules_say_the_same_without_a_dict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    use = _project("yard_five", [(top, body) for _, top, *both in FIVE for body in both])
+    modules = _build(use, tmp_path)
+    seen: dict[str, set[object]] = {name: set() for name, *_ in FIVE}
+    dice = random.Random(7)
+    for number in range(24):
+        rows = _map(dice, unknown=number % 2 == 1)
+        again = {name: dice.sample(rows[name], len(rows[name])) for name in ("lawn", "mower", "round")}
+        answers = []
+        for each in (rows, {**rows, **again}):
+            with closing(Map.of_rows(use.schema, each)) as on:
+                python = _in_python(use, on)
+                assert python == _compiled(on, modules), each
+                answers.append(python)
+        assert answers[0] == answers[1], "the order of the rows must not matter"
+        for at, (name, *_) in enumerate(FIVE):
+            one, other = answers[0][f"shed.n{2 * at}"], answers[0][f"shed.n{2 * at + 1}"]
+            assert one == other, (name, rows)
+            seen[name].add(one)
+    assert all(len(found) > 1 for found in seen.values()), seen
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_rules_agree_with_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    dice = random.Random(seed)
+    use = _project(f"yard_random_{seed}", [(RANDOM_TOP, _Author(dice).rule()) for _ in range(40)])
+    modules = _build(use, tmp_path)
+    kinds: Counter[str] = Counter()
+    for number in range(10):
+        rows = _map(dice, unknown=number % 2 == 1)
+        with closing(Map.of_rows(use.schema, rows)) as on:
+            python, guest = _in_python(use, on), _compiled(on, modules)
+        for one in use.rules:
+            id = one.rule.id
+            assert python[id] == guest[id], f"{one.file.read_text()}\n{json.dumps(rows)}"
+            kinds[answer if isinstance(answer := python[id], str) else type(answer).__name__] += 1
+    # A test in which nothing stops or lacks a value would not show that those agree.
+    assert kinds["int"] > 100, kinds
+    assert min(kinds[name] for name in ("tuple", "KeyError", "changed size during iteration")) > 4, kinds
