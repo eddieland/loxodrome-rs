@@ -7,6 +7,7 @@
 mod arguments;
 mod brand;
 mod commands;
+mod complete;
 mod envelope;
 mod explain;
 mod files;
@@ -90,6 +91,11 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
       }
     }
+  }
+  if let Some((complete::COMMAND, words)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+    // Whatever went wrong would only disturb the line that somebody types.
+    let _ = complete::run(words);
+    return ExitCode::SUCCESS;
   }
   let format = Format::choose(&args, io::stdout().is_terminal(), |name| std::env::var(name).ok());
   let status = run(format.strip(args), &format).unwrap_or_else(|error| {
@@ -214,7 +220,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
 fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if name == "completion" {
     let shell = given.get_one::<String>("shell").expect("clap requires a shell");
-    let script = commands::completion(shell);
+    let script = complete::script(shell)?;
     return print_or(format, script, |script| {
       [
         ("shell".to_owned(), shell.as_str().into()),
