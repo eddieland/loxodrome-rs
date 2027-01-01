@@ -9,39 +9,24 @@ process. `make judge` can use the same modules. When several files share a
 stem the choice is Python, then Rust, then TypeScript. Use `make module
 rule=example/playground/rules/swing_room.ts` to choose one file.
 
-The key includes the language, build mode, rule, settings, schema, budgets,
-measurement modules, build recipes, locks, tools and shared crates. Cargo and
-TypeScript list the files they read, also those outside the folder and the
-settings that `tsconfig.json` extends. Each listed file counts, whatever its name.
-Only the other rules in `rules!` can stay out. One of them counts if the rule or
-any shared file names it, or if it has an `impl`, an unknown macro or an attribute
-that could change code elsewhere.
+Cargo and Node run each time. Cargo knows by itself what changed, also in a
+setting above the checkout or in a variable of the shell, and is done in a tenth
+of a second when nothing did. TypeScript reads all rules in one process. The steps
+after that take some milliseconds for each rule, so they run each time too. We keep
+no list of inputs and no cache for these two languages.
 
-It also takes Cargo's merged settings, with those in your home and in the folders
-above, the programs they name, and the variables that begin with `CARGO`, `RUSTC`,
-`RUSTFLAGS` or `RUSTUP_TOOLCHAIN`. Other variables count when the compiler lists
-them for `env!`, or when a build script printed `cargo::rerun-if-env-changed` for
-them. The name can be computed.
+All rules of a folder go through one call of Cargo. An edit in one rule changes
+only its own module. `lox` counts a module as reused if the new build gave the
+same bytes, and leaves the file as it was. Two commands at once wait for each other.
 
-What the builder cannot know leads to a build each time. That is a missing list,
-a listed folder, a tool that does not answer, or a build script that did not
-declare `LOX_KINDS`. So is a script that uses `std::env` and declares no other
-variable. With `build.target` in a Cargo setting the lists go elsewhere, so each
-run builds.
-
-An edit can come and go while a build runs. So the builder compares the change
-time of each input, which no program can set back, and asks you to try again.
-Two commands at once wait for each other. `.cargo/config.toml` makes Cargo
-compare contents too, because a restored timestamp hid an edit from it.
-
-Cargo still takes only the time for files that a `build.rs` reads. An older file
-put there with `cp -p` looks unchanged to it. `LOX_KINDS` holds the contents of
-those files, and a `build.rs` that declares it runs again. So copy the playground’s
-`build.rs` when adding a crate. Name each file it reads with
-`cargo::rerun-if-changed` and each variable with `cargo::rerun-if-env-changed`.
-Cargo and `lox` both miss what a script declares only in part. A rule that the
-script reads counts for all rules of the crate. Without `LOX_KINDS` neither `lox`
-nor `make` can tell that a file is older. Then `touch` the file.
+`.cargo/config.toml` makes Cargo compare the contents of sources, because a restored
+timestamp hid an edit from it. Cargo still takes only the time for files that a
+`build.rs` reads. An older file put there with `cp -p` looks unchanged to it. For the
+schema and its words `LOX_KINDS` prevents that. It changes with what they say, and
+a `build.rs` that declares it runs again. So copy the playground’s `build.rs` when
+adding a crate. If yours reads any other file, name it with `cargo::rerun-if-changed`,
+and `touch` it after you put an older one there. Cargo also takes a compiler that
+answers `rustc -vV` in the same words for the same one.
 
 Keep these local files in a trusted checkout.
 
@@ -55,7 +40,7 @@ Use `divide(a, b, thing)?`, `square_root(a, thing)?` and `logarithm(a, thing)?` 
 
 **A crate with rules is built twice.** As a program for your computer it prints what a rule says about itself, with its examples. As a module it judges. To print from the module would need a way to write text in each module, only for the build. A stamp ties the builds together. See [[Modules]]. In the program each word of the engine panics, so a rule cannot measure while it says what it is.
 
-One module holds one rule. The macro `loxodrome_rules::rules!` lists all of a crate, and the variable `RULE` picks one of them when the module is built. So a crate can have many rules, and each module has only its own.
+One module holds one rule. The macro `loxodrome_rules::rules!` lists all of a crate, and exports `judge.post_clear` for the rule in `post_clear.rs`. The crate is compiled once for all of them. Then the linker takes one export and what it needs for each module. So a crate can have many rules, and each module has only its own.
 
 The `rule` build profile in [Cargo.toml](https://github.com/eddieland/loxodrome-rs/blob/main/Cargo.toml) keeps integer overflow checks on. A usual release build leaves that check out, and a count that runs over would be a wrong verdict. A workspace of your own needs the same profile.
 
@@ -63,10 +48,10 @@ If a rule panics, the library leaves the line and the text where the [contract](
 
 ## TypeScript
 
-TypeScript shares a code generator with the [[Python Compiler]]. The module runs without a JavaScript interpreter. [build.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/build.mjs) handles the first three steps for a rule and its imports.
+TypeScript shares a code generator with the [[Python Compiler]]. The module runs without a JavaScript interpreter. [build.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/build.mjs) handles the first three steps for all rules of a folder in one process.
 
 1. [`project.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/project.mjs) checks types and then runs the extra checks that [`lint.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/lint.mjs) defines.
-2. [`said.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/said.mjs) runs the file in Node and writes down what the rule says about itself, with its examples. Calling an engine word there stops the build. The child process has a 10-second timeout and a 512 MiB limit on V8's old space.
+2. [`said.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/said.mjs) runs the file in Node and writes down what the rule says about itself, with its examples. Calling an engine word there stops the build. Each rule has a thread of its own with a 10-second timeout and a 512 MiB limit on V8's old space.
 3. [`read.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/read.mjs) asks TypeScript what each name and type is that `judge` reaches, and writes the tree that the same rule would have in Python.
 4. `lox-schema fill` puts in what stands beside the rule, such as the number of the limit.
 5. `lox-compile` reads the tree with [`tree.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/tree.rs) and writes the module.

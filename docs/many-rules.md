@@ -50,7 +50,7 @@ A local `math.py` that hides Python's own can differ only there, so use `lox try
 
 One process loads a folder. It checks types and formats up to 64 files at a time.
 If one fails it checks the survivors again. A single file and a folder share
-successful compiles under `target/try`. The key covers the compiler, Python,
+successful compiles of Python rules under `target/try`. The key covers the compiler, Python,
 mypy and Ruff versions, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
@@ -64,21 +64,20 @@ Changing languages or requesting branch coverage needs a matching module.
 Changing only a map or a run profile reuses the build. The host still judges the new inputs.
 
 The [build tests](../tests/test_build_cache.py) change one input at a time.
-They count calls even when the compiler would produce identical bytes.
+For Python they count calls even when the compiler would produce identical bytes.
 
 | Edit in the playground | What needs a build |
 | --- | --- |
 | Save a rule or its settings, even with the old length and timestamp | That rule and any rules importing the changed source |
 | Change a helper, including one used for examples | Rules using that helper |
 | Edit the schema or install a new measurement edition | Rules in that folder |
-| Replace the compiler, change a tool version, a Cargo setting or a variable it reads, or edit a shared crate | Rules using that toolchain |
-| Edit a file that a `build.rs` reads, or any other file in Cargo's list that is no rule | Rust rules in that folder |
-| Anything that Cargo's list leaves open, see [what the key holds](wiki/Rust-and-TypeScript.md#rebuilding-a-folder) | Those rules, each time |
-| Damage a module, its stamp or its dependency list | That module |
+| Replace the compiler or change a tool version | Rules using that toolchain |
+| Damage a module or its stamp | That module |
 | Move a swing on the map or change a limit in the run profile | None |
 
 For Rust and TypeScript, use the checkout’s `module`, `modules`, `try` and
-`judge` targets. They check the inputs before running the build recipes.
+`judge` targets. They have no key. [Cargo and Node run each time](wiki/Rust-and-TypeScript.md#rebuilding-a-folder)
+and know what changed. A module counts as reused if it came out the same.
 The [language benchmark](../bench/languages.py) checks that one edit to an
 independent rule in a hundred leaves 99 modules untouched.
 
