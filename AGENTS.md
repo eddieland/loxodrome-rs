@@ -24,6 +24,8 @@ Read [the command guide](docs/command.md) for output selection and exits.
 Use `lox --json COMMAND` for a complete result with CLI metadata. Automatic harness output can be paged.
 Read `cli.problems` and `cli.next`, and check `unmeasured` on judge.
 The old local `--json` on judge still writes the portable report.
+Use [shadow](docs/results.md#try-a-candidate-folder) for two rule folders
+on one map. Check `incomplete` and both reports even on exit 0.
 
 ## Where to start
 

@@ -1028,6 +1028,8 @@ Optional top-level `missing_tables` maps each absent concrete starting table to 
 
 The [lox command](docs/command.md) adds a `cli` object beside the result fields for `lox --json judge` and automatic agent responses. The `cli.version` field identifies the package. The local `lox judge --json` writes a portable report whose decision findings omit the numeric fields that 0.1.0 readers expect. The optional `unmeasured` list records no calls or only empty returns. Neither `cli` nor `unmeasured` is part of portable data or kept answers. Only full reports can be compared. A response with `cli.page` is a slice.
 
+The [shadow command](docs/results.md#try-a-candidate-folder) compares two full reports under `active` and `candidate`. Its comparison belongs to the CLI.
+
 Source runs of `lox judge` add `map_digest`, the same digest over the exact bytes of the map file, even on refusal if the file was readable as UTF-8. This identifies an input for replay. It does not authenticate a report.
 
 The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/louvre.md) can show different samples of the results. Both count the whole run.
