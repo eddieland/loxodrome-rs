@@ -126,11 +126,13 @@ also rules it out. Rust rules still guide drawings through their settings.
 
 For `chute.length().count("mm") / 10 < 80`, the source number is 80 and its
 `target` in JSON is 800 mm with a step of 10 mm. Fuzz keeps the ordinary probes
-for 10 and 80. For the first distinct comparison target across both versions,
-it uses the second row when present in at most five existing maps. Here it aims
-for 805, 795, 810, 790 and 800 mm. A survey on that row tries the length as a
-height at both ends. No settings or source probes move to later maps.
-The coordinate grid and survey unit can prevent an exact match.
+for 10 and 80. In the five maps for 80, it aims the second row, when present,
+at 805, 795, 810, 790 and 800 mm. A survey on that row tries the length as a
+height at both ends. The coordinate grid and survey unit can prevent an exact match.
+
+Each distinct source number gets its own turns within the map budget. Comparisons
+that convert the same number in different ways share its five probes across both
+versions. No settings or source probes move to later maps.
 
 For `area(pit) < m2(30)`, a rectangle one metre high needs a width of 30 m.
 The same area is 3,000 dm².

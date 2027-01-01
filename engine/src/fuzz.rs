@@ -48,7 +48,7 @@ enum Role {
 }
 
 /// A boundary in its author's units, with the selectors that put it there.
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq)]
 struct Edge {
   role: Role,
   count: f64,
@@ -95,7 +95,7 @@ pub struct Generator {
   kinds: BTreeSet<u8>,
   judged: BTreeSet<u8>,
   edges: Vec<Edge>,
-  literals: Vec<Edge>,
+  literals: Vec<(Edge, Vec<Edge>)>,
   texts: BTreeSet<String>,
   selectors: BTreeSet<String>,
   words: BTreeSet<String>,
@@ -103,7 +103,6 @@ pub struct Generator {
   required_targets: BTreeSet<u8>,
   shared: BTreeSet<String>,
   strict: bool,
-  target: Option<(Edge, Edge)>,
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {
@@ -130,7 +129,6 @@ impl Generator {
       required_targets: BTreeSet::new(),
       shared: BTreeSet::new(),
       strict: false,
-      target: None,
     };
     for &(section, spec) in modules {
       result.judged.extend(&spec.kinds);
@@ -188,20 +186,21 @@ impl Generator {
         {
           return Err(INVALID.to_owned());
         }
+        let (source, targets) = match result.literals.iter_mut().find(|(source, _)| *source == edge) {
+          Some(pair) => pair,
+          None => result.literals.push_mut((edge, Vec::new())),
+        };
         if let Some(info) = site.get("target") {
           let target = Edge::number(&result.schema, info).ok_or(INVALID)?;
-          if result.target.is_none() && edge != target {
-            result.target = Some((edge.clone(), target));
+          if *source != target && !targets.contains(&target) {
+            targets.push(target);
           }
-        }
-        if !result.literals.contains(&edge) {
-          result.literals.push(edge);
         }
       }
     }
     result
       .literals
-      .sort_by_key(|e| (e.count == 0.0, e.quantity != "Length"));
+      .sort_by_key(|(e, _)| (e.count == 0.0, e.quantity != "Length"));
     if result.edges.is_empty() || result.judged.is_empty() {
       return Err("a generator needs a rule and its limit".into());
     }
@@ -347,7 +346,8 @@ impl Generator {
   /// outside the selected rules gives `None`.
   pub fn first_case(&self, site: &Value) -> Option<usize> {
     let edge = Edge::number(&self.schema, site)?;
-    self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)
+    let group = self.literals.iter().position(|(e, _)| *e == edge)?;
+    Some(group * GROUP + 3)
   }
 
   /// Each index has its own random stream. Replaying or shrinking any
@@ -357,11 +357,15 @@ impl Generator {
     let i = index as usize;
     let group = i / GROUP;
     let literal = self.literals.get(group).filter(|_| i % GROUP >= 3);
-    let (i, edge) = if let Some(edge) = literal {
-      (i, edge)
+    let (i, edge, target) = if let Some((edge, targets)) = literal {
+      // Each literal keeps its five maps. Share the second row between
+      // distinct conversions of the same number, including across versions.
+      let probe = i % GROUP - 3;
+      let turn = if targets.len() == 2 { probe / 2 } else { probe };
+      (i, edge, targets.iter().cycle().nth(turn))
     } else {
       let original = i - group.min(self.literals.len()) * OFFSETS.len();
-      (original, &self.edges[(original / 3) % self.edges.len()])
+      (original, &self.edges[(original / 3) % self.edges.len()], None)
     };
     let mut rng = Random(seed.wrapping_add((i as u64).wrapping_mul(0xd134_2543_de82_ef95)));
     let scenario = self.scenario(i, edge);
@@ -427,15 +431,13 @@ impl Generator {
       let mut rows = Vec::new();
       for (j, id) in ids.iter().enumerate() {
         let mut row = json!({"id":id});
-        // Keep every settings case, population and original literal slot.
-        // Only the second row of one group can use a comparison target.
-        let target = self.target.as_ref().filter(|(source, _)| j == 1 && edge == source);
+        let target = target.filter(|_| j == 1);
         let case = Case {
           i,
           j,
           kind,
-          edge: target.map_or(edge, |(_, value)| value),
-          both_ends: target.is_some_and(|(_, value)| value.quantity == "Length"),
+          edge: target.unwrap_or(edge),
+          both_ends: target.is_some_and(|value| value.quantity == "Length"),
           names: &names,
           generator: self,
         };
@@ -776,6 +778,7 @@ impl Case<'_> {
           .generator
           .literals
           .iter()
+          .map(|(e, _)| e)
           .chain(&self.generator.edges)
           .find(|e| e.quantity == "Length" && e.count > 0.0 && e.role != Role::Reach)
           .map_or(1.0, |e| (e.count * e.factor / 1e6).min(1000.0));

@@ -76,19 +76,37 @@ fn work_back_from_the_limit_without_moving_its_literal_site() {
 #[test]
 fn targets_leave_the_settings_and_literal_schedule_in_place() {
   let build = |sites| generator(0, json!({"rule":{"limit":{"value":0}},"literals":sites}));
-  let raw: Vec<_> = (20..30).map(|n| literal(f64::from(n), "count", "", 1.)).collect();
+  let raw = [literal(80., "count", "", 1.), literal(150., "count", "", 1.)];
   let mut sites = raw.clone();
   for site in &mut sites {
-    site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
+    let mm = site["count"].as_f64().unwrap() * 10.;
+    site["target"] = json!({"of":"Length","unit":"mm","count":mm,"step":10.});
   }
   let (old, new) = (build(raw), build(sites.clone()));
-  for site in &sites {
+  for (k, site) in sites.iter().enumerate() {
     assert_eq!(old.first_case(site), new.first_case(site));
+    let index = (8 * k + 7) as u32;
+    let mm = site["count"].as_f64().unwrap();
+    assert!((length_um(&map(&new, index), 0).unwrap() - mm * 1000.).abs() < 60.);
+    assert!((length_um(&map(&new, index), 1).unwrap() - mm * 10000.).abs() < 60.);
   }
-  let changed = (0..64)
-    .filter(|&i| old.map(1, i, false) != new.map(1, i, false))
-    .count();
-  assert_eq!(changed, 5);
+  for i in (0..64).filter(|i| i % 8 < 3 || *i >= 16) {
+    assert_eq!(old.map(1, i, false), new.map(1, i, false));
+  }
+}
+
+#[test]
+fn comparisons_with_the_same_number_share_its_probes() {
+  let sites = [10., 20.].map(|step| {
+    let mut site = literal(80., "count", "", 1.);
+    site["target"] = json!({"of":"Length","unit":"mm","count":80. * step,"step":step});
+    site
+  });
+  let g = generator(0, json!({"rule":{"limit":{"value":0}},"literals":sites}));
+  let runs = (3..8).map(|i| length_um(&map(&g, i), 1).unwrap() / 1000.);
+  for mm in [800., 1600.] {
+    assert!(runs.clone().any(|run| (run - mm).abs() < 21.));
+  }
 }
 
 #[test]
