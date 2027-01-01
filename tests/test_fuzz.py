@@ -159,9 +159,10 @@ EXAMPLES = []
 '''
     source.write_text(base)
 
-    env = dict(os.environ, TMPDIR=str(tmp_path))
+    imported = tmp_path / "imported"
+    env = dict(os.environ, TMPDIR=str(tmp_path), PYTHONPATH=clock_from(tmp_path, imported.name))
 
-    def run(*args: str, status: int = 0, cases: int = 6, env: dict[str, str] = env) -> dict[str, Any]:
+    def run(*args: str, status: int = 0, cases: int = 6) -> dict[str, Any]:
         result = subprocess.run(
             [LOX, "fuzz", *args, "--json", "--seed", "82", "--cases", str(cases)],
             text=True,
@@ -175,13 +176,10 @@ EXAMPLES = []
     kinds = tmp_path / "kinds.py"
     kinds.write_text("a hand edit")
     # By the clock, importing the private copy takes an hour: longer than the entire search budget.
-    imported = tmp_path / "imported"
     (folder / "__init__.py").write_text(f"from pathlib import Path\nPath({str(imported)!r}).write_text('yes')\n")
-    assert (
-        run(".", "--seconds", "60", cases=1, env=env | {"PYTHONPATH": clock_from(tmp_path, imported.name)})["cases"]
-        == 1
-    )
-    assert imported.exists()
+    assert run(".", "--seconds", "60", cases=1)["cases"] == 1
+    # No other run is about time. Without the file their clock stands still.
+    imported.unlink()
     (folder / "__init__.py").write_text("")
     clean = run(".")
     assert kinds.read_text() == "a hand edit"
