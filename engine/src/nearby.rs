@@ -7,11 +7,10 @@ use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, nearest_on_segment, pl
 use crate::map::{Map, Thing};
 use crate::measure::{in_ring, nearest_edge};
 use crate::meet::meet;
+use crate::space::Space;
 
 /// So many things lie in the last boxes.
 const LEAF: usize = 8;
-/// Curvature of the Earth in 1/m, a little more than there is anywhere.
-const CURVATURE: f64 = 1.0 / 6.3e6;
 
 /// Smallest and largest of each axis, in meters.
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +34,7 @@ impl Extent {
       return all;
     }
     let across = chord_m(all.low, all.high);
-    all.wider(across * across * CURVATURE / 8.0)
+    all.wider(across * across * Space::CURVATURE / 8.0)
   }
   fn add(&mut self, other: &Self) {
     for axis in 0..3 {
@@ -60,7 +59,7 @@ impl Extent {
 /// Same conservative test for an omitted outline as for a tree leaf.
 pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bool {
   Extent::of(positions)
-    .wider(within_m * 1.001 + 0.01)
+    .wider(Space::reach_m(within_m))
     .meets(&Extent::of(other))
 }
 
@@ -145,8 +144,7 @@ impl Tree {
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
     let mut found = Vec::new();
     if !positions.is_empty() && !self.things.is_empty() {
-      // A plane shortens a length by a few parts in 1,000,000.
-      let wanted = Extent::of(positions).wider(within_m * 1.001 + 0.01);
+      let wanted = Extent::of(positions).wider(Space::reach_m(within_m));
       self.search(&wanted, 0, &self.things, &mut found);
     }
     found

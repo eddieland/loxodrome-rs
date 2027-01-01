@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-python"
 description = "Distances, the engine, the reader of schemas and the native host as one module for Python."
-version = "0.2.0"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]
@@ -12,6 +12,10 @@ crate-type = ["cdylib"]
 # Cargo skips cdylib doctests. The engine runs the shared coordinate example.
 doctest = false
 test = false
+
+[features]
+# Only for tests, see the engine.
+flat-maps = ["loxodrome-engine/flat-maps", "loxodrome-host/flat-maps", "loxodrome-profile/flat-maps"]
 
 [dependencies]
 loxodrome-digest = { path = "../digest" }

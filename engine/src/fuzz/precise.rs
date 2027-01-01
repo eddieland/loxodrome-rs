@@ -1,46 +1,42 @@
-//! A single grid step along an axis is about 110 µm. A small change
-//! across the axis can change the chord by much less.
+//! A small change across an axis can change the chord by much less than a grid
+//! step.
 
-use crate::frame::{chord_m, ecef};
-use crate::grid::{GridPosition, NDEG};
+use crate::frame::chord_m;
+use crate::grid::GridPosition;
+use crate::space::Space;
 
-/// Keep the closest of a bounded set of short diagonals. This is only
-/// used for fine length probes on straight lines and point pairs.
-pub(super) fn diagonal(start: GridPosition, end: GridPosition, meters: f64) -> GridPosition {
-  let origin = ecef(start.lat_ndeg, start.lon_ndeg);
-  let length = |p: GridPosition| chord_m(origin, ecef(p.lat_ndeg, p.lon_ndeg));
+pub(super) fn diagonal(space: Space, start: GridPosition, end: GridPosition, meters: f64) -> GridPosition {
+  let [lon, lat] = space.degrees(start);
+  let origin = space.place(start);
+  let length = |p| chord_m(origin, space.place(p));
+  let offset = |along, across| {
+    let xy = if start.lat_ndeg == end.lat_ndeg {
+      [along, across]
+    } else {
+      [across, along]
+    };
+    space.offset(lat, lon, 0., xy)
+  };
   let mut best = end;
   let mut error = (length(end) - meters).abs();
-  let east = end.lat_ndeg == start.lat_ndeg;
-  let wrap = |x: i64| (x + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG;
-  let step = length(GridPosition {
-    lat_ndeg: start.lat_ndeg + i64::from(east),
-    lon_ndeg: wrap(start.lon_ndeg + i64::from(!east)),
-  });
+  // Shorten one leg and solve for the other after snapping the first to the
+  // grid.
   for back in 0..64 {
-    if error < 0.1e-6 {
+    let along = meters - f64::from(back) * space.grid_um() / 2e6;
+    if along <= 0. || error < 0.1e-6 {
       break;
     }
-    let mut point = end;
-    if east {
-      point.lon_ndeg = wrap(end.lon_ndeg - back);
-    } else {
-      point.lat_ndeg -= back;
-    }
-    let base = length(point);
-    if base >= meters {
+    let Some(base) = offset(along, 0.).map(length) else {
       continue;
-    }
-    let across = ((meters * meters - base * base).sqrt() / step).round() as i64;
-    if east {
-      point.lat_ndeg += across;
-    } else {
-      point.lon_ndeg = wrap(point.lon_ndeg + across);
-    }
-    let difference = (length(point) - meters).abs();
-    if difference < error {
-      best = point;
-      error = difference;
+    };
+    if base < meters
+      && let Some(point) = offset(along, (meters * meters - base * base).sqrt())
+    {
+      let difference = (length(point) - meters).abs();
+      if difference < error {
+        best = point;
+        error = difference;
+      }
     }
   }
   best

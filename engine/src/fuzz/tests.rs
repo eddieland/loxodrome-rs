@@ -178,3 +178,13 @@ fn a_product_tries_more_than_one_multiplier() {
   assert_eq!(row["count"], 2);
   assert_eq!(row["width"], 400.);
 }
+
+#[test]
+fn a_flat_layout_cannot_supply_geographic_fuzz_drawings() {
+  let mut layout = schema();
+  layout.crs = crate::schema::Crs::Flat {
+    flat: "mower".into(),
+    resolution_um: 1000,
+  };
+  assert!(Generator::new(layout, &[]).is_err_and(|why| why.contains(crate::schema::Crs::NOT_BUILT)));
+}

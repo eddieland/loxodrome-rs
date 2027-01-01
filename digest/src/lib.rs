@@ -195,6 +195,23 @@ mod tests {
   }
 
   #[test]
+  fn a_flat_frame_and_its_resolution_count() {
+    let mut flat = layout();
+    flat["crs"] = json!({"resolution_um": 1000, "flat": "mower"});
+    let text = meaning(&layout()).replace(r#""OGC:CRS84""#, r#"{"flat":"mower","resolution_um":1000}"#);
+    assert_eq!(meaning(&flat), text);
+    for crs in [
+      json!("OGC:CRS84"),
+      json!({"flat": "shed", "resolution_um": 1000}),
+      json!({"flat": "mower", "resolution_um": 1}),
+    ] {
+      let mut other = layout();
+      other["crs"] = crs;
+      assert_ne!(of_layout(&other), of_layout(&flat), "{other}");
+    }
+  }
+
+  #[test]
   fn what_a_rule_cannot_see_does_not_count() {
     let was = of_layout(&layout());
     let mut other = layout();

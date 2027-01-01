@@ -305,6 +305,8 @@ coverage can leave a gap even for a count. See [coverage](../contract.md#map-cov
 In Python, [open a map from coordinates, Shapely or Arrow](tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
 
 All hosts take JSON rows of each kind, with the names and the units that you have.
+For field suggestions in an editor or a first check of a file, generate
+[JSON Schema](json-schema.md) with `lox json-schema FOLDER`.
 
 ```json
 {
@@ -538,6 +540,6 @@ A measurement can also give a line that is not on the map, such as several lines
 
 In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](../tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
 
-`measures` in the [`Makefile`](../Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](../contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from tests.park.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
+`measures` in the [`Makefile`](../Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. A new release of loxodrome is such a change, because it changes the version of the crates the measurement is built from. Rules that call no measurement of yours need nothing, and modules you do not rebuild keep working together. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](../contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from tests.park.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
 
 A host gets the module beside those of the rules: `lox-judge` as one more file, and a page as `new Measures(core, schema, bytes)`: `new Rule(core, schema, bytes, [measures])`.

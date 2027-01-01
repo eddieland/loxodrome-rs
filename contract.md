@@ -124,7 +124,8 @@ they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
-Stable releases of the Python and the npm package share a version.
+Stable releases of the Python package, the npm package and all crates share
+a version. The engine gives it as its own, in a [kept run](#kept-runs) too.
 The layout format and core revision below are independent of that number.
 
 Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
@@ -421,6 +422,14 @@ FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody 
 - **Of a schema**: of its layout, written as JSON in one way. It includes `format` and `crs`. It leaves out `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or author version. A new layout format changes the digest.
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
+
+## JSON map input
+
+[`lox json-schema FOLDER`](docs/json-schema.md) describes a snapshot and
+its rows in JSON Schema 2020-12. A snapshot that loads with no schema
+findings must validate, as must each row against its table in `$defs`.
+The engine still checks id uniqueness, link targets, geometry extent and
+scaled quantities. Hosts continue to open the numbered layout from `lox layout`.
 
 ## Whole numbers on input
 
@@ -1079,9 +1088,9 @@ In a page, what takes or gives a text is `call(name, text, number)`, and `open_m
 
 A [kept judgement](docs/keep.md) has its own format number, independent of
 the schema and module formats. Only format 1 is defined. The first line is
-a UTF-8 JSON object with `format`, `engine` (the engine crate version) and
-`parts`. Each part has `name`, `bytes` and `digest` (FNV-1a as for builds, over
-the uncompressed bytes). After LF comes one zlib stream of the concatenated
+a UTF-8 JSON object with `format`, `engine` (the release of the engine) and
+`parts`. Releases up to 0.2.0 wrote `0.0.1` there. Each part has `name`,
+`bytes` and `digest` (FNV-1a as for builds, over the uncompressed bytes). After LF comes one zlib stream of the concatenated
 parts. Read them in the following order. No entry names a filesystem path.
 
 | Part | Contents | Maximum |

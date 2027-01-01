@@ -640,6 +640,7 @@ def languages() -> None:
         for path in (
             "engine",
             "schema",
+            "cli",
             "compiler",
             "digest",
             "profile",

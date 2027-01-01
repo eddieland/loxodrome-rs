@@ -15,13 +15,14 @@ pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
 
-use crate::frame::{Ecef, chord_m, ecef};
-use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
+use crate::frame::{Ecef, chord_m};
+use crate::grid::GridPosition;
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
 use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
+use crate::space::Space;
 
 /// Map-local number, stable across edits of an id. A link may allocate it
 /// before its row arrives. Check [`Map::kind`] for [`NOT_HERE`].
@@ -189,10 +190,44 @@ pub struct Batch<'a> {
   /// Number of a property, and a cell for each thing.
   pub cells: Vec<(usize, Cells<'a>)>,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Batch<'_> {
+  // Only after checking all column lengths and link ranges. Rows can share
+  // targets, and the ranges need not be in order.
+  fn chunk(&self, rows: std::ops::Range<usize>) -> Self {
+    let mut chunk = Self {
+      kind: self.kind,
+      ids: self.ids[rows.clone()].to_vec(),
+      ..Self::default()
+    };
+    for (number, column) in &self.cells {
+      let cells = match column {
+        Cells::Numbers(values) => Cells::Numbers(values[rows.clone()].to_vec()),
+        Cells::Texts(values) => Cells::Texts(values[rows.clone()].to_vec()),
+        Cells::Links(ranges, ids) => {
+          let mut ranges = ranges[rows.clone()].to_vec();
+          let mut targets = Vec::new();
+          for (first, count) in ranges.iter_mut().flatten() {
+            let start = *first as usize;
+            *first = targets.len() as u32;
+            targets.extend_from_slice(&ids[start..start + *count as usize]);
+          }
+          Cells::Links(ranges, targets)
+        }
+      };
+      chunk.cells.push((*number, cells));
+    }
+    chunk
+  }
+}
+
 /// Values of one non-geometry property in [`Batch::ids`] order.
 #[derive(Debug)]
 pub enum Cells<'a> {
   /// Engine counts with magnitude below 2⁵³, [`UNKNOWN`] or [`EMPTY`].
+  /// Integers, quantities in base units and yes or no cells must be whole.
+  /// Give 1 for yes and 0 for no.
   Numbers(Vec<f64>),
   /// One borrowed string or explicit state per row. Interned on insertion.
   Texts(Vec<Text<'a>>),
@@ -219,8 +254,48 @@ pub struct TableId {
   /// Restore an integer in the report instead of quoting the suffix.
   pub integer: bool,
 }
+
+impl TableId {
+  /// The source spelling, if the prefix fits and an integer id has decimal
+  /// digits.
+  pub fn original(self, id: &str) -> Option<&str> {
+    let value = id.get(usize::from(self.prefix_bytes)..)?;
+    if self.integer {
+      let digits = value.strip_prefix('-').unwrap_or(value);
+      if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+      }
+    }
+    Some(value)
+  }
+
+  /// Check that [`Self::original`] can give the source id back.
+  ///
+  /// # Errors
+  /// Says what to mend in an unreadable id, its prefix or its type. Put the
+  /// table and the row before it.
+  pub fn check(self, id: &str) -> Result<(), String> {
+    if self.original(id).is_some() {
+      return Ok(());
+    }
+    check_id(id).map_err(|why| format!("give {why}."))?;
+    let prefix = self.prefix_bytes;
+    match id.get(usize::from(prefix)..).filter(|rest| !rest.is_empty()) {
+      None => Err(format!(
+        "{id:?} has nothing after its {prefix}-byte prefix. Check the length of the id prefix."
+      )),
+      Some(_) if prefix == 0 => Err(format!(
+        "{id:?} is marked as an integer and has no prefix. Give a decimal integer or the length of its prefix, or mark the id as text."
+      )),
+      Some(rest) => Err(format!(
+        "{id:?} is marked as an integer, but {rest:?} after its {prefix}-byte prefix is none. Check the length of the id prefix, or mark the id as text."
+      )),
+    }
+  }
+}
+
 /// A forward id without a row. Only a complete survey can establish a fault.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum MissingTarget {
   Table(u8),
   Outside(u8),
@@ -272,6 +347,8 @@ pub struct Columns {
   pub(crate) piece_columns: Vec<bool>,
   pub(crate) incomplete: Coverage,
   pub(crate) window: Option<Window>,
+  // What the positions lie on. The schema admits only one so far.
+  space: Space,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -351,6 +428,11 @@ impl Map {
       made: Made::default(),
       delivery: None,
     })
+  }
+
+  /// What the positions of this map lie on.
+  pub fn space(&self) -> Space {
+    self.space
   }
 
   /// Build the spatial index lazily on the first query after an edit.
@@ -767,7 +849,7 @@ impl Columns {
     let line = schema.of(batch.kind).find(|p| p.geometry());
     // Project sound batches together. Only retry row by row when the grid
     // is invalid, so a bad drawing cannot discard a sound neighbour.
-    let projected = project(&batch.lat_ndeg, &batch.lon_ndeg).ok();
+    let projected = project(self.space, &batch.lat_ndeg, &batch.lon_ndeg).ok();
     self.positions.reserve(batch.lat_ndeg.len());
     self.ecef.reserve(batch.lat_ndeg.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
@@ -780,7 +862,7 @@ impl Columns {
       let vertices = if let Some(all) = &projected {
         Ok(&all[range.clone()])
       } else {
-        single = project(shape.0, shape.1);
+        single = project(self.space, shape.0, shape.1);
         single.as_deref().map_err(Clone::clone)
       };
       let (points, geometry) = match vertices {
@@ -797,7 +879,7 @@ impl Columns {
         {
           (points, Err("a line needs two distinct positions".to_string()))
         }
-        Ok(points) => (points, check_shape(kind.shape, points, MAX_EXTENT_M)),
+        Ok(points) => (points, check_shape(kind.shape, points, Space::MAX_EXTENT_M)),
       };
       let located = geometry.is_ok();
       let defect = defects
@@ -972,18 +1054,54 @@ impl Map {
   /// [`Session::try_load`](crate::session::Session::try_load).
   #[cfg(not(target_arch = "wasm32"))]
   pub fn with_tables(
-    mut self,
+    self,
     batches: Vec<Batch<'_>>,
     mut positions: impl FnMut(usize) -> Result<TablePositions, String>,
   ) -> Result<Self, String> {
+    self.with_table_chunks(batches, |_| usize::MAX, |index, _| positions(index))
+  }
+
+  /// Like [`Self::with_tables`], but ask for at most `rows(index)` drawings at
+  /// once. Ranges are relative to each batch. Start the vertex offsets at zero
+  /// each time.
+  ///
+  /// # Errors
+  /// As for [`Self::with_tables`]. A failure discards all earlier chunks too.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_table_chunks(
+    mut self,
+    batches: Vec<Batch<'_>>,
+    rows: impl Fn(usize) -> usize,
+    mut positions: impl FnMut(usize, std::ops::Range<usize>) -> Result<TablePositions, String>,
+  ) -> Result<Self, String> {
     let offsets = self.check_tables(&batches)?;
-    for (index, (mut batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
-      (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions(index)?;
-      self.check_positions(&batch)?;
-      self.add_checked(&batch, offset);
+    for (index, (batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
+      let count = batch.ids.len();
+      let size = rows(index).max(1);
+      if count <= size {
+        // Also read empty tables to check their drawing declarations.
+        self.add_drawings(batch, offset, positions(index, 0..count)?)?;
+        continue;
+      }
+      for start in (0..count).step_by(size) {
+        let range = start..(start + size).min(count);
+        let chunk = batch.chunk(range.clone());
+        self.add_drawings(chunk, offset + start, positions(index, range)?)?;
+      }
     }
     self.connect_tables();
     Ok(self)
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  fn add_drawings(&mut self, mut batch: Batch<'_>, offset: usize, positions: TablePositions) -> Result<(), String> {
+    (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions;
+    self.check_positions(&batch)?;
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    self.add_checked(&batch, offset);
+    Ok(())
   }
 
   // Only called before a first load. Copy all evidence, including
@@ -1093,8 +1211,20 @@ impl Map {
       }
       let length = match (cells, &property.holds) {
         (Cells::Numbers(all), Holds::Number) => {
-          if let Some(wrong) = all.iter().find(|&&value| value != EMPTY && value.abs() >= TOO_LARGE) {
-            return Err(format!("{name}: {wrong} is too large"));
+          let field = &self.schema.properties[*number];
+          let whole =
+            matches!(field.holds.as_str(), "int" | "bool") || self.schema.quantities.contains_key(&field.holds);
+          for (row, &value) in all.iter().enumerate() {
+            if value.is_nan() || value == EMPTY {
+              continue;
+            }
+            let row = offset + row + 1;
+            if value.abs() >= TOO_LARGE {
+              return Err(format!("{name} row {row}: {value} is too large"));
+            }
+            if whole && value.fract() != 0.0 {
+              return Err(format!("{name} row {row}: expected a whole number, got {value}."));
+            }
           }
           all.len()
         }
@@ -1117,6 +1247,33 @@ impl Map {
 }
 
 impl Columns {
+  /// Match the row reader when a table omits entire properties. Those
+  /// columns are present with unknown values, so rules can report gaps.
+  /// Leave drawings and reverse links to their own readers.
+  pub fn fill_unknown_columns(&mut self, kind: u8) {
+    let Some(table) = self.tables.get_mut(usize::from(kind)) else {
+      return;
+    };
+    for p in self.schema.of(kind) {
+      if p.geometry() || p.reverse_of.is_some() {
+        continue;
+      }
+      if table.columns.len() <= p.number {
+        table.columns.resize_with(p.number + 1, || None);
+      }
+      let column = table.columns[p.number].get_or_insert_with(|| {
+        if !p.link.is_empty() {
+          Column::Links(Links::default())
+        } else if p.holds == "str" {
+          Column::Texts(Vec::new())
+        } else {
+          Column::Numbers(Vec::new())
+        }
+      });
+      column.reach(table.things.len());
+    }
+  }
+
   /// Fill a column that [`Map::fits`] looked at.
   fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
@@ -1207,11 +1364,18 @@ impl Map {
   /// A link to the wrong kind hides the source row from [`Self::things`].
   /// A missing target can leave a gap or a validation finding.
   ///
-  /// Returns the handles whose reverse links changed.
+  /// Returns the handles whose reverse links changed, and those whose
+  /// missing target did. A rule that stopped at one absent target has not
+  /// read the others, so their ids alone do not lead back to it.
   pub fn connect(&mut self) -> Vec<Thing> {
-    let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
+    let before = std::mem::take(&mut self.missing_targets);
     self.check_targets(&layout);
+    let now = &self.missing_targets;
+    let mut changed: Vec<Thing> = (before.iter().filter(|&(at, why)| now.get(at) != Some(why)))
+      .chain(now.iter().filter(|&(at, _)| !before.contains_key(at)))
+      .map(|(&(source, _), _)| source)
+      .collect();
     self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {
@@ -1344,12 +1508,17 @@ impl Column {
 }
 
 // All untrusted map coordinates, including coverage shells, enter here.
-fn project(lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
-  for (&y, &x) in lat.iter().zip(lon) {
-    check_grid(y, x)?;
+fn project(space: Space, lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
+  for (&lat_ndeg, &lon_ndeg) in lat.iter().zip(lon) {
+    space.check(GridPosition { lat_ndeg, lon_ndeg })?;
   }
-  let some =
-    |lat: &[i64], lon: &[i64]| -> Vec<Ecef> { lat.iter().zip(lon).map(|(&lat, &lon)| ecef(lat, lon)).collect() };
+  let some = |lat: &[i64], lon: &[i64]| -> Vec<Ecef> {
+    let grid = lat
+      .iter()
+      .zip(lon)
+      .map(|(&lat_ndeg, &lon_ndeg)| GridPosition { lat_ndeg, lon_ndeg });
+    grid.map(|at| space.place(at)).collect()
+  };
   if lat.len() < MANY || cfg!(target_arch = "wasm32") {
     return Ok(some(lat, lon));
   }
@@ -1378,17 +1547,9 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_grid(lat: i64, lon: i64) -> Result<(), String> {
-  if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-    return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
-  }
-  if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-    return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
-  }
-  if lat.abs() == 90 * NDEG && lon != 0 {
-    return Err("longitude 0 at a pole".into());
-  }
-  Ok(())
+// A kept row is checked while it is read, before there is a map to ask.
+fn check_grid(lat_ndeg: i64, lon_ndeg: i64) -> Result<(), String> {
+  Space::WGS84.check(GridPosition { lat_ndeg, lon_ndeg })
 }
 
 fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
@@ -1409,6 +1570,7 @@ fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> 
 
 #[test]
 fn stored_grid_round_trips_at_both_ends_and_across_zero() {
+  use crate::grid::NDEG;
   assert_eq!(size_of::<PackedPosition>(), 10);
   for lat in [-90 * NDEG, -1, 0, 1, 90 * NDEG] {
     for lon in [-180 * NDEG, -1, 0, 1, 180 * NDEG - 1] {

@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-profile"
 description = "Says where rules spend their time on a map, whatever language they are written in."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]
@@ -12,6 +12,10 @@ name = "loxodrome_profile"
 [[bin]]
 name = "lox-profile"
 path = "src/main.rs"
+
+[features]
+# Only for tests, see the engine.
+flat-maps = ["loxodrome-engine/flat-maps", "loxodrome-host/flat-maps"]
 
 [dependencies]
 # Read the DWARF lines of a module.

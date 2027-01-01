@@ -4,6 +4,9 @@
 use std::process::ExitCode;
 
 const HELP: &str = "lox-schema layout SCHEMA.toml    as plain data, in JSON
+lox-schema json-schema SCHEMA.toml
+    JSON Schema 2020-12 for a map and each table row. Only the loader checks repeated ids, link targets, extent, lines
+    without two distinct places, and quantities after conversion.
 lox-schema python SCHEMA.toml    the kinds, for rules in Python
 lox-schema rust SCHEMA.toml      the same for rules in Rust: see build.rs of the example
 lox-schema typescript SCHEMA.toml

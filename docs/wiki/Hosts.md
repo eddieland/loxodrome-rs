@@ -4,7 +4,7 @@ A host runs a rule and collects its answers. Use the native host for a command o
 
 [[Three hosts]] explains what must agree. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls. The engine owns limits and severity. Keep those decisions in [[Rules]].
 
-Python can open one table per kind. Supply coordinates, Shapely objects or Arrow data. On a line with optional heights, NaN in the third slot means the height is unknown. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. The strict table adapter raises `SchemaError` if any row would be lost, including a source with a dangling link. Use `open_map(..., recover=True)` for partial recovery through the JSON reader. Both paths accept `covers`. On sound maps rules see the same kinds, places and values. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
+Python can open one table per kind. Supply coordinates, Shapely objects or Arrow data. On a line with optional heights, NaN in the third slot means the height is unknown. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. In strict mode it converts at most 8,192 Arrow drawings at a time. The strict table adapter raises `SchemaError` if any row would be lost, including a source with a dangling link. Use `open_map(..., recover=True)` for partial recovery through the JSON reader. Both paths accept `covers`. On sound maps rules see the same kinds, places and values. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
 
 | | Native host | Page | Python |
 | --- | --- | --- | --- |
@@ -84,7 +84,7 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 
 See [[Engine]] for rejection and [[Missing values]] for affected judgements.
 
-`lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
+`lox-rs` in `cli/` puts the options, formats and exit codes of `lox` in front of the same library, for compiled rules on a machine without Python. The [page of the command](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rust-command.md) has what differs. `lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
 
 A program that wants to look on while a rule runs, such as the profiler, gives the host four functions ([`watch.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/watch.rs)). Without them nothing of it is in the way of a rule.
 

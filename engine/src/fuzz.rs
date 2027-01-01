@@ -10,12 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::grid::MAX_EXTENT_M;
-use crate::measure::drawn_at;
 use crate::pieces::Inputs;
 use crate::rule::Unit;
-use crate::schema::{Property, Schema};
+use crate::schema::{Crs, Property, Schema};
 use crate::session::Session;
+use crate::space::Space;
 
 impl Session {
   /// Observe actual comparisons from each subject. Importing precedes
@@ -112,7 +111,8 @@ const GROUP: usize = 3 + OFFSETS.len();
 
 /// One stream shared by both versions of a rule.
 pub struct Generator {
-  schema: Schema,
+  schema: std::sync::Arc<Schema>,
+  space: Space,
   kinds: BTreeSet<u8>,
   judged: BTreeSet<u8>,
   edges: Vec<Edge>,
@@ -138,8 +138,13 @@ impl Generator {
   /// # Errors
   /// Returns a schema error for an unknown kind or a missing declaration.
   pub fn new(schema: Schema, modules: &[(&Value, &Inputs)]) -> Result<Self, String> {
+    if matches!(schema.crs, Crs::Flat { .. }) {
+      return Err(Crs::NOT_BUILT.into());
+    }
+    let map = crate::map::Map::new(schema)?;
     let mut result = Self {
-      schema,
+      space: map.space(),
+      schema: map.schema.clone(),
       kinds: BTreeSet::new(),
       judged: BTreeSet::new(),
       edges: Vec::new(),
@@ -773,9 +778,9 @@ impl Case<'_> {
       _ => count / 1000.0,
     };
     let d = if self.edge.role == Role::Literal {
-      meters.abs().min(MAX_EXTENT_M)
+      meters.abs().min(Space::MAX_EXTENT_M)
     } else {
-      meters.abs().clamp(0.001, MAX_EXTENT_M)
+      meters.abs().clamp(0.001, Space::MAX_EXTENT_M)
     };
     let mut span = if self.edge.name.ends_with("_for_each_m") {
       1.0
@@ -788,7 +793,7 @@ impl Case<'_> {
     if p.datum.is_some() && end_edge {
       for e in &self.generator.edges {
         if e.role == Role::Input && e.quantity == "Length" {
-          span = span.max(((e.count + 1.0) * e.factor / 1e6).min(MAX_EXTENT_M));
+          span = span.max(((e.count + 1.0) * e.factor / 1e6).min(Space::MAX_EXTENT_M));
         }
       }
     }
@@ -864,35 +869,32 @@ impl Case<'_> {
         _ => vec![[0.0, y], [span, y]],
       },
     };
-    // drawn_at measures from the origin. The schema measures from the
-    // first vertex, by chord. At 20 km the chord can be about 25 mm
-    // longer than its projection. Leave room for that and grid rounding,
-    // and scale the entire shape together to preserve its angles.
-    const PLAN_M: f64 = MAX_EXTENT_M - 0.1;
-    let mut extent = PLAN_M;
+    // Scale the shape together, also checking from its first vertex.
+    let space = self.generator.space;
+    let mut extent = space.drawing_extent_m();
     for &[x, y] in &xy {
       extent = extent.max(x.hypot(y)).max((x - xy[0][0]).hypot(y - xy[0][1]));
     }
-    let scale = PLAN_M / extent;
-    let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
+    let scale = space.drawing_extent_m() / extent;
+    let lon = if i % 8 == 6 { space.eastern_edge_deg() } else { 0.0 };
     let fine = self.edge.role == Role::Literal
       && self.edge.quantity == "Length"
-      && self.edge.factor * self.edge.step < 200.
+      && self.edge.factor * self.edge.step < space.grid_um()
       && d >= 0.0005
       && scale == 1.;
     let mut path = Vec::new();
     let mut start = None;
     for (at, pair) in xy.into_iter().enumerate() {
-      let mut pos = drawn_at(0.0, lon, 0.0, pair.map(|v| v * scale))
-        .expect("bounded drawing")
-        .position;
+      let mut pos = space
+        .offset(0., lon, 0., pair.map(|v| v * scale))
+        .expect("bounded drawing");
       if fine {
         if p.holds == "point" && j == 0 {
-          let origin = drawn_at(0., lon, 0., [0., 0.]).expect("origin").position;
-          pos = precise::diagonal(origin, pos, d);
+          let origin = space.offset(0., lon, 0., [0., 0.]).expect("origin");
+          pos = precise::diagonal(space, origin, pos, d);
         } else if p.holds.starts_with("line") && stretches == 1 {
           if let Some(first) = start {
-            pos = precise::diagonal(first, pos, d);
+            pos = precise::diagonal(space, first, pos, d);
           }
           start = Some(pos);
         }

@@ -31,6 +31,7 @@
 //!
 //! [`read`] needs only the TOML. [`open`] also looks for neighbouring
 //! source and measurement files. Use [`print()`] to regenerate kinds.
+//! [`Layout::json_schema`] describes a map file for a JSON Schema validator.
 //! See [surveyed geometry](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md),
 //! [changes to a schema](https://github.com/eddieland/loxodrome-rs/blob/main/docs/schema-change.md) and
 //! [the build contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
@@ -46,10 +47,12 @@ mod angles;
 mod budgets;
 #[cfg(test)]
 mod contract_tests;
+mod json_schema;
 mod layout;
 mod module;
 mod numbers;
 mod python;
+mod rows;
 mod rust;
 #[cfg(test)]
 mod schema_tests;
@@ -62,7 +65,9 @@ use std::path::Path;
 
 pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times};
 pub use layout::{Held, Kind, Layout, Measure, Property};
+use loxodrome_engine::schema::{Crs, Schema};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
+pub use rows::{ascii, refuse_flat};
 pub use source::add_fuzz_targets;
 
 /// Load the schema and digest neighbouring `words.*` files. Read
@@ -121,10 +126,11 @@ fn load(file: &str, discover_measurements: bool) -> Result<Layout, String> {
 
 /// Use `layout` for numbered JSON, or `python`, `rust` or `typescript`
 /// for generated source. Rust kinds need the words but no compiled
-/// measurements, so stale editions can be rebuilt. The other forms use
-/// [`open`]. `source` reads just this file and returns JSON with `layout` and
-/// the source `lines` for review. `engine` returns the built-in measurement
-/// declarations as a layout, ignoring the file. No file is written.
+/// measurements, so stale editions can be rebuilt. Python, TypeScript and
+/// layout use [`open`]. `json-schema` reads only the TOML and prints
+/// [`Layout::json_schema`]. `source` reads just this file and returns JSON with
+/// `layout` and the source `lines` for review. `engine` returns the built-in
+/// measurement declarations as a layout, ignoring the file. No file is written.
 ///
 /// # Errors
 /// Unknown format, unreadable input or invalid schema. Loading neighbours
@@ -133,10 +139,13 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
   if what == "engine" {
     return read("engine.toml", include_str!("engine.toml")).map(|layout| layout.json());
   }
-  // A proposal needs no generated files, helpers or measurement modules.
-  if what == "source" {
+  // Map input and proposals depend only on the declarations.
+  if matches!(what, "source" | "json-schema") {
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
     let (layout, lines) = source(file, &text)?;
+    if what == "json-schema" {
+      return Ok(format!("{:#}\n", layout.json_schema()?));
+    }
     return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
   }
   let layout = load(file, what != "rust")?;
@@ -147,7 +156,7 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
     "rust" => Ok(rust::print(&layout)),
     "typescript" => Ok(typescript::print(&layout)),
     _ => Err(format!(
-      "a schema is printed as layout, python, rust or typescript, and not as {what:?}"
+      "a schema is printed as layout, json-schema, python, rust or typescript, and not as {what:?}"
     )),
   }
 }
@@ -173,7 +182,10 @@ fn source(file: &str, text: &str) -> Result<(Layout, tables::Lines), String> {
     format!("{file}:{line}: {error}")
   })?;
   if !layout.shared.is_empty() {
-    loxodrome_engine::schema::Schema::read(&layout.json()).map_err(|e| format!("{file}: {e}"))?;
+    // Shared numbers hold for any crs. The engine does not open a flat one yet.
+    let mut numbers = layout.clone();
+    numbers.crs = Crs::Wgs84;
+    Schema::read(&numbers.json()).map_err(|e| format!("{file}: {e}"))?;
   }
   Ok((layout, lines))
 }

@@ -11,7 +11,7 @@ use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::{VERSION, rows, session};
 #[cfg(feature = "replay")]
-pub use native::{replay_command, replay_file};
+pub use native::{open_file, replay_command, replay_file, save_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

@@ -1,0 +1,297 @@
+//! `lox-rs`: the commands of `lox` that need no Python, on compiled rules.
+//!
+//! Stdout has the result and stderr the rest. A result, a diagnostic and an
+//! exit code are the same bytes as from the Python `lox`. The page
+//! `docs/rust-command.md` has every difference and its reason.
+
+mod commands;
+mod envelope;
+mod folder;
+mod format;
+mod judge;
+mod replay;
+mod rows;
+mod spelling;
+
+use std::io::{self, IsTerminal, Write};
+use std::process::ExitCode;
+
+use clap::ArgMatches;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use serde_json::{Map, Value};
+
+use crate::envelope::{Answer, problem};
+use crate::format::{Format, Mode};
+
+// For LOX_PAGING=always.
+#[global_allocator]
+static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
+
+/// The version that every crate and package of this tree shares.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Why a command has no result.
+enum Failure {
+  /// Bad input. The text goes to stderr after `lox: `.
+  Refused { message: String, file: Option<String> },
+  /// The host already has words for it, as the Python command prints them.
+  Host(String),
+  /// Nobody reads the output any more, or it cannot be written.
+  Output(io::Error),
+}
+
+impl From<String> for Failure {
+  fn from(message: String) -> Self {
+    Self::Refused { message, file: None }
+  }
+}
+
+impl From<io::Error> for Failure {
+  fn from(error: io::Error) -> Self {
+    Self::Output(error)
+  }
+}
+
+/// What a command did with its result.
+enum Done {
+  Printed(u8),
+  /// For the envelope of `--json`.
+  Answer(Box<Answer>),
+}
+
+fn main() -> ExitCode {
+  let mut args = Vec::new();
+  for word in std::env::args_os().skip(1) {
+    match word.into_string() {
+      Ok(word) => args.push(word),
+      Err(word) => {
+        eprintln!("lox: {} is not UTF-8.", word.display());
+        return ExitCode::from(2);
+      }
+    }
+  }
+  let format = Format::choose(&args, io::stdout().is_terminal(), |name| std::env::var(name).ok());
+  let status = run(format.strip(args), &format).unwrap_or_else(|error| {
+    // A closed pipe is the reader's choice and needs no message.
+    if error.kind() != io::ErrorKind::BrokenPipe {
+      eprintln!("lox: {error}");
+    }
+    1
+  });
+  ExitCode::from(status)
+}
+
+fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
+  let plain = format.mode == Mode::Plain;
+  if !plain && matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
+    args[0] = "help".into();
+  }
+  let guide = args.first().is_some_and(|word| word == "help");
+  if guide {
+    args.remove(0);
+  }
+  if args.is_empty() && (guide || !plain || io::stdout().is_terminal()) {
+    return help("lox", format, &commands::root(true).render_help().to_string());
+  }
+  if !guide && matches!(args.as_slice(), [one] if one == "--version" || one == "-V") {
+    if format.mode == Mode::Json {
+      Answer::default().print("version", None)?;
+    } else {
+      writeln!(io::stdout(), "lox-rs {VERSION}")?;
+    }
+    return Ok(0);
+  }
+  let name = args.first().cloned().unwrap_or_else(|| "lox".into());
+  if commands::NAMES.contains(&name.as_str()) && !commands::is_here(&name) {
+    return refuse(
+      &name,
+      format,
+      &format!("lox-rs has no {name} yet. Run lox {name}."),
+      None,
+    );
+  }
+  let mut root = commands::root(!plain);
+  if guide {
+    root.build();
+    return match root.find_subcommand_mut(&name) {
+      Some(command) => {
+        let text = command.render_help().to_string();
+        help(&name, format, &text)
+      }
+      None => refuse(&name, format, &format!("Unknown command {name}"), None),
+    };
+  }
+  let given = match root.try_get_matches_from(std::iter::once("lox-rs".into()).chain(args)) {
+    Ok(given) => given,
+    Err(error) if matches!(error.kind(), ErrorKind::DisplayHelp) => {
+      if plain {
+        write!(io::stdout(), "{error}")?;
+        return Ok(0);
+      }
+      return help(&name, format, &error.to_string());
+    }
+    Err(error) if plain && !io::stdout().is_terminal() => {
+      eprint!("{error}");
+      return Ok(2);
+    }
+    Err(error) => return refuse(&name, format, &in_one_line(&error), None),
+  };
+  let (name, given) = given.subcommand().expect("clap requires a command");
+  match dispatch(name, given, format) {
+    Ok(Done::Printed(status)) => Ok(status),
+    Ok(Done::Answer(mut answer)) => {
+      let page = page(name, given, format).unwrap_or_default();
+      answer.print(name, page)?;
+      Ok(answer.status)
+    }
+    Err(Failure::Refused { message, file }) => refuse(name, format, &message, file),
+    Err(Failure::Host(text)) => {
+      eprintln!("{text}");
+      if format.mode == Mode::Json {
+        let mut answer = Answer {
+          status: 2,
+          issues: envelope::diagnosed(&text),
+          ..Answer::default()
+        };
+        answer.print(name, page(name, given, format).unwrap_or_default())?;
+      }
+      Ok(2)
+    }
+    Err(Failure::Output(error)) => Err(error),
+  }
+}
+
+fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
+  if name == "completion" {
+    let shell = given.get_one::<String>("shell").expect("clap requires a shell");
+    let script = commands::completion(shell);
+    return print_or(format, script, |script| {
+      [
+        ("shell".to_owned(), shell.as_str().into()),
+        ("script".to_owned(), script.into()),
+      ]
+      .into_iter()
+      .collect()
+    });
+  }
+  page(name, given, format)?;
+  match name {
+    "judge" => judge::run(given, format),
+    "replay" => replay::run(given, format),
+    _ => rows::run(name, given, format),
+  }
+}
+
+/// Text on stdout as it is, or as fields of the envelope.
+fn print_or(format: &Format, text: String, data: impl FnOnce(String) -> Map<String, Value>) -> Result<Done, Failure> {
+  if format.mode == Mode::Json {
+    return Ok(Done::Answer(Box::new(Answer {
+      data: data(text),
+      ..Answer::default()
+    })));
+  }
+  io::stdout().write_all(text.as_bytes())?;
+  Ok(Done::Printed(0))
+}
+
+/// The slice of each list that the envelope gives, or everything.
+fn page(name: &str, given: &ArgMatches, format: &Format) -> Result<Option<(usize, usize)>, String> {
+  if name != "judge" || format.mode == Mode::Plain {
+    return Ok(None);
+  }
+  let offset = given.get_one::<i64>("offset").copied().unwrap_or_default();
+  let limit = given.get_one::<i64>("limit").copied();
+  let (full, spill) = (given.get_flag("full"), given.contains_id("spill"));
+  let limit = match (usize::try_from(offset), limit.map(usize::try_from)) {
+    (Ok(_), None) => None,
+    (Ok(_), Some(Ok(limit))) if limit > 0 => Some(limit),
+    _ => return Err("Use a positive --limit and a nonnegative --offset.".into()),
+  };
+  if full && offset > 0 {
+    return Err("Omit --offset to request the full result.".into());
+  }
+  let paging = full || offset > 0 || limit.is_some();
+  if paging && format.mode == Mode::Text {
+    return Err("Use --json for paging.".into());
+  }
+  let limit = if paging {
+    limit.or((!full).then_some(10))
+  } else {
+    (format.is_automatic() && !spill).then_some(10)
+  };
+  if limit.is_some() && spill {
+    return Err("Use --full with --spill to stream all results.".into());
+  }
+  Ok(limit.map(|limit| (usize::try_from(offset).unwrap_or_default(), limit)))
+}
+
+/// State the choice of format even when help itself is for a machine.
+fn help(name: &str, format: &Format, body: &str) -> io::Result<u8> {
+  let (mode, reason) = match format.mode {
+    Mode::Plain if name == "json-schema" => ("raw JSON", format.reason.as_str()),
+    Mode::Plain if name == "layout" || format.is_local() => ("raw JSON", "0.1.0"),
+    Mode::Plain | Mode::Text => ("text", format.reason.as_str()),
+    Mode::Json => ("json", format.reason.as_str()),
+  };
+  let (line, body) = (format!("Output: {mode} ({reason})"), body.trim_end());
+  if format.mode == Mode::Json {
+    let data = [("output".to_owned(), line.into()), ("help".to_owned(), body.into())];
+    let mut answer = Answer {
+      data: data.into_iter().collect(),
+      ..Answer::default()
+    };
+    answer.print(name, None)?;
+  } else {
+    writeln!(io::stdout(), "{line}\n{body}")?;
+  }
+  Ok(0)
+}
+
+fn refuse(name: &str, format: &Format, message: &str, file: Option<String>) -> io::Result<u8> {
+  eprintln!("lox: {message}");
+  if format.mode == Mode::Json {
+    let action = if message.contains("has no schema.toml") {
+      "Run lox init in an empty folder or give the project folder.".to_owned()
+    } else if commands::NAMES.contains(&name) {
+      format!("lox help {name}")
+    } else {
+      "lox help".to_owned()
+    };
+    let mut answer = Answer {
+      status: 2,
+      issues: vec![problem(message, &action, file.as_deref(), None)],
+      ..Answer::default()
+    };
+    answer.print(name, None)?;
+  }
+  Ok(2)
+}
+
+/// What clap says over several lines, without the usage.
+fn in_one_line(error: &clap::Error) -> String {
+  let word = |kind| match error.get(kind) {
+    Some(ContextValue::String(one)) => Some(one.clone()),
+    Some(ContextValue::Strings(all)) => all.first().cloned(),
+    _ => None,
+  };
+  let (what, near) = match error.kind() {
+    ErrorKind::UnknownArgument => (ContextKind::InvalidArg, ContextKind::SuggestedArg),
+    ErrorKind::InvalidSubcommand => (ContextKind::InvalidSubcommand, ContextKind::SuggestedSubcommand),
+    _ => {
+      let text = error.to_string();
+      let first = text
+        .trim_start_matches("error: ")
+        .split("\n\n")
+        .next()
+        .unwrap_or_default();
+      return first.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+  };
+  let word_of = if what == ContextKind::InvalidArg {
+    "option"
+  } else {
+    "command"
+  };
+  let near = word(near).map_or(String::new(), |near| format!(". Did you mean {near}?"));
+  format!("Unknown {word_of} {}{near}", word(what).unwrap_or_default())
+}
