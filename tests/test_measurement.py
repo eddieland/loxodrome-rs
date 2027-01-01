@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, suppress
 from copy import copy
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from loxodrome.rules import Measured, core, meters, mm
@@ -269,6 +269,17 @@ def test_what_means_nothing_stops_also_a_rule_that_catches_everything(
 
     with pytest.raises(SchemaError, match=wrong):
         _judge(judge, {name: fake})
+
+
+def test_a_measurement_that_searches_names_the_missing_reach() -> None:
+    class Searches(_Fake):
+        @override
+        def call(self, name: str, given: list[float]) -> float:
+            assert core.near_thing(int(given[0]), core.list_new(), 2_000_000) < 0
+            raise ValueError(f"{name} stopped: near needs a place from this judgement")
+
+    with pytest.raises(SchemaError, match="sand stopped: near asks for 2000 mm but the rule declares no reach"):
+        _judge(lambda chute: sand(chute), {"sand": Searches(0)})
 
 
 def test_a_rule_can_go_on_without_what_nobody_knows() -> None:

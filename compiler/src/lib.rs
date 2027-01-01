@@ -298,12 +298,57 @@ fn checked(world: &World, rule: &declare::Rule) -> Result<check::Code, Problem> 
   })?;
   let each = rule.each.iter().zip(&code.judges);
   if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
-    return Err(Problem::new(
-      rule.at,
-      "the function takes other things than `each=` says",
-    ));
+    let text = what_fits(world, &code.judges)?;
+    return Err(Problem::new(rule.at, text));
   }
   Ok(code)
+}
+
+/// What to write if `each=` does not say what the rule takes.
+fn what_fits(world: &World, judges: &[types::Type]) -> Result<String, Problem> {
+  use types::Type::Thing;
+  use types::{AREA, POINT};
+  let name = |number: usize| &world.kinds[number].name;
+  let (one, other) = match judges {
+    [Thing(one), Thing(other)] => (one, other),
+    [Thing(one)] => return Ok(format!("the rule takes one {}, so leave out each=", name(one.number()))),
+    _ => return Ok("the function takes other things than `each=` says".to_owned()),
+  };
+  let own = &world.functions[world.rule()?].function.parameters;
+  // A link can begin at either one, or at a kind that it is too. No rule goes
+  // along a reverse link.
+  let joins = |link: &world::Property| {
+    let (from, None, world::Holds::Links(to, _)) = (link.owner, link.reverse_of, &link.holds) else {
+      return None;
+    };
+    let (a, b) = match () {
+      () if one.is(from) && other.is(*to) => (&own[0].name, &own[1].name),
+      () if other.is(from) && one.is(*to) => (&own[1].name, &own[0].name),
+      () => return None,
+    };
+    let (from, to) = (name(from), name(*to));
+    Some(format!(
+      "take {a}: {from}, {b}: {to} and write each={from}.{} on @rule",
+      link.name
+    ))
+  };
+  let links: Vec<_> = world.properties.iter().filter_map(joins).collect();
+  let takes = format!("the rule takes {} and {}", name(one.number()), name(other.number()));
+  if !links.is_empty() {
+    return Ok(format!(
+      "{takes}. To judge both ends of a link, {}",
+      links.join(", or ")
+    ));
+  }
+  let drawn = |kind: &types::Kinds| (POINT..=AREA).any(|base| kind.is(base) && kind.number() != base);
+  let pair = match () {
+    () if world.form == plain::Form::Legacy || !drawn(one) || !drawn(other) => None,
+    () if one == other => Some(name(one.number()).clone()),
+    () if one.is(other.number()) || other.is(one.number()) => None,
+    () => Some(format!("{}, {}", name(one.number()), name(other.number()))),
+  };
+  let near = pair.map(|pair| format!(". For neighbours write each=pairs({pair}, within=m(2)) on @rule"));
+  Ok(format!("{takes}, and no link joins them{}", near.unwrap_or_default()))
 }
 
 fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {

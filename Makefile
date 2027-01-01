@@ -198,6 +198,12 @@ quick: ## Check Rust and Python formatting and Ruff in a fresh checkout
 	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
 	target/quick/bin/ruff check
 	target/quick/bin/ruff format --check
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check .
+
+.PHONY: docs-imports
+docs-imports: ## Sort the imports of the Python in Markdown
+	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check --fix .
 
 .PHONY: lint lint-rust lint-python
 lint: types measures check-docs lint-rust lint-python ## Check format, lints and types
@@ -215,12 +221,13 @@ lint-python: types measures
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
+	uv run rumdl check .
 	uv run pyrefly check
 
 .PHONY: test test-fast test-rust test-python
 test: check measures check-docs test-rust test-python test-command ## Test distances, the engine, the compiler, and the example in Python
-test-fast: ## Only the unit tests in Rust, to run on each save
-	cargo test -q --locked --features loxodrome-host/replay --lib
+test-fast: ## Only the unit tests in Rust and the contract of lox-rs, to run on each save
+	cargo test -q --locked --features loxodrome-host/replay --lib --test contract
 
 test-rust:
 	cargo test -q --locked --features loxodrome-host/replay --tests

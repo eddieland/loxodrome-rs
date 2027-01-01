@@ -89,8 +89,10 @@ options, `replay`, `layout`, `json-schema`, `describe`, `types`,
 `lox`. The rest goes to the Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
-the wheel uses. `judging::outcome` gives the report and the exit code before
-anything is printed, for both. The page and the row types of a schema are
+the wheel uses. `judging::outcome` takes a `Request` and gives the report and
+the exit code before anything is printed, for both. `lox-rs` fills the request
+from its own options. Only `lox-judge` and the Python entry have words for it,
+which [`host/src/command.rs`](../host/src/command.rs) reads. The page and the row types of a schema are
 written from the layout in [`schema/src/rows.rs`](../schema/src/rows.rs).
 `explain`, `find` and `schema-change` ask `loxodrome-profile` for the same
 facts about a module as Python does. The style of an explanation and the
@@ -99,11 +101,12 @@ taken in when `lox-rs` is built. `make test-command` compares.
 
 The crate is a library, and [`main.rs`](../cli/src/main.rs) gives it what only
 a program has. [`run`](../cli/src/lib.rs) takes the words, the environment,
-whether stdout is a terminal, and a writer for each stream. So
+the path of the program, whether stdout is a terminal, and a writer for each
+stream, which the caller flushes. So
 [`cli/tests/contract.rs`](../cli/tests/contract.rs) calls the command without
 a process and without Python: exit codes, the envelope, help, refusals, pages,
-the choice of a format, and `judge` and `explain` on one compiled rule of the
-park.
+the choice of a format, completion, and `judge` and `explain` on one compiled
+rule of the park. `make test-fast` runs these too.
 
 ```bash
 cargo test -q -p loxodrome-cli

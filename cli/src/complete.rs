@@ -11,7 +11,7 @@ use loxodrome_host::keep::report_in;
 use crate::commands::{self, SHELLS};
 use crate::explain::list;
 use crate::files::{declared, listed};
-use crate::outside::{Env, Outside};
+use crate::outside::Outside;
 use crate::python;
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::{shell as quote, truthy};
@@ -30,17 +30,16 @@ const SETTINGS: [&str; 5] = [
   "rust-toolchain.toml",
 ];
 
-/// The adapter for a shell. It names this very program, so that a file in the
-/// folder where somebody presses Tab never runs.
-pub fn script(shell: &str) -> io::Result<String> {
-  let program = std::env::current_exe()?;
+/// The adapter for a shell. It names `program` by its full path, so that a file
+/// in the folder where somebody presses Tab never runs.
+pub fn script(shell: &str, program: &Path) -> String {
   let runner = format!("{} {COMMAND}", quote(&[&program.display().to_string()]));
   let script = match shell {
     "bash" => include_str!("complete/lox-rs.bash"),
     "zsh" => include_str!("complete/lox-rs.zsh"),
     _ => include_str!("complete/lox-rs.fish"),
   };
-  Ok(script.replace("RUNNER", &runner))
+  script.replace("RUNNER", &runner)
 }
 
 /// The number of the word at the cursor, and all words after the program.
@@ -52,7 +51,7 @@ pub fn run(args: &[String], outside: &mut Outside) -> io::Result<()> {
     return Ok(());
   };
   let (words, at, cut) = joined(words, at);
-  let mut found = candidates(&words, at, outside.env);
+  let mut found = candidates(&words, at, outside);
   found.sort_unstable();
   found.dedup();
   let prefix = words.get(at).map_or("", String::as_str);
@@ -104,13 +103,13 @@ fn owned(all: &[&str]) -> Vec<String> {
   all.iter().map(|one| (*one).to_owned()).collect()
 }
 
-fn candidates(words: &[String], at: usize, env: Env) -> Vec<String> {
+fn candidates(words: &[String], at: usize, outside: &Outside) -> Vec<String> {
   let prefix = words.get(at).map_or("", String::as_str);
   let before = words[..at.min(words.len())].iter().map(String::as_str);
   let before: Vec<_> = before.filter(|word| !matches!(*word, "--json" | "--text")).collect();
   let root = commands::root(true);
   let mut all: Vec<_> = root.get_subcommands().map(|one| one.get_name().to_owned()).collect();
-  if python::program(env).is_some() {
+  if python::program(outside).is_some() {
     all.extend(owned(&commands::NAMES));
   }
   let names = || all.iter().cloned();

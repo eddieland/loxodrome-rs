@@ -1,13 +1,13 @@
 //! `judge`: pass a folder of compiled rules to the host.
 
-use std::env::temp_dir;
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use loxodrome_host::Recording;
-use loxodrome_host::judging::{Known, outcome, spill_summary, workers};
+use loxodrome_host::judging::{Form, Request, Spill, outcome, spill_summary, workers};
 use loxodrome_host::keep::{Build, Input, Run, new_file, save_file};
 use serde_json::{Map, Value};
 
@@ -27,10 +27,8 @@ struct Call {
   profile: Option<String>,
   jobs: String,
   packed: bool,
-  passes: bool,
-  skips: bool,
-  /// A report as JSON, whatever the format.
-  json: bool,
+  recording: Recording,
+  form: Form,
   text: bool,
   structured: bool,
   /// Rules set aside before the host sees them.
@@ -64,6 +62,20 @@ pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result
     return Err(why.to_owned().into());
   }
   let structured = format.mode == Mode::Json;
+  let text = format.mode == Mode::Text || given.get_flag("text");
+  let recording = Recording {
+    passes: given.get_flag("record-passes"),
+    skips: given.get_flag("record-skips"),
+  };
+  let form = if structured || format.is_local() || given.get_flag("json") {
+    Form::Json
+  } else if text {
+    Form::Terminal
+  } else if recording.passes || recording.skips {
+    Form::Json
+  } else {
+    Form::Lines
+  };
   let call = Call {
     aside,
     map,
@@ -71,10 +83,9 @@ pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result
     profile,
     jobs: word("jobs").unwrap_or("1").to_owned(),
     packed: given.get_flag("packed"),
-    passes: given.get_flag("record-passes"),
-    skips: given.get_flag("record-skips"),
-    json: structured || format.is_local() || given.get_flag("json"),
-    text: format.mode == Mode::Text || given.get_flag("text"),
+    recording,
+    form,
+    text,
     structured,
     folder,
   };
@@ -112,37 +123,30 @@ pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result
 }
 
 impl Call {
-  fn judge(&self, spill: Option<&str>, outside: &mut Outside) -> Result<Done, Failure> {
-    let mut flags = Vec::new();
-    for (option, value) in [
-      ("--budgets", self.budgets.as_deref()),
-      ("--profile", self.profile.as_deref()),
-      ("--jobs", Some(self.jobs.as_str())),
-      ("--spill", spill),
-    ] {
-      flags.extend(value.into_iter().flat_map(|value| [option, value]));
-    }
-    let human = !self.json && (self.text || !(self.passes || self.skips));
-    for (option, on) in [
-      ("--coverage", self.structured || self.text),
-      ("--packed", self.packed),
-      ("--record-passes", self.passes),
-      ("--record-skips", self.skips),
-      (if self.text { "--human" } else { "--text" }, human),
-    ] {
-      flags.extend(on.then_some(option));
-    }
-    flags.extend(["--", &self.folder.schema, &self.map]);
-    flags.extend(self.folder.left(&self.aside).map(String::as_str));
-    let is_judged = self.folder.rules().len() > self.aside.len();
-    let known = Known {
+  fn request(&self, spill: Option<&str>) -> Result<Request, String> {
+    Ok(Request {
+      // Of several mistakes the first one here is named.
+      budgets: self.budgets.as_deref().map(loxodrome_schema::budgets).transpose()?,
+      profile: profile_text(self.profile.as_deref())?,
+      jobs: NonZeroUsize::new(workers(&self.jobs)?),
+      spill: spill.map(|folder| Spill::new(folder.to_owned())).transpose()?,
+      schema: self.folder.schema.clone(),
       layout: Some(self.folder.layout.clone()),
+      map: self.map.clone(),
+      packed: self.packed,
+      modules: self.folder.left(&self.aside).cloned().collect(),
       failed: self.aside.clone(),
+      recording: self.recording,
+      coverage: self.structured || self.text,
       // As from lox, which takes the digest along with those of the sources.
-      map_digest: is_judged,
-      ..Known::default()
-    };
-    let mut said = outcome(flags.into_iter().map(str::to_owned).collect(), known).map_err(Failure::Host)?;
+      map_digest: self.folder.rules().len() > self.aside.len(),
+      form: self.form,
+      ..Request::default()
+    })
+  }
+
+  fn judge(&self, spill: Option<&str>, outside: &mut Outside) -> Result<Done, Failure> {
+    let mut said = self.request(spill).and_then(outcome).map_err(Failure::Host)?;
     let (status, hint) = (said.status(), said.hint());
     let mut spilled = None;
     let data = if !self.structured {
@@ -200,13 +204,9 @@ impl Call {
       Input::Rows(&rows)
     };
     let layout = self.folder.layout.clone();
-    let recording = Recording {
-      passes: self.passes,
-      skips: self.skips,
-    };
-    let run = Run::capture_with(layout, input, profile, budgets, recording, modules, jobs)?;
+    let run = Run::capture_with(layout, input, profile, budgets, self.recording, modules, jobs)?;
     save_file(file, &run)?;
-    let (status, output) = run.output(!self.json && (self.text || !(self.passes || self.skips)));
+    let (status, output) = run.output(self.form != Form::Json);
     if self.structured {
       let mut data = fields(run.report);
       if !run.unmeasured.is_empty() {
@@ -242,6 +242,12 @@ impl Call {
   }
 }
 
+/// The text of a profile, which is empty without one.
+pub fn profile_text(file: Option<&str>) -> Result<String, String> {
+  let read = |file| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+  file.map_or(Ok(String::new()), read)
+}
+
 fn fields(report: Value) -> Map<String, Value> {
   match report {
     Value::Object(fields) => fields,
@@ -264,13 +270,7 @@ fn on_disk(env: Env, write: impl FnOnce(&File) -> io::Result<()>) -> Result<(Fil
 fn scratch(env: Env) -> Result<(PathBuf, File), String> {
   let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(env);
   let named = named.filter(|name| !name.is_empty()).map(PathBuf::from);
-  let usual = [
-    temp_dir(),
-    "/tmp".into(),
-    "/var/tmp".into(),
-    "/usr/tmp".into(),
-    ".".into(),
-  ];
+  let usual = ["/tmp".into(), "/var/tmp".into(), "/usr/tmp".into(), ".".into()];
   let mut why = None;
   for folder in named.chain(usual) {
     match new_file(&folder) {

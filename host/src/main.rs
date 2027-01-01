@@ -27,5 +27,5 @@ fn main() -> ExitCode {
       }
     };
   }
-  ExitCode::from(loxodrome_host::judging::command(args))
+  ExitCode::from(loxodrome_host::command::judge(args, Default::default(), Vec::new()))
 }

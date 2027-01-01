@@ -33,6 +33,7 @@ From Python, publish an existing trusted inspection without judging again.
 
 ```python
 from pathlib import Path
+
 from loxodrome.rules.report.louvre import publish
 
 published = publish(Path("report.html"), artifact_id="park-7")

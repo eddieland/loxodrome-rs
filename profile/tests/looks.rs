@@ -288,8 +288,7 @@ fn a_rule_may_take_what_its_budget_gives_it() {
   assert!(stopped(&loxodrome_host::Budgets::new()).is_string());
   let file = std::env::temp_dir().join(format!("lox-profile-budgets-{}.toml", std::process::id()));
   std::fs::write(&file, "[\"frame.some\"]\ntimes = 2\nwhy = \"It keeps much.\"\n").expect("a file");
-  let mut given = vec!["--budgets".to_owned(), file.display().to_string()];
-  let budgets = loxodrome_host::budgets_given(&mut given).expect("sound budgets");
+  let budgets = loxodrome_schema::budgets(&file.to_string_lossy()).expect("sound budgets");
   assert_eq!(stopped(&budgets), Value::Null);
 }
 
