@@ -87,7 +87,7 @@ fn valid(kind: &Type) -> bool {
   }
 }
 
-fn declared_table(declared: Option<&Type>, at: Span) -> Done<Option<&Box<Table>>> {
+fn declared_table(declared: Option<&Type>, at: Span) -> Done<Option<&Table>> {
   match declared {
     Some(Type::Table(table)) if !valid(&table.key) => Err(Problem::new(at, KEYS)),
     Some(Type::Table(table)) => Ok(Some(table)),
@@ -125,7 +125,7 @@ impl Body<'_, '_> {
       out.extend([Op::W(W::I32Const(0)), Op::W(W::I32Const(table.row().stride()))]);
       let list = self.help(Helper::New, at, out);
       out.push(get(list));
-      return Ok(Type::Table(table.clone()));
+      return Ok(Type::Table(Box::new(table.clone())));
     }
     let mut rows = Vec::new();
     let mut key_type = Type::Unknown;
@@ -176,7 +176,7 @@ impl Body<'_, '_> {
   /// `{key: value for … in … if …}`: the last value of a key counts, and its
   /// first place.
   pub(super) fn table_of(&mut self, each: &Each, declared: Option<&Type>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
-    let declared = declared_table(declared, at)?.cloned();
+    let declared = declared_table(declared, at)?.map(|table| Box::new(table.clone()));
     let Kind::Tuple(pair) = &each.value.kind else {
       return Err(Problem::new(at, "write `{key: value for … in …}`"));
     };

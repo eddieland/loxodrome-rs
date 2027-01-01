@@ -221,11 +221,11 @@ STOPS = {
 
 def _map(dice: random.Random, unknown: bool) -> dict[str, Any]:
     """One shed with its rounds, in any order of rows and links."""
-    mowers = [
+    mowers: list[dict[str, Any]] = [
         {"id": f"M{n}", "number": n, "width": dice.randrange(30, 70), "blade": dice.choice(["reel", "rotary", "robot"])}
         for n in range(4)
     ]
-    rounds = [
+    rounds: list[dict[str, Any]] = [
         {
             "id": f"R{n}",
             "mower": f"M{dice.randrange(4)}",

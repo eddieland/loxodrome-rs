@@ -152,17 +152,10 @@ from `kinds`. For a fixed lookup write `WIDTHS = {"shed": mm(900), "mower": mm(7
 in the file or in `words.py`. Use `WIDTHS.get(name)` and check for `None`
 if the name may be missing. Write each entry once and leave the table
 unchanged. Keep limits in the signature or TOML.
-To count or group, fill a dict in the function. This gives the lawn that one
-mower cuts most often, with things as keys.
-
-```python
-times: dict[Lawn, int] = {}
-for trip in mower.trips:
-    for lawn in trip.lawns:
-        times[lawn] = times.get(lawn, 0) + 1
-most = max(times.values(), default=0)
-```
-
+To count or group, fill a dict in the function. Say what it holds, as in
+`times: dict[Lawn, int] = {}`. Then count with
+`times[lawn] = times.get(lawn, 0) + 1` and take
+`max(times.values(), default=0)`. Things can be keys.
 For lists use `by_day.setdefault(trip.day, []).append(trip)`. See
 <https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/subset.md#dicts-that-a-rule-fills>.
 For a numeric sort key
