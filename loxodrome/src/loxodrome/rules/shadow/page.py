@@ -26,7 +26,9 @@ img-src data:; style-src {_hash(style)}">
 <title>{title} · Shadow</title>{FAVICON}<style>{style}</style></head>
 <body><main><header><h1>{TITLE_MARK_SVG}Shadow · {title}</h1>
 <code>{escape(result["map_digest"])}</code><strong>Shadow exit {status}</strong></header>
-<p>Only the active judgement counts. Both folders read the same map.</p>"""
+<p>Only the active judgement counts. Both folders read the same map.
+Each side runs its own package, and takes all other imports from the environment as judge does, even a file that lies
+beside the other folder.</p>"""
     ]
     if result["incomplete"]:
         body.append('<p class="warning"><b>Comparison incomplete.</b> Check coverage and unresolved keys below.</p>')

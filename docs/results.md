@@ -65,10 +65,15 @@ Use `--html FILE` for a printable offline page.
 Open a key to see the observations side by side, including pins and
 witnesses. The page can contain private map data.
 
-**Each side runs only its own files.** Shadow reads from the import of the
-kinds where the imports of a folder begin, and judges it there. So two folders
-with `from kinds import Post` can be anywhere. For a package such as
-`from example.park.kinds import Post` copy the folder above it, here `example/`.
+**Each side is judged as `lox judge` would judge that folder in the same
+environment.** One thing more is refused with exit 2. A module under the package
+name of either side has to come from the side's own folder. All other imports
+are the environment. A helper that both share is fine, and shadow does not say
+where it lies, even if that is beside the other folder.
+
+Shadow reads the package name from the import of the kinds. With
+`from kinds import Post` there is none, so the rule holds for `kinds` and
+`rules`. For `from example.park.kinds import Post` copy the folder above it.
 
 ```sh
 mkdir new && cp -r example new/
@@ -76,8 +81,7 @@ lox shadow example/park new/example/park --map park.json
 ```
 
 A copy beside the original, such as `example/candidate/`, has to write its own
-name in all of its imports. Exit 2 names an import that still leads elsewhere,
-or a file that Python took from the other side.
+name in all of its imports.
 
 In `changes` look up the whole escaped `key` and the `trial` flag.
 [`lox help shadow`](command.md) and the page explain each word.

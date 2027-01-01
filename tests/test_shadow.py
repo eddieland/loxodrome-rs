@@ -146,6 +146,7 @@ def test_offline_comparison_escapes_the_evidence_and_prints_coverage() -> None:
         "missing_tables",
         "123abc",
         "Comparison incomplete",
+        "takes all other imports from the environment",
         escape(WORDS),
     ):
         assert text in html
@@ -283,9 +284,6 @@ def test_a_copy_beside_the_original_never_runs_its_files(park: Path) -> None:
     both = ["shadow", "example/playground", "example/candidate", "--map", "map.json"]
     text = lox(*both, status=2, folder=park)
     assert "example/candidate imports example.playground.kinds, which is not its own" in text
-    rename(beside, "example.playground.kinds", "example.candidate.kinds")
-    text = lox(*both, status=2, folder=park)
-    assert "swing_room.py runs example.playground.words, which is outside example/candidate" in text
     rename(beside, "example.playground", "example.candidate")
     assert changes(shadow_json("example/playground", "example/candidate", folder=park)) == {"same", "gap"}
 
@@ -298,38 +296,81 @@ def test_python_cannot_take_a_side_from_an_installed_project(park: Path) -> None
     assert "two/example/playground: Python took example.playground" in text and "__init__.py" in text
 
 
-@pytest.mark.parametrize("helper", ["yard", "kit"])
-def test_a_side_without_a_helper_never_takes_that_of_the_other(tmp_path: Path, helper: str) -> None:
-    """Only the examples draw with it, so the compiled rule would be the same."""
-    start, end = SIZE.index("def post(height"), SIZE.index("EXAMPLES")
-    rule = SIZE[:start] + SIZE[end:].replace("post(5", "deep(5")
-    rule = rule.replace("from kinds import Post\n", "")
-    rule = rule.replace("Drawn, ", "").replace("draw, ", "")
-    imports = sorted([f"from {helper}.draws import deep\n", "from yard.kinds import Post\n"])
-    for side in ("one", "two"):
-        (tmp_path / side / "yard/rules").mkdir(parents=True)
-        (tmp_path / side / "yard/schema.toml").write_text(POSTS)
-        (tmp_path / side / "yard/rules/post_size.py").write_text(
-            rule.replace("\n\n\n@", f"\n\n{''.join(imports)}\n\n@", 1)
-        )
-    (tmp_path / "one" / helper).mkdir(exist_ok=True)
-    (tmp_path / "one" / helper / "py.typed").touch()
-    draws = "from loxodrome.rules import Drawn, draw\n\nfrom yard.kinds import Post\n\n\n"
-    (tmp_path / "one" / helper / "draws.py").write_text(draws + SIZE[start:end].replace("def post", "def deep"))
+def yard(root: Path, name: str, helper: str) -> Path:
+    """A package whose examples take a depth from `helper`. Its compiled rule is the same whatever that says."""
+    folder = root / name.replace(".", "/")
+    (folder / "rules").mkdir(parents=True)
+    (folder / "schema.toml").write_text(POSTS)
+    rule = SIZE.replace("from kinds", f"from {helper} import deep\nfrom {name}.kinds")
+    (folder / "rules/post_size.py").write_text(rule.replace("post(500, 300)", "post(500, deep())"))
     post = dict(id="A", geometry=[0, 0], height_mm=600, depth_mm=100)
-    (tmp_path / "map.json").write_text(json.dumps(dict(crs="OGC:CRS84", post=[post])))
-    both = ["shadow", "one/yard", "two/yard", "--map", "map.json"]
-    text = lox(*both, status=2, folder=tmp_path, PYTHONPATH=str(tmp_path / "one"))
-    assert f"two/yard: Python took {helper}.draws from another folder" in text
-    (tmp_path / "two" / helper).mkdir(exist_ok=True)
-    shutil.copy(tmp_path / "one" / helper / "draws.py", tmp_path / "two" / helper)
-    lox(*both, status=4, folder=tmp_path, PYTHONPATH=str(tmp_path / "one"))
+    Path("map.json").write_text(json.dumps(dict(crs="OGC:CRS84", post=[post])))
+    return folder
 
 
-def test_an_environment_inside_the_other_project_is_of_neither_side(park: Path) -> None:
-    """This checkout holds the candidate, and mostly also the packages that both sides load."""
-    both = ["example/playground", str(Path("example/playground").resolve())]
-    assert changes(shadow_json(*both, folder=park)) == {"same", "gap"}
+def draws(folder: Path) -> None:
+    """A module with the depth, typed as an installed package is."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "draws.py").write_text('"""A depth."""\n\n\ndef deep() -> int:\n    """In mm."""\n    return 300\n')
+    (folder / "py.typed").touch()
+
+
+def side_by_side(active: str, candidate: str, status: int = 4, path: str = "") -> str:
+    return lox("shadow", active, candidate, "--map", "map.json", "--text", status=status, PYTHONPATH=path)
+
+
+SAME = "same  post.size/A"
+
+
+@pytest.fixture
+def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_a_helper_on_the_path_is_the_environment_of_both(here: Path) -> None:
+    """It lies in the tree of the other side, and lox judge takes it there too."""
+    yard(here, "yard", "kit.draws")
+    yard(here / "new", "yard", "kit.draws")
+    draws(here / "new/kit")
+    path = str(here / "new")
+    lox("judge", "yard", "--map", "map.json", status=4, PYTHONPATH=path)
+    assert SAME in side_by_side("yard", "new/yard", path=path)
+
+
+@pytest.mark.parametrize("installed", ["site-packages", "one"])
+def test_an_installed_copy_never_fills_a_gap_in_the_own_package(here: Path, installed: str) -> None:
+    for side in ("one", "two"):
+        draws(yard(here / side, "yard", "yard.draws"))
+    if installed != "one":
+        shutil.copytree(here / "one/yard", here / installed / "yard")
+    path = str(here / installed)
+    assert SAME in side_by_side("one/yard", "two/yard", path=path)
+    (here / "two/yard/draws.py").unlink()
+    text = side_by_side("one/yard", "two/yard", 2, path=path)
+    assert "two/yard: Python took yard.draws from another folder" in text
+
+
+def test_what_python_loads_from_an_environment_in_the_tree_is_of_no_side(here: Path) -> None:
+    for side in (here, here / "new"):
+        draws(yard(side, "yard", "yard.draws"))
+    packages = here / ".venv/lib/site-packages"
+    packages.mkdir(parents=True)
+    # Python imports this by itself, as an overlay of uv does with packages of the environment below it.
+    (packages / "sitecustomize.py").write_text("import extra\n")
+    (packages / "extra.py").touch()
+    assert SAME in side_by_side("yard", "new/yard", path=str(packages))
+
+
+def test_both_sides_can_share_a_helper_but_not_the_package_of_the_other(here: Path) -> None:
+    draws(here / "base/kit")
+    draws(yard(here, "base.park", "base.kit.draws"))
+    trial = yard(here, "base.trial", "base.kit.draws")
+    assert SAME in side_by_side("base/park", "base/trial")
+    # Only the import of the kinds was renamed. What the helper of the active side says is not news.
+    rename(trial, "base.kit", "base.park")
+    text = side_by_side("base/park", "base/trial", 2)
+    assert "base/trial: Python took base.park.draws from another folder" in text
 
 
 def test_a_candidate_that_does_not_load_shows_no_path_of_the_machine(park: Path) -> None:
