@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 BUILT = Path("target/flat").resolve()
-LOX = BUILT / "venv/bin/lox"
+LOX = Path("target/flat-venv/bin/lox").resolve()
 READER = "Flat coordinate systems are not built yet"
 MAP = {"crs": {"flat": "mower", "origin": "round-42/001715"}, "post": [{"id": "A", "steps": 3}]}
 SCHEMA = """name = "lawn"
