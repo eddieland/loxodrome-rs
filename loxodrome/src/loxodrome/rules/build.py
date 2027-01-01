@@ -679,7 +679,7 @@ def _publish(
                 shutil.copyfile(made, built.path)
                 if not cache.inputs.settled(key, since):
                     raise SchemaError(f"{file or module}: a source changed during the build. Try again")
-                if imports is None:
+                if imports is None or not cache.inputs.apart(file, imports, since):
                     sources.unlink(missing_ok=True)
                 else:
                     folder.write_text(sources, json.dumps(sorted(map(str, imports))))

@@ -82,6 +82,13 @@ class Inputs:
                 return False
         return True
 
+    def apart(self, file: Path | None, imports: list[Path], since: int) -> bool:
+        """Whether the rules that are no input of this one stood still too. An edit could have made them one."""
+        if file is None or file.suffix != ".rs":
+            return True
+        stamps = self._crate(frozenset(imports)).stamps
+        return all(before and before[2] <= since and stamp(path) == before for path, before in stamps.items())
+
     def python(self, one: Loaded, declared: str, flags: list[str]) -> Key:
         """Compare the loaded declaration too. Trusted Python can construct examples at import time."""
         names = [name for name, _ in core.compiler_sources(str(one.file))]
@@ -175,6 +182,7 @@ class _Crate:
     """Which rules of a crate can reach each other. Every other file that Cargo lists counts for all of them."""
 
     def __init__(self, use: Path, imports: frozenset[Path]) -> None:
+        self.stamps = {path: stamp(path) for path in imports if path.parent == use / "rules"}
         code = {path: _code(path) for path in imports if path.parts[0] not in _OURS}
         # The kinds come from the schema and name no rule. Nor does documentation reach the code.
         every = "".join(code.values())

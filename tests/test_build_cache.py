@@ -521,6 +521,24 @@ def test_an_edit_that_is_undone_during_the_build(checkout: Checkout) -> None:
     checkout.compile(checkout.rule, checkout.other)
 
 
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_another_rule_that_changes_during_the_build(checkout: Checkout) -> None:
+    def undone() -> None:
+        text = checkout.other.read_text()
+        checkout.other.write_text("impl Seats for Length {}")
+        checkout.other.write_text(text)
+
+    rule = checkout.rule
+    checkout.during = undone
+    # It is no input, so this is no reason to stop. But it could reach the rule for a moment, so build once more.
+    checkout.compile(rule, use=rule)
+    checkout.compile(rule, use=rule)
+    checkout.during = lambda: None
+    checkout.compile(rule, use=rule)
+    checkout.change(checkout.other)
+    checkout.compile(use=rule)
+
+
 def test_settings_that_go_during_the_build(checkout: Checkout) -> None:
     beside = checkout.rule.with_suffix(".toml")
     beside.write_text("min_room_mm = 1200")
