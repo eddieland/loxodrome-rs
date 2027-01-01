@@ -294,7 +294,7 @@ impl TableId {
 }
 
 /// A forward id without a row. Only a complete survey can establish a fault.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum MissingTarget {
   Table(u8),
   Outside(u8),
@@ -1356,11 +1356,18 @@ impl Map {
   /// A link to the wrong kind hides the source row from [`Self::things`].
   /// A missing target can leave a gap or a validation finding.
   ///
-  /// Returns the handles whose reverse links changed.
+  /// Returns the handles whose reverse links changed, and those whose
+  /// missing target did. A rule that stopped at one absent target has not
+  /// read the others, so their ids alone do not lead back to it.
   pub fn connect(&mut self) -> Vec<Thing> {
-    let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
+    let before = std::mem::take(&mut self.missing_targets);
     self.check_targets(&layout);
+    let now = &self.missing_targets;
+    let mut changed: Vec<Thing> = (before.iter().filter(|&(at, why)| now.get(at) != Some(why)))
+      .chain(now.iter().filter(|&(at, _)| !before.contains_key(at)))
+      .map(|(&(source, _), _)| source)
+      .collect();
     self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {

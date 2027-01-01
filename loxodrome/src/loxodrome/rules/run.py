@@ -750,6 +750,8 @@ class Live:
         self._record_skips = record_skips
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
+        #: Those of `said` that add something to a report. Most rows add nothing.
+        self._reported: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
         #: Judgements that read a thing.
         self.readers: dict[int, set[tuple[int, int]]] = {}
@@ -797,7 +799,7 @@ class Live:
             out.skipped = []
         out.findings.extend(self.on.findings)
         out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
-        for said in self.said.values():
+        for said in self._reported.values():
             out.add(said)
         return out.sorted()
 
@@ -812,6 +814,7 @@ class Live:
         for read in self.reads.pop(key, ()):
             self.readers[read].discard(key)
         self.said.pop(key, None)
+        self._reported.pop(key, None)
         judge = self.judges[index]
         if not self._applies(judge, thing):
             return
@@ -830,5 +833,7 @@ class Live:
             if self._record_passes:
                 core.judge_passes(judge.number, 0)
         self.said[key], self.reads[key] = out, reads
+        if out.findings or out.gaps or out.not_in_data or out.passed or out.skipped:
+            self._reported[key] = out
         for read in reads:
             self.readers.setdefault(read, set()).add(key)
