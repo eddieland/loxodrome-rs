@@ -188,7 +188,10 @@ impl Generator {
         }
         let (source, targets) = match result.literals.iter_mut().find(|(source, _)| *source == edge) {
           Some(pair) => pair,
-          None => result.literals.push_mut((edge, Vec::new())),
+          None => {
+            result.literals.push((edge, Vec::new()));
+            result.literals.last_mut().unwrap()
+          }
         };
         if let Some(info) = site.get("target") {
           let target = Edge::number(&result.schema, info).ok_or(INVALID)?;
