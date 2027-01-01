@@ -190,10 +190,44 @@ pub struct Batch<'a> {
   /// Number of a property, and a cell for each thing.
   pub cells: Vec<(usize, Cells<'a>)>,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Batch<'_> {
+  // Only after checking all column lengths and link ranges. Rows can share
+  // targets, and the ranges need not be in order.
+  fn chunk(&self, rows: std::ops::Range<usize>) -> Self {
+    let mut chunk = Self {
+      kind: self.kind,
+      ids: self.ids[rows.clone()].to_vec(),
+      ..Self::default()
+    };
+    for (number, column) in &self.cells {
+      let cells = match column {
+        Cells::Numbers(values) => Cells::Numbers(values[rows.clone()].to_vec()),
+        Cells::Texts(values) => Cells::Texts(values[rows.clone()].to_vec()),
+        Cells::Links(ranges, ids) => {
+          let mut ranges = ranges[rows.clone()].to_vec();
+          let mut targets = Vec::new();
+          for (first, count) in ranges.iter_mut().flatten() {
+            let start = *first as usize;
+            *first = targets.len() as u32;
+            targets.extend_from_slice(&ids[start..start + *count as usize]);
+          }
+          Cells::Links(ranges, targets)
+        }
+      };
+      chunk.cells.push((*number, cells));
+    }
+    chunk
+  }
+}
+
 /// Values of one non-geometry property in [`Batch::ids`] order.
 #[derive(Debug)]
 pub enum Cells<'a> {
   /// Engine counts with magnitude below 2⁵³, [`UNKNOWN`] or [`EMPTY`].
+  /// Integers, quantities in base units and yes or no cells must be whole.
+  /// Give 1 for yes and 0 for no.
   Numbers(Vec<f64>),
   /// One borrowed string or explicit state per row. Interned on insertion.
   Texts(Vec<Text<'a>>),
@@ -220,8 +254,48 @@ pub struct TableId {
   /// Restore an integer in the report instead of quoting the suffix.
   pub integer: bool,
 }
+
+impl TableId {
+  /// The source spelling, if the prefix fits and an integer id has decimal
+  /// digits.
+  pub fn original(self, id: &str) -> Option<&str> {
+    let value = id.get(usize::from(self.prefix_bytes)..)?;
+    if self.integer {
+      let digits = value.strip_prefix('-').unwrap_or(value);
+      if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+      }
+    }
+    Some(value)
+  }
+
+  /// Check that [`Self::original`] can give the source id back.
+  ///
+  /// # Errors
+  /// Says what to mend in an unreadable id, its prefix or its type. Put the
+  /// table and the row before it.
+  pub fn check(self, id: &str) -> Result<(), String> {
+    if self.original(id).is_some() {
+      return Ok(());
+    }
+    check_id(id).map_err(|why| format!("give {why}."))?;
+    let prefix = self.prefix_bytes;
+    match id.get(usize::from(prefix)..).filter(|rest| !rest.is_empty()) {
+      None => Err(format!(
+        "{id:?} has nothing after its {prefix}-byte prefix. Check the length of the id prefix."
+      )),
+      Some(_) if prefix == 0 => Err(format!(
+        "{id:?} is marked as an integer and has no prefix. Give a decimal integer or the length of its prefix, or mark the id as text."
+      )),
+      Some(rest) => Err(format!(
+        "{id:?} is marked as an integer, but {rest:?} after its {prefix}-byte prefix is none. Check the length of the id prefix, or mark the id as text."
+      )),
+    }
+  }
+}
+
 /// A forward id without a row. Only a complete survey can establish a fault.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum MissingTarget {
   Table(u8),
   Outside(u8),
@@ -980,18 +1054,54 @@ impl Map {
   /// [`Session::try_load`](crate::session::Session::try_load).
   #[cfg(not(target_arch = "wasm32"))]
   pub fn with_tables(
-    mut self,
+    self,
     batches: Vec<Batch<'_>>,
     mut positions: impl FnMut(usize) -> Result<TablePositions, String>,
   ) -> Result<Self, String> {
+    self.with_table_chunks(batches, |_| usize::MAX, |index, _| positions(index))
+  }
+
+  /// Like [`Self::with_tables`], but ask for at most `rows(index)` drawings at
+  /// once. Ranges are relative to each batch. Start the vertex offsets at zero
+  /// each time.
+  ///
+  /// # Errors
+  /// As for [`Self::with_tables`]. A failure discards all earlier chunks too.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_table_chunks(
+    mut self,
+    batches: Vec<Batch<'_>>,
+    rows: impl Fn(usize) -> usize,
+    mut positions: impl FnMut(usize, std::ops::Range<usize>) -> Result<TablePositions, String>,
+  ) -> Result<Self, String> {
     let offsets = self.check_tables(&batches)?;
-    for (index, (mut batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
-      (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions(index)?;
-      self.check_positions(&batch)?;
-      self.add_checked(&batch, offset);
+    for (index, (batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
+      let count = batch.ids.len();
+      let size = rows(index).max(1);
+      if count <= size {
+        // Also read empty tables to check their drawing declarations.
+        self.add_drawings(batch, offset, positions(index, 0..count)?)?;
+        continue;
+      }
+      for start in (0..count).step_by(size) {
+        let range = start..(start + size).min(count);
+        let chunk = batch.chunk(range.clone());
+        self.add_drawings(chunk, offset + start, positions(index, range)?)?;
+      }
     }
     self.connect_tables();
     Ok(self)
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  fn add_drawings(&mut self, mut batch: Batch<'_>, offset: usize, positions: TablePositions) -> Result<(), String> {
+    (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions;
+    self.check_positions(&batch)?;
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    self.add_checked(&batch, offset);
+    Ok(())
   }
 
   // Only called before a first load. Copy all evidence, including
@@ -1101,8 +1211,20 @@ impl Map {
       }
       let length = match (cells, &property.holds) {
         (Cells::Numbers(all), Holds::Number) => {
-          if let Some(wrong) = all.iter().find(|&&value| value != EMPTY && value.abs() >= TOO_LARGE) {
-            return Err(format!("{name}: {wrong} is too large"));
+          let field = &self.schema.properties[*number];
+          let whole =
+            matches!(field.holds.as_str(), "int" | "bool") || self.schema.quantities.contains_key(&field.holds);
+          for (row, &value) in all.iter().enumerate() {
+            if value.is_nan() || value == EMPTY {
+              continue;
+            }
+            let row = offset + row + 1;
+            if value.abs() >= TOO_LARGE {
+              return Err(format!("{name} row {row}: {value} is too large"));
+            }
+            if whole && value.fract() != 0.0 {
+              return Err(format!("{name} row {row}: expected a whole number, got {value}."));
+            }
           }
           all.len()
         }
@@ -1125,6 +1247,33 @@ impl Map {
 }
 
 impl Columns {
+  /// Match the row reader when a table omits entire properties. Those
+  /// columns are present with unknown values, so rules can report gaps.
+  /// Leave drawings and reverse links to their own readers.
+  pub fn fill_unknown_columns(&mut self, kind: u8) {
+    let Some(table) = self.tables.get_mut(usize::from(kind)) else {
+      return;
+    };
+    for p in self.schema.of(kind) {
+      if p.geometry() || p.reverse_of.is_some() {
+        continue;
+      }
+      if table.columns.len() <= p.number {
+        table.columns.resize_with(p.number + 1, || None);
+      }
+      let column = table.columns[p.number].get_or_insert_with(|| {
+        if !p.link.is_empty() {
+          Column::Links(Links::default())
+        } else if p.holds == "str" {
+          Column::Texts(Vec::new())
+        } else {
+          Column::Numbers(Vec::new())
+        }
+      });
+      column.reach(table.things.len());
+    }
+  }
+
   /// Fill a column that [`Map::fits`] looked at.
   fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
@@ -1215,11 +1364,18 @@ impl Map {
   /// A link to the wrong kind hides the source row from [`Self::things`].
   /// A missing target can leave a gap or a validation finding.
   ///
-  /// Returns the handles whose reverse links changed.
+  /// Returns the handles whose reverse links changed, and those whose
+  /// missing target did. A rule that stopped at one absent target has not
+  /// read the others, so their ids alone do not lead back to it.
   pub fn connect(&mut self) -> Vec<Thing> {
-    let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
+    let before = std::mem::take(&mut self.missing_targets);
     self.check_targets(&layout);
+    let now = &self.missing_targets;
+    let mut changed: Vec<Thing> = (before.iter().filter(|&(at, why)| now.get(at) != Some(why)))
+      .chain(now.iter().filter(|&(at, _)| !before.contains_key(at)))
+      .map(|(&(source, _), _)| source)
+      .collect();
     self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {

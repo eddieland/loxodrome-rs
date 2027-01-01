@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 # Keep the usual page download small.
 # Keep native field order in replies even when a page does the work.
 pieces = ["serde_json/preserve_order"]
+# Open flat schemas, for the tests of docs/flat-maps.md. No release names it.
+flat-maps = []
 
 [dependencies]
 # The same sine and cosine in Python and in the browser.
