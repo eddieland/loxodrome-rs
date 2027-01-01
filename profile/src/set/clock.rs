@@ -212,6 +212,9 @@ mod tests {
     }
     assert_eq!(idle.clocks.len(), 3);
     assert!(idle.clocks.iter().chain(&idle.entries).all(|&ms| ms > 0.0));
+    // A busy computer can stop the module that asks nothing for longer than
+    // all words take, but hardly in each round.
+    assert!(idle.words.iter().any(|&ms| ms > 0.0), "{:?}", idle.words);
 
     // Same scale as the real calibration, with a preemption in one round.
     idle.forget();
