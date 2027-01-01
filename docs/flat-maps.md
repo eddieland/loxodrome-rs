@@ -107,10 +107,11 @@ work moves less of them.
   without the engine and would say "No loader changes" from CRS84 to a flat
   frame. T6 lifts this and compares the frame and the resolution.
 - `lox` and `lox-rs` share this refusal, `refuse_flat` in
-  `schema/src/rows.rs`. Each command that `lox-rs` gets later, such as
-  `explain`, `find`, `report` and `schema-change`, needs this check too if it
-  reads a layout without the engine and speaks of positions or compares
-  schemas. It also needs a flat case in `tests/test_rust_command.py`.
+  `schema/src/rows.rs`. In `lox-rs` `schema-change` calls it as well, while
+  `explain`, `find` and `report` ask the engine about the schema. A command that
+  `lox-rs` gets later needs this check too if it reads a layout without the
+  engine and speaks of positions or compares schemas. It also needs a flat case
+  in `tests/test_rust_command.py`.
 - P3 sets two limits that the owner decides on when he merges. A resolution is
   at most 20 km, as far as a drawing may reach. The name of a frame has 1 to 64
   ASCII letters, digits, dots, `_` or `-` and starts with a letter or digit, so

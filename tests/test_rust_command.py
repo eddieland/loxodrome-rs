@@ -334,6 +334,49 @@ def test_no_command_judges_a_flat_schema(tmp_path: Path) -> None:
     pair.same("replay flat.lox", 2)
     pair.same("--json replay flat.lox", 2)
     assert "Flat maps are not built yet" in rust("replay", "flat.lox", cwd=pair.rust, code=2).stderr
+    for line in ("explain bin.fill/B flat.lox", "report flat.lox --out page.html"):
+        for form in (line, f"--json {line}"):
+            pair.same(form, 2)
+        assert "Flat maps are not built yet" in rust(*line.split(), cwd=pair.rust, code=2).stderr
+    assert not (pair.rust / "page.html").exists()
+
+
+def test_no_command_looks_into_a_flat_schema(tmp_path: Path) -> None:
+    pair = _mill(tmp_path)
+    pair.write("round.toml", (pair.python / "schema.toml").read_bytes())
+    _flat(pair)
+    # Both read the same module here. Python would refuse a source while it builds that.
+    shutil.rmtree(pair.python / "rules")
+    shutil.copytree(pair.rust / "rules", pair.python / "rules")
+    unknown, closed = "cannot say what its positions mean yet", "Flat maps are not built yet"
+    for line, code, words in (
+        ("explain bin.fill/B . --map map.json", 3, closed),
+        ("explain bin.fill/B . --map map.json --rule rules/bin_fill.wasm", 3, closed),
+        ("explain schema.duplicate_id/B/bin/1@id . --map map.json", 3, closed),
+        ("find . Bin", 2, closed),
+        ("find . --words full", 2, closed),
+        ("find . --unused", 2, closed),
+        # One of them would say that nothing changed from one frame to the other.
+        ("schema-change . round.toml", 2, unknown),
+        ("schema-change round.toml .", 2, unknown),
+        ("schema-change round.toml schema.toml", 2, unknown),
+        ("schema-change . .", 2, unknown),
+    ):
+        for form in (line, f"--json {line}"):
+            pair.same(form, code)
+        said = rust(*line.split(), cwd=pair.rust, code=code)
+        assert (
+            f'The schema mill uses the flat frame "mower". {"lox schema-change " if words == unknown else ""}{words}'
+            in (said.stdout + said.stderr)
+        )
+    pair.same("schema-change round.toml round.toml", 0)
+    line = "report . --map map.json --out page.html".split()
+    python = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
+    other = rust(*line, cwd=pair.rust, code=2)
+    assert python.returncode == 2 and closed in other.stderr and not python.stdout and not other.stdout
+    # Python writes the layout first and names that.
+    assert python.stderr.replace("target/try/schema.json", "schema.toml") == other.stderr
+    assert not (pair.python / "page.html").exists() and not (pair.rust / "page.html").exists()
 
 
 @pytest.mark.xdist_group("mill")
