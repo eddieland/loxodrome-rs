@@ -125,7 +125,9 @@ area_ratio: float = area / area
 distance.count()
 bearing(5).count()
 """)
-    result = subprocess.run([sys.executable, "-m", "mypy", "--strict", str(source)], capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, "-m", "mypy", "--no-color-output", "--strict", str(source)], capture_output=True, text=True
+    )
     assert result.returncode == 1
     assert [int(line.split(":")[1]) for line in result.stdout.splitlines() if ": error:" in line] == [
         7,

@@ -79,7 +79,9 @@ def test_type_checkers(tmp_path: Path) -> None:
         source += f"    return {expression}\n"
     file.write_text(source)
     lines = {i for i, line in enumerate(source.splitlines(), 1) if line.strip() in {"return " + e for e in bad}}
-    mypy = subprocess.run([sys.executable, "-m", "mypy", "--strict", file], text=True, capture_output=True)
+    mypy = subprocess.run(
+        [sys.executable, "-m", "mypy", "--no-color-output", "--strict", file], text=True, capture_output=True
+    )
     assert {int(n) for n in re.findall(r"level.py:(\d+): error:", mypy.stdout)} == lines, mypy.stdout
     if pyright := shutil.which("pyright"):
         result = subprocess.run(
