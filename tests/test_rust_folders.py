@@ -194,12 +194,11 @@ def test_both_read_the_same_modules(rules: dict[tuple[str, str], tuple[str, byte
             ["schema-change", "place", "place", "--json"],
         ]
     for line in rnd.sample(lines, 2):
-        python, other = _both(*sides, line, (chosen, is_flat), not is_missing)
+        python, other = _both(*sides, line, (chosen, is_flat))
+        assert python == other, (line, chosen)
         if is_missing and line[0] != "explain":
-            # Python leaves out the rule that it cannot read.
-            assert other == 2, (line, chosen)
-        else:
-            assert python == other, (line, chosen)
+            # There is a rule that nobody can read.
+            assert python == 2, (line, chosen)
         pages = [side / "page.html" for side in sides]
         if line[0] == "report" and python == other and pages[0].exists():
             assert pages[0].read_bytes() == pages[1].read_bytes(), (line, chosen)
@@ -215,10 +214,11 @@ def test_explain_takes_the_rules_of_judge(
     _put(use / "schema.toml", "file", rules["schema", ""][0])
     _put(use / "map.json", "file", MAPS["deep"])
     # What judge takes: the id, and the kind of rule if something can run it.
-    taken: list[tuple[str, str]] = []
+    taken: list[tuple[str, str, str]] = []
     # The id of each file, if anything can tell.
     ids: dict[str, str] = {}
-    left: list[tuple[str, str]] = []
+    left: list[tuple[str, str, str]] = []
+    unread: set[str] = set()
     is_source = False
     is_python = False
     for stem in ("a", "bin_one", "z"):
@@ -243,27 +243,34 @@ def test_explain_takes_the_rules_of_judge(
                 found[ending] = "", ""
                 what = "file" if what == "broken" else what
             _put(use / "rules" / f"{stem}.{ending}", what, data)
+            unread.update({f"place/rules/{stem}.{ending}"} if what != "file" else ())
         if "py" in found:
             is_python = True
-            taken += [found["py"]] if found["py"][0] else []
+            taken += [(*found["py"], stem)] if found["py"][0] else []
         elif "rs" in found or "ts" in found:
             is_source = True
-            taken += [found["wasm"]] if found.get("wasm", ("", ""))[0] else []
+            taken += [(*found["wasm"], stem)] if found.get("wasm", ("", ""))[0] else []
         elif "wasm" in found:
-            left.append(found["wasm"])
+            left.append((*found["wasm"], stem))
         for ending, (name, _) in found.items():
             # Nobody can read Rust or TypeScript, but its own module says what it is.
             is_foreign = ending in ("rs", "ts")
             ids[f"place/rules/{stem}.{ending}"] = found.get("wasm", ("", ""))[0] if is_foreign else name
     if not is_source and not is_python:
-        taken = [(name, kind) for name, kind in left if name]
-    same = [kind for name, kind in taken if name == "one"]
+        taken = [one for one in left if one[0]]
+    same = [kind for name, kind, _ in taken if name == "one"]
+    # Another file with this id did not give the answer.
+    answers = {f"place/rules/{stem}" for name, _, stem in taken if name == "one"}
     context = sorted(file.name for file in (use / "rules").glob("*"))
     if len(same) > 1 or not ids:
         expected = 2, None
     else:
         expected = 0, {"plain": "finding", "low": "pass"}.get(same[0] if same else "", "unknown_rule")
-    unseen = sorted(file for file, name in ids.items() if not name or (name == "one" and not same))
+    unseen = sorted(
+        file
+        for file, name in ids.items()
+        if not name or file in unread or (name == "one" and file.rpartition(".")[0] not in answers)
+    )
     line = ["explain", "bin.one/A", "place", "--map", "place/map.json", "--json"]
     for program in (LOX, RUST):
         done = _run(program, tmp_path, line)

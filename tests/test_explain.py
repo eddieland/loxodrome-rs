@@ -223,7 +223,7 @@ def left(*names: str) -> str:
     it, one = ("it", "it") if len(names) == 1 else ("them", "one")
     files = ", ".join(f"rules/{name}" for name in names)
     why = f"Left out: {files}. This answer says nothing about {it}, and {one} may be a rule with this id."
-    foreign = any(name.endswith((".rs", ".ts")) for name in names)
+    foreign = any("not compiled" in name for name in names)
     return why + (" Compile Rust or TypeScript with make in a checkout.\n" if foreign else "\n")
 
 
@@ -234,9 +234,9 @@ def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
     (rules / "bin_low.ts").write_text('// Stricter than `bin.fill`\nexport default rule({ id: "bin.low" });\n')
     for chosen in ((), ("--rule", "rules/bin_fill.py")):
         said = lox(0, *BIN, *chosen)
-        assert said.startswith("Finding") and said.count(f"\nWarning · {left('bin_low.ts')}") == 1
+        assert said.startswith("Finding") and said.count(f"\nWarning · {left('bin_low.ts (not compiled)')}") == 1
     found = json.loads(lox(0, *form))["left_out"]
-    assert found == {"files": ["rules/bin_low.ts"], "why": left("bin_low.ts").strip()}
+    assert found == {"files": ["rules/bin_low.ts"], "why": left("bin_low.ts (not compiled)").strip()}
     # The id of this one is a constant from elsewhere, and its limit would find B.
     (rules / "bin_low.ts").unlink()
     (rules / "bin_fill.py").unlink()
@@ -245,14 +245,14 @@ def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
     (rules / "z.ts").write_text('export default rule({ id: "bin.fill" });\n')
     shutil.copy(bins / "m900.wasm", rules / "z.wasm")
     said = lox(0, *BIN, "--html", "page.html")
-    assert said.startswith("Pass") and said.count(left("a.ts")) == 1
-    assert Path("page.html").read_text().count(left("a.ts").strip()) == 1
+    assert said.startswith("Pass") and said.count(left("a.ts (not compiled)")) == 1
+    assert Path("page.html").read_text().count(left("a.ts (not compiled)").strip()) == 1
     assert json.loads(lox(0, *form))["left_out"]["files"] == ["rules/a.ts"]
     # With no module at all no rule is known, and that is no pass either.
     (rules / "z.wasm").unlink()
     said = lox(0, *BIN)
     assert said.startswith("Unknown rule") and "This is not a pass." in said
-    assert left("a.ts", "z.ts") in said
+    assert left("a.ts (not compiled)", "z.ts (not compiled)") in said
     assert "use make explain in a checkout" in lox(2, *BIN, "--rule", "rules/a.ts")
 
 
@@ -260,6 +260,7 @@ def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
 def test_a_module_without_an_id_is_no_module(bins: Path, fault: str) -> None:
     rules = Path("rules")
     text = {"empty": b"", "cut off": (bins / "m800.wasm").read_bytes()[:300], "no rule": b"\0asm\1\0\0\0"}
+    why = "no id" if fault in text else "cannot be read"
 
     def broken(file: Path) -> None:
         file.unlink(missing_ok=True)
@@ -274,19 +275,19 @@ def test_a_module_without_an_id_is_no_module(bins: Path, fault: str) -> None:
     broken(rules / "z.wasm")
     for chosen in ((), ("--rule", "rules/a.wasm")):
         said = lox(0, *BIN, *chosen)
-        assert said.startswith("Pass") and said.count(left("z.ts", "z.wasm")) == 1
+        assert said.startswith("Pass") and said.count(left("z.ts (not compiled)", f"z.wasm ({why})")) == 1
     # The same without any source, where the module is all there is.
     (rules / "a.ts").rename("a.ts")
     (rules / "z.ts").unlink()
     said = lox(0, *BIN)
-    assert said.startswith("Pass") and said.count(left("z.wasm")) == 1
+    assert said.startswith("Pass") and said.count(left(f"z.wasm ({why})")) == 1
     # It does not stand in the way of a rule in Python.
     (rules / "z.wasm").unlink()
     Path("a.ts").rename(rules / "a.ts")
     broken(rules / "a.wasm")
     (rules / "z.py").write_text(LIDS.replace("LIMIT", "800"))
     said = lox(0, *BIN)
-    assert said.startswith("Finding") and said.count(left("a.ts", "a.wasm")) == 1
+    assert said.startswith("Finding") and said.count(left("a.ts (not compiled)", f"a.wasm ({why})")) == 1
 
 
 @pytest.mark.parametrize("ending", ["ts", "rs", "py"])
@@ -312,7 +313,7 @@ def test_a_source_that_nobody_can_read_is_named(bins: Path, ending: str, fault: 
     for chosen in ((), ("--rule", "rules/a.wasm")):
         done = subprocess.run([*run, *BIN, *chosen], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
-        assert done.stdout.startswith("Pass") and done.stdout.count(left(file.name)) == 1
+        assert done.stdout.startswith("Pass") and done.stdout.count(left(f"{file.name} (cannot be read)")) == 1
 
 
 @pytest.mark.parametrize(
@@ -334,7 +335,7 @@ def test_a_rule_in_python_that_does_not_load_is_named(bins: Path, fault: str) ->
         for chosen in ((), ("--rule", "rules/a.py")):
             done = subprocess.run([LOX, *BIN, *chosen], capture_output=True, text=True)
             assert done.returncode == 0 and done.stdout.startswith("Pass"), done.stderr
-            assert done.stdout.count(left("z.py")) == 1
+            assert done.stdout.count(left("z.py (not loaded)")) == 1
             assert "rules/z.py: left out: rules/z.py" in done.stderr
     # One before the rule does not stop the call, and alone it is no pass.
     broken.rename("rules/_.py")
@@ -373,7 +374,7 @@ def test_a_source_that_make_cannot_build_is_named(bins: Path, monkeypatch: pytes
     assert result["status"] == "pass"
     assert result["left_out"] == {
         "files": ["rules/z.rs"],
-        "why": "Left out: rules/z.rs. This answer says nothing about it, and it may be a rule with this id.",
+        "why": "Left out: rules/z.rs (not compiled). This answer says nothing about it, and it may be a rule with this id.",
     }
     # Alone the error of the build stands, or without settings beside it the rule is unknown.
     Path("rules/a.rs").unlink()

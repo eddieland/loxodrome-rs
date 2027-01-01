@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::envelope::{Answer, problem};
 use crate::explain::{limits, list};
+use crate::files::Files;
 use crate::folder::join;
 use crate::format::{Format, Mode};
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
@@ -34,7 +35,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     },
   );
   let files = if std::path::Path::new(&old).is_dir() {
-    rules(&old)?
+    rules(&old, &Files::of(&old)?)?
   } else {
     Vec::new()
   };
