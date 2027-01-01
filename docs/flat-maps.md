@@ -40,12 +40,14 @@ survey good to 2 cm still needs that room in its limits.
 ### Tolerances
 
 Three allowances assume the grid of longitude and latitude. Three more do not.
+All of them stand in [`Space`](../engine/src/space.rs). The links lead to
+where each is used.
 
 | Allowance | Now | On a flat map |
 | --- | --- | --- |
-| [A line that runs back on itself](../engine/src/meet.rs) (`RETRACE_UM`) | 100 µm | follows the resolution |
-| [Nearly tied places](../engine/src/measure.rs) (`PIN_TIE_UM`) | 320 µm | follows the resolution |
-| [A pin beside its line](../engine/src/session/geometry.rs) (`GRID_UM`) | 200 µm | follows the 1 µm grid |
+| [A line that runs back on itself](../engine/src/meet.rs) (`retrace_um`) | 100 µm | follows the resolution |
+| [Nearly tied places](../engine/src/measure.rs) (`pin_tie_um`) | 320 µm | follows the resolution |
+| [A pin beside its line](../engine/src/session/geometry.rs) (`grid_um`) | 200 µm | follows the 1 µm grid |
 | [A length that ends at a drawn point](../engine/src/geometry.rs) (`ROUNDING_UM`) | 1 µm | stays |
 | [A pin that an example expects](../engine/src/example.rs) (`NEAR_UM`) | 2 mm | stays, because examples are drawn in micrometres |
 | [Room for the curve of the Earth](../engine/src/nearby.rs) (`CURVATURE`) | grows with the distance | not needed, and harmless because it only adds candidates |
