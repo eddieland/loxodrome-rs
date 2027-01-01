@@ -16,7 +16,7 @@ from pathlib import Path
 from loxodrome.rules import core
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.left import left_out, module_id
+from loxodrome.rules.files import Files, module_id
 from loxodrome.rules.load import shared
 
 from .data import Record, snapshot
@@ -27,6 +27,7 @@ def write(
     use: Path,
     layout: Path,
     rows: Path,
+    table: Files,
     rules: list[Path],
     modules: list[Path],
     flags: list[str],
@@ -41,14 +42,17 @@ def write(
     louvre.check_options(args)
     inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
     separate(args.out, use, rules + modules, inputs, "report")
-    stopped, old, ids = _shared(use, rules, modules)
-    aside = {entry["file"] for entry in stopped} | old
+    for module in modules:
+        # The host would name it after the work.
+        module.read_bytes()
+    stopped, ids = _shared(table, rules, modules)
+    aside = {entry["file"] for entry in stopped}
     for entry in stopped:
         print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
-    left = left_out(use, ids, set(ids.values()))
+    left = table.left_out(ids)
     if left:
         print("Warning · " + left["why"], file=sys.stderr)
-    modules = [module for rule, module in zip(rules, modules, strict=True) if str(rule) not in aside]
+    modules = [module for rule, module in zip(rules, modules, strict=True) if rule in ids and str(rule) not in aside]
     files = [*flags, "--", *map(str, [layout, rows, *modules, *measures])]
     saved = _read(args.report) if args.report else None
     passes = "passed" in saved if saved is not None else args.record_passes
@@ -79,17 +83,14 @@ def write(
     return _finish(args, data, run)
 
 
-def _shared(use: Path, rules: list[Path], modules: list[Path]) -> tuple[list[Record], set[str], dict[Path, str]]:
-    """Rules that share an id, as judge sets them aside, old modules of a rule that judge takes, and all ids."""
-    from loxodrome.rules.build import judged
-
-    ids = {rule: name for rule, module in zip(rules, modules, strict=True) if (name := module_id(module))}
-    taken = set(judged(use).values())
-    names = {name for rule, name in ids.items() if rule in taken}
-    old = {rule for rule, name in ids.items() if rule not in taken and name in names}
-    reasons = shared({rule: name for rule, name in sorted(ids.items()) if rule not in old})
-    stopped = [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())]
-    return stopped, set(map(str, old)), ids
+def _shared(table: Files, rules: list[Path], modules: list[Path]) -> tuple[list[Record], dict[Path, str]]:
+    """Rules that share an id, as judge sets them aside, and the ids of all but the old modules of a rule here."""
+    ids = {rule: module_id(module) or "" for rule, module in zip(rules, modules, strict=True)}
+    taken = set(table.taken().values())
+    names = {ids[rule] for rule in ids if rule in taken} - {""}
+    ids = {rule: name for rule, name in ids.items() if rule in taken or name not in names}
+    reasons = shared({rule: name for rule, name in sorted(ids.items()) if name})
+    return [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())], ids
 
 
 def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) -> int:
@@ -185,6 +186,7 @@ def _read(file: Path) -> Record:
                 raise SchemaError("This report is a page. Save lox judge with --json --full first.")
             saved.pop("cli", None)
             saved.pop("unmeasured", None)
+            saved.pop("left_out", None)
             return saved
     except ValueError:
         pass

@@ -1,7 +1,7 @@
 //! A schema as `find` and `schema-change` look at it: inherited columns by
 //! table and by slot, and the rules that were built for it.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
@@ -11,7 +11,8 @@ use serde_json::{Map, Value, json};
 
 use crate::Failure;
 use crate::explain::list;
-use crate::folder::{self, join, rules_in};
+use crate::files::{Files, listed};
+use crate::folder::join;
 use crate::spelling::{Dump, read_file, truthy};
 
 /// Column types that hold a drawing.
@@ -219,9 +220,9 @@ pub fn possible(column: &Value, words: &[Value]) -> bool {
 }
 
 /// Modules of a folder that hold rules, or the refusal of a source.
-pub fn rules(folder: &str) -> Result<Vec<String>, String> {
-  let rules = join(folder, "rules");
-  let (modules, mut sources) = rules_in(&rules)?;
+pub fn rules(folder: &str, files: &Files) -> Result<Vec<String>, String> {
+  let modules = &files.modules;
+  let mut sources = files.sources.clone();
   sources.retain(|file| !modules.contains(&beside(file, "wasm")));
   let is_rule = |file: &&String| file.ends_with(".py") || Path::new(&beside(file, "toml")).is_file();
   if let Some(source) = sources.iter().find(is_rule) {
@@ -232,10 +233,11 @@ pub fn rules(folder: &str) -> Result<Vec<String>, String> {
   }
   if modules.is_empty() && !sources.is_empty() {
     return Err(format!(
-      "{rules} has sources but no matching rule settings in @rule or .toml"
+      "{} has sources but no matching rule settings in @rule or .toml",
+      join(folder, "rules")
     ));
   }
-  Ok(modules)
+  Ok(modules.clone())
 }
 
 pub fn beside(file: &str, ending: &str) -> String {
@@ -261,12 +263,12 @@ pub fn sections(
   } else {
     Ok(schema.layout.to_string())
   };
-  let mut measures: Vec<Vec<u8>> = folder::files(&join(&schema.folder, "measures"), "wasm")?
+  let mut measures: Vec<Vec<u8>> = listed(&join(&schema.folder, "measures"), "wasm")?
     .iter()
     .map(read)
     .collect::<Result<_, _>>()?;
   measures.extend_from_slice(extra);
-  let mut ids = HashSet::new();
+  let mut ids: HashMap<String, &String> = HashMap::new();
   let mut found = Vec::new();
   for file in files {
     let module = read(file)?;
@@ -287,10 +289,10 @@ pub fn sections(
     };
     let section = one().map_err(|error| format!("{file}: {error}"))?;
     let id = text(&section["rule"]["id"]).to_owned();
-    if ids.contains(&id) {
-      return Err(format!("two rules are called {id}").into());
+    if let Some(other) = ids.get(&id) {
+      return Err(format!("two rules are called {id}: {other}, {file}").into());
     }
-    ids.insert(id);
+    ids.insert(id, file);
     found.push((file.clone(), section));
   }
   Ok(found)

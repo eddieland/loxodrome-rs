@@ -177,11 +177,14 @@ Replay compares answers. Explain diagnoses a key even when it failed a limit.
 If several rules share an id, judge and report set all of them aside with
 exit 1. Explain exits 2 and names the files, unless `--rule` chooses one.
 Beside sources a compiled module in `rules/` counts only for the Rust or
-TypeScript rule of the same name. Judge and explain ignore any other.
-Explain, find and report name each file in `rules/` that their answer says
-nothing about, as [explain describes](explain.md#left-out). That sets no exit
-code. Even if it leaves no rule at all explain exits 0, where 0.1.1 had 2.
-A script reads `status` and `left_out` in the JSON instead.
+TypeScript rule of the same name. Judge and explain take no other.
+Judge, explain, find and report name each file in `rules/` that their answer
+says nothing about, as [explain describes](explain.md#left-out). That sets no
+exit code. Even if it leaves no rule at all explain exits 0, where 0.1.1 had 2.
+A script reads `status` and `left_out` in the JSON instead. If `rules/` cannot
+be read there is no answer and the exit code is 2. Judge sets a rule in Python
+aside with exit 1 if it cannot be read or built. It refuses Rust and TypeScript
+without make, a link to nothing included, with exit 2.
 
 ## Design references
 
