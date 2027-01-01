@@ -72,6 +72,8 @@ They count calls even when the compiler would produce identical bytes.
 | Change a helper, including one used for examples | Rules using that helper |
 | Edit the schema or install a new measurement edition | Rules in that folder |
 | Replace the compiler, change a tool version, a Cargo setting or a variable it reads, or edit a shared crate | Rules using that toolchain |
+| Edit a file that a `build.rs` reads, or any other file in Cargo's list that is no rule | Rust rules in that folder |
+| Anything that Cargo's list leaves open, see [what the key holds](wiki/Rust-and-TypeScript.md#rebuilding-a-folder) | Those rules, each time |
 | Damage a module, its stamp or its dependency list | That module |
 | Move a swing on the map or change a limit in the run profile | None |
 
@@ -82,13 +84,13 @@ independent rule in a hundred leaves 99 modules untouched.
 
 | `lox compile --make` of 100 rules, in seconds | Python | Rust | TypeScript |
 | --- | ---: | ---: | ---: |
-| Unchanged, `f1583e9` | 0.99 | 120 | 65 |
-| Unchanged, now | 1.05 | 0.33 | 0.41 |
-| One edit, `f1583e9` | 1.01 | 123 | 62 |
-| One edit, now | 1.04 | 1.96 | 0.69 |
+| Unchanged, `4584785` | 0.98 | 123 | 61 |
+| Unchanged, now | 1.11 | 0.46 | 0.54 |
+| One edit, `4584785` | 1.05 | 123 | 61 |
+| One edit, now | 1.12 | 1.97 | 0.86 |
 
-These are medians on four CPUs, both versions in turns. Python has seven runs
-of each. Rust and TypeScript have two of the old version and six of the new.
+These are medians on four CPUs. Python has five runs of each version in turns.
+Rust and TypeScript have two of the old version and seven of the new.
 
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local

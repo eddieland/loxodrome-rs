@@ -126,9 +126,17 @@ class Inputs:
         return self._key([self._asked(shared)], [self.use / "schema.toml", *self._words, *shared]).text
 
     def _asked(self, files: Iterable[Path]) -> dict[str, object]:
-        for path in set(files) - self._environment.keys():
-            self._environment[path] = _variables(path)
-        return {str(path): asked for path in files if (asked := self._environment[path])}
+        asked = {}
+        for path in files:
+            if path not in self._environment:
+                self._environment[path] = _variables(path, self._given)
+            if found := self._environment[path]:
+                asked[str(path)] = found
+        return asked
+
+    @cached_property
+    def _given(self) -> dict[bytes, str]:
+        return {os.fsencode(name): value for name, value in environment().items()}
 
     def _key(self, parts: list[object], files: Iterable[Path]) -> Key:
         paths = frozenset(files)
@@ -258,11 +266,11 @@ def _code(path: Path) -> str:
     return text if "/*" in text else re.sub(r"(?m)^\s*//.*$", "", text)
 
 
-def _variables(path: Path) -> object:
+def _variables(path: Path, given: dict[bytes, str]) -> object:
     """A constant in one file can name the variable that another one reads, so take all that stand there."""
     data = path.read_bytes() if path.is_file() else b""
     if re.search(rb'env!\s*[({\[]\s*[^"\s]|\bvars(?:_os)?\s*\(', data):
         return _unknown()
-    there = {name: value for name, value in environment().items() if os.fsencode(name) in data}
+    there = [name for name in given if name in data]
     words = set(re.findall(rb"\w+", data)) if there else set()
-    return {name: value for name, value in there.items() if os.fsencode(name) in words}
+    return {os.fsdecode(name): given[name] for name in there if name in words}
