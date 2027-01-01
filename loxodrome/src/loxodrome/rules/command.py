@@ -187,6 +187,21 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
+    from loxodrome.rules.shadow.display import PROMISE, WORDS
+
+    shadow = commands.add_parser(
+        "shadow",
+        help=COMMANDS["shadow"][0],
+        description=COMMANDS["shadow"][0],
+        epilog=f"{PROMISE}\nEach line is a change, a key, then the active and the candidate side.\n{WORDS}",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    shadow.add_argument("active", type=Path, metavar="ACTIVE", help="folder whose judgement sets the exit code")
+    shadow.add_argument("candidate", type=Path, metavar="CANDIDATE", help="folder to try alongside it")
+    shadow.add_argument("--map", required=True, type=Path, metavar="MAP", help="one JSON map for both folders")
+    shadow.add_argument("--html", type=Path, metavar="FILE", help="write an offline comparison page")
+    shadow.add_argument("--json", action="store_true", help="include both reports and the comparison")
+    shadow.add_argument("--text", action="store_true", help="print the comparison by key")
     replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
     replay.add_argument("file", type=Path, metavar="FILE")
     replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
@@ -221,6 +236,7 @@ def _options(name: str, parser: argparse.ArgumentParser) -> None:
 
 def _guide(name: str, parser: argparse.ArgumentParser) -> None:
     codes = {
+        "shadow": "3 active map refusal, 1 active stop, 4 active findings",
         "judge": "3 refused map, 1 stopped, 4 findings",
         "report": "5 failed publish, 3 refused map, 1 stopped, 4 findings",
         "watch": "3 refused map, 1 stopped",
@@ -256,6 +272,9 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
             "Load now in bash or zsh (after compinit): source <(lox completion bash --text)\n"
             "Use zsh in place of bash, or lox completion fish --text | source.\n"
         )
+    if name == "shadow":
+        examples = "Examples with two trusted rule folders"
+        prefix = f"{parser.epilog}\nOnly the active judgement sets the exit code.\n"
     if name == "watch":
         prefix = f"{parser.epilog}\nJSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":
@@ -300,6 +319,10 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules.upgrade import run as apply_edits
 
         return apply_edits(given.use, given.write, given.result if given.structured else None)
+    if given.command == "shadow":
+        from loxodrome.rules import shadow
+
+        return shadow.run(given)
     if given.command == "replay":
         from loxodrome.rules import keep
 
