@@ -1,31 +1,37 @@
-"""Compare an installed release with an installed candidate where tests/same_answers.py does not look.
+"""Compare the answers of this checkout with those of the last release, where tests/same_answers.py does not look.
 
-    python3 tests/since_release.py OLD_PYTHON NEW_PYTHON [--maps 200] [--first 0]
+    make since-release
 
-Each argument is the Python of an environment with one wheel and pyarrow. Both judge the Python rules of tests/park
-on the same random maps and the lines are compared byte for byte: whole judgements, live edits, replays and Arrow
-tables longer than one block. Each side also checks itself:
+It takes the last stable release from PyPI with uv. Both judge the Python rules of tests/park on the same random maps:
+whole, after live edits, without some facts, in a kept run, and from Arrow tables longer than one block.
+It takes about 55 seconds on four cores once the checkout is built.
 
-* After a live edit the answers are those of a fresh judgement.
-* A kept run replays to the same answer.
-* Without some facts, a key that failed is found again or its rule has a gap there. It never passes or goes unnamed.
+* `differs` means that the two answers are not the same, byte for byte. If nobody meant that, find the commit and
+  repair it. If it was meant, say so in docs/rule-changes.md and add it to EXPECTED below.
+* `failed` means that this checkout contradicts itself, and it says whether the release does so too. A live edit
+  gives other answers than a fresh judgement, a kept run replays to another answer, or a key that failed passes or
+  goes unnamed without some facts, where its rule should have a gap.
 
-It prints the first lines that differ and every check that failed. The exit code is 1 if there is any.
-With 200 maps it takes about 50 seconds on four cores.
+The exit code is 1 if anything failed or differs without being expected.
 """
 
 import argparse
 import contextlib
 import json
 import random
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 from collections import Counter
 from copy import deepcopy
+from importlib import import_module
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
+
+import loxodrome
 
 ROOT = Path(__file__).resolve().parent.parent
 TURN, POLE = 180_000_000_000, 90_000_000_000
@@ -41,6 +47,14 @@ HOMES = [
 STEPS = [0, 1, 2, 4491, 4492, 8983, 8984, 13474, 17966, 26949]
 KEPT = ["slide.gap", "frame.posts", "post.near", "chute.band"]
 SHOWN = 5
+# The differences from a release that were meant. Each has the kind of line, the text in it that may differ, and the
+# reason. The rest of the line still has to be the same. An entry counts only against its own release.
+EXPECTED = {
+    "0.2.0": [
+        ("edit", r'"about": "[^"]*", "cause": "schema.missing_target/', "a gap names the first missing link"),
+        ("arrow", r"row \d+: (longitude|latitude) outside .*", "a refusal names a row of the first bad block"),
+    ],
+}
 Rows = dict[str, Any]
 
 
@@ -149,14 +163,14 @@ def let_go(finding: Rows, rows: Rows, out: Any) -> bool:
     )
 
 
-def side(first: int, count: int) -> None:
-    """Answer everything with the wheel of this Python, one line each."""
-    import pyarrow as pa
+def side(count: int) -> None:
+    """Answer everything with the loxodrome of this Python, one line each."""
+    pa = import_module("pyarrow")  # Only the environment of make since-release has it.
     from loxodrome.ext.tables import Table, open_map
     from loxodrome.rules import core, load
+    from loxodrome.rules.errors import SchemaError
     from loxodrome.rules.run import Judge, Live, Map
 
-    assert Path(load.__file__).is_relative_to(sys.prefix), "Install the wheel in the environment of this Python"
     use = load.Use(ROOT / "tests/park")
     rules = [rule for rule in use.rules if not rule.refused]
     judges = [Judge(use.schema, rule) for rule in rules]
@@ -164,10 +178,15 @@ def side(first: int, count: int) -> None:
     def tell(name: str, said: object) -> None:
         print(name, json.dumps(said, default=str), sep="\t")
 
-    def verdicts(out: Any) -> list[list[str]]:
-        found = [[f["key"], f.get("measured"), f.get("at")] for f in out.findings if not f["key"].startswith("schema.")]
-        rest = out.gaps, out.passed or [], out.skipped or []
-        return [sorted(json.dumps(x, sort_keys=True) for x in part) for part in (found, *rest)]
+    print(version("loxodrome"))
+    tell("0 rules", [rule.rule.id for rule in rules])
+
+    def verdicts(out: Any) -> list[Any]:
+        found = [
+            {k: f.get(k) for k in ["key", "measured", "at"]} for f in out.findings if not f["key"].startswith("schema.")
+        ]
+        parts = [*found, *out.gaps, *(out.skipped or [])]
+        return [sorted(parts, key=lambda x: (x["key"], json.dumps(x, sort_keys=True))), sorted(out.passed or [])]
 
     def judge(rows: Rows) -> Any:
         with contextlib.closing(Map.of_rows(use.schema, rows)) as on:
@@ -186,7 +205,7 @@ def side(first: int, count: int) -> None:
                 args = ["--kinds", use.schema.module.__name__, str(rule.file), str(about), str(wasm), str(rule.times)]
                 assert core.command("compile", args) == 0
                 modules.append((rule.rule.id, wasm.read_bytes(), None, ""))
-    for n in range(first, first + count):
+    for n in range(count):
         r = random.Random(n)
         rows = random_map(r)
         whole, out = judge(rows)
@@ -201,7 +220,7 @@ def side(first: int, count: int) -> None:
         tell(f"{n} kept", run.output(False))
         same, text, *_ = run.replay()
         if not same:
-            tell(f"{n} kept check", text.split(" engine (")[0])
+            tell(f"{n} kept check", text.split(". ")[0])
         with contextlib.closing(Map.of_rows(use.schema, rows)) as on:
             live = Live(on, rules, record_passes=True, record_skips=True)
             for i in range(4):
@@ -214,7 +233,7 @@ def side(first: int, count: int) -> None:
                 on.use()
             for j in live.judges:
                 j.close()
-    for n in range(first, first + max(1, count // 10)):
+    for n in range(max(1, count // 10)):
         r = random.Random(n)
         spots = [[i % 90 * 1e-5, i // 90 * 1e-5] for i in range(8193 + r.randrange(9000))]
         for _ in range(n % 5):
@@ -230,48 +249,61 @@ def side(first: int, count: int) -> None:
                 ) as on:
                     near = next(j for j in judges if j.rule.rule.id == "post.near")
                     tell(f"{n} arrow {recover}", [on.findings, vars(near.all())])
-            except Exception as wrong:
-                tell(f"{n} arrow {recover}", [type(wrong).__name__, str(wrong)])
+            except SchemaError as wrong:
+                tell(f"{n} arrow {recover}", str(wrong))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("old", type=Path)
-    parser.add_argument("new", type=Path)
     parser.add_argument("--maps", type=int, default=200)
-    parser.add_argument("--first", type=int, default=0)
     args = parser.parse_args()
-    command = ["-B", "-c", f"from tests.since_release import side; side({args.first}, {args.maps})"]
+    if not Path(loxodrome.__file__ or "").is_relative_to(ROOT):
+        sys.exit("This Python has another loxodrome than the checkout. Run make since-release.")
+    here = f"{sys.version_info.major}.{sys.version_info.minor}"
+    uv = ["uv", "run", "-q", "--isolated", "--no-project", "--python", here, "--refresh-package", "loxodrome"]
+    sides = [[*uv, "--with", "loxodrome[arrow]", "python"], [sys.executable]]
     with tempfile.TemporaryDirectory() as tmp:
-        files = [Path(tmp, name) for name in ["old", "new"]]
+        files = [Path(tmp, name) for name in ["release", "checkout"]]
         runs = []
-        for python, to in zip([args.old, args.new], files):
-            with to.open("w") as out:
-                runs.append(subprocess.Popen([python.absolute(), *command], stdout=out, cwd=ROOT))
+        for python, file in zip(sides, files):
+            with file.open("w") as out:
+                command = [*python, "-B", "-c", f"from tests.since_release import side; side({args.maps})"]
+                runs.append(subprocess.Popen(command, stdout=out, cwd=ROOT))
         if any([run.wait() for run in runs]):
             return 2
-        old, new = (dict(line.split("\t", 1) for line in file.open()) for file in files)
+        texts = [file.read_text().splitlines() for file in files]
+    release = texts[0][0]
+    print(f"Release {release} from PyPI and this checkout")
+    old, new = (dict(line.split("\t", 1) for line in lines[1:]) for lines in texts)
     count: Counter[str] = Counter()
+    expected = EXPECTED.get(release, [])
+
+    def show(what: str, text: str) -> None:
+        count[what] += 1
+        if count[what] <= SHOWN:
+            print(f"{what}: {text}")
+
     for name in old | new:
         kind = name.split()[1]
         a, b = old.get(name, ""), new.get(name, "")
         if name.endswith("check"):
-            for who, said in [("old", a), ("new", b)]:
-                if said:
-                    what = f"{kind}: failed checks, {who}"
-                    count[what] += 1
-                    if count[what] <= SHOWN:
-                        print(f"{who}: {name}: {said.rstrip()}")
+            if b:
+                show("failed", f"{name}: {b} ({f'{release} too' if a else f'not in {release}'})")
             continue
-        count[kind] += 1
-        if a != b:
-            what = f"{kind}: differ"
-            count[what] += 1
-            if count[what] <= SHOWN:
-                at = max(0, next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), 0) - 80)
-                print(f"differs: {name}\n  old: {a[at : at + 240].rstrip()}\n  new: {b[at : at + 240].rstrip()}")
-    print(*(f"{k}: {v}" for k, v in sorted(count.items())), sep="\n")
-    return int(any(":" in k for k in count))
+        count[f"{kind} compared"] += 1
+        if a == b:
+            continue
+        for what, varies, why in expected:
+            if what == kind and re.sub(varies, "", a) == re.sub(varies, "", b):
+                count[f"{kind} differs as expected, {why}"] += 1
+                break
+        else:
+            at = max(0, next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), 0) - 80)
+            show("differs", f"{name}\n  release:  {a[at : at + 240]}\n  checkout: {b[at : at + 240]}")
+    print(*(f"{v} {k}" for k, v in sorted(count.items())), sep="\n")
+    if bad := count["failed"] + count["differs"]:
+        print("What `failed` and `differs` mean, and what to do, stands at the top of tests/since_release.py.")
+    return int(bad > 0)
 
 
 if __name__ == "__main__":
