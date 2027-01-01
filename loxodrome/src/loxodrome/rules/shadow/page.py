@@ -10,11 +10,11 @@ from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.report import _hash
 
 from .compare import Record
-from .display import labels, notices, review_lines
+from .display import labels, notices
 
 
 def page(result: Record, name: str, status: int) -> str:
-    """Use the same observations, coverage warnings and allowances as the terminal."""
+    """Use the same observations, and coverage warnings as the terminal."""
     style = palette(automatic=True) + Path(__file__).with_name("page.css").read_text(encoding="utf-8")
     title = escape(name)
     body = [
@@ -38,9 +38,6 @@ img-src data:; style-src {_hash(style)}">
         body.append(f"<p>{counts}</p>")
         for line in notices(role, report):
             body.append(f'<p class="issue">{escape(line)}</p>')
-        if "review" in result:
-            for line in review_lines(role, result["review"][role]):
-                body.append(f"<p>{escape(line.strip().removeprefix(role + ' · '))}</p>")
         body.append("</section>")
     body.append("</div>")
     if result["changes"]:

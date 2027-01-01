@@ -41,7 +41,6 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         parser = commands.add_parser(name, help=help, description=help)
         parser.set_defaults(structured=False, force_text=False)
         if name == "judge":
-            parser.add_argument("--accepted", type=Path, metavar="FILE", help="count only unaccepted findings")
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
             parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")

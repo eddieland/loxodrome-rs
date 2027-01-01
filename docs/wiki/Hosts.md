@@ -34,10 +34,6 @@ The two builds can have the same rule id. Each report retains its own
 builds, passes, skips and trial results. Only the active judgement sets
 the exit after setup. A gap or a missing key cannot establish a pass.
 
-On shadow and judge, `--accepted FILE` applies a reviewed list after the
-host has returned its full answer. It can clear exit 4 when the list
-accounts for every regular finding. No allowance changes a kept run.
-
 ## Checked pieces
 
 Read [[Judging in pieces]] first for ownership, missing rows and the native fuel limit. The [engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) plans one JSON snapshot, including its [coverage claim](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage). Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. The rule source stays the same.

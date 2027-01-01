@@ -55,11 +55,7 @@ lox shadow park candidate --map park.json --html comparison.html
 lox shadow park candidate --map park.json --json
 ```
 
-To [accept specific findings](results.md#count-only-findings-outside-a-reviewed-list),
-pass `--accepted FILE` to shadow or judge. A worse reading counts again.
-With this option, either position of `--json` includes CLI metadata.
-Read `cli.review.outstanding` on judge and `review.active.outstanding` on
-shadow. Shadow always returns the full comparison. Check `incomplete`
+Shadow always returns the full comparison. Check `incomplete`
 and inspect each report's gaps, missing tables, stops and trials.
 
 ## Completion for the current shell
@@ -183,7 +179,7 @@ This field belongs to the command. Kept evidence and host comparisons omit it.
 | 1 | Failed check, build, comparison, search or rule. Inspect stopped rules and examples. |
 | 2 | Bad invocation, setup failure or incomplete fuzz search. |
 | 3 | Refused map on judge, report, watch or explain, or the active side of shadow. |
-| 4 | Active findings on judge, shadow or report, including warnings. Reviewed allowances on judge and shadow apply first. |
+| 4 | Active findings on judge, shadow or report, including warnings. |
 | 5 | Report publication failed. The offline file remains. |
 | 130 | Interrupted. |
 

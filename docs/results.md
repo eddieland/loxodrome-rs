@@ -79,52 +79,6 @@ A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
 Identical pass groups take no line. Check both sides for missing tables,
 unmeasured rules and absent columns even when there are no keys to list.
 
-### Count only findings outside a reviewed list
-
-Write `accepted.toml` by hand and review its changes with the rules.
-For example, slide B names P twice. Accept both occurrences up to the
-observed 1493 mm against the 500 mm maximum.
-
-```toml
-[[accepted]]
-key = "post.near/B/P"
-limit = { name = "max_gap_mm", value = 500, unit = "mm" }
-reading = 1493
-count = 2
-```
-
-```sh
-lox shadow park candidate --map park.json --accepted accepted.toml --json
-lox judge park --map park.json --accepted accepted.toml --json
-```
-
-The list applies independently to each side. The full comparison and both
-judge reports stay intact. Read `review.active` and `review.candidate` for
-`accepted` and `outstanding` findings and `unused` allowances. Only an
-outstanding regular finding on the active side gives exit 4. Stops and
-refusals still take precedence. The command never updates the list.
-
-With one folder, `lox judge --accepted` applies the same test. Read
-`cli.review.outstanding` in JSON or use `--text` for the remaining list.
-The original `findings` stay in the report. Both spellings of `--json`
-give CLI metadata with this option. A kept run records the full judgement
-without the allowances. Review needs the report in memory, so omit `--spill`.
-
-* Copy the exact escaped key, limit name and value, and the finding's unit
-  (empty string for a count). Include any nonempty `where` and any
-  `comparison`, `break_at` or `round_to` fields from the limit.
-* A third occurrence, 1494 mm, a different limit or a changed unit needs
-  review. A reading of 995 mm still fits. Below a minimum, a smaller
-  reading is worse. Each allowance covers only its side of the limit.
-  Match the worst readings first, regardless of row order.
-* For a decision without a number, give `limit = "decision"` and copy the
-  literal reason into `reading`. Schema findings always count.
-* For a band include `upper` in the limit. For a bound add the finding's
-  `bound` to the limit. Copy any `certain = false` or nonempty `alternatives`
-  too. In these cases only the exact reading matches. No entry covers a gap.
-* Use a positive integer count. Combine duplicate entries. Use
-  `accepted = []` for an empty list. Invalid files give exit 2.
-
 ## Judge only some rows
 
 Load the rows to judge together with everything around them. Then choose
@@ -384,8 +338,7 @@ the finding by `cause`. Only map refusals appear under `problems`.
 | 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](results.md) before claiming a pass. |
 
 On [shadow](#try-a-candidate-folder), apply this order to the active side
-after setup. On judge or shadow with `--accepted`, only outstanding
-regular findings count towards exit 4.
+after setup.
 
 Trial results in `tried` never set the status. A source that fails to build counts
 as an active stop even if its settings request a trial.

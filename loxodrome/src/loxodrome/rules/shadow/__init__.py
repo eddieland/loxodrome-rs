@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import accepted, core
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 
 from .compare import Record, compare
@@ -24,7 +24,6 @@ def run(args: argparse.Namespace) -> int:
         target = args.html.resolve()
         if any(target == file.resolve() for file in _inputs(args)):
             raise SchemaError("Choose a separate output file for the comparison.")
-    entries = accepted.load(args.accepted) if args.accepted else None
     rows = args.map.read_bytes()
     digest = core.digest(rows)
     with TemporaryDirectory(prefix="lox_shadow_") as private:
@@ -35,10 +34,6 @@ def run(args: argparse.Namespace) -> int:
     result = compare(active, candidate)
     result.update(active=active, candidate=candidate, map_digest=digest)
     status = int(active["cli"]["exit"])
-    if entries is not None:
-        result["review"] = {role: accepted.review(result[role], entries) for role in ("active", "candidate")}
-        if status == 4 and not result["review"]["active"]["outstanding"]:
-            status = 0
     args.result = result
     for role in ("active", "candidate"):
         # The child's suggested command points into the private directory.
@@ -62,8 +57,6 @@ def run(args: argparse.Namespace) -> int:
 
 def _inputs(args: argparse.Namespace) -> Iterator[Path]:
     yield args.map
-    if args.accepted:
-        yield args.accepted
     for folder in (args.active, args.candidate):
         for pattern in ("*.toml", "*.py", "rules/*.py", "rules/*.toml", "measures/*.wasm"):
             yield from folder.glob(pattern)
