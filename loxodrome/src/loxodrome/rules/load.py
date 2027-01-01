@@ -24,6 +24,7 @@ from typing import Any, override
 
 from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
+from loxodrome.rules.files import Files
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
@@ -227,7 +228,7 @@ class Use:
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
-        for file in files(folder / "rules"):
+        for file in sorted(Files(folder).rules(".py", empty=True)):
             if only is not None and only != file:
                 continue
             if errors is None or file not in errors:
@@ -243,20 +244,12 @@ class Use:
                     loaded.append(one)
                     continue
             # Do not execute a rejected file just to find out which id it claims.
-            if (declared := _declared_id(file)) is not None:
+            if (declared := declared_id(file)) is not None:
                 self.ids[file] = declared
-        by_id: dict[str, list[Path]] = {}
-        for file, name in self.ids.items():
-            by_id.setdefault(name, []).append(file)
-        for name, group in by_id.items():
-            if len(group) == 1:
-                continue
-            paths = ", ".join(map(str, group))
-            reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
+        for file, reason in shared(self.ids).items():
             if errors is None:
                 raise SchemaError(reason)
-            for file in group:
-                errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
+            errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
         #: Loaded rules, ordered by source file name.
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
@@ -292,9 +285,18 @@ def python_folder(folder: Path) -> None:
                 )
 
 
-def files(folder: Path) -> list[Path]:
-    """The Python files of a folder, by name."""
-    return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
+def shared(ids: dict[Path, str]) -> dict[Path, str]:
+    """Why a file cannot be judged if another one has the same id. A key would not say which one it means."""
+    by_id: dict[str, list[Path]] = {}
+    for file, name in ids.items():
+        by_id.setdefault(name, []).append(file)
+    reasons = {}
+    for name, group in by_id.items():
+        if len(group) > 1:
+            paths = ", ".join(map(str, group))
+            reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
+            reasons.update(dict.fromkeys(group, reason))
+    return reasons
 
 
 def schema_at(folder: Path) -> Schema:
@@ -492,7 +494,7 @@ def _name(file: Path) -> str:
     return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
 
 
-def _declared_id(file: Path) -> str | None:
+def declared_id(file: Path) -> str | None:
     """Recover a single literal @rule id when validation or import failed."""
     try:
         body = ast.parse(file.read_bytes(), filename=str(file)).body
