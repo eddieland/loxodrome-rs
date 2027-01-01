@@ -154,6 +154,7 @@ impl Space {
 
   /// Leave room for grid rounding and the difference between offset
   /// and chord (about 25 mm at 20 km) when generating a drawing.
+  #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn drawing_extent_m(self) -> f64 {
     match self {
       Self::WGS84 => Self::MAX_EXTENT_M - 0.1,
@@ -161,6 +162,7 @@ impl Space {
   }
 
   /// Last longitude on the grid before crossing the date line.
+  #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn eastern_edge_deg(self) -> f64 {
     match self {
       Self::WGS84 => 180. - 1. / NDEG as f64,
