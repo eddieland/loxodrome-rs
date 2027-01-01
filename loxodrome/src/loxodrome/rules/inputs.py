@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
@@ -42,7 +43,13 @@ def digest(path: Path) -> str:
 
 # This process keeps the library that it began with, also after another one is installed.
 _LIBRARY = Path(__file__).parent
-_LOADED = {p: stamp(p) for p in [Path(_loxodrome_rs.__file__), _LIBRARY / "rule.toml", *_LIBRARY.glob("*.py")]}
+_LOADED = {p: stamp(p) for p in [_LIBRARY / "rule.toml", *_LIBRARY.glob("*.py")]}
+_BEGAN = time.time_ns()
+
+
+def _compiler() -> Path:
+    """Only a build may ask for it. The manual reads the commands with a stand-in, which has no file."""
+    return Path(_loxodrome_rs.__file__)
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,9 @@ class Inputs:
             before = _LOADED.get(path, self._read[path][0])
             if stamp(path) != before or (since and before and before[2] > since):
                 return False
+            # A compiler installed since the import is not the one that this process runs.
+            if before and before[2] > _BEGAN and path == _compiler():
+                return False
         return True
 
     def python(self, one: Loaded, declared: str, flags: list[str]) -> Key:
@@ -73,8 +83,7 @@ class Inputs:
         names = [name for name, _ in core.compiler_sources(str(one.file))]
         helpers = [Path(*name.split(".")).with_suffix(".py") for name in names[1:]]
         said = [one.settings, declared, one.times, flags, bool(one.rule._received)]
-        compiler = Path(_loxodrome_rs.__file__)
-        return self._key([self._checkers, names, said], [*_LOADED, compiler, *self._schema, one.file, *helpers])
+        return self._key([self._checkers, names, said], [*_LOADED, _compiler(), *self._schema, one.file, *helpers])
 
     def foreign(self, file: Path | None, target: str, imports: list[Path]) -> Key:
         """Make chooses different recipes for a normal module, one with source locations and the measurements."""

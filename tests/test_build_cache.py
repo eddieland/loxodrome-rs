@@ -74,6 +74,8 @@ def test_python_compiler_and_tools(shed: Path, monkeypatch: pytest.MonkeyPatch) 
     module = Path("target/try") / shed / "swing_room.wasm"
 
     def rebuild() -> None:
+        # As in a new process, which loads the compiler that is there.
+        monkeypatch.setattr(inputs, "_BEGAN", time.time_ns())
         assert command.run(["compile", str(shed)], "text", "--text") == 0
         assert module.stat().st_mtime != 1
         os.utime(module, (1, 1))
@@ -114,11 +116,9 @@ def test_python_edit_that_is_undone_during_the_build(shed: Path, monkeypatch: py
 
 
 def test_python_compiler_replaced_after_it_was_loaded(shed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from loxodrome import _loxodrome_rs
     from loxodrome.rules import command, inputs
 
-    compiler = Path(_loxodrome_rs.__file__)
-    monkeypatch.setitem(inputs._LOADED, compiler, (0, 0, 0, 0))
+    monkeypatch.setattr(inputs, "_BEGAN", 0)
     # The running compiler is no longer the one that the key would name.
     assert command.run(["compile", str(shed)], "text", "--text") == 1
 

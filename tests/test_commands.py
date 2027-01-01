@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -246,3 +247,25 @@ def test_check_names_the_rules_it_cannot_check(tmp_path: Path, suffix: str) -> N
         else:
             message = run.stdout
         assert "Checked no rules" in message and f"make try rule={rule}" in message
+
+
+def test_the_manual_reads_every_command_without_the_engine() -> None:
+    """Sphinx itself is not installed here, and the handler asks nothing of it."""
+    program = """
+import sys
+from types import ModuleType
+
+sys.path.insert(0, "docs/python")
+sys.modules["sphinx"] = ModuleType("sphinx")
+sys.modules["sphinx.application"] = stand_in = ModuleType("sphinx.application")
+stand_in.Sphinx = object
+import reference
+from pathlib import Path
+
+reference.load_stubs(Path("loxodrome/src").resolve())
+page = [""]
+reference.commands(None, "commands", page)
+assert "lox judge" in page[0]
+"""
+    run = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
