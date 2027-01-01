@@ -192,7 +192,7 @@ fn drawing(p: &Property) -> Value {
         };
         let mut z = within(i64::from(i32::MIN) * 1000 / scale, i64::from(i32::MAX) * 1000 / scale);
         if p.holds == "line_maybe_z" {
-          z["type"] = json!(["integer", "null"]);
+          z["type"] = json!(["number", "null"]);
         }
         z
       });
@@ -211,8 +211,10 @@ fn shell() -> Value {
   json!({"type": "array", "minItems": 3, "items": position(None)})
 }
 
+/// Editors with the language service of VS Code take `2000.0` for no
+/// `integer`. Every validator takes it for a multiple of one.
 fn whole() -> Value {
-  json!({"type": "integer"})
+  json!({"type": "number", "multipleOf": 1})
 }
 
 fn within(least: i64, most: i64) -> Value {

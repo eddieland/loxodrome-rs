@@ -69,7 +69,9 @@ Without Python, use `lox-schema json-schema tests/park/schema.toml`.
 A map that loads without [schema findings](bad-rows.md) must pass,
 as must each of its rows. Compare the decoded values. The loader
 reads JSON decimals as doubles, so it can accept `2000.0` as a whole
-number and cannot recover digits lost in conversion.
+number and cannot recover digits lost in conversion. The schema says
+`"multipleOf": 1` and not `"integer"`, because VS Code marks `2000.0` as
+no integer.
 The engine can recover from bad input, so opening a map successfully
 is only the first step. Check the findings too.
 

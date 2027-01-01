@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
 from loxodrome.rules import core
 
 PARK = Path("tests/park")
@@ -45,6 +45,11 @@ about = "A shed for mowers."
 about = "Surveyed entrance."
 holds = "point"
 """
+# The language service of VS Code takes no number with a decimal point for an integer. Other validators do.
+Strict: Any = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine("integer", lambda _, one: type(one) is int),
+)
 
 
 class Pack:
@@ -53,8 +58,8 @@ class Pack:
     def __init__(self, file: Path) -> None:
         self.layout = core.print_schema("layout", file.as_posix())
         self.document: dict[str, Any] = json.loads(core.print_schema("json-schema", file.as_posix()))
-        Draft202012Validator.check_schema(self.document)
-        self.validator = Draft202012Validator(self.document)
+        Strict.check_schema(self.document)
+        self.validator = Strict(self.document)
         self.rows = {name: self.validator.evolve(schema=one) for name, one in self.document["$defs"].items()}
 
     def problems(self, text: str) -> list[dict[str, Any]]:
@@ -138,6 +143,18 @@ def test_good_headers(park: Pack, fields: dict[str, Any]) -> None:
 )
 def test_bad_headers(mowers: Pack, fields: dict[str, Any]) -> None:
     mowers.agree(fields, False)
+
+
+def test_a_decimal_point_makes_no_whole_number_wrong(mowers: Pack) -> None:
+    line = [[2000.0, 0.0, 5.0], [0.0, 1000.0, 2e3]]
+    for fields in (
+        {"post": [{"id": "A", "geometry": [2000.0, 0]}]},
+        {"post": [{"id": "A", "geometry": [0.0, 90000000000.0]}]},
+        {"chute": [{"id": "C", "geometry": [*line, [3.0, 3.0, None]]}]},
+        {"mower": [{"id": "M", "blades": 2.0, "seats": 1.0, "shed": "S", "track": line}], "shed": [{"id": "S"}]},
+        {"covers": {"shell": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]}},
+    ):
+        mowers.agree(fields, True)
 
 
 def test_a_unit_matters_only_beside_a_value(park: Pack) -> None:
