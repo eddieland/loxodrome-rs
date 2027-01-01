@@ -154,6 +154,11 @@ class Literals:
         if path:
             self.locations[path] = node.lineno
         match node:
+            case ast.Subscript() | ast.Call(ast.Attribute(attr="get")):
+                raise SchemaError(
+                    f"{self.file}:{node.lineno}: write a literal limit or setting in the rule signature, "
+                    "on the decorator or in its TOML file. A table is read only when the rule runs"
+                )
             case ast.UnaryOp(ast.USub(), ast.Constant(int() | float() as value) as arg) if type(value) is not bool:
                 return -self(arg, key)
             case ast.Constant(float() as value):

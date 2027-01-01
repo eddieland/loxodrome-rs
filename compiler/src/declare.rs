@@ -298,6 +298,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     Type::Nothing
   } else {
     let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
+    crate::plain::fixed_number(limit)?;
     let Kind::Call(function, ..) = &limit.kind else {
       return Err(wants("limit"));
     };
@@ -352,6 +353,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     };
     for one in list {
       let one = read.named(one);
+      crate::plain::fixed_number(one)?;
       let Kind::Call(function, ..) = &one.kind else {
         return Err(wants("numbers"));
       };
