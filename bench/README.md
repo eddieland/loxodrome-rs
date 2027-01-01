@@ -2,7 +2,7 @@
 
 See [sixty rules on a country-sized park](full-size.md) for whole-map native measurements.
 
-For `lox fuzz`, see [how many maps it takes to find 40 wrong park rules](fuzz-reach.md).
+For `lox fuzz`, see [searches for changed limits and other park rule mistakes](fuzz-reach.md).
 
 See [the cost of row recovery](bad-rows.md) for paired opening times and report bytes.
 
