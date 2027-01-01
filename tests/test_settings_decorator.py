@@ -640,3 +640,11 @@ def test_schema_change_sees_the_exception(tmp_path: Path) -> None:
     (tmp_path / "new.toml").write_text(source.replace('"age_group", ', ""))
     [rule] = json.loads(command(tmp_path, "schema-change", PARK, "new.toml", "--json", status=1))["rules"]
     assert "age_group in limits_by" in rule["reasons"][0]["reason"]
+
+
+def test_a_limit_cannot_come_from_a_table(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "chute_run"))
+    for lookup in ('WIDTHS["shed"]', 'WIDTHS.get("shed", 2000)'):
+        source = file.read_text().replace("value=2000", f"value={lookup}", 1)
+        with pytest.raises(SchemaError, match="write the literal value here.*toml"):
+            settings.read(file, source.encode())

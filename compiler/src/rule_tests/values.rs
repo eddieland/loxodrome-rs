@@ -290,7 +290,6 @@ fn a_property_belongs_to_its_kind() {
 #[test]
 fn values_that_a_compiled_rule_does_not_have_are_refused_by_name() {
   refused(&[
-    ("a = {1: 2}", "a compiled rule has no dictionaries. Use a list of pairs"),
     ("a = ()", "an empty tuple has no use here"),
     ("a = 1 if post.is_wet else mm(1)", "int; Length"),
     ("a = [1, mm(1)]", "int; Length"),

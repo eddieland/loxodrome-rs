@@ -6,7 +6,7 @@ use super::{BUILT_IN, Body, Done, Facts, Fault, code, float, get, gets, set, sto
 use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_PROPERTY, COUNT, Helper, Op, Own, VALUES, at as offset};
-use crate::types::{THING, Type};
+use crate::types::{THING, Type, View};
 use crate::units::{ANGLE, AREA_SIZE, BEARING_ADVICE, DURATION, HEIGHT_ADVICE, SPEED, UNIT_PRODUCT};
 use crate::world::{Holds, Item};
 
@@ -98,7 +98,7 @@ impl Body<'_, '_> {
       Type::Nothing => out.push(Op::W(W::I32Const(0))),
       Type::Int => out.extend([Op::W(W::I64Const(0)), Op::W(W::I64Ne)]),
       Type::Float => out.extend([float(0.0), Op::W(W::F64Ne)]),
-      Type::List(_) | Type::Links(_) => out.extend([
+      Type::List(_) | Type::Links(_) | Type::Table(_) => out.extend([
         Op::W(W::I32Load(offset(COUNT, 2))),
         Op::W(W::I32Const(0)),
         Op::W(W::I32Ne),
@@ -111,7 +111,14 @@ impl Body<'_, '_> {
         let slots = self.keep(kind, out);
         out.push(get(slots[0]));
         match **of {
-          Type::Bool | Type::Int | Type::Float | Type::List(_) | Type::Links(_) | Type::Text | Type::Choice(_) => {
+          Type::Bool
+          | Type::Int
+          | Type::Float
+          | Type::List(_)
+          | Type::Links(_)
+          | Type::Table(_)
+          | Type::Text
+          | Type::Choice(_) => {
             gets(&slots[1..], out);
             self.holds_true(of, at, out)?;
             out.push(Op::W(W::I32And));
@@ -139,16 +146,20 @@ impl Body<'_, '_> {
 
   /// Write the code of an expression. Its value then lies on the stack.
   pub(super) fn value(&mut self, value: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    self.declared_value(value, None, out)
+  }
+
+  pub(super) fn declared_value(&mut self, value: &Expr, declared: Option<&Type>, out: &mut Vec<Op>) -> Done<Type> {
     let around = std::mem::replace(&mut self.at, value.at);
     out.push(Op::At(value.at));
-    let kind = self.written(value, out);
+    let kind = self.written(value, declared, out);
     self.at = around;
     // What follows belongs to the expression around this one again.
     out.push(Op::At(around));
     kind
   }
 
-  fn written(&mut self, value: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+  fn written(&mut self, value: &Expr, declared: Option<&Type>, out: &mut Vec<Op>) -> Done<Type> {
     let at = value.at;
     if self.shared.left == 0 {
       return Err(Problem::new(at, "this rule is too long to be compiled"));
@@ -248,12 +259,7 @@ impl Body<'_, '_> {
       }
       Kind::Star(_) => return Err(Problem::new(at, "`*` can stand only among names that get a value")),
       Kind::Slice(..) => return Err(Problem::new(at, "this belongs between square brackets")),
-      Kind::Dict(_) => {
-        return Err(Problem::new(
-          at,
-          "a compiled rule has no dictionaries. Use a list of pairs",
-        ));
-      }
+      Kind::Dict(entries) => small(self.table(entries, declared, at, out)?, at)?,
       Kind::Tuple(_) => return Err(Problem::new(at, "an empty tuple has no use here")),
     })
   }
@@ -376,7 +382,26 @@ impl Body<'_, '_> {
             format!("`{name}` gets its value only in a later line"),
           ));
         }
-        super::constant(world, *file, &constant.value, "at the top of a file")?;
+        if matches!(constant.value.kind, Kind::Dict(_)) {
+          self
+            .shared
+            .used
+            .table_reads
+            .insert((*number, self.file, name.to_owned()));
+        }
+        if let Some((kind, slot)) = self.tables.get(number) {
+          out.push(get(*slot));
+          return Ok(kind.clone());
+        }
+        let check = |part| super::constant(world, *file, part, "at the top of a file");
+        if let Kind::Dict(entries) = &constant.value.kind {
+          for (key, value) in entries {
+            check(key)?;
+            check(value)?;
+          }
+        } else {
+          check(&constant.value)?;
+        }
         if self.constants == super::DEEPEST {
           return Err(Problem::new(at, "too many values at the top build on each other"));
         }
@@ -389,7 +414,35 @@ impl Body<'_, '_> {
         let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
         let old = (self.file, self.above);
         (self.file, self.above) = (*file, constant.at.line);
-        let kind = self.value(&constant.value, out);
+        let kind = if matches!(constant.value.kind, Kind::Dict(_)) {
+          let mut init = Vec::new();
+          let declared = constant
+            .kind
+            .as_ref()
+            .map(|e| {
+              if matches!(&e.kind, Kind::Name(word) if word == "Final") {
+                return Err(Problem::new(
+                  e.at,
+                  "leave off Final and write the table itself, or use Mapping to check for writes",
+                ));
+              }
+              world.type_of(*file, e)
+            })
+            .transpose();
+          declared.and_then(|declared| {
+            let kind = self.declared_value(&constant.value, declared.as_ref(), &mut init)?;
+            if let Some(wanted) = declared {
+              self.convert(&kind, &wanted, "the table is", constant.at, &mut init)?;
+            }
+            let slot = self.keep(&kind, &mut init)[0];
+            self.tables.insert(*number, (kind.clone(), slot));
+            self.initialise.append(&mut init);
+            out.push(get(slot));
+            Ok(kind)
+          })
+        } else {
+          self.value(&constant.value, out)
+        };
         self.constants -= 1;
         (self.file, self.above) = old;
         (self.names, self.own) = names;
@@ -600,17 +653,24 @@ impl Body<'_, '_> {
         self.truth(&Expr { at: one.at, kind }, true, out)?;
       }
     } else if let Some(source) = self.source_or_text(list, out)? {
-      let each = crate::ast::Each {
-        value: equal(called(" each", one.at)),
-        target: called(" each", one.at),
-        list: list.clone(),
-        condition: None,
-      };
-      let all = Expr {
-        at: list.at,
-        kind: Kind::Each(Box::new(each)),
-      };
-      self.any_or_all("any", &all, &source, out)?;
+      if let super::loops::Source::Table(address, table) = &source
+        && matches!(table.view, View::Table | View::Keys)
+      {
+        let part = self.names[" one"].clone();
+        self.find_key(*address, table, &part.kind, &part.slots, one.at, out)?;
+      } else {
+        let each = crate::ast::Each {
+          value: equal(called(" each", one.at)),
+          target: called(" each", one.at),
+          list: list.clone(),
+          condition: None,
+        };
+        let all = Expr {
+          at: list.at,
+          kind: Kind::Each(Box::new(each)),
+        };
+        self.any_or_all("any", &all, &source, out)?;
+      }
     } else {
       let part = &self.names[" one"];
       if !part.kind.is_text() {
@@ -860,6 +920,7 @@ impl Body<'_, '_> {
       return Ok(kind);
     }
     match &kind {
+      Type::Table(table) if table.view == View::Table => self.lookup(table, index, None, true, at, out),
       Type::List(of) | Type::Links(of) => {
         let address = self.address(of, index, out)?;
         Self::load(address, 0, of, out);

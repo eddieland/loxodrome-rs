@@ -148,7 +148,10 @@ has `place()`. Inside an area the distance is zero.
 Use `border_distance` for the outline.
 
 Import helpers from `loxodrome.rules` and generated geometry functions
-from `kinds`. Compiled Python has no dictionaries. For a numeric sort key
+from `kinds`. For a fixed lookup write `WIDTHS = {"shed": mm(900), "mower": mm(700)}`
+in the file or in `words.py`. Use `WIDTHS.get(name)` and check for `None`
+if the name may be missing. Write each entry once and leave the table
+unchanged. Keep limits in the signature or TOML. For a numeric sort key
 use `in_order(walks, key=lambda w: w.pace)` from `loxodrome.rules`.
 Ties follow id order.
 For a list of links in a helper use `Links[Book]`.

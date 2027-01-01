@@ -390,6 +390,10 @@ impl Parser {
       return Ok(());
     }
     let (name, at) = self.name("outside of functions a file only gives names to values")?;
+    if self.is("[") || self.is(".") {
+      return self
+        .wrong("at the top of a file give each name its value once. Write a table with all its entries together");
+    }
     let kind = if self.takes(":") {
       Some(self.expression()?)
     } else {
@@ -882,6 +886,9 @@ impl Parser {
         return self.wrong("this has too many parts. Use a list and `sum`");
       }
       self.at += 1;
+      if *sign == "|" && self.is("=") {
+        return self.wrong("a table is read-only. Write all its entries together");
+      }
       let right = inner(self)?;
       left = Expr {
         at: left.at.to(right.at),
@@ -1106,12 +1113,18 @@ impl Parser {
       Token::Sign("{") => {
         let mut all = Vec::new();
         while !self.takes("}") {
+          if self.is("**") {
+            return self.wrong("write each table entry out in full, without unpacking");
+          }
           let name = self.expression()?;
           if !self.is(":") {
             return self.wrong("a set has no order, so use a list");
           }
           self.at += 1;
           all.push((name, self.expression()?));
+          if self.is_word("for") {
+            return self.wrong("write each table entry out in full, without a comprehension");
+          }
           if !self.is("}") {
             self.expect(",", "between entries, or `}` after the last one")?;
           }

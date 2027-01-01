@@ -181,7 +181,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 - Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
   rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
 - `uv run lox check .` runs the examples as Python and compiles each rule. The compiler accepts [part of Python](python/subset.md). Keep the measuring
-  function simple, without dictionaries, and put test data in `EXAMPLES`.
+  function simple. Write fixed tables in full and put test data in `EXAMPLES`.
   For a subfolder `yard` run `lox judge yard` from its parent and write `from yard.kinds import Tree`.
 - Building Rust and TypeScript sources, custom Rust measurements and the map viewer needs
   [the checkout](../CONTRIBUTING.md). A compiled measurement goes in `measures/`.

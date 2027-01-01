@@ -29,10 +29,12 @@ Python. Each row can use these names. `bench` is the thing being judged.
 count = bench.seats  # 3
 grade = bench.slope  # 2.5
 sign = bench.sign  # the text "WET PAINT"
+material = bench.material  # the choice "wood"
 painted = bench.painted  # a year, or None as here
 posts = bench.posts  # links to two posts
 gap = mm(850)  # a Length
 seats = [3, 1, 2]
+sizes = {3: 9, 1: 7, 2: 4}
 total = 0
 ```
 
@@ -62,6 +64,38 @@ total = 0
 | Collections | `sum([gap, gap], Length.zero())`, `min([gap, m(1)])`, `max([gap, m(1)])`, `sorted([m(1), gap])` |
 | Directions | `bearing(-1).count(deg)`, `bearing(359).turn_to(bearing(1))`, `(bearing(350) + deg(20)).count(deg)`, `mm_per_m(50).over(m(1))` |
 | Constants at the top | `SPACING = 1200`, `SPACING: Length = mm(1200)`, `SIZES = (1, 2, 3)`, `DAY = 24 * 60` |
+
+### Fixed tables
+
+Write a dictionary in full in the function, at the top of the rule file or
+in `words.py`. Give all keys the same type and all values the same type.
+Write keys as literal whole numbers, text (including schema choices),
+bools or tuples of these. Python finds the same entry for `True` and `1`, and
+for `False` and `0`. This also holds inside a tuple. Write each key once.
+
+| For | Write |
+| --- | --- |
+| At the top | `WIDTHS = {"shed": mm(900), "mower": mm(700)}` |
+| In a function | `{"low": 1}`, `sizes[count]`, `count in sizes`, `len(sizes)`, `sizes.get(count)`, `sizes.get(8, 0)` |
+| Text and choices | `{"WET PAINT": 2, "DRY": 0}[sign]`, `{"wood": 3, "steel": 5}[material]`, `{"shed": mm(900)}.get("mower", mm(700))` |
+| Tuples | `{("shed", 1): (mm(900), count)}["shed", True]` |
+| Result types | `width: Length = {"shed": mm(900)}["shed"]`, `open_gate: bool = {1: True}.get(1, False)`, `size: int \| None = sizes.get(8)` |
+| Keys in order | `for key in sizes: total = 10 * total + key`, `for key in sizes.keys(): total = 10 * total + key` |
+| Values and pairs | `for size in sizes.values(): total = 10 * total + size`, `for key, size in sizes.items(): total = 100 * total + 10 * key + size` |
+
+Use `.get(key)` for a missing entry and test the result with `is None`.
+With `.get(key, default)` Python works out the default even on a hit.
+Use a default of the value type. A stored `None` stays `None`.
+A local table can hold the same values as a list. At file scope keep
+the values constant too, including every part of a tuple. An optional
+`Mapping` annotation from `collections.abc` lets a type checker catch
+writes. `Final` alone would still allow changing an entry.
+
+Leave out dictionary comprehensions and `**` unpacking.
+Keep limits in the rule signature or its TOML file. Reports and settings
+need them before the rule looks anything up.
+
+### Checks
 
 The conditions above compare ordinary values. In a plain rule, write
 the defaults for limits and settings as literals so the reader can check
@@ -107,6 +141,7 @@ from loxodrome.rules import Links
 from kinds import Post
 
 MOST = 5
+SPACES = {"wood": 3, "steel": 5}
 
 
 def longest(posts: Links[Post], most: int = MOST) -> int:
@@ -118,6 +153,12 @@ def longest(posts: Links[Post], most: int = MOST) -> int:
         found += 1
     return found
 ```
+
+Import the table with `from words import SPACES`.
+
+| For | Write |
+| --- | --- |
+| A table in another file | `SPACES[material]`, `SPACES.get("wood", 0)` |
 
 ## Answers that surprise people
 
@@ -132,6 +173,10 @@ These answers are the same in Python and in the compiled rule.
 | `-7 % 3` | 2 |
 | `count / 2` | 1.5 |
 | `0.1 + 0.2 == 0.3` | False |
+| `sizes.get(8)` | None |
+| `sizes[True]` | 7 |
+| `True in sizes` | True |
+| `1 in {True: 7}` | True |
 | `bool(seats)` | True |
 | `bool(seats[3:])` | False |
 | `bool("")` | False |
@@ -158,6 +203,7 @@ A rule with a good reason can ask for more in `budgets.toml`.
 | `gap / Length.zero()` | arithmetic | arithmetic |
 | `count // (count - 3)` | arithmetic | arithmetic |
 | `raise NoVerdict("cannot_measure", bench)` | cannot_measure | cannot_measure |
+| `sizes[8]` | KeyError | key missing from table. Check membership first or use .get(key, default) |
 | `seats[3]` | IndexError | index out of bounds. Check the length before indexing |
 | `max(seats[3:])` | ValueError | the list is empty. Check its length before taking a value |
 | `first, last = seats` | ValueError | wrong number of values to unpack. Check the length of the list |
@@ -170,7 +216,11 @@ Any other message stops the whole rule. So does an error in Python, which is why
 
 | Refused | Message | Instead |
 | --- | --- | --- |
-| `{"low": 1}` | a compiled rule has no dictionaries. Use a list of pairs | `[("low", 1)]` |
+| `sizes[2] = 5` | a table is read-only. Write all its entries together, or use a list of pairs | `widths = {3: 9, 1: 7, 2: 5}` |
+| `widths = {}` | say what the empty table holds, such as `sizes: dict[str, int] = {}` | `widths: dict[str, Length] = {}` |
+| `{1: 2, True: 3}` | the same key occurs twice. Write each key once (True equals 1 and False equals 0) | `{1: 3}` |
+| `{1.0: 3}`, `{mm(900): 3}` | write the key itself here. Write whole numbers, text, choices, bools or tuples of these as keys. Floats and quantities can compare equal after rounding | `{900: 3}` |
+| `{1: 3, 2: 4.0}` | a table holds values of one type, and here are int and float | `{1: 3.0, 2: 4.0}` |
 | `{1, 2}` | a set has no order, so use a list. Here is `,` | `[1, 2]` |
 | `count ** 2` | a compiled rule has no powers: write `x * x`. Here is `**` | `count * count` |
 | `f"{count} seats"` | a compiled rule has no text with `f` before it | return the number |

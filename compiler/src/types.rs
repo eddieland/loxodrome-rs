@@ -46,6 +46,27 @@ pub const BASES: [&str; 4] = ["Thing", "Point", "Line", "Area"];
 /// Number of the first quantity.
 pub const LENGTH: usize = 0;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum View {
+  Table,
+  Keys,
+  Values,
+  Items,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+  pub key: Type,
+  pub value: Type,
+  pub view: View,
+}
+
+impl Table {
+  pub fn row(&self) -> Type {
+    Type::Tuple(vec![self.key.clone(), self.value.clone()])
+  }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
   Int,
@@ -72,6 +93,7 @@ pub enum Type {
   /// An address, because `at` and `show` change the value itself.
   Measured,
   List(Box<Self>),
+  Table(Box<Table>),
   /// A tuple of any length: `Links[Swing]`. Nothing changes it.
   Links(Box<Self>),
   Tuple(Vec<Self>),
@@ -110,6 +132,7 @@ impl Type {
       Self::Quantity(one) => one.name.to_string(),
       Self::Thing(kinds) => kinds.0[0].name.to_string(),
       Self::Geometry(name) => name.to_string(),
+      Self::Table(table) => format!("dict[{}, {}]", table.key.shown(), table.value.shown()),
       Self::List(of) if **of == Self::Unknown => "an empty list".into(),
       Self::List(of) => format!("list[{}]", of.shown()),
       Self::Links(of) => format!("Links[{}]", of.shown()),
@@ -157,6 +180,7 @@ impl Type {
   pub fn is_open(&self) -> bool {
     match self {
       Self::Nothing | Self::Unknown => true,
+      Self::Table(table) => table.value.has_unknown(),
       Self::Tuple(all) => all.iter().any(Self::is_open),
       other => other.inside().is_some_and(Self::is_open),
     }
@@ -166,6 +190,7 @@ impl Type {
   pub fn has_unknown(&self) -> bool {
     match self {
       Self::Unknown => true,
+      Self::Table(table) => table.value.has_unknown(),
       Self::Tuple(all) => all.iter().any(Self::has_unknown),
       other => other.inside().is_some_and(Self::has_unknown),
     }
@@ -174,6 +199,7 @@ impl Type {
   /// How many types it is made of.
   pub fn size(&self) -> usize {
     1 + match self {
+      Self::Table(table) => table.key.size() + table.value.size(),
       Self::Tuple(all) => all.iter().map(Self::size).sum(),
       other => other.inside().map_or(0, Self::size),
     }

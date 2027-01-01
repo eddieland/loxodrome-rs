@@ -65,6 +65,7 @@ fn a_stop_code_keeps_its_number() {
   use Fault::*;
   let all = [
     Index, Zero, Steps, Memory, Empty, Root, Whole, Unequal, Missing, Count, NoNumber, Measured, Reach, ShortLine,
+    Quantity, Key,
   ];
   let answer = read(include_str!("../../tests/contract/answer.json"));
   let names = answer["stops"].as_array().unwrap();

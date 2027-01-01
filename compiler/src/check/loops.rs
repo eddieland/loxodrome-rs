@@ -6,7 +6,7 @@ use super::{Body, Done, Fault, code, get, gets, set, store, tee};
 use crate::Problem;
 use crate::ast::{Expr, Kind, Span, Statement};
 use crate::code::{COUNT, Helper, Op, VALUES, at as offset};
-use crate::types::Type;
+use crate::types::{Table, Type, View};
 
 /// What a loop goes through.
 pub(super) enum Source {
@@ -14,6 +14,7 @@ pub(super) enum Source {
   Range(u32, u32, i64),
   /// A list, and what it holds.
   List(u32, Type),
+  Table(u32, Box<Table>),
   /// With numbers from a start on.
   Counted(Option<(u32, Span)>, Box<Self>),
   /// With the place of `strict=True`, if it is there.
@@ -177,7 +178,9 @@ impl Body<'_, '_> {
     match source {
       Source::Nearby(..) => unreachable!("a direct search loop never counts"),
       Source::Range(_, times, _) | Source::Back(times, _) | Source::Measured(_, times, ..) => out.push(get(*times)),
-      Source::List(list, _) => out.extend([get(*list), Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)]),
+      Source::List(list, _) | Source::Table(list, _) => {
+        out.extend([get(*list), Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)])
+      }
       Source::Counted(_, of) => self.times(of, out),
       Source::Zip(all, _) => {
         let least = self.local(ValType::I64);
@@ -213,19 +216,18 @@ impl Body<'_, '_> {
         ]);
         Type::Int
       }
+      Source::Table(list, table) => {
+        let row = table.row();
+        let (from, kind) = match table.view {
+          View::Table | View::Keys => (0, &table.key),
+          View::Values => (table.key.stride(), &table.value),
+          View::Items => (0, &row),
+        };
+        self.element(*list, counter, row.stride(), from, kind, out);
+        kind.clone()
+      }
       Source::List(list, of) => {
-        let address = self.local(ValType::I32);
-        out.extend([
-          get(*list),
-          Op::W(W::I32Load(offset(VALUES, 2))),
-          get(counter),
-          Op::W(W::I32WrapI64),
-          Op::W(W::I32Const(of.stride())),
-          Op::W(W::I32Mul),
-          Op::W(W::I32Add),
-          set(address),
-        ]);
-        Self::load(address, 0, of, out);
+        self.element(*list, counter, of.stride(), 0, of, out);
         of.clone()
       }
       Source::Nearby(_, item, of) => {
@@ -258,6 +260,21 @@ impl Body<'_, '_> {
         self.one_of(of, from_end, out)
       }
     }
+  }
+
+  fn element(&mut self, list: u32, counter: u32, stride: i32, from: i32, of: &Type, out: &mut Vec<Op>) {
+    let address = self.local(ValType::I32);
+    out.extend([
+      get(list),
+      Op::W(W::I32Load(offset(VALUES, 2))),
+      get(counter),
+      Op::W(W::I32WrapI64),
+      Op::W(W::I32Const(stride)),
+      Op::W(W::I32Mul),
+      Op::W(W::I32Add),
+      set(address),
+    ]);
+    Self::load(address, from, of, out);
   }
 
   /// Work out what stands after `in`, once.
@@ -339,6 +356,7 @@ impl Body<'_, '_> {
     let kind = self.value(list, out)?;
     match kind {
       Type::Text | Type::Choice(_) => Ok(None),
+      Type::Table(table) => Ok(Some(Source::Table(self.keep(&Type::Place, out)[0], table))),
       Type::List(of) | Type::Links(of) => {
         let slots = self.keep(&Type::Place, out);
         Ok(Some(Source::List(slots[0], *of)))

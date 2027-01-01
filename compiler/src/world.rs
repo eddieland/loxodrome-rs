@@ -11,7 +11,7 @@ use std::rc::Rc;
 use loxodrome_digest::units::QUANTITIES;
 
 use crate::ast::{Block, Class, Constant, Expr, File, Function, Kind, Span};
-use crate::types::{AREA, BASES, Kinds, LINE, Named, POINT, Type};
+use crate::types::{AREA, BASES, Kinds, LINE, Named, POINT, Table, Type, View};
 use crate::{Problem, hint};
 
 type Done<T = ()> = Result<T, Problem>;
@@ -257,6 +257,7 @@ const LOX: &[&str] = &[
   "rule",
   "value",
   "Literal",
+  "Mapping",
   "Iterable",
   "measurement",
   "engine_word",
@@ -450,7 +451,7 @@ impl World {
           "loxodrome.rules" if let Some(q) = crate::units::quantity(name) => Item::Quantity(q),
           "typing" | "math" | "__future__" | "loxodrome.rules" | "collections.abc" => known(name)
             .filter(|name| (from == "math") == MATH.contains(name))
-            .filter(|name| (from == "collections.abc") == (*name == "Iterable"))
+            .filter(|name| *name == "Mapping" || (from == "collections.abc") == (*name == "Iterable"))
             .map_or_else(
               || {
                 Item::Strange(Problem::new(
@@ -928,6 +929,18 @@ impl World {
   fn type_with(&self, file: usize, what: &str, of: &Expr) -> Option<Done<Type>> {
     let several = |of: &Expr| Some(self.type_of(file, of).map(|of| Type::Links(Box::new(of))));
     match (what, self.item(file, what), &of.kind) {
+      ("dict", None, Kind::Tuple(pair)) | (_, Some(Item::Known("Mapping")), Kind::Tuple(pair)) => {
+        let [key, value] = pair.as_slice() else {
+          return None;
+        };
+        Some(self.type_of(file, key).and_then(|key| {
+          Ok(Type::Table(Box::new(Table {
+            key,
+            value: self.type_of(file, value)?,
+            view: View::Table,
+          })))
+        }))
+      }
       ("list", None, _) => Some(self.type_of(file, of).map(|of| Type::List(Box::new(of)))),
       (_, Some(Item::Known("Links")), _) => several(of),
       ("tuple", None, Kind::Tuple(all)) => {
@@ -984,6 +997,8 @@ pub struct Used {
   /// Functions of other files than the rule.
   pub words: Vec<usize>,
   pub constants: Vec<usize>,
+  /// The defining constant, the file that reads it and the name bound there.
+  pub table_reads: BTreeSet<(usize, usize, String)>,
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,

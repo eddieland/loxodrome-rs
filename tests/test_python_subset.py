@@ -16,9 +16,10 @@ from pathlib import Path
 from textwrap import dedent
 from types import FrameType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
-from loxodrome.rules import Quantity, Thing
+from loxodrome.rules import Quantity, Thing, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
@@ -56,6 +57,10 @@ about = "Rise in percent."
 holds = "text"
 about = "What its sign says."
 
+[kind.Bench.material]
+choice = ["wood", "steel"]
+about = "What the seat is made of."
+
 [kind.Bench.painted]
 holds = "whole number"
 may_be_none = true
@@ -75,6 +80,7 @@ ROWS = {
             "seats": 3,
             "slope": 2.5,
             "sign": "WET PAINT",
+            "material": "wood",
             "painted": None,
             "posts": ["P", "Q"],
         }
@@ -97,7 +103,7 @@ def judge(bench: Bench) -> Measured:
 def _draw(seats: int) -> Drawn:
     # The rule never calls this, so nothing here has to compile.
     values = {{f"{{part}}s": seats for part in {{"seat"}}}}
-    return draw(Bench, "B", [(0, 0), (1, 0)], **values)
+    return draw(Bench, "B", [(0, 0), (1, 0)], material="wood", **values)
 
 
 EXAMPLES = [
@@ -120,7 +126,7 @@ IMPORTS = {
     | {"m", "cm", "deg", "s", "m2", "bearing", "mm_per_m", "pct", "slope"}
     | {"Drawn", "Example", "draw", "fails", "logarithm", "square_root"},
     "{folder}.kinds": {"Bench", "Post"},
-    "{folder}.words": {"longest"},
+    "{folder}.words": {"SPACES", "longest"},
 }
 
 
@@ -251,6 +257,9 @@ def _same(name: str, value: Any) -> list[str]:
             return [f'{name}.count("{unit}") == {value.count(unit)!r}']
         case Thing():
             return [f"{name} == bench" if value.id == "B" else f"{name} == bench.posts[{'PQ'.index(value.id)}]"]
+        case dict():
+            inside = [part for key, one in value.items() for part in _same(f"{name}[{key!r}]", one)]
+            return [f"len({name}) == {len(value)}", *inside]
         case list() | tuple():
             inside = [part for at, one in enumerate(value) for part in _same(f"{name}[{at}]", one)]
             return [f"len({name}) == {len(value)}", *inside]
@@ -405,6 +414,75 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             re.MULTILINE,
         )
     }
+    # Ruff and mypy can stop a file before the compiler sees it. Check
+    # the guide's compiler message directly for those rejected files.
+    for number in re.findall(
+        r"^subset_refused/rules/n(\d+)\.py: set aside: .*?(?:F601|var-annotated)", run.stderr, re.M
+    ):
+        with pytest.raises(ValueError) as error:
+            core.check_plain(f"subset_refused/rules/n{number}.py", "subset_refused.kinds")
+        said[int(number)] = str(error.value).split(": ", 1)[1]
     wrong = [(row.code, said.get(at)) for at, row in enumerate(rows) if said.get(at) != row.says[0]]
     assert wrong == [], run.stderr
     assert [code for at, code in enumerate(codes) if at not in said] == [], run.stderr
+
+
+def test_example_helper_can_read_a_shared_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = "park_examples"
+    source = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    _project(folder, [source.replace("seats for part", 'seats + SPACES["wood"] - 3 for part')])
+    [one] = Use(Path(folder)).rules
+    assert one.refused is None
+    assert len(one.examples) == 2
+    assert core.check_source(str(one.file), f"{folder}.kinds")[2] == [
+        ((f"{folder}.words", "SPACES"), (f"{folder}.rules.n0", "SPACES"))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("folder", "change"),
+    [
+        ("park_pop", 'OLD = SPACES.pop("wood")'),
+        ("park_alias", 'import park_alias.words as w\nOLD = w.SPACES.pop("wood")'),
+        (
+            "park_replace",
+            'import park_replace.words as w\nOLD = w.SPACES.pop("wood")\nw.SPACES = {"wood": 3, "steel": 5}',
+        ),
+        (
+            "park_reload",
+            'from importlib import reload\nimport park_reload.words as w\nOLD = w.SPACES.pop("wood")\nreload(w)',
+        ),
+        ("park_class", 'class _Old:\n    old = SPACES.pop("wood")'),
+        ("park_order", 'SPACES["wood"] = SPACES.pop("wood")'),
+        ("park_type", 'SPACES["wood"] = 3.0'),
+    ],
+)
+def test_a_neighbour_cannot_change_a_shared_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, change: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    reader = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    other = _source(folder, "row.n1", "count", "return Measured(value)")
+    _project(folder, [reader, f"{other}\nfrom {folder}.words import SPACES\n{change}\n"])
+    with pytest.raises(SchemaError, match="SPACES changed while loading"):
+        Use(Path(folder))
+    errors: dict[Path, str] = {}
+    Use.collect(Path(folder), errors)
+    assert "SPACES changed while loading" in errors[Path(folder, "rules/n0.py")]
+
+
+def test_tables_share_one_parse_per_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = "park_tables"
+    source = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    source = source.replace("import SPACES", "import SPACES as A, HEIGHTS").replace(
+        "SPACES[material]", "A[material] + HEIGHTS[material]"
+    )
+    _project(folder, [source])
+    words = b'SPACES = {"wood": 3}\nHEIGHTS = {"wood": 4}\n'
+    Path(folder, "words.py").write_bytes(words)
+    with patch("ast.parse", wraps=ast.parse) as parse:
+        [one] = Use(Path(folder)).rules
+    assert sum(call.args[0] == words for call in parse.call_args_list) == 1
+    assert len(core.check_source(str(one.file), f"{folder}.kinds")[2]) == 2
