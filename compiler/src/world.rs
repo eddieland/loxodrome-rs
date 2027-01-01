@@ -997,6 +997,8 @@ pub struct Used {
   /// Functions of other files than the rule.
   pub words: Vec<usize>,
   pub constants: Vec<usize>,
+  /// The defining constant, the file that reads it and the name bound there.
+  pub table_reads: BTreeSet<(usize, usize, String)>,
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,

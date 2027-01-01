@@ -192,7 +192,7 @@ def _limits(call: ast.Call) -> list[ast.Call]:
     return []
 
 
-def read(file: Path, source: bytes | None = None) -> Settings:
+def read(file: Path, source: bytes | None = None, *, tree: ast.Module | None = None) -> Settings:
     """Use a file or an inline declaration, never both, even for an empty file."""
     beside = file.with_suffix(".toml")
     # Only the actual decorator knows whether a custom limit's value= belongs to us.
@@ -202,7 +202,8 @@ def read(file: Path, source: bytes | None = None) -> Settings:
         if side and b"Result" not in source and b"limit(" not in source:
             return side
         try:
-            tree = ast.parse(source)
+            if tree is None:
+                tree = ast.parse(source)
         except SyntaxError as error:
             raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
         imports = {

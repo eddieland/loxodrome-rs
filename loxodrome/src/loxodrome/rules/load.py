@@ -116,7 +116,7 @@ class Loaded:
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
         self.checked_units = False
-        self._tables: list[tuple[str, str]] = []
+        self._tables: list[tuple[tuple[str, str], tuple[str, str]]] = []
         #: Why the compiler refuses a rule that has units or reads from a new one.
         #: Python alone must not judge it either.
         self.refused: str | None = None
@@ -247,13 +247,20 @@ class Use:
             if (declared := _declared_id(file)) is not None:
                 self.ids[file] = declared
         # A later import can change a shared table used by an earlier rule.
-        checked: dict[tuple[str, str], bool] = {}
+        # A reload can replace the defining module's table. Check the
+        # object still bound in each reader, including an imported alias.
+        literals: dict[str, tuple[bool, dict[str, ast.Dict]]] = {}
+        checked: dict[tuple[str, str, int], bool] = {}
         for one in loaded:
-            for table in one._tables:
-                if table not in checked:
-                    checked[table] = _unchanged(*table)
-                if not checked[table]:
-                    module, name = table
+            for (module, name), (reader, binding) in one._tables:
+                actual = vars(sys.modules[reader]).get(binding)
+                key = module, name, id(actual)
+                if key not in checked:
+                    if module not in literals:
+                        literals[module] = _table_literals(module)
+                    rounds, tables = literals[module]
+                    checked[key] = _unchanged(module, tables.get(name), rounds, actual)
+                if not checked[key]:
                     reason = f"{module}.{name} changed while loading the rules. Leave the table as written"
                     if errors is None:
                         raise SchemaError(reason)
@@ -304,27 +311,32 @@ def _same_entry(left: object, right: object) -> bool:
     return left == right
 
 
-def _unchanged(module: str, name: str) -> bool:
-    """Compare in source order. Evaluate only the constant literal checked by the compiler."""
+def _table_literals(module: str) -> tuple[bool, dict[str, ast.Dict]]:
+    """Index the source once per file and load, without evaluating unused tables."""
     file = Path(*module.split(".")).with_suffix(".py")
-    namespace = vars(sys.modules[module])
-    actual = namespace.get(name)
-    if type(actual) is not dict:
-        return False
     source = file.read_bytes()
-    for node in ast.parse(source).body:
+    tree = ast.parse(source)
+    tables = {}
+    for node in tree.body:
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=key)], value=ast.Dict() as literal)
                 | ast.AnnAssign(target=ast.Name(id=key), value=ast.Dict() as literal)
-            ) if key == name:
-                token = _rounds.set(not settings.read(file, source).subjects)
-                try:
-                    expected = eval(compile(ast.Expression(literal), str(file), "eval"), namespace)
-                finally:
-                    _rounds.reset(token)
-                return _same_entry(tuple(actual.items()), tuple(expected.items()))
-    return False
+            ):
+                tables[key] = literal
+    return not settings.read(file, source, tree=tree).subjects, tables
+
+
+def _unchanged(module: str, literal: ast.Dict | None, rounds: bool, actual: object) -> bool:
+    """Compare in source order. Evaluate only the constant literal checked by the compiler."""
+    if type(actual) is not dict or literal is None:
+        return False
+    token = _rounds.set(rounds)
+    try:
+        expected = eval(compile(ast.Expression(literal), module, "eval"), vars(sys.modules[module]))
+    finally:
+        _rounds.reset(token)
+    return _same_entry(tuple(actual.items()), tuple(expected.items()))
 
 
 def python_folder(folder: Path) -> None:

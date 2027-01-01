@@ -75,8 +75,8 @@ pub fn check_plain(rule: &str, kinds: &str) -> Result<String, String> {
 }
 
 /// The source digest, exact quantity checks and the module and name of
-/// each file-level table read by the compiled rule.
-pub type CheckedSource = (String, bool, Vec<(String, String)>);
+/// each table at its definition and where the rule reads it.
+pub type CheckedSource = (String, bool, Vec<((String, String), (String, String))>);
 
 /// Check the source before importing a Python rule.
 ///
@@ -90,12 +90,14 @@ pub fn check_source(rule: &str, kinds: &str) -> Result<CheckedSource, String> {
     let code = crate::checked(&world, &crate::declare::rule(&world)?)?;
     let tables = code
       .used
-      .constants
-      .iter()
-      .filter_map(|&number| {
+      .table_reads
+      .into_iter()
+      .map(|(number, reader, name)| {
         let (file, constant) = &world.constants[number];
-        matches!(constant.value.kind, crate::ast::Kind::Dict(_))
-          .then(|| (files[*file].0.clone(), constant.name.clone()))
+        (
+          (files[*file].0.clone(), constant.name.clone()),
+          (files[reader].0.clone(), name),
+        )
       })
       .collect();
     Ok((loxodrome_digest::digest(&files[0].1), code.checked_units, tables))

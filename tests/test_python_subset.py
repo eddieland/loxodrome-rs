@@ -16,6 +16,7 @@ from pathlib import Path
 from textwrap import dedent
 from types import FrameType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from loxodrome.rules import Quantity, Thing, core
@@ -434,7 +435,9 @@ def test_example_helper_can_read_a_shared_table(tmp_path: Path, monkeypatch: pyt
     [one] = Use(Path(folder)).rules
     assert one.refused is None
     assert len(one.examples) == 2
-    assert core.check_source(str(one.file), f"{folder}.kinds")[2] == [(f"{folder}.words", "SPACES")]
+    assert core.check_source(str(one.file), f"{folder}.kinds")[2] == [
+        ((f"{folder}.words", "SPACES"), (f"{folder}.rules.n0", "SPACES"))
+    ]
 
 
 @pytest.mark.parametrize(
@@ -442,6 +445,14 @@ def test_example_helper_can_read_a_shared_table(tmp_path: Path, monkeypatch: pyt
     [
         ("park_pop", 'OLD = SPACES.pop("wood")'),
         ("park_alias", 'import park_alias.words as w\nOLD = w.SPACES.pop("wood")'),
+        (
+            "park_replace",
+            'import park_replace.words as w\nOLD = w.SPACES.pop("wood")\nw.SPACES = {"wood": 3, "steel": 5}',
+        ),
+        (
+            "park_reload",
+            'from importlib import reload\nimport park_reload.words as w\nOLD = w.SPACES.pop("wood")\nreload(w)',
+        ),
         ("park_class", 'class _Old:\n    old = SPACES.pop("wood")'),
         ("park_order", 'SPACES["wood"] = SPACES.pop("wood")'),
         ("park_type", 'SPACES["wood"] = 3.0'),
@@ -459,3 +470,19 @@ def test_a_neighbour_cannot_change_a_shared_table(
     errors: dict[Path, str] = {}
     Use.collect(Path(folder), errors)
     assert "SPACES changed while loading" in errors[Path(folder, "rules/n0.py")]
+
+
+def test_tables_share_one_parse_per_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = "park_tables"
+    source = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    source = source.replace("import SPACES", "import SPACES as A, HEIGHTS").replace(
+        "SPACES[material]", "A[material] + HEIGHTS[material]"
+    )
+    _project(folder, [source])
+    words = b'SPACES = {"wood": 3}\nHEIGHTS = {"wood": 4}\n'
+    Path(folder, "words.py").write_bytes(words)
+    with patch("ast.parse", wraps=ast.parse) as parse:
+        [one] = Use(Path(folder)).rules
+    assert sum(call.args[0] == words for call in parse.call_args_list) == 1
+    assert len(core.check_source(str(one.file), f"{folder}.kinds")[2]) == 2

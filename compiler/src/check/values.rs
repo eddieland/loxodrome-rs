@@ -382,6 +382,13 @@ impl Body<'_, '_> {
             format!("`{name}` gets its value only in a later line"),
           ));
         }
+        if matches!(constant.value.kind, Kind::Dict(_)) {
+          self
+            .shared
+            .used
+            .table_reads
+            .insert((*number, self.file, name.to_owned()));
+        }
         if let Some((kind, slot)) = self.tables.get(number) {
           out.push(get(*slot));
           return Ok(kind.clone());
