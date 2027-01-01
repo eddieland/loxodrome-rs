@@ -56,6 +56,7 @@ def _run(program: Path, folder: Path, line: list[str]) -> subprocess.CompletedPr
 def cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Both commands share the cache of compiled modules."""
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
         yield
 

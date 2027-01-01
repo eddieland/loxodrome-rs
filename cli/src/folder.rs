@@ -74,13 +74,7 @@ impl Folder {
     }
     let table = Files::of(&path)?;
     if let Some(source) = table.sources.iter().find(|file| refused(file)) {
-      let folder = crate::spelling::shell(&[&path]);
-      return Err(
-        format!(
-          "{source}: lox-rs judges compiled rules. Run lox judge, or compile them with lox compile {folder} --out DIR"
-        )
-        .into(),
-      );
+      return Err(Failure::source(source, &path));
     }
     let (mut modules, mut unread) = (Vec::new(), Vec::new());
     let mut measures = listed(&at("measures"), "wasm")?;
@@ -313,6 +307,11 @@ fn relative(given: &str) -> String {
     Some(path.strip_prefix(here).ok()?.to_str()?.to_owned())
   };
   crate::spelling::path(&inside().unwrap_or_else(|| given.to_owned()))
+}
+
+/// Whether a folder has compiled rules and no source of one.
+pub fn is_compiled(folder: &str) -> bool {
+  Files::of(folder).is_ok_and(|files| files.sources.is_empty() && !files.all.is_empty())
 }
 
 /// The modules that `lox compile --out` wrote beside `schema.json`.
