@@ -113,21 +113,18 @@ fn work_back_from_the_limit_without_moving_its_literal_site() {
 }
 
 #[test]
-fn pair_one_count_with_a_length_in_the_same_row() {
+fn pair_a_count_with_a_length_in_the_same_row() {
   let mut site = literal(800., "count", "", 1.);
   site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":1.,"product":true});
-  let g = generator(
-    2,
-    json!({
-      "rule":{"limit":{"name":"max_hits","value":0}},
-      "literals":[site]
-    }),
-  );
-  for i in 5..=7 {
-    let row = &g.map(1, i, false)["thing"][0];
-    assert_eq!(row["count"], 1);
-    assert_eq!(row["likes"].as_array().unwrap().len(), 1);
-    assert_eq!(row["width"], [801., 799., 800.][i as usize - 5]);
+  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
+  for (i, target) in [(5, 801.), (6, 799.), (7, 800.)] {
+    let data = g.map(1, i, false);
+    for n in 1..=2 {
+      let row = &data["thing"][n - 1];
+      assert_eq!(row["count"], n);
+      assert_eq!(row["likes"].as_array().unwrap().len(), n);
+      assert_eq!(row["width"], target / n as f64);
+    }
   }
 }
 
@@ -165,18 +162,6 @@ fn discrete_probes_cross_a_limit_even_when_one_step_rounds_away() {
   for (i, h) in [(5, 701_000), (6, 699_000), (7, 700_000)] {
     assert_eq!(map(&g, i).height_um(0, 0), Some(h));
   }
-}
-
-#[test]
-fn a_product_tries_more_than_one_multiplier() {
-  let mut site = literal(800., "count", "", 1.);
-  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":1.,"product":true});
-  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
-  let data = g.map(1, 7, false);
-  let row = &data["thing"][1];
-  assert_eq!(row["likes"].as_array().unwrap().len(), 2);
-  assert_eq!(row["count"], 2);
-  assert_eq!(row["width"], 400.);
 }
 
 #[test]
