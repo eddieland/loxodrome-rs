@@ -770,6 +770,10 @@ Below it:
 > give `too_short`. A single common offset of positive width gives
 > the ratio there.
 >
+> Split a piece where the sides cross inside it, at an isolated zero of the
+> width, before the next two paragraphs. Each part then has that place as
+> an end.
+>
 > A tip is an isolated meeting of the sides at an end of a piece. If
 > `top` is zero there, omit the tip. The limiting ratio is constant on
 > that piece. Take both readings, values and places together, at its
@@ -858,6 +862,7 @@ For `along_ratio`:
 - `steepest_between_two_drawn_places`. The place from the formula, by hand.
 - `a_tip_has_the_tilt_of_its_edge`. Try the 10 % taper both ways. Check values and places at the nonzero end.
 - `a_step_without_width_has_no_verdict`. Also check a tip at each end and a taper ending below 1 µm.
+- `sides_that_cross_inside_a_piece`. Rise from −100 mm to 100 mm while the width goes from 995 mm through zero to 995 mm. The least tilt is at the start, the greatest at the end, never at the crossing.
 - `one_common_offset`. A positive width gives a ratio there. A lone tip gives `arithmetic`.
 - `kerbs_on_each_other_have_no_verdict`.
 - `another_walk_stops_the_rule`, also for the same lines in another order.
