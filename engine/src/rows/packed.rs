@@ -72,7 +72,7 @@ pub fn open<F: FnOnce()>(
     }
     frame.resize(length, 0);
     input.read_exact(&mut frame).map_err(reading)?;
-    batch(&map, &frame)
+    batch(&map.schema, &offsets, &frame)
       .and_then(|batch| {
         let offset = &mut offsets[usize::from(batch.kind)];
         map.append(&batch, *offset)?;
@@ -184,8 +184,7 @@ impl<'a> Bytes<'a> {
   }
 }
 
-fn batch<'a>(map: &Map, frame: &'a [u8]) -> Result<Batch<'a>, String> {
-  let schema = &map.schema;
+fn batch<'a>(schema: &Schema, offsets: &[usize], frame: &'a [u8]) -> Result<Batch<'a>, String> {
   let mut bytes = Bytes(frame);
   let [kind] = bytes.take()?;
   if schema.table(kind).is_empty() {
@@ -227,9 +226,7 @@ fn batch<'a>(map: &Map, frame: &'a [u8]) -> Result<Batch<'a>, String> {
         bytes
           .cell(p, &mut cells.next().expect("one column per field").1)
           .map_err(|why| {
-            // Only count earlier frames on a refusal. A packed load never
-            // replaces rows.
-            let row = map.things(kind).count() + batch.ids.len();
+            let row = offsets[usize::from(kind)] + batch.ids.len();
             format!("{} row {row} (id {id:?}), {why}", schema.table(kind))
           })?;
       }
@@ -245,14 +242,32 @@ mod tests {
   use crate::tests::open as empty;
 
   fn file(frames: &[&[u8]]) -> Vec<u8> {
+    packed(&empty().schema.digest, frames)
+  }
+
+  fn packed(digest: &str, frames: &[&[u8]]) -> Vec<u8> {
     let mut bytes = MAGIC.to_vec();
-    bytes.extend(empty().schema.digest.as_bytes());
+    bytes.extend(digest.as_bytes());
     for frame in frames {
       bytes.extend((frame.len() as u32).to_le_bytes());
       bytes.extend(*frame);
     }
     bytes.extend(0u32.to_le_bytes());
     bytes
+  }
+
+  #[test]
+  fn a_bad_cell_counts_a_shed_rejected_in_an_earlier_frame() {
+    let schema = crate::tests::sheds();
+    let missing_mowers = b"\x00\x01\0\0\0A\0\0";
+    let mower = b"\x01\x01\0\0\0Q";
+    let bad_doors = b"\x00\x01\0\0\0B\x03";
+    let data = packed(&schema.digest, &[missing_mowers, mower, bad_doors]);
+    let why = open(schema, data.as_slice(), || || ()).unwrap_err();
+    assert!(
+      why.contains(r#"frame 3: shed row 2 (id "B"), invalid presence tag for shed.doors"#),
+      "{why}"
+    );
   }
 
   #[test]

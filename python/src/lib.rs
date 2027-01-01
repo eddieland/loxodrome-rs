@@ -42,6 +42,8 @@ mod _loxodrome_rs {
 /// shelves.
 #[pymodule(submodule)]
 mod rules {
+  use std::collections::BTreeMap;
+
   use loxodrome_digest::json;
   use loxodrome_engine::map::{Map, Thing};
   use loxodrome_engine::schema::Schema;
@@ -332,11 +334,14 @@ mod rules {
     loxodrome_schema::how_to_ask(id, times)
   }
 
-  /// A new map on a schema, which is printed as `layout`. Gives its number and
-  /// selects it.
+  /// Select a new map only after accepting its initial rows.
   #[pyfunction]
-  fn open_map(schema: &str) -> PyResult<i32> {
-    let map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+  #[pyo3(signature = (schema, rows=None))]
+  fn open_map(schema: &str, rows: Option<&str>) -> PyResult<i32> {
+    let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+    if let Some(data) = rows {
+      rows::edit(&mut map, data).map_err(PyValueError::new_err)?;
+    }
     Ok(with(|session| session.hold_map(map)))
   }
 
@@ -368,13 +373,17 @@ mod rules {
     // before extraction and check the destination again when publishing.
     let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
     let mut tables = super::columns::extract(tables, &schema)?;
-    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_| Ok(None))))
-      .map_err(PyValueError::new_err)
+    with(|session| {
+      session.try_load(|map| super::columns::load(py, map, &mut tables, &BTreeMap::new(), |_, _| Ok(None)))
+    })
+    .map_err(PyValueError::new_err)
   }
 
   /// Check a new table map in isolation. A strict row refusal returns the
   /// first finding for the adapter to name its original column and row.
+  /// For a table in `blocks`, `draw` gets at most so many rows at a time.
   #[pyfunction]
+  #[pyo3(signature = (schema, tables, edit, recover, draw, blocks=None))]
   fn open_tables(
     py: Python<'_>,
     schema: &str,
@@ -382,6 +391,7 @@ mod rules {
     edit: &str,
     recover: bool,
     draw: &Bound<'_, PyAny>,
+    blocks: Option<BTreeMap<usize, usize>>,
   ) -> PyResult<(i32, Option<String>)> {
     super::columns::check_sources(&tables)?;
     let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
@@ -389,19 +399,24 @@ mod rules {
       // Ask the adapter for one drawing at a time, outside any borrow of
       // the session. Preserve the adapter's original exception on refusal.
       let mut failure = None;
-      let read = |index: usize| {
-        draw.call1((index,)).and_then(|p| p.extract()).map_err(|error| {
+      let read = |index: usize, rows: Option<std::ops::Range<usize>>| {
+        let points = match rows {
+          Some(rows) => draw.call1((index, rows.start, rows.len())),
+          None => draw.call1((index,)),
+        };
+        points.and_then(|p| p.extract()).map_err(|error| {
           failure = Some(error);
           String::new()
         })
       };
-      map = super::columns::load(py, map, &mut tables, read)
+      map = super::columns::load(py, map, &mut tables, &blocks.unwrap_or_default(), read)
         .map_err(|why| failure.unwrap_or_else(|| PyValueError::new_err(why)))?;
     }
     if !edit.is_empty() {
       rows::edit(&mut map, edit).map_err(|why| PyValueError::new_err(format!("the data does not fit: {why}")))?;
     }
     if recover {
+      super::columns::check_source_ids(&map.schema, &tables).map_err(PyValueError::new_err)?;
       for table in &tables {
         table.remember(&mut map);
       }
@@ -415,6 +430,12 @@ mod rules {
   #[pyfunction]
   fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
     super::columns::check_sources(&tables)?;
+    // Borrowing for a write retires readings, so refuse before it.
+    with(|session| match session.map() {
+      Some(map) => super::columns::check_source_ids(&map.schema, &tables),
+      None => Ok(()),
+    })
+    .map_err(PyValueError::new_err)?;
     on_map(|map| {
       for table in &tables {
         table.remember(map);
@@ -427,7 +448,7 @@ mod rules {
   /// that came.
   #[pyfunction]
   fn edit(rows: &str) -> PyResult<rows::Changed> {
-    on_map(|map| rows::edit(map, rows))
+    with(|session| session.edit(rows)).map_err(PyValueError::new_err)
   }
 
   #[pyfunction]

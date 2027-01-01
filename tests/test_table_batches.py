@@ -991,6 +991,45 @@ def test_same_length_prefixes_can_disagree_across_batches() -> None:
         assert snapshot() == before
 
 
+@pytest.mark.parametrize(
+    ("key", "integer", "prefix_bytes", "why"),
+    [
+        ("west", True, 0, 'pit row 2: "west" is marked as an integer.*mark the id as text'),
+        ("a b", True, 0, "pit row 2: give an id of 1 to 64 printable"),
+        ("2", True, 1, 'pit row 2: "2" has nothing after its 1-byte prefix. Check the length'),
+        ("2", False, 2, 'pit row 2: "2" has nothing after its 2-byte prefix. Check the length'),
+    ],
+)
+def test_a_bad_source_id_names_its_table_and_row(key: str, integer: bool, prefix_bytes: int, why: str) -> None:
+    def unread(index: int) -> None:
+        pytest.fail(f"read drawing {index} before checking the ids")
+
+    pit = batch(schema.module.Pit, "P:1")
+    pit.ids, pit.integer_ids, pit.prefix_bytes = ["P:1", key], [False, integer], prefix_bytes
+    before = [batch(schema.module.Corner, "C"), pit]
+    with closing(Map(schema)):
+        with pytest.raises(ValueError, match=why):
+            core.load_tables(before)
+        with pytest.raises(ValueError, match=why):
+            core.table_sources(before)
+    for recover in (False, True):
+        with _unchanged_map(), pytest.raises(ValueError, match=why):
+            core.open_tables(schema.layout, before, "", recover, unread)
+    with _unchanged_map(), pytest.raises(ValueError, match=why):
+        core.table_sources(before)
+
+
+def test_source_ids_count_rows_across_batches_that_agree_on_a_prefix() -> None:
+    first, last = batch(schema.module.Pit, "1"), batch(schema.module.Pit, "west")
+    last.integer_ids = [True]
+    with closing(Map(schema)):
+        with pytest.raises(ValueError, match='pit row 2: "west"'):
+            core.load_tables([first, batch(schema.module.Corner, "C"), last])
+        last.ids, last.prefix_bytes = ["2"], 1
+        with pytest.raises(ValueError, match="pit: use the same column names, id prefix"):
+            core.load_tables([first, last])
+
+
 @pytest.mark.parametrize("column", [False, True])
 @pytest.mark.parametrize("recover", [False, True])
 def test_repeated_name_in_the_last_mapping_preserves_the_judged_map(column: bool, recover: bool) -> None:
