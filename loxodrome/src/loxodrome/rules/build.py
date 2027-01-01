@@ -15,13 +15,15 @@ import tomllib
 import zlib
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 from loxodrome import output
-from loxodrome.rules import core, folder, inputs, settings
+from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
+from loxodrome.rules.inputs import Listed
 from loxodrome.rules.load import Use, python_folder, schema_at
 
 WATCH = (
@@ -588,8 +590,11 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 
 def _make(target: str, *variables: str) -> None:
-    # The recipes look for what Cargo built in the target folder of the checkout, and we for its lists.
-    env = dict(inputs.environment(), CARGO_TARGET_DIR="target", CARGO_BUILD_DEP_INFO_BASEDIR="")
+    # The recipes look for what Cargo built in the target folder of the checkout, and we for its lists. Variables of a
+    # make that called this command are about its own target.
+    env = dict(os.environ, CARGO_TARGET_DIR="target", CARGO_BUILD_BUILD_DIR="target", CARGO_BUILD_DEP_INFO_BASEDIR="")
+    for name in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+        env.pop(name, None)
     subprocess.run(["make", "-s", "--no-print-directory", target, *variables], env=env, check=True)
 
 
@@ -650,9 +655,9 @@ def _publish(
     sources = Path(f"{base}.imports")
 
     def current() -> bool:
-        imports = _imports(sources)
-        key = cache.inputs.foreign(file, target, imports or [])
-        return imports is not None and cache.current(base, module, key.text, rule=file is not None)
+        listed = _recorded(sources)
+        key = cache.inputs.foreign(file, target, listed or Listed())
+        return listed is not None and cache.current(base, module, key.text, rule=file is not None)
 
     if current():
         return
@@ -663,26 +668,26 @@ def _publish(
         with TemporaryDirectory(dir=base.parent) as work:
             since = os.stat(work).st_ctime_ns
             lists = [*lists, Path("target/debug/lox-schema.d")]
-            kinds = cache.inputs.rust_kinds(_cargo_imports(lists))
+            kinds = cache.inputs.rust_kinds(_listed(lists))
             # Only a list of this very build counts. A setting can send the next one elsewhere.
             for path in lists:
                 path.unlink(missing_ok=True)
             made = make(Path(work), kinds)
-            imports = _cargo_imports(lists)
-            if imports is not None and file is not None and file.suffix == ".ts":
-                listed = _imports(made.with_suffix(".imports"))
+            listed = _listed(lists)
+            if listed and file is not None and file.suffix == ".ts":
+                read = json.loads(made.with_suffix(".imports").read_bytes())
                 # Make prints the kinds from the schema for each build.
-                generated = file.parent.parent / "kinds.ts"
-                imports = None if listed is None else [*imports, *(path for path in listed if path != generated)]
-            key = cache.inputs.foreign(file, target, imports or [])
+                files = {*listed.files, *map(Path, read)} - {file.parent.parent / "kinds.ts"}
+                listed = replace(listed, files=frozenset(files))
+            key = cache.inputs.foreign(file, target, listed or Listed())
             with folder.pending(module) as built:
                 shutil.copyfile(made, built.path)
                 if not cache.inputs.settled(key, since):
                     raise SchemaError(f"{file or module}: a source changed during the build. Try again")
-                if imports is None or not cache.inputs.apart(file, imports, since):
+                if listed is None or not cache.inputs.apart(file, listed, since):
                     sources.unlink(missing_ok=True)
                 else:
-                    folder.write_text(sources, json.dumps(sorted(map(str, imports))))
+                    folder.write_text(sources, json.dumps({k: sorted(map(str, v)) for k, v in vars(listed).items()}))
                 built.publish_module(base, key.text)
 
 
@@ -699,40 +704,62 @@ def _alone() -> Generator[None]:
         os.close(lock)
 
 
-def _cargo_imports(lists: list[Path]) -> list[Path] | None:
+#: What a build script asks Cargo to look at, and what rustc says of `env!`.
+_WATCHED = re.compile(r"(?m)^cargo::?rerun-if-(env-)?changed=(.*)$")
+_COMPILED = re.compile(r"(?m)^# env-dep:([^=\n]+)")
+#: Cargo sets these variables for each script.
+_ASKS = re.compile(rb'\benv::(?!var(?:_os)?\("(?:OUT_DIR|CARGO_\w+)"\))')
+
+
+def _listed(lists: list[Path]) -> Listed | None:
     """What Cargo read, also outside the crate. None if that leaves anything open, so that nobody reuses the module."""
-    imports = set()
+    files = set()
     for path in lists:
         if not path.is_file():
             return None
         _, _, names = path.read_text(encoding="utf-8").partition(": ")
         # Cargo writes a backslash before a space, and before nothing else.
         for name in re.findall(r"(?:\\ |\S)+", names):
-            imports.add(Path(os.path.relpath(name.replace("\\ ", " "))))
+            files.add(Path(os.path.relpath(name.replace("\\ ", " "))))
     # Build scripts print the generated kinds from the schema.
-    imports = {path for path in imports if path.parts[:1] != ("target",) or "build" not in path.parts}
+    made = {path for path in files if path.parts[0] == "target" and "build" in path.parts}
+    files -= made
     # A build script can also name a whole folder.
-    if not all(path.is_file() for path in imports):
+    if not all(path.is_file() for path in files):
         return None
-    # It lists no manifests, and a package without a build script can get one.
-    manifests = {
-        next((p / "Cargo.toml" for p in path.parents if (p / "Cargo.toml").is_file()), path) for path in imports
-    }
-    for manifest in manifests - imports:
-        name = tomllib.loads(manifest.read_text(encoding="utf-8")).get("package", {}).get("build", "build.rs")
-        script = manifest.parent / str(name)
-        # Cargo compares the times of what a build script reads, if that does not ask for the contents.
-        if not isinstance(name, str) or (script.is_file() and b"LOX_KINDS" not in script.read_bytes()):
+    variables, scripted = set(), set()
+    for crate in {next((p for p in path.parents if (p / "Cargo.toml").is_file()), None) for path in files} - {None}:
+        package = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8")).get("package", {})
+        name, script = package.get("name"), package.get("build", "build.rs")
+        if not isinstance(script, str):
             return None
-        imports |= {manifest, script}
-    return sorted(imports)
+        # It lists no manifests, and a package without a build script can get one.
+        files |= {crate / "Cargo.toml", crate / script}
+        builds = [build for to in ("debug", _RULES) for build in Path("target", to, "build").glob(f"{name}/*")]
+        for path in (path for build in builds for path in build.glob("out/*.d")):
+            variables.update(_COMPILED.findall(path.read_text(encoding="utf-8")))
+        if not (crate / script).is_file():
+            continue
+        # Cargo keeps what the script printed. Runs for other tools stand there too, so take those that made the kinds.
+        runs = [build for build in builds if (build / "run").is_dir()]
+        runs = [build for build in runs if any(build in path.parents for path in made)] or runs
+        said = [_WATCHED.findall((run / "run/stdout").read_text(encoding="utf-8")) for run in runs]
+        # Cargo compares only the times of what a script reads, if that does not ask for the contents.
+        if not said or not all(("env-", "LOX_KINDS") in told for told in said):
+            return None
+        asked = {what for told in said for env, what in told if env}
+        own = [path for path in files if crate in path.parents and path.is_file()]
+        if asked == {"LOX_KINDS"} and any(_ASKS.search(path.read_bytes()) for path in own):
+            return None
+        variables |= asked
+        scripted |= {Path(os.path.relpath(crate / what)) for told in said for env, what in told if not env}
+    return Listed(frozenset(files), frozenset(variables), frozenset(scripted))
 
 
-def _imports(path: Path) -> list[Path] | None:
+def _recorded(path: Path) -> Listed | None:
     try:
-        paths = json.loads(path.read_bytes())
-    except (FileNotFoundError, ValueError):
+        said = json.loads(path.read_bytes())
+        files, scripted = (frozenset(map(Path, said[name])) for name in ("files", "scripted"))
+        return Listed(files, frozenset(said["variables"]), scripted)
+    except (FileNotFoundError, ValueError, TypeError, KeyError):
         return None
-    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
-        return None
-    return list(map(Path, paths))

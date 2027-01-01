@@ -149,8 +149,13 @@ class Checkout:
             "target/debug/lox-schema.d": "schema/src/layout.rs schema/src/engine.toml engine/src/lib.rs digest/src/lib.rs",
             "target/debug/lox-compile.d": "compiler/src/tree.rs digest/src/lib.rs",
         }
+        #: What rustc says of `env!`, and what the build script of each crate prints.
+        self.compiled = ""
+        self.printed = dict.fromkeys(("park", "shed"), "cargo::rerun-if-env-changed=LOX_KINDS\n")
         for name in " ".join(self.lists.values()).split():
             self.change(Path(name))
+        for crate in self.printed:
+            Path(crate, "Cargo.toml").write_text(f'[package]\nname = "{crate}"\n# A')
         Path("park/lib.rs").write_text("loxodrome_rules::rules!(post_clear, post_near);\n// LOX_KINDS A")
         Path("park/say.rs").write_text("loxodrome_rules::say(&park::rules::all())\n// LOX_KINDS A")
         monkeypatch.setattr(build, "_make", self.make)
@@ -167,6 +172,11 @@ class Checkout:
         for name, files in self.lists.items():
             Path(name).parent.mkdir(parents=True, exist_ok=True)
             Path(name).write_text(f"{name}: {files}")
+        for crate, text in self.printed.items():
+            for folder in ("run", "out"):
+                Path("target/debug/build", crate, "1f", folder).mkdir(parents=True, exist_ok=True)
+            Path("target/debug/build", crate, "1f/run/stdout").write_text(text)
+            Path("target/debug/build", crate, f"1f/out/{crate}.d").write_text(self.compiled)
         args = dict(value.split("=", 1) for value in variables)
         self.kinds = args.get("LOX_KINDS", "")
         if target == "own-measures":
@@ -329,21 +339,14 @@ def test_settings_and_variables_of_the_tools(checkout: Checkout, monkeypatch: py
 
 
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
-@pytest.mark.parametrize(
-    ("file", "text"),
-    [
-        ("park/words.rs", 'option_env!("SEATS")'),
-        ("shed/src/lib.rs", 'option_env!("SEATS")'),
-        ("park/seats.inc", 'option_env!("SEATS")'),
-        # The build script reads the variable of this name.
-        ("park/names.rs", 'pub const NAME: &str = "SEATS";'),
-    ],
-)
-def test_a_variable_that_rust_sources_read(
-    checkout: Checkout, monkeypatch: pytest.MonkeyPatch, file: str, text: str
-) -> None:
-    checkout.lists["target/debug/park-says.d"] += f" {file}"
-    Path(file).write_text(text)
+@pytest.mark.parametrize("asked", ["# env-dep:SEATS", "# env-dep:SEATS=2", "cargo::rerun-if-env-changed=SEATS"])
+def test_a_variable_that_the_crate_asks_for(checkout: Checkout, monkeypatch: pytest.MonkeyPatch, asked: str) -> None:
+    if asked.startswith("#"):
+        checkout.compiled = asked
+    else:
+        # The source need not hold the name.
+        Path("park/build.rs").write_text('std::env::var(format!("{kind}S"))\n// LOX_KINDS')
+        checkout.printed["park"] += asked
     both = [checkout.rule, checkout.other]
     checkout.compile(*both)
     monkeypatch.setenv("SWINGS", "1")
@@ -353,6 +356,20 @@ def test_a_variable_that_rust_sources_read(
         checkout.compile(*both)
     monkeypatch.delenv("SEATS")
     checkout.compile(*both)
+    checkout.compile()
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_a_build_script_that_reads_the_rules(checkout: Checkout) -> None:
+    both = [checkout.rule, checkout.other]
+    for path in both:
+        checkout.printed["park"] += f"cargo::rerun-if-changed=rules/{path.name}\n"
+    checkout.compile(*both)
+    before = checkout.kinds
+    checkout.change(checkout.other)
+    checkout.compile(*both)
+    # Cargo would look at the time alone.
+    assert checkout.kinds != before
     checkout.compile()
 
 
@@ -400,7 +417,7 @@ def test_a_rule_that_can_change_the_others_unnamed(checkout: Checkout, text: str
 
 
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
-@pytest.mark.parametrize("unknown", ["no list", "folder", "build script", "name of a variable"])
+@pytest.mark.parametrize("unknown", ["no list", "folder", "no output", "no contents", "no variable"])
 def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: str) -> None:
     both = [checkout.rule, checkout.other]
     checkout.compile(*both)
@@ -410,12 +427,14 @@ def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: st
     elif unknown == "folder":
         checkout.lists["target/debug/park-says.d"] += " park/data"
         Path("park/data").mkdir()
-    elif unknown == "build script":
-        Path("park/Cargo.toml").write_text('[package]\nname = "park"')
-        Path("park/build.rs").write_text('println!("cargo::rerun-if-changed=park/words.rs");')
+    elif unknown == "no output":
+        shutil.rmtree("target/debug/build")
+        del checkout.printed["park"]
+    elif unknown == "no contents":
+        checkout.printed["park"] = "cargo::rerun-if-changed=words.rs"
     else:
-        checkout.helper.write_text('option_env!(concat!("SE", "ATS"))')
-    checkout.change(Path("park/words.rs") if unknown != "name of a variable" else Path("park/lib.rs"))
+        Path("park/build.rs").write_text("std::env::var(names::SEATS)\n// LOX_KINDS")
+    checkout.change(Path("park/words.rs"))
     checkout.compile(*both)
     checkout.compile(*both)
 
@@ -423,9 +442,10 @@ def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: st
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
 def test_a_new_build_script(checkout: Checkout) -> None:
     both = [checkout.rule, checkout.other]
-    checkout.change(Path("rust/Cargo.toml"))
+    Path("rust/Cargo.toml").write_text('[package]\nname = "rust"')
     checkout.compile(*both)
     checkout.change(Path("rust/build.rs"))
+    checkout.printed["rust"] = checkout.printed["park"]
     checkout.compile(*both)
     checkout.compile()
 
@@ -632,23 +652,35 @@ def test_cargo_sees_an_edit_with_an_old_timestamp(tmp_path: Path) -> None:
         assert subprocess.check_output(["cargo", "run", "-q"], cwd=tmp_path, env=env, text=True) == seats
 
 
-def test_cargo_lists_its_sources_from_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A setting above the checkout can make the names relative to another folder."""
+@pytest.mark.parametrize("setting", ['dep-info-basedir = "."', 'build-dir = "built"'])
+def test_what_cargo_says_of_its_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str) -> None:
+    """A setting above the checkout can name the sources from elsewhere, or put the generated ones there."""
     from loxodrome.rules import build
 
     checkout = tmp_path / "checkout"
     (checkout / "src").mkdir(parents=True)
     shutil.copy("rust-toolchain.toml", checkout)
     (checkout / "Cargo.toml").write_text('[package]\nname = "swing"\nedition = "2024"\n[workspace]\n')
-    (checkout / "src/main.rs").write_text("fn main() {}")
+    (checkout / "build.rs").write_text("""fn main() {
+  println!("cargo::rerun-if-env-changed=LOX_KINDS");
+  println!("cargo::rerun-if-env-changed={}_SEATS", "SWING");
+  println!("cargo::rerun-if-changed=src/seats.txt");
+  let folder = std::env::var("OUT_DIR").unwrap();
+  std::fs::write(folder + "/kinds.rs", "const SEATS: u8 = 2;").unwrap();
+}""")
+    (checkout / "src/seats.txt").write_text("2")
+    (checkout / "src/main.rs").write_text("""include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
+fn main() { println!("{SEATS}{:?}", option_env!("SWINGS")); }""")
     (checkout / "Makefile").write_text("foreign:\n\tcargo build -q\n")
     (tmp_path / ".cargo").mkdir()
-    (tmp_path / ".cargo/config.toml").write_text('[build]\ndep-info-basedir = "."')
+    (tmp_path / ".cargo/config.toml").write_text(f"[build]\n{setting}")
     monkeypatch.chdir(checkout)
     build._make("foreign")
-    assert build._cargo_imports([Path("target/debug/swing.d")]) == [
-        Path(name) for name in ("Cargo.toml", "build.rs", "src/main.rs")
-    ]
+    listed = build._listed([Path("target/debug/swing.d")])
+    assert listed
+    assert {str(path) for path in listed.files} == {"Cargo.toml", "build.rs", "src/main.rs", "src/seats.txt"}
+    assert {"SWING_SEATS", "SWINGS"} <= listed.variables
+    assert listed.scripted == {Path("src/seats.txt")}
 
 
 def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:

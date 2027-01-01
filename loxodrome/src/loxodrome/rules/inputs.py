@@ -62,14 +62,24 @@ class Key:
     files: frozenset[Path]
 
 
+@dataclass(frozen=True)
+class Listed:
+    """What Cargo, rustc and TypeScript say that they read."""
+
+    files: frozenset[Path] = frozenset()
+    #: Names that `env!` or a build script asks for.
+    variables: frozenset[str] = frozenset()
+    #: The files that a build script reads itself.
+    scripted: frozenset[Path] = frozenset()
+
+
 class Inputs:
     """Read each common input once, and only for the languages being built."""
 
     def __init__(self, use: Path) -> None:
         self.use = use
         self._read: dict[Path, tuple[Stamp | None, object]] = {}
-        self._environment: dict[Path, object] = {}
-        self._crates: dict[frozenset[Path], _Crate] = {}
+        self._crates: dict[Listed, _Crate] = {}
 
     def settled(self, key: Key, since: int | None = None) -> bool:
         """Whether no input was saved after it was read, or after a build began that named it only at its end."""
@@ -82,11 +92,11 @@ class Inputs:
                 return False
         return True
 
-    def apart(self, file: Path | None, imports: list[Path], since: int) -> bool:
+    def apart(self, file: Path | None, listed: Listed, since: int) -> bool:
         """Whether the rules that are no input of this one stood still too. An edit could have made them one."""
         if file is None or file.suffix != ".rs":
             return True
-        stamps = self._crate(frozenset(imports)).stamps
+        stamps = self._crate(listed).stamps
         return all(before and before[2] <= since and stamp(path) == before for path, before in stamps.items())
 
     def python(self, one: Loaded, declared: str, flags: list[str]) -> Key:
@@ -96,9 +106,9 @@ class Inputs:
         said = [one.settings, declared, one.times, flags, bool(one.rule._received)]
         return self._key([self._checkers, names, said], [*_LOADED, _compiler(), *self._schema, one.file, *helpers])
 
-    def foreign(self, file: Path | None, target: str, imports: list[Path]) -> Key:
+    def foreign(self, file: Path | None, target: str, listed: Listed) -> Key:
         """Make chooses different recipes for a normal module, one with source locations and the measurements."""
-        files = [*imports, *map(Path, _CHECKOUT)]
+        files = [*listed.files, *map(Path, _CHECKOUT)]
         tools = self._cargo
         if file is None:
             # These are built before anything can load their own edition.
@@ -114,29 +124,16 @@ class Inputs:
                 files.extend([self.use / "words.ts", *map(Path, _TYPESCRIPT), *Path("typescript").rglob("*")])
             else:
                 files = [*files, *self._words, file]
-                apart = self._crate(frozenset(imports)).apart(file)
+                apart = self._crate(listed).apart(file)
                 files = [path for path in files if path not in apart]
-        return self._key([target, tools, self._asked(files)], files)
+        return self._key([target, tools, {name: os.getenv(name) for name in listed.variables}], files)
 
-    def rust_kinds(self, imports: list[Path] | None) -> str:
+    def rust_kinds(self, listed: Listed | None) -> str:
         """Cargo compares only the times of what a build script reads, even with checksum freshness."""
-        if imports is None:
+        if listed is None:
             return _unknown()
-        shared = set(imports) - self._crate(frozenset(imports)).rules
-        return self._key([self._asked(shared)], [self.use / "schema.toml", *self._words, *shared]).text
-
-    def _asked(self, files: Iterable[Path]) -> dict[str, object]:
-        asked = {}
-        for path in files:
-            if path not in self._environment:
-                self._environment[path] = _variables(path, self._given)
-            if found := self._environment[path]:
-                asked[str(path)] = found
-        return asked
-
-    @cached_property
-    def _given(self) -> dict[bytes, str]:
-        return {os.fsencode(name): value for name, value in environment().items()}
+        shared = listed.files - self._crate(listed).rules
+        return self._key([], [self.use / "schema.toml", *self._words, *shared]).text
 
     def _key(self, parts: list[object], files: Iterable[Path]) -> Key:
         paths = frozenset(files)
@@ -162,7 +159,7 @@ class Inputs:
     @cached_property
     def _cargo(self) -> list[object]:
         names = ("CARGO", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN")
-        variables = {k: v for k, v in environment().items() if k.startswith(names)}
+        variables = {k: v for k, v in os.environ.items() if k.startswith(names)}
         # Cargo also reads settings of the user and of every folder above, and what those include.
         settings = _tool("cargo", "-Zunstable-options", "config", "get", "--format=json")
         # They can name another compiler, a wrapper or a linker.
@@ -180,18 +177,18 @@ class Inputs:
     def _node(self) -> list[object]:
         return [_tool("node", "--version"), os.getenv("NODE_OPTIONS")]
 
-    def _crate(self, imports: frozenset[Path]) -> _Crate:
-        if imports not in self._crates:
-            self._crates[imports] = _Crate(self.use, imports)
-        return self._crates[imports]
+    def _crate(self, listed: Listed) -> _Crate:
+        if listed not in self._crates:
+            self._crates[listed] = _Crate(self.use, listed)
+        return self._crates[listed]
 
 
 class _Crate:
     """Which rules of a crate can reach each other. Every other file that Cargo lists counts for all of them."""
 
-    def __init__(self, use: Path, imports: frozenset[Path]) -> None:
-        self.stamps = {path: stamp(path) for path in imports if path.parent == use / "rules"}
-        code = {path: _code(path) for path in imports if path.parts[0] not in _OURS}
+    def __init__(self, use: Path, listed: Listed) -> None:
+        self.stamps = {path: stamp(path) for path in listed.files if path.parent == use / "rules"}
+        code = {path: _code(path) for path in listed.files if path.parts[0] not in _OURS}
         # The kinds come from the schema and name no rule. Nor does documentation reach the code.
         every = "".join(code.values())
         documents = {Path(name).name for name in _DOCUMENT.findall(every)}
@@ -201,7 +198,7 @@ class _Crate:
                 code[path] = ""
         registered = re.findall(r"\w+", " ".join(name for text in code.values() for name in _REGISTRY.findall(text)))
         named = {name: use / "rules" / f"{name}.rs" for name in registered}
-        self.rules = {path for path in named.values() if path in code}
+        self.rules = {path for path in named.values() if path in code} - listed.scripted
         self._links: dict[Path, set[Path]] = {}
         for path, text in code.items():
             text = _REGISTRY.sub("", text)
@@ -240,13 +237,6 @@ _CHECKOUT = "Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cli
 _TYPESCRIPT = "tsconfig.json", "package.json", "pnpm-lock.yaml", "node_modules/typescript/package.json"
 
 
-def environment() -> dict[str, str]:
-    """What a build gets. Make also hands down its own flags and the parameters of our Makefile, in small letters."""
-    parameters = re.findall(r"\b([a-z_]+)=", os.getenv("MAKEFLAGS", ""))
-    ours = {"_", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", *parameters}
-    return {name: value for name, value in os.environ.items() if name not in ours}
-
-
 def _unknown() -> str:
     """Nothing equals this, so what it stands for is built each time."""
     return uuid4().hex
@@ -264,13 +254,3 @@ def _code(path: Path) -> str:
     """A file of any name can be compiled in. Lines of comments name rules without using them."""
     text = path.read_bytes().decode(errors="replace") if path.is_file() else ""
     return text if "/*" in text else re.sub(r"(?m)^\s*//.*$", "", text)
-
-
-def _variables(path: Path, given: dict[bytes, str]) -> object:
-    """A constant in one file can name the variable that another one reads, so take all that stand there."""
-    data = path.read_bytes() if path.is_file() else b""
-    if re.search(rb'env!\s*[({\[]\s*[^"\s]|\bvars(?:_os)?\s*\(', data):
-        return _unknown()
-    there = [name for name in given if name in data]
-    words = set(re.findall(rb"\w+", data)) if there else set()
-    return {os.fsdecode(name): given[name] for name in there if name in words}

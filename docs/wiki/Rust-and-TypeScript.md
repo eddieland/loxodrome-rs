@@ -18,13 +18,16 @@ any shared file names it, or if it has an `impl`, an unknown macro or an attribu
 that could change code elsewhere.
 
 It also takes Cargo's merged settings, with those in your home and in the folders
-above, the programs they name, the `CARGO…` and `RUST…` variables, and each variable
-whose name stands in a listed file.
+above, the programs they name, and the variables that begin with `CARGO`, `RUSTC`,
+`RUSTFLAGS` or `RUSTUP_TOOLCHAIN`. Other variables count when the compiler lists
+them for `env!`, or when a build script printed `cargo::rerun-if-env-changed` for
+them. The name can be computed.
 
 What the builder cannot know leads to a build each time. That is a missing list,
-a listed folder, a variable with a computed name, a tool that does not answer, or a
-build script that does not mention `LOX_KINDS`. With `build.target` in a Cargo
-setting the lists go elsewhere, so each run builds.
+a listed folder, a tool that does not answer, or a build script that did not
+declare `LOX_KINDS`. So is a script that uses `std::env` and declares no other
+variable. With `build.target` in a Cargo setting the lists go elsewhere, so each
+run builds.
 
 An edit can come and go while a build runs. So the builder compares the change
 time of each input, which no program can set back, and asks you to try again.
@@ -34,9 +37,11 @@ compare contents too, because a restored timestamp hid an edit from it.
 Cargo still takes only the time for files that a `build.rs` reads. An older file
 put there with `cp -p` looks unchanged to it. `LOX_KINDS` holds the contents of
 those files, and a `build.rs` that declares it runs again. So copy the playground’s
-`build.rs` when adding a crate, and name each file it reads with
-`cargo::rerun-if-changed`. Without `LOX_KINDS` in it neither `lox` nor `make` can
-tell. Then `touch` the file.
+`build.rs` when adding a crate. Name each file it reads with
+`cargo::rerun-if-changed` and each variable with `cargo::rerun-if-env-changed`.
+Cargo and `lox` both miss what a script declares only in part. A rule that the
+script reads counts for all rules of the crate. Without `LOX_KINDS` neither `lox`
+nor `make` can tell that a file is older. Then `touch` the file.
 
 Keep these local files in a trusted checkout.
 
