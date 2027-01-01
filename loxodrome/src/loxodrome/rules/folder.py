@@ -105,11 +105,16 @@ class Folder:
         self.reused = 0
         self.compiler = _digest(Path(_loxodrome_rs.__file__))
         python = [f for f in files if f.suffix == ".py"]
+        for file in python:
+            try:
+                file.read_bytes()
+            except OSError as error:
+                self.errors[file] = str(error)
         self.rules: dict[Path, Loaded] = {}
         self.ids: dict[Path, str] = {}
         if python:
             for start in range(0, len(python), _BATCH):
-                _check(python[start : start + _BATCH], validate, self.errors)
+                _check([f for f in python[start : start + _BATCH] if f not in self.errors], validate, self.errors)
             with redirect_stdout(sys.stderr):
                 loaded = load(use, self.errors)
             # Only a Python rule asks for it.
