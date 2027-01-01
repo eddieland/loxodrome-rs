@@ -225,7 +225,8 @@ impl Batch<'_> {
 #[derive(Debug)]
 pub enum Cells<'a> {
   /// Engine counts with magnitude below 2⁵³, [`UNKNOWN`] or [`EMPTY`].
-  /// Integers and quantities in base units must be whole.
+  /// Integers, quantities in base units and yes or no cells must be whole.
+  /// Give 1 for yes and 0 for no.
   Numbers(Vec<f64>),
   /// One borrowed string or explicit state per row. Interned on insertion.
   Texts(Vec<Text<'a>>),
@@ -1213,7 +1214,8 @@ impl Map {
       let length = match (cells, &property.holds) {
         (Cells::Numbers(all), Holds::Number) => {
           let field = &self.schema.properties[*number];
-          let whole = field.holds == "int" || self.schema.quantities.contains_key(&field.holds);
+          let whole =
+            matches!(field.holds.as_str(), "int" | "bool") || self.schema.quantities.contains_key(&field.holds);
           for (row, &value) in all.iter().enumerate() {
             if value.is_nan() || value == EMPTY {
               continue;

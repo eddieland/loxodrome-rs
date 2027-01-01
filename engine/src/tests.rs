@@ -243,6 +243,46 @@ fn a_fractional_door_count_cannot_change_when_the_map_is_kept() {
 }
 
 #[test]
+fn refuse_a_fraction_in_a_quantity_or_a_yes_or_no_column() {
+  use crate::map::{Batch, Cells, UNKNOWN};
+
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][5]["type"] = json!("bool");
+  let layout = signed(layout).to_string();
+  let mut map = Schema::read(&layout).and_then(Map::new).unwrap();
+  let batch = |number, value| Batch {
+    kind: 2,
+    ids: vec!["A", "B", "C"],
+    starts: vec![0; 4],
+    cells: vec![(number, Cells::Numbers(vec![UNKNOWN, 1., value]))],
+    ..Batch::default()
+  };
+  for (number, name) in [(4, "width"), (5, "count")] {
+    for value in [2.5, -0.5, 1e-9] {
+      let why = map.add(&batch(number, value)).unwrap_err();
+      assert_eq!(
+        why,
+        format!("thing.{name} row 3: expected a whole number, got {value}.")
+      );
+    }
+    let why = map.add(&batch(number, 2f64.powi(53))).unwrap_err();
+    assert!(
+      why.contains(&format!("thing.{name} row 3")) && why.contains("too large"),
+      "{why}"
+    );
+  }
+  assert_eq!(map.ids.count(), 0);
+  // A plain decimal keeps its fraction, and both answers stay allowed.
+  map.add(&batch(0, 2.5)).unwrap();
+  assert_eq!(map.number(2, 0), 2.5);
+  for (value, yes) in [(0., false), (1., true)] {
+    map.add(&batch(5, value)).unwrap();
+    let saved: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    assert_eq!(saved["rows"]["thing"][2]["count"], yes);
+  }
+}
+
+#[test]
 fn require_written_links_even_in_typed_batches() {
   use crate::map::{Batch, Cells};
 
