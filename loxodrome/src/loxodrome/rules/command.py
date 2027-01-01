@@ -426,7 +426,8 @@ def _said(given: argparse.Namespace) -> int:
 def _describe(given: argparse.Namespace) -> int:
     from loxodrome.rules.describe import markdown
 
-    text = markdown(schema_at(given.use))
+    # `lox layout --text` gives this page too.
+    text = markdown(schema_at(given.use), "lox layout --text" if given.command == "layout" else "lox describe")
     if given.structured:
         given.result = {"markdown": text}
     else:

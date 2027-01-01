@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::FORMAT;
@@ -18,14 +18,88 @@ pub enum Answer {
   /// Known absence. An unknown value instead leaves several choices open.
   None,
 }
+/// What the coordinates of a map count. The layout has the text `OGC:CRS84`
+/// or `{"flat":"mower","resolution_um":1000}`.
+///
+/// ```
+/// use loxodrome_engine::schema::Crs;
+/// assert_eq!(
+///   serde_json::to_string(&Crs::Wgs84).unwrap(),
+///   r#""OGC:CRS84""#
+/// );
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum Crs {
+  /// Longitude, then latitude, in whole nanodegrees.
+  #[default]
+  #[serde(rename = "OGC:CRS84")]
+  Wgs84,
+  /// x, then y, on a plane that no place on Earth is known for.
+  #[serde(untagged)]
+  Flat {
+    /// Name of the frame. Maps in another one are not for this schema.
+    flat: String,
+    /// Whole micrometres of one count.
+    resolution_um: u64,
+  },
+}
+// A derived reader takes `{"OGC:CRS84":null}` for the text too, and the digest
+// leaves out what is null. It also names Rust types and enlarges the page.
+impl<'de> Deserialize<'de> for Crs {
+  fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+    let said = Value::deserialize(reader)?;
+    if said == "OGC:CRS84" {
+      return Ok(Self::Wgs84);
+    }
+    match (said["flat"].as_str(), said["resolution_um"].as_u64(), said.as_object()) {
+      (Some(flat), Some(resolution_um), Some(all)) if all.len() == 2 => Ok(Self::Flat {
+        flat: flat.to_owned(),
+        resolution_um,
+      }),
+      _ => Err(serde::de::Error::custom(
+        r#"for crs write "OGC:CRS84" or a flat frame such as {"flat":"mower","resolution_um":1000}"#,
+      )),
+    }
+  }
+}
+impl Crs {
+  /// Ends the refusal of each flat schema, until flat maps are built. No other
+  /// build of the schema or a rule can help.
+  pub const NOT_BUILT: &str = "Flat maps are not built yet. Use a schema with crs = \"OGC:CRS84\"";
+
+  /// One count is no longer than a drawing may reach from its first vertex.
+  const COARSEST_UM: u64 = crate::grid::MAX_EXTENT_M as u64 * 1_000_000;
+
+  /// Whether a flat frame has a name and a resolution that maps can use.
+  ///
+  /// # Errors
+  /// Says what to write in the schema.
+  pub fn check(&self) -> Result<(), String> {
+    let Self::Flat { flat, resolution_um } = self else {
+      return Ok(());
+    };
+    let first = flat.starts_with(|c: char| c.is_ascii_alphanumeric());
+    let rest = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    if !first || flat.len() > 64 || !flat.chars().all(rest) {
+      return Err(format!(
+        "{flat:?} is no name for a flat frame. Write 1 to 64 letters, digits, dots, _ or -, such as flat = \"mower\". \
+         For longitude and latitude write crs = \"OGC:CRS84\""
+      ));
+    }
+    if !(1..=Self::COARSEST_UM).contains(resolution_um) {
+      return Err("write a resolution from 1 um to 20 km, such as resolution = \"1 mm\"".into());
+    }
+    Ok(())
+  }
+}
 #[doc = include_str!("docs/schema-Schema.md")]
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Schema {
   #[doc = "Layout generation, checked against [`FORMAT`] independently of the park\nversion."]
   pub format: u32,
-  /// Only `OGC:CRS84`. Map positions put longitude first.
-  pub crs: String,
+  /// Only [`Crs::Wgs84`] opens. Map positions put longitude first.
+  pub crs: Crs,
   /// Identifies the park schema in diagnostics. Does not prove compatibility.
   pub name: String,
   /// Revision chosen by the schema author. Use the digest to match rules.
@@ -162,8 +236,16 @@ impl Schema {
       ));
     }
     let mut schema: Self = serde_json::from_str(text).map_err(wrong)?;
-    if schema.crs != "OGC:CRS84" {
-      return Err(format!("the form {format} has no matching crs declaration"));
+    schema.crs.check()?;
+    // The gate of docs/flat-maps.md. Only tests build with the feature.
+    if let Crs::Flat { flat, .. } = &schema.crs
+      && !cfg!(feature = "flat-maps")
+    {
+      return Err(format!(
+        "The schema {} uses the flat frame {flat:?}. {}",
+        schema.name,
+        Crs::NOT_BUILT
+      ));
     }
     if schema.digest != loxodrome_digest::of_layout(&loxodrome_digest::json::read(text).map_err(wrong)?) {
       return Err(format!(
@@ -440,5 +522,80 @@ impl Schema {
       });
     }
     Ok(kinds)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::*;
+
+  fn read(crs: Value) -> Result<Schema, String> {
+    let mut layout = crate::tests::schema();
+    layout["crs"] = crs;
+    Schema::read(&crate::tests::signed(layout).to_string())
+  }
+
+  /// `make test-flat` runs this with the feature, and every other test without.
+  #[test]
+  fn only_the_test_opening_reads_a_flat_schema() {
+    let opened = read(json!({"flat": "mower", "resolution_um": 1000}));
+    if cfg!(feature = "flat-maps") {
+      let flat = Crs::Flat {
+        flat: "mower".into(),
+        resolution_um: 1000,
+      };
+      assert_eq!(opened.unwrap().crs, flat);
+    } else {
+      let said = opened.unwrap_err();
+      assert!(
+        said.contains("the flat frame \"mower\". Flat maps are not built yet"),
+        "{said}"
+      );
+    }
+    assert_eq!(read(json!("OGC:CRS84")).unwrap().crs, Crs::Wgs84);
+  }
+
+  /// The digest leaves out what is null, so it does not cover the first one.
+  #[test]
+  fn another_crs_is_refused_with_what_to_write() {
+    for crs in [
+      json!({"OGC:CRS84": null}),
+      json!({"Wgs84": null}),
+      json!("EPSG:4326"),
+      json!(null),
+      json!(["OGC:CRS84"]),
+      json!({}),
+      json!({"flat": "mower"}),
+      json!({"resolution_um": 1000}),
+      json!({"flat": "mower", "resolution_um": "1 mm"}),
+      json!({"flat": "mower", "resolution_um": 1000, "origin": null}),
+    ] {
+      let said = read(crs.clone()).unwrap_err();
+      let example = r#"write "OGC:CRS84" or a flat frame such as {"flat":"mower","resolution_um":1000}"#;
+      assert!(said.contains(example), "{crs}: {said}");
+      assert!(!said.contains("Crs ") && !said.contains("variant"), "{crs}: {said}");
+    }
+  }
+
+  #[test]
+  fn a_flat_frame_that_no_map_can_use_is_refused_with_and_without_the_opening() {
+    for crs in [
+      json!({"flat": "mower"}),
+      json!({"flat": "mower", "resolution_um": 0}),
+      json!({"flat": "mower", "resolution_um": -1}),
+      json!({"flat": "mower", "resolution_um": 1.5}),
+      json!({"flat": "mower", "resolution_um": 20_000_000_001_u64}),
+      json!({"flat": "", "resolution_um": 1000}),
+      json!({"flat": "OGC:CRS84", "resolution_um": 1000}),
+      json!({"flat": "mower", "resolution_um": 1000, "origin": "A"}),
+      json!("EPSG:4326"),
+      json!("mower"),
+      json!(null),
+    ] {
+      let said = read(crs.clone()).unwrap_err();
+      assert!(!said.contains("not built yet"), "{crs}: {said}");
+    }
   }
 }
