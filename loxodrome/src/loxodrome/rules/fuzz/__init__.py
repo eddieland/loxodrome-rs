@@ -19,7 +19,7 @@ from typing import Any, TextIO
 
 from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.files import Files
+from loxodrome.rules.files import UNKNOWN, Files, named
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.maps import Record
 from loxodrome.rules.fuzz.search import CHECKS
@@ -78,7 +78,14 @@ def run(args: argparse.Namespace) -> int:
     ):
         raise SchemaError("sources use the schema.toml beside rules/")
     if source.is_dir():
-        files = Files(source).rules()
+        table = Files(source)
+        files = table.rules()
+        # It would be missing from the answer without a word.
+        dead = {file: why for file, why in table.unseen(dict.fromkeys(files, "?")).items() if why in UNKNOWN}
+        if dead:
+            raise SchemaError(
+                f"Cannot search {source} without {named(dead)}. Correct what is a rule and remove the rest"
+            )
     else:
         files = [source]
     if not args.against and (args.differences or args.tolerance_mm):

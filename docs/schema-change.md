@@ -21,9 +21,12 @@ Python. Use a [checkout](../CONTRIBUTING.md) for the other compilers.
 A rule that nobody looked at could be the one that the change breaks. So the
 command stops with exit 2 and names every source or module in `rules/` that it
 did not take: a link to nothing, a source that nobody compiled, a helper without
-a rule, or a source in Python beside a module if its rule has another id than
-that module. It reads the list first, so this takes no build. Build or correct what
-is a rule and move the rest out of `rules/`.
+a rule or a module without an id. It reads the list first, so this takes no build.
+Build or correct what is a rule and move the rest out of `rules/`.
+
+A module answers for the source in Python with the same name. The command stops
+only if it can read the id in that source and it is another one. An id that it
+cannot read, such as a computed one, is no reason.
 
 The check follows compiled reads, links, searches, default pins and settings on
 both ends of a link. This includes reads by helpers called through a function
