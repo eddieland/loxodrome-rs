@@ -49,9 +49,9 @@ mod rules {
   use loxodrome_engine::schema::Schema;
   use loxodrome_engine::session::with;
   use loxodrome_engine::{each_call, each_step, each_word, example, judge, rows};
-  use loxodrome_host::Host;
-  use loxodrome_host::judging::workers;
+  use loxodrome_host::judging::{Request, outcome, workers};
   use loxodrome_host::keep::{Build, Input, Run};
+  use loxodrome_host::{Host, Recording};
   use pyo3::exceptions::PyValueError;
   use pyo3::prelude::*;
 
@@ -156,7 +156,7 @@ mod rules {
         input,
         profile,
         budgets,
-        loxodrome_host::Recording { passes, skips },
+        Recording { passes, skips },
         modules,
         jobs,
       )
@@ -231,8 +231,21 @@ mod rules {
     sources: std::collections::BTreeMap<String, String>,
     passes: bool,
   ) -> PyResult<String> {
-    loxodrome_host::judging::from_files(args, &sources, false, passes)
-      .map(|v| v.to_string())
+    loxodrome_host::command::request(args)
+      .and_then(|request| {
+        outcome(Request {
+          map_digest: !sources.is_empty(),
+          sources,
+          recording: Recording {
+            passes,
+            ..request.recording
+          },
+          cost: false,
+          spill: None,
+          ..request
+        })
+      })
+      .map(|done| done.into_report().to_string())
       .map_err(PyValueError::new_err)
   }
 
@@ -240,8 +253,8 @@ mod rules {
   /// single-file command.
   #[pyfunction]
   fn try_files(args: Vec<String>) -> PyResult<String> {
-    loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples))
-      .map(|v| v.to_string())
+    loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples), false)
+      .map(|told| told.into_report().to_string())
       .ok_or_else(|| PyValueError::new_err("give a schema, a map and a rule"))
   }
 
@@ -296,10 +309,10 @@ mod rules {
   ) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
-      "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
-      "judge" => loxodrome_host::judging::with_build(
+      "try" => loxodrome_host::command::try_rule(args, Some(loxodrome_profile::branches::examples)),
+      "judge" => loxodrome_host::command::judge(
         args,
-        &sources.unwrap_or_default(),
+        sources.unwrap_or_default(),
         stopped.into_iter().map(|one| serde_json::json!(one)).collect(),
       ),
       "profile" => loxodrome_profile::command::command(args),

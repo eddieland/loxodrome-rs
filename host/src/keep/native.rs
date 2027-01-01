@@ -29,7 +29,11 @@ pub fn replay_command(mut args: Vec<String>) -> Result<(bool, String), String> {
   if args.iter().any(|arg| arg == "--packed") {
     return Err("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.".into());
   }
-  let jobs = crate::judging::workers(crate::value_given(&mut args, "--jobs")?.as_deref().unwrap_or("1"))?;
+  let jobs = crate::judging::workers(
+    crate::command::value_given(&mut args, "--jobs")?
+      .as_deref()
+      .unwrap_or("1"),
+  )?;
   match args.as_slice() {
     [flag, file] if flag == "--replay" => replay(file, jobs),
     _ => Err("Use lox-judge --replay FILE [--jobs N|auto].".into()),

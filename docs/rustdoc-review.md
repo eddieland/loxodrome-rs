@@ -370,9 +370,8 @@ failed operation returns an error or leaves its inputs intact.
   globally at judgement. A normal caller should not need to translate it.
 * Review `host::asked`, `limit_profile`, `charge_profile` and `checked_read`
   as a single operation for watch implementations. Calling just one
-  can omit either a fuel charge or the check for a blocked read. Keep
-  `budgets_given`, `grants_given` and `profile_given` with the command
-  parsers once their cross-crate users move.
+  can omit either a fuel charge or the check for a blocked read.
+  `budgets_given` now stands with the command parsers in `host::command`.
 * Keep `Problem::new` with the compiler's parser. It takes a span from
   a private module. A caller can reuse `problem.at` but cannot name
   the type through that module. Review `fill_for_compiler` with the

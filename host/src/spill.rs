@@ -100,12 +100,17 @@ impl Batch {
   }
 }
 
-pub(crate) struct Spill {
-  pub dir: PathBuf,
+/// The lists of a report on their way through scratch files.
+pub struct Spill {
+  pub(crate) dir: PathBuf,
   lists: [Lists; 2],
 }
 
 impl Spill {
+  /// Scratch files in this folder.
+  ///
+  /// # Errors
+  /// It is no folder.
   pub fn new(dir: String) -> Result<Self, String> {
     if !Path::new(&dir).is_dir() {
       return Err(format!("--spill needs a directory: {dir}"));
@@ -116,7 +121,7 @@ impl Spill {
     })
   }
 
-  pub fn commit(&mut self, trial: bool, mut batch: Batch, last: Value) -> Result<Value, String> {
+  pub(crate) fn commit(&mut self, trial: bool, mut batch: Batch, last: Value) -> Result<Value, String> {
     batch.add(last)?;
     for (out, runs) in self.lists[usize::from(trial)].0.iter_mut().zip(batch.lists.0) {
       out.extend(runs);
@@ -124,11 +129,11 @@ impl Spill {
     Ok(batch.sums.said())
   }
 
-  pub fn has_findings(&self) -> bool {
+  pub(crate) fn has_findings(&self) -> bool {
     !self.lists[0].0[0].is_empty()
   }
 
-  pub fn write(&mut self, said: &mut Value, to: impl Write) -> io::Result<()> {
+  pub(crate) fn write(&mut self, said: &mut Value, to: impl Write) -> io::Result<()> {
     // Include validation findings and gaps for whole rules, already sorted.
     for trial in [false, true] {
       let mut first = Lists::default();

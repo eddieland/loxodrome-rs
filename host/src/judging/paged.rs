@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 /// that is full reserves twice its size.
 const TIMES_ON_DISK: u64 = 4;
 
-/// Install this in a program that calls [`crate::judging::command`], or
+/// Install this in a program that calls [`crate::judging::outcome`], or
 /// `LOX_PAGING=always` has no effect there. It costs a comparison for each
 /// allocation as long as nothing is paged.
 ///

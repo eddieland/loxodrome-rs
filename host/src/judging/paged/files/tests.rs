@@ -253,8 +253,13 @@ fn the_paged_map_fits_under_the_data_limit() {
       .with_file_name(format!("paged-map-{}", std::process::id()))
   });
   let judge = || {
-    let files = ["schema.json", "map.json"].map(|name| dir.join(name).to_str().unwrap().to_owned());
-    crate::judging::from_files(files.into(), &Default::default(), false, false).unwrap()
+    let [schema, map] = ["schema.json", "map.json"].map(|name| dir.join(name).to_str().unwrap().to_owned());
+    let request = crate::judging::Request {
+      schema,
+      map,
+      ..Default::default()
+    };
+    crate::judging::outcome(request).unwrap().into_report()
   };
   if child.is_some() {
     let (_, paging) = page("limited");

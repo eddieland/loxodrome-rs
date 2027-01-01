@@ -279,8 +279,10 @@ impl Run {
       judging::Options {
         unmeasured,
         jobs,
-        record_passes: self.settings.record_passes,
-        record_skips: self.settings.record_skips,
+        recording: crate::Recording {
+          passes: self.settings.record_passes,
+          skips: self.settings.record_skips,
+        },
         ..Default::default()
       },
       &asked,

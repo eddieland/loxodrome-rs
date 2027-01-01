@@ -38,6 +38,7 @@
 
 #[cfg(unix)]
 mod cache;
+pub mod command;
 mod diagnostics;
 pub mod fuzz;
 pub mod judging;
@@ -132,74 +133,6 @@ pub fn open_map(schema: &str, rows: &str) -> Result<i32, String> {
 /// Rule id to reviewed budget multiplier and reason. An absent entry
 /// uses the ordinary allowance.
 pub type Budgets = std::collections::BTreeMap<String, loxodrome_schema::Budget>;
-
-/// Remove the first `--budgets` and its file name, even on failure.
-/// An absent option gives an empty map.
-///
-/// # Errors
-/// The argument is missing or fails the file check. Reading the file
-/// can also fail as in [`budgets`](../loxodrome_schema/fn.budgets.html).
-pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
-  let file = file_given(given, "--budgets")?;
-  file.map_or_else(|| Ok(Budgets::new()), |file| loxodrome_schema::budgets(&file))
-}
-
-/// Remove the first `--profile` and its file name, even on failure.
-/// Return the UTF-8 text without parsing it. Absence gives `""`.
-///
-/// # Errors
-/// The argument is missing or the file cannot be read as UTF-8.
-pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
-  let file = file_given(given, "--profile")?;
-  file.map_or_else(
-    || Ok(String::new()),
-    |file| std::fs::read_to_string(&file).map_err(|error| format!("{file}: {error}")),
-  )
-}
-
-/// Cap the budget multiplier for this run. Remove the first `--grants`
-/// and its value even on failure. Absence gives `u32::MAX`.
-///
-/// ```
-/// use loxodrome_host::grants_given;
-/// let mut args = vec!["--grants".into(), "2".into(), "gate.wasm".into()];
-/// assert_eq!(grants_given(&mut args), Ok(2));
-/// assert_eq!(args, ["gate.wasm"]);
-/// ```
-///
-/// # Errors
-/// Missing argument or a value outside 1 through 4,294,967,295.
-/// Use decimal digits with no surrounding whitespace.
-pub fn grants_given(given: &mut Vec<String>) -> Result<u32, String> {
-  let Some(times) = value_given(given, "--grants")? else {
-    return Ok(u32::MAX);
-  };
-  grants(&times)
-}
-
-fn grants(times: &str) -> Result<u32, String> {
-  let wrong = || format!("--grants {times}: write how many times the usual budget a rule may have, from 1");
-  times.parse().ok().filter(|times| *times > 0).ok_or_else(wrong)
-}
-
-fn file_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, String> {
-  let file = value_given(given, option)?;
-  match file {
-    Some(file) if !std::path::Path::new(&file).is_file() => Err(format!("there is no file {file}")),
-    file => Ok(file),
-  }
-}
-
-fn value_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, String> {
-  let Some(at) = given.iter().position(|one| one == option) else {
-    return Ok(None);
-  };
-  let mut both = given.drain(at..(at + 2).min(given.len())).skip(1);
-  let value = both.next();
-  value
-    .map(Some)
-    .ok_or_else(|| format!("{option} needs something after it"))
-}
 
 /// Read the original UTF-8 declaration of a rule module. Check the
 /// WebAssembly, the declaration and the presence of a `judge` function.
