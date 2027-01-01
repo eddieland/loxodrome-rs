@@ -26,7 +26,7 @@ writeFileSync("target/profile/chutes.json", JSON.stringify({ crs: "OGC:CRS84", u
 const drops = run("tests/park/rules/chute_drops.py", "chutes").rules[0];
 
 // The clock of the CLI has to find the line and the functions. How large each share is depends on the
-// machine, so the same modules are judged once more with one tick in each engine call.
+// machine, so the same modules are judged once more with one tick before each engine call and one in it.
 for (const rule of ["post_near.py", "post_near.rs", "post_near.ts", "chute_drops.py"]) {
   rmSync(`target/profile/tests/park/${rule}.samples.json`, { force: true });
 }
@@ -52,6 +52,8 @@ for (const end of ["py", "rs", "ts"]) {
   const visits = slides.reduce((n, row) => n + row.posts.length * row.geometry.length, 0) - slides[0].geometry.length;
   expect("counting the same guest steps", rule.steps > 0 && rule.steps === counted.steps && rule.cost.steps === counted.cost.steps);
   expect("scanning the full length of every slide", rule.cost.positions === +(visits / post.length).toPrecision(4));
+  // A busy machine can delay any judgement, but hardly eight others in all three passes.
+  expect(`the clock ranks the long slide: ${JSON.stringify(rule.each.worst.map((one) => one.ids))}`, rule.each.worst.filter((one) => one.ids[0] === "LONG").length === 3);
   expect("the three links of the long slide come first", counted.each.worst.every((one, at) => (one.ids[0] === "LONG") === (at < 3)));
   for (const each of [rule, counted]) expect("ten links are reported", each.each.worst.length === 10);
   for (const one of rule.each.worst) {

@@ -139,7 +139,8 @@ enum Key {
 #[derive(Default)]
 struct Look {
   mode: Mode,
-  /// Each word takes one tick, whatever the clock says.
+  /// Each word takes one tick and the rule one before it, whatever the clock
+  /// says.
   #[cfg(test)]
   is_steady: bool,
   begun: Option<Instant>,
@@ -409,6 +410,10 @@ impl Look {
   /// What went by before this word is the rule's own.
   #[inline]
   fn before(&mut self, caller: &mut Caller<'_, State>) {
+    #[cfg(test)]
+    if self.is_steady {
+      TICK.fetch_add(1, Ordering::Relaxed);
+    }
     self.tick(caller.as_context_mut(), None);
   }
 
@@ -525,8 +530,8 @@ impl Look {
   }
 }
 
-/// As [`stacks`], with one tick in each word instead of a clock. Nothing else
-/// in the process may look at a rule meanwhile.
+/// As [`stacks`], with one tick before each word and one in it instead of a
+/// clock. Nothing else in the process may look at a rule meanwhile.
 #[cfg(test)]
 pub fn steady<T>(stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
   look(|look| {

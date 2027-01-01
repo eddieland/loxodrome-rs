@@ -458,7 +458,8 @@ mod tests {
   use super::*;
 
   // tests/profile.mjs also runs the CLI with its ordinary clock. The same
-  // modules with one tick in each word give the same shares on any machine.
+  // modules with one tick before each word and one in it give the same shares
+  // on any machine.
   #[test]
   #[ignore = "make test-profile builds the fixtures and runs this test"]
   fn sample_park_rules() {
@@ -467,6 +468,8 @@ mod tests {
 
     use loxodrome_engine::session;
     use loxodrome_host::open_map;
+
+    use crate::stack::{Leaf, Stack};
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let park = root.join("tests/park");
@@ -492,6 +495,12 @@ mod tests {
       result.unwrap();
       rule.stacks = stacks;
       let asked = rule.watched.asked();
+      // The rule's own code and the words have as many ticks each.
+      for is_own in [true, false] {
+        let of = |one: &&Stack| !one.is_first && (one.leaf == Leaf::Own) == is_own;
+        let ticks: f64 = rule.stacks.all.iter().filter(of).map(|one| one.ticks).sum();
+        assert_eq!(ticks, asked.words as f64, "{name}, is_own: {is_own}");
+      }
       rule.steps = asked.steps;
       rule.judged = asked.judged;
       rule.counted.add(asked, 0);
