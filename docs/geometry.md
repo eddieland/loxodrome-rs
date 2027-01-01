@@ -522,37 +522,109 @@ See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [Typ
 
 ### How often does a stream widen and narrow?
 
-Walk the left bank of a park stream. Widths of 800, 920, 890, 1050 and
-850 mm give two swings at 100 mm. The stream widens by 250 mm, then
-narrows by 200 mm. The 30 mm dip does not split the climb.
+For both stream rules, start a separate park with the [stream schema](../bench/along/schema.toml)
+as `park/schema.toml`. Save this rule as `park/rules/stream_swings.py`.
+
+Widths of 800, 920, 890, 1050 and 850 mm give two swings at 100 mm.
+The stream widens by 250 mm, then narrows by 200 mm. The 30 mm dip
+does not split the climb. Count both swings and pin the largest by
+absolute change, keeping the first on a tie.
 
 ```python
-from loxodrome.rules import Measured, Profile, m, mm
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, nearest_gap, rule
+from park.kinds import Bank, Stream
 
 
-def first_narrowing(width: Profile) -> Measured:
-    """Pin the first narrowing of 200 mm or more in at most a meter."""
-    for swing in width.swings(at_least=mm(100)):
-        if swing.change <= mm(-200) and swing.length <= m(1):
-            return Measured(abs(swing.change)).at(swing.start.at).show(to=swing.end.at)
-    return Measured.nothing()
+@rule("stream.swings", version=1, severity="warning", limit=AtMost("max_swings", value=0, why="Review each change"))
+def stream_swings(stream: Stream) -> Measured:
+    """Count changes of at least 100 mm and show the largest."""
+    width = nearest_gap(stream.left, stream.right)
+    swings = width.swings(at_least=mm(100))
+    if not swings:
+        return Measured(0)
+    biggest = swings[0]
+    for swing in swings:
+        if abs(swing.change) > abs(biggest.change):
+            biggest = swing
+    return Measured(len(swings)).at(biggest.start.at).show(to=biggest.end.at)
+
+
+banks = [
+    draw(Bank, "L", geometry=[(0, 0, 0), (20.5, 0, 0)]),
+    draw(Bank, "R", geometry=[(0, 0.3502, 0), (10, 0.35, 0), (20, 0.35, 0), (20.5, 0.1, 0)]),
+    draw(Stream, "S", left=["L"], right=["R"]),
+]
+EXAMPLES = [Example("Long level approach", banks, fails("S", 1, at=(0, 0), to=(20.5, 0)))]
 ```
 
-For `width = nearest_gap(stream.left, stream.right)`, use
-`len(width.swings(at_least=mm(100)))` to count both directions.
-Count just the positive changes for the number of widenings.
-A steady taper can give one swing. A swing ends at its extreme once the
+A steady taper can give one swing. No qualifying change gives an empty list. A swing ends at its extreme once the
 value comes back by **at least** the limit. Keep the final qualifying move
 too. Smaller moves at either end drop out. Give a positive finite length.
 
-On an exactly level stretch, leave at the last tied reading and arrive at
-the first. Even 1 µm of rounding noise can break a tie, move a pin across
-the stretch and change the length. Use the readings as they stand. There
-is no extra tolerance at the limit either.
+**Never use `swing.length` to decide whether a change is sudden.**
+It can include the nearly level part before the change. A stream stays
+level for 20 m, then narrows by 250 mm in half a meter. Just 0.2 mm of
+noise can put the widest point at the start, making the swing over 20 m
+long. Map positions are about 0.1 mm apart on the grid and drawing noise
+can be larger. Only exact ties give the shortest swing, leaving the last
+tied start and reaching the first tied end. Even 1 µm can break a tie.
 
-The loop pins a sudden narrowing on the first bank. A swing's average can
-hide a steeper part. For taper use `width.max_rate()` for the greatest
-absolute rate and `width.rate_at(m(2))` for the signed rate at 2 m.
+### How much can a stream narrow within 1 m?
+
+Save as `park/rules/stream_within.py`. Walk the left bank. Try each
+reading as the start of a drop and as the end. Look up to a meter ahead
+for the least width and up to a meter back for the greatest.
+
+```python
+from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, m, mm, nearest_gap, rule
+from park.kinds import Bank, Stream
+
+
+@rule("stream.within", version=1, severity="warning", limit=AtMost("max_drop_mm", Length, value=200, why="A pinch"))
+def stream_within(stream: Stream) -> Measured:
+    """Find a drop in width within a meter."""
+    width = nearest_gap(stream.left, stream.right)
+    end = width.length()
+    worst, top = mm(0), width.at(mm(0))
+    for r in width.readings():
+        if r.after < end:
+            low = width.between(r.after, min(end, r.after + m(1))).min()
+            if r.value - low.value > worst:
+                worst, top = r.value - low.value, r
+        if r.after > mm(0):
+            high = width.between(max(mm(0), r.after - m(1)), r.after).max()
+            if high.value - r.value > worst:
+                worst, top = high.value - r.value, high
+    answer = Measured(worst).at(top.at)
+    if end <= m(1):
+        return answer
+    return answer.lower_bound("cannot_measure", stream)
+
+
+banks = [
+    draw(Bank, "L", geometry=[(0, 0, 0), (0.5, 0, 0)]),
+    draw(Bank, "R", geometry=[(0, 0.35, 0), (0.5, 0.35, 0), (0.5, 0.1, 0)]),
+    draw(Stream, "S", left=["L"], right=["R"]),
+]
+EXAMPLES = [Example("Pinch at the end", banks, fails("S", mm(250), at=(0, 0)))]
+```
+
+If the greatest drop takes **less than a meter**, this finds it exactly.
+With room to move either end, a best pair can be chosen at a peak and
+a low, including the ends of the walk. Both are readings.
+At **exactly a meter**, the two ends can slide together on curved pieces
+and the best pair can fall between readings at both ends.
+
+In a [test on 500 random park streams](../tests/test_window_recipes.py)
+the largest miss we saw was **49.3 mm**.
+The loop found 457.9 mm. Trying starts every 5 mm and taking the
+minimum over the next meter found 507.2 mm. Other streams can miss by more.
+On a walk longer than a meter the rule reports a lower bound. It can
+prove a violation. Otherwise it gives `cannot_measure` instead of a pass.
+
+For taper use `width.max_rate()` for the greatest absolute rate and
+`width.rate_at(m(2))` for the signed rate at 2 m. A short noisy edge
+can dominate the maximum.
 
 ### How far does a chute fall over exactly 5 m?
 
