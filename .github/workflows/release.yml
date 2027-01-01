@@ -231,8 +231,7 @@ jobs:
             /README.md
             /Cargo.lock
             /uv.lock
-            /python/Cargo.toml
-            /loxodrome-rs/Cargo.toml
+            Cargo.toml
             /loxodrome/pyproject.toml
             /loxodrome/README.md
             /page/package.json

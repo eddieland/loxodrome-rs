@@ -29,7 +29,7 @@ python3 .github/scripts/notices.py
 uv lock --check
 python3 .github/scripts/version.py check "v$version"
 git diff --check
-git add -- Cargo.lock uv.lock python/Cargo.toml loxodrome-rs/Cargo.toml \
+git add -- Cargo.toml Cargo.lock uv.lock \
   loxodrome/pyproject.toml page/package.json README.md loxodrome/README.md page/README.md loxodrome/THIRD_PARTY.txt
 git commit -m "Prepare loxodrome $version" -m "Keep the packages and installation examples on the same release."
 git push origin "HEAD:refs/heads/$branch"
