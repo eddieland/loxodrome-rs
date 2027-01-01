@@ -2,6 +2,8 @@
 //! used by a checked worker. No source language or example is involved.
 
 mod scenarios;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,25 +53,32 @@ struct Edge {
   role: Role,
   count: f64,
   factor: f64,
+  step: f64,
   quantity: String,
   name: String,
   place: Value,
 }
 
 impl Edge {
-  fn literal(site: &Value) -> Option<Self> {
+  fn number(schema: &Schema, site: &Value) -> Option<Self> {
     let of = site["of"].as_str()?;
-    let factor = site["factor"].as_f64()?;
+    let unit = site["unit"].as_str()?;
+    let factor = match of {
+      "count" | "share" if unit.is_empty() => 1.,
+      _ => *schema.quantities.get(of)?.get(unit)?,
+    };
+    let step = site.get("step").map_or(Some(1.), Value::as_f64)?;
     let count = site["count"].as_f64()?;
-    if factor <= 0.0 || !(count * factor).is_finite() {
+    if factor <= 0. || step <= 0. || !((count.abs() + step) * factor).is_finite() {
       return None;
     }
     Some(Self {
       role: Role::Literal,
       count,
       factor,
+      step,
       quantity: if of == "count" { String::new() } else { of.to_owned() },
-      name: site["unit"].as_str()?.to_owned(),
+      name: unit.to_owned(),
       place: Value::Null,
     })
   }
@@ -86,7 +95,7 @@ pub struct Generator {
   kinds: BTreeSet<u8>,
   judged: BTreeSet<u8>,
   edges: Vec<Edge>,
-  literals: Vec<Edge>,
+  literals: Vec<(Edge, Vec<Edge>)>,
   texts: BTreeSet<String>,
   selectors: BTreeSet<String>,
   words: BTreeSet<String>,
@@ -165,12 +174,9 @@ impl Generator {
       }
       result.boundaries(&section["rule"]);
       for site in list(&section["literals"]) {
-        let edge = Edge::literal(site).ok_or("invalid source number")?;
-        let known = match edge.quantity.as_str() {
-          "" | "share" => edge.name.is_empty() && edge.factor == 1.0,
-          of => result.schema.quantities.get(of).and_then(|units| units.get(&edge.name)) == Some(&edge.factor),
-        };
-        if !known
+        const INVALID: &str = "invalid source number or unit in lox.literals, rebuild the rule";
+        let edge = Edge::number(&result.schema, site).ok_or(INVALID)?;
+        if site["factor"].as_f64() != Some(edge.factor)
           || !site["file"].is_string()
           || !site["line"].is_u64()
           || !site["column"].is_u64()
@@ -178,16 +184,26 @@ impl Generator {
             .as_array()
             .is_some_and(|pair| pair.len() == 2 && pair.iter().all(Value::is_u64))
         {
-          return Err("invalid source number or unit in lox.literals".to_owned());
+          return Err(INVALID.to_owned());
         }
-        if !result.literals.contains(&edge) {
-          result.literals.push(edge);
+        let (source, targets) = match result.literals.iter_mut().find(|(source, _)| *source == edge) {
+          Some(pair) => pair,
+          None => {
+            result.literals.push((edge, Vec::new()));
+            result.literals.last_mut().unwrap()
+          }
+        };
+        if let Some(info) = site.get("target") {
+          let target = Edge::number(&result.schema, info).ok_or(INVALID)?;
+          if *source != target && !targets.contains(&target) {
+            targets.push(target);
+          }
         }
       }
     }
     result
       .literals
-      .sort_by_key(|e| (e.count == 0.0, e.quantity != "Length"));
+      .sort_by_key(|(e, _)| (e.count == 0.0, e.quantity != "Length"));
     if result.edges.is_empty() || result.judged.is_empty() {
       return Err("a generator needs a rule and its limit".into());
     }
@@ -234,6 +250,7 @@ impl Generator {
       role,
       count,
       factor,
+      step: 1.,
       quantity: of.to_owned(),
       name: name.to_owned(),
       place: place.clone(),
@@ -331,8 +348,9 @@ impl Generator {
   /// Scans the recorded literals in order. A malformed site or one
   /// outside the selected rules gives `None`.
   pub fn first_case(&self, site: &Value) -> Option<usize> {
-    let edge = Edge::literal(site)?;
-    self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)
+    let edge = Edge::number(&self.schema, site)?;
+    let group = self.literals.iter().position(|(e, _)| *e == edge)?;
+    Some(group * GROUP + 3)
   }
 
   /// Each index has its own random stream. Replaying or shrinking any
@@ -342,11 +360,15 @@ impl Generator {
     let i = index as usize;
     let group = i / GROUP;
     let literal = self.literals.get(group).filter(|_| i % GROUP >= 3);
-    let (i, edge) = if let Some(edge) = literal {
-      (i, edge)
+    let (i, edge, target) = if let Some((edge, targets)) = literal {
+      // Each literal keeps its five maps. Share the second row between
+      // distinct conversions of the same number, including across versions.
+      let probe = i % GROUP - 3;
+      let turn = if targets.len() == 2 { probe / 2 } else { probe };
+      (i, edge, targets.iter().cycle().nth(turn))
     } else {
       let original = i - group.min(self.literals.len()) * OFFSETS.len();
-      (original, &self.edges[(original / 3) % self.edges.len()])
+      (original, &self.edges[(original / 3) % self.edges.len()], None)
     };
     let mut rng = Random(seed.wrapping_add((i as u64).wrapping_mul(0xd134_2543_de82_ef95)));
     let scenario = self.scenario(i, edge);
@@ -412,11 +434,13 @@ impl Generator {
       let mut rows = Vec::new();
       for (j, id) in ids.iter().enumerate() {
         let mut row = json!({"id":id});
+        let target = target.filter(|_| j == 1);
         let case = Case {
           i,
           j,
           kind,
-          edge,
+          edge: target.unwrap_or(edge),
+          both_ends: target.is_some_and(|value| value.quantity == "Length"),
           names: &names,
           generator: self,
         };
@@ -518,6 +542,7 @@ struct Case<'a> {
   j: usize,
   kind: u8,
   edge: &'a Edge,
+  both_ends: bool,
   names: &'a BTreeMap<u8, Vec<String>>,
   generator: &'a Generator,
 }
@@ -531,7 +556,7 @@ impl Case<'_> {
 
   fn count(&self) -> f64 {
     if self.edge.role == Role::Literal {
-      let delta = OFFSETS[self.i % GROUP - 3];
+      let delta = self.edge.step * OFFSETS[self.i % GROUP - 3];
       // Also try half and one percentage point for a fractional share.
       self.edge.count
         + if self.edge.quantity == "share" && self.j == 1 {
@@ -730,8 +755,14 @@ impl Case<'_> {
         ],
       }],
       "polygon" => {
-        let width = if self.edge.name.ends_with("_dm2") {
+        // The rectangle is one metre high. AreaSize counts square
+        // decimetres in the base unit, even for a literal named just m2.
+        let width = if self.edge.quantity == "AreaSize" {
+          (count.abs() * self.edge.factor / 100.0).clamp(0.001, 5000.0)
+        } else if self.edge.name.ends_with("_dm2") {
           (count.abs() / 100.0).clamp(0.001, 5000.0)
+        } else if self.edge.name.ends_with("_m2") {
+          count.abs().clamp(0.001, 5000.0)
         } else {
           span
         };
@@ -750,6 +781,7 @@ impl Case<'_> {
           .generator
           .literals
           .iter()
+          .map(|(e, _)| e)
           .chain(&self.generator.edges)
           .find(|e| e.quantity == "Length" && e.count > 0.0 && e.role != Role::Reach)
           .map_or(1.0, |e| (e.count * e.factor / 1e6).min(1000.0));
@@ -804,7 +836,7 @@ impl Case<'_> {
             .filter(|e| e.role == Role::Additional && e.quantity == "Length")
             .map(|e| (e.count + 1.0) * e.factor / 1e6)
             .fold(0.0, f64::max)
-        } else if at == if end_edge { 1 } else { j % 2 } {
+        } else if self.both_ends || at == if end_edge { 1 } else { j % 2 } {
           meters
         } else if mode == 9 {
           2.5

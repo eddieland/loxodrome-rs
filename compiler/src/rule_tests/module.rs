@@ -161,3 +161,65 @@ fn lines_lie_beside_code_that_is_the_same() {
   let [plain, lined] = [compile, compile_with_lines].map(|build| build(&files, &said, 1).unwrap());
   assert!(code(&plain) == code(&lined) && plain.len() < lined.len());
 }
+
+#[test]
+fn a_comparison_keeps_the_written_number_and_a_separate_drawing_target() {
+  let module = made(
+    "DIVISOR = 10\n",
+    r#"run = post.frame.length().count("mm")
+short = run / DIVISOR < 80
+heavy = 6 < 2 * post.load.count("kg")
+room = post.pool.geometry.square_meters() * 100 < 1250
+busy = len(post.walks) * run > 800
+free = 0 * run < 417"#,
+  )
+  .unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let site = |count: f64| sites.as_array().unwrap().iter().find(|n| n["count"] == count).unwrap();
+  let target = |count| &site(count)["target"];
+  assert_eq!(site(80.)["unit"], "");
+  assert_eq!(site(80.)["factor"], 1.);
+  assert_eq!(target(80.)["count"], 800.);
+  assert_eq!(target(80.)["unit"], "mm");
+  assert_eq!(target(6.)["count"], 3.);
+  assert_eq!(target(6.)["of"], "Weight");
+  assert_eq!(target(1250.)["count"], 12.5);
+  assert_eq!(target(1250.)["unit"], "m2");
+  assert!(target(800.).is_null());
+  assert!(target(417.).is_null());
+}
+
+#[test]
+fn scaled_quantities_use_the_unit_on_the_limit() {
+  let module = made(
+    "",
+    r#"run = post.frame.length()
+short = run * 2 < mm(902)
+busy = len(post.walks) * run > mm(803)"#,
+  )
+  .unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let target = |count| &sites.as_array().unwrap().iter().find(|s| s["count"] == count).unwrap()["target"];
+  assert_eq!(target(902.)["count"], 451.);
+  assert_eq!(target(902.)["unit"], "mm");
+  assert!(target(803.).is_null());
+}
+
+#[test]
+fn rebound_names_never_supply_a_drawing_target() {
+  for binding in [
+    "run, n = post.frame.length().count(\"mm\"), 1",
+    "for run in [1.0]:\n    pass",
+    "seen = [run < 1200 for run in [1.0]]",
+    "run *= 10",
+    "run = post.frame.length().count(\"mm\") / 2",
+  ] {
+    let body =
+      format!("run = post.frame.length().count(\"mm\") / 10\nbefore = run < 700\n{binding}\nshort = run < 1200");
+    let sites = section(&made("", &body).unwrap(), "lox.literals").unwrap();
+    assert!(
+      sites.as_array().unwrap().iter().all(|s| s.get("target").is_none()),
+      "{binding}: {sites}"
+    );
+  }
+}

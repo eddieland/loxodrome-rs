@@ -1,0 +1,71 @@
+//! Invert simple comparisons for fuzz without changing their instructions.
+
+use super::Body;
+use super::targets::Expression;
+use crate::ast::{Expr, Kind};
+use crate::code::Op;
+use crate::world::Item;
+
+impl Body<'_, '_> {
+  pub(super) fn guide(&self, a: &Expr, b: &Expr, left: &mut [Op], right: &mut [Op]) {
+    let (input, limit, ops) = match (self.expression(a), self.expression(b)) {
+      (Some(Expression::Reading(input)), Some(Expression::Number(n))) => (input, n, right),
+      (Some(Expression::Number(n)), Some(Expression::Reading(input))) => (input, n, left),
+      _ => return,
+    };
+    // Keep the actual site and its units for the coverage mutation.
+    // The target describes the map, not a constant to patch in Wasm.
+    if let Some(Op::Literal(_, _, units, _, slot)) = ops.iter_mut().find(|op| matches!(op, Op::Literal(..)))
+      && let Some(target) = input.target(limit, units.as_deref())
+      && (target["of"] != "count" || target["count"] != limit || target["step"] != 1.)
+    {
+      *slot = Some(Box::new(target));
+    }
+  }
+
+  pub(super) fn expression(&self, expr: &Expr) -> Option<Expression> {
+    let count = || Expression::read("count", "");
+    let input = match &expr.kind {
+      Kind::Name(name) if self.readings.contains_key(name) => self.readings[name].clone()?,
+      Kind::Name(name) if matches!(self.item(name), Some(Item::Constant(_))) => {
+        Expression::Number(self.folded(expr, self.file)?)
+      }
+      Kind::Int(n) => Expression::Number(*n as f64),
+      Kind::Float(n) => Expression::Number(*n),
+      Kind::Minus(v) => self.expression(v)?.math("*", Expression::Number(-1.))?,
+      Kind::Math(op, a, b) => self.expression(a)?.math(op, self.expression(b)?)?,
+      Kind::Call(function, args, _) => match &function.kind {
+        Kind::Attribute(_, name) if name == "count" => {
+          let unit = match &args.first()?.kind {
+            Kind::Text(symbol) => symbol.as_str(),
+            Kind::Name(word) if let Some(Item::Unit(_, symbol, _)) = self.item(word) => symbol,
+            _ => return None,
+          };
+          let mut used = self.shared.used.units.iter().filter(|(_, name, _)| name == unit);
+          let (q, _, _) = used.next()?;
+          if used.next().is_some() {
+            return None;
+          }
+          Expression::read(&self.shared.world.quantities[*q].name, unit)
+        }
+        Kind::Attribute(_, name) if matches!(name.as_str(), "length" | "distance_to" | "height_at") => {
+          Expression::read("Length", "")
+        }
+        Kind::Name(name) if matches!(self.item(name), Some(Item::Unit(..))) => self.expression(args.first()?)?,
+        Kind::Attribute(_, name) if name == "square_meters" => Expression::read("AreaSize", "m2"),
+        Kind::Attribute(_, name) if name == "written" => count(),
+        Kind::Name(name) if name == "len" => count(),
+        Kind::Name(name)
+          if matches!(self.item(name), Some(Item::Known("$round")))
+            || matches!(name.as_str(), "round" | "int" | "float") && self.item(name).is_none() =>
+        {
+          self.expression(args.first()?)?
+        }
+        _ => return None,
+      },
+      Kind::Attribute(..) => count(),
+      _ => return None,
+    };
+    Some(input)
+  }
+}
