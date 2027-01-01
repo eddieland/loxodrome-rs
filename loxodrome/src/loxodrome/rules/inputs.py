@@ -1,13 +1,10 @@
-"""Content keys for a single invocation. Never carry a tool or source digest into the next build."""
+"""Content keys of Python rules for a single invocation. Never carry a source digest into the next build."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import re
-import shutil
-import subprocess
 import sys
 import time
 from collections.abc import Iterable
@@ -15,7 +12,6 @@ from dataclasses import dataclass
 from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
-from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
@@ -62,42 +58,23 @@ class Key:
     files: frozenset[Path]
 
 
-@dataclass(frozen=True)
-class Listed:
-    """What Cargo, rustc and TypeScript say that they read."""
-
-    files: frozenset[Path] = frozenset()
-    #: Names that `env!` or a build script asks for.
-    variables: frozenset[str] = frozenset()
-    #: The files that a build script reads itself.
-    scripted: frozenset[Path] = frozenset()
-
-
 class Inputs:
-    """Read each common input once, and only for the languages being built."""
+    """Read each common input once."""
 
     def __init__(self, use: Path) -> None:
         self.use = use
         self._read: dict[Path, tuple[Stamp | None, object]] = {}
-        self._crates: dict[Listed, _Crate] = {}
 
-    def settled(self, key: Key, since: int | None = None) -> bool:
-        """Whether no input was saved after it was read, or after a build began that named it only at its end."""
+    def settled(self, key: Key) -> bool:
+        """Whether no input was saved after it was read."""
         for path in key.files:
             before = _LOADED.get(path, self._read[path][0])
-            if stamp(path) != before or (since and before and before[2] > since):
+            if stamp(path) != before:
                 return False
             # A compiler installed since the import is not the one that this process runs.
             if before and before[2] > _BEGAN and path == _compiler():
                 return False
         return True
-
-    def apart(self, file: Path | None, listed: Listed, since: int) -> bool:
-        """Whether the rules that are no input of this one stood still too. An edit could have made them one."""
-        if file is None or file.suffix != ".rs":
-            return True
-        stamps = self._crate(listed).stamps
-        return all(before and before[2] <= since and stamp(path) == before for path, before in stamps.items())
 
     def python(self, one: Loaded, declared: str, flags: list[str]) -> Key:
         """Compare the loaded declaration too. Trusted Python can construct examples at import time."""
@@ -105,35 +82,6 @@ class Inputs:
         helpers = [Path(*name.split(".")).with_suffix(".py") for name in names[1:]]
         said = [one.settings, declared, one.times, flags, bool(one.rule._received)]
         return self._key([self._checkers, names, said], [*_LOADED, _compiler(), *self._schema, one.file, *helpers])
-
-    def foreign(self, file: Path | None, target: str, listed: Listed) -> Key:
-        """Make chooses different recipes for a normal module, one with source locations and the measurements."""
-        files = [*listed.files, *map(Path, _CHECKOUT)]
-        tools = self._cargo
-        if file is None:
-            # These are built before anything can load their own edition.
-            files.extend([self.use / "schema.toml", *self._words])
-        else:
-            # Without settings of its own a rule can borrow those of the Python rule beside it.
-            own = file.with_suffix(".toml")
-            files.extend([file, own, self.use / "budgets.toml", *self._schema])
-            if not own.is_file():
-                files.append(file.with_suffix(".py"))
-            if file.suffix == ".ts":
-                tools = [*tools, *self._node]
-                files.extend([self.use / "words.ts", *map(Path, _TYPESCRIPT), *Path("typescript").rglob("*")])
-            else:
-                files = [*files, *self._words, file]
-                apart = self._crate(listed).apart(file)
-                files = [path for path in files if path not in apart]
-        return self._key([target, tools, {name: os.getenv(name) for name in listed.variables}], files)
-
-    def rust_kinds(self, listed: Listed | None) -> str:
-        """Cargo compares only the times of what a build script reads, even with checksum freshness."""
-        if listed is None:
-            return _unknown()
-        shared = listed.files - self._crate(listed).rules
-        return self._key([], [self.use / "schema.toml", *self._words, *shared]).text
 
     def _key(self, parts: list[object], files: Iterable[Path]) -> Key:
         paths = frozenset(files)
@@ -149,108 +97,5 @@ class Inputs:
         return [self.use / "schema.toml", *(self.use / "measures").glob("*.wasm")]
 
     @cached_property
-    def _words(self) -> list[Path]:
-        return list(self.use.glob("words.*rs"))
-
-    @cached_property
     def _checkers(self) -> list[str]:
         return [sys.version, version("mypy"), version("ruff")]
-
-    @cached_property
-    def _cargo(self) -> list[object]:
-        names = ("CARGO", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN")
-        variables = {k: v for k, v in os.environ.items() if k.startswith(names)}
-        # Cargo also reads settings of the user and of every folder above, and what those include.
-        settings = _tool("cargo", "-Zunstable-options", "config", "get", "--format=json")
-        # They can name another compiler, a wrapper or a linker.
-        programs = filter(None, map(shutil.which, [*re.findall(r'"([^"]+)"', settings), *variables.values()]))
-        return [
-            _tool("cargo", "--version"),
-            _tool("rustc", "-vV"),
-            _tool("clippy-driver", "--version"),
-            settings,
-            variables,
-            [digest(Path(program)) for program in programs],
-        ]
-
-    @cached_property
-    def _node(self) -> list[object]:
-        return [_tool("node", "--version"), os.getenv("NODE_OPTIONS")]
-
-    def _crate(self, listed: Listed) -> _Crate:
-        if listed not in self._crates:
-            self._crates[listed] = _Crate(self.use, listed)
-        return self._crates[listed]
-
-
-class _Crate:
-    """Which rules of a crate can reach each other. Every other file that Cargo lists counts for all of them."""
-
-    def __init__(self, use: Path, listed: Listed) -> None:
-        self.stamps = {path: stamp(path) for path in listed.files if path.parent == use / "rules"}
-        code = {path: _code(path) for path in listed.files if path.parts[0] not in _OURS}
-        # The kinds come from the schema and name no rule. Nor does documentation reach the code.
-        every = "".join(code.values())
-        documents = {Path(name).name for name in _DOCUMENT.findall(every)}
-        documents = {name for name in documents if name not in _DOCUMENT.sub("", every)}
-        for path in code:
-            if path == use / "schema.toml" or path.name in documents:
-                code[path] = ""
-        registered = re.findall(r"\w+", " ".join(name for text in code.values() for name in _REGISTRY.findall(text)))
-        named = {name: use / "rules" / f"{name}.rs" for name in registered}
-        self.rules = {path for path in named.values() if path in code} - listed.scripted
-        self._links: dict[Path, set[Path]] = {}
-        for path, text in code.items():
-            text = _REGISTRY.sub("", text)
-            words = set(re.findall(r"\w+", text))
-            # Reading the registry can take the example builder of any rule.
-            whole = re.search(r'(?<![."])\ball\b(?!\s*[:.])', text) or _COMPUTED.search(text)
-            self._links[path] = self.rules if whole else {named[name] for name in named.keys() & words} & self.rules
-        # What is no rule can be used by all of them. So can a rule that does more than to define its own names.
-        self._shared = self._reached({path for path in code if path not in self.rules or _OPEN.search(code[path])})
-
-    def apart(self, rule: Path) -> set[Path]:
-        return self.rules - self._shared - self._reached({rule})
-
-    def _reached(self, seen: set[Path]) -> set[Path]:
-        pending = list(seen)
-        while pending:
-            found = self._links.get(pending.pop(), set()) - seen
-            seen |= found
-            pending.extend(found)
-        return seen
-
-
-#: Our own crates, which know no rule.
-_OURS = "rust", "engine", "digest", "schema", "compiler"
-#: The list of rules, and the program that takes each of them by its name.
-_REGISTRY = re.compile(r"\brules!\s*\(([\w,\s]*)\)|\bloxodrome_rules::say\(&\w+::rules::all\(\)\)")
-#: A file whose name does not stand there can be any rule. Only the kinds of the schema are known.
-_COMPUTED = re.compile(r"""\binclude\w*!\s*[({\[]\s*(?!["\s]|concat!\(env!\("OUT_DIR"\), "/kinds.rs"\))""")
-_DOCUMENT = re.compile(r'#!?\[doc\s*=\s*include_str!\("([^"]+)"\)\]')
-#: An implementation, an attribute or an unknown macro can change a rule that does not name it.
-_OPEN = re.compile(
-    r"\b(?:impl|mod|unsafe|extern)\b|#!?\[(?!(?:allow|expect|inline|must_use)\b)"
-    r"|\b(?!(?:vec|matches|format|panic|assert|assert_eq)!)\w+!(?!=)"
-)
-_CHECKOUT = "Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".clippy.toml"
-_TYPESCRIPT = "tsconfig.json", "package.json", "pnpm-lock.yaml", "node_modules/typescript/package.json"
-
-
-def _unknown() -> str:
-    """Nothing equals this, so what it stands for is built each time."""
-    return uuid4().hex
-
-
-def _tool(*args: str) -> str:
-    try:
-        return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
-    except (OSError, subprocess.CalledProcessError):
-        # The build will say what is wrong, if it needs this tool.
-        return _unknown()
-
-
-def _code(path: Path) -> str:
-    """A file of any name can be compiled in. Lines of comments name rules without using them."""
-    text = path.read_bytes().decode(errors="replace") if path.is_file() else ""
-    return text if "/*" in text else re.sub(r"(?m)^\s*//.*$", "", text)

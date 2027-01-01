@@ -112,7 +112,7 @@ def rust(root: Path, name: str, output: Path) -> None:
     )
     shutil.copy("Cargo.lock", root / "Cargo.lock")
     target = (root.parent / "cargo").resolve()
-    env = dict(os.environ, CARGO_TARGET_DIR=str(target), RULE=name)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
     said = root / "said.json"
     said.write_bytes(
         subprocess.check_output(["cargo", "run", "--offline", "-q", "--bin", "park-says", name], cwd=root, env=env)

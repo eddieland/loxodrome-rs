@@ -7,15 +7,13 @@ import ast
 import json
 import os
 import pickle
-import re
 import shutil
 import subprocess
 import sys
 import tomllib
 import zlib
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
-from dataclasses import replace
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -23,8 +21,7 @@ from types import MappingProxyType
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
-from loxodrome.rules.inputs import Listed
-from loxodrome.rules.load import Use, python_folder, schema_at
+from loxodrome.rules.load import Use, printed, python_folder, schema_at
 
 WATCH = (
     "Watch runs neither mypy nor Ruff. It can show findings of a rule that judge sets aside.\n"
@@ -237,7 +234,7 @@ def _run(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     cache = folder.Cache(use)
     if args.make and (use / "measures/Cargo.toml").is_file():
-        _measurements(cache, use)
+        _measurements(use, work)
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     args.step = "The schema was refused"
@@ -246,16 +243,16 @@ def _run(args: argparse.Namespace) -> int:
     batch = folder.Folder(use, files, _validate, cache=cache) if directory or args.command == "judge" else None
     modules = []
     sources = {}
+    bases = {file: work / (file.name if lines else file.stem) for file in files if file.suffix != ".wasm"}
+    given = args.out if args.command == "compile" and not directory else None
+    places = {file: given or (out if directory else work) / f"{base.name}.wasm" for file, base in bases.items()}
+    foreign = {file: places[file] for file in files if file.suffix in (".rs", ".ts") and not export}
+    built = _foreign(cache, args.command, foreign, work) if foreign else set()
     for file in files:
-        base = work / (file.name if lines else file.stem)
         if file.suffix == ".wasm":
             modules.append(file)
             continue
-        module = (
-            out / f"{base.name}.wasm"
-            if directory
-            else (args.out if args.command == "compile" else None) or Path(f"{base}.wasm")
-        )
+        base, module = bases[file], places[file]
         if batch and file in batch.errors:
             continue
         try:
@@ -270,10 +267,9 @@ def _run(args: argparse.Namespace) -> int:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
-            else:
-                target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
-                _foreign(cache, target, file, base, module)
-        except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
+            elif file not in built:
+                raise SchemaError(f"{file} did not build, see above")
+        except (ValueError, SchemaError) as error:
             if not batch:
                 raise
             batch.errors[file] = str(error)
@@ -590,28 +586,45 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 
 def _make(target: str, *variables: str) -> None:
-    # The recipes look for what Cargo built in the target folder of the checkout, and we for its lists. Variables of a
-    # make that called this command are about its own target.
-    env = dict(os.environ, CARGO_TARGET_DIR="target", CARGO_BUILD_BUILD_DIR="target", CARGO_BUILD_DEP_INFO_BASEDIR="")
+    # The recipes look in the target folder of the checkout. Variables of a make that called this command are about its
+    # own target.
+    env = dict(os.environ, CARGO_TARGET_DIR="target")
     for name in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
         env.pop(name, None)
     subprocess.run(["make", "-s", "--no-print-directory", target, *variables], env=env, check=True)
 
 
-def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: Path) -> None:
-    wasm = Path("target" if target == "foreign" else "target/lines", _RULES, f"{file.parent.parent.name}.d")
-    rust = [Path(f"target/debug/{file.parent.parent.name}-says.d"), wasm]
-    lists = [Path("target/debug/lox-compile.d")] if file.suffix == ".ts" else rust
-    if file.suffix == ".ts" and not _installed():
+#: A command takes at most 128 KiB in one argument.
+_TOGETHER = 256
+
+
+def _foreign(cache: folder.Cache, command: str, places: dict[Path, Path], work: Path) -> set[Path]:
+    """Build in each run. Only Cargo and Node know what a rule reads, and with them nothing is left that takes long."""
+    target = {"try": "foreign-try", "profile": "foreign-lines"}.get(command, "foreign")
+    files, built = list(places), set()
+    use = files[0].parent.parent
+    if any(file.suffix == ".ts" for file in files) and not _installed():
         # Install the locked compiler before reading what is there. Make alone compares times.
         _make("node_modules/.modules.yaml", "-B")
+    for start in range(0, len(files), _TOGETHER):
+        some = files[start : start + _TOGETHER]
+        with _alone(), TemporaryDirectory(dir=work) as temp:
+            made = Path(os.path.relpath(temp))
+            # A rule that does not build leaves no module, and Make has said why.
+            with suppress(subprocess.CalledProcessError):
+                rules = f"rules={' '.join(map(str, some))}"
+                _make(target, f"-kj{os.cpu_count()}", f"use={use}", rules, f"profiling={made}", _kinds(use))
+            for file in some:
+                module = made / f"{file.name}.wasm"
+                if module.is_file():
+                    built.add(file)
+                    cache.reused += not folder.replace(module, places[file])
+    return built
 
-    def make(work: Path, kinds: str) -> Path:
-        prefix = work / base.name
-        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}", f"LOX_KINDS={kinds}")
-        return Path(f"{prefix}.wasm")
 
-    _publish(cache, target, file, base, module, make, lists)
+def _kinds(use: Path) -> str:
+    """Cargo compares only the times of what a build script reads. So name what it would print, and that runs again."""
+    return f"LOX_KINDS={core.digest(printed('rust', use / 'schema.toml').encode())}"
 
 
 def _installed() -> bool:
@@ -620,80 +633,21 @@ def _installed() -> bool:
     return installed.is_file() and Path("pnpm-lock.yaml").read_bytes().endswith(installed.read_bytes())
 
 
-def _measurements(cache: folder.Cache, use: Path) -> None:
+def _measurements(use: Path, work: Path) -> None:
     manifest = use / "measures/Cargo.toml"
     try:
         name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
     except (KeyError, TypeError, ValueError) as wrong:
         raise SchemaError(f"{manifest}: cannot read the package name") from wrong
-    base = Path("target/try", use, ".measures")
-    base.parent.mkdir(parents=True, exist_ok=True)
-
-    def make(work: Path, kinds: str) -> Path:
-        out = work / "measures.wasm"
-        _make("own-measures", f"use={use}", f"measures_out={out}", f"LOX_KINDS={kinds}")
-        return out
-
-    lists = [Path("target", _RULES, f"{name.replace('-', '_')}.d")]
-    _publish(cache, "own-measures", None, base, manifest.with_name(f"{name}.wasm"), make, lists)
-
-
-#: Where Cargo leaves the modules of rules, and beside each a list of its sources.
-_RULES = "wasm32-unknown-unknown/rule"
-
-
-def _publish(
-    cache: folder.Cache,
-    target: str,
-    file: Path | None,
-    base: Path,
-    module: Path,
-    make: Callable[[Path, str], Path],
-    lists: list[Path],
-) -> None:
-    """Only a successful make in a fresh directory can supply a new module, and only if its inputs stood still."""
-    sources = Path(f"{base}.imports")
-
-    def current() -> bool:
-        listed = _recorded(sources)
-        key = cache.inputs.foreign(file, target, listed or Listed())
-        return listed is not None and cache.current(base, module, key.text, rule=file is not None)
-
-    if current():
-        return
-    # Another command can have built it while this one waited.
-    with _alone():
-        if current():
-            return
-        with TemporaryDirectory(dir=base.parent) as work:
-            since = os.stat(work).st_ctime_ns
-            lists = [*lists, Path("target/debug/lox-schema.d")]
-            kinds = cache.inputs.rust_kinds(_listed(lists))
-            # Only a list of this very build counts. A setting can send the next one elsewhere.
-            for path in lists:
-                path.unlink(missing_ok=True)
-            made = make(Path(work), kinds)
-            listed = _listed(lists)
-            if listed and file is not None and file.suffix == ".ts":
-                read = json.loads(made.with_suffix(".imports").read_bytes())
-                # Make prints the kinds from the schema for each build.
-                files = {*listed.files, *map(Path, read)} - {file.parent.parent / "kinds.ts"}
-                listed = replace(listed, files=frozenset(files))
-            key = cache.inputs.foreign(file, target, listed or Listed())
-            with folder.pending(module) as built:
-                shutil.copyfile(made, built.path)
-                if not cache.inputs.settled(key, since):
-                    raise SchemaError(f"{file or module}: a source changed during the build. Try again")
-                if listed is None or not cache.inputs.apart(file, listed, since):
-                    sources.unlink(missing_ok=True)
-                else:
-                    folder.write_text(sources, json.dumps({k: sorted(map(str, v)) for k, v in vars(listed).items()}))
-                built.publish_module(base, key.text)
+    with _alone(), TemporaryDirectory(dir=work) as temp:
+        module = Path(os.path.relpath(temp), "measures.wasm")
+        _make("own-measures", f"use={use}", f"measures_out={module}", _kinds(use))
+        folder.replace(module, manifest.with_name(f"{name}.wasm"))
 
 
 @contextmanager
 def _alone() -> Generator[None]:
-    """Cargo writes all rules of a crate to one file, so a second command must wait until the first has read it."""
+    """Cargo writes the rules of a crate to one file, so a second command must wait until the first has read it."""
     import fcntl
 
     lock = os.open("target/.lox-make", os.O_RDONLY | os.O_CREAT, 0o666)
@@ -702,72 +656,3 @@ def _alone() -> Generator[None]:
         yield
     finally:
         os.close(lock)
-
-
-#: What a build script asks Cargo to look at, and what rustc says of `env!`.
-_WATCHED = re.compile(r"(?m)^cargo::?rerun-if-(env-)?changed=(.*)$")
-_COMPILED = re.compile(r"(?m)^# env-dep:([^=\n]+)")
-#: Cargo sets these variables for each script.
-_ASKS = re.compile(rb'\benv::(?!var(?:_os)?\("(?:OUT_DIR|CARGO_\w+)"\))')
-
-
-def _listed(lists: list[Path]) -> Listed | None:
-    """What Cargo read, also outside the crate. None if that leaves anything open, so that nobody reuses the module."""
-    files = set()
-    for path in lists:
-        if not path.is_file():
-            return None
-        _, _, names = path.read_text(encoding="utf-8").partition(": ")
-        # Cargo writes a backslash before a space, and before nothing else.
-        for name in re.findall(r"(?:\\ |\S)+", names):
-            files.add(Path(os.path.relpath(name.replace("\\ ", " "))))
-    # Build scripts print the generated kinds from the schema.
-    made = {path for path in files if path.parts[0] == "target" and "build" in path.parts}
-    files -= made
-    # A build script can also name a whole folder.
-    if not all(path.is_file() for path in files):
-        return None
-    crates, variables, scripted = set(), set(), set()
-    for path in files:
-        crate = next((p for p in path.parents if (p / "Cargo.toml").is_file()), None)
-        if crate is None:
-            # Without its package nobody can tell which script belongs to it.
-            return None
-        crates.add(crate)
-    for crate in crates:
-        package = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8")).get("package", {})
-        name, script = package.get("name"), package.get("build", "build.rs")
-        if not isinstance(script, str):
-            return None
-        # It lists no manifests, and a package without a build script can get one.
-        files |= {crate / "Cargo.toml", crate / script}
-        builds = [build for to in ("debug", _RULES) for build in Path("target", to, "build").glob(f"{name}/*")]
-        for path in (path for build in builds for path in build.glob("out/*.d")):
-            variables.update(_COMPILED.findall(path.read_text(encoding="utf-8")))
-        if not (crate / script).is_file():
-            continue
-        # Cargo keeps what the script printed. Runs for other tools stand there too, so take those that made the kinds.
-        runs = [build for build in builds if (build / "run").is_dir()]
-        runs = [build for build in runs if any(build in path.parents for path in made)] or runs
-        if not all((run / "run/stdout").is_file() for run in runs):
-            return None
-        said = [_WATCHED.findall((run / "run/stdout").read_text(errors="replace")) for run in runs]
-        # Cargo compares only the times of what a script reads, if that does not ask for the contents.
-        if not said or not all(("env-", "LOX_KINDS") in told for told in said):
-            return None
-        asked = {what for told in said for env, what in told if env}
-        own = [path for path in files if crate in path.parents and path.is_file()]
-        if asked == {"LOX_KINDS"} and any(_ASKS.search(path.read_bytes()) for path in own):
-            return None
-        variables |= asked
-        scripted |= {Path(os.path.relpath(crate / what)) for told in said for env, what in told if not env}
-    return Listed(frozenset(files), frozenset(variables), frozenset(scripted))
-
-
-def _recorded(path: Path) -> Listed | None:
-    try:
-        said = json.loads(path.read_bytes())
-        files, scripted = (frozenset(map(Path, said[name])) for name in ("files", "scripted"))
-        return Listed(files, frozenset(said["variables"]), scripted)
-    except (FileNotFoundError, ValueError, TypeError, KeyError):
-        return None

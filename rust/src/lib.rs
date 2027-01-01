@@ -184,41 +184,32 @@ pub mod printed {
 /// List file stems once inside `pub mod rules`, beside `crate::kinds`.
 /// For `rules!(swing_seats)` the file must supply public `RULE`, `judge`
 /// and `examples` as on the [crate page](crate). The native `all()` collects
-/// declarations. `RULE=swing_seats` at build time selects the one WebAssembly
-/// entry point. Keep overflow checks on in the rule profile.
-///
-/// # Panics
-/// Calling the entry point without a matching selection stops the module.
+/// declarations. A WebAssembly build exports `judge.swing_seats`, and the
+/// linker makes a module of one such export. Keep overflow checks on in the
+/// rule profile.
 #[macro_export]
 macro_rules! rules {
   ($($name:ident),* $(,)?) => {
     $(pub mod $name;)*
 
-    #[cfg(target_arch = "wasm32")]
-    #[unsafe(no_mangle)]
-    extern "C" fn judge(first: i32, second: i32) -> i32 {
-      $(if const { $crate::is(option_env!("RULE"), stringify!($name)) } {
-        return $crate::run(concat!("rules/", stringify!($name), ".rs"), &$name::RULE, $name::judge, first, second);
-      })*
-      panic!("say which rule: RULE=…")
-    }
+    $(const _: () = {
+      #[cfg(target_arch = "wasm32")]
+      #[unsafe(export_name = concat!("judge.", stringify!($name)))]
+      extern "C" fn judge(first: i32, second: i32) -> i32 {
+        $crate::run(concat!("rules/", stringify!($name), ".rs"), &$name::RULE, $name::judge, first, second)
+      }
 
-    /// In a section of its own.
-    #[cfg(target_arch = "wasm32")]
-    #[used]
-    #[unsafe(link_section = "stamp")]
-    static STAMP: [u8; 8] = const {
-      let mut stamp = 0;
-      $(if $crate::is(option_env!("RULE"), stringify!($name)) {
-        stamp = $crate::stamp(
-          [super::kinds::LAYOUT, super::kinds::DECLARED],
-          super::kinds::WORDS,
-          stringify!($name),
-          include_str!(concat!("rules/", stringify!($name), ".rs")),
-        );
-      })*
-      stamp.to_le_bytes()
-    };
+      // In a section of its own. With `#[used]` the stamps of all rules would also lie in the memory of each.
+      #[cfg(target_arch = "wasm32")]
+      #[unsafe(link_section = concat!("stamp.", stringify!($name)))]
+      static STAMP: [u8; 8] = $crate::stamp(
+        [super::kinds::LAYOUT, super::kinds::DECLARED],
+        super::kinds::WORDS,
+        stringify!($name),
+        include_str!(concat!("rules/", stringify!($name), ".rs")),
+      )
+      .to_le_bytes();
+    };)*
 
     /// Collect declarations in file-list order. An empty list is valid.
     /// Neither the judges nor the example builders run here.
@@ -234,11 +225,4 @@ macro_rules! rules {
       )),*]
     }
   };
-}
-
-/// Match the compile-time `RULE` value byte for byte. An unset variable
-/// matches nothing, even an empty name.
-pub const fn is(asked: Option<&str>, name: &str) -> bool {
-  let Some(asked) = asked else { return false };
-  quantity::same(asked, name)
 }

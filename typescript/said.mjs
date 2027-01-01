@@ -1,18 +1,20 @@
-// `node said.mjs FOLDER RULE.ts`: what the rule says about itself, as JSON. It runs the file as any other script, but
-// nothing judges here: that is for the compiled module. `FOLDER` has the schema, and `RULE.ts` lies below it. What comes
-// in says where the constants of each file stand, as JSON: `written` in `scripts-in-node.mjs`.
+// A thread of `build.mjs`: what a rule says about itself, as JSON. It runs the file as any other script, but nothing
+// judges here: that is for the compiled module. `folder` has the schema, and `rule` lies below it. `written` and `sources`
+// are those of `scripts-in-node.mjs`.
 
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parentPort, workerData } from "node:worker_threads";
 
-import { scripts, toldOf, written } from "./scripts-in-node.mjs";
+import { scripts, sources, toldOf, written } from "./scripts-in-node.mjs";
 
 // An example has to be the same tomorrow.
 delete Math.random;
 delete globalThis.Date;
-const [folder, rule] = process.argv.slice(2).map((path) => resolve(path));
-for (const [path, places] of JSON.parse(readFileSync(0, "utf8"))) written.set(path, places);
+const { folder, rule } = workerData;
+for (const [path, places] of workerData.written) written.set(path, places);
+for (const [path, text] of workerData.sources) sources.set(path, text);
 const read = (file) => readFileSync(file, "utf8");
 
 // Any number of a measurement could be a sound one, and would go into an example.
@@ -44,8 +46,7 @@ try {
   const [, comment = ""] = read(rule).match(/^\/\*\*(.*?)\*\//s) ?? [];
   const text = comment.split("\n").map((line) => line.replace(/^\s*\*?/, "").trim()).join("\n").trim();
   const said = _said(made, { schema, declared, text, words: existsSync(words) ? { "words.ts": digest(readFileSync(words)) } : {} });
-  process.stdout.write(JSON.stringify(said));
+  parentPort.postMessage({ said: JSON.stringify(said) });
 } catch (wrong) {
-  console.error(told(wrong));
-  process.exitCode = 1;
+  parentPort.postMessage({ wrong: told(wrong) });
 }

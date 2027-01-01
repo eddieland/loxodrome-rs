@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -35,13 +36,6 @@ class _Output:
             if self.mode is not None:
                 self.path.chmod(self.mode)
             self.path.replace(self.destination)
-
-    def publish_module(self, base: Path, key: str | None) -> None:
-        # Hash our own bytes before another writer can replace the destination.
-        stamp = key + inputs.digest(self.path) if key is not None else None
-        self.publish()
-        if stamp is not None:
-            write_text(Path(f"{base}.cache"), stamp)
 
 
 @contextmanager
@@ -80,22 +74,31 @@ def write_text(path: Path, text: str) -> None:
         temporary.publish()
 
 
+def replace(new: Path, module: Path) -> bool:
+    """Whether the new module differs. The same one stays as it stands, with its time."""
+    if module.is_file() and module.read_bytes() == new.read_bytes():
+        return False
+    with pending(module) as built:
+        shutil.copyfile(new, built.path)
+        built.publish()
+    return True
+
+
 class Cache:
-    """Count hits only after verifying the module at the requested destination."""
+    """Keep the modules of Python rules. Count what stays, also when a new build of another language gave the same."""
 
     def __init__(self, use: Path) -> None:
         self.inputs = inputs.Inputs(use)
         self.reused = 0
 
-    def current(self, base: Path, module: Path, key: str, *, rule: bool = True) -> bool:
+    def current(self, base: Path, module: Path, key: str) -> bool:
         """A missing file, damaged stamp or replaced module calls for a fresh build."""
         stamp = Path(f"{base}.cache")
         if not stamp.is_file() or not module.is_file():
             return False
         if stamp.read_bytes() != (key + inputs.digest(module)).encode():
             return False
-        if rule:
-            self.reused += 1
+        self.reused += 1
         return True
 
 
@@ -119,8 +122,12 @@ def compile_rule(
             return status
         if cache and key and not cache.inputs.settled(key):
             raise SchemaError(f"{one.file}: a source changed during the build. Try again")
+        # Hash our own bytes before another writer can replace the destination.
+        stamp = key.text + inputs.digest(built.path) if key else None
         declaration.publish()
-        built.publish_module(base, key.text if key else None)
+        built.publish()
+        if stamp is not None:
+            write_text(Path(f"{base}.cache"), stamp)
     return 0
 
 

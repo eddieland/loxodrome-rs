@@ -5,12 +5,21 @@ module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = $(schema) times $(1)/schema.toml $(2)
 rule_settings = $(1)/rules/$(2).toml
-# The same from a rule in Rust: the folder, the name of the file, and what to write.
-# A fifth argument keeps concurrent builds of different rules from overwriting the same raw wasm.
+# The same from a rule in Rust. Cargo builds all rules of a folder at once, since only it knows what changed. Its linker
+# then takes out one rule with all that this needs. It gets the options that rustc gives for a module.
+# First the folder, and a target folder that keeps concurrent builds apart.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
-rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(if $(5),--target-dir $(5)) -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(call rule_settings,$(1),$(2)) $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/$(notdir $(1)).wasm $(3)
+crate = $(crate_env) cargo rustc -q --locked --lib --crate-type staticlib --profile rule --target wasm32-unknown-unknown $(if $(2),--target-dir $(2)) $(3) -p $(notdir $(1))
+crate_env = CARGO_PROFILE_RULE_TRIM_PATHS=all
+lld = $(eval lld := $$(shell rustc --print target-libdir)/../bin/rust-lld)$(lld)
+says = cargo run -q --locked --bin $(1)-says --
+# The folder, the name of the file, what to write, what the files between are called, and that target folder.
+linked = $(call says,$(notdir $(1))) $(2) > $(4).rs.json \
+	&& $(lld) -flavor wasm --no-entry --gc-sections -z stack-size=1048576 --stack-first --no-demangle --export=judge.$(2) \
+	  $(if $(5),$(5)/wasm32-unknown-unknown/,$(dir $(WASM)))rule/lib$(subst -,_,$(notdir $(1))).a -o $(4).raw.wasm \
+	&& $(schema) finish$(lines) $(1)/schema.toml $(4).rs.json $(call rule_settings,$(1),$(2)) $(4).raw.wasm $(3)
+# The folder, the name of the file, what to write, a folder for the files between, and that target folder.
+rust = $(call crate,$(1),$(5)) && $(call linked,$(1),$(2),$(3),$(or $(4),target)/$(2),$(5))
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -18,14 +27,16 @@ measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-
 	  $(dir $(WASM))rule/$(subst -,_,$(2)).wasm $(or $(measures_out),$(1)/measures/$(2).wasm)
 
 # The same from a rule in TypeScript: `build.mjs` checks it and reads it, and the compiler of rules in Python does the
-# rest. The folder, the name of the file, what to write, what the files between are called, and `--lines` or nothing.
+# rest. The folder, the name of the file, what to write, and what the files between are called.
 schema = cargo run -q --locked -p loxodrome-schema --
 ts_compiler = cargo run -q --locked -p loxodrome-compiler --
-typescript = $(schema) layout $(1)/schema.toml > $(4).schema.json && $(schema) python $(1)/schema.toml > $(4).kinds.py \
-	&& node typescript/build.mjs $(4).schema.json $(1) $(1)/rules/$(2).ts $(4) \
-	&& $(schema) fill $(1)/schema.toml $(4).said.json $(call rule_settings,$(1),$(2)) > $(4).ts.json \
+typescript = $(call trees,$(1),$(4),$(1)/rules/$(2).ts $(4)) && $(call compiled,$(1),$(2),$(3),$(4),$(4))
+# The folder, what the files from its schema are called, and each rule with what its files are called.
+trees = $(schema) layout $(1)/schema.toml > $(2).schema.json && $(schema) python $(1)/schema.toml > $(2).kinds.py \
+	&& node typescript/build.mjs $(2).schema.json $(1) $(3)
+compiled = $(schema) fill $(1)/schema.toml $(4).said.json $(call rule_settings,$(1),$(2)) > $(4).ts.json \
 	&& times=$$($(call times,$(1),$(4).ts.json)) \
-	&& $(ts_compiler) $(5) $(4).tree.json $(4).kinds.py $(4).ts.json $(3) $$times
+	&& $(ts_compiler) $(if $(lines),--lines) $(4).tree.json $(5).kinds.py $(4).ts.json $(3) $$times
 script = $(call typescript,$(1),$(2),$(3),target/$(2))
 
 # One rule: its folder, the name of its file, a map for that folder, and the crate with the measurements of its schema.
@@ -33,7 +44,6 @@ use = $(patsubst %/rules/,%,$(dir $(rule)))
 ifeq ($(origin use),command line)
 override use := $(patsubst %/,%,$(use))
 endif
-one = $(basename $(notdir $(rule)))
 map ?= $(firstword $(wildcard $(use)/data/*.json $(dir $(use))data/$(notdir $(use)).json))
 trying = target/try/$(use)
 # What a recipe says would stand in the JSON.
@@ -63,22 +73,9 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) --text "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
-foreign-plain:
-	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
+.PHONY: own-measures
 own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
 	@$(call measures,$(use),$(own))
-# For a TypeScript edit, ask Cargo once for both tools. The schema,
-# declaration, budget and compiler must all come from that build.
-foreign foreign-try foreign-lines: private schema = target/tools/lox-schema
-foreign foreign-try foreign-lines: private ts_compiler = target/tools/lox-compile
-foreign: $(if $(filter %.ts,$(rule)),kinds)
-	@$(try$(suffix $(rule)))
-foreign-try: profiled = $(trying)/$(one)
-foreign-try: $(if $(filter %.ts,$(rule)),kinds)
-	$(if $(filter %.rs,$(rule)),cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && )$(lines$(suffix $(rule)))
-foreign-lines: $(if $(filter %.ts,$(rule)),kinds)
-	@$(lines$(suffix $(rule)))
 
 # All rules of a folder. One that stands there in several languages is one rule, and the first of them is taken.
 all_files = $(filter-out %/__init__.py,$(wildcard $(addprefix $(use)/rules/*,.py .rs .ts)))
@@ -115,27 +112,46 @@ show: modules ## The same in a page, with the map drawn: make show use=FOLDER [m
 	@printf '%s\n' $(notdir $(all_modules)) > $(showing)/modules.txt
 	@echo "python3 -m http.server --bind 127.0.0.1 --directory $(showing) 8000   # then open http://127.0.0.1:8000"
 
-try.rs = cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && $(call rust,$(use),$(one),$(trying)/$(one).wasm)
-try.ts = $(call typescript,$(use),$(one),$(trying)/$(one).wasm,$(trying)/$(one))
-
-# The same modules with names and lines in them: only to measure a rule, never for a host. Beside the last report lies
-# the module that it was about, so that the next one says what changed.
-profiling = target/profile/$(use)
-profiled = $(profiling)/$(notdir $(rule))
-
 .PHONY: profile
 profile: ## Where a rule spends its time: make profile rule=FILE [map=FILE] [against=FILE] [json=1]
 	@$(call lox,profile) "$(rule)" $(on_map) $(if $(against),--against "$(against)")
 
+# What `lox … --make` and `lox fuzz` ask for: rules="FILE …" of the folder `use`, each built to $(profiling)/FILE.wasm.
+# Cargo and Node look at everything in each run, because only they know what they read. What follows them takes no time.
+# A rule that fails leaves no module, and `make -k` goes on with the others.
+rules = $(rule)
+# Only who asks for them in the command gets them, and no variable of the shell does.
+explain =
+lines =
+making = $(patsubst %,$(profiling)/%.wasm,$(notdir $(rules)))
+tools = $(or $(CARGO_TARGET_DIR),target)/tools
+.PHONY: foreign foreign-lines foreign-plain foreign-try foreign-tools foreign-crate foreign-trees $(making)
+foreign foreign-lines foreign-plain foreign-try: $(making)
+foreign-trees $(making): schema = $(tools)/lox-schema
+$(making): ts_compiler = $(tools)/lox-compile
+$(making): says = $(tools)/$(1)-says
+# The plus lets Cargo share the jobs of this make.
+foreign-tools:
+	+@cargo build -q --locked -Zunstable-options --artifact-dir $(tools) -p loxodrome-schema -p loxodrome-compiler \
+	  --bin lox-schema --bin lox-compile $(if $(filter %.rs,$(rules)),-p $(notdir $(use)) --bin $(notdir $(use))-says)
+foreign-crate: foreign-tools
+	$(if $(filter foreign foreign-try,$(MAKECMDGOALS)),+@cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings)
+	+@$(call crate,$(use),$(crate_target),$(if $(lines),$(if $(explain),--features loxodrome-rules/explain)))
+$(filter %.rs.wasm,$(making)): $(profiling)/%.rs.wasm: foreign-crate
+	@$(call linked,$(use),$*,$@,$(basename $@),$(crate_target))
+foreign-trees: foreign-tools node_modules/.modules.yaml
+	@$(schema) typescript $(use)/schema.toml > $(use)/kinds.ts
+	@$(call trees,$(use),$(profiling)/all,$(foreach file,$(filter %.ts,$(rules)),$(file) $(profiling)/$(notdir $(file)))) || true
+$(filter %.ts.wasm,$(making)): $(profiling)/%.ts.wasm: foreign-trees
+	@test -f $(basename $@).tree.json && $(call compiled,$(use),$*,$@,$(basename $@),$(profiling)/all)
+
+# The same modules with names and lines in them: only to measure a rule, never for a host.
 # In a folder of its own, because other flags mean that everything is built anew. The folders of this computer stay out.
 cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
 lines_target = target/lines
-lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
-	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
-	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(call rule_settings,$(use),$(one)) \
-	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
-lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
+foreign-lines foreign-try: lines = -lines
+foreign-lines foreign-try: crate_target = $(lines_target)
+foreign-lines foreign-try: crate_env = CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo"
 
 .PHONY: test-profile
 test-profile: types measures ## Profile one rule in each language, and look for the names of its author
@@ -145,11 +161,6 @@ test-profile: types measures ## Profile one rule in each language, and look for 
 node_modules/.modules.yaml: pnpm-lock.yaml
 	pnpm install --frozen-lockfile --silent
 	touch $@
-
-.PHONY: kinds
-kinds: node_modules/.modules.yaml
-	@test ! -f "$(rule)" || { cargo build -q --locked --target-dir target -Zunstable-options --artifact-dir target/tools \
-	  -p loxodrome-schema -p loxodrome-compiler --bins && target/tools/lox-schema typescript $(use)/schema.toml > $(use)/kinds.ts; }
 
 .PHONY: types
 types: node_modules/.modules.yaml ## Print the kinds for TypeScript, and check the types of its rules
@@ -456,7 +467,7 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 
 # Give the Rust and TypeScript fixtures the Python defaults without putting
 # a second set of settings beside a decorated rule.
-notice_builds := test-text $(if $(filter tests/notices,$(use)),foreign foreign-try foreign-lines foreign-plain)
+notice_builds := test-text $(if $(filter tests/notices,$(use)),$(making))
 $(notice_builds): private rule_settings = target/$(2).toml
 $(notice_builds): target/notice_slow.toml target/notice_match.toml
 target/notice_%.toml: tests/notices/rules/notice_%.py
