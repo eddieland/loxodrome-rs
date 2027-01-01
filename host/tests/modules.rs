@@ -1,9 +1,8 @@
 //! What a module can do wrong, and that the host says so and goes on. Rules in
 //! real languages are compared in `tests/native.mjs`.
 
+use loxodrome_host::{Host, Rule, open_map};
 use serde_json::{Value, json};
-
-use crate::{Host, Rule, open_map};
 
 const SCHEMA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/park/schema.toml");
 /// A word of the core, a text, and a memory.
@@ -72,15 +71,15 @@ fn refused<T>(said: Result<T, String>, text: &str) {
 fn a_custom_section_alone_is_no_rule() {
   for text in ["?", "[]", "{}", r#"{\"rule\":{}}"#] {
     let bytes = wat::parse_str(format!(r#"(module (@custom "rule" "{text}"))"#)).unwrap();
-    refused(crate::says(&bytes), "Rebuild");
+    refused(loxodrome_host::says(&bytes), "Rebuild");
   }
-  refused(crate::says(&module("")), "judge");
+  refused(loxodrome_host::says(&module("")), "judge");
   refused(
-    crate::says(&module(r#"(@custom "rule" "{}")"#)),
+    loxodrome_host::says(&module(r#"(@custom "rule" "{}")"#)),
     "rule section appears twice",
   );
   let bytes = judge("(i32.const 0)");
-  let text = crate::says(&bytes).unwrap();
+  let text = loxodrome_host::says(&bytes).unwrap();
   assert_eq!(Some(text.as_bytes()), loxodrome_digest::module::section(&bytes, "rule"));
 }
 
@@ -271,7 +270,7 @@ fn a_map_keeps_its_place() {
 fn a_native_review_only_calls_the_module_again_for_an_input() -> Result<(), String> {
   let schema = layout();
   let bytes = judge("(i32.const 0)");
-  let mut section: Value = serde_json::from_str(&crate::says(&bytes)?).unwrap();
+  let mut section: Value = serde_json::from_str(&loxodrome_host::says(&bytes)?).unwrap();
   section["rule"]["range"] = json!([1, 10]);
   // Even a path that didn't ask for the input must run again after an edit.
   section["rule"]["numbers"] = json!([

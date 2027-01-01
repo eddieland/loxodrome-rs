@@ -2,8 +2,6 @@
 
 #[cfg(test)]
 mod contract_tests;
-#[cfg(test)]
-mod module_tests;
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
