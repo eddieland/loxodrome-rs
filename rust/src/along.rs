@@ -132,8 +132,12 @@ pub struct Reading {
 
 impl Reading {
   fn new(handle: i32) -> Self {
+    Self::with_value(handle, core::reading_length(handle, 0))
+  }
+
+  fn with_value(handle: i32, value: f64) -> Self {
     Self {
-      value: Length::of_base(core::reading_length(handle, 0)),
+      value: Length::of_base(value),
       after: Length::of_base(core::reading_length(handle, 1)),
       at: Place::of(core::reading_place(handle, 0)),
       beside: Place::of(core::reading_place(handle, 1)),

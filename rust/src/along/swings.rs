@@ -34,9 +34,16 @@ impl Profile {
       (r, core::reading_length(r, 0))
     });
     let mut result = Vec::new();
-    scan(samples, limit, |a, b| {
-      let start = Reading::new(a);
-      let end = Reading::new(b);
+    // Only fetch offsets and pins for the result. Adjacent swings
+    // share a reading unless there was a tie at the turn.
+    let mut previous = None;
+    scan(samples, limit, |(a, x), (b, y)| {
+      let start = match previous {
+        Some((handle, reading)) if handle == a => reading,
+        _ => Reading::with_value(a, x),
+      };
+      let end = Reading::with_value(b, y);
+      previous = Some((b, end));
       result.push(ProfileSwing {
         change: end.value - start.value,
         length: end.after - start.after,
@@ -65,7 +72,8 @@ impl<T: Copy> Extreme<T> {
   }
 }
 
-fn scan<T: Copy>(mut samples: impl Iterator<Item = (T, f64)>, limit: f64, mut emit: impl FnMut(T, T)) {
+fn scan<T: Copy>(mut samples: impl Iterator<Item = (T, f64)>, limit: f64, mut give: impl FnMut((T, f64), (T, f64))) {
+  let mut emit = |start: Extreme<T>, end: Extreme<T>| give((start.last, start.value), (end.first, end.value));
   let Some((at, value)) = samples.next() else { return };
   let mut low = Extreme::new(at, value);
   let mut high = low;
@@ -73,13 +81,13 @@ fn scan<T: Copy>(mut samples: impl Iterator<Item = (T, f64)>, limit: f64, mut em
   for (at, value) in samples {
     if direction <= 0 && value - low.value >= limit {
       if direction < 0 {
-        emit(high.last, low.first);
+        emit(high, low);
       }
       direction = 1;
       high = Extreme::new(at, value);
     } else if direction >= 0 && high.value - value >= limit {
       if direction > 0 {
-        emit(low.last, high.first);
+        emit(low, high);
       }
       direction = -1;
       low = Extreme::new(at, value);
@@ -99,9 +107,9 @@ fn scan<T: Copy>(mut samples: impl Iterator<Item = (T, f64)>, limit: f64, mut em
     }
   }
   if direction > 0 {
-    emit(low.last, high.first);
+    emit(low, high);
   } else if direction < 0 {
-    emit(high.last, low.first);
+    emit(high, low);
   }
 }
 
@@ -112,7 +120,7 @@ mod tests {
   fn swings(line: &[i32], limit: i32) -> Vec<(usize, usize)> {
     let mut result = Vec::new();
     scan(line.iter().copied().map(f64::from).enumerate(), limit.into(), |a, b| {
-      result.push((a, b))
+      result.push((a.0, b.0))
     });
     result
   }
