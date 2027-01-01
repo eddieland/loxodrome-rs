@@ -30,7 +30,7 @@ Try [`lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/exp
 
 | Input | What happens |
 | --- | --- |
-| A map row | At latitude ±90° use longitude **0**. Another longitude leaves the row out with a `schema.geometry` finding. Elsewhere longitude runs from −180° inclusive to +180° exclusive. [map.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/map.rs) checks this before the geometry runs. |
+| A map row | At latitude ±90° use longitude **0**. Another longitude leaves the row out with a `schema.geometry` finding. Elsewhere longitude runs from −180° inclusive to +180° exclusive. [space.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/space.rs) holds this rule, and the map asks it before the geometry runs. |
 | A plan in metres | [drawn_at](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs) accepts an origin up to 89° north or south, and offsets up to 20 km. The Python `position` helper raises `SchemaError` outside the limits. |
 | Two points in [[Distances]] | Different longitudes at the same pole name one point. Distance and both bearings for coincident points are zero. |
 

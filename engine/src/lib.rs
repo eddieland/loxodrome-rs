@@ -73,6 +73,7 @@ pub mod session;
 pub mod settings;
 #[cfg(test)]
 mod settings_tests;
+pub mod space;
 #[cfg(test)]
 mod tests;
 #[cfg(target_arch = "wasm32")]
