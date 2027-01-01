@@ -285,7 +285,7 @@ def _is_right(said: str, line: str) -> None:
 def test_schemas(mill: Pair, park: Pair) -> None:
     for name in SCHEMAS:
         mill.write(f"{name}/schema.toml", Path(name, "schema.toml").read_bytes())
-    for command in ("layout", "describe", "types"):
+    for command in ("layout", "json-schema", "describe", "types"):
         for form in (command, f"--json {command}", f"--text {command}"):
             park.same(f"{form} tests/park", 0)
             mill.same(f"{form} wrong", 2)
@@ -308,6 +308,8 @@ def test_no_command_calls_a_flat_frame_longitude_and_latitude(tmp_path: Path) ->
         ("--json describe .", "describe"),
         ("types .", "types"),
         ("--json types .", "types"),
+        ("json-schema .", "json-schema"),
+        ("--json json-schema .", "json-schema"),
         ("--text layout .", "layout --text"),
     ):
         pair.same(line, 2)
@@ -1451,6 +1453,7 @@ def test_help_version_and_completion(mill: Pair) -> None:
     assert rust("--version", cwd=here, code=0).stdout.startswith("lox-rs ")
     assert rust("help", "judge", cwd=here, code=0).stdout.startswith("Output: text (default)\n")
     assert rust("help", "layout", cwd=here, code=0).stdout.startswith("Output: raw JSON (0.1.0)\n")
+    assert "Only the loader checks repeated ids" in rust("help", "json-schema", cwd=here, code=0).stdout
     assert "--record-passes" in rust("judge", "--help", cwd=here, code=0).stdout
     asked = json.loads(rust("--json", "judge", "--help", cwd=here, code=0).stdout)
     assert asked["output"] == "Output: json (--json)" and "4 findings" in asked["help"]

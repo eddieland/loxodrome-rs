@@ -8,6 +8,7 @@ dependencies = ["loxodrome"]
 
 [dependency-groups]
 dev = [
+    "jsonschema==4.26.0",
     "pyrefly==1.5.3",
     "pytest==9.2.0",
     "pytest-xdist==3.9.0",

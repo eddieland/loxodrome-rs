@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 BUILT = Path("target/flat").resolve()
-LOX = BUILT / "venv/bin/lox"
+LOX = Path("target/flat-venv/bin/lox").resolve()
 READER = "Flat coordinate systems are not built yet"
 MAP = {"crs": {"flat": "mower", "origin": "round-42/001715"}, "post": [{"id": "A", "steps": 3}]}
 SCHEMA = """name = "lawn"
@@ -86,6 +86,6 @@ def test_the_engine_of_the_page_opens_a_flat_schema(lawn: Path) -> None:
     assert not edited[0] and READER in edited[1]
 
 
-def test_describe_and_types_still_refuse_it(lawn: Path) -> None:
-    for command in ("describe", "types"):
+def test_describe_types_and_json_schema_still_refuse_it(lawn: Path) -> None:
+    for command in ("describe", "types", "json-schema"):
         assert 'the flat frame "mower"' in _run(lawn, LOX, command, ".", status=2)
