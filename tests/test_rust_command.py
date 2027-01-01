@@ -223,6 +223,8 @@ def test_no_command_calls_a_flat_frame_longitude_and_latitude(tmp_path: Path) ->
         ("--json describe .", "describe"),
         ("types .", "types"),
         ("--json types .", "types"),
+        ("json-schema .", "json-schema"),
+        ("--json json-schema .", "json-schema"),
         ("--text layout .", "layout --text"),
     ):
         pair.same(line, 2)

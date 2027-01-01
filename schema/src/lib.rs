@@ -142,7 +142,7 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
     let (layout, lines) = source(file, &text)?;
     if what == "json-schema" {
-      return Ok(format!("{:#}\n", layout.json_schema()));
+      return Ok(format!("{:#}\n", layout.json_schema()?));
     }
     return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
   }

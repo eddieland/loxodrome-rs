@@ -5,13 +5,18 @@ use loxodrome_engine::grid::{MAX_EXTENT_M, NDEG};
 use serde_json::{Map, Value, json};
 
 use crate::layout::{Kind, Layout, Property, Units};
+use crate::refuse_flat;
 
 impl Layout {
   /// Draft 2020-12 for a JSON map snapshot. Each entry of `$defs` also
   /// validates a row without the surrounding map. It never refuses a map
   /// that loads without schema findings. What it cannot check stands in its
   /// description.
-  pub fn json_schema(&self) -> Value {
+  ///
+  /// # Errors
+  /// As [`refuse_flat`], in the name of `lox json-schema`.
+  pub fn json_schema(&self) -> Result<Value, String> {
+    refuse_flat(&self.name, &self.crs, "lox json-schema")?;
     let mut fields = json!({
       "crs": {"const": self.crs},
       "covers": self.coverage(),
@@ -49,7 +54,7 @@ impl Layout {
     if !checks.is_empty() {
       schema["allOf"] = checks.into();
     }
-    schema
+    Ok(schema)
   }
 
   fn coverage(&self) -> Value {
