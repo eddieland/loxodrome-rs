@@ -371,6 +371,90 @@ fn an_edit_cannot_settle_what_a_piece_leaves_unknown() {
   }
 }
 
+/// B in one piece with A, which likes it, and the rows of both.
+#[cfg(not(target_arch = "wasm32"))]
+fn liked() -> (String, [Inputs; 1], Manifest, Vec<String>) {
+  let layout = with_points();
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let rules = [rule];
+  let layout = layout.to_string();
+  let data = json!({"crs":"OGC:CRS84","thing":[
+    {"id":"A","plan":[10,0],"likes":["B"]},{"id":"B","plan":[20,0],"likes":[]}]});
+  let mut cut = cut(&layout, &data.to_string(), &rules, &[vec![], vec![]], 10).unwrap();
+  (layout, rules, cut.plan.pieces.remove(0), cut.rows.remove(0))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_table_load_cannot_replace_the_rows_a_piece_lost() {
+  use crate::map::{Batch, Cells, Survey};
+  use crate::session::{self, with};
+
+  let (layout, rules, piece, _) = liked();
+  let work = prepare(&layout, &rules, &piece, &[]).unwrap();
+  assert!(work.todo.is_empty());
+  let plan = || (vec![0, 1], vec![0], vec![20], Survey::default());
+  let only_b = || {
+    let (starts, lat_ndeg, lon_ndeg, survey) = plan();
+    Batch {
+      kind: 2,
+      ids: vec!["B"],
+      starts,
+      lat_ndeg,
+      lon_ndeg,
+      survey,
+      cells: vec![(2, Cells::Links(vec![Some((0, 0))], vec![]))],
+    }
+  };
+  with(|s| {
+    let why = "Cannot edit a piece of a map.";
+    assert!(s.load_tables(&[only_b()]).unwrap_err().starts_with(why));
+    let loaded = s.try_load(|map| map.with_tables(vec![only_b()], |_| Ok(plan())));
+    assert!(loaded.unwrap_err().starts_with(why));
+    assert_eq!(s.map().unwrap().ids.count(), 0);
+  });
+  session::drop_map(work.map);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_lost_row_stays_lost_in_every_copy() {
+  use crate::session::{self, incoming, link_count, with};
+
+  let (layout, rules, piece, mut rows) = liked();
+  rows.retain(|row| !row.contains(r#""id":"A""#));
+  assert_eq!(rows.len(), 1);
+  let work = prepare(&layout, &rules, &piece, &rows).unwrap();
+  let b = with(|s| s.map().unwrap().ids.find("B").unwrap()) as i32;
+  let lost = || with(|s| s.map().unwrap().lost_reads.borrow().clone());
+  let unknown = || {
+    assert!(lost().is_empty());
+    session::begin(b, -1);
+    assert_eq!(link_count(b, 3), -1);
+    assert_eq!(incoming(b, 3), -1);
+    assert_eq!(lost(), BTreeSet::from(["A".to_owned()]));
+  };
+  unknown();
+  let loan = with(|s| s.share()).unwrap();
+  std::thread::scope(|scope| {
+    scope.spawn(|| {
+      with(|s| s.hold_shared(&loan));
+      unknown();
+      // A copy of a copy, and the private copy of a load.
+      let again = with(|s| s.share()).unwrap();
+      with(|s| s.hold_shared(&again));
+      unknown();
+      with(|s| {
+        let copy = s.map().unwrap().staged();
+        s.hold_map(copy)
+      });
+      unknown();
+    });
+  });
+  session::drop_map(work.map);
+}
+
 #[test]
 fn checking_and_execution_both_catch_unplanned_reads() {
   use crate::{judge, session};
