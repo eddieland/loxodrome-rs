@@ -14,9 +14,9 @@ pub const FIRST: Thing = 1 << 30;
 pub struct Line {
   // Only line_extend opts a line into route and missing-sample evidence.
   pub(crate) extended: bool,
-  /// Angular vertices in nanodegrees, parallel to [`Self::ecef`].
+  /// Vertices in whole coordinates, parallel to [`Self::ecef`].
   pub positions: Vec<GridPosition>,
-  /// Cartesian metres on the ellipsoid. Survey height stays separate.
+  /// Cartesian metres of each vertex. Survey height stays separate.
   pub ecef: Vec<Ecef>,
   // Keep the source of a missing height, even when a vertex comes from
   // the middle of a join whose first end has a known height.

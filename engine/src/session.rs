@@ -1524,13 +1524,15 @@ pub fn place_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
-/// Whole nanodegrees north from −90° through 90°, or NaN for an invalid place.
+/// On Earth whole nanodegrees north from −90° through 90°, on a flat plane y in
+/// whole micrometres. NaN for an invalid place.
 pub fn place_lat_ndeg(place: i32) -> f64 {
   number(with(|session| Some(session.place(place)?.position.y as f64)))
 }
 
-/// Whole nanodegrees east, or NaN for an invalid place. Map rows use
-/// [−180°, 180°) and zero at the poles.
+/// On Earth whole nanodegrees east, on a flat plane x in whole micrometres. NaN
+/// for an invalid place. Map rows on Earth use [−180°, 180°) and zero at the
+/// poles.
 pub fn place_lon_ndeg(place: i32) -> f64 {
   number(with(|session| Some(session.place(place)?.position.x as f64)))
 }

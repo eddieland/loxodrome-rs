@@ -18,7 +18,7 @@ pub struct Place {
   interpolated_um: Option<f64>,
   // What the position lies on, so that a place alone can lay down a plane.
   pub(crate) space: Space,
-  /// Pin rounded to the nanodegree grid. Distinct stations may share it.
+  /// Pin rounded to whole coordinates. Distinct stations may share it.
   pub position: GridPosition,
   /// Cartesian metres of the pin, independent of height.
   pub ecef: Ecef,

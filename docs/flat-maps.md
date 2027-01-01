@@ -181,6 +181,8 @@ work moves less of them.
   takes a CRS84 map for a flat schema. E2 refuses it with exit 3.
 - **E2** converts counts to micrometres and stores those. A packed map has no
   room for an origin, so `rows/packed` refuses a flat schema until T5.
+- E2 also decides what the columns `lat_ndeg` and `lon_ndeg` of `Batch`
+  (`engine/src/map.rs`) are called, because they will hold those micrometres.
 - **E3** also changes the key of a finding inside a segment. `#i:lon:lat`
   holds nanodegrees today, and [the contract](../contract.md) promises that.
   A flat key gives micrometres. E7 writes both forms into the contract.
