@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -233,3 +234,45 @@ def test_try_names_missing_starting_tables_even_when_a_link_passes(tmp_path: Pat
     assert "missing_tables" not in complete["map"]
     assert complete["map"]["judged"] == 1 and complete["map"]["findings"] == 0
     assert "net table is absent" not in subprocess.check_output(cmd, cwd=tmp_path, text=True)
+
+
+@pytest.mark.parametrize("suffix", ["rs", "ts"])
+def test_check_names_the_rules_it_cannot_check(tmp_path: Path, suffix: str) -> None:
+    (tmp_path / "rules").mkdir()
+    shutil.copy("tests/park/schema.toml", tmp_path)
+    rule = f"rules/post_clear.{suffix}"
+    shutil.copy(Path("tests/park") / rule, tmp_path / rule)
+    lox = Path(".venv/bin/lox").resolve()
+    for mode in ("--text", "--json"):
+        run = subprocess.run([lox, mode, "check", "."], cwd=tmp_path, text=True, capture_output=True)
+        assert run.returncode == 1, run
+        if mode == "--json":
+            result = json.loads(run.stdout)
+            assert result["rules"] == []
+            [issue] = result["cli"]["problems"]
+            message = issue["message"] + " " + issue["action"]
+        else:
+            message = run.stdout
+        assert "Checked no rules" in message and f"make try rule={rule}" in message
+
+
+def test_the_manual_reads_every_command_without_the_engine() -> None:
+    """Sphinx itself is not installed here, and the handler asks nothing of it."""
+    program = """
+import sys
+from types import ModuleType
+
+sys.path.insert(0, "docs/python")
+sys.modules["sphinx"] = ModuleType("sphinx")
+sys.modules["sphinx.application"] = stand_in = ModuleType("sphinx.application")
+stand_in.Sphinx = object
+import reference
+from pathlib import Path
+
+reference.load_stubs(Path("loxodrome/src").resolve())
+page = [""]
+reference.commands(None, "commands", page)
+assert "lox judge" in page[0]
+"""
+    run = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr

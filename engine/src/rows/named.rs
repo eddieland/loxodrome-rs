@@ -154,13 +154,12 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
     }
   }
   if let Some((i, x, y, absent)) = first {
-    let pin = json!({"lon_ndeg":x,"lat_ndeg":y});
     let what = if absent { "absent" } else { "invalid" };
     batch.survey.fail(
       row,
       batch.ids[row],
       p,
-      Some((vertices.len() - invalid, vertices.len(), pin)),
+      Some((vertices.len() - invalid, vertices.len(), json!([x, y]))),
       format!(
         "vertex {i} has an {what} height in {}",
         p.unit.as_deref().unwrap_or_default()

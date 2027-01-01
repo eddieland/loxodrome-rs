@@ -22,7 +22,8 @@ const NAMES: &[u8] = b"\x04name";
 const DEBUG: &[u8] = b".debug_";
 
 /// What a module and what is said about it were built from, if both have it.
-const STAMP: &[u8] = b"\x05stamp";
+/// The section of a rule also has the name of its file, after a dot.
+const STAMP: &str = "stamp";
 
 /// Combine a rule declaration in JSON with its settings in TOML.
 /// A missing settings file counts as empty. Required limits still
@@ -78,14 +79,16 @@ const OTHER_MEASURES: &str = "what the measurements of the schema take or give h
 
 /// Attach the `rule` section to a copy of a Rust module. Supply the
 /// matching JSON declaration. A `stamp` in the declaration requires
-/// the same eight little-endian bytes in the module. Record actual
+/// the same eight little-endian bytes in the module. An export such as
+/// `judge.swing_room` becomes `judge`, and its stamp lies in the section
+/// `stamp.swing_room`. Record actual
 /// core imports and the editions of imported measurements. Discard
 /// old custom sections. Use [`finish_with_lines`] for profiling.
 ///
 /// # Errors
-/// Unreadable metadata, bad header, truncated sections, stale layout
-/// or helpers, mismatched stamp, or a missing or incompatible measurement.
-/// The host must still validate the code.
+/// Unreadable metadata, several rules, bad header, truncated sections,
+/// stale layout or helpers, mismatched stamp, or a missing or incompatible
+/// measurement. The host must still validate the code.
 pub fn finish(layout: &Layout, said: &str, module: &[u8]) -> Result<Vec<u8>, String> {
   finished(layout, said, module, false)
 }
@@ -123,6 +126,19 @@ fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
 }
 
 fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
+  let own = loxodrome_digest::module::exports(module).ok_or(CUT)?;
+  let own: Vec<_> = own.iter().filter_map(|name| name.strip_prefix(JUDGE)).collect();
+  let stamped = match *own {
+    [] => STAMP.to_owned(),
+    [name] => format!("{STAMP}.{name}"),
+    _ => {
+      return Err(format!(
+        "this module has several rules: {}. Link one of them",
+        own.join(", ")
+      ));
+    }
+  };
+  let module = &renamed(module)?;
   let mut said: Value = loxodrome_digest::json::read(said).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
   mark_drawings(layout, &mut said);
@@ -151,7 +167,7 @@ fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<V
     return Err(OTHER_MEASURES.to_owned());
   }
   said["measures"] = measures.into();
-  write(module, wanted, NAME, &said, lines)
+  write(module, wanted.map(|stamp| (stamped, stamp)), NAME, &said, lines)
 }
 
 /// What to say about a measurement that nobody can call yet.
@@ -204,12 +220,22 @@ pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<V
   mark_drawings(layout, &mut said);
   let stamp = loxodrome_digest::digest(layout.digest() + &layout.declared());
   let stamp = u64::from_str_radix(&stamp, 16).map_err(|error| error.to_string())?;
-  write(module, Some(stamp.to_le_bytes()), MEASURES, &said, false)
+  write(
+    module,
+    Some((STAMP.to_owned(), stamp.to_le_bytes())),
+    MEASURES,
+    &said,
+    false,
+  )
 }
 
 /// What a compiler may put before the name of a measurement. Without it, one
 /// that is called `pow` would take the place of the function in the library.
 const BEFORE: &[u8] = b"measure.";
+
+/// What `rules!` puts before the name of a rule, whose build has all rules of
+/// a folder. A host calls `judge`.
+const JUDGE: &str = "judge.";
 
 /// The module with the names of what it exports as the contract has them.
 fn renamed(module: &[u8]) -> Result<Vec<u8>, String> {
@@ -226,6 +252,11 @@ fn renamed(module: &[u8]) -> Result<Vec<u8>, String> {
         let (length, after) = number(all)?;
         let (name, after) = after.split_at_checked(length).ok_or(CUT)?;
         let name = name.strip_prefix(BEFORE).unwrap_or(name);
+        let name = if name.starts_with(JUDGE.as_bytes()) {
+          b"judge"
+        } else {
+          name
+        };
         // What it is, in one byte, and its number.
         let (_, end) = number(after.get(1..).ok_or(CUT)?)?;
         counted(&mut names, name.len());
@@ -243,10 +274,11 @@ fn renamed(module: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// The module with a section of that name, and without what nobody reads.
-/// `wanted`: it needs a stamp with this. `lines`: names and lines stay.
+/// `wanted`: it needs a section of this name with this stamp. `lines`: names
+/// and lines stay.
 fn write(
   module: &[u8],
-  mut wanted: Option<[u8; 8]>,
+  mut wanted: Option<(String, [u8; 8])>,
   name: &[u8],
   said: &Value,
   lines: bool,
@@ -261,7 +293,9 @@ fn write(
     let is_line = || body.starts_with(NAMES) || body.get(1..).is_some_and(|name| name.starts_with(DEBUG));
     if kind != CUSTOM || lines && is_line() {
       section(&mut out, kind, &[body]);
-    } else if wanted.is_some_and(|wanted| body.strip_prefix(STAMP) == Some(&wanted)) {
+    } else if let Some((name, stamp)) = &wanted
+      && number(body)?.1.strip_prefix(name.as_bytes()) == Some(stamp)
+    {
       wanted = None;
     }
     rest = next;
@@ -323,6 +357,8 @@ mod tests {
     layout
   }
 
+  const STAMPED: &[u8] = b"\x05stamp";
+
   /// A module with one section of code, whose length takes two bytes, between
   /// two that nobody needs.
   fn module() -> Vec<u8> {
@@ -337,7 +373,7 @@ mod tests {
   fn a_module_says_what_its_numbers_are() {
     let said = json!({"schema": layout().digest(), "words": {"words.rs": "7"}, "stamp": 9});
     let mut stamped = module();
-    section(&mut stamped, CUSTOM, &[STAMP, &9_u64.to_le_bytes()]);
+    section(&mut stamped, CUSTOM, &[STAMPED, &9_u64.to_le_bytes()]);
     let done = finish(&layout(), &said.to_string(), &stamped).unwrap();
     let mut code = HEAD.to_vec();
     section(&mut code, 10, &[&[7; 300]]);
@@ -349,6 +385,31 @@ mod tests {
     assert_eq!(said.get("stamp"), None);
     assert_eq!(said["properties"], json!([["post", "wood"]]));
     assert_eq!(said["texts"], json!(["oak", "pine"]));
+  }
+
+  #[test]
+  fn a_rule_is_taken_from_the_build_of_its_folder() {
+    let said = json!({"schema": layout().digest(), "words": {}, "stamp": 9}).to_string();
+    // The linker leaves the stamps of all rules in each module.
+    let of = |exports: &[u8], near: u64| {
+      let mut module = HEAD.to_vec();
+      section(&mut module, EXPORTS, &[exports]);
+      section(&mut module, CUSTOM, &[b"\x0astamp.pits", &9_u64.to_le_bytes()]);
+      section(&mut module, CUSTOM, &[b"\x0astamp.post", &near.to_le_bytes()]);
+      finish(&layout(), &said, &module)
+    };
+    let done = of(b"\x01\x0ajudge.post\x00\x00", 9).unwrap();
+    assert_eq!(loxodrome_digest::module::exports(&done).unwrap(), ["judge"]);
+    assert!(!String::from_utf8_lossy(&done).contains("stamp"));
+    // What is said is about another rule than the one in the module, or about
+    // an earlier text of it.
+    assert!(
+      of(b"\x01\x0ajudge.post\x00\x00", 8)
+        .unwrap_err()
+        .contains("something else")
+    );
+    let two = b"\x02\x0ajudge.pits\x00\x00\x0ajudge.post\x00\x01";
+    assert!(of(two, 9).unwrap_err().contains("several rules: pits, post"));
   }
 
   #[test]
@@ -422,7 +483,7 @@ mod tests {
     let with = |exports: &[u8], stamp: &[u8]| {
       let mut module = HEAD.to_vec();
       section(&mut module, EXPORTS, &[exports]);
-      section(&mut module, CUSTOM, &[STAMP, stamp]);
+      section(&mut module, CUSTOM, &[STAMPED, stamp]);
       module
     };
     // A memory, and a function whose number takes two bytes.
@@ -484,7 +545,7 @@ mod tests {
     assert!(wrong(&with(json!({"none.rs": "6"}), json!(9)), &module()).contains("another one since"));
     assert!(wrong(&with(json!({}), json!(9)), &module()).contains("something else"));
     let mut other = module();
-    section(&mut other, CUSTOM, &[STAMP, &8_u64.to_le_bytes()]);
+    section(&mut other, CUSTOM, &[STAMPED, &8_u64.to_le_bytes()]);
     assert!(wrong(&with(json!({}), json!(9)), &other).contains("something else"));
     assert!(wrong("{", &module()).contains("no JSON"));
     assert!(wrong(&fits, b"MZ").contains("no module"));

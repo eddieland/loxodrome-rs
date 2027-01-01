@@ -10,8 +10,10 @@ import pickle
 import shutil
 import subprocess
 import sys
+import tomllib
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -20,7 +22,7 @@ from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.files import Files, module_id
-from loxodrome.rules.load import Use, python_folder, schema_at
+from loxodrome.rules.load import Use, printed, python_folder, schema_at
 
 WATCH = (
     "Watch runs neither mypy nor Ruff. It can show findings of a rule that judge sets aside.\n"
@@ -236,26 +238,27 @@ def _run(args: argparse.Namespace) -> int:
     args.step = "The measurements could not be built"
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    cache = folder.Cache(use)
     if args.make and (use / "measures/Cargo.toml").is_file():
-        _make("own-measures", f"use={use}")
+        _measurements(use, work)
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
     args.step = "The schema was refused"
     schema = schema_at(use)
     args.step = "The rules could not be built"
-    batch = folder.Folder(use, files, _validate) if directory or multi else None
+    batch = folder.Folder(use, files, _validate, cache=cache) if directory or multi else None
     modules = []
     sources = {}
+    bases = {file: work / (file.name if lines else file.stem) for file in files if file.suffix != ".wasm"}
+    given = args.out if args.command == "compile" and not directory else None
+    places = {file: given or (out if directory else work) / f"{base.name}.wasm" for file, base in bases.items()}
+    foreign = {file: places[file] for file in files if file.suffix in (".rs", ".ts") and not export}
+    unbuilt = _foreign(cache, args.command, foreign, work) if foreign else {}
     for file in files:
-        base = work / (file.name if lines else file.stem)
         if file.suffix == ".wasm":
             modules.append(file)
             continue
-        module = (
-            out / f"{base.name}.wasm"
-            if directory
-            else (args.out if args.command == "compile" else None) or Path(f"{base}.wasm")
-        )
+        base, module = bases[file], places[file]
         if batch and file in batch.errors:
             continue
         try:
@@ -263,17 +266,16 @@ def _run(args: argparse.Namespace) -> int:
                 if batch:
                     batch.compile(file, base, module, args.command == "try")
                 else:
-                    status = _compile(use, file, base, module, lines, coverage=args.command == "try")
+                    status = _compile(use, file, base, module, lines, coverage=args.command == "try", cache=cache)
                     if status:
                         return status
             elif export:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
-            else:
-                target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
-                _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
-        except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
+            elif file in unbuilt:
+                raise SchemaError(unbuilt[file])
+        except (ValueError, SchemaError) as error:
             if not batch or (export and file.suffix != ".py"):
                 raise
             batch.errors[file] = str(error)
@@ -293,7 +295,7 @@ def _run(args: argparse.Namespace) -> int:
             args.result = dict(
                 modules=list(map(str, modules)),
                 schema=str(layout),
-                reused=batch.reused if batch else 0,
+                reused=cache.reused,
                 stopped=batch.stopped() if batch else [],
             )
             return int(bool(batch and batch.errors))
@@ -301,7 +303,7 @@ def _run(args: argparse.Namespace) -> int:
             for module in modules:
                 print(module)
             print(
-                f"{layout} ({len(modules) - batch.reused} built, {batch.reused} reused, {len(batch.errors)} set aside)"
+                f"{layout} ({len(modules) - cache.reused} built, {cache.reused} reused, {len(batch.errors)} set aside)"
             )
             return int(bool(batch.errors))
         if not args.make:
@@ -544,15 +546,26 @@ def _validate(
 
 
 def _compile(
-    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+    use: Path,
+    file: Path,
+    base: Path,
+    module: Path,
+    lines: bool,
+    *,
+    explain: bool = False,
+    coverage: bool = False,
+    cache: folder.Cache | None = None,
 ) -> int:
     if not lines and (status := _validate([file])):
         return status
     loaded = Use(use, file)
     one = loaded.rule(str(file))
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    flags.extend(["--kinds", loaded.schema.module.__name__])
-    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
+    # Profile and explanation builds live in private trees. A single file
+    # can also be rebuilt in place without permission to create a stamp.
+    if lines or not os.access(base.parent, os.W_OK):
+        cache = None
+    return folder.compile_rule(one, loaded.schema, base, module, flags, cache)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:
@@ -576,4 +589,80 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 
 def _make(target: str, *variables: str) -> None:
-    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True)
+    # The recipes look in the target folder of the checkout. Variables of a make that called this command are about its
+    # own target.
+    env = dict(os.environ, CARGO_TARGET_DIR="target")
+    for name in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+        env.pop(name, None)
+    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], env=env, check=True)
+
+
+#: A command takes at most 128 KiB in one argument.
+_TOGETHER = 256
+
+
+def _foreign(cache: folder.Cache, command: str, places: dict[Path, Path], work: Path) -> dict[Path, str]:
+    """Build in each run. Only Cargo and Node know what a rule reads, and with them nothing is left that takes long.
+
+    Return why a rule has no module.
+    """
+    target = {"try": "foreign-try", "profile": "foreign-lines"}.get(command, "foreign")
+    files, unbuilt = list(places), {}
+    use = files[0].parent.parent
+    if any(file.suffix == ".ts" for file in files) and not _installed():
+        # Install the locked compiler before reading what is there. Make alone compares times.
+        _make("node_modules/.modules.yaml", "-B")
+    for start in range(0, len(files), _TOGETHER):
+        some = files[start : start + _TOGETHER]
+        with _alone(), TemporaryDirectory(dir=work) as temp:
+            made = Path(os.path.relpath(temp))
+            # A rule that does not build leaves no module, and Make has said why.
+            with suppress(subprocess.CalledProcessError):
+                rules = f"rules={' '.join(map(str, some))}"
+                _make(target, f"-kj{os.cpu_count()}", f"use={use}", rules, f"profiling={made}", _kinds(use))
+            for file in some:
+                module = made / f"{file.name}.wasm"
+                if module.is_file():
+                    cache.reused += not folder.replace(module, places[file])
+                    continue
+                unbuilt[file] = f"{file} did not build, see above"
+                if file.suffix == ".rs" and not any(made.glob("*.rs.rs.json")):
+                    # No rule got to say what it is, so it can be the fault of another one.
+                    unbuilt[file] += f". The Rust rules in {use} are one crate, so an error in one stops all"
+    return unbuilt
+
+
+def _kinds(use: Path) -> str:
+    """Cargo compares only the times of what a build script reads. So name what it would print, and that runs again."""
+    return f"LOX_KINDS={core.digest(printed('rust', use / 'schema.toml').encode())}"
+
+
+def _installed() -> bool:
+    """The last document of the lock file stands beside what pnpm installed from it."""
+    installed = Path("node_modules/.pnpm/lock.yaml")
+    return installed.is_file() and Path("pnpm-lock.yaml").read_bytes().endswith(installed.read_bytes())
+
+
+def _measurements(use: Path, work: Path) -> None:
+    manifest = use / "measures/Cargo.toml"
+    try:
+        name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
+    except (KeyError, TypeError, ValueError) as wrong:
+        raise SchemaError(f"{manifest}: cannot read the package name") from wrong
+    with _alone(), TemporaryDirectory(dir=work) as temp:
+        module = Path(os.path.relpath(temp), "measures.wasm")
+        _make("own-measures", f"use={use}", f"measures_out={module}", _kinds(use))
+        folder.replace(module, manifest.with_name(f"{name}.wasm"))
+
+
+@contextmanager
+def _alone() -> Generator[None]:
+    """Cargo writes the rules of a crate to one file, so a second command must wait until the first has read it."""
+    import fcntl
+
+    lock = os.open("target/.lox-make", os.O_RDONLY | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)

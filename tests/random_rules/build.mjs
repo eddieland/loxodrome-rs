@@ -149,7 +149,7 @@ function buildRust(cases) {
     writeFileSync(crate, modules([name]));
     writeFileSync(`${base}.rs.json`, JSON.stringify({ ...JSON.parse(command(says, [name])), examples: examples(r, "rs") }));
     command("rustc", [...wasm, "--target", target, "--crate-type=cdylib", "-Cpanic=abort", "-Copt-level=s",
-      "-Coverflow-checks=yes", crate, "-o", `${folder}/raw.wasm`], { env: { ...process.env, RULE: name } });
+      "-Coverflow-checks=yes", crate, "-o", `${folder}/raw.wasm`]);
     print("finish", `${base}.rs.json`, `${base}.toml`, `${folder}/raw.wasm`, `${base}.rs.wasm`);
   }
 }

@@ -20,6 +20,7 @@ use crate::grid::GridPosition;
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
+use crate::pin;
 use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
 use crate::space::Space;
@@ -544,8 +545,9 @@ impl Map {
 
   // A wrong-kind link can be repaired by editing the target. Until then
   // only validation and snapshotting may see the stored pin.
-  fn diagnostic_pin(&self, thing: Thing) -> Option<GridPosition> {
-    self.positions[self.range(thing)].first().map(|p| p.grid())
+  fn diagnostic_pin(&self, thing: Thing) -> Option<serde_json::Value> {
+    let first = self.positions[self.range(thing)].first()?;
+    Some(pin::write(self.space, first.grid()))
   }
 
   /// Survey reading at this vertex, if available, in whole micrometers.
@@ -932,7 +934,7 @@ impl Columns {
           })
         });
       if let Some(defect) = defect {
-        let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
+        let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self);
         if located {
           omission.repair = defects.repairs.remove(&row);
         }
@@ -952,7 +954,8 @@ impl Columns {
         self.lines.null_plans.remove(&thing);
       }
       if let Some(failures) = batch.survey.failures.get(&row) {
-        self.lines.failures.insert(thing, failures.clone());
+        let pinned = failures.iter().map(|one| one.pinned(self.space)).collect();
+        self.lines.failures.insert(thing, pinned);
       }
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
@@ -988,7 +991,7 @@ impl Columns {
     }
     for (row, property, defect) in defects.units {
       if placed[row].is_some() {
-        let cell = Omitted::from_batch(batch, row, offset, true, defect, &kind, self.edit);
+        let cell = Omitted::from_batch(batch, row, offset, true, defect, &kind, self);
         let mut finding = cell.finding;
         finding["severity"] = "error".into();
         self
@@ -996,7 +999,7 @@ impl Columns {
           .failures
           .entry(changed[row])
           .or_default()
-          .push(lines::Failure { property, finding });
+          .push(lines::Failure::new(property, finding));
       }
     }
     self.tables[usize::from(batch.kind)].is_told = true;

@@ -87,7 +87,7 @@ class Builds:
             sys.path.remove(str(self.root))
             os.chdir(self.origin)
 
-    def _make(self, target: str, path: Path, *, explain: bool = False) -> None:
+    def _make(self, target: str, path: Path, *, out: Path | None = None, explain: bool = False) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9_./-]+", path.as_posix()):
             raise SchemaError(f"cannot build this path with make {path}")
         if not (self.origin / "Makefile").is_file():
@@ -101,7 +101,7 @@ class Builds:
                 [
                     f"rule={path}",
                     f"use={path.parent.parent}",
-                    f"profiling={self.out}",
+                    f"profiling={out or self.out}",
                     f"lines_target={cargo}",
                 ]
             )
@@ -135,16 +135,18 @@ class Builds:
     def plain(self, file: Path, times: int) -> bytes:
         """Build the ordinary module from the same staged inputs as the explanation."""
         base = self.out / file.name
-        module = Path(f"{base}.plain.wasm")
         if file.suffix == ".rs":
-            self._make("foreign-plain", self.root / file)
-        else:
-            inputs = ["--kinds", ".".join((*file.parent.parent.parts, "kinds")), str(file)]
-            if file.suffix == ".ts":
-                inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
-            with self.inside():
-                if core.command("compile", [*inputs, f"{base}.said.json", str(module), str(times)]):
-                    raise SchemaError(f"could not build {file}")
+            plain = self.out / "plain"
+            plain.mkdir(exist_ok=True)
+            self._make("foreign-plain", self.root / file, out=plain)
+            return (plain / f"{file.name}.wasm").read_bytes()
+        module = Path(f"{base}.plain.wasm")
+        inputs = ["--kinds", ".".join((*file.parent.parent.parts, "kinds")), str(file)]
+        if file.suffix == ".ts":
+            inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
+        with self.inside():
+            if core.command("compile", [*inputs, f"{base}.said.json", str(module), str(times)]):
+                raise SchemaError(f"could not build {file}")
         return module.read_bytes()
 
     def variant(self, file: Path, number: Record, other: float) -> bytes | None:

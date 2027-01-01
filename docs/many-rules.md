@@ -49,11 +49,50 @@ at most one second.
 A local `math.py` that hides Python's own can differ only there, so use `lox try`.
 
 One process loads a folder. It checks types and formats up to 64 files at a time.
-If one fails it checks the survivors again. It remembers successful compiles
-under `target/try`. It checks the compiler, sources including helpers and
+If one fails it checks the survivors again. A single file and a folder share
+successful compiles of Python rules under `target/try`. The key covers the compiler, Python,
+mypy and Ruff versions, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
 bytes. It always runs the examples and map again when asked. The cache is
-local to a trusted checkout. Use a separate checkout for concurrent builds.
+local to a trusted checkout. If a source changes during its build, `lox` keeps
+no module and asks you to try again.
+
+In a checkout, `make modules use=example/playground` and `make judge use=example/playground`
+share those builds. They choose Python, Rust, then TypeScript for matching names.
+Use `make module rule=example/playground/rules/swing_room.rs` for one implementation.
+Changing languages or requesting branch coverage needs a matching module.
+Changing only a map or a run profile reuses the build. The host still judges the new inputs.
+
+The [build tests](../tests/test_build_cache.py) change one input at a time.
+For Python they count calls even when the compiler would produce identical bytes.
+
+| Edit in the playground | What needs a build |
+| --- | --- |
+| Save a rule or its settings, even with the old length and timestamp | That rule and any rules importing the changed source |
+| Change a helper, including one used for examples | Rules using that helper |
+| Edit the schema or install a new measurement edition | Rules in that folder |
+| Replace the compiler or change a tool version | Rules using that toolchain |
+| Damage a module or its stamp | That module |
+| Move a swing on the map or change a limit in the run profile | None |
+
+For Rust and TypeScript, use the checkout’s `module`, `modules`, `try` and
+`judge` targets. They have no key. [Cargo and Node run each time](wiki/Rust-and-TypeScript.md#rebuilding-a-folder)
+and know what changed. A module counts as reused if it came out the same.
+The [language benchmark](../bench/languages.py) checks that one edit to an
+independent rule in a hundred leaves 99 modules untouched. An edit that brings
+new library code into a Rust rule can change the bytes of the others, not their answers.
+
+| `lox compile --make` of 100 rules, in seconds | Python | Rust | TypeScript |
+| --- | ---: | ---: | ---: |
+| Unchanged, `fab58a8` | 1.01 | 122 | 66 |
+| Unchanged, now | 1.01 | 1.04 | 2.45 |
+| One edit, `fab58a8` | 1.00 | 121 | 65 |
+| One edit, now | 0.97 | 2.21 | 2.24 |
+
+These are medians on four CPUs, with both versions in turns. Python has five runs
+of each. Rust and TypeScript have two of the old version and six of the new.
+A single unchanged rule takes 0.5 s in Rust, as before, since Cargo and its lints
+start each time. In TypeScript it takes 0.4 s instead of 0.8.
 
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local

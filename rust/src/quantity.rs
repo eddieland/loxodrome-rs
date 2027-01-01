@@ -220,7 +220,7 @@ const fn named_unit<'a>(units: &[(&'a str, f64)], unit: &str) -> (&'a str, f64) 
   panic!("the quantity has no such unit")
 }
 
-pub(crate) const fn same(one: &str, other: &str) -> bool {
+const fn same(one: &str, other: &str) -> bool {
   let (one, other) = (one.as_bytes(), other.as_bytes());
   if one.len() != other.len() {
     return false;
