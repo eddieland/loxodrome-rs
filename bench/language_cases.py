@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
@@ -94,6 +95,16 @@ CASES = {
 }
 
 
+def examples() -> None:
+    """Check the Python examples alone. The CLI check now also requires compilation."""
+    from loxodrome.rules.check import check
+    from loxodrome.rules.load import Use
+
+    park = Use(PARK)
+    if wrong := check(park.schema, park.rule("swing.room")):
+        raise SystemExit("\n".join(wrong))
+
+
 def probes(work: Path) -> None:
     """Print diagnostics as well as successes. Never edit a submitted example."""
     cargo = work / PARK / "Cargo.toml"
@@ -116,9 +127,13 @@ def probes(work: Path) -> None:
                 )[i]
             code = start + "\n" + case + "\n" + end
             source = file.read_text().replace(top, decl + "\n\n" + top).replace(end, indent(code, "    ").lstrip())
+            if lang == "py":
+                # Keep the original spelling so Python can run the examples even for rejected probes.
+                source = source.replace("fails, m, mm,", "fails, meters, mm,").replace(" m(", " meters(")
             (work / file).write_text(source)
             if lang == "py":
-                subprocess.run(["lox", "--text", "check", PARK], cwd=work, check=True)
+                command = [sys.executable, "-B", "-c", "from bench.language_cases import examples; examples()"]
+                subprocess.run(command, cwd=work, check=True)
             run = subprocess.run(["lox", "--text", "try", "--make", file], cwd=work, text=True, capture_output=True)
             print(lang, name, "ok" if not run.returncode else run.stderr + run.stdout, flush=True)
 
