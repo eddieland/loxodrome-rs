@@ -23,9 +23,9 @@ impl Body<'_, '_> {
   }
 
   pub(super) fn guide(&self, a: &Expr, b: &Expr, left: &mut [Op], right: &mut [Op]) {
-    let (input, limit, ops) = match (self.expression(a), self.expression(b)) {
-      (Some(input @ Expression::Reading(_)), Some(Expression::Number(n))) => (input, n, right),
-      (Some(Expression::Number(n)), Some(input @ Expression::Reading(_))) => (input, n, left),
+    let (input, limit, ops, reading, terms) = match (self.expression(a), self.expression(b)) {
+      (Some(input @ Expression::Reading(_)), Some(Expression::Number(n))) => (input, n, right, a, left),
+      (Some(Expression::Number(n)), Some(input @ Expression::Reading(_))) => (input, n, left, b, right),
       _ => return,
     };
     // Keep the actual site and its units for the coverage mutation.
@@ -37,6 +37,7 @@ impl Body<'_, '_> {
       )
       && (target["of"] != "count" || target["count"] != limit || target["step"] != 1.)
     {
+      share(reading, terms, &target);
       *slot = Some(Box::new(target));
     }
   }
@@ -81,5 +82,29 @@ impl Body<'_, '_> {
       _ => return None,
     };
     Some(input)
+  }
+}
+
+// A change to the divisor in run / 10 < 80 can be seen around 800.
+// Drawing ten rows instead is both expensive and unlikely to show it.
+// Stop at calls and subscripts: their inner numbers have other jobs.
+fn share(expr: &Expr, ops: &mut [Op], target: &serde_json::Value) {
+  match &expr.kind {
+    Kind::Math(_, a, b) => {
+      share(a, ops, target);
+      share(b, ops, target);
+    }
+    Kind::Minus(v) => share(v, ops, target),
+    Kind::Int(_) | Kind::Float(_) => {
+      for op in ops {
+        if let Op::Literal(at, _, None, _, slot) = op
+          && *at == expr.at
+        {
+          *slot = Some(Box::new(target.clone()));
+          break;
+        }
+      }
+    }
+    _ => (),
   }
 }

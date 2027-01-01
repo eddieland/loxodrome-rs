@@ -162,8 +162,9 @@ For fractional shares it also tries half and one percentage point either side, u
 between two lines with a small relative slope. Discrete values use representable neighbours. Coordinates snap to the map grid.
 Look for unreached numbers and increase `--cases` on long rules. In JSON, a number's `count` and
 `unit` describe the source. An optional `target` gives the corresponding map input. For the
-division above, the source number is 80 and its target is 800 mm. Rust source locations
-guide drawings only. Optimization can combine or remove the corresponding instructions.
+division above, both 10 and 80 share the five drawings around 800 mm. Changing
+either number can change the answer there. Each source location still gets its own
+example check in Python and TypeScript. Rust source locations guide drawings only. Optimization can combine or remove the corresponding instructions.
 
 For Python and TypeScript on a valid run without `--against`, fuzz changes one compiled number at
 a time in private copies of the module and runs the existing examples both ways.

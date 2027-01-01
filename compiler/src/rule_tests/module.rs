@@ -204,3 +204,21 @@ busy = len(post.walks) * run > mm(803)"#,
   assert_eq!(target(902.)["unit"], "mm");
   assert_eq!(target(803.)["product"], true);
 }
+
+#[test]
+fn arithmetic_operands_share_the_maps_but_keep_their_own_sites() {
+  let module = made(
+    "",
+    r#"short = post.frame.length().count("mm") / 10 < 80
+many = len(post.walks) > 10"#,
+  )
+  .unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let sites = sites.as_array().unwrap();
+  let tens: Vec<_> = sites.iter().filter(|s| s["count"] == 10.).collect();
+  let limit = sites.iter().find(|s| s["count"] == 80.).unwrap();
+  assert_eq!(tens[0]["target"]["count"], 800.);
+  assert_eq!(tens[0]["target"], limit["target"]);
+  assert_ne!(tens[0]["site"], limit["site"]);
+  assert!(tens[1]["target"].is_null());
+}

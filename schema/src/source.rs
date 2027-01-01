@@ -114,7 +114,24 @@ fn bound(expr: &Expr) -> Option<(f64, Span, String)> {
   Some((value, span, unit))
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+  // Arithmetic literals share the comparison's probes. A number inside
+  // an argument or index still gets its own drawing.
+  fn reading(&mut self, expr: &'a Expr, target: &Value) {
+    if let Some((n, span)) = number(expr) {
+      self.record(n, span, "", Some(target.clone()));
+      return;
+    }
+    match expr {
+      Expr::Paren(e) => self.reading(&e.expr, target),
+      Expr::Binary(e) => {
+        self.reading(&e.left, target);
+        self.reading(&e.right, target);
+      }
+      _ => self.visit_expr(expr),
+    }
+  }
+
   fn unit(&self, unit: &str) -> Option<(&str, f64)> {
     let mut found = self
       .layout
@@ -225,8 +242,8 @@ impl<'a> Visit<'a> for Reader<'a> {
             && let Some(expression) = self.expression(input, 20)
             && let Some(target) = expression.target(limit, self.unit(&unit).map(|(of, _)| (of, unit.as_str())))
           {
+            self.reading(input, &target);
             self.record(limit, span, &unit, Some(target));
-            self.visit_expr(input);
             return;
           }
         }
@@ -317,4 +334,21 @@ fn rust_lengths_take_the_unit_on_the_comparison() {
   assert_eq!(site(820.)["unit"], "mm");
   assert_eq!(site(120.)["target"]["count"], 40.);
   assert_eq!(site(120.)["target"]["unit"], "cm");
+}
+
+#[test]
+fn rust_scaling_factors_share_the_limit_drawings() {
+  let mut layout = Layout::default();
+  layout.quantities.insert("Length".into(), [("mm".into(), 1000.)].into());
+  let sites = targets(
+    &layout,
+    "rules/chute.rs",
+    r#"
+    fn judge(chute: Chute) {
+      if 80.0 > chute.length().count("mm") / 10.0 {}
+    }"#,
+  );
+  let factor = sites.iter().find(|s| s["count"] == 10.).unwrap();
+  assert_eq!(factor["target"]["count"], 800.);
+  assert_eq!(factor["target"]["step"], 10.);
 }
