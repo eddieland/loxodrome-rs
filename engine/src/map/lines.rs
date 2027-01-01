@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use super::{Map, Thing};
 use crate::frame::chord_m;
 use crate::judge::result_key;
+use crate::pin;
 use crate::schema::Property;
+use crate::space::Space;
 
 #[doc = "Temporary survey column in micrometers. Only optional heights may be\n[ABSENT]."]
 #[derive(Default, Debug)]
@@ -26,6 +28,28 @@ pub(crate) struct Failure {
   pub property: usize,
   #[serde(deserialize_with = "super::snapshot::finding")]
   pub finding: Value,
+  // The reader of a batch has no map to ask, so the vertex waits here as in
+  // the row, or null. The map writes its pin when it takes the row.
+  #[serde(skip)]
+  vertex: Value,
+}
+
+impl Failure {
+  pub(super) fn new(property: usize, finding: Value) -> Self {
+    Self {
+      property,
+      finding,
+      vertex: Value::Null,
+    }
+  }
+
+  pub(super) fn pinned(&self, space: Space) -> Self {
+    let mut pinned = Self::new(self.property, self.finding.clone());
+    if !self.vertex.is_null() {
+      pinned.finding["at"] = pin::from_row(space, &self.vertex);
+    }
+    pinned
+  }
 }
 
 impl Survey {
@@ -47,18 +71,19 @@ impl Survey {
     height: Option<(usize, usize, Value)>,
     detail: String,
   ) {
-    let (rule, level, found, expected, at, unit) = match height {
-      Some((good, total, pin)) => ("schema.height", p.height_severity, good, total, pin, "vertices"),
+    let (rule, level, found, expected, vertex, unit) = match height {
+      Some((good, total, vertex)) => ("schema.height", p.height_severity, good, total, vertex, "vertices"),
       None => ("schema.required", p.severity, 0, 1, Value::Null, "values"),
     };
     let key = result_key(rule, [id], [p.name.as_str()]);
     let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"row":row+1,"property":p.name,
       "found":found,"expected":expected,"measured":found,"unit":unit,
       "limit":{"name":"required","value":expected,"where":{},"certain":true,"alternatives":[]},
-      "at":at,"severity":level.map(|s|s.name()).unwrap_or("error"),"shown":{},"detail":detail});
+      "at":null,"severity":level.map(|s|s.name()).unwrap_or("error"),"shown":{},"detail":detail});
     self.failures.entry(row).or_default().push(Failure {
       property: p.number,
       finding,
+      vertex,
     });
   }
 }

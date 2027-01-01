@@ -97,6 +97,24 @@ facts about a module as Python does. The style of an explanation and the
 page, script and marks of a report are the files of the Python package,
 taken in when `lox-rs` is built. `make test-command` compares.
 
+The crate is a library, and [`main.rs`](../cli/src/main.rs) gives it what only
+a program has. [`run`](../cli/src/lib.rs) takes the words, the environment,
+whether stdout is a terminal, and a writer for each stream. So
+[`cli/tests/contract.rs`](../cli/tests/contract.rs) calls the command without
+a process and without Python: exit codes, the envelope, help, refusals, pages,
+the choice of a format, and `judge` and `explain` on one compiled rule of the
+park.
+
+```bash
+cargo test -q -p loxodrome-cli
+```
+
+What `host/` prints itself goes past these writers to the stderr of the
+process: advice on a map with `--text`, a refused map in lines, and notes on
+paging. The host also reads `LOX_PAGING`, the folder of the cache and the
+scratch folder from the environment of the process. Relative paths start at
+its working directory.
+
 ## The same, byte for byte
 
 [`tests/test_rust_command.py`](../tests/test_rust_command.py) runs both

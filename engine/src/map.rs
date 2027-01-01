@@ -15,11 +15,12 @@ pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
 
-use crate::frame::{Ecef, chord_m};
+use crate::frame::Ecef;
 use crate::grid::GridPosition;
 use crate::made::{self, Made};
 use crate::measure::Projected;
 use crate::nearby::Tree;
+use crate::pin;
 use crate::rows::TOO_LARGE;
 use crate::schema::Schema;
 use crate::space::Space;
@@ -544,8 +545,9 @@ impl Map {
 
   // A wrong-kind link can be repaired by editing the target. Until then
   // only validation and snapshotting may see the stored pin.
-  fn diagnostic_pin(&self, thing: Thing) -> Option<GridPosition> {
-    self.positions[self.range(thing)].first().map(|p| p.grid())
+  fn diagnostic_pin(&self, thing: Thing) -> Option<serde_json::Value> {
+    let first = self.positions[self.range(thing)].first()?;
+    Some(pin::write(self.space, first.grid()))
   }
 
   /// Survey reading at this vertex, if available, in whole micrometers.
@@ -899,7 +901,7 @@ impl Columns {
         {
           (points, Err("a line needs two distinct positions".to_string()))
         }
-        Ok(points) => (points, check_shape(kind.shape, points, Space::MAX_EXTENT_M)),
+        Ok(points) => (points, check_shape(self.space, kind.shape, points, Space::MAX_EXTENT_M)),
       };
       let located = geometry.is_ok();
       let defect = defects
@@ -932,7 +934,7 @@ impl Columns {
           })
         });
       if let Some(defect) = defect {
-        let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
+        let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self);
         if located {
           omission.repair = defects.repairs.remove(&row);
         }
@@ -952,7 +954,8 @@ impl Columns {
         self.lines.null_plans.remove(&thing);
       }
       if let Some(failures) = batch.survey.failures.get(&row) {
-        self.lines.failures.insert(thing, failures.clone());
+        let pinned = failures.iter().map(|one| one.pinned(self.space)).collect();
+        self.lines.failures.insert(thing, pinned);
       }
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
@@ -988,7 +991,7 @@ impl Columns {
     }
     for (row, property, defect) in defects.units {
       if placed[row].is_some() {
-        let cell = Omitted::from_batch(batch, row, offset, true, defect, &kind, self.edit);
+        let cell = Omitted::from_batch(batch, row, offset, true, defect, &kind, self);
         let mut finding = cell.finding;
         finding["severity"] = "error".into();
         self
@@ -996,7 +999,7 @@ impl Columns {
           .failures
           .entry(changed[row])
           .or_default()
-          .push(lines::Failure { property, finding });
+          .push(lines::Failure::new(property, finding));
       }
     }
     self.tables[usize::from(batch.kind)].is_told = true;
@@ -1469,7 +1472,7 @@ impl Map {
     }
     let size = self.tables[usize::from(kind)].things.len();
     let entries = Links::by_target(&pairs, &self.rows, size, known);
-    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+    pairs.sort_unstable_by(|a, b| by_target(&self.ids, *a, *b));
     pairs.dedup();
     let sources = Links::by_target(&pairs, &self.rows, size, known);
     let columns = &mut self.tables[usize::from(kind)].columns;
@@ -1522,6 +1525,13 @@ impl Column {
   }
 }
 
+// Out of line, or the compiler may copy it into each step of a sort. That made
+// one of 28 KB, which pushes the rest of an edit out of the instruction cache.
+#[inline(never)]
+fn by_target(ids: &Names, a: (Thing, Thing), b: (Thing, Thing)) -> std::cmp::Ordering {
+  a.0.cmp(&b.0).then_with(|| ids.name(a.1).cmp(ids.name(b.1)))
+}
+
 // All untrusted map coordinates, including coverage shells, enter here.
 fn project(space: Space, lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
   for (&lat_ndeg, &lon_ndeg) in lat.iter().zip(lon) {
@@ -1567,7 +1577,7 @@ fn check_grid(lat_ndeg: i64, lon_ndeg: i64) -> Result<(), String> {
   Space::WGS84.check(GridPosition { lat_ndeg, lon_ndeg })
 }
 
-fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
+fn check_shape(space: Space, shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
   let (fits, needs) = match shape {
     Shape::None => (ecef.is_empty(), "no position"),
     Shape::Point => (ecef.len() == 1, "one position"),
@@ -1577,10 +1587,24 @@ fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> 
   if !fits {
     return Err(needs.into());
   }
-  if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
+  if ecef.iter().any(|&point| space.is_beyond(ecef[0], point, limit_m)) {
     return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
+}
+
+/// In metres the second line is 20,000.00000000003 m long.
+#[test]
+fn a_flat_line_of_20_km_fits_wherever_the_origin_is() {
+  let space = Space::Flat { resolution_um: 1 };
+  for x in [0, 262_143_999_996] {
+    let fits = |length: i64| {
+      let ends = [x, x + length].map(|lon_ndeg| space.place(GridPosition { lat_ndeg: 0, lon_ndeg }));
+      check_shape(space, Shape::Line, &ends, Space::MAX_EXTENT_M).is_ok()
+    };
+    assert!(fits(20_000_000_000), "{x}");
+    assert!(!fits(20_000_000_001), "{x}");
+  }
 }
 
 #[test]

@@ -160,8 +160,9 @@ about = "Its position when surveyed."
 `seats/rules/seat_room.py`
 
 ```python
-from seats.kinds import Post, Seat
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, m, near, no_verdict, rule
+
+from seats.kinds import Post, Seat
 
 
 @rule(
@@ -251,7 +252,6 @@ a `too_short` gap.
 `rules/chute_offset.py`
 
 ```python
-from kinds import Chute, Pit, place_along
 from loxodrome.rules import (
     AtMost,
     Drawn,
@@ -266,6 +266,8 @@ from loxodrome.rules import (
     no_verdict,
     rule,
 )
+
+from kinds import Chute, Pit, place_along
 
 
 @rule(

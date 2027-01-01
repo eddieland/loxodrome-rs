@@ -25,7 +25,7 @@ The rule can point anywhere it has a valid place. In `post.clear` it chooses the
 
 For [an unsigned permit](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/permit_signed.py), the default gives `at: null` and `no_place: true`. Every concrete kind in the key must lack geometry, including the other end and any emitted target. Optional or inherited geometry counts. A null pin on a damaged drawing lacks this marker. An absent optional drawing on the first subject gives a gap when the rule needs the default pin. Both the gap and the unpinned finding keep named witnesses in `shown`. Give an explicit pin with `.at(spot)`.
 
-[Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) turns a place into `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
+[Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) takes a place, and [pin.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/pin.rs) writes it as `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
 
 In the “A little more” example for `post.near`, slide S runs from (0, 0) to (4, 0) and links to post P at (2, 0.6), in metres east and north. The rule judges the link from S to P, then explicitly points at P.
 

@@ -10,8 +10,8 @@ use loxodrome_host::Measures;
 use rule_compiler::command::rule_id;
 use serde_json::{Value, json};
 
-use crate::Failure;
 use crate::folder::{join, whole};
+use crate::outcome::Failure;
 use crate::schemas::beside;
 
 /// Extensions of rules that someone has to compile first.

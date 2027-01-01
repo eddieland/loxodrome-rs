@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Holds, Kind, Map, MissingTarget, NOT_HERE, TableId, Thing};
+use super::{Batch, Cells, Columns, Holds, Kind, Map, MissingTarget, NOT_HERE, TableId, Thing};
+use crate::grid::GridPosition;
+use crate::pin;
+use crate::space::Space;
 
 #[derive(Debug)]
 pub(crate) struct Defect {
@@ -74,7 +77,7 @@ impl Omitted {
     located: bool,
     defect: Defect,
     kind: &Kind,
-    edit: usize,
+    map: &Columns,
   ) -> Self {
     let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
     let plan = if located {
@@ -104,7 +107,7 @@ impl Omitted {
       source: None,
       repair: None,
     };
-    omitted.describe(kind, row + offset, defect, edit);
+    omitted.describe(map.space, kind, row + offset, defect, map.edit);
     omitted
   }
 
@@ -116,7 +119,7 @@ impl Omitted {
     }
   }
 
-  fn describe(&mut self, kind: &Kind, row: usize, defect: Defect, edit: usize) {
+  fn describe(&mut self, space: Space, kind: &Kind, row: usize, defect: Defect, edit: usize) {
     let Defect {
       code,
       property,
@@ -142,7 +145,7 @@ impl Omitted {
     let at = self
       .plan
       .first()
-      .map(|[lon, lat]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
+      .map(|&[lon_ndeg, lat_ndeg]| pin::write(space, GridPosition { lat_ndeg, lon_ndeg }));
     found.sort_all_objects();
     let where_ = format!("{} row {}{label}", kind.name, row + 1);
     let text = if code == "missing_target" {
@@ -324,7 +327,7 @@ impl Map {
           let defect = bad_target("missing_target", &property.name, id, NOT_HERE, to, layout);
           let ordinal = row.finding["row"].as_u64().unwrap_or(1) as usize;
           let mut again = row.clone();
-          again.describe(kind, ordinal.saturating_sub(1), defect, 0);
+          again.describe(self.space, kind, ordinal.saturating_sub(1), defect, 0);
           again.finding
         });
         missing.insert((thing, property.number), why);
@@ -371,7 +374,7 @@ impl Map {
                 .get(&thing)
                 .copied()
                 .unwrap_or(self.rows[thing as usize] as usize);
-              o.describe(kind, row, defect, 0);
+              o.describe(self.space, kind, row, defect, 0);
               o
             };
             if there == NOT_HERE {

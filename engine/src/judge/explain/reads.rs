@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 use super::super::{Settings, Target, Unit, id, position, text, with};
 use super::origin::Sources;
-use crate::session;
+use crate::made::Line;
+use crate::{pin, session};
 
 #[derive(Default)]
 pub(super) struct Reads {
@@ -64,6 +65,11 @@ fn drawing(thing: i32) -> Value {
   } else {
     json!({"id":id(thing)})
   }
+}
+
+// The pins along a line that the rule made.
+fn route(s: &session::Session, line: &Line) -> Option<Value> {
+  Some(pin::write_all(s.map()?.space(), &line.positions))
 }
 
 impl Reads {
@@ -222,11 +228,11 @@ impl Reads {
         let mut read =
           json!({"id":at["id"],"other":to["id"],"value":number(v/1000.),"unit":"mm","known":v.is_finite()});
         if v.is_finite()
-          && let Some((a, b, drawn)) = with(|s| super::distance::segment(s, first, target, whole, v))
+          && let Some((space, (a, b, drawn))) =
+            with(|s| Some((s.map()?.space(), super::distance::segment(s, first, target, whole, v)?)))
         {
           for (point, position) in [(&mut at, a), (&mut to, b)] {
-            point["lon_ndeg"] = position.lon_ndeg.into();
-            point["lat_ndeg"] = position.lat_ndeg.into();
+            pin::put(space, point, position);
           }
           read["at"] = at;
           read["to"] = to;
@@ -318,7 +324,7 @@ impl Reads {
         }
         r
       }
-      "own_crossings" if let Some(route) = with(|s| Some(json!(s.map()?.made.get(x as u32)?.positions))) => {
+      "own_crossings" if let Some(route) = with(|s| route(s, s.map()?.made.get(x as u32)?)) => {
         // A made line can grow again. Keep this walk, and don't attribute
         // a crossing on a join to the drawing at the start of the edge.
         let points = with(|s| s.peek_list(got))
@@ -340,7 +346,7 @@ impl Reads {
         r["known"] = (got >= 0).into();
         r["value"] = points.into();
         if op == "crossings" {
-          if let Some(route) = with(|s| Some(json!(s.map()?.made.extended(y as u32)?.positions))) {
+          if let Some(route) = with(|s| route(s, s.map()?.made.extended(y as u32)?)) {
             r["other_points"] = route;
           } else {
             r["other"] = id(y).into();
@@ -428,7 +434,7 @@ impl Reads {
     if matches!(
       op,
       "place_along" | "crossings" | "line_length" | "line_nearest" | "nearest_pin"
-    ) && let Some(route) = with(|s| Some(json!(s.map()?.made.extended(x as u32)?.positions)))
+    ) && let Some(route) = with(|s| route(s, s.map()?.made.extended(x as u32)?))
     {
       row["points"] = route;
     }

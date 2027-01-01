@@ -21,9 +21,10 @@ use crate::envelope::Answer;
 use crate::files::Files;
 use crate::folder::join;
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure};
+use crate::outside::Outside;
 use crate::schemas::{Schema, rules, sections, text};
 use crate::spelling::{Dump, lines as split, path, quoted, shell};
-use crate::{Done, Failure};
 
 const LIMITS: &str =
   "Possible uses include computed operands, drawing pins and ambiguous paths. No map or external profile was run.";
@@ -59,7 +60,7 @@ struct Hit {
   uses: Vec<Use>,
 }
 
-pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
+pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result<Done, Failure> {
   let word = |name: &str| given.get_one::<String>(name).cloned();
   let all = |name: &str| -> Vec<String> {
     let all = given.get_many::<String>(name);
@@ -124,7 +125,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   } else {
     call.lines(&found)
   };
-  crate::print(&text)?;
+  outside.print(&text)?;
   Ok(Done::Printed(0))
 }
 

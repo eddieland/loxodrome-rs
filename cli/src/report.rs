@@ -20,8 +20,10 @@ use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
+use crate::outcome::{Done, Failure};
+use crate::outside::Outside;
 use crate::spelling::{Dump, path, tags};
-use crate::{Done, Failure, brand, replay, spelling};
+use crate::{brand, replay, spelling};
 
 macro_rules! assets {
   ($($name:literal)*) => {
@@ -35,7 +37,7 @@ const PLAIN: usize = 3_000_000;
 /// Options that need the Python package, which has the MCP client.
 pub const PUBLISHING: [&str; 6] = ["to", "address", "title", "artifact", "allow-http", "dry-run"];
 
-pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
+pub fn run(given: &ArgMatches, outside: &mut Outside) -> Result<Done, Failure> {
   let word = |name: &str| given.get_one::<String>(name).map(|word| path(word));
   let use_ = word("folder").unwrap_or(".".into());
   let (map, saved, profile) = (word("map"), word("report"), word("profile"));
@@ -68,10 +70,10 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   call.check()?;
   let budgets = Some(join(&folder.path, "budgets.toml")).filter(|file| Path::new(file).is_file());
   folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
-  let aside = folder.set_aside();
+  let aside = folder.set_aside(outside);
   let left = folder.files.left_out(&folder.answered(), None, false);
   if let Some(left) = &left {
-    eprintln!("Warning · {}", left["why"].as_str().unwrap_or_default());
+    outside.warn(format_args!("Warning · {}\n", left["why"].as_str().unwrap_or_default()));
   }
   let saved = saved.map(|file| read(&file)).transpose()?;
   // A saved report decides what this run records.

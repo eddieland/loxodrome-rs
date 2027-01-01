@@ -179,7 +179,7 @@ measures: ## Build the measurements that rules of the park call
 # Both CI checks use the same prerequisite. In "make lint test" it runs once.
 .PHONY: docs check-docs
 # Rustdoc copies trait comments into the generated kinds. Their links need
-# the rule pages on disk first. Cargo reuses all nine libraries in the second pass.
+# the rule pages on disk first. Cargo reuses all ten libraries in the second pass.
 rustdoc = RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo doc --locked --lib --all-features --no-deps
 docs: ## Build Rust reference pages in target/doc, including optional APIs
 	$(rustdoc) -p 'loxodrome-*'
@@ -198,6 +198,12 @@ quick: ## Check Rust and Python formatting and Ruff in a fresh checkout
 	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
 	target/quick/bin/ruff check
 	target/quick/bin/ruff format --check
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check .
+
+.PHONY: docs-imports
+docs-imports: ## Sort the imports of the Python in Markdown
+	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check --fix .
 
 .PHONY: lint lint-rust lint-python
 lint: types measures check-docs lint-rust lint-python ## Check format, lints and types
@@ -215,6 +221,7 @@ lint-python: types measures
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
+	uv run rumdl check .
 	uv run pyrefly check
 
 .PHONY: test test-fast test-rust test-python

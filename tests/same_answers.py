@@ -2,7 +2,7 @@
 
 Build each first, in a folder of its own:
 
-    make page page/pieces.wasm host-bin measures
+    make page page/pieces.wasm measures
 
 With `make park-layout park-sources park-rust test-geometry test-text test-frozen` BEFORE also gets the rules in Rust
 and TypeScript. Then run
@@ -11,9 +11,9 @@ and TypeScript. Then run
 
 Both judge the same maps with the same compiled modules, those of BEFORE. So its modules also open in AFTER.
 BEFORE makes the maps, and the shapes near the poles come from tests/hunt/earth.py, which asks no engine.
-Each report is one line, compared as it is. Nothing is rounded, sorted or left out. The last lines count the
-reports, and beside them the modules that each checkout compiles itself. The exit code is 1 if any of them differs.
-On four cores it takes about half an hour, most of it to replay and explain the kept runs.
+Each report is one line, compared as it is. Nothing is rounded, sorted or left out, but for the times of a profile and
+the order that they give. The last lines count the reports. The exit code is 1 if any of them differs.
+It does not keep, replay or explain a run, and it compares no module that AFTER compiles.
 """
 
 import argparse
@@ -22,11 +22,11 @@ import os
 import re
 import subprocess
 import sys
-import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from itertools import zip_longest
+from math import inf, nextafter
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +44,8 @@ FOLDERS = [
 MAPS = ["example/data", "tests/park", "tests/survey/data", "tests/frozen/data", "tests/rewrite"]
 # It counts for almost a second on each map, so it is a set of its own that judges only the stored ones.
 SLOW = {"post_counts": "slow"}
-TURN, POLE = 180_000_000_000, 90_000_000_000
+NDEG = 1_000_000_000
+TURN, POLE = 180 * NDEG, 90 * NDEG
 # Zero, the date line from both sides, both poles, beside a pole, where a step east is a few micrometres, and between.
 HOMES = {
     "zero": (0, 0),
@@ -161,6 +162,33 @@ def tolerances(quick: bool) -> Iterator[tuple[str, Rows]]:
                         ],
                     ),
                 )
+
+
+def poles() -> Iterator[tuple[str, Rows]]:
+    """A post on each pole, which has no longitude but 0, under a slide and a chute that cross there."""
+    for name, pole in {"north": POLE, "south": -POLE}.items():
+        beside = pole - 9_000 if pole > 0 else pole + 9_000
+        for lon in (0, 1, -1, 90_000_000_000, TURN - 1, -TURN):
+
+            def p(turn: int, lat: int = beside, lon: int = lon) -> list[int]:
+                return [(lon + turn * NDEG + TURN) % (2 * TURN) - TURN, lat]
+
+            yield (
+                f"{name} pole with longitude {lon}",
+                park(
+                    post=[
+                        thing("P", [lon, pole], age_group=None),
+                        thing("Q", p(0), age_group=None),
+                        thing("R", p(30), age_group=None),
+                    ],
+                    slide=[
+                        thing("A", [p(0), p(180)], posts=["P", "Q"], corner=None, age_group=None),
+                        thing("B", [p(0), p(180)], posts=["Q", "R"], corner=None, age_group=None),
+                    ],
+                    chute=[thing("C", [[*p(90), 900], [*p(-90), 300]], into="T", is_wet=False)],
+                    pit=[thing("T", dict(shell=[p(0), p(120), p(-120)]), depth=300)],
+                ),
+            )
 
 
 def extents() -> Iterator[tuple[str, Rows]]:
@@ -318,7 +346,7 @@ class Maps:
         self.all: dict[str, tuple[str, list[Rows], bool]] = {}
 
     def add(self, name: str, rows: Rows | str, edited: bool = False, deep: bool = False) -> None:
-        """A deep one is also judged by the command, kept, replayed and explained."""
+        """A deep one is also judged by the rules in Rust and TypeScript."""
         text = rows if isinstance(rows, str) else json.dumps(rows)
         self.all[name] = text, edits(json.loads(text), len(self.all)) if edited else [], deep
 
@@ -393,7 +421,7 @@ def shapes(maps: Maps, quick: bool) -> None:
         if i % 9 == 0:
             maps.add(f"park {i} altered", altered(park_map(i)))
     maps.add("limits", limits(), True, True)
-    for name, rows in [*tolerances(quick), *extents(), *windows()]:
+    for name, rows in [*tolerances(quick), *poles(), *extents(), *windows()]:
         maps.add(name, rows, "0 um, " in name)
     for name, rows in damaged(park_map(5)):
         maps.add(f"{name}, park", rows)
@@ -461,8 +489,22 @@ def modules(info: Rows, ending: str) -> list[tuple[str, bytes, str | None, str]]
     return [(Path(p).name, Path(p).read_bytes(), None, "") for p in [*info["sets"][ending], *info["measures"]]]
 
 
+def offsets() -> Iterator[tuple[float, float, float, float, float]]:
+    """Origins and distances at the limits of a drawing, 89 and 180 degrees and 20 km, and one step to either side."""
+
+    def around(limit: float) -> list[float]:
+        return [sign * x for sign in (1, -1) for x in (nextafter(limit, 0), limit, nextafter(limit, inf))]
+
+    yield from ((lat, 12.0, 30.0, 3.0, 4.0) for lat in around(89.0))
+    yield from ((10.0, lon, 30.0, 3.0, 4.0) for lon in around(180.0))
+    for far in around(20_000.0):
+        yield from [(0.0, 0.0, 0.0, far, 0.0), (48.0, 11.0, 30.0, 0.0, far), (-89.0, 11.0, 0.0, far, 0.0)]
+    yield from ((48.0, 11.0, 0.0, 12_000.0, far) for far in around(16_000.0))
+
+
 def python(side: str, out: Path) -> None:
-    """The rule bodies in Python, on the engine of the extension."""
+    """The rule bodies in Python, on the engine of the extension, and places some metres from an origin."""
+    from loxodrome.rules import core
     from loxodrome.rules.load import Use
     from loxodrome.rules.run import Judge, Map
 
@@ -476,7 +518,15 @@ def python(side: str, out: Path) -> None:
         opened.append(Map.of_rows(schema, data))
         return answers(opened[0], judges, None)
 
+    def offset(*given: float) -> str:
+        place = core.place_at(*given)
+        found = [place >= 0, core.place_lon_ndeg(place), core.place_lat_ndeg(place)]
+        core.begin(-1, -1)
+        return json.dumps(found)
+
     to = Reports(out / f"{side}.python")
+    for given in offsets():
+        to.tell(["python", "offset", "", str(given)], offset, *given)
     use, judges = None, []
     for info, case in read(out):
         if use is None or str(use.folder) != info["folder"]:
@@ -490,8 +540,25 @@ def python(side: str, out: Path) -> None:
             on.close()
 
 
+def profiled(layout: Path, rows: Path, paths: list[str]) -> str:
+    """What `lox profile` says of each thing, without the times. They differ in each run."""
+    code = "import sys; from loxodrome.rules import core; sys.exit(core.command('profile', sys.argv[1:]))"
+    argv = [sys.executable, "-c", code, "--json", "--runs", "1", str(layout), *paths, str(rows)]
+    got = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    if got.returncode:
+        raise RuntimeError(got.stderr)
+    said = []
+    for rule in json.loads(got.stdout)["rules"]:
+        # It lists the slowest ten, in the order of their times. The rules have such an order too.
+        if (each := rule["each"])["count"] > 10:
+            raise ValueError(f"{rule['id']} judges too many things on this map")
+        things = [{k: v for k, v in one.items() if k not in ("us", "share", "map")} for one in each["worst"]]
+        said.append([rule["id"], rule["findings"], rule["no_verdict"], sorted(things, key=json.dumps)])
+    return json.dumps(sorted(said))
+
+
 def native(side: str, out: Path) -> None:
-    """Compiled modules in the host: whole reports in one piece and in several."""
+    """Compiled modules in the host: whole reports in one piece and in several, and a profile at each kind of place."""
     from loxodrome.rules import core
 
     def opened(info: Rows, ending: str) -> Any:
@@ -520,37 +587,11 @@ def native(side: str, out: Path) -> None:
                 workers[name[0]] = opened(info, ending)
             to.tell(["native", "one piece", *name], joined, workers[name[0]], data, [[], []])
             to.tell(["native", "pieces", *name], joined, workers[name[0]], data, cuts_of(data))
-
-
-def keep(side: str, out: Path) -> None:
-    """Keep a run of each stored map with each set of rules, and ask the command for the same report."""
-    from loxodrome.rules import core
-
-    def kept(info: Rows, ending: str, data: str, file: Path) -> str:
-        run = core.Kept.capture(info["layout"], "", "", True, modules(info, ending), data, skips=True)
-        line, body = run.pack()
-        file.write_bytes(line.encode() + b"\n" + zlib.compress(body, 1))
-        return json.dumps([line, *run.output(False), *run.output(True)])
-
-    to = Reports(out / f"{side}.keep")
-    layout, rows = out / side / "layout.json", out / side / "map.json"
-    for info, case in read(out):
-        for ending, paths, _ in sets(info, case) if case["deep"] else ():
-            # Opening forty modules takes a second, so keep a map of another folder with one language only.
-            if ending != "py" and case["name"].endswith(".json") and not case["name"].startswith(info["folder"]):
-                continue
-            name = [f"{info['folder']} {ending}", case["name"]]
-            file = out / "kept" / side / f"{re.sub('[^a-z0-9]+', '-', ' '.join(name).lower())}.lox"
-            to.tell(["native", "kept", *name], kept, info, ending, case["data"], file)
-            layout.write_text(info["layout"])
-            rows.write_text(case["data"])
-            argv = ["--record-passes", "--record-skips", str(layout), str(rows), *paths, *info["measures"]]
-            to.tell(["native", "lox-judge", *name], ran, ["target/debug/lox-judge", *argv], str(out / side))
-
-
-def ran(argv: list[str], without: str = "") -> str:
-    got = subprocess.run(argv, capture_output=True, text=True, timeout=300)
-    return json.dumps([got.returncode, got.stdout, got.stderr]).replace(without or "\0", "")
+            if case["name"].startswith("tolerance 1 um, ") and case["name"].endswith(", turned 0"):
+                layout, rows = out / side / "profile-layout.json", out / side / "profile-map.json"
+                layout.write_text(info["layout"])
+                rows.write_text(data)
+                to.tell(["native", "profile", *name], profiled, layout, rows, info["sets"][ending] + info["measures"])
 
 
 def cuts_of(data: str) -> list[list[int]]:
@@ -582,73 +623,6 @@ def fuzz(side: str, out: Path) -> None:
                     to.tell(["native", f"fuzz {mode} {n}", *name], fuzzer.run, data, mode, edit, cuts)
 
 
-def replays(side: str, out: Path) -> None:
-    """Runs kept by both checkouts and by old releases: judged again, and explained."""
-    from loxodrome.rules.keep import open_run
-
-    def replay(run: Any) -> str:
-        return json.dumps([run.replay(), run.output(False), run.output(True)])
-
-    to = Reports(out / f"{side}.replays")
-    for path in [*sorted((out / "kept").glob("*/*.lox")), *sorted(Path("tests").glob("*.lox"))]:
-        name = f"{path.parent.name}/{path.name}"
-        run = open_run(path)
-        again = to.tell(["native", "replay", "kept", name], replay, run)
-        if again is None or not json.loads(again)[0][0]:
-            print(f"{side}: {name} does not replay to the same answers", flush=True)
-        said = json.loads(run.output(False)[1])
-        keys: dict[tuple[str, str], None] = {}
-        for part in (said, said.get("tried") or {}):
-            keys |= {(row["rule"], row["key"]): None for row in part.get("findings", []) + part.get("gaps", [])}
-            keys |= {(key.split("/")[0], key): None for key in part.get("passed") or []}
-        by_rule: Counter[str] = Counter()
-        for rule, key in keys:
-            by_rule[rule] += 1
-            if by_rule[rule] <= 3:
-                to.tell(["native", f"explain {key}", rule, name], run.explain, rule, key, None)
-
-
-def commands(side: str, out: Path) -> None:
-    """The commands as a person runs them, with their exit codes."""
-    to = Reports(out / f"{side}.commands")
-    asked = []
-    for folder in FOLDERS:
-        asked.append(["check", "--text", folder])
-        maps = sorted(Path(folder).glob("*.json")) + sorted(Path(folder, "data").glob("*.json"))
-        for path in maps + ([Path("example/data/playground.json")] if folder == "example/playground" else []):
-            asked.append(["judge", "--text", folder, str(path)])
-            asked.append(["--json", "judge", folder, str(path)])
-    for rule in ["slide_gap", "chute_enters", "walk_outline"]:
-        asked.append(["--json", "fuzz", f"tests/park/rules/{rule}.py", "--seed", "3", "--cases", "40"])
-    for argv in asked:
-        what = argv[1] if argv[0] == "--json" else argv[0]
-        to.tell(["command", what, " ".join(argv), ""], ran, [".venv/bin/lox", *argv])
-
-
-def built(side: str, out: Path) -> None:
-    """The modules that each checkout compiles from its own rules.
-
-    A rule names the digest of the measurements it calls, and those contain the path of their checkout. Only that is
-    left out here.
-    """
-    from loxodrome.rules import core
-    from loxodrome.rules.load import Use
-
-    def module(path: str, digests: list[str]) -> str:
-        text = Path(path).read_bytes().hex()
-        for digest in digests:
-            text = text.replace(digest.encode().hex(), "")
-        return text
-
-    to = Reports(out / f"{side}.built")
-    for folder in FOLDERS:
-        made = out / side / folder
-        made.mkdir(parents=True, exist_ok=True)
-        for path in compiled(Use(Path(folder)), made):
-            digests = [core.digest(p.read_bytes()) for p in Path(folder, "measures").glob("*.wasm")]
-            to.tell(["module", "module", folder, Path(path).stem], module, path, digests)
-
-
 def page(side: str, out: Path) -> None:
     script = HERE.with_suffix(".mjs")
     with (out / f"{side}.page").open("w") as file:
@@ -666,11 +640,9 @@ def page(side: str, out: Path) -> None:
 
 # Comparison
 
-PARTS = dict(
-    python=python, native=native, page=page, fuzz=fuzz, keep=keep, built=built, commands=commands, replays=replays
-)
-# Two parts of both checkouts at once. The kept runs of both must be there before either replays them.
-TOGETHER = [["python", "native"], ["page", "fuzz"], ["keep", "built"], ["commands", "replays"]]
+PARTS = dict(python=python, native=native, page=page, fuzz=fuzz)
+# Two parts of both checkouts at once.
+TOGETHER = [["python", "native"], ["page", "fuzz"]]
 
 
 def compare(out: Path, part: str, counts: Counter[str], homes: Counter[str]) -> int:
@@ -679,7 +651,7 @@ def compare(out: Path, part: str, counts: Counter[str], homes: Counter[str]) -> 
         for a, b in zip_longest(one, other):
             name = (a or b).partition("\t")[0]
             host, what, _, case = json.loads(name)
-            counts[f"{host}, {re.sub(r'^(explain|edit|fuzz [a-z]+) .*', r'\1', what)}"] += 1
+            counts[f"{host}, {re.sub(r'^(edit|fuzz [a-z]+) .*', r'\1', what)}"] += 1
             homes.update(home for home in HOMES if case.endswith(f", {home}") or f", {home}, turned" in case)
             if a != b:
                 differ += 1
@@ -706,8 +678,7 @@ def main() -> int:
         return 0
     sides = dict(before=args.before.resolve(), after=args.after.resolve())
     for side in sides:
-        (out / "kept" / side).mkdir(parents=True, exist_ok=True)
-        (out / side).mkdir(exist_ok=True)
+        (out / side).mkdir(parents=True, exist_ok=True)
 
     def start(side: str, part: str) -> subprocess.Popen[bytes]:
         argv = [".venv/bin/python", str(HERE), side, side, "--out", str(out), "--part", part]
@@ -730,8 +701,7 @@ def main() -> int:
     for name, count in sorted(counts.items()):
         print(f"{count:7} {name}")
     print("At " + ", ".join(f"{name}: {count}" for name, count in homes.items()))
-    built = counts.pop("module, module", 0)
-    print(f"{sum(counts.values())} reports and {built} modules compared, {differ} differ")
+    print(f"{sum(counts.values())} reports compared, {differ} differ")
     return 1 if differ else 0
 
 

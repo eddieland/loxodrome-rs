@@ -13,6 +13,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-xdist==3.9.0",
     "ruff==0.17.8",
+    "rumdl==0.4.4",
 ]
 
 [tool.uv]
@@ -62,10 +63,35 @@ ignore = ["ANN401", "B008", "B905", "D105", "D107", "UP017", "UP040", "UP042", "
 # It is installed. The folder of that name is where it comes from.
 known-third-party = ["loxodrome"]
 # Their `kinds.py` is printed, so ruff does not find them in a fresh checkout.
-known-first-party = ["bench", "example", "tests"]
+# The examples in Markdown use `kinds`, `bank` and `seats`.
+known-first-party = ["bank", "bench", "example", "kinds", "seats", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D", "E501"]
 # The function says what the rule measures.
 # emit calls its callback immediately, before the loop variable changes.
 "**/rules/*" = ["D100", "B023"]
+
+# `ruff format` also reads the Python in Markdown, but `ruff check` does not. rumdl gives it each block, and
+# checks nothing of its own.
+[tool.rumdl]
+disable = ["all"]
+
+[tool.rumdl.code-block-tools]
+enabled = true
+# Otherwise a missing ruff is only a warning.
+on-missing-tool-binary = "fail"
+
+[tool.rumdl.code-block-tools.languages.python]
+lint = ["imports"]
+format = ["sort-imports"]
+
+[tool.rumdl.code-block-tools.tools.imports]
+command = ["ruff", "check", "--select", "I", "--quiet", "--output-format", "concise", "--stdin-filename", "docs/x.py", "-"]
+stdin = true
+stdout = false
+
+[tool.rumdl.code-block-tools.tools.sort-imports]
+command = ["ruff", "check", "--select", "I", "--fix", "--quiet", "--stdin-filename", "docs/x.py", "-"]
+stdin = true
+stdout = true

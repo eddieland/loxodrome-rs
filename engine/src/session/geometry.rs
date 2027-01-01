@@ -3,7 +3,7 @@
 //! for [`why`](super::why).
 
 use super::{Session, handle, number, with};
-use crate::frame::{Ecef, LocalFrame, chord_m};
+use crate::frame::{Ecef, LocalFrame};
 use crate::geometry::{self, Known};
 use crate::grid::GridPosition;
 use crate::judge::{A_THING, BEYOND_REACH, TOO_SHORT};
@@ -63,7 +63,11 @@ impl Session {
       return true;
     }
     // From the other side of the Earth a plane shows it as if it were here.
-    let is_here = |at: &Ecef| own.iter().any(|own| chord_m(*at, *own) <= Space::MAX_EXTENT_M);
+    let is_here = |at: &Ecef| {
+      own
+        .iter()
+        .any(|own| !map.space().is_beyond(*at, *own, Space::MAX_EXTENT_M))
+    };
     let drawn = if shape_of.0.len() > 1 {
       map.ecef(place.thing)
     } else {

@@ -21,11 +21,14 @@ use std::sync::Arc;
 
 use serde_json::{Map as Object, Value, json};
 
+use crate::grid::GridPosition;
 use crate::map::{Omitted, Shape, Thing};
+use crate::pin;
 use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Answer, Kind, Property, Schema};
 use crate::session::{self, Destination, Emission, Failure, Label, Outcome, Slot, Unknown, with};
 use crate::settings::{self, Settings};
+use crate::space::Space;
 
 /// Codes for [`judge_gap`]. The empty slot forwards a saved reason.
 #[doc = include_str!("docs/judge-reasons.md")]
@@ -906,10 +909,10 @@ fn missing(one: &Property, thing: i32, reason: &str, judged: i32) -> Gap {
   (reason.to_owned(), about)
 }
 
-/// Latitude and longitude of a place.
+/// The pin of a place.
 pub(crate) fn position(place: i32) -> Option<Value> {
-  let point = with(|s| s.peek_place(place))?.position;
-  Some(json!({ "lat_ndeg": point.lat_ndeg, "lon_ndeg": point.lon_ndeg }))
+  let point = with(|s| s.peek_place(place))?;
+  Some(pin::write(point.space, point.position))
 }
 
 // A temporary path has no map row to draw. Snapshot its vertices
@@ -917,7 +920,7 @@ pub(crate) fn position(place: i32) -> Option<Value> {
 #[derive(Clone)]
 struct Pin {
   at: Option<Value>,
-  constructed: Option<Vec<crate::grid::GridPosition>>,
+  constructed: Option<(Space, Vec<GridPosition>)>,
 }
 
 impl Pin {
@@ -926,8 +929,8 @@ impl Pin {
       answer["no_place"] = true.into();
     }
     answer["at"] = self.at.unwrap_or(Value::Null);
-    if let Some(points) = self.constructed {
-      answer["constructed"] = json!(points);
+    if let Some((space, points)) = self.constructed {
+      answer["constructed"] = pin::write_all(space, &points);
     }
   }
 }
@@ -944,7 +947,7 @@ fn pin(first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Opti
     let map = s.map()?;
     if !map.without_geometry(first as Thing) {
       let p = map.position(first as Thing, 0).ok()?;
-      return Some(json!({"lat_ndeg":p.lat_ndeg, "lon_ndeg":p.lon_ndeg}));
+      return Some(pin::write(map.space(), p));
     }
     ((second == -1 || map.without_geometry(second as Thing))
       && emitted.is_none_or(|(target, _)| map.without_geometry(target.other as Thing)))
@@ -1446,8 +1449,8 @@ impl Rule {
       && !self.shown.is_empty()
     {
       gap["shown"] = std::mem::take(&mut self.shown).into();
-      if let Some(points) = pin.constructed {
-        gap["constructed"] = json!(points);
+      if let Some((space, points)) = pin.constructed {
+        gap["constructed"] = pin::write_all(space, &points);
       }
     }
     let cause = with(|s| {
@@ -1518,7 +1521,8 @@ impl Rule {
       } else {
         s.place(place)?.thing
       };
-      Some(s.map()?.made.extended(line)?.positions.clone())
+      let map = s.map()?;
+      Some((map.space(), map.made.extended(line)?.positions.clone()))
     });
     Pin { at, constructed }
   }

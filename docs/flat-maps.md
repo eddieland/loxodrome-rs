@@ -92,6 +92,7 @@ work moves less of them.
 | P1 | Keep the shape of the Earth in one module | | new `engine/src/space.rs`, then `frame`, `grid`, `measure`, `geometry`, `along`, `made`, `meet`, `nearby`, `rule`, `map`, `map/window/outline`, `session`, `session/geometry`, `judge/explain/distance`, `example`, `fuzz`, `fuzz/scenarios` in `engine/src/`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/lib.rs` |
 | P2 | Write every pin in one place | P1, #108 | new `engine/src/pin.rs`, then `judge`, `judge/explain/reads`, `map` (`diagnostic_pin`), `map/lines`, `map/omitted`, `map/snapshot`, `rows/named` in `engine/src/`, `profile/src/explain.rs` |
 | P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `schema/src/lib.rs`, `host/src/judging.rs`, `rules/describe.py`, `rules/schema_change.py`, `rules/command.py`, `rules/unwritten.py`, `schema/src/rows.rs`, `cli/src/rows.rs`, `python/src/lib.rs`, the test opening below |
+| P4 | Name the numbers of `GridPosition` for any plane, because `lon_ndeg` and `lat_ndeg` hold micrometres on a flat one | P2 | `engine/src/grid.rs` and the 183 lines that name them, in `engine/src/`, `profile/src/set/count.rs`, `python/src/lib.rs` and tests |
 
 - **P1** gives the map a `Space` with one variant, WGS84. It checks
   coordinates, places them, makes the local plane, divides a segment and
@@ -99,6 +100,31 @@ work moves less of them.
   libraries. #108 also adds a few lines to `map.rs`, so merge that first
   if it is ready.
 - **P2** follows P1 because both edit `map.rs` and `profile/src/explain.rs`.
+  `engine/src/pin.rs` names the two numbers of a pin, and every function there
+  takes the space. A place and a map know theirs. The reader of rows knows
+  none, so a failed height keeps its vertex until the map writes the pin.
+- Hosts that keep the order of fields show two orders today: longitude first in
+  the pin of a failed height, in the border of a survey and in some places of
+  an explanation, latitude first elsewhere. P2 keeps both.
+- P2 found these outside its files. They still name the numbers of a pin
+  themselves, or read them.
+  - E3: `engine/src/session.rs:994` writes the key inside a segment.
+    `host/src/judging.rs:459` would call a flat pin "place unknown".
+  - E3: `pin::from_row` keeps the numbers as the row has them. On a flat map
+    those are counts and not micrometres. It writes the pin of a failed height
+    and the border of a survey.
+  - E3: `page/index.d.mts:10` declares the two numbers. `rules/measure.py:61`
+    prints a place from them, and `position()` at `:84` returns them for CRS84
+    only.
+  - E2: `engine/src/map.rs:899` and `:902` list refused positions in `found`,
+    the first with longitude first and the second with latitude first.
+  - E4: `engine/src/example.rs:612` can ask `pin::read`.
+  - T1: `rules/explain/text.py`, `rules/report/data.py` and
+    `rules/report/plan.js` read `lon_ndeg`. T3: `rules/fuzz/compare.py` refuses
+    a pin without it, and `rules/fuzz/example.py` reads and writes it.
+  - T2: `ext/_arrow.py:426` and `:451` name columns after them, and `:522`
+    makes a point of them. T6: `page/show.mjs:83`, `:87` and `:93` read them.
+    E6 puts a guard before both until then.
 - **P3** makes `crs` a type in the layout. The text `OGC:CRS84` keeps its
   JSON and its digest. A flat frame stores its resolution as whole
   micrometres. The engine still refuses to open a flat schema. This refusal
@@ -134,7 +160,7 @@ work moves less of them.
 | | Title | After | Files |
 | --- | --- | --- | --- |
 | E1 | Measure on a flat plane | P1, P3 | `engine/src/space.rs`, `engine/src/frame.rs` and new tests |
-| E2 | Read the frame and origin of a map | P2, E1 | `engine/src/rows.rs`, `rows/named`, `rows/advice`, `rows/packed`, `rows/refusal`, `rows/snapshot`, `map`, `host/src/diagnostics.rs`, and `tests/geometry.mjs` and `tests/test_geometry.py`, which expect today's message |
+| E2 | Read the frame and origin of a map | P2, P4, E1 | `engine/src/rows.rs`, `rows/named`, `rows/advice`, `rows/packed`, `rows/refusal`, `rows/snapshot`, `map`, `host/src/diagnostics.rs`, and `tests/geometry.mjs` and `tests/test_geometry.py`, which expect today's message |
 | E3 | Give flat pins, keys and the origin in a report | E2 | `engine/src/pin.rs`, `engine/src/judge.rs`, `engine/src/session.rs`, `host/src/lib.rs`, `host/src/judging.rs`, `host/src/trying.rs`, `page/rules.mjs`, `page/index.d.mts`, `rules/run.py`, `rules/measure.py` |
 | E4 | Try the examples of a rule on a flat plane | E3 | `engine/src/example.rs` |
 | E5 | Refuse bearings in a flat frame | E3, #112, `next/heights` | `engine/src/session/geometry.rs`, `engine/src/measures.rs`, `engine/src/rule.rs`, `host/src/lib.rs`, `page/rules.mjs`, `rules/rule.py`, `rules/run.py`, `rules/find/uses.py`, `rules/find/measurements.py`, the message in `compiler/` |
@@ -205,14 +231,15 @@ needs to, it says so in its pull request and that text goes into Z.
   edits `docs/tables.md` after T2. T6 only removes a function from
   `python/src/lib.rs` and can merge at any time.
 - **T1** explains kept runs from the snapshot that T5 changes. `lox profile`
-  divides pins by 10⁹ today.
+  never asks `pin.rs`. Its `at` comes from `Space::degrees`
+  (`profile/src/measure.rs:430`).
 - **T4** cuts the original map and keeps its header, so each piece already
   carries the origin. Joining already refuses a reply from another origin,
   because the run stamp digests the whole map. T4 tests that and puts the
   origin into the joined report.
 - T4 and T5 both read omitted rows, T4 in a piece and T5 in a kept map.
-  `engine/src/map/omitted.rs:64` checks their coordinates through
-  `check_grid` (`engine/src/map.rs:1552`) while it reads them, before there is
+  `engine/src/map/omitted.rs:67` checks their coordinates through
+  `check_grid` (`engine/src/map.rs:1554`) while it reads them, before there is
   a map to ask, so it says WGS84. Whichever comes first moves the check behind
   the header.
 - **T5** has two formats without room for an origin. The snapshot refuses

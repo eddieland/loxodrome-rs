@@ -9,10 +9,10 @@ use loxodrome_host::Measures;
 use loxodrome_profile::expectations;
 use serde_json::{Map, Value, json};
 
-use crate::Failure;
 use crate::explain::list;
 use crate::files::{Files, listed};
 use crate::folder::join;
+use crate::outcome::Failure;
 use crate::spelling::{Dump, read_file, truthy};
 
 /// Column types that hold a drawing.
