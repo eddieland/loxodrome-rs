@@ -6,7 +6,9 @@ use std::{env, fs};
 
 use serde_json::Value;
 
-use crate::{Build, Problem, imports, made, made_tree, path};
+use crate::ast::File;
+use crate::world::World;
+use crate::{Build, Problem, imports, made, made_tree, parse, path};
 
 const HELP: &str = "lox-compile [--lines | --explain] [--kinds MODULE] RULE.py SAID.json OUT.wasm [TIMES]
     MODULE is the dotted import name of the generated Python schema.
@@ -91,6 +93,28 @@ pub fn check_source(rule: &str, kinds: &str) -> Result<(String, bool), String> {
     let file = path(&files[at.file as usize].0);
     format!("{file}:{}:{}: {text}", at.line, at.column)
   })
+}
+
+/// The id of the rule in this source, however Python can write it: in any
+/// quotes, in parts, as a constant or as one from another file. The rest of
+/// the rule need not compile, and nothing runs. None if the id is computed or
+/// the file is no Python.
+pub fn rule_id(rule: &str) -> Option<String> {
+  let mut trees = Vec::new();
+  for (number, (name, source)) in sources(rule).ok()?.into_iter().enumerate() {
+    let file = parse::parse(&source.replace("\r\n", "\n"), number as u32);
+    // One that it imports matters only if the id comes from there.
+    let mut file = file
+      .or_else(|problem| (number > 0).then(File::default).ok_or(problem))
+      .ok()?;
+    // Other lines could change what a name means. A build refuses them, and
+    // here they say nothing about the id.
+    file.inside.runs.clear();
+    file.classes.iter_mut().for_each(|class| class.inside.runs.clear());
+    trees.push((name, file));
+  }
+  let world = World::read(&trees, false, None).ok()?;
+  crate::declare::id(&world, &trees.first()?.1.inside.heads)
 }
 
 /// The complete Python inputs in compiler order, including generated kinds and
