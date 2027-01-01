@@ -409,6 +409,12 @@ def test_check_against_release(garden: Path) -> None:
     if not release:
         pytest.skip("set LOX_011 to the absolute path of the released command")
 
+    # The playground now uses m(), added after 0.1.1. Give both commands
+    # the spelling they share, keeping every example and selector.
+    for rule in (garden / "rules").glob("*.py"):
+        text = rule.read_text().replace("fails, m, mm,", "fails, meters, mm,")
+        rule.write_text(text.replace(" m(", " meters("))
+
     def compare(label: str, *args: str) -> None:
         def call(*cli: str) -> tuple[int, list[str]]:
             result = subprocess.run([*cli, "check", *args], cwd=garden, capture_output=True, text=True)
