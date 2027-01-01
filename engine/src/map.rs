@@ -15,7 +15,7 @@ pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
 
-use crate::frame::{Ecef, chord_m};
+use crate::frame::Ecef;
 use crate::grid::GridPosition;
 use crate::made::{self, Made};
 use crate::measure::Projected;
@@ -879,7 +879,7 @@ impl Columns {
         {
           (points, Err("a line needs two distinct positions".to_string()))
         }
-        Ok(points) => (points, check_shape(kind.shape, points, Space::MAX_EXTENT_M)),
+        Ok(points) => (points, check_shape(self.space, kind.shape, points, Space::MAX_EXTENT_M)),
       };
       let located = geometry.is_ok();
       let defect = defects
@@ -1559,7 +1559,7 @@ fn check_grid(lat_ndeg: i64, lon_ndeg: i64) -> Result<(), String> {
   Space::WGS84.check(GridPosition { lat_ndeg, lon_ndeg })
 }
 
-fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
+fn check_shape(space: Space, shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
   let (fits, needs) = match shape {
     Shape::None => (ecef.is_empty(), "no position"),
     Shape::Point => (ecef.len() == 1, "one position"),
@@ -1569,10 +1569,24 @@ fn check_shape(shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> 
   if !fits {
     return Err(needs.into());
   }
-  if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
+  if ecef.iter().any(|&point| space.is_beyond(ecef[0], point, limit_m)) {
     return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
+}
+
+/// In metres the second line is 20,000.00000000003 m long.
+#[test]
+fn a_flat_line_of_20_km_fits_wherever_the_origin_is() {
+  let space = Space::Flat { resolution_um: 1 };
+  for x in [0, 262_143_999_996] {
+    let fits = |length: i64| {
+      let ends = [x, x + length].map(|lon_ndeg| space.place(GridPosition { lat_ndeg: 0, lon_ndeg }));
+      check_shape(space, Shape::Line, &ends, Space::MAX_EXTENT_M).is_ok()
+    };
+    assert!(fits(20_000_000_000), "{x}");
+    assert!(!fits(20_000_000_001), "{x}");
+  }
 }
 
 #[test]

@@ -125,7 +125,7 @@ impl Home {
     }
   }
   pub(crate) fn plane_from(&self, place: &Place) -> LocalFrame {
-    if chord_m(self.origin, place.ecef) > Space::MAX_EXTENT_M {
+    if place.space.is_beyond(self.origin, place.ecef, Space::MAX_EXTENT_M) {
       place.space.plane(place.position)
     } else {
       self.frame
@@ -135,9 +135,8 @@ impl Home {
   /// straight chord. Otherwise use the projected integer grid, moving the
   /// origin to `one` if it is more than 20 km from home.
   pub fn distance_um(&self, one: &Place, other: &Place) -> f64 {
-    let direct_m = chord_m(one.ecef, other.ecef);
-    if direct_m > Space::MAX_EXTENT_M {
-      return direct_m * 1e6;
+    if one.space.is_beyond(one.ecef, other.ecef, Space::MAX_EXTENT_M) {
+      return chord_m(one.ecef, other.ecef) * 1e6;
     }
     let frame = self.plane_from(one);
     plane_distance_um(frame.project(one.ecef), frame.project(other.ecef))
@@ -153,7 +152,7 @@ pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
   };
   // No position of an area is farther from its first one. What is lies outside,
   // or even on the other side of the Earth, which a plane does not show.
-  if chord_m(first, place.ecef) > Space::MAX_EXTENT_M {
+  if map.space().is_beyond(first, place.ecef, Space::MAX_EXTENT_M) {
     return false;
   }
   let frame = area_frame(map, area);
@@ -228,7 +227,7 @@ fn project_place(map: &Map, home: &Home, line: Thing, from: &Place, choice: Choi
   let drawn = map.ecef(line);
   if drawn
     .first()
-    .is_none_or(|&first| chord_m(first, from.ecef) > Space::MAX_EXTENT_M)
+    .is_none_or(|&first| map.space().is_beyond(first, from.ecef, Space::MAX_EXTENT_M))
   {
     return None;
   }

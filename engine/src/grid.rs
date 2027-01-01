@@ -13,6 +13,11 @@ pub const NDEG: i64 = 1_000_000_000;
 pub const MAX_EXTENT_M: f64 = Space::MAX_EXTENT_M;
 
 /// Exact angular coordinates. This struct does no validation.
+///
+/// On a [flat plane](Space::Flat) `lon_ndeg` holds x and `lat_ndeg` holds y,
+/// both in whole micrometres. What the fields below say about degrees is then
+/// not true. Ask the [`Space`] of the map before reading them.
+///
 /// Row arrays put longitude first, unlike the field order here.
 #[doc = include_str!("grid-to-point.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

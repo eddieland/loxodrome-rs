@@ -107,6 +107,37 @@ fn places_planes_and_distances_agree_with_whole_numbers() {
   }
 }
 
+/// The limit of a drawing and of a shell, along an axis, aslant and across.
+#[test]
+fn a_limit_holds_to_the_micrometre_wherever_the_origin_is() {
+  let mut next = numbers(6);
+  let mut above = 0;
+  for (limit_m, by) in [
+    (Space::MAX_EXTENT_M, [20_000_000_000, 0]),
+    (Space::MAX_EXTENT_M, [12_000_000_000, 16_000_000_000]),
+    (2.0 * Space::MAX_EXTENT_M, [0, -40_000_000_000]),
+    (Space::MAX_CORNER_M, [360_000_000_000, -480_000_000_000]),
+  ] {
+    // Where the distance in metres comes out a little above 20 km.
+    let mut origins = vec![[262_143_999_996, 0], [0, 0]];
+    origins.extend((0..300).map(|_| [next(EDGE), next(EDGE)]));
+    for [x, y] in origins {
+      // Move the drawing until both ends are on the map.
+      let start = [0, 1].map(|i| [x, y][i].clamp(-EDGE - by[i].min(0), EDGE - by[i].max(0)));
+      let [a, b] = [start, [start[0] + by[0], start[1] + by[1]]].map(|one| MICRO.place(at(one)));
+      assert!(!MICRO.is_beyond(a, b, limit_m) && !MICRO.is_beyond(b, a, limit_m));
+      above += usize::from(chord_m(a, b) > limit_m);
+      // One micrometre more on either axis is too far.
+      for axis in 0..2 {
+        let mut far = start;
+        far[axis] -= if by[axis] < 0 { -1 } else { 1 };
+        assert!(MICRO.is_beyond(MICRO.place(at(far)), b, limit_m));
+      }
+    }
+  }
+  assert!(above > 20, "a plain distance would do, it is above only {above} times");
+}
+
 #[test]
 fn a_search_keeps_what_lies_at_the_very_limit() {
   // Whole distances along 3, 4, 5, so the limit itself is exact.
@@ -252,15 +283,20 @@ fn equal_offsets_tie_wherever_two_walks_end() {
   }
 }
 
-/// A change here changes answers once flat maps open.
+/// A change here changes answers once flat maps open. `retrace_um` is the least
+/// whole number that is enough. `pin_tie_um` is twice that, so it can be 1 µm
+/// more than the least: 71,846 at 1 inch, where 71,845 would do.
 #[test]
-fn the_tolerances_are_the_least_whole_numbers_that_are_enough() {
+fn the_tolerances_cover_two_and_four_moves_with_little_to_spare() {
   let all = RESOLUTIONS.map(|resolution_um| {
     let space = Space::Flat { resolution_um };
     let (retrace, side) = (space.retrace_um(), i128::from(resolution_um) + 1);
     // The square root of two, compared without a root.
     assert!((retrace - 1).pow(2) < 2 * side * side && 2 * side * side < retrace * retrace);
     assert_eq!(space.pin_tie_um(), 2.0 * retrace as f64);
+    // Four moves, compared without a root.
+    let tie = space.pin_tie_um() as i128;
+    assert!((tie - 2).pow(2) < 8 * side * side && 8 * side * side < tie * tie);
     assert_eq!(space.grid_um(), 2.0);
     retrace
   });
@@ -388,6 +424,18 @@ fn at_one_micrometre_a_return_through_places_needs_more_than_two() {
   assert!((2.07..2.08).contains(&off), "{off}");
   assert_eq!(meet_itself_within(&places, false, 2), []);
   assert_eq!(meet_itself_within(&places, false, MICRO.retrace_um()), [(0, 1, 1)]);
+}
+
+/// What the allowance does not cover, as its comment says: places on a line
+/// that was itself made of places on a drawing.
+#[test]
+fn a_third_rounding_is_more_than_the_allowance_covers() {
+  let path = [[-115, -117], [43, 42], [-19, -16]];
+  let (off, ..) = nearest_on_segment(path[2], &path[..2]);
+  assert!((3.09..3.10).contains(&off), "{off}");
+  assert_eq!(MICRO.retrace_um(), 3);
+  assert_eq!(meet_itself_within(&path, false, 3), []);
+  assert_eq!(meet_itself_within(&path, false, 4), [(0, 1, 1)]);
 }
 
 #[test]

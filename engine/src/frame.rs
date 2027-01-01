@@ -340,9 +340,10 @@ pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denomina
 /// length or twice an area stays below 2⁸².
 ///
 /// # Panics
-/// Debug builds check the fraction.
+/// Debug builds check the fraction and that bound.
 pub(crate) fn along_flat(a: GridPosition, b: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
   debug_assert!(0 <= numerator && numerator <= denominator && denominator > 0);
+  debug_assert!(denominator < 1 << 85);
   let part = |from: i64, to: i64| {
     let way = i128::from(to - from) * numerator;
     from + (2 * way + denominator).div_euclid(2 * denominator) as i64

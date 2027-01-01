@@ -42,7 +42,7 @@
 //! # Ok::<(), String>(())
 //! ```
 
-use crate::frame::{self, Ecef, Gnomonic, LocalFrame, plane_distance_um, sin_cos_deg};
+use crate::frame::{self, Ecef, Gnomonic, LocalFrame, chord_m, plane_distance_um, sin_cos_deg};
 use crate::grid::{GridPosition, NDEG};
 
 /// Beyond this latitude nothing is drawn in meters.
@@ -65,6 +65,15 @@ fn check_flat(at: [i64; 2], resolution_um: u64) -> Result<(), String> {
     }
   }
   Ok(())
+}
+
+// The plain distance depends in its last bits on how far the origin is.
+// Differences of whole micrometres do not, and their squares fit easily.
+#[inline(never)]
+fn is_beyond_flat(a: Ecef, b: Ecef, limit_m: f64) -> bool {
+  let [dx, dy] = [0, 1].map(|i| ((a[i] - b[i]) * 1e6).round() as i128);
+  let limit = (limit_m * 1e6).round() as i128;
+  dx * dx + dy * dy > limit * limit
 }
 
 /// The surface that a map was measured on. A map has one, see
@@ -147,6 +156,16 @@ impl Space {
     }
   }
 
+  /// Whether two [places](Self::place) lie farther apart than this in a
+  /// straight line. On a flat plane this compares whole micrometres, so a
+  /// limit such as [`Self::MAX_EXTENT_M`] holds wherever the origin is.
+  pub(crate) fn is_beyond(self, a: Ecef, b: Ecef, limit_m: f64) -> bool {
+    match self {
+      Self::WGS84 => chord_m(a, b) > limit_m,
+      Self::Flat { .. } => is_beyond_flat(a, b, limit_m),
+    }
+  }
+
   /// The plane to measure in around a position, east and north. On a flat
   /// plane x and y, and every distance in it is exact before its root.
   pub fn plane(self, at: GridPosition) -> LocalFrame {
@@ -158,11 +177,13 @@ impl Space {
 
   /// The position at a fraction of the way along a straight segment. See
   /// [`along_segment`](frame::along_segment) for the ends and rounding. On a
-  /// flat plane it is the exact place rounded to 1 µm, a half upwards.
+  /// flat plane it is the exact place rounded to 1 µm, a half upwards. There
+  /// the denominator has to stay below 2⁸⁵. Every caller divides an edge by
+  /// 2⁴⁰, a squared length or twice an area, which are all below 2⁸².
   ///
   /// # Panics
-  /// Debug builds check that the fraction lies from 0 to 1.
-  pub fn along(self, from: GridPosition, to: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
+  /// Debug builds check that the fraction lies from 0 to 1, and that bound.
+  pub(crate) fn along(self, from: GridPosition, to: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
     match self {
       Self::WGS84 => frame::along_segment(from, to, numerator, denominator),
       Self::Flat { .. } => frame::along_flat(from, to, numerator, denominator),
@@ -268,6 +289,13 @@ impl Space {
   /// move apart, each by as much as rounding moves a vertex. Between two
   /// vertices a line moves no farther than they do. So twice that is enough,
   /// and half of it is not.
+  ///
+  /// This covers two roundings of each vertex: to counts when it was drawn, and
+  /// to 1 µm as a place on a drawing. A rule can round a third time. It joins
+  /// places into a line, takes a crossing or the nearest place on that line,
+  /// and joins these into another one. Each such round can add √2 µm that
+  /// nothing here allows for. With counts of 1 µm the line (−115, −117), (43,
+  /// 42), (−19, −16) needs 4 and gets 3, so its return is not found.
   pub(crate) fn retrace_um(self) -> i128 {
     match self {
       Self::WGS84 => 100,
