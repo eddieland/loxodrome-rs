@@ -121,7 +121,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
     let mut lines: Vec<(u64, usize, u32)> = Vec::new();
     let mut now = None;
     for (i, op) in body.ops.iter().enumerate() {
-      if let Op::Literal(at, count, units, constant) = op {
+      if let Op::Literal(at, count, units, constant, target) = op {
         let (of, unit, factor) = match units.as_deref() {
           Some((of, unit, factor)) => (of.as_str(), unit.as_str(), *factor),
           None if matches!(body.ops.get(i + 1), Some(Op::W(W::I64Const(_)))) => ("count", "", 1.0),
@@ -133,11 +133,15 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
           (&world.names[at.file as usize], at.line, at.column),
           |(name, row, col)| (name, *row, *col),
         );
-        literals.push(serde_json::json!({
+        let mut site = serde_json::json!({
           "file":file, "line":line, "column":column,
           "of":of, "unit":unit, "factor":factor, "count":count, "constant":constant,
           "site":[written.len(), out.byte_len()]
-        }));
+        });
+        if let Some(target) = target {
+          site["target"] = (**target).clone();
+        }
+        literals.push(site);
       }
       if let Op::At(at) = op {
         now = Some((at.file as usize, at.line));
