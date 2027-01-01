@@ -646,5 +646,5 @@ def test_a_limit_cannot_come_from_a_table(tmp_path: Path) -> None:
     file = inline(park(tmp_path, "chute_run"))
     for lookup in ('WIDTHS["shed"]', 'WIDTHS.get("shed", 2000)'):
         source = file.read_text().replace("value=2000", f"value={lookup}", 1)
-        with pytest.raises(SchemaError, match="literal limit.*TOML"):
+        with pytest.raises(SchemaError, match="write the literal value here.*toml"):
             settings.read(file, source.encode())

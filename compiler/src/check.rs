@@ -1244,7 +1244,7 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// Store what lies on the stack in a variable.
   fn put(&mut self, name: &str, at: Span, kind: &Type, out: &mut Vec<Op>) -> Done {
-    if self.names.get(name).is_some_and(|v| matches!(v.kind, Type::Table(_))) {
+    if self.knows(name) && self.names.get(name).is_some_and(|v| matches!(v.kind, Type::Table(_))) {
       return Err(Problem::new(at, tables::FIXED));
     }
     let variable = match self.names.get(name) {
@@ -1300,7 +1300,7 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// A value of exactly this type.
   fn fitting(&mut self, value: &Expr, wanted: &Type, what: &str, out: &mut Vec<Op>) -> Done {
-    let got = self.value(value, out)?;
+    let got = self.declared_value(value, Some(wanted), out)?;
     if let (Kind::Name(name), true) = (&value.kind, got.is_open() && got.fits(wanted)) {
       self.hints.insert(name.clone(), wanted.clone());
     }

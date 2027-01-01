@@ -180,6 +180,7 @@ impl Type {
   pub fn is_open(&self) -> bool {
     match self {
       Self::Nothing | Self::Unknown => true,
+      Self::Table(table) => table.value.has_unknown(),
       Self::Tuple(all) => all.iter().any(Self::is_open),
       other => other.inside().is_some_and(Self::is_open),
     }

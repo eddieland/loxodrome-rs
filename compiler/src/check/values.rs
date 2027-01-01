@@ -98,7 +98,7 @@ impl Body<'_, '_> {
       Type::Nothing => out.push(Op::W(W::I32Const(0))),
       Type::Int => out.extend([Op::W(W::I64Const(0)), Op::W(W::I64Ne)]),
       Type::Float => out.extend([float(0.0), Op::W(W::F64Ne)]),
-      Type::List(_) | Type::Links(_) => out.extend([
+      Type::List(_) | Type::Links(_) | Type::Table(_) => out.extend([
         Op::W(W::I32Load(offset(COUNT, 2))),
         Op::W(W::I32Const(0)),
         Op::W(W::I32Ne),
@@ -111,7 +111,14 @@ impl Body<'_, '_> {
         let slots = self.keep(kind, out);
         out.push(get(slots[0]));
         match **of {
-          Type::Bool | Type::Int | Type::Float | Type::List(_) | Type::Links(_) | Type::Text | Type::Choice(_) => {
+          Type::Bool
+          | Type::Int
+          | Type::Float
+          | Type::List(_)
+          | Type::Links(_)
+          | Type::Table(_)
+          | Type::Text
+          | Type::Choice(_) => {
             gets(&slots[1..], out);
             self.holds_true(of, at, out)?;
             out.push(Op::W(W::I32And));
@@ -402,7 +409,19 @@ impl Body<'_, '_> {
         (self.file, self.above) = (*file, constant.at.line);
         let kind = if matches!(constant.value.kind, Kind::Dict(_)) {
           let mut init = Vec::new();
-          let declared = constant.kind.as_ref().map(|e| world.type_of(*file, e)).transpose();
+          let declared = constant
+            .kind
+            .as_ref()
+            .map(|e| {
+              if matches!(&e.kind, Kind::Name(word) if word == "Final") {
+                return Err(Problem::new(
+                  e.at,
+                  "leave off Final and write the table itself, or use Mapping to check for writes",
+                ));
+              }
+              world.type_of(*file, e)
+            })
+            .transpose();
           declared.and_then(|declared| {
             let kind = self.declared_value(&constant.value, declared.as_ref(), &mut init)?;
             if let Some(wanted) = declared {

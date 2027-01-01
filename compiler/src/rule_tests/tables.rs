@@ -26,6 +26,12 @@ fn a_table_keeps_the_type_of_its_values() {
       ("{1: 2}.get(1, n(1) // n(0))", "gap: arithmetic"),
       ("sizes: dict[str, int] = {}\nreturn sizes.get('shed', 7)", "7"),
       ("{1: True}.get(1, False)", "true"),
+      ("sizes: dict[int, int] = {}\nif sizes: return 1\nreturn 0", "0"),
+      ("bool({1: 3})", "true"),
+      (
+        "if post.words: sizes = {1: 3}\nelse: sizes = {1: 3}\nreturn sizes[1]",
+        "3",
+      ),
       ("{1: 0.25}[1] == post.share", "true"),
     ],
   );
@@ -86,12 +92,26 @@ fn a_table_can_live_with_the_words_of_a_project() {
     "from typing import Literal\nSIZES: dict[Literal['wood', 'steel'], int] = {'wood': 7, 'steel': 5}",
     &[("SIZES[post.made_of]", "7")],
   );
+  gives_below(
+    "from collections.abc import Mapping\ndef width(t: Mapping[str, int | None]) -> int | None:\n    return t['wood']",
+    &[("width({'wood': 1}) == 1", "true")],
+  );
+  let (_, why) = made("from typing import Final\nSIZES: Final = {1: 2}", "size = SIZES[1]").unwrap_err();
+  assert!(why.contains("Mapping"), "{why}");
   compiles("WIDTHS: dict[str, Length] = {}", "width = WIDTHS.get('shed', mm(900))");
 }
 
 #[test]
 fn tables_are_fixed_and_unambiguous() {
   refused(&[
+    (
+      "t = {1: []}  # here\nx = t[1]\nx.append(5)\nz = list(t[1])\nz.append(3)\nreturn Measured(z[0])",
+      "say what",
+    ),
+    (
+      "note: str | None = post.words if post.words else None\nx = {'wood': 7}.get(note)",
+      "is not None",
+    ),
     ("sizes = {**other}", "write each table entry"),
     ("sizes = {i: i for i in range(3)}", "comprehension"),
     ("sizes = {1: 3}\nsizes |= {2: 5}", "read-only"),

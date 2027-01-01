@@ -196,6 +196,12 @@ impl Body<'_, '_> {
       })?;
       rows.push(Type::Tuple(vec![k, v]));
     }
+    if value_type.has_unknown() {
+      return Err(Problem::new(
+        at,
+        "say what the empty list holds before putting it in a table, such as `sizes: list[int] = []`",
+      ));
+    }
     let (list, _) = self.gather(&rows, at, out)?;
     out.push(get(list));
     Ok(Type::Table(Box::new(Table {
@@ -249,6 +255,12 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Vec<u32>> {
+    if matches!(kind, Type::Maybe(_) | Type::Nothing) {
+      return Err(Problem::new(
+        at,
+        "a table key cannot be None. Check `if key is not None` before looking it up",
+      ));
+    }
     if !valid(kind) {
       return Err(Problem::new(at, KEYS));
     }

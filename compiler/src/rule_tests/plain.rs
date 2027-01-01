@@ -43,23 +43,6 @@ fn gives(limits: &str, lines: &str, answer: &str, also: &[(i32, f64)]) {
 }
 
 #[test]
-fn limits_are_known_before_the_rule_reads_a_table() {
-  refused(&[
-    (
-      "most: AtMost[int] = limit(SIZES[1])",
-      "return check(post.number <= most)",
-      "literal limit; signature; TOML",
-    ),
-    (
-      "most: AtMost[int] = limit(SIZES.get(1, 2))",
-      "return check(post.number <= most)",
-      "literal limit",
-    ),
-    ("", "return check(post.number <= SIZES[1])", "literal limit"),
-  ]);
-}
-
-#[test]
 fn a_check_gives_the_reading_beside_its_limit() {
   gives(MOST, "return check(post.walk.pace <= most)", "70", &[]);
   gives(MOST, "return check(most >= post.walk.pace)", "70", &[]);

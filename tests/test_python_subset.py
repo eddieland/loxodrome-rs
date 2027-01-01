@@ -18,7 +18,7 @@ from types import FrameType
 from typing import Any
 
 import pytest
-from loxodrome.rules import Quantity, Thing
+from loxodrome.rules import Quantity, Thing, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
@@ -413,6 +413,14 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             re.MULTILINE,
         )
     }
+    # Ruff and mypy can stop a file before the compiler sees it. Check
+    # the guide's compiler message directly for those rejected files.
+    for number in re.findall(
+        r"^subset_refused/rules/n(\d+)\.py: set aside: .*?(?:F601|var-annotated)", run.stderr, re.M
+    ):
+        with pytest.raises(ValueError) as error:
+            core.check_plain(f"subset_refused/rules/n{number}.py", "subset_refused.kinds")
+        said[int(number)] = str(error.value).split(": ", 1)[1]
     wrong = [(row.code, said.get(at)) for at, row in enumerate(rows) if said.get(at) != row.says[0]]
     assert wrong == [], run.stderr
     assert [code for at, code in enumerate(codes) if at not in said] == [], run.stderr

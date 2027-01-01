@@ -44,3 +44,8 @@ Never keep a handle or a changing dictionary between judgements.
 A fixed dictionary of constants can stand at the top of a rule or in
 `words.py`. Each lookup scans entries in order. Move a repeated lookup
 outside a loop when the key stays the same.
+
+Each call builds the tables it uses, even when all entries are constants.
+Calling a helper 1,100 times with a 1,000-entry table inside it can exhaust
+the memory budget. Build the table once before the loop and pass it to
+the helper as a `Mapping`, or pass just the entry it needs.

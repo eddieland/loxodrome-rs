@@ -52,34 +52,16 @@ fn annotation(arg: &Parameter) -> (&str, &str) {
   }
 }
 
-/// Settings are read before a rule runs, including when compiling without
-/// Python.
-pub(crate) fn fixed_number(value: &Expr) -> Done<()> {
-  let mut lookup = None;
-  value.walk(&mut |part| {
-    if matches!(part.kind, Kind::Index(..)) || matches!(&part.kind, Kind::Attribute(_, word) if word == "get") {
-      lookup = Some(part.at);
-    }
-  });
-  if let Some(at) = lookup {
-    return Err(Problem::new(
-      at,
-      "write a literal limit or setting in the rule signature or its TOML file. A table is read only when the rule runs",
-    ));
-  }
-  Ok(())
-}
-
 fn declaration(arg: &Parameter, height: bool) -> Done<Expr> {
   let (direction, of) = annotation(arg);
   let of = if height { "Length" } else { of };
   let at = arg.at;
   let wrong = || Problem::new(at, format!("write the type and default of {}", arg.name));
-  let Some(default) = &arg.default else {
-    return Err(wrong());
-  };
-  fixed_number(default)?;
-  let Kind::Call(word, _, options) = &default.kind else {
+  let Some(Expr {
+    kind: Kind::Call(word, _, options),
+    ..
+  }) = &arg.default
+  else {
     return Err(wrong());
   };
   let input = direction == "Input";
@@ -722,10 +704,7 @@ fn pair<'a>(arg: &'a Expr, limits: &'a Limits) -> Done<(&'a Limit, &'a Expr)> {
   let (limit, reading, mirror) = match (limits.get(name(left)), limits.get(name(right))) {
     (None, Some(limit)) => (limit, left, false),
     (Some(limit), None) if !word => (limit, right, true),
-    _ => {
-      fixed_number(arg)?;
-      return Err(wrong());
-    }
+    _ => return Err(wrong()),
   };
   let (usual, reversed, spelling) = match limit.direction.as_str() {
     "AtMost" => ("<=", ">=", "at_most"),
