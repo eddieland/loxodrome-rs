@@ -261,3 +261,38 @@ fn a_helper_has_one_set_of_limits() {
   .unwrap_err();
   assert_eq!(text, "use a separate helper for each set of limits");
 }
+
+#[test]
+fn a_wrong_signature_says_what_to_write() {
+  let said = |takes: &str| {
+    let source = rule(MOST, "return check(2 <= most)").replace("post: Post", takes);
+    let source = source.replace("import Post, Walk", "import Frame, Pit, Post, Slide, Walk, Weight");
+    made_of(&source).unwrap_err().1
+  };
+  for (takes, words) in [
+    ("post: Pots", "the type of `post` is a kind by its own name"),
+    (
+      "frame: Frame, post: Post",
+      "takes Frame and Post; write each=Frame.posts on @rule",
+    ),
+    ("walk: Walk, other: Walk", "write each=Walk.beside on @rule"),
+    // The yard has two links from a post to a pit, and none back.
+    (
+      "post: Post, pit: Pit",
+      "a link that Post declares to Pit; each=Chute.into; pairs(Post, Pit, within=m(2))",
+    ),
+    ("pit: Pit, post: Post", "a link that Pit declares to Post"),
+    ("post: Post, other: Post", "pairs(Post, within=m(2))"),
+    // A slide has the posts of a frame, and the link begins at the frame.
+    ("slide: Slide, post: Post", "a link that Slide declares to Post"),
+    (
+      "post: Post, load: Weight",
+      "loxodrome does not fill in load. Measure it in the rule",
+    ),
+    ("post: Post, share: float", "loxodrome does not fill in share"),
+    ("post: Post, is_wet: bool", "loxodrome does not fill in is_wet"),
+  ] {
+    let text = said(takes);
+    assert!(super::tells(&text, words), "{takes}: {text}");
+  }
+}

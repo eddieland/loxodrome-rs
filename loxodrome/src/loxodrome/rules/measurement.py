@@ -115,7 +115,13 @@ class Measurement:
         if started is None:
             whom = "a rule that judges, and that imports it by this name at the top of its file"
             raise LookupError(f"{self.name} measures only for {whom}")
-        return started.call(self.name, numbers)  # type: ignore[no-any-return]
+        try:
+            return started.call(self.name, numbers)  # type: ignore[no-any-return]
+        except ValueError:
+            # The module cannot see why its search was refused, such as a rule without a reach.
+            if why := core.near_error():
+                raise ValueError(f"{self.name} stopped: {why}") from None
+            raise
 
 
 class EngineWord(Measurement):

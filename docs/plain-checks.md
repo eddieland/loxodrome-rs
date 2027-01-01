@@ -142,11 +142,48 @@ TOML. Leave `limit(exact=True)` or `limit(round_to=mm(1))` in the signature,
 `limit()` for a count and `setting()` for an input. Profiles override the same
 names as before. Existing `Measured` rules and forbidden bands continue to work.
 
+## Judge both ends of a link
+
+If a rule is about a chute and the pit it leads into, name the link in
+`each=` and take both. The kind that declares the link comes first.
+
+```python
+from loxodrome.rules import AtMost, Example, Length, Result, check, distance, draw, fails, limit, mm, rule
+from tests.park.kinds import Chute, Pit
+
+
+@rule("chute.reach", version=1, each=Chute.into, severity="error")
+def chute_reach(
+    chute: Chute,
+    pit: Pit,
+    max_gap_mm: AtMost[Length] = limit(mm(200), round_to=mm(1), why="One step"),
+) -> Result:
+    """A chute ends close to its pit."""
+    return check(distance(chute.end(), pit) <= max_gap_mm, at=chute.end())
+
+
+SAND = draw(Pit, "P", [(2, 0), (4, 0), (4, 2), (2, 2)])
+EXAMPLES = [
+    Example("Ends at the sand", [draw(Chute, "C", [(0, 0), (2, 0)], into="P"), SAND]),
+    Example(
+        "Ends one metre before it",
+        [draw(Chute, "C", [(0, 0), (1, 0)], into="P"), SAND],
+        fails("C/P", mm(1000), at=(1, 0)),
+    ),
+]
+```
+
+The key of a finding now names both ends. With `chute: Chute` alone it is
+`chute.reach/C`, and with `each=Chute.into` it is `chute.reach/C/P`. If you
+change a rule that is in use, raise its version and expect the new keys in
+its examples and in a comparison with an earlier report.
+
+A list such as `each=Frame.posts` gives one check for each post of a frame,
+as in the [tether rule](../tests/plain/rules/post_tether.py).
+
 ## Judge a pair
 
-Use `each=pairs(…)` when the answer belongs to two neighbours. For a
-[frame and one of its linked posts](../tests/plain/rules/post_tether.py), keep
-`each=Frame.posts`. The link supplies the second argument there.
+Use `each=pairs(…)` when the answer belongs to two neighbours that no link joins.
 
 ```python
 from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule

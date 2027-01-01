@@ -298,12 +298,46 @@ fn checked(world: &World, rule: &declare::Rule) -> Result<check::Code, Problem> 
   })?;
   let each = rule.each.iter().zip(&code.judges);
   if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
-    return Err(Problem::new(
-      rule.at,
-      "the function takes other things than `each=` says",
-    ));
+    let text = match (rule.each.as_slice(), code.judges.as_slice()) {
+      ([_], [first, second]) => two_kinds(world, first, second),
+      _ => "the function takes other things than `each=` says".to_owned(),
+    };
+    return Err(Problem::new(rule.at, text));
   }
   Ok(code)
+}
+
+/// What to write if the rule takes two kinds and no link says which two.
+fn two_kinds(world: &World, first: &types::Type, second: &types::Type) -> String {
+  let number = |of: &types::Type| {
+    let is_it = |kind: &world::KindOf| types::Type::Thing(kind.kinds.clone()) == *of;
+    world.kinds.iter().position(is_it)
+  };
+  let (Some(first), Some(second)) = (number(first), number(second)) else {
+    return "the function takes other things than `each=` says".to_owned();
+  };
+  // A rule goes along a link from the kind that declares it, not along its
+  // reverse.
+  let joins = |one: &&world::Property| {
+    one.owner == first && one.reverse_of.is_none() && matches!(one.holds, world::Holds::Links(to, _) if to == second)
+  };
+  let links: Vec<_> = world.properties.iter().filter(joins).collect();
+  let (one, other) = (&world.kinds[first].name, &world.kinds[second].name);
+  if let [link] = links.as_slice() {
+    return format!(
+      "the rule takes {one} and {other}. To judge each {one} with its {other}, write each={one}.{} on @rule",
+      link.name
+    );
+  }
+  let pairs = match world.form {
+    plain::Form::Legacy => String::new(),
+    _ if first == second => format!(", or pairs({one}, within=m(2)) for neighbours"),
+    _ => format!(", or pairs({one}, {other}, within=m(2)) for neighbours"),
+  };
+  format!(
+    "the rule takes {one} and {other}, so @rule needs each=. It takes a link that {one} declares to {other}, such as \
+     each=Chute.into{pairs}"
+  )
 }
 
 fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
