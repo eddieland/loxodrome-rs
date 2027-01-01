@@ -27,8 +27,8 @@ def rows(count: int, size: int) -> dict[str, Any]:
     }
 
 
-def arrow(count: int, size: int) -> Any:
-    """The same beams as native GeoArrow."""
+def arrow(count: int, size: int, name: str = "swing") -> Any:
+    """Native GeoArrow points for posts and lines for slides or swings."""
     import numpy as np
 
     pa = import_module("pyarrow")
@@ -36,65 +36,78 @@ def arrow(count: int, size: int) -> Any:
     lat = np.repeat((np.arange(count) + 10_000_000_000) / 1e9, size)
     lon = np.tile((np.arange(size) * 5000 + 20_000_000_000) / 1e9, count)
     positions = pa.StructArray.from_arrays([lon, lat], fields=[pa.field(k, pa.float64(), nullable=False) for k in "xy"])
-    lines = pa.ListArray.from_arrays(
-        np.arange(count + 1, dtype="int32") * size,
-        positions,
-        type=pa.list_(pa.field("vertices", positions.type, nullable=False)),
+    if name == "post":
+        if size != 1:
+            raise ValueError("A post needs one vertex.")
+        geometry, encoding = positions, "point"
+    else:
+        geometry = pa.ListArray.from_arrays(
+            np.arange(count + 1, dtype="int32") * size,
+            positions,
+            type=pa.list_(pa.field("vertices", positions.type, nullable=False)),
+        )
+        encoding = "linestring"
+    data = pa.table({"id": np.arange(count)})
+    if name == "swing":
+        data = data.append_column("seats", pa.array(np.full(count, 2)))
+    field = pa.field(
+        "geometry",
+        geometry.type,
+        metadata={"ARROW:extension:name": f"geoarrow.{encoding}", "ARROW:extension:metadata": '{"crs":"OGC:CRS84"}'},
     )
-    data = pa.table({"id": np.arange(count), "seats": np.full(count, 2), "geometry": lines})
-    return data.set_column(
-        2,
-        pa.field(
-            "geometry",
-            lines.type,
-            metadata={"ARROW:extension:name": "geoarrow.linestring", "ARROW:extension:metadata": '{"crs":"OGC:CRS84"}'},
-        ),
-        lines,
-    )
+    return data.append_column(field, geometry)
 
 
 def via_rows(schema: Schema, data: Any) -> Map:
     """What if we passed the same checked coordinates and seats to Map.of_rows?"""
     from loxodrome.ext.tables import Table, _read
 
-    batch = _read(schema, schema.kinds[0], Table(data), set())
+    batch = _read(schema, schema.kinds[0], Table(data), {}, None)
     positions = batch.positions
     assert positions is not None
     [(_, seats)] = batch.numbers
     supplied = []
     for i, key in enumerate(batch.ids):
         first, last = positions.starts[i : i + 2]
-        at = list(zip(positions.lat[first:last].tolist(), positions.lon[first:last].tolist()))
-        supplied.append({"id": key, "seats": seats[i], "at": at})
-    return Map.of_rows(schema, {"swing": supplied})
+        at = list(zip(positions.lon[first:last].tolist(), positions.lat[first:last].tolist()))
+        supplied.append({"id": key, "seats": seats[i], "geometry": at})
+    return Map.of_rows(schema, {"crs": "OGC:CRS84", "swing": supplied})
+
+
+def direct(schema: Schema, name: str, data: Any) -> Map:
+    """Use the strict table reader with a single kind."""
+    from loxodrome.ext.tables import open_map
+
+    return open_map(schema, **{name: data})
 
 
 def main(method: str, count: int, size: int) -> None:
     """Time input through a connected map, excluding generation and verification."""
-    schema = schema_at(Path("example/playground"))
+    name = method if method in ("post", "slide") else "swing"
+    schema = schema_at(Path("example/playground" if name == "swing" else "tests/park"))
+    kind = next(i for i, k in enumerate(schema.kinds) if k.table == name)
     if method == "rows":
         data = rows(count, size)
         Map.of_rows(schema, rows(1, size)).close()
     else:
-        from loxodrome.ext.tables import open_map
-
-        data = arrow(count, size)
-        open_map(schema, swing=data.slice(0, 1)).close()
+        data = arrow(count, size, name)
+        direct(schema, name, data.slice(0, 1)).close()
     start = perf_counter()
     if method == "rows":
         m = Map.of_rows(schema, data)
     elif method == "via":
         m = via_rows(schema, data)
-    elif method == "direct":
-        m = open_map(schema, swing=data)
+    elif method in ("direct", "post", "slide"):
+        m = direct(schema, name, data)
     else:
-        raise ValueError("choose rows, via or direct")
+        raise ValueError("choose rows, via, direct, post or slide")
     elapsed = perf_counter() - start
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-    assert not m.problems and len(core.things(0)) == count
+    assert not m.findings and len(core.things(kind)) == count
     for i in (0, count // 2, count - 1):
         assert core.id_of(i) == str(i) and core.position_count(i) == size
-        assert core.number_of(i, schema.property(schema.kinds[0], "seats").number) == 2
+        if name == "swing":
+            assert core.number_of(i, schema.property(schema.kinds[kind], "seats").number) == 2
         p = core.place_on(i, -1)
         assert (
             core.place_lat_ndeg(p) == 10_000_000_000 + i

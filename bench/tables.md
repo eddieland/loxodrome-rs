@@ -2,6 +2,40 @@
 
 The first working reader checked each column and then made Python dictionaries for `Map.of_rows`. With 1,000,000 lines of 24 vertices this took 41.67 seconds and 8,768 MiB in one run. Opening prepared rows alone took 19.55 seconds and 8,594 MiB. That made it worth trying the engine's existing `Batch` interface in [a separate change](../python/src/columns.rs).
 
+## Opening park tables in chunks
+
+The park has one table per run, with integer ids and native GeoArrow
+coordinates in separate X and Y arrays. Each slide has 64 vertices.
+The timer covers strict `open_map` through link checking.
+
+| Input | Time before | Peak before | Time after | Peak after |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000,000 posts | 2.3660 s | 483 MiB | 1.8770 s | 303 MiB |
+| 100,000 slides | 1.0699 s | 781 MiB | 0.4985 s | 451 MiB |
+
+These are medians from five fresh processes per input and version.
+The highest peak for posts fell from 484 to 306 MiB and for slides from
+782 to 451 MiB. Each pair compared `34ccfbbf` with `adecb85`, alternating
+which version ran first. The timer excludes
+input generation, a one-row warm-up and checks of the row count, ids,
+vertices and final positions. Peak RSS includes the input and imports.
+Both builds used the pinned Rust nightly in release mode on Linux x86-64
+with four CPUs, Python 3.12.14, PyArrow 27.0.0 and NumPy 2.5.5.
+
+The slides contain 6.4 million vertices. A copy of both coordinate arrays
+alone takes about 98 MiB. The reader now converts at most 8,192 drawings
+at a time and can read a single Arrow chunk directly. It still keeps
+the input table, ids and property columns. For posts it also saves a
+copy of each id and a column of missing age groups.
+
+Use the same [benchmark](tables.py) with each build. Repeat each command
+in a fresh process.
+
+```bash
+.venv/bin/python -m bench.tables post 1000000 1
+.venv/bin/python -m bench.tables slide 100000 64
+```
+
 ## What changed
 
 The [reader](../loxodrome/src/loxodrome/ext/tables.py) keeps coordinate arrays and row offsets, validates properties and passes typed columns to Python's native module. The binding copies the buffers into batches and runs the same shape and link checks as the row reader. The engine owns its data after opening. No Arrow dependency enters Rust, the rule language or other hosts.
