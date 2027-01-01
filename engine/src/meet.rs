@@ -249,8 +249,25 @@ fn runs_back([ax, ay]: [i128; 2], [bx, by]: [i128; 2], tolerance_um: i128) -> bo
   // they share counts. Require more than a step of overlap before
   // allowing a step sideways. Exact returns count at any length.
   let longer2 = (ax * ax + ay * ay).max(bx * bx + by * by);
-  let limit2 = tolerance_um * tolerance_um * longer2;
-  cross * cross <= limit2 && (-along > bound || along * along > limit2)
+  let limit2 = (tolerance_um * tolerance_um).checked_mul(longer2);
+  // On a flat plane with counts of more than 162 m these squares do not fit.
+  let is_short = |length: i128| match (length.checked_mul(length), limit2) {
+    (Some(square), Some(limit2)) => square <= limit2,
+    _ => is_at_most(length.abs(), tolerance_um, longer2),
+  };
+  is_short(cross) && (-along > bound || !is_short(along))
+}
+
+/// Whether `value` is at most `times` × √`square`, without squaring `value`.
+/// Take out whole multiples of `times` and compare squares of what is left.
+/// Use `times` up to 2³⁵ and `square` up to 2⁷².
+#[cold]
+fn is_at_most(value: i128, times: i128, square: i128) -> bool {
+  let (whole, rest) = (value / times, value % times);
+  let left = square - whole * whole;
+  // (whole + rest / times)² ≤ square. The left side adds at most
+  // 2 × whole + 1 to whole².
+  left > 2 * whole || left >= 0 && rest * (2 * whole * times + rest) <= left * times * times
 }
 
 #[cfg(test)]
@@ -344,6 +361,43 @@ mod tests {
     let far = 20_000_000_000;
     assert_eq!(meet_itself(&[[0, 0], [far, 0], [1, 100]], false), turn);
     assert_eq!(meet_itself(&[[0, 0], [far, 0], [1, far - 1]], false), []);
+  }
+
+  #[test]
+  fn a_coarse_grid_compares_squares_that_do_not_fit() {
+    // Small numbers, where the squares say it too.
+    for value in 0..60 {
+      for times in 1..12 {
+        for square in 0..40 {
+          let expected = value * value <= times * times * square;
+          assert_eq!(is_at_most(value, times, square), expected, "{value} {times} {square}");
+        }
+      }
+    }
+    // The largest allowance and edge. One less on either side tells.
+    let times = 28_284_271_249;
+    let length = 56_568_542_494;
+    assert!(is_at_most(times * length, times, length * length));
+    assert!(!is_at_most(times * length + 1, times, length * length));
+    assert!(!is_at_most(times * length, times, length * length - 1));
+    // The same drawing in metres and in counts of 1 km, whose squares do
+    // not fit. Both sides of the limit, and of the shared run.
+    for scale in [1_000, 1_000_000_000] {
+      let line = |points: [[i64; 2]; 3]| points.map(|point| point.map(|n| n * scale));
+      let turns = |points, allowed: i128| meet_itself_within(&line(points), false, allowed * i128::from(scale));
+      let found = [(0, 1, 1)];
+      assert_eq!(turns([[0, 0], [20, 0], [2, 3]], 3), found);
+      assert_eq!(turns([[0, 0], [20, 0], [2, 4]], 3), []);
+      assert_eq!(turns([[2, -3], [20, 0], [0, 0]], 3), found);
+      assert_eq!(turns([[0, 0], [20, 0], [17, 1]], 3), []);
+      assert_eq!(turns([[0, 0], [20, 0], [16, 1]], 3), found);
+    }
+    // Edges of 40 km on the coarsest grid.
+    let count = 20_000_000_000;
+    assert_eq!(
+      meet_itself_within(&[[-count, 0], [count, 0], [0, count]], false, times),
+      []
+    );
   }
 
   #[test]

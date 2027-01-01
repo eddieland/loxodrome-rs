@@ -101,7 +101,7 @@ fn degrees([from, to]: [PlanePoint; 2]) -> Option<f64> {
 
 #[doc = include_str!("docs/geometry-direction_deg.md")]
 pub fn direction_deg(place: &Place, towards: &Place) -> Known<Option<f64>> {
-  if chord_m(place.ecef, towards.ecef) > Space::MAX_EXTENT_M {
+  if place.space.is_beyond(place.ecef, towards.ecef, Space::MAX_EXTENT_M) {
     return Err(TooShort(towards.thing));
   }
   let north = place.space.plane(place.position);
@@ -128,7 +128,7 @@ pub(crate) fn vertex_turn_deg(map: &Map, line: Thing, at: &Place) -> Known<Optio
   let origin = frame.project(at.ecef);
   let bearing = |j: usize| {
     let other = map.ecef(line)[j];
-    if chord_m(at.ecef, other) > Space::MAX_EXTENT_M {
+    if at.space.is_beyond(at.ecef, other, Space::MAX_EXTENT_M) {
       return Err(short);
     }
     degrees([origin, frame.project(other)]).ok_or(short)
@@ -170,7 +170,7 @@ pub fn left_of(home: &Home, begin: &Place, end: &Place, place: &Place) -> Known<
     return Ok(None);
   }
   for one in [end, place] {
-    if chord_m(begin.ecef, one.ecef) > Space::MAX_EXTENT_M {
+    if begin.space.is_beyond(begin.ecef, one.ecef, Space::MAX_EXTENT_M) {
       return Err(TooShort(one.thing));
     }
   }
@@ -203,7 +203,7 @@ fn distance(map: &Map, home: &Home, from: &Place, other: Thing, what: Distance) 
     // to it.
     return Ok(0.);
   }
-  let far = chord_m(from.ecef, first) > Space::MAX_EXTENT_M;
+  let far = map.space().is_beyond(from.ecef, first, Space::MAX_EXTENT_M);
   if far && !candidate(positions, target, Space::MAX_EXTENT_M) {
     return Err(TooShort(other));
   }
@@ -254,7 +254,7 @@ pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<
   let first = map.ecef(one).first().ok_or(TooShort(one))?;
   let second = map.ecef(other).first().ok_or(TooShort(other))?;
   // Neither reaches farther than this from its first position.
-  if chord_m(*first, *second) > 2.0 * Space::MAX_EXTENT_M {
+  if map.space().is_beyond(*first, *second, 2.0 * Space::MAX_EXTENT_M) {
     return Ok(Vec::new());
   }
   let frame = home.plane_from(&Place::vertex(map, one, 0));

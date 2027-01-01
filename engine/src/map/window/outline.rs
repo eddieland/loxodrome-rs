@@ -31,7 +31,7 @@ impl Outline {
     }
     let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
     let positions = project(space, &lat, &lon)?;
-    check_shape(Shape::Area, &positions, Space::MAX_CORNER_M)?;
+    check_shape(space, Shape::Area, &positions, Space::MAX_CORNER_M)?;
     let chart = space.chart(GridPosition {
       lat_ndeg: lat[0],
       lon_ndeg: lon[0],

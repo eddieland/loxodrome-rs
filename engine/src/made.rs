@@ -1,7 +1,7 @@
 //! Lines that are not on the map: whoever measures puts places together, such
 //! as several lines as one. They are there until the next judgement.
 
-use crate::frame::{Ecef, chord_m};
+use crate::frame::Ecef;
 use crate::geometry::{Known, TooShort};
 use crate::grid::GridPosition;
 use crate::map::{Map, Thing};
@@ -118,11 +118,12 @@ impl Map {
     });
     let broken = self.broken_sample(place);
     let thing = self.owner(place).unwrap_or(place.thing);
+    let space = self.space();
     let line = self.made.get_mut(line)?;
     if line
       .ecef
       .first()
-      .is_some_and(|&first| chord_m(first, place.ecef) > Space::MAX_EXTENT_M)
+      .is_some_and(|&first| space.is_beyond(first, place.ecef, Space::MAX_EXTENT_M))
     {
       return Some(Err(TooShort(thing)));
     }
