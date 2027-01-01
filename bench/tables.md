@@ -22,7 +22,7 @@ vertices and final positions. Peak RSS includes the input and imports.
 Both builds used the pinned Rust nightly in release mode on Linux x86-64
 with four CPUs, Python 3.12.14, PyArrow 27.0.0 and NumPy 2.5.5.
 
-The slides contain 6.4 million vertices. A copy of both coordinate arrays
+The slides contain 6,400,000 vertices. A copy of both coordinate arrays
 alone takes about 98 MiB. The reader now converts at most 8,192 drawings
 at a time and can read a single Arrow chunk directly. It still keeps
 the input table, ids and property columns. For posts it also saves a

@@ -260,7 +260,7 @@ mod tests {
   fn a_bad_cell_counts_a_shed_rejected_in_an_earlier_frame() {
     let schema = crate::tests::sheds();
     let missing_mowers = b"\x00\x01\0\0\0A\0\0";
-    let mower = b"\x01\x01\0\0\0M";
+    let mower = b"\x01\x01\0\0\0Q";
     let bad_doors = b"\x00\x01\0\0\0B\x03";
     let data = packed(&schema.digest, &[missing_mowers, mower, bad_doors]);
     let why = open(schema, data.as_slice(), || || ()).unwrap_err();
