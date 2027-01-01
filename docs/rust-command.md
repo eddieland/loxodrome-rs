@@ -124,12 +124,12 @@ sort in an unusual way and rules that share an id. It also makes command lines
 at random and compares how they end. `LOX_FOLDERS=400` runs more of them than
 the 24 of each kind in CI.
 
-[`tests/test_rust_left.py`](../tests/test_rust_left.py) puts each pair of 30
+[`tests/test_rust_left.py`](../tests/test_rust_left.py) puts each pair of 31
 kinds of entries into a folder, such as a source without its module, an old
 module and a link to nothing. For `judge`, `report`, `find` and `explain` in
 both programs it asks one question: is every file either judged or named, and
 no other one? What was judged it reads from the digests and the files in the
-answer. CI takes every ninth of the 465 folders, and `LOX_FOLDERS_SHARE=1` all
+answer. CI takes every ninth of the 496 folders, and `LOX_FOLDERS_SHARE=1` all
 of them.
 
 `lox` accepts modules in `rules/` for the four commands below, so both run

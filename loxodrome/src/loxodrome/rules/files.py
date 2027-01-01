@@ -88,9 +88,8 @@ class Files:
             forms = [file.with_suffix(ending) for ending in (*SOURCES, MODULE)]
             own = next((answers[_place(form)] for form in forms if _place(form) in answers), None)
             name = ids[file]
-            try:
-                text = file.read_bytes()
-            except OSError:
+            text = _read(file)
+            if text is None:
                 left[file] = "cannot be read"
                 continue
             if name is None and file.suffix in (".rs", ".ts"):
@@ -115,14 +114,24 @@ class Files:
 
 def module_id(file: Path) -> str | None:
     """The id that a module says, or an empty one if it holds measurements. None if nobody can tell."""
+    module = _read(file)
+    if module is None:
+        return None
     try:
-        module = file.read_bytes()
         if core.measures_in(module)[1]:
             return ""
         name = json.loads(core.rule_section(module))["rule"]["id"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
     return name if isinstance(name, str) else None
+
+
+def _read(file: Path) -> bytes | None:
+    try:
+        # Never wait for a pipe.
+        return file.read_bytes() if file.is_file() else None
+    except OSError:
+        return None
 
 
 def _place(file: Path) -> Path:

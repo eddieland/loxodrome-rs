@@ -52,7 +52,7 @@ MAP = (
 )
 
 #: What the files of one name are. `fill` and `other` are rules, and `foreign` is a source that only a module can say
-#: something about. Nobody can load what is `broken`, and nobody can read what is `gone` or a `folder`.
+#: something about. Nobody can load what is `broken`, and nobody can read what is `gone`, a `folder` or a `pipe`.
 KINDS = {
     "source": {"py": "fill"},
     "other source": {"py": "other"},
@@ -62,6 +62,7 @@ KINDS = {
     "typescript": {"ts": "foreign"},
     "rust": {"rs": "foreign"},
     "typescript gone": {"ts": "gone"},
+    "typescript, pipe": {"ts": "pipe"},
     "rust folder": {"rs": "folder"},
     "module": {"wasm": "fill"},
     "other module": {"wasm": "other"},
@@ -147,6 +148,8 @@ def _place(root: Path, kinds: tuple[str, ...], built: dict[str, tuple[str, bytes
                 file.symlink_to("nowhere")
             elif what == "folder":
                 file.mkdir()
+            elif what == "pipe":
+                os.mkfifo(file)
             elif what == "foreign":
                 file.write_text("")
             elif what == "measurements":
