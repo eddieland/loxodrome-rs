@@ -10,6 +10,7 @@ names the limit and chooses how to compare it.
 
 ```python
 @rule("post.tether", version=1, each=Frame.posts, limit=AtMost("max_tether_mm", Length, exact=True))
+def post_tether(frame: Frame, post: Post) -> Measured: ...
 ```
 
 Python, Rust and TypeScript all use [post_tether.toml](../tests/park/rules/post_tether.toml)
@@ -34,6 +35,7 @@ For Python alone, the same rule can say
         "max_tether_mm", Length, exact=True, value=1500, range=(1000, 2000), why="The tether must reach the post"
     ),
 )
+def post_tether(frame: Frame, post: Post) -> Measured: ...
 ```
 
 Keep all defaults in one place. Even an empty file alongside decorator

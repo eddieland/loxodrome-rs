@@ -41,13 +41,12 @@ pub struct Answer {
 
 impl Answer {
   /// Print it on one line, with the slice of each list that `page` asks for.
-  pub fn print(&mut self, command: &str, page: Option<(usize, usize)>) -> io::Result<()> {
+  pub fn print(&mut self, out: &mut dyn Write, command: &str, page: Option<(usize, usize)>) -> io::Result<()> {
     let cli = self.metadata(command, page);
-    let mut out = io::stdout().lock();
     if let Some(mut report) = self.spilled.take() {
       write!(out, "{{\"cli\":{},", spelling::json(&cli, true))?;
       report.seek(SeekFrom::Start(1))?;
-      io::copy(&mut report, &mut out)?;
+      io::copy(&mut report, out)?;
     } else {
       let mut all = Map::from_iter([("cli".to_owned(), cli)]);
       all.append(&mut self.data);

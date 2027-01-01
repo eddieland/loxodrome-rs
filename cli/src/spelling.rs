@@ -5,7 +5,7 @@ use std::{fs, io};
 
 use serde_json::Value;
 
-use crate::Failure;
+use crate::outcome::Failure;
 
 /// Compact JSON on one line. `ascii` escapes every other letter.
 pub fn json(value: &Value, ascii: bool) -> String {

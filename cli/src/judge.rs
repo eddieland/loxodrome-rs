@@ -1,6 +1,6 @@
 //! `judge`: pass a folder of compiled rules to the host.
 
-use std::env::{temp_dir, var_os};
+use std::env::temp_dir;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,9 +14,10 @@ use serde_json::{Map, Value};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure};
+use crate::outside::{Env, Outside};
 use crate::schemas::beside;
 use crate::spelling::{path, shell};
-use crate::{Done, Failure};
 
 /// Files and switches of one call, checked in the order of the Python command.
 struct Call {
@@ -36,7 +37,7 @@ struct Call {
   aside: Vec<Value>,
 }
 
-pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
+pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result<Done, Failure> {
   let word = |name: &str| given.get_one::<String>(name).map(String::as_str);
   let (keep, spill) = (word("keep").map(path), word("spill").map(path));
   if keep.is_some() && spill.is_some() {
@@ -57,7 +58,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if let Some(file) = &budgets {
     loxodrome_schema::budgets(file)?;
   }
-  let aside = folder.set_aside();
+  let aside = folder.set_aside(outside);
   if keep.is_some() && !aside.is_empty() {
     let why = "Cannot keep an incomplete build. Correct the sources above first.";
     return Err(why.to_owned().into());
@@ -78,8 +79,8 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     folder,
   };
   let done = match &keep {
-    Some(file) => call.keep(file)?,
-    None => call.judge(spill.as_deref())?,
+    Some(file) => call.keep(file, outside)?,
+    None => call.judge(spill.as_deref(), outside)?,
   };
   let Done::Answer(mut answer) = done else {
     return Ok(done);
@@ -111,7 +112,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
 }
 
 impl Call {
-  fn judge(&self, spill: Option<&str>) -> Result<Done, Failure> {
+  fn judge(&self, spill: Option<&str>, outside: &mut Outside) -> Result<Done, Failure> {
     let mut flags = Vec::new();
     for (option, value) in [
       ("--budgets", self.budgets.as_deref()),
@@ -153,19 +154,19 @@ impl Call {
           Failure::Output(error)
         }
       };
-      let mut out = io::BufWriter::new(io::stdout().lock());
+      let mut out = io::BufWriter::new(&mut *outside.stdout);
       said.write(&mut out).and_then(|()| out.flush()).map_err(unfinished)?;
       None
     } else if spill.is_some() {
       // Check the entire document before publishing a single byte.
-      let (file, summary) = on_disk(|file| said.write(io::BufWriter::new(file)))?;
+      let (file, summary) = on_disk(outside.env, |file| said.write(io::BufWriter::new(file)))?;
       spilled = Some(file);
       Some(summary)
     } else {
       Some(said.into_report())
     };
     if let Some(hint) = hint {
-      eprintln!("{hint}");
+      outside.warn(format_args!("{hint}\n"));
     }
     Ok(match data {
       None => Done::Printed(status),
@@ -179,7 +180,7 @@ impl Call {
   }
 
   /// Judge and save the very same bytes.
-  fn keep(&self, file: &str) -> Result<Done, Failure> {
+  fn keep(&self, file: &str, outside: &mut Outside) -> Result<Done, Failure> {
     let given = [Some(&self.map), self.profile.as_ref()];
     self.folder.separate(file, &given, "kept run")?;
     let read = |name: &str| fs::read_to_string(name).map_err(|error| Failure::file(&error, name));
@@ -219,10 +220,10 @@ impl Call {
     }
     if self.text && status == 3 {
       let why = run.report["problems"][0]["text"].as_str().unwrap_or_default();
-      eprintln!("{}: {why}", self.map);
+      outside.warn(format_args!("{}: {why}\n", self.map));
       return Ok(Done::Printed(status));
     }
-    let mut out = io::stdout().lock();
+    let out = &mut *outside.stdout;
     if self.text {
       for name in &run.unmeasured {
         writeln!(
@@ -250,8 +251,8 @@ fn fields(report: Value) -> Map<String, Value> {
 
 /// Write a report to a file that has no name when this returns, and read back
 /// what the envelope needs of it.
-fn on_disk(write: impl FnOnce(&File) -> io::Result<()>) -> Result<(File, Value), Failure> {
-  let (name, file) = scratch()?;
+fn on_disk(env: Env, write: impl FnOnce(&File) -> io::Result<()>) -> Result<(File, Value), Failure> {
+  let (name, file) = scratch(env)?;
   let summary = write(&file)
     .map_err(|error| format!("cannot finish report: {error}"))
     .and_then(|()| spill_summary(&name.to_string_lossy()));
@@ -260,8 +261,8 @@ fn on_disk(write: impl FnOnce(&File) -> io::Result<()>) -> Result<(File, Value),
 }
 
 /// A new file in the first folder that takes one, tried in the order of Python.
-fn scratch() -> Result<(PathBuf, File), String> {
-  let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(var_os);
+fn scratch(env: Env) -> Result<(PathBuf, File), String> {
+  let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(env);
   let named = named.filter(|name| !name.is_empty()).map(PathBuf::from);
   let usual = [
     temp_dir(),

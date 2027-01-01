@@ -241,9 +241,14 @@ def {name}(post: Post, cap: AtMost[int] = limit({value}, why="Only one")) -> Res
 @pytest.mark.parametrize("start", ['@rule("chute.run"', '@rule("chute.reach"'])
 def test_guide_examples(tmp_path: Path, start: str) -> None:
     guide = Path("docs/plain-checks.md").read_text()
-    source = next(one for one in guide.split("```python\n") if start in one).split("```")[0]
+    blocks = [block.split("```")[0] for block in guide.split("```python\n")]
+    at = next(at for at, block in enumerate(blocks) if start in block)
+    source = blocks[at]
+    if "EXAMPLES" not in source:
+        # The examples are in the next block. The sentence between them names these imports.
+        source = f"from loxodrome.rules import Example, draw, fails, no_verdict\n{source}{blocks[at + 1]}"
     rule, wasm = compile_rule(tmp_path, source)
-    assert not check(SCHEMA, rule)
+    assert rule.examples and not check(SCHEMA, rule)
     host = core.WatchRule(SCHEMA.layout, wasm, [], 1)
     host.lay(SCHEMA.layout, "", "")
     assert host.check(SCHEMA.layout, core.rule_section(wasm)) == [(e.name, []) for e in rule.examples]

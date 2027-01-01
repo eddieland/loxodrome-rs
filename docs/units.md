@@ -80,8 +80,33 @@ For a one-metre-wide chute and a two-second ride, check the grade,
 plan area and average speed. A missing height leaves a gap.
 
 ```python
-from loxodrome.rules import AreaSize, AtLeast, AtMost, Drawn, Example, Gap, Result, Skip, Slope, Speed
-from loxodrome.rules import check, dm2, draw, fails, height_at, limit, m, m2, m_per_s, mm, pct, rule, s, slope
+from loxodrome.rules import (
+    AreaSize,
+    AtLeast,
+    AtMost,
+    Drawn,
+    Example,
+    Gap,
+    Result,
+    Skip,
+    Slope,
+    Speed,
+    check,
+    dm2,
+    draw,
+    fails,
+    height_at,
+    limit,
+    m,
+    m2,
+    m_per_s,
+    mm,
+    pct,
+    rule,
+    s,
+    slope,
+)
+
 from tests.park.kinds import Chute
 
 
