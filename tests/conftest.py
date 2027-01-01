@@ -1,12 +1,16 @@
 """The host running pytest can itself be a coding agent."""
 
 import os
+import signal
 import subprocess
 from contextlib import chdir
 from pathlib import Path
 
 import pytest
 from loxodrome.rules.load import schema_at
+
+# A script that starts pytest with & has Ctrl-C ignored, and each command of a test would inherit that.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 @pytest.hookimpl(tryfirst=True)

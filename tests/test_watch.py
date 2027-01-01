@@ -612,4 +612,6 @@ def languages() -> None:
 
 
 if __name__ == "__main__":
+    # As in conftest.py, for a script that starts this with &.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     languages()
