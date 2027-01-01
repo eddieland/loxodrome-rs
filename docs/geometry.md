@@ -520,6 +520,40 @@ The same questions work on signed `height_above(a, b)` and on `heights(a)`. For 
 
 See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [TypeScript](../tests/park/rules/post_passage.ts) and [Rust](../tests/park/rules/post_passage.rs). [How the engine measures](wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
 
+### How often does a stream widen and narrow?
+
+Walk the left bank of a park stream. Widths of 800, 920, 890, 1050 and
+850 mm give two swings at 100 mm. The stream widens by 250 mm, then
+narrows by 200 mm. The 30 mm dip does not split the climb.
+
+```python
+from loxodrome.rules import Measured, Profile, m, mm
+
+
+def first_narrowing(width: Profile) -> Measured:
+    """Pin the first narrowing of 200 mm or more in at most a meter."""
+    for swing in width.swings(at_least=mm(100)):
+        if swing.change <= mm(-200) and swing.length <= m(1):
+            return Measured(abs(swing.change)).at(swing.start.at).show(to=swing.end.at)
+    return Measured.nothing()
+```
+
+For `width = nearest_gap(stream.left, stream.right)`, use
+`len(width.swings(at_least=mm(100)))` to count both directions.
+Count just the positive changes for the number of widenings.
+A steady taper can give one swing. A swing ends at its extreme once the
+value comes back by **at least** the limit. Keep the final qualifying move
+too. Smaller moves at either end drop out. Give a positive finite length.
+
+On an exactly level stretch, leave at the last tied reading and arrive at
+the first. Even 1 µm of rounding noise can break a tie, move a pin across
+the stretch and change the length. Use the readings as they stand. There
+is no extra tolerance at the limit either.
+
+The loop pins a sudden narrowing on the first bank. A swing's average can
+hide a steeper part. For taper use `width.max_rate()` for the greatest
+absolute rate and `width.rate_at(m(2))` for the signed rate at 2 m.
+
 ### How far does a chute fall over exactly 5 m?
 
 **Over** compares ends exactly 5 m apart, while **within** counts any shorter drop too.

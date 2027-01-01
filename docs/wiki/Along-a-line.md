@@ -81,6 +81,16 @@ Between consecutive breaks the displacement is **a + t d** for *t* from 0 to 1. 
 
 ## What gets reused
 
+The rule libraries find swings in one pass over the walk. Each clipped
+piece has affine height or a gap equal to the norm of an affine vector.
+The norm is convex, so its only possible interior turn is a minimum,
+including a crossing at zero. The walk includes that foot and both ends
+of each piece. This includes the ends of a section and every switch of
+nearest target, where the lower envelope can have a peak. The scan is
+exact for those readings. It compares unrounded values, so even a tiny
+difference can break a tie. Keep the first and last visit to each extreme
+to end one swing early and start the next late.
+
 A profile belongs to one judgement. All input lines count as reads for edits. Sections share the same edges, retaining the line, index and direction for each witness. A spot uses binary search. One walk gives the extremes, mean and largest absolute rate. Later questions use that summary. A new threshold or a request for all readings walks the selected pieces again.
 
 A repeat of the last whole profile on unchanged map lines reuses it when the field and both lists match. Keep the profile to reuse it across other calls. A line made by a measurement can grow, so asking anew always rebuilds it.
