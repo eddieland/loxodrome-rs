@@ -1075,16 +1075,6 @@ impl Map {
         self.add_drawings(batch, offset, positions(index, 0..count)?)?;
         continue;
       }
-      // As in an unsplit table, allocate row numbers before any link targets.
-      if batch
-        .cells
-        .iter()
-        .any(|(_, c)| matches!(c, Cells::Links(_, ids) if !ids.is_empty()))
-      {
-        for id in &batch.ids {
-          self.thing(id);
-        }
-      }
       for start in (0..count).step_by(size) {
         let range = start..(start + size).min(count);
         let chunk = batch.chunk(range.clone());
