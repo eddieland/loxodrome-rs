@@ -42,8 +42,8 @@ def compare(active: Record, candidate: Record, *, measures: bool = True) -> Reco
             alone = not any(item.get("limit", {}).get("alternatives") for item in before)
             built = measures and modules[0].get(rule) and modules[0][rule] == modules[1].get(rule)
             if change == "same" and not (alone or built):
-                change = "review"
-            if change == "review":
+                change = "unclear"
+            if change == "unclear":
                 incomplete = True
             if change:
                 changes.append(dict(key=key, trial=trial, change=change, active=before, candidate=after))
@@ -84,14 +84,14 @@ def _change(before: list[Record], after: list[Record]) -> str | None:
             return "gap"
         if states == {"skipped"}:
             return "skipped"
-        return "same" if states == {"finding"} else "review"
+        return "same" if states == {"finding"} else "unclear"
     if after and after[0]["state"] == "stopped":
         return "stopped"
     if not after or len(after) > 1 or len(before) > 1:
-        return "review"
+        return "unclear"
     new = after[0]["state"]
     if before and before[0].get("count") != after[0]["count"]:
-        return "review"
+        return "unclear"
     if new == "gap":
         return "gap"
     if new == "skipped":
@@ -99,4 +99,4 @@ def _change(before: list[Record], after: list[Record]) -> str | None:
     was_finding = bool(before) and before[0]["state"] == "finding"
     if new == "finding":
         return "changed" if was_finding else "new"
-    return "gone" if was_finding else "review"
+    return "gone" if was_finding else "unclear"

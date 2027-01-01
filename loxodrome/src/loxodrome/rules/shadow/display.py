@@ -7,8 +7,8 @@ from collections.abc import Iterator
 
 from .compare import Record
 
+#: What the help and the page say of each change.
 WORDS = """\
-Each line is a change, a key, then the active and the candidate side.
   new      only the candidate has this finding
   changed  both have it, with another reading, limit, severity or reason
   same     both have it, with the same reading and limit
@@ -16,10 +16,10 @@ Each line is a change, a key, then the active and the candidate side.
   gap      the candidate lacks a value and cannot decide
   skipped  the candidate gives a reason not to compare
   stopped  the rule of the candidate stopped or did not build
-  review   the reports cannot tell. A side has no record, the counts differ,
+  unclear  the reports cannot tell. A side has no record, the counts differ,
            or a second limit broke, whose reading no report has
 What passes on both sides has no line.
-  incomplete  either side has a gap, skip, stop, missing table, or a review"""
+  incomplete  either side has a gap, skip, stop, missing table or an unclear key"""
 
 
 def lines(result: Record, status: int) -> Iterator[str]:

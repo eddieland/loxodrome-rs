@@ -10,7 +10,7 @@ from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.report import _hash
 
 from .compare import Record
-from .display import labels, notices
+from .display import WORDS, labels, notices
 
 
 def page(result: Record, name: str, status: int) -> str:
@@ -46,6 +46,7 @@ img-src data:; style-src {_hash(style)}">
         body.extend(_row(row) for row in result["changes"])
     else:
         body.append("<p>No keyed comparisons to list. Matching passes are omitted.</p>")
+    body.append(f"<h2>What the words say</h2><pre>{escape(WORDS)}</pre>")
     body.append('<h2>Rule builds</h2><div class="sides">')
     for role in ("active", "candidate"):
         body.append(f"<section><h3>{role.title()}</h3>")

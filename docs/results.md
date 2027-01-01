@@ -61,7 +61,7 @@ A setup error in either folder gives 2. Check `incomplete` even on exit 0.
 Read `active` and `candidate` for both full reports, including `builds`,
 `tried` and each judge's `cli.exit`. The command records passes and skips.
 It reads the original map once and keeps both reports in memory.
-Use `--html FILE` (also `--out FILE`) for a printable offline page.
+Use `--html FILE` for a printable offline page.
 Open a key to see the observations side by side, including pins and
 witnesses. The page can contain private map data.
 
@@ -76,10 +76,11 @@ lox shadow example/park new/example/park --map park.json
 ```
 
 A copy beside the original, such as `example/candidate/`, has to write its own
-name in all of its imports. Exit 2 names an import that still leads elsewhere.
+name in all of its imports. Exit 2 names an import that still leads elsewhere,
+or a file that Python took from the other side.
 
 In `changes` look up the whole escaped `key` and the `trial` flag.
-[`lox help shadow`](command.md) explains each word.
+[`lox help shadow`](command.md) and the page explain each word.
 Each side gives the observations with their counts. A version bump alone
 leaves a finding `same`. A different reading, limit, reason or other evidence
 makes it `changed`. A candidate finding can be `new` even when both totals
@@ -87,7 +88,7 @@ agree. Only matching recorded passes make a finding `gone`. They show what
 the candidate decided about the same park. Nothing on the map moved.
 
 A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
-`review` when a key disappears or repetitions cannot be paired safely.
+`unclear` when a key disappears or repetitions cannot be paired safely.
 It also marks an equal finding that [may break a second limit](#which-limit-broke).
 A report has only the name of that limit, so its reading or value could differ.
 Only if both sides have the same compiled module is such a finding `same`.

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 from loxodrome import output
@@ -16,15 +17,19 @@ from loxodrome.rules.errors import SchemaError
 from .compare import Record
 
 _KINDS = re.compile(rb"(?m)^\s*(?:from|import)\s+((?:\w+\.)*)kinds\b")
+_TAKEN = (
+    "Python took {name} from another folder. Give {use} a file of its own for it, with every __init__.py above, "
+    "or take the other folder out of Python's path."
+)
 
 
 def judge(folder: Path, other: Path, snapshot: Path) -> Record:
     """The full report of a folder. It is refused if it would run files of the other one."""
-    root, home = _root(folder), folder.resolve()
+    root, home, elsewhere = _root(folder), folder.resolve(), _root(other)
     # Two folders below one root could share a file, and then neither side says whose it is.
-    inside = home if root == _root(other) else root
+    inside = home if root == elsewhere else root
     command = [sys.executable, "-c", f"from {__name__} import main; main()"]
-    places = [home.relative_to(root), inside, other.resolve(), snapshot]
+    places = [home.relative_to(root), inside, other.resolve(), elsewhere, snapshot]
     child = subprocess.run([*command, *map(str, places)], cwd=root, stdout=subprocess.PIPE)
     if child.returncode == 130:
         raise KeyboardInterrupt
@@ -70,12 +75,12 @@ def main() -> None:
     """Judge as `lox judge` does, in the folder where the imports begin. The last line is the report."""
     from loxodrome.rules.command import run
 
-    use, inside, other, snapshot = map(Path, sys.argv[1:])
+    use, inside, other, elsewhere, snapshot = map(Path, sys.argv[1:])
     status, why = 2, _foreign(use, inside, other)
     if not why:
         flags = ["--record-passes", "--record-skips", f"--map={snapshot}", "--"]
         status = run(["judge", *flags, str(use)], "json", "--json")
-        why = _foreign(use, inside, other)
+        why = _foreign(use, inside, other) or _taken(use, other, elsewhere)
     if why:
         output.emit("judge", 2, {}, issues=[output.problem(why, "Give each side its own files.")])
         status = 2
@@ -97,8 +102,24 @@ def _foreign(use: Path, inside: Path, other: Path) -> str | None:
                 return f"{rule} runs {name}, which is outside {use}. Each side runs only its own files."
             loaded = getattr(sys.modules.get(name), "__file__", None)
             if loaded and Path(loaded).resolve() != real:
-                return (
-                    f"Python took {name} from another folder. Copy every __init__.py above {use} too, "
-                    "or take the other folder out of Python's path."
-                )
+                return _TAKEN.format(name=name, use=use)
+    return None
+
+
+def _taken(use: Path, other: Path, elsewhere: Path) -> str | None:
+    """Whether Python loaded a file of the other side, also one that this side does not have."""
+    home, here = use.resolve(), Path.cwd()
+    # The environment of a project can lie in its folder. What is installed there belongs to neither side.
+    paths = sysconfig.get_paths()
+    installed = [Path(paths[name]).resolve() for name in ("stdlib", "platstdlib", "purelib", "platlib")]
+    for name, module in sorted(sys.modules.items()):
+        file = getattr(module, "__file__", None)
+        if not isinstance(file, str) or name.partition(".")[0] == "loxodrome":
+            continue
+        real = Path(file).resolve()
+        theirs = (real.is_relative_to(other) and not real.is_relative_to(home)) or (
+            real.is_relative_to(elsewhere) and not real.is_relative_to(here)
+        )
+        if theirs and not any(real.is_relative_to(place) for place in installed):
+            return _TAKEN.format(name=name, use=use)
     return None

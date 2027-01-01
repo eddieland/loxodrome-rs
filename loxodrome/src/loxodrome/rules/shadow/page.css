@@ -12,7 +12,7 @@ h3 {font-size:14px}
 p {margin-top:6px}
 small,header code,header+p {font-size:13px;font-weight:400;color:var(--sub)}
 .warning {margin-top:20px;padding:10px 14px;border-left:4px solid var(--warning);background:var(--faint)}
-.issue,.warning,.gap,.review,.skipped {color:var(--warning)}
+.issue,.warning,.gap,.unclear,.skipped {color:var(--warning)}
 .new,.stopped {color:var(--error)}
 .changed {color:var(--pick)}
 .same {color:var(--sub)}

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ def test_repeated_links_need_just_as_many_passes() -> None:
     assert row["change"] == "gone" and row["active"][0]["count"] == 2
     for after in ({}, dict(passed=[KEY]), dict(passed=[KEY, KEY, KEY]), dict(tried=dict(passed=[KEY, KEY]))):
         result = compare(before, after)
-        assert result["incomplete"] and result["changes"][0]["change"] == "review"
+        assert result["incomplete"] and result["changes"][0]["change"] == "unclear"
 
 
 def test_compare_observations_as_a_multiset() -> None:
@@ -41,7 +42,7 @@ def test_compare_observations_as_a_multiset() -> None:
     [row] = compare(before, dict(findings=[other, dict(POST, version=2)]))["changes"]
     assert row["change"] == "same"
     [row] = compare(before, dict(findings=[POST, POST]))["changes"]
-    assert row["change"] == "review"
+    assert row["change"] == "unclear"
     [row] = compare(dict(findings=[POST, POST]), dict(findings=[other, other]))["changes"]
     assert row["change"] == "changed" and row["candidate"][0]["measured"] == 995
     assert row["candidate"][0]["count"] == 2
@@ -122,6 +123,7 @@ def test_active_exit_and_one_snapshot(
 
 
 def test_offline_comparison_escapes_the_evidence_and_prints_coverage() -> None:
+    from loxodrome.rules.shadow.display import WORDS
     from loxodrome.rules.shadow.page import page
 
     key = "post.near/<script>/P"
@@ -144,6 +146,7 @@ def test_offline_comparison_escapes_the_evidence_and_prints_coverage() -> None:
         "missing_tables",
         "123abc",
         "Comparison incomplete",
+        escape(WORDS),
     ):
         assert text in html
 
@@ -200,11 +203,11 @@ def test_a_second_broken_limit_is_never_the_same_unseen() -> None:
     active, candidate = (dict(findings=[TWO], builds=one) for one in builds)
     result = compare(active, candidate)
     [row] = result["changes"]
-    assert row["change"] == "review" and result["incomplete"]
+    assert row["change"] == "unclear" and result["incomplete"]
     assert "max_posts" in label_for(row["candidate"])
     # The same module asks the same of the same map, unless a measurement of the folder differs.
     assert compare(active, active)["changes"][0]["change"] == "same"
-    assert compare(active, active, measures=False)["changes"][0]["change"] == "review"
+    assert compare(active, active, measures=False)["changes"][0]["change"] == "unclear"
 
 
 def test_a_rejected_row_reads_as_judge_says_it() -> None:
@@ -218,8 +221,12 @@ def test_a_rejected_row_reads_as_judge_says_it() -> None:
 @pytest.mark.parametrize("ask", [["shadow", "--help"], ["help", "shadow"]])
 def test_help_explains_each_word(ask: list[str]) -> None:
     text = lox(*ask)
-    for word in ("new", "changed", "same", "gone", "gap", "skipped", "stopped", "review", "incomplete"):
+    for word in ("new", "changed", "same", "gone", "gap", "skipped", "stopped", "unclear", "incomplete"):
         assert f"\n  {word} " in text, word
+
+
+def test_the_page_has_one_option() -> None:
+    assert "Unknown option --out" in lox("shadow", "a", "b", "--map", "m", "--out", "x", "--text", status=2)
 
 
 def lox(*args: str, status: int = 0, folder: Path | None = None, **env: str) -> str:
@@ -291,6 +298,40 @@ def test_python_cannot_take_a_side_from_an_installed_project(park: Path) -> None
     assert "two/example/playground: Python took example.playground" in text and "__init__.py" in text
 
 
+@pytest.mark.parametrize("helper", ["yard", "kit"])
+def test_a_side_without_a_helper_never_takes_that_of_the_other(tmp_path: Path, helper: str) -> None:
+    """Only the examples draw with it, so the compiled rule would be the same."""
+    start, end = SIZE.index("def post(height"), SIZE.index("EXAMPLES")
+    rule = SIZE[:start] + SIZE[end:].replace("post(5", "deep(5")
+    rule = rule.replace("from kinds import Post\n", "")
+    rule = rule.replace("Drawn, ", "").replace("draw, ", "")
+    imports = sorted([f"from {helper}.draws import deep\n", "from yard.kinds import Post\n"])
+    for side in ("one", "two"):
+        (tmp_path / side / "yard/rules").mkdir(parents=True)
+        (tmp_path / side / "yard/schema.toml").write_text(POSTS)
+        (tmp_path / side / "yard/rules/post_size.py").write_text(
+            rule.replace("\n\n\n@", f"\n\n{''.join(imports)}\n\n@", 1)
+        )
+    (tmp_path / "one" / helper).mkdir(exist_ok=True)
+    (tmp_path / "one" / helper / "py.typed").touch()
+    draws = "from loxodrome.rules import Drawn, draw\n\nfrom yard.kinds import Post\n\n\n"
+    (tmp_path / "one" / helper / "draws.py").write_text(draws + SIZE[start:end].replace("def post", "def deep"))
+    post = dict(id="A", geometry=[0, 0], height_mm=600, depth_mm=100)
+    (tmp_path / "map.json").write_text(json.dumps(dict(crs="OGC:CRS84", post=[post])))
+    both = ["shadow", "one/yard", "two/yard", "--map", "map.json"]
+    text = lox(*both, status=2, folder=tmp_path, PYTHONPATH=str(tmp_path / "one"))
+    assert f"two/yard: Python took {helper}.draws from another folder" in text
+    (tmp_path / "two" / helper).mkdir(exist_ok=True)
+    shutil.copy(tmp_path / "one" / helper / "draws.py", tmp_path / "two" / helper)
+    lox(*both, status=4, folder=tmp_path, PYTHONPATH=str(tmp_path / "one"))
+
+
+def test_an_environment_inside_the_other_project_is_of_neither_side(park: Path) -> None:
+    """This checkout holds the candidate, and mostly also the packages that both sides load."""
+    both = ["example/playground", str(Path("example/playground").resolve())]
+    assert changes(shadow_json(*both, folder=park)) == {"same", "gap"}
+
+
 def test_a_candidate_that_does_not_load_shows_no_path_of_the_machine(park: Path) -> None:
     shutil.copytree(park / "example", park / "two/example")
     words = park / "two/example/playground/words.py"
@@ -355,7 +396,7 @@ def test_the_second_limit_of_a_candidate_can_be_lower(tmp_path: Path) -> None:
     assert changes(shadow_json("park", "copy", folder=tmp_path)) == {"same"}
     result = shadow_json("park", "lower", folder=tmp_path)
     assert {row["key"]: row["change"] for row in result["changes"]} == {
-        "post.size/A": "review",
+        "post.size/A": "unclear",
         "schema.invalid_id/post/2@id": "same",
     }
     page = (tmp_path / "page.html").read_text()
