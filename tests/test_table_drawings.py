@@ -35,7 +35,8 @@ SHAPES = ["point", "line", "polygon", "line_z", "line_maybe_z"]
 def park(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Use:
     shape, required = request.param
     root = tmp_path_factory.mktemp("parks")
-    folder = root / f"park_{shape}_{required}"
+    # In another order pytest makes this park again. Python needs a new name for its kinds.
+    folder = root / f"{root.name}_{shape}_{required}"
     rules = folder / "rules"
     rules.mkdir(parents=True)
     survey = 'unit = "mm"\ndatum = "park"' if shape.endswith("_z") else ""

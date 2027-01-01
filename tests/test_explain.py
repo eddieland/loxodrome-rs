@@ -911,7 +911,16 @@ def languages() -> None:
         env = dict(os.environ, TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch))
 
         def check(key: str, status: str) -> None:
-            command = ["make", "-s", "explain", "json=1", f"key={key}", f"map={MORE}", f"rule={source}"]
+            command = [
+                "make",
+                "-s",
+                "--no-print-directory",
+                "explain",
+                "json=1",
+                f"key={key}",
+                f"map={MORE}",
+                f"rule={source}",
+            ]
             if status == "finding":
                 command.append(f"report={saved}")
             process = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)

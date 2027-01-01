@@ -1,5 +1,6 @@
 // Each mistake in `tests/mistakes/` is found on its line, and nothing else. `node tests/mistakes.mjs`, from the folder above.
 
+import "./root.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 

@@ -1,5 +1,6 @@
 // Same Chromium as tests/page.mjs. A detached inspection needs neither a server
 // nor access to its parent's origin, even after switching views and printing.
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

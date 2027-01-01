@@ -208,7 +208,7 @@ test-rust:
 # before any of the three pytest workers starts collecting tests.
 ci-python: workers = 3
 ci-python: lint-python
-test-python ci-python: check measures
+test-python ci-python: check measures node_modules/.modules.yaml
 	uv run lox check --text tests/park
 	uv run pytest -q --ignore-glob 'tests/test_rust_*.py' $(if $(workers),-n $(workers) --dist loadfile)
 
@@ -230,8 +230,14 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 
 .PHONY: test-try
 test-try: types ## Try one rule in each language, also where nobody built the measurements before
-	rm -f tests/park/measures/park-measures.wasm
-	$(MAKE) -s try rule=tests/park/rules/chute_drops.rs
+	@set -e; park=target/unbuilt/park; \
+	  mkdir -p $$park/rules $$park/measures; \
+	  cp tests/park/schema.toml tests/park/budgets.toml $$park; \
+	  cp tests/park/rules/chute_drops.rs tests/park/rules/chute_drops.toml $$park/rules; \
+	  cp tests/park/measures/Cargo.toml tests/park/measures/lib.rs $$park/measures; \
+	  rm -f $$park/measures/park-measures.wasm; \
+	  $(MAKE) -s try rule=$$park/rules/chute_drops.rs; \
+	  test -s $$park/measures/park-measures.wasm
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.ts
 	$(MAKE) -s try rule=tests/park/rules/chute_drops.py
 	$(MAKE) -s try rule=example/playground/rules/swing_room.py
@@ -242,10 +248,14 @@ test-typescript: types measures page/engine.wasm ## Hold compiled lines in TypeS
 	cargo build -q --locked -p loxodrome-compiler -p loxodrome-schema
 	node tests/typescript.mjs
 
-.PHONY: page/engine.wasm
-page/engine.wasm:
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine
-	cp $(WASM)/loxodrome_engine.wasm $@
+# Let Cargo check all inputs, including local dependencies. The two feature
+# sets otherwise write the same output between cargo build and the copy.
+.PHONY: page/engine.wasm page/pieces.wasm
+page/pieces.wasm: engine_options = --features pieces --target-dir target/pieces
+page/pieces.wasm: WASM := target/pieces/wasm32-unknown-unknown/small
+page/engine.wasm page/pieces.wasm:
+	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine $(engine_options)
+	@cp $(WASM)/loxodrome_engine.wasm $@.$$$$ && mv $@.$$$$ $@
 
 .PHONY: page page-rules
 page: types page/engine.wasm ## Build what the page needs, then open page/index.html from a server in this folder
@@ -333,20 +343,15 @@ replay-checks: combinations
 piece-checks: host-bin
 	node --experimental-strip-types tests/pieces.mjs
 
-# Keep the profiling assertions on an otherwise idle runner. The other
-# Rust test binaries run one at a time too. Tests that start threads still do.
 .PHONY: ci-rust ci-python ci-surveys ci-packages
-ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
 # The debug host for the surveys is also what lox-rs needs.
 ci-surveys: test-typescript test-text test-geometry test-random-rules test-command
 ci-packages: test-frozen
 
-# Only these groups have independent outputs. In particular, both engine
-# builds write loxodrome_engine.wasm and each Python rule writes schema.json.
+# Only these groups have independent outputs. Each Python rule writes schema.json.
 .PHONY: ci-hosts ci-engines ci-explain ci-replay
-ci-engines:
-	$(MAKE) -j1 page/engine.wasm page/pieces.wasm
+ci-engines: page/engine.wasm page/pieces.wasm
 
 ci-hosts: types measures
 	uv sync -q --locked
@@ -403,11 +408,6 @@ bench-along: page/engine.wasm ## Time one question and five on a stream, against
 	@for rule in bench/along/rules/*.py; do $(MAKE) -s --no-print-directory module rule=$$rule || exit 1; done
 	cargo build -q --locked --release -p loxodrome-host --example along
 	node bench/along/run.mjs
-
-.PHONY: page/pieces.wasm
-page/pieces.wasm: ## The page engine with the calls for cutting and joining
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
-	cp $(WASM)/loxodrome_engine.wasm $@
 
 # The test opening of docs/flat-maps.md. These builds accept flat schemas, so they stay in a folder of their own, where
 # no page, package or wheel is taken from.
@@ -489,11 +489,14 @@ hunt-grid: ## Compare the engine with a small rational reference using only Pyth
 	cargo test -q --locked -p loxodrome-engine --lib check_reference_drawings -- --ignored
 
 .PHONY: hunt
-hunt: hunt-grid measures ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
+hunt: hunt-grid measures page/pieces.wasm ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
 	uv run -q --locked lox check --text tests/park
 	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
-	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)
+
+.PHONY: since-release
+since-release: measures ## Compare answers with the last release on PyPI, before the next one
+	uv run -q --locked --with-editable './loxodrome[arrow]' python tests/since_release.py $(if $(first),--first $(first))
 
 .PHONY: docs-site
 docs-site: ## Build the Python manual without compiling Rust
