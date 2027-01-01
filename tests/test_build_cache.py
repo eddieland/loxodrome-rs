@@ -679,15 +679,25 @@ def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not Path("node_modules/typescript").is_dir(), reason="needs pnpm install")
-def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
+@pytest.mark.parametrize("package", [False, True])
+def test_typescript_records_project_and_library_inputs(tmp_path: Path, package: bool) -> None:
     from loxodrome.rules.load import printed
 
     shutil.copytree(PARK, tmp_path / PARK)
     shutil.copytree("typescript", tmp_path / "typescript")
     shutil.copy("package.json", tmp_path)
-    shutil.copy("tsconfig.json", tmp_path / "strict.json")
-    (tmp_path / "tsconfig.json").write_text('{"extends": "./strict"}')
-    (tmp_path / "node_modules").symlink_to(Path("node_modules").resolve())
+    (tmp_path / "shared").mkdir()
+    settings = json.loads(Path("tsconfig.json").read_text())
+    settings["compilerOptions"]["paths"] = {"loxodrome/rules": ["../typescript/rules.ts"]}
+    (tmp_path / "shared/strict.json").write_text(json.dumps(settings))
+    (tmp_path / "shared/package.json").write_text('{"name": "shared"}')
+    strict = "shared/strict" if package else "./shared/strict"
+    (tmp_path / "tsconfig.json").write_text(json.dumps({"extends": strict}))
+    (tmp_path / "node_modules").mkdir()
+    for path in Path("node_modules").iterdir():
+        (tmp_path / "node_modules" / path.name).symlink_to(path.resolve())
+    # The lock file does not hold what stands in a package of the checkout.
+    (tmp_path / "node_modules/shared").symlink_to(tmp_path / "shared")
     schema = PARK / "schema.toml"
     (tmp_path / PARK / "kinds.ts").write_text(printed("typescript", schema))
     (tmp_path / "schema.json").write_text(printed("layout", schema))
@@ -700,6 +710,6 @@ def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
     assert "example/playground/words.ts" in paths
     assert "typescript/rules.ts" in paths
     # Its `paths` choose the library.
-    assert "strict.json" in paths
+    assert {"tsconfig.json", "shared/strict.json", "shared/package.json"} <= set(paths)
     assert not any("swing_room" in path and path.endswith(".json") for path in paths)
     assert any(path.endswith("/lib.es5.d.ts") for path in paths)

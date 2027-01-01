@@ -1,7 +1,7 @@
 // Asks TypeScript about the files of a project: `check.mjs` about all of them, and `build.mjs` about one rule.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import { SyntaxKind as Is } from "typescript/ast";
 import { API } from "typescript/sync";
 
@@ -45,14 +45,7 @@ export function open(config) {
   }
   const api = new API();
   const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
-  return { program, checker, configs: () => configs(api, resolve(config)), close: () => api.close() };
-}
-
-/** This file and those that it extends. The lock file stands for the packages among them. */
-function configs(api, path) {
-  const above = [api.readConfigFile(path).config?.extends ?? []].flat().filter((name) => /^[./]/.test(name));
-  const found = above.map((name) => resolve(dirname(path), name)).map((name) => (statSync(name, { throwIfNoEntry: false })?.isFile() ? name : `${name}.json`));
-  return [path, ...found.flatMap((name) => configs(api, name))];
+  return { program, checker, close: () => api.close() };
 }
 
 export function told(path, start, text) {

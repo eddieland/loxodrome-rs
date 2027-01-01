@@ -5,7 +5,9 @@
 
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { findPackageJSON } from "node:module";
 import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { constants, open, places, problems, told } from "./project.mjs";
 import { read, Refused } from "./read.mjs";
@@ -60,7 +62,9 @@ try {
   writeFileSync(`${out}.said.json`, stdout);
   writeFileSync(`${out}.tree.json`, JSON.stringify(tree));
   // A helper used only by examples need not appear in the compiled tree. The first settings are written above.
-  const sources = [...program.getSourceFileNames(), ...project.configs().slice(1)];
+  const configs = program.getConfigFileNames().filter((path) => path !== resolve(`${out}.tsconfig.json`));
+  // The manifest of a package chooses its settings.
+  const sources = [...program.getSourceFileNames(), ...configs, ...configs.map((path) => findPackageJSON(pathToFileURL(path)) ?? path)];
   writeFileSync(`${out}.imports`, JSON.stringify(sources.map((path) => relative("", path)).sort()));
 } catch (why) {
   if (!(why instanceof Refused)) throw why;
