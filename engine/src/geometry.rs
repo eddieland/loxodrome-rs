@@ -1,12 +1,12 @@
 #![doc = "What `engine.toml` declares: measured on lines, areas and places.\n"]
 //! [`Known`] says what is missing, because a rule shows that as its reason.
 
-use crate::frame::{LocalFrame, PlanePoint, chord_m};
-use crate::grid::MAX_EXTENT_M;
+use crate::frame::{PlanePoint, chord_m};
 use crate::map::{Map, Thing};
 use crate::measure::{Home, Place, nearest, nearest_edge};
-use crate::meet::{At, meet, meet_itself, side};
+use crate::meet::{At, meet, meet_itself_within, side};
 use crate::nearby::{candidate, to_thing_um};
+use crate::space::Space;
 
 /// A thing that has no extent, or lies too far away for a plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,8 +19,6 @@ pub struct TooShort(
 /// `Known<Option<T>>`, `Ok(None)` means the absence itself is known.
 pub type Known<T> = Result<T, TooShort>;
 
-/// So near to a drawn position, in micrometers, a length ends there.
-const ROUNDING_UM: f64 = 1.0;
 /// Parts of the way between two positions.
 const PARTS: i128 = 1 << 40;
 
@@ -32,7 +30,7 @@ fn lengths_m(map: &Map, line: Thing) -> impl Iterator<Item = f64> {
 #[doc = include_str!("docs/geometry-place_along.md")]
 pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>> {
   let last = map.ecef(line).len().checked_sub(1).ok_or(TooShort(line))?;
-  if after_um < -ROUNDING_UM {
+  if after_um < -Space::ROUNDING_UM {
     return Ok(None);
   }
   // Sum the same prefixes as length_before and length_um. Subtracting
@@ -44,11 +42,11 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
     if left_um == 0.0 {
       return Ok(Some(Place::vertex(map, line, index)));
     }
-    if left_um.abs() <= ROUNDING_UM {
+    if left_um.abs() <= Space::ROUNDING_UM {
       snapped.get_or_insert(index);
     }
     before_m += length;
-    if before_m * 1e6 - after_um > ROUNDING_UM {
+    if before_m * 1e6 - after_um > Space::ROUNDING_UM {
       if let Some(index) = snapped {
         return Ok(Some(Place::vertex(map, line, index)));
       }
@@ -60,7 +58,7 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   if left_um == 0.0 {
     return Ok(Some(Place::vertex(map, line, last)));
   }
-  let index = snapped.or_else(|| (left_um <= ROUNDING_UM).then_some(last));
+  let index = snapped.or_else(|| (left_um <= Space::ROUNDING_UM).then_some(last));
   Ok(index.map(|index| Place::vertex(map, line, index)))
 }
 
@@ -90,10 +88,10 @@ fn degrees([from, to]: [PlanePoint; 2]) -> Option<f64> {
 
 #[doc = include_str!("docs/geometry-direction_deg.md")]
 pub fn direction_deg(place: &Place, towards: &Place) -> Known<Option<f64>> {
-  if chord_m(place.ecef, towards.ecef) > MAX_EXTENT_M {
+  if chord_m(place.ecef, towards.ecef) > Space::MAX_EXTENT_M {
     return Err(TooShort(towards.thing));
   }
-  let north = LocalFrame::at(place.position);
+  let north = place.space.plane(place.position);
   Ok(degrees([place, towards].map(|one| north.project(one.ecef))))
 }
 
@@ -113,11 +111,11 @@ pub(crate) fn vertex_turn_deg(map: &Map, line: Thing, at: &Place) -> Known<Optio
   let Some(next) = (i + 1..count).find(|&j| map.vertex(line, j) != at.position) else {
     return if i == 0 { Err(short) } else { Ok(None) };
   };
-  let frame = LocalFrame::at(at.position);
+  let frame = at.space.plane(at.position);
   let origin = frame.project(at.ecef);
   let bearing = |j: usize| {
     let other = map.ecef(line)[j];
-    if chord_m(at.ecef, other) > MAX_EXTENT_M {
+    if chord_m(at.ecef, other) > Space::MAX_EXTENT_M {
       return Err(short);
     }
     degrees([origin, frame.project(other)]).ok_or(short)
@@ -136,7 +134,7 @@ pub(crate) fn vertex_turn_deg(map: &Map, line: Thing, at: &Place) -> Known<Optio
 #[doc = include_str!("docs/geometry-line_direction_deg.md")]
 pub fn line_direction_deg(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<f64> {
   let place = on_line(map, home, line, place)?;
-  let points = LocalFrame::at(place.position).project_all(map.ecef(line));
+  let points = place.space.plane(place.position).project_all(map.ecef(line));
   let mut before = points[..=place.index].windows(2).rev();
   let mut after = points[place.index..].windows(2);
   // Two positions can lie on each other.
@@ -159,7 +157,7 @@ pub fn left_of(home: &Home, begin: &Place, end: &Place, place: &Place) -> Known<
     return Ok(None);
   }
   for one in [end, place] {
-    if chord_m(begin.ecef, one.ecef) > MAX_EXTENT_M {
+    if chord_m(begin.ecef, one.ecef) > Space::MAX_EXTENT_M {
       return Err(TooShort(one.thing));
     }
   }
@@ -192,13 +190,17 @@ fn distance(map: &Map, home: &Home, from: &Place, other: Thing, what: Distance) 
     // to it.
     return Ok(0.);
   }
-  let far = chord_m(from.ecef, first) > MAX_EXTENT_M;
-  if far && !candidate(positions, target, MAX_EXTENT_M) {
+  let far = chord_m(from.ecef, first) > Space::MAX_EXTENT_M;
+  if far && !candidate(positions, target, Space::MAX_EXTENT_M) {
     return Err(TooShort(other));
   }
   let frame = home.plane_from(from);
   // Keep the same half-micrometer allowance as a search at maximum reach.
-  let limit = if far { MAX_EXTENT_M * 1e6 + 0.5 } else { f64::INFINITY };
+  let limit = if far {
+    Space::MAX_EXTENT_M * 1e6 + 0.5
+  } else {
+    f64::INFINITY
+  };
   if matches!(what, Distance::ToBorder) {
     return nearest_edge(map, frame, other, frame.project(from.ecef))
       .map(|foot| foot.distance_um)
@@ -239,7 +241,7 @@ pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<
   let first = map.ecef(one).first().ok_or(TooShort(one))?;
   let second = map.ecef(other).first().ok_or(TooShort(other))?;
   // Neither reaches farther than this from its first position.
-  if chord_m(*first, *second) > 2.0 * MAX_EXTENT_M {
+  if chord_m(*first, *second) > 2.0 * Space::MAX_EXTENT_M {
     return Ok(Vec::new());
   }
   let frame = home.plane_from(&Place::vertex(map, one, 0));
@@ -302,7 +304,11 @@ pub fn own_crossings(map: &Map, home: &Home, thing: Thing) -> Known<Vec<Place>> 
     .plane_from(&Place::vertex(map, thing, 0))
     .project_all(map.ecef(thing));
   let mut there = std::collections::BTreeSet::new();
-  let mut places = in_order(map, thing, meet_itself(&points, map.is_area(thing)));
+  let mut places = in_order(
+    map,
+    thing,
+    meet_itself_within(&points, map.is_area(thing), map.space().retrace_um()),
+  );
   places.retain(|place| there.insert(place.position));
   Ok(places)
 }

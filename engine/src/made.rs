@@ -3,9 +3,10 @@
 
 use crate::frame::{Ecef, chord_m};
 use crate::geometry::{Known, TooShort};
-use crate::grid::{GridPosition, MAX_EXTENT_M};
+use crate::grid::GridPosition;
 use crate::map::{Map, Thing};
 use crate::measure::Place;
+use crate::space::Space;
 /// From here on a number is such a line, and no thing on the map.
 pub const FIRST: Thing = 1 << 30;
 /// Scratch path assembled in order from places. It can still be empty.
@@ -121,7 +122,7 @@ impl Map {
     if line
       .ecef
       .first()
-      .is_some_and(|&first| chord_m(first, place.ecef) > MAX_EXTENT_M)
+      .is_some_and(|&first| chord_m(first, place.ecef) > Space::MAX_EXTENT_M)
     {
       return Some(Err(TooShort(thing)));
     }

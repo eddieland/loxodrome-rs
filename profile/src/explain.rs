@@ -2,9 +2,12 @@
 //! invalidates even an earlier, apparently complete result.
 use std::cell::RefCell;
 
+use loxodrome_engine::frame::LocalFrame;
+use loxodrome_engine::grid::GridPosition;
 use loxodrome_engine::judge::explain as evidence;
 use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
+use loxodrome_engine::space::Space;
 use loxodrome_engine::{each_word, rows, session};
 use loxodrome_host::keep::Run;
 use loxodrome_host::{Host, Measures, Rule, State, Watch, open_map, says};
@@ -452,7 +455,8 @@ fn scene(answer: &mut Value) {
       .filter(|&t| map.kind(t) != loxodrome_engine::map::NOT_HERE)
       .collect();
     let origin = rows.iter().find_map(|&t| map.position(t, 0).ok());
-    let frame = origin.map(loxodrome_engine::frame::LocalFrame::at);
+    let space = map.space();
+    let frame = origin.map(|at| space.plane(at));
     answer["origin"] = json!(origin);
     answer["things"] = rows
       .into_iter()
@@ -476,20 +480,20 @@ fn scene(answer: &mut Value) {
     if let Some(f) = frame {
       for key in ["at", "shown", "reads", "window", "constructed"] {
         if let Some(value) = answer.get_mut(key) {
-          project(value, &f);
+          project(value, space, &f);
         }
       }
     }
   });
 }
 
-fn project(value: &mut Value, frame: &loxodrome_engine::frame::LocalFrame) {
-  if let (Some(lat), Some(lon)) = (value["lat_ndeg"].as_i64(), value["lon_ndeg"].as_i64()) {
-    value["xy_um"] = json!(frame.project(loxodrome_engine::frame::ecef(lat, lon)));
+fn project(value: &mut Value, space: Space, frame: &LocalFrame) {
+  if let (Some(lat_ndeg), Some(lon_ndeg)) = (value["lat_ndeg"].as_i64(), value["lon_ndeg"].as_i64()) {
+    value["xy_um"] = json!(frame.project(space.place(GridPosition { lat_ndeg, lon_ndeg })));
   } else {
     match value {
-      Value::Array(a) => a.iter_mut().for_each(|v| project(v, frame)),
-      Value::Object(o) => o.values_mut().for_each(|v| project(v, frame)),
+      Value::Array(a) => a.iter_mut().for_each(|v| project(v, space, frame)),
+      Value::Object(o) => o.values_mut().for_each(|v| project(v, space, frame)),
       _ => {}
     }
   }
