@@ -1,6 +1,24 @@
-"""A clock for a command that waits for an event, however slow the machine is."""
+"""A clock for a command that waits for an event, however slow the machine is, and an end for one that hangs."""
 
+import signal
+import subprocess
+from collections.abc import Sequence
 from pathlib import Path
+
+
+def run_to_end(args: Sequence[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    """Status, output and errors of a command whose own limit is under test. It usually ends within two seconds.
+
+    After a minute Ctrl-C ends it together with its worker, and the test fails instead of waiting for ever.
+    """
+    pipe = subprocess.PIPE
+    with subprocess.Popen(args, cwd=cwd, env=env, stdout=pipe, stderr=pipe, text=True) as process:
+        try:
+            out, err = process.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            process.send_signal(signal.SIGINT)
+            raise
+    return process.returncode, out, err
 
 
 def clock_from(folder: Path, event: str) -> str:

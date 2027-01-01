@@ -19,7 +19,7 @@ from loxodrome.rules.fuzz.maps import Layout
 from loxodrome.rules.fuzz.worker import _module
 from loxodrome.rules.load import schema_at
 
-from tests.clock import clock_from
+from tests.clock import clock_from, run_to_end
 
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
@@ -378,12 +378,12 @@ reference.monotonic = cycle([begin, begin + 3.5]).__next__
 
     # By the real clock, a command that never answers ends at either limit.
     program.write_text("import signal\nsignal.pause()\n")
-    stuck = subprocess.run([*args, "--reference-seconds", "0.3"], text=True, capture_output=True)
-    assert stuck.returncode == 2
-    assert "timed out" in json.loads(stuck.stdout)["rules"][0]["error"]
-    stopped = subprocess.run([*args, "--seconds", "1", "--reference-seconds", "3600"], text=True, capture_output=True)
-    assert stopped.returncode == 2
-    reply = json.loads(stopped.stdout)["rules"][0]
+    status, stuck, _ = run_to_end([*args, "--reference-seconds", "0.3"])
+    assert status == 2
+    assert "timed out" in json.loads(stuck)["rules"][0]["error"]
+    status, stopped, _ = run_to_end([*args, "--seconds", "1", "--reference-seconds", "3600"])
+    assert status == 2
+    reply = json.loads(stopped)["rules"][0]
     assert reply.get("error") or reply.get("incomplete")
 
 
