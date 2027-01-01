@@ -31,9 +31,7 @@ impl Layout {
         // The loader looks up the unit only at a non-null value. Even an
         // unused, unknown unit on a missing table is harmless.
         columns[key] = json!(true);
-        if let Some(scales) = self.quantities.get(&p.holds) {
-          checks.push(unit_check(name, key, scales));
-        }
+        checks.push(unit_check(name, key, self.quantities.get(&p.holds)));
       }
       units[name] = json!({"type": "object", "properties": columns, "additionalProperties": false});
     }
@@ -157,11 +155,15 @@ impl Layout {
   }
 }
 
-/// With a value in the column, a quantity needs one of its units.
-fn unit_check(table: &str, name: &str, scales: &Units) -> Value {
-  let unit = json!({"required": [name], "properties": {(name): {"enum": scales.keys().collect::<Vec<_>>()}}});
-  let then =
-    json!({"required": ["units"], "properties": {"units": {"required": [table], "properties": {(table): unit}}}});
+/// With a value in the column, a quantity needs one of its units. Nothing else
+/// may have one.
+fn unit_check(table: &str, name: &str, scales: Option<&Units>) -> Value {
+  let then = if let Some(scales) = scales {
+    let unit = json!({"required": [name], "properties": {(name): {"enum": scales.keys().collect::<Vec<_>>()}}});
+    json!({"required": ["units"], "properties": {"units": {"required": [table], "properties": {(table): unit}}}})
+  } else {
+    json!({"properties": {"units": {"properties": {(table): {"properties": {(name): false}}}}}})
+  };
   let given = json!({"required": [name], "properties": {(name): {"not": {"type": "null"}}}});
   json!({"if": {"required": [table], "properties": {(table): {"contains": given}}}, "then": then})
 }

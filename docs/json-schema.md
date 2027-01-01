@@ -86,7 +86,9 @@ is only the first step. Check the findings too.
 * The field description gives the display unit of a quantity. The whole
   map needs a compatible unit for each non-null reading, as in
   [chutes.json](../tests/park/chutes.json). Unused unit declarations
-  can go unchecked. The engine scales and rounds quantities before
+  can go unchecked. Only a quantity has a unit. Both the loader and the
+  schema refuse one on text or a link, and one on a number or a yes or no
+  that has a value. The engine scales and rounds quantities before
   checking the [numeric limits](../contract.md#whole-numbers-on-input).
 * A point is a longitude and latitude pair in integer nanodegrees.
   A line has at least two positions. A polygon has one `shell` of at

@@ -174,6 +174,20 @@ def test_a_unit_matters_only_beside_a_value(park: Pack) -> None:
     park.agree({"units": {"net": {"tested_with": "mm"}}}, True)
 
 
+@pytest.mark.parametrize(
+    ("table", "name", "value"), [("permit", "signed", True), ("permit", "signed", False), ("walk", "pace", 90)]
+)
+def test_a_plain_value_has_no_unit(park: Pack, table: str, name: str, value: object) -> None:
+    row: dict[str, Any] = {"id": "P"}
+    if table == "walk":
+        row.update(geometry=[[0, 0], [1, 0]], kerb=["K"])
+    units = {table: {name: "m"}}
+    park.agree({table: [{**row, name: value}]}, True)
+    park.agree({table: [{**row, name: value}], "units": units}, False)
+    park.agree({table: [{**row, name: None}, {**row, "id": "Q"}], "units": units}, True)
+    park.agree({"units": units}, True)
+
+
 @pytest.mark.parametrize("unit", ["m", "mm", "um"])
 def test_heights_are_whole_in_the_unit_of_the_survey(tmp_path: Path, unit: str) -> None:
     file = tmp_path / "schema.toml"
