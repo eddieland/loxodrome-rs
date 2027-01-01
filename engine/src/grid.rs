@@ -19,17 +19,15 @@ pub const MAX_EXTENT_M: f64 = Space::MAX_EXTENT_M;
 /// Ask the [`Space`] of the map which of the two it is.
 ///
 /// `y` stands first, unlike in row arrays, because the order of two positions
-/// compares it first. In JSON the fields are still `lat_ndeg` and `lon_ndeg`.
+/// compares it first.
 #[doc = include_str!("grid-to-point.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
   /// On Earth north positive, −90 × [`NDEG`] through 90 × [`NDEG`], inclusive.
-  #[serde(rename = "lat_ndeg")]
   pub y: i64,
   /// On Earth east positive in [−180°, 180°), scaled by [`NDEG`]. Zero at
   /// either pole.
-  #[serde(rename = "lon_ndeg")]
   pub x: i64,
 }
 
@@ -38,14 +36,14 @@ mod tests {
   use super::*;
 
   #[test]
-  fn y_decides_the_order_and_the_json_keeps_its_names() {
+  fn y_decides_the_order_and_the_json_has_the_same_names() {
     let mower = GridPosition { y: 1, x: 9 };
     let shed = GridPosition { y: 2, x: 3 };
     assert!(mower < shed);
     assert!(GridPosition { y: 1, x: 3 } < mower);
-    let json = r#"{"lat_ndeg":1,"lon_ndeg":9}"#;
+    let json = r#"{"y":1,"x":9}"#;
     assert_eq!(serde_json::to_string(&mower).unwrap(), json);
     assert_eq!(serde_json::from_str::<GridPosition>(json).unwrap(), mower);
-    assert!(serde_json::from_str::<GridPosition>(r#"{"y":1,"x":9}"#).is_err());
+    assert!(serde_json::from_str::<GridPosition>(r#"{"lat_ndeg":1,"lon_ndeg":9}"#).is_err());
   }
 }
