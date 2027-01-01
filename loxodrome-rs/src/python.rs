@@ -36,6 +36,7 @@ use pyo3::{PyErr, create_exception, wrap_pyfunction};
 use crate::constants::{EARTH_RADIUS_METERS, MAX_LAT_DEGREES, MAX_LON_DEGREES, MIN_LAT_DEGREES, MIN_LON_DEGREES};
 use crate::{
   chamfer as chamfer_kernel, distance, hausdorff as hausdorff_kernel, polygon as polygon_kernel, polyline, types,
+  web_mercator,
 };
 
 type RingTuple = Vec<(f64, f64)>;
@@ -737,13 +738,15 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
   match err {
     types::GeodistError::InvalidLatitude(_) => InvalidLatitudeError::new_err(message),
     types::GeodistError::InvalidLongitude(_) => InvalidLongitudeError::new_err(message),
+    types::GeodistError::LatitudeOutsideWebMercator(_) => InvalidLatitudeError::new_err(message),
     types::GeodistError::InvalidAltitude(_) => InvalidAltitudeError::new_err(message),
     types::GeodistError::InvalidDistance(_) => InvalidDistanceError::new_err(message),
     types::GeodistError::InvalidRadius(_) => InvalidRadiusError::new_err(message),
     types::GeodistError::InvalidEllipsoid { .. } => InvalidEllipsoidError::new_err(message),
     types::GeodistError::InvalidBoundingBox { .. } => InvalidBoundingBoxError::new_err(message),
     types::GeodistError::EmptyPointSet => EmptyPointSetError::new_err(message),
-    types::GeodistError::InvalidRingOrientation { .. }
+    types::GeodistError::OutsideWebMercator { .. }
+    | types::GeodistError::InvalidRingOrientation { .. }
     | types::GeodistError::HoleOutsideExterior { .. }
     | types::GeodistError::IncompleteRing { .. }
     | types::GeodistError::ZeroAreaRing { .. }
@@ -891,6 +894,19 @@ fn geodesic_with_bearings_on_ellipsoid(p1: &Point, p2: &Point, ellipsoid: &Ellip
   distance::geodesic_with_bearings_on_ellipsoid(ellipsoid, origin, destination)
     .map(GeodesicSolution::from)
     .map_err(map_geodist_error)
+}
+
+#[pyfunction]
+fn web_mercator_project(point: &Point) -> PyResult<(f64, f64)> {
+  let projected = map_geodist_result(web_mercator::web_mercator_project(map_to_point(point)?))?;
+  Ok((projected.x_m, projected.y_m))
+}
+
+#[pyfunction]
+fn web_mercator_unproject(x_m: f64, y_m: f64) -> PyResult<Point> {
+  let position = web_mercator::WebMercatorPoint { x_m, y_m };
+  let point = map_geodist_result(web_mercator::web_mercator_unproject(position))?;
+  Ok(Point::new(point.lat, point.lon))
 }
 
 #[pyfunction]
@@ -1726,6 +1742,10 @@ fn _loxodrome_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
 pub fn add_to(m: &Bound<'_, PyModule>) -> PyResult<()> {
   let py = m.py();
   m.add("EARTH_RADIUS_METERS", EARTH_RADIUS_METERS)?;
+  m.add(
+    "WEB_MERCATOR_MAX_LATITUDE_DEGREES",
+    web_mercator::WEB_MERCATOR_MAX_LATITUDE_DEGREES,
+  )?;
   m.add("GeodistError", py.get_type::<GeodistError>())?;
   m.add("InvalidLatitudeError", py.get_type::<InvalidLatitudeError>())?;
   m.add("InvalidLongitudeError", py.get_type::<InvalidLongitudeError>())?;
@@ -1756,6 +1776,8 @@ pub fn add_to(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_function(wrap_pyfunction!(geodesic_with_bearings, m)?)?;
   m.add_function(wrap_pyfunction!(geodesic_with_bearings_on_ellipsoid, m)?)?;
   m.add_function(wrap_pyfunction!(geodesic_distance_3d, m)?)?;
+  m.add_function(wrap_pyfunction!(web_mercator_project, m)?)?;
+  m.add_function(wrap_pyfunction!(web_mercator_unproject, m)?)?;
   m.add_function(wrap_pyfunction!(hausdorff_directed, m)?)?;
   m.add_function(wrap_pyfunction!(hausdorff, m)?)?;
   m.add_function(wrap_pyfunction!(hausdorff_directed_clipped, m)?)?;

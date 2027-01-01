@@ -10,6 +10,7 @@
 use std::fmt;
 
 use crate::constants::{MAX_LAT_DEGREES, MAX_LON_DEGREES, MIN_LAT_DEGREES, MIN_LON_DEGREES};
+use crate::web_mercator::WEB_MERCATOR_MAX_LATITUDE_DEGREES;
 
 /// Inspect the variant before displaying the value. Coordinates are
 /// degrees and lengths are metres. Polyline validation preserves the
@@ -20,6 +21,16 @@ pub enum GeodistError {
   InvalidLatitude(f64),
   /// Longitude must be within `[-180.0, 180.0]` degrees and finite.
   InvalidLongitude(f64),
+  /// A valid latitude in degrees beyond the edge of the Web Mercator map at
+  /// [`WEB_MERCATOR_MAX_LATITUDE_DEGREES`](crate::WEB_MERCATOR_MAX_LATITUDE_DEGREES).
+  LatitudeOutsideWebMercator(f64),
+  /// Projected coordinates that are not finite or lie off the Web Mercator map.
+  OutsideWebMercator {
+    /// Projected metres east of the prime meridian.
+    x_m: f64,
+    /// Projected metres north of the equator.
+    y_m: f64,
+  },
   /// Altitude must be finite (meters above/below reference ellipsoid surface).
   InvalidAltitude(f64),
   /// An invalid metre result, or a bad flat index from
@@ -156,6 +167,14 @@ impl fmt::Display for GeodistError {
       Self::InvalidLongitude(value) => {
         write!(f, "invalid longitude {value}; expected finite degrees in [-180, 180]")
       }
+      Self::LatitudeOutsideWebMercator(value) => write!(
+        f,
+        "latitude {value} is off the Web Mercator map; expected degrees in [-{WEB_MERCATOR_MAX_LATITUDE_DEGREES}, {WEB_MERCATOR_MAX_LATITUDE_DEGREES}]"
+      ),
+      Self::OutsideWebMercator { x_m, y_m } => write!(
+        f,
+        "x_m={x_m}, y_m={y_m} is off the Web Mercator map; expected finite meters within 20037508.342789244 of zero on each axis"
+      ),
       Self::InvalidAltitude(value) => write!(f, "invalid altitude {value}; expected finite meters"),
       Self::InvalidDistance(value) => write!(f, "invalid distance {value}; expected finite meters >= 0"),
       Self::InvalidRadius(value) => write!(f, "invalid radius {value}; expected finite meters > 0"),

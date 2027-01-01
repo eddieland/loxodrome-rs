@@ -26,6 +26,7 @@ from .ops import (
     GeodesicResult,
     HausdorffDirectedWitness,
     HausdorffWitness,
+    WebMercatorPoint,
     geodesic_distance,
     geodesic_distance_3d,
     geodesic_distance_on_ellipsoid,
@@ -40,13 +41,19 @@ from .ops import (
     hausdorff_directed_clipped,
     hausdorff_directed_clipped_3d,
     hausdorff_polygon_boundary,
+    web_mercator_project,
+    web_mercator_unproject,
 )
 
 #: Mean radius of Earth in metres used for spherical distances.
 EARTH_RADIUS_METERS: Final[float] = float(_loxodrome_rs.EARTH_RADIUS_METERS)
 
+#: Northern and southern edge of the Web Mercator map in degrees.
+WEB_MERCATOR_MAX_LATITUDE_DEGREES: Final[float] = float(_loxodrome_rs.WEB_MERCATOR_MAX_LATITUDE_DEGREES)
+
 __all__ = (
     "EARTH_RADIUS_METERS",
+    "WEB_MERCATOR_MAX_LATITUDE_DEGREES",
     "GeodistError",
     "InvalidGeometryError",
     "InvalidLatitudeError",
@@ -66,6 +73,7 @@ __all__ = (
     "GeodesicResult",
     "HausdorffDirectedWitness",
     "HausdorffWitness",
+    "WebMercatorPoint",
     "geodesic_distance",
     "geodesic_distance_on_ellipsoid",
     "geodesic_distance_3d",
@@ -80,4 +88,6 @@ __all__ = (
     "hausdorff_directed_clipped",
     "hausdorff_directed_clipped_3d",
     "hausdorff_polygon_boundary",
+    "web_mercator_project",
+    "web_mercator_unproject",
 )

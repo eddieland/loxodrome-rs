@@ -46,6 +46,19 @@ Distances and bearings
 .. autoclass:: GeodesicResult
    :members:
 
+Web Mercator
+------------
+
+.. autofunction:: web_mercator_project
+
+.. autofunction:: web_mercator_unproject
+
+.. autoclass:: WebMercatorPoint
+   :members:
+
+.. autodata:: WEB_MERCATOR_MAX_LATITUDE_DEGREES
+   :no-value:
+
 Hausdorff distance
 ------------------
 
