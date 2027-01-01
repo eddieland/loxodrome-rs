@@ -189,8 +189,8 @@ def test_both_read_the_same_modules(rules: dict[tuple[str, str], tuple[str, byte
         python, other = _both(*sides, line, (chosen, is_flat))
         assert python == other, (line, chosen)
         if is_missing and line[0] != "explain":
-            # There is a rule that nobody can read.
-            assert python == 2, (line, chosen)
+            # Nobody can read one of the rules. A report sets it aside as judge does, the others answer for the whole folder.
+            assert python == (1 if line[0] == "report" else 2), (line, chosen)
         pages = [side / "page.html" for side in sides]
         if line[0] == "report" and python == other and pages[0].exists():
             assert pages[0].read_bytes() == pages[1].read_bytes(), (line, chosen)
