@@ -404,6 +404,7 @@ def test_a_rule_that_does_not_compile(
     """The Rust rules of a folder are one crate, so they fail together. No other rule does."""
     from loxodrome.rules import command
 
+    monkeypatch.setenv("CARGO_TERM_COLOR", "never")  # CI asks for colours.
     root = Path.cwd()
     rule = (PARK / "rules/swing_room.ts").read_text()
     lib = '#[path = "rules/post_near.rs"]\nmod post_near;\n' + RULE.replace("#![allow(unused)]\n", "")
