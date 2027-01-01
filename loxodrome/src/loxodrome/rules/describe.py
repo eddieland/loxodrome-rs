@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
+from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
-from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Property, Schema
 
 
 def markdown(schema: Schema, command: str = "lox describe") -> str:
     """A page for people who use the schema. A refusal names the command."""
-    _refuse_flat(schema, command)
+    core.refuse_flat(schema.layout, command)
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
     lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
@@ -39,21 +38,6 @@ def markdown(schema: Schema, command: str = "lox describe") -> str:
         if spoken:
             lines += ["Words for rules:", "", *spoken, ""]
     return "\n".join(lines).rstrip() + "\n"
-
-
-def _refuse_flat(schema: Schema, command: str) -> None:
-    """Both texts say longitude and latitude, and no engine is asked before they are written."""
-    if schema.layout:
-        refuse_flat(json.loads(schema.layout), command)
-
-
-def refuse_flat(layout: dict[str, Any], command: str) -> None:
-    """For commands that read a layout without the engine, which would refuse it."""
-    if layout["crs"] != "OGC:CRS84":
-        raise SchemaError(
-            f"The schema {layout['name']} uses the flat frame {json.dumps(layout['crs']['flat'])}. {command} "
-            'cannot say what its positions mean yet. Use a schema with crs = "OGC:CRS84".'
-        )
 
 
 def _meaning(one: Property) -> str:
@@ -98,7 +82,7 @@ def _empty(one: Property) -> str:
 
 def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
-    _refuse_flat(schema, "lox types")
+    core.refuse_flat(schema.layout, "lox types")
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
         "/** Longitude and latitude in units of 10⁻⁹ degrees. */",

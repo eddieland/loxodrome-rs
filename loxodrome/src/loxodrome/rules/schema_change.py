@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from loxodrome.rules import expectations
-from loxodrome.rules.describe import refuse_flat
+from loxodrome.rules import core, expectations
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.quantities import Angle, AreaSize, Duration, Slope, Speed
@@ -25,7 +24,7 @@ def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> in
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
     for side in (before, after):
-        refuse_flat(side.layout, "lox schema-change")
+        core.refuse_flat(json.dumps(side.layout), "lox schema-change")
     files = expectations.rules(old)
     reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
     rules = sorted(reports, key=lambda r: r["id"])

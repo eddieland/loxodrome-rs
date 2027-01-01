@@ -4,11 +4,37 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
+use loxodrome_engine::schema::Crs;
+
 use crate::layout::{Kind, Layout, Property};
+
+/// For a command that reads a layout without the engine, which refuses a flat
+/// one, and then speaks of positions or compares them.
+///
+/// ```
+/// use loxodrome_engine::schema::Crs;
+/// assert!(loxodrome_schema::refuse_flat("lawn", &Crs::Wgs84, "lox describe").is_ok());
+/// ```
+///
+/// # Errors
+/// The schema has a flat frame.
+pub fn refuse_flat(schema: &str, crs: &Crs, command: &str) -> Result<(), String> {
+  let Crs::Flat { flat, .. } = crs else {
+    return Ok(());
+  };
+  Err(format!(
+    "The schema {schema} uses the flat frame {flat:?}. {command} cannot say what its positions mean yet. \
+     Use a schema with crs = \"OGC:CRS84\"."
+  ))
+}
 
 impl Layout {
   /// A page in Markdown for people who use the schema.
-  pub fn describe(&self) -> String {
+  ///
+  /// # Errors
+  /// As [`refuse_flat`], in the name of the command.
+  pub fn describe(&self, command: &str) -> Result<String, String> {
+    refuse_flat(&self.name, &self.crs, command)?;
     let mut out = format!("# The schema {}, version {}\n\n", self.name, self.version);
     out += "Written by `lox describe`. Do not change it here.\n\n\
       Maps and edits require `\"crs\":\"OGC:CRS84\"`. Give longitude then latitude in nanodegrees.\n\n\
@@ -35,11 +61,15 @@ impl Layout {
       }
       out.push('\n');
     }
-    out.trim_end().to_owned() + "\n"
+    Ok(out.trim_end().to_owned() + "\n")
   }
 
   /// TypeScript types for the rows of a map or an edit.
-  pub fn row_types(&self) -> String {
+  ///
+  /// # Errors
+  /// As [`refuse_flat`], in the name of `lox types`.
+  pub fn row_types(&self) -> Result<String, String> {
+    refuse_flat(&self.name, &self.crs, "lox types")?;
     let mut out = format!(
       "// Rows of the schema {}, version {}. Written by `lox types`.\n\n\
        /** Longitude and latitude in units of 10⁻⁹ degrees. */\nexport type Position = [number, number];\n\n",
@@ -109,7 +139,7 @@ impl Layout {
     for (table, kind) in self.with_rows() {
       let _ = writeln!(out, "  {table}?: {}[] | null;", kind.class);
     }
-    out + "  /** Ids to remove. */\n  removed?: string[];\n}\n"
+    Ok(out + "  /** Ids to remove. */\n  removed?: string[];\n}\n")
   }
 
   /// A kind that others extend has no rows of its own.

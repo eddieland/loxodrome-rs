@@ -89,7 +89,7 @@ work moves less of them.
 | --- | --- | --- | --- |
 | P1 | Keep the shape of the Earth in one module | | new `engine/src/space.rs`, then `frame`, `grid`, `measure`, `geometry`, `along`, `made`, `meet`, `nearby`, `rule`, `map`, `map/window/outline`, `session`, `session/geometry`, `judge/explain/distance`, `example`, `fuzz`, `fuzz/scenarios` in `engine/src/`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/lib.rs` |
 | P2 | Write every pin in one place | P1, #108 | new `engine/src/pin.rs`, then `judge`, `judge/explain/reads`, `map` (`diagnostic_pin`), `map/lines`, `map/omitted`, `map/snapshot`, `rows/named` in `engine/src/`, `profile/src/explain.rs` |
-| P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `schema/src/lib.rs`, `host/src/judging.rs`, `rules/describe.py`, `rules/schema_change.py`, `rules/command.py`, `rules/unwritten.py`, the test opening below |
+| P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `schema/src/lib.rs`, `host/src/judging.rs`, `rules/describe.py`, `rules/schema_change.py`, `rules/command.py`, `rules/unwritten.py`, `schema/src/rows.rs`, `cli/src/rows.rs`, `python/src/lib.rs`, the test opening below |
 
 - **P1** gives the map a `Space` with one variant, WGS84. It checks
   coordinates, places them, makes the local plane, divides a segment and
@@ -106,6 +106,11 @@ work moves less of them.
 - `lox schema-change` refuses a flat schema on either side. It reads both
   without the engine and would say "No loader changes" from CRS84 to a flat
   frame. T6 lifts this and compares the frame and the resolution.
+- `lox` and `lox-rs` share this refusal, `refuse_flat` in
+  `schema/src/rows.rs`. Each command that `lox-rs` gets later, such as
+  `explain`, `find`, `report` and `schema-change`, needs this check too if it
+  reads a layout without the engine and speaks of positions or compares
+  schemas. It also needs a flat case in `tests/test_rust_command.py`.
 - P3 sets two limits that the owner decides on when he merges. A resolution is
   at most 20 km, as far as a drawing may reach. The name of a frame has 1 to 64
   ASCII letters, digits, dots, `_` or `-` and starts with a letter or digit, so
@@ -180,10 +185,11 @@ needs to, it says so in its pull request and that text goes into Z.
 | T3 | Fuzz rules on flat maps | T5 | `engine/src/fuzz.rs`, `engine/src/fuzz/`, `host/src/fuzz.rs`, `rules/fuzz/`, `fuzz_xy` in `python/src/lib.rs` | `docs/fuzz.md` |
 | T4 | Window and cut flat maps | | `engine/src/map/window.rs`, `engine/src/map/window/`, `engine/src/judge/pieces.rs`, `engine/src/judge/pieces/replies.rs`, `host/src/pieces.rs`, `page/pieces.mjs`, `rules/pieces.py` | `docs/coverage.md`, `docs/large-maps.md` |
 | T5 | Keep and pack flat maps | T2 | `engine/src/map/snapshot.rs`, `engine/src/rows/packed.rs`, `host/src/keep.rs`, `host/src/keep/`, `Kept` in `python/src/lib.rs`, `rules/keep.py`, `bench/full_size/packed.py` | `docs/keep.md`, the packed part of `docs/tables.md` |
-| T6 | Show flat maps in the page | | `page/show.mjs`, `rules/describe.py`, `rules/schema_change.py` | `page/README.md`, `docs/schema-change.md` |
+| T6 | Show flat maps in the page | | `page/show.mjs`, `rules/describe.py`, `rules/schema_change.py`, `schema/src/rows.rs`, `cli/`, `refuse_flat` in `python/src/lib.rs` | `page/README.md`, `docs/schema-change.md` |
 
 - T2, T5 and T3 edit `python/src/lib.rs` and merge in that order. T5 also
-  edits `docs/tables.md` after T2.
+  edits `docs/tables.md` after T2. T6 only removes a function from
+  `python/src/lib.rs` and can merge at any time.
 - **T1** explains kept runs from the snapshot that T5 changes. `lox profile`
   divides pins by 10⁹ today.
 - **T4** cuts the original map and keeps its header, so each piece already

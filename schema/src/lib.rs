@@ -64,7 +64,7 @@ pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times
 pub use layout::{Held, Kind, Layout, Measure, Property};
 use loxodrome_engine::schema::{Crs, Schema};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
-pub use rows::ascii;
+pub use rows::{ascii, refuse_flat};
 
 /// Load the schema and digest neighbouring `words.*` files. Read
 /// `measures/*.wasm` in path order. A missing directory is fine.
