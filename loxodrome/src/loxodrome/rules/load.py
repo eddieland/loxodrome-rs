@@ -8,8 +8,10 @@ import importlib
 import json
 import os
 import sys
+import time
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
@@ -29,6 +31,9 @@ from loxodrome.rules.measurement import named_in
 from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, _MapText, schema_of
+
+#: Seconds to wait for another process that refreshes kinds.py. It needs some milliseconds.
+_PATIENCE = 5.0
 
 
 def _legacy_imports(file: Path) -> bool:
@@ -308,24 +313,23 @@ def schema_at(folder: Path) -> Schema:
     file, kinds = folder / "schema.toml", folder / "kinds.py"
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")
-    text = printed("python", file)
-    content = text.encode("utf-8")
-    try:
-        previous = kinds.read_bytes()
-    except FileNotFoundError:
-        previous = None
-    stale = previous is None or previous.replace(b"\r\n", b"\n") != content
-    if stale:
-        _check_previous(kinds, previous)
+    text, layout = printed("python", file), printed("layout", file)
     name = _name(kinds)
-    layout = printed("layout", file)
+    if stale := _differs(_read(kinds), text.encode()):
+        with _only_writer(folder):
+            # Read both files again. Either can have changed while this process waited.
+            text, layout = printed("python", file), printed("layout", file)
+            content, previous = text.encode(), _read(kinds)
+            if stale := _differs(previous, content):
+                _check_previous(kinds, previous)
+                if name not in sys.modules:
+                    _generate(kinds, previous, content)
+                    stale = False
     if name in sys.modules:
         schema = schema_of(sys.modules[name])
         if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
-        if stale:
-            _generate(kinds, previous, content)
         module = types.ModuleType(name)
         module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
@@ -352,6 +356,46 @@ def printed(what: str, file: Path) -> str:
         return core.print_schema(what, file.as_posix())
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
+
+
+def _read(kinds: Path) -> bytes | None:
+    try:
+        return kinds.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _differs(found: bytes | None, content: bytes) -> bool:
+    return found is None or found.replace(b"\r\n", b"\n") != content
+
+
+@contextmanager
+def _only_writer(folder: Path) -> Iterator[None]:
+    """Let one process at a time refresh kinds.py.
+
+    The lock is on the folder itself. It leaves no file and ends with the process.
+    Without one, _install still replaces no foreign file, so nobody has to wait for ever.
+    """
+    if sys.platform == "win32":
+        yield
+        return
+    import fcntl
+
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        end = time.monotonic() + _PATIENCE
+        while time.monotonic() < end:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                time.sleep(0.01)
+            except OSError:  # Some network drives have no locks.
+                break
+            else:
+                break
+        yield
+    finally:
+        os.close(held)
 
 
 def _generated(kinds: Path, previous: bytes) -> bool:
@@ -419,7 +463,7 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
             if rollback.exists():
                 rollback.replace(receipt)
             else:
-                receipt.unlink()
+                receipt.unlink(missing_ok=True)
             raise
 
 
@@ -466,7 +510,12 @@ def _install(kinds: Path, previous: bytes | None, staged: Path, mode: int, cache
             saved.is_symlink() or saved.read_bytes() != previous or S_IMODE(saved.stat().st_mode) != mode
         ):
             raise SchemaError(f"{kinds} changed during generation.")
-        _move_new(staged, kinds)
+        try:
+            _move_new(staged, kinds)
+        except FileExistsError:
+            # Without a lock another process can be first. Go on only with the very same file.
+            if kinds.is_symlink() or kinds.read_bytes() != staged.read_bytes():
+                raise
     except (OSError, SchemaError):
         if saved is not None:
             try:
