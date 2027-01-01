@@ -30,7 +30,13 @@ impl Profile {
       return Err(self.short());
     }
     let over = over.min(self.length());
-    let end = (self.end - over).max(self.start);
+    // Subtracting the length of a slice from its end need not recover
+    // its exact start. A full window must still have only one reading.
+    let end = if over == self.length() {
+      self.start
+    } else {
+      self.end - over
+    };
     let all = &self.track.pieces;
     let mut window = Window {
       over,
@@ -39,7 +45,11 @@ impl Profile {
     let mut pieces = Vec::new();
     let mut start = self.start;
     let mut i = self.range().start;
-    let mut j = all.partition_point(|p| p.end - over <= start && p.end < self.end);
+    let mut j = if end == start {
+      self.range().end - 1
+    } else {
+      all.partition_point(|p| p.end - over <= start)
+    };
     loop {
       if pieces.len() == remaining {
         return Err(Error::Limit);
@@ -213,6 +223,10 @@ mod tests {
   #[test]
   fn a_window_as_long_as_the_line_is_one_window() {
     let p = chute();
+    let slice = p.section(0.1, 9. * M).unwrap();
+    let one = change(&slice, slice.length());
+    assert_eq!(one.length(), 0.);
+    assert_eq!(one.min().unwrap().after, 0.1);
     for extra in [0., 1.] {
       let w = change(&p, p.length() + extra);
       assert_eq!(w.length(), 0.);
@@ -249,7 +263,15 @@ mod tests {
     let second = change(&change(&spike(), 200000.), 200000.);
     let r = second.min().unwrap();
     assert_eq!((r.after, r.value), (4800000., -40000.));
-    assert_eq!(second.track.pieces[r.piece].right, 1);
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,2000],[49000,0,1020],[50000,0,1020],[51000,0,980],[100000,0,0]]}
+    ]}"#,
+    )
+    .unwrap();
+    assert_eq!(second.place(&map, r, true).position, map.vertex(0, 2));
     let even = ramp(&[(0, 2000), (10000, 0)]);
     assert_eq!(change(&change(&even, 200000.), 200000.).mean(), Ok(0.));
   }
