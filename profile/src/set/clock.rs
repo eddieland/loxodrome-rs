@@ -101,11 +101,17 @@ impl Idle {
     let own = ms(begun.elapsed());
     let (said, times) = count::times(0, || self.watched.all());
     said?;
-    self.clocks.push(count::clock() / 1e6);
-    self.words.push((with - without - own) / (THINGS * WORDS) as f64);
-    self.entries.push(times.inside as f64 / 1e6 / THINGS as f64);
+    self.record(without, with, own, times.inside, count::clock());
     session::select(before);
     Ok(())
+  }
+
+  fn record(&mut self, without_ms: f64, with_ms: f64, own_ms: f64, inside_ns: u64, clock_ns: f64) {
+    self.clocks.push(clock_ns / 1e6);
+    self
+      .words
+      .push((with_ms - without_ms - own_ms) / (THINGS * WORDS) as f64);
+    self.entries.push(inside_ns as f64 / 1e6 / THINGS as f64);
   }
 
   /// Leave out what was timed until now.
@@ -192,16 +198,32 @@ mod tests {
   use super::*;
 
   #[test]
-  fn both_ways_take_some_time_and_less_than_a_microsecond_or_two() {
+  fn subtract_the_clock_and_the_work_on_both_sides_of_a_call() {
     let (plain, watched) = (Host::new().expect("a host"), count::host().expect("a host"));
     let mut idle = Idle::new(&plain, &watched).expect("two modules");
     for _ in 0..3 {
       idle.round().expect("a round");
     }
-    let costs = idle.costs();
-    // An unoptimized build on a busy computer is slower.
-    for one in [costs.word, costs.entry] {
-      assert!(one.ms > 0.0 && one.ms < 0.05, "{costs:?}");
+    for (rule, words) in [(&idle.idle, 0), (&idle.asks, THINGS * WORDS), (&idle.watched, 0)] {
+      let asked = rule.asked();
+      assert_eq!(asked.judged, THINGS);
+      // Asked leaves out the first judgement.
+      assert_eq!(asked.words, (words - words / THINGS) as u64);
     }
+    assert_eq!(idle.clocks.len(), 3);
+    assert!(idle.clocks.iter().chain(&idle.entries).all(|&ms| ms > 0.0));
+    // A busy computer can stop the module that asks nothing for longer than
+    // all words take, but hardly in each round.
+    assert!(idle.words.iter().any(|&ms| ms > 0.0), "{:?}", idle.words);
+
+    // Same scale as the real calibration, with a preemption in one round.
+    idle.forget();
+    for extra in [0, 1_000_000_000, 0] {
+      idle.record(2.0, 14.0 + extra as f64 / 1e6, 4.0, 200_000 + extra, 20.0);
+    }
+    let costs = idle.costs();
+    assert_eq!(costs.clock, Time::new(0.000_02, 0.0));
+    assert_eq!(costs.word, Time::new(0.000_04, 0.0));
+    assert_eq!(costs.entry, Time::new(0.000_08, 0.0));
   }
 }

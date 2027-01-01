@@ -2,6 +2,7 @@
 // where it stands. `node tests/typescript.mjs [WORD [FILE]]`, from the folder above: only the snippets with this word in them, or
 // those of another file.
 
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

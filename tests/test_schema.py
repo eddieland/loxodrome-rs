@@ -6,9 +6,11 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from loxodrome.rules import Schema, SchemaError, core, incoming
@@ -451,6 +453,76 @@ def test_generation_without_links_preserves_an_open_writer(tmp_path: Path, monke
     [saved] = tmp_path.glob("__pycache__/kinds-*/original")
     assert saved.read_bytes().endswith(b"# late save")
     assert kinds.read_bytes() == printed("python", file).encode()
+
+
+@pytest.mark.parametrize("locks", [True, False])
+@pytest.mark.parametrize("existing", [False, True])
+def test_two_writers_of_the_same_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool, locks: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    if existing:
+        file.write_text(GARDEN)
+        schema_at(tmp_path)
+        monkeypatch.delitem(sys.modules, "kinds")
+    before = [kinds.read_bytes()] if existing else []
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
+    link = os.link
+    others: list[Future[Schema]] = []
+    first = True
+
+    def linking(path: Path, target: Path, *, follow_symlinks: bool = True) -> None:
+        nonlocal first
+        if target == kinds and first:
+            first = False
+            # The first writer stands just before its last step. The second one waits, or overtakes it without locks.
+            others.append(pool.submit(schema_at, tmp_path))
+            assert bool(wait(others, timeout=0.2 if locks else 10).done) != locks
+        link(path, target, follow_symlinks=follow_symlinks)
+
+    with ThreadPoolExecutor(1) as pool, patch.object(os, "link", linking):
+        if not locks:
+            monkeypatch.setattr("fcntl.flock", Mock(side_effect=OSError("locks unsupported")))
+        assert schema_at(tmp_path).version == 2
+        assert others[0].result(10).version == 2
+    written = printed("python", file).encode()
+    assert kinds.read_bytes() == written
+    cache = tmp_path / "__pycache__"
+    assert (cache / "kinds.py.sha256").read_bytes() == sha256(written).digest()
+    assert [saved.read_bytes() for saved in cache.glob("kinds-*/original")] == before
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
+def test_the_wait_for_another_writer_ends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    monkeypatch.setattr("loxodrome.rules.load._PATIENCE", 0.1)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    file.write_text(GARDEN)
+    schema_at(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds")
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
+
+    def meanwhile(_: float) -> None:
+        # The other writer moved the old file away and never came back. Someone saved the schema again.
+        kinds.unlink(missing_ok=True)
+        file.write_text(GARDEN.replace("version = 1", "version = 3"))
+
+    monkeypatch.setattr("time.sleep", meanwhile)
+    held = os.open(tmp_path, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert schema_at(tmp_path).version == 3
+    finally:
+        os.close(held)
+    assert kinds.read_bytes() == printed("python", file).encode()
+    monkeypatch.delitem(sys.modules, "kinds")
 
 
 def test_failed_rename_keeps_the_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

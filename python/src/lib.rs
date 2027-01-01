@@ -252,6 +252,12 @@ mod rules {
     rule_compiler::command::sources(file).map_err(PyValueError::new_err)
   }
 
+  /// The id of the rule in a source, without running it.
+  #[pyfunction]
+  fn rule_id(file: &str) -> Option<String> {
+    rule_compiler::command::rule_id(file)
+  }
+
   /// Run the compiler's source checks before importing a plain rule.
   #[pyfunction]
   fn check_plain(file: &str, kinds: &str) -> PyResult<String> {

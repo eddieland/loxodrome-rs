@@ -240,6 +240,16 @@ impl Map {
   }
 }
 
+fn bad_target(code: &'static str, property: &str, id: &str, there: u8, to: &[u8], layout: &[Kind]) -> Defect {
+  let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
+  Defect::new(
+    code,
+    property,
+    json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)}),
+    format!("an id of an existing {}", expected.join(" or ")),
+  )
+}
+
 impl super::Columns {
   /// Restore the stored columns before checking all links against the new
   /// snapshot. A replacement target can now be of the right kind.
@@ -279,6 +289,49 @@ impl Map {
     })
   }
 
+  fn absent_target(&self, property: usize, to: &[u8], finding: impl FnOnce() -> Value) -> MissingTarget {
+    // A coverage claim cannot supply an absent destination table.
+    if let Some(&kind) = to.iter().find(|&&k| self.missing_table(k).is_some()) {
+      return MissingTarget::Table(kind);
+    }
+    if let Some(kind) = self.window.as_ref().and_then(|w| w.destination(to)) {
+      return MissingTarget::Outside(kind);
+    }
+    let mut finding = finding();
+    let level = self.schema.properties[property].severity;
+    finding["severity"] = level.map_or("error", |v| v.name()).into();
+    MissingTarget::Fault(finding)
+  }
+
+  // A row that an earlier check hid for a link to the wrong kind can also
+  // name an id without a row. A kept map has such a row only as an omission,
+  // whose links still have every target in the written order.
+  fn missing_targets_of_hidden_rows(&self, layout: &[Kind], missing: &mut BTreeMap<(Thing, usize), MissingTarget>) {
+    for row in self.omitted.iter().filter(|row| !row.missing.is_empty()) {
+      let Some(thing) = self.ids.find(&row.id) else { continue };
+      let kind = &layout[row.kind as usize];
+      for property in &kind.properties {
+        let Holds::Links(to) = &property.holds else { continue };
+        let mut targets = row.links.get(&property.number).into_iter().flatten();
+        let absent = |id: &&String| {
+          self
+            .ids
+            .find(id)
+            .is_none_or(|target| self.target_kind(target, to) == NOT_HERE)
+        };
+        let Some(id) = targets.find(absent) else { continue };
+        let why = self.absent_target(property.number, to, || {
+          let defect = bad_target("missing_target", &property.name, id, NOT_HERE, to, layout);
+          let ordinal = row.finding["row"].as_u64().unwrap_or(1) as usize;
+          let mut again = row.clone();
+          again.describe(kind, ordinal.saturating_sub(1), defect, 0);
+          again.finding
+        });
+        missing.insert((thing, property.number), why);
+      }
+    }
+  }
+
   /// Decide against the same set of destinations for every source. Hiding
   /// them as we go would make a chain depend on table order.
   pub(super) fn check_targets(&mut self, layout: &[Kind]) {
@@ -312,14 +365,7 @@ impl Map {
                 source: None,
                 repair: None,
               };
-              let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
-              let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
-              let defect = Defect::new(
-                code,
-                &property.name,
-                found,
-                format!("an id of an existing {}", expected.join(" or ")),
-              );
+              let defect = bad_target(code, &property.name, id, there, to, layout);
               let row = self
                 .source_rows
                 .get(&thing)
@@ -329,19 +375,9 @@ impl Map {
               o
             };
             if there == NOT_HERE {
-              missing.entry((thing, property.number)).or_insert_with(|| {
-                // A coverage claim cannot supply an absent destination table.
-                if let Some(&kind) = to.iter().find(|&&k| self.missing_table(k).is_some()) {
-                  return MissingTarget::Table(kind);
-                }
-                if let Some(kind) = self.window.as_ref().and_then(|w| w.destination(to)) {
-                  return MissingTarget::Outside(kind);
-                }
-                let mut finding = diagnostic("missing_target").finding;
-                let level = self.schema.properties[property.number].severity;
-                finding["severity"] = level.map_or("error", |v| v.name()).into();
-                MissingTarget::Fault(finding)
-              });
+              missing
+                .entry((thing, property.number))
+                .or_insert_with(|| self.absent_target(property.number, to, || diagnostic("missing_target").finding));
               continue;
             }
             let omitted = bad.entry(thing).or_insert_with(|| {
@@ -366,6 +402,7 @@ impl Map {
         }
       }
     }
+    self.missing_targets_of_hidden_rows(layout, &mut missing);
     self.missing_targets = missing;
     for (thing, omitted) in bad {
       self.kinds[thing as usize] = NOT_HERE;

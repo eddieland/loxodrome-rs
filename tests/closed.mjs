@@ -1,6 +1,7 @@
 // The engines and the host of an ordinary build refuse a flat schema, however the feature flat-maps could get into one.
 // The npm module packs page/engine.wasm. .github/scripts/wheel.py asks the wheel. `node tests/closed.mjs`, from the folder above.
 
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

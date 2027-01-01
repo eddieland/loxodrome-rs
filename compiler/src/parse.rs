@@ -373,7 +373,9 @@ impl Parser {
       {
         return self.wrong("a compiled rule has no decorator but `@rule(…)`");
       }
-      decorator = Some(self.expression()?);
+      let head = self.expression()?;
+      into.heads.push(head.clone());
+      decorator = Some(head);
       self.newline()?;
       if !self.is_word("def") {
         return self.wrong("a function stands below `@rule(…)` and `@measurement`");

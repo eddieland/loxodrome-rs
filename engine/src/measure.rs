@@ -215,10 +215,10 @@ enum Choice {
 }
 
 /// For the pin, not for measuring. Prefer the first edge within about a third
-/// of a millimetre of the minimum. At the 0.32 mm cutoff, rounding can tip
-/// the choice either way. All languages agree on the native host and the page.
-/// Count the closing edge of an area last. Same range and failure as
-/// [`nearest`].
+/// of a millimetre of the minimum. An edge within the 0.32 mm cutoff always
+/// counts, and rounding can admit one just beyond it. All languages agree on
+/// the native host and the page. Count the closing edge of an area last. Same
+/// range and failure as [`nearest`].
 pub fn nearest_pin(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
   project_place(map, home, line, from, Choice::FirstInBand(map.space().pin_tie_um()))
 }
@@ -303,7 +303,10 @@ fn choose(here: PlanePoint, closest: Foot, choice: Choice, points: &[PlanePoint]
   let Choice::FirstInBand(tie_um) = choice else {
     return closest;
   };
-  let limit = closest.distance_um + tie_um;
+  // Each distance is off by at most 3.5 roundings of 2⁻⁵³ and the sum by one,
+  // so a gap within the exact cutoff exceeds the computed one by 8 at most.
+  // Five epsilons are ten of them, and this product loses no more than one.
+  let limit = (closest.distance_um + tie_um) * (1. + 5. * f64::EPSILON);
   for start in (0..closest.index).step_by(BLOCK) {
     if let Some([low, high]) = boxes.get(start / BLOCK)
       && (0..2).any(|axis| (low[axis] - here[axis]).max(here[axis] - high[axis]) as f64 > limit.ceil() + 1.)

@@ -10,6 +10,7 @@ from shlex import quote
 
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema
+from loxodrome.rules.files import Files
 from loxodrome.rules.find import alike, index, measurements, words
 from loxodrome.rules.find.uses import Use, dependencies, inventory
 from loxodrome.rules.fuzz.maps import Record
@@ -85,7 +86,14 @@ def run(args: argparse.Namespace) -> int:
         reference = next((file.resolve() for file in options if file.is_file()), None)
         if not reference:
             raise SchemaError(f"no rule file {args.like}")
-    entries = list(index.sections(schema, reference))
+    table = Files(args.folder)
+    entries = list(index.sections(schema, reference, table))
+    searched = {file: section["rule"]["id"] for file, section in entries}
+    if reference:
+        # It was resolved above, and can be a link in this folder.
+        searched.update({file: searched[reference] for file in table.all if file.resolve() == reference})
+    left = table.left_out(searched)
+    unread = table.unread_ids(searched)
     corpus = None
     draft = None
     if args.words or reference:
@@ -171,13 +179,17 @@ def run(args: argparse.Namespace) -> int:
         if exact:
             found = [word for word in found if word.name == exact]
     if args.json:
-        response = dict(
+        response: dict[str, object] = dict(
             format=1,
             rules=hits,
             measurements=[asdict(word) for word in found],
             unused=unused,
             limitations=_LIMITS,
         )
+        if left:
+            response["left_out"] = left
+        if unread:
+            response["unread_ids"] = unread
         if args.structured:
             args.result = response
         else:
@@ -202,6 +214,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"No matching measurements for {text!r}. Try lox find {quote(str(args.folder))} --measurements.")
     if not (hits or unused or found):
         _empty(args, text, len(entries), reference, exact)
+    if left:
+        print("Warning · " + left["why"])
+    if unread:
+        print("Warning · " + unread["why"])
     return 0
 
 

@@ -12,6 +12,8 @@ from typing import Any
 import loxodrome.rules
 import pytest
 
+from tests.clock import clock_from
+
 GUIDE = Path("docs/rewrite-0.2.md")
 PARK = Path("tests/rewrite")
 KINDS = ("Chute", "Frame", "Permit", "Pit", "Post", "Weight")
@@ -297,8 +299,10 @@ def test_fuzz_compares_with_the_old_module(place: Path) -> None:
     assert not json.loads(lox(place / "park", "--json", *against))["rules"][0]["faulty"]
 
 
-def test_fuzz_compares_with_the_old_folder(place: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fuzz_compares_with_the_old_folder(place: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:{Path('/usr/bin')}:/bin")
+    # The old folder is judged anew for each map. That may take any time here.
+    monkeypatch.setenv("PYTHONPATH", clock_from(tmp_path, "never"))
     said = fuzz(place / "park", "chute.run", 0)
     assert said["checks"]["against"] == 6 and not said["faulty"]
     file = place / "park" / "rules" / "post_depth.py"
@@ -314,6 +318,8 @@ def test_fuzz_sees_a_trial_a_package_and_an_old_rule_that_stopped(
     place: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:{Path('/usr/bin')}:/bin")
+    # The old folder is judged anew for each map. That may take any time here.
+    monkeypatch.setenv("PYTHONPATH", clock_from(tmp_path, "never"))
     trial = ("version=1", "version=1, trial=True")
 
     def lay(name: str, rules: str, *edits: tuple[str, str], old: str = "", new: str = "") -> Path:

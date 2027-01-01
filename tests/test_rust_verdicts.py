@@ -4,14 +4,19 @@ They pass, fail or skip without a number, judge pairs or round to a step.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import zlib
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from tests.test_rust_command import LOX, RUST, Pair
+
+pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("yard")]
 
 SCHEMA = """
 name = "yard"
@@ -129,6 +134,14 @@ def _map(*ids: str) -> bytes:
     return json.dumps({"crs": "OGC:CRS84", "units": {"bin": {"level": "mm"}}, "bin": rows}).encode()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    assert RUST.is_file(), "Run make cli-bin first"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
+
+
 @pytest.fixture(scope="module")
 def yard(tmp_path_factory: pytest.TempPathFactory) -> Pair:
     pair = Pair(tmp_path_factory.mktemp("yard"))
@@ -189,3 +202,127 @@ def test_replay_without_a_number(yard: Pair) -> None:
             for side in (yard.python, yard.rust)
         ]
         assert all((b'"record_skips":true' in body) == (name != "plain") for body in kept)
+
+
+@pytest.fixture(scope="module")
+def shed(yard: Pair, tmp_path_factory: pytest.TempPathFactory) -> Pair:
+    """The compiled yard on both sides. All but judge read modules in Python too."""
+    pair = Pair(tmp_path_factory.mktemp("shed"))
+    for side in (pair.python, pair.rust):
+        shutil.copytree(yard.rust, side, dirs_exist_ok=True)
+    for name, options in {"plain": "", "all": "--record-skips --record-passes"}.items():
+        line = ["judge", ".", "--map", "map.json", "--json", *options.split(), "--keep", f"{name}.lox"]
+        report = subprocess.run([RUST, *line], cwd=pair.rust, capture_output=True, check=False).stdout
+        pair.write(f"{name}.json", report)
+        pair.write(f"{name}.lox", (pair.rust / f"{name}.lox").read_bytes())
+    return pair
+
+
+def test_the_cache_holds_rules_without_a_number(shed: Pair, tmp_path: Path) -> None:
+    modules = {file.read_bytes() for file in (shed.rust / "rules").iterdir()}
+    for line, code in (
+        ("judge . --map map.json --json --record-skips --record-passes", 4),
+        ("replay all.lox", 0),
+        ("explain bin.pair/A@B all.lox --json", 0),
+        ("explain bin.lid/C . --map map.json --json", 0),
+    ):
+        for program, side in ((LOX, shed.python), (RUST, shed.rust)):
+            if program is LOX and line.startswith("judge"):
+                continue  # It wants the sources.
+            folder, said = tmp_path / f"{program.name}-{line.split()[0]}-{len(line)}", []
+            for cache in ("off", str(folder), str(folder)):
+                env = {**os.environ, "LOX_MODULE_CACHE": cache}
+                said.append(subprocess.run([program, *line.split()], cwd=side, env=env, capture_output=True))
+            assert [run.returncode for run in said] == [code] * 3
+            assert said[0].stdout == said[1].stdout == said[2].stdout and said[0].stderr == said[2].stderr
+            kept = [entry.read_bytes() for entry in folder.iterdir()]
+            assert kept and all(any(module in entry for module in modules) for entry in kept)
+
+
+def test_explain_without_a_number(shed: Pair) -> None:
+    keys = [f"bin.{rule}/{id}" for rule in ("lid", "step", "trial") for id in "ABCDEFG"]
+    keys += [f"bin.pair/{key}" for key in ("A@B", "A@C", "B@C", "B@A", "A", "D", "D@E")]
+    seen = set()
+    for key in keys:
+        for form in (
+            "explain {} . --map map.json",
+            "explain {} all.lox --text",
+            "explain {} plain.lox --html page.html",
+        ):
+            shed.same(form.format(key), 0)
+        pages = [(side / "page.html").read_bytes() for side in (shed.python, shed.rust)]
+        assert pages[0] == pages[1], key
+        said = json.loads(shed.same(f"explain {key} . --map map.json --json --profile low.toml", 0))
+        assert said == json.loads(shed.same(f"explain {key} . --map map.json --json --profile low.toml", 0))
+        seen.add(json.loads(shed.same(f"--json explain {key} . --map map.json", 0))["status"])
+    assert seen == {"finding", "pass", "skip", "gap", "no_comparison"}
+    # A skip or a reason is said in the words of the rule, and there is no reading to change.
+    said = shed.same("explain bin.lid/C . --map map.json", 0)
+    assert said.startswith("Skipped   bin.lid/C") and "\nDecision\n  nearly empty\n" in said
+    said = shed.same("explain bin.lid/B . --map map.json", 0)
+    assert "\nDecision\n  Error · rain falls in\n" in said and "What would change the answer" not in said
+    for file in ("plain", "all"):
+        shed.same(f"explain bin.lid/B . --map map.json --report {file}.json", 0)
+
+
+def test_report_without_a_number(shed: Pair) -> None:
+    form = "report {} --time now --out page.html"
+    for name, code in (("map", 4), ("skips", 0), ("quiet", 0)):
+        for options in ("", "--record-skips", "--record-skips --record-passes"):
+            assert shed.any(f"{form.format(f'. --map {name}.json')} {options}") == code
+            pages = [(side / "page.html").read_bytes() for side in (shed.python, shed.rust)]
+            assert pages[0] == pages[1] and len(pages[0]) > 10_000, (name, options)
+            assert (b'"skipped":[' in pages[0]) == bool(options)
+    # What a saved report or a kept run holds decides. Nobody can ask for more.
+    use = ". --map map.json --report"
+    for line, code in (
+        (f"{use} plain.json", 4),
+        (f"{use} all.json", 4),
+        (f"{use} all.json --record-skips", 4),
+        ("plain.lox", 4),
+        ("all.lox", 4),
+        ("all.lox --record-skips --record-passes", 4),
+        (f"{use} plain.json --record-skips", 2),
+        ("plain.lox --record-skips", 2),
+        ("plain.lox --record-skips --record-passes", 2),
+        ("plain.lox --record-passes", 2),
+    ):
+        for side in (shed.python, shed.rust):
+            (side / "page.html").unlink(missing_ok=True)
+        assert shed.any(form.format(line)) == code, line
+        if code == 4:
+            assert (shed.python / "page.html").read_bytes() == (shed.rust / "page.html").read_bytes(), line
+        else:
+            assert "saved without" in (said := shed.same(f"--json {form.format(line)}", 2)) or "kept without" in said
+
+
+def test_find_and_schema_change_without_a_number(shed: Pair) -> None:
+    for query in (
+        "Bin",
+        "setting:least_mm",
+        "limit:max_mm",
+        "Bin.grain --json",
+        "--words rain falls",
+        "--words nearly empty --json",
+        "--words two kinds",
+        "--like lid.wasm",
+        "--like pair.wasm --json",
+        "--unused",
+        "--measurements --json",
+    ):
+        shed.same(f"find . {query}", 0)
+        shed.same(f"--json find . {query.replace('--json', '')}", 0)
+    assert "rain falls in" in shed.same("find . --words rain", 0)
+    for n, (before, after) in enumerate(
+        (
+            ("Grain depth", "Depth"),
+            ('unit = "mm"', 'unit = "m"'),
+            ("limits_by", "# limits_by"),
+            ('"yes or no"', '"text"'),
+            # The rule compares with an empty text, which no choice can be.
+            ('holds = "text"', 'choice = ["rye", "oats"]'),
+        )
+    ):
+        shed.write(f"new{n}.toml", SCHEMA.replace(before, after).encode())
+        for form in ("schema-change . {}", "schema-change . {} --json", "--json schema-change . {}"):
+            assert shed.any(form.format(f"new{n}.toml")) in (0, 1), (after, "is no schema")

@@ -13,6 +13,8 @@ from loxodrome.rules.run import Judge, Map
 from tests.test_plain_build import SCHEMA, compile_rule
 from tests.test_units_build import GRADE
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 STOP = "Keep the magnitude of a quantity below 2^53 base units."
 ROWS = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0, 0], [10000, 0, 0]], "is_wet": False}]})
 BAD = [
@@ -89,11 +91,10 @@ def test_quantity_boundaries(tmp_path: Path) -> None:
         file.write_bytes(wasm)
         files.append(str(file))
 
-    if Path("page/engine.wasm").exists():
-        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=files))
-        output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
-        for condition, report in zip(BAD + GOOD, json.loads(output), strict=True):
-            check_report(condition, report)
+    inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=files))
+    output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
+    for condition, report in zip(BAD + GOOD, json.loads(output), strict=True):
+        check_report(condition, report)
 
 
 LEGACY = """
@@ -137,10 +138,9 @@ def test_legacy_imports_with_new_operations(tmp_path: Path, test: str) -> None:
         on.use()
         run = core.Kept.capture(SCHEMA.layout, "", "", True, [("dual.wasm", wasm, rule.source, "")], None)
         check_report("legacy imports", json.loads(run.output(False)[1]))
-    if Path("page/engine.wasm").exists():
-        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=[str(tmp_path / "dual.wasm")]))
-        output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
-        check_report("legacy imports", json.loads(output)[0])
+    inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=[str(tmp_path / "dual.wasm")]))
+    output = subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True)
+    check_report("legacy imports", json.loads(output)[0])
 
 
 def verdicts(tmp_path: Path, source: str, side: str | None = None) -> list[list[str]]:
@@ -153,11 +153,10 @@ def verdicts(tmp_path: Path, source: str, side: str | None = None) -> list[list[
         run = core.Kept.capture(SCHEMA.layout, "", "", True, [("dual.wasm", wasm, rule.source, "")], None)
         native = json.loads(run.output(False)[1])
     hosts = [native]
-    if Path("page/engine.wasm").exists():
-        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=[str(tmp_path / "dual.wasm")]))
-        hosts.extend(
-            json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
-        )
+    inputs = json.dumps(dict(layout=SCHEMA.layout, rows=ROWS, files=[str(tmp_path / "dual.wasm")]))
+    hosts.extend(
+        json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
+    )
     assert all(not h["stopped"] and not h["gaps"] for h in hosts), hosts
     assert not result.gaps and result.passed is not None
     assert all(h["passed"] == result.passed and h["findings"] == result.findings for h in hosts), hosts

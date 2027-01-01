@@ -197,12 +197,31 @@ def test_tell_both_sides_to_update_an_optional_measurement(tmp_path: Path) -> No
 
 def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     old = park(tmp_path, "net_tested")
-    # An old build takes precedence over any sources beside it.
-    (old / "rules/net_tested.py").write_text('raise AssertionError("unexpected import")')
+    # An old build takes precedence over a source with its id beside it, and nobody imports that.
+    source = "from loxodrome.rules import rule\n\nraise AssertionError\n\n\n@rule('net.tested')\ndef never(): ...\n"
+    (old / "rules/net_tested.py").write_text(source)
     shutil.copyfile(PARK / "rules/net_tested.toml", old / "rules/net_tested.toml")
     schema = old / "schema.toml"
     edit = schema.read_text() + '\n[kind.Lamp]\nabout = "A light."\n'
     assert compare(old, edit)["net.tested"]["status"] == "FITS"
+    # Another id that can be read is another rule, and the change may break it.
+    source = old / "rules/net_tested.py"
+    good = source.read_text()
+    source.write_text(good.replace("net.tested", "net.other"))
+    assert "net_tested.py (net.other)" in command(old, schema, status=2)
+    # An id that nobody can read is no reason to stop. The module beside it has the same name.
+    source.write_text('raise AssertionError("net.tested")')
+    said = command(old, schema, status=0)
+    assert "FITS  net.tested" in said and "Warning · Cannot read the id in" in said and "net_tested.py" in said
+    source.write_text(good)
+    # It cannot tell whether these are rules that the change breaks.
+    for name, why in (("gone.py", "cannot be read"), ("gone.ts", "cannot be read"), ("new.ts", "not compiled")):
+        file = old / "rules" / name
+        file.write_text("") if why == "not compiled" else file.symlink_to("nowhere")
+        said = command(old, schema, status=2)
+        assert f"{name} ({why})" in said or ("Cannot read" in said and name in said and why == "cannot be read")
+        file.unlink()
+    command(old, schema, status=0)
     layout = printed("layout", tmp_path / "new/schema.toml")
     module = (old / "rules/net_tested.wasm").read_bytes()
     with pytest.raises(ValueError, match="another schema"):

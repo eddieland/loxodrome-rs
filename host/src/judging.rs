@@ -225,6 +225,13 @@ impl Outcome {
     self.report
   }
 
+  /// Whether a report that cannot be written is an error to explain. That is
+  /// so for one that is streamed from scratch files. Others end with the
+  /// stream, and so does a refused map, which has nothing on disk.
+  pub fn explains_writing(&self) -> bool {
+    self.spill.is_some() && self.status != 3
+  }
+
   /// Write the report as `--text`, `--human` or JSON, whichever was asked for.
   ///
   /// # Errors
@@ -338,7 +345,7 @@ pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed
     }
   };
   if let Err(error) = outcome.write(io::stdout().lock()) {
-    assert!(outcome.spill.is_some(), "failed printing to stdout: {error}");
+    assert!(outcome.explains_writing(), "failed printing to stdout: {error}");
     eprintln!("cannot finish report: {error}");
     return 2;
   }
@@ -796,7 +803,7 @@ pub(crate) fn judge(
 ) -> Result<Value, String> {
   let timings = setup.is_some();
   strangers(profile, &[])?;
-  let host = Host::new()?;
+  let host = Host::new()?.cached();
   let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
     jobs,
     schema,

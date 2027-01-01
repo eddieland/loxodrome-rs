@@ -807,9 +807,14 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "clap_complete",
+ "flate2",
+ "loxodrome-compiler",
+ "loxodrome-digest",
  "loxodrome-host",
+ "loxodrome-profile",
  "loxodrome-schema",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -855,6 +860,7 @@ dependencies = [
  "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-schema",
+ "rustix",
  "serde",
  "serde_json",
  "wasmtime",

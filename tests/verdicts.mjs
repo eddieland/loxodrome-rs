@@ -1,4 +1,5 @@
 // Run the park survey through the public JavaScript host, including trial results.
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

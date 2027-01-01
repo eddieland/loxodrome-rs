@@ -211,9 +211,13 @@ fn it_says_which_module_stopped() {
     load(&around(line)).and_then(|mut rule| rule.check()),
     "post.around: it stopped at A: measures/posts.wat, line 7: it is square",
   );
+  // Wasmtime charges the constants even though it folds away the drops.
+  // Exhaust the full budget with fewer trips round the infinite loop.
+  let work = "(drop (i32.const 1))".repeat(1024);
+  let body = format!("(loop $on {work} (br $on)) unreachable");
   refused(
-    load(&around("(loop $on (br $on)) unreachable")).and_then(|mut rule| rule.check()),
-    "it stopped at A: ",
+    load(&around(&body)).and_then(|mut rule| rule.check()),
+    "it stopped at A: it takes more than",
   );
 }
 
