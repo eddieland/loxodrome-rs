@@ -29,6 +29,14 @@ pub(super) fn check_imports(world: &World, used: &Used) -> Done {
     return Ok(());
   }
   let mut wrong = None;
+  let mut pending = Vec::new();
+  let mut reference = |file, name: &str, at, pending: &mut Vec<usize>| match world.item(file, name) {
+    Some(Item::Function(n)) => pending.push(*n),
+    Some(Item::Constant(n)) if tables.contains(n) => {
+      wrong.get_or_insert(at);
+    }
+    _ => {}
+  };
   let mut check = |file, value: &Expr| {
     let mut read = None;
     value.walk(&mut |part| match &part.kind {
@@ -36,11 +44,7 @@ pub(super) fn check_imports(world: &World, used: &Used) -> Done {
       Kind::Attribute(owner, word) if matches!(word.as_str(), "get" | "keys" | "items" | "values") => {
         read = Some(owner.at)
       }
-      Kind::Name(name)
-        if Some(part.at) != read && matches!(world.item(file, name), Some(Item::Constant(n)) if tables.contains(n)) =>
-      {
-        wrong.get_or_insert(part.at);
-      }
+      Kind::Name(name) if Some(part.at) != read => reference(file, name, part.at, &mut pending),
       _ => {}
     });
   };
@@ -50,6 +54,31 @@ pub(super) fn check_imports(world: &World, used: &Used) -> Done {
   for word in &world.functions {
     for default in word.function.parameters.iter().filter_map(|arg| arg.default.as_ref()) {
       check(word.file, default);
+    }
+  }
+  // A helper called during import need never be compiled. Follow its
+  // references too, including aliases, without mistaking locals for globals.
+  let mut seen = HashSet::new();
+  while let Some(n) = pending.pop() {
+    if !seen.insert(n) {
+      continue;
+    }
+    let word = &world.functions[n];
+    let mut own: HashSet<_> = word.function.parameters.iter().map(|arg| arg.name.clone()).collect();
+    for statement in &word.function.body {
+      statement.walk(&mut |_| {}, &mut |target, _| super::targets(target, &mut own));
+    }
+    for statement in &word.function.body {
+      statement.walk(
+        &mut |part| {
+          if let Kind::Name(name) = &part.kind
+            && !own.contains(name)
+          {
+            reference(word.file, name, part.at, &mut pending);
+          }
+        },
+        &mut |_, _| {},
+      );
     }
   }
   wrong.map_or(Ok(()), |at| {
