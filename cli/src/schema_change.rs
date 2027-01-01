@@ -11,9 +11,9 @@ use crate::explain::{limits, list};
 use crate::files::{Files, module_id, named};
 use crate::folder::join;
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure};
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
 use crate::spelling::{Dump, general, path, plain, quoted, repr, truthy};
-use crate::{Done, Failure};
 
 const FITS: &str = "FITS";
 const LOOK: &str = "LOOK AT IT";
@@ -69,9 +69,9 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let must = |change: &&Value| matches!(change["action"].as_str(), Some("give" | "refuse"));
   let status = u8::from(reports.iter().any(|one| one["status"] == EDIT) || data.iter().any(|one| must(&one)));
   if format.mode != Mode::Json && !format.is_local() && !given.get_flag("json") {
-    crate::print(&lines(&reports, &data))?;
+    crate::outcome::print(&lines(&reports, &data))?;
     if let Some(unread) = unread {
-      crate::print(&format!("Warning · {}\n", text(&unread["why"])))?;
+      crate::outcome::print(&format!("Warning · {}\n", text(&unread["why"])))?;
     }
     return Ok(Done::Printed(status));
   }
@@ -126,7 +126,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     spaced: true,
     ..Dump::default()
   };
-  crate::print(&(spaced.text(&answer.data.into()) + "\n"))?;
+  crate::outcome::print(&(spaced.text(&answer.data.into()) + "\n"))?;
   Ok(Done::Printed(status))
 }
 

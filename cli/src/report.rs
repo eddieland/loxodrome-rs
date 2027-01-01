@@ -20,8 +20,9 @@ use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
+use crate::outcome::{Done, Failure};
 use crate::spelling::{Dump, path, tags};
-use crate::{Done, Failure, brand, replay, spelling};
+use crate::{brand, replay, spelling};
 
 macro_rules! assets {
   ($($name:literal)*) => {

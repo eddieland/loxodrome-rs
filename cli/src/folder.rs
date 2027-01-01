@@ -8,8 +8,8 @@ use std::path::{Component, Path, PathBuf};
 use loxodrome_host::Measures;
 use serde_json::{Value, json};
 
-use crate::Failure;
 use crate::files::{Files, listed, module_id};
+use crate::outcome::Failure;
 use crate::schemas::beside;
 
 pub struct Folder {

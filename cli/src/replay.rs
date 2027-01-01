@@ -11,8 +11,8 @@ use loxodrome_host::keep::{Run, open_file};
 use crate::envelope::Answer;
 use crate::folder::whole;
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure, print_or};
 use crate::spelling::{path, shell};
-use crate::{Done, Failure, print_or};
 
 pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if given.contains_id("spill") {

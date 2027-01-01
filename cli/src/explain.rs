@@ -18,8 +18,9 @@ pub use self::facts::{limits, list};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure};
+use crate::replay;
 use crate::spelling::{Dump, path, read_file, truthy};
-use crate::{Done, Failure, replay};
 
 /// Where one key can be judged: on files, or in a kept run.
 type Judge<'a> = dyn Fn(&str) -> Result<Value, String> + 'a;
@@ -87,7 +88,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   } else {
     text::lines(&result).join("\n")
   };
-  crate::print(&(text + "\n"))?;
+  crate::outcome::print(&(text + "\n"))?;
   Ok(Done::Printed(status))
 }
 

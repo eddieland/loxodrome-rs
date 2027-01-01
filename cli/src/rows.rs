@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 
 use crate::folder::join;
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure, print_or};
 use crate::spelling::path;
-use crate::{Done, Failure, print_or};
 
 pub fn run(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let folder = path(given.get_one::<String>("folder").expect("clap requires a folder"));

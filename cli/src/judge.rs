@@ -14,9 +14,9 @@ use serde_json::{Map, Value};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
+use crate::outcome::{Done, Failure};
 use crate::schemas::beside;
 use crate::spelling::{path, shell};
-use crate::{Done, Failure};
 
 /// Files and switches of one call, checked in the order of the Python command.
 struct Call {
