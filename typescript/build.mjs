@@ -87,8 +87,8 @@ const next = rules.entries();
 await Promise.all(Array.from({ length: availableParallelism() }, async () => {
   for (const [at, one] of next) {
     await build(one, projects[at]).catch((wrong) => {
-      if (!(wrong instanceof Refused || wrong instanceof Stopped)) throw wrong;
-      why[at] = wrong instanceof Refused ? told(wrong.file, wrong.start, wrong.message) : wrong.message;
+      // Any other is a mistake of ours, and the next rule may still build.
+      why[at] = wrong instanceof Refused ? told(wrong.file, wrong.start, wrong.message) : wrong instanceof Stopped ? wrong.message : wrong.stack;
     });
   }
 }));

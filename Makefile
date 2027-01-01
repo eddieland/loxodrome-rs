@@ -129,12 +129,16 @@ tools = $(or $(CARGO_TARGET_DIR),target)/tools
 foreign foreign-lines foreign-plain foreign-try: $(making)
 foreign-trees $(making): schema = $(tools)/lox-schema
 $(making): ts_compiler = $(tools)/lox-compile
-$(making): says = $(tools)/$(1)-says
-# The plus lets Cargo share the jobs of this make.
+foreign-tools foreign-crate $(making): says = $(tools)/$(1)-says
+# The plus lets Cargo share the jobs of this make. If the crate of the rules does not compile, TypeScript still gets the
+# tools, and no older program may speak for the crate.
+build_tools = cargo build -q --locked -Zunstable-options --artifact-dir $(tools) -p loxodrome-schema -p loxodrome-compiler \
+	--bin lox-schema --bin lox-compile
 foreign-tools:
-	+@cargo build -q --locked -Zunstable-options --artifact-dir $(tools) -p loxodrome-schema -p loxodrome-compiler \
-	  --bin lox-schema --bin lox-compile $(if $(filter %.rs,$(rules)),-p $(notdir $(use)) --bin $(notdir $(use))-says)
+	+@$(build_tools) $(if $(filter %.rs,$(rules)),-p $(notdir $(use)) --bin $(notdir $(use))-says \
+	  || { rm -f $(call says,$(notdir $(use))); $(build_tools); })
 foreign-crate: foreign-tools
+	@test -f $(call says,$(notdir $(use)))
 	$(if $(filter foreign foreign-try,$(MAKECMDGOALS)),+@cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings)
 	+@$(call crate,$(use),$(crate_target),$(if $(lines),$(if $(explain),--features loxodrome-rules/explain)))
 $(filter %.rs.wasm,$(making)): $(profiling)/%.rs.wasm: foreign-crate

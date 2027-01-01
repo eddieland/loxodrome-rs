@@ -332,20 +332,28 @@ def test_a_profile_does_not_take_the_build_for_explain(tmp_path: Path, monkeypat
     assert modules[0] == modules[1]
 
 
-@pytest.mark.skipif(not Path("node_modules/typescript").is_dir(), reason="needs pnpm install")
+PNPM = pytest.mark.skipif(not Path("node_modules/typescript").is_dir(), reason="needs pnpm install")
+
+
+def typescript(files: dict[str, str]) -> dict[str, str]:
+    """What the real build of these rules needs beside them."""
+    return {
+        **files,
+        "park/words.ts": (PARK / "words.ts").read_text(),
+        "pnpm-lock.yaml": "",
+        "node_modules/.pnpm/lock.yaml": "",
+        "node_modules/.modules.yaml": "",
+    }
+
+
+@PNPM
 def test_a_typescript_rule_reads_a_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = Path.cwd()
     rule = (root / PARK / "rules/swing_room.ts").read_text()
     assert "Nobody counted the seats" in rule
     rule = rule.replace('"Nobody counted the seats"', "`Nobody counted ${process.env.LOX_TEST_SEATS}`")
-    files = {
-        "park/rules/post_clear.ts": "declare const process: { env: Record<string, string> };\n" + rule,
-        "park/words.ts": (root / PARK / "words.ts").read_text(),
-        "pnpm-lock.yaml": "",
-        "node_modules/.pnpm/lock.yaml": "",
-        "node_modules/.modules.yaml": "",
-    }
-    checkout = Checkout(tmp_path, monkeypatch, files)
+    files = {"park/rules/post_clear.ts": "declare const process: { env: Record<string, string> };\n" + rule}
+    checkout = Checkout(tmp_path, monkeypatch, typescript(files))
     for name in ("typescript", "node_modules/typescript"):
         Path(name).symlink_to((root / name).resolve())
     first = checkout.build("ts")
@@ -389,6 +397,38 @@ def test_a_rule_that_does_not_build(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert command.run(["compile", "--make", "park/rules/post_clear.rs"], "text", "--text") == 2
 
 
+@PNPM
+def test_a_rule_that_does_not_compile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The Rust rules of a folder are one crate, so they fail together. No other rule does."""
+    from loxodrome.rules import command
+
+    root = Path.cwd()
+    rule = (PARK / "rules/swing_room.ts").read_text()
+    lib = '#[path = "rules/post_near.rs"]\nmod post_near;\n' + RULE.replace("#![allow(unused)]\n", "")
+    files = {
+        "park/lib.rs": lib.replace("SEATS", "2"),
+        "park/rules/post_near.rs": "",
+        "park/rules/swing_bad.ts": rule + "\nexport const seats: number = 'two';\n",
+        "park/rules/swing_good.ts": rule,
+    }
+    checkout = Checkout(tmp_path, monkeypatch, typescript(files))
+    for name in ("typescript", "node_modules/typescript"):
+        Path(name).symlink_to((root / name).resolve())
+    checkout.build()
+    # The program of the crate from the last build is no help now.
+    checkout.write("park/rules/post_near.rs", "fn near() -> Lenght {}")
+    capfd.readouterr()
+    assert command.run(["compile", "--make", "park"], "text", "--text") == 1
+    out, err = capfd.readouterr()
+    assert "target/try/park/swing_good.wasm\n" in out and "(1 built, 0 reused, 3 set aside)" in out
+    assert "--> park/rules/post_near.rs:1:14" in err and "park/rules/swing_bad.ts:" in err
+    together = ". The Rust rules in park are one crate, so an error in one stops all"
+    for name, why in {"post_clear.rs": together, "post_near.rs": together, "swing_bad.ts": ""}.items():
+        assert f"park/rules/{name} did not build, see above{why}\n" in err
+
+
 def test_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sag = '#[unsafe(export_name = "measure.sag")]\nextern "C" fn sag() -> i32 { include!("../../../depth.txt") }'
     manifest = '[package]\nname = "park-measures"\nedition = "2024"\n[lib]\npath = "lib.rs"\ncrate-type = ["cdylib"]'
@@ -418,7 +458,7 @@ def test_a_folder_is_one_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s
     Checkout(tmp_path, monkeypatch, files)
     Path("park/rules/post_clear.rs").unlink()
     Path("target/tools").mkdir(parents=True)
-    for tool in ("cargo", "node", "rustc", "checkout/target/tools/lox-schema"):
+    for tool in ("cargo", "node", "rustc", "checkout/target/tools/lox-schema", "checkout/target/tools/park-says"):
         script = tmp_path / tool
         script.write_text(f'#!/bin/sh\necho "${{0##*/}} $*" >> {tmp_path}/calls\n')
         script.chmod(0o755)
@@ -448,7 +488,7 @@ def test_two_builds_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     def compile_rule(rule: Path) -> bytes:
         module = Path("target", f"{rule.stem}.wasm")
         started.wait()
-        assert build._foreign(folder.Cache(Path("park")), "compile", {rule: module}, Path("target")) == {rule}
+        assert build._foreign(folder.Cache(Path("park")), "compile", {rule: module}, Path("target")) == {}
         return module.read_bytes()
 
     monkeypatch.setattr(build, "_make", make)

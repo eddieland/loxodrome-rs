@@ -253,7 +253,7 @@ def _run(args: argparse.Namespace) -> int:
     given = args.out if args.command == "compile" and not directory else None
     places = {file: given or (out if directory else work) / f"{base.name}.wasm" for file, base in bases.items()}
     foreign = {file: places[file] for file in files if file.suffix in (".rs", ".ts") and not export}
-    compiled = _foreign(cache, args.command, foreign, work) if foreign else set()
+    unbuilt = _foreign(cache, args.command, foreign, work) if foreign else {}
     for file in files:
         if file.suffix == ".wasm":
             modules.append(file)
@@ -273,8 +273,8 @@ def _run(args: argparse.Namespace) -> int:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
-            elif file not in compiled:
-                raise SchemaError(f"{file} did not build, see above")
+            elif file in unbuilt:
+                raise SchemaError(unbuilt[file])
         except (ValueError, SchemaError) as error:
             if not batch or (export and file.suffix != ".py"):
                 raise
@@ -599,10 +599,13 @@ def _make(target: str, *variables: str) -> None:
 _TOGETHER = 256
 
 
-def _foreign(cache: folder.Cache, command: str, places: dict[Path, Path], work: Path) -> set[Path]:
-    """Build in each run. Only Cargo and Node know what a rule reads, and with them nothing is left that takes long."""
+def _foreign(cache: folder.Cache, command: str, places: dict[Path, Path], work: Path) -> dict[Path, str]:
+    """Build in each run. Only Cargo and Node know what a rule reads, and with them nothing is left that takes long.
+
+    Return why a rule has no module.
+    """
     target = {"try": "foreign-try", "profile": "foreign-lines"}.get(command, "foreign")
-    files, built = list(places), set()
+    files, unbuilt = list(places), {}
     use = files[0].parent.parent
     if any(file.suffix == ".ts" for file in files) and not _installed():
         # Install the locked compiler before reading what is there. Make alone compares times.
@@ -618,9 +621,13 @@ def _foreign(cache: folder.Cache, command: str, places: dict[Path, Path], work: 
             for file in some:
                 module = made / f"{file.name}.wasm"
                 if module.is_file():
-                    built.add(file)
                     cache.reused += not folder.replace(module, places[file])
-    return built
+                    continue
+                unbuilt[file] = f"{file} did not build, see above"
+                if file.suffix == ".rs" and not any(made.glob("*.rs.rs.json")):
+                    # No rule got to say what it is, so it can be the fault of another one.
+                    unbuilt[file] += f". The Rust rules in {use} are one crate, so an error in one stops all"
+    return unbuilt
 
 
 def _kinds(use: Path) -> str:
