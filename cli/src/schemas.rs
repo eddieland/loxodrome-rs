@@ -221,25 +221,20 @@ pub fn possible(column: &Value, words: &[Value]) -> bool {
 
 /// Modules of a folder that hold rules, or the refusal of a source. Nobody can
 /// tell a helper from a rule in a file that cannot be read.
-pub fn rules(folder: &str, files: &Files) -> Result<Vec<String>, String> {
+pub fn rules(folder: &str, files: &Files) -> Result<Vec<String>, Failure> {
   if let Some(dead) = files.unread() {
-    return Err(dead);
+    return Err(dead.into());
   }
   let modules = &files.modules;
   let mut sources = files.sources.clone();
   sources.retain(|file| !modules.contains(&beside(file, "wasm")));
   let is_rule = |file: &&String| file.ends_with(".py") || Path::new(&beside(file, "toml")).is_file();
   if let Some(source) = sources.iter().find(is_rule) {
-    return Err(format!(
-      "{source}: lox-rs reads compiled rules. Run lox, or compile them with lox compile {} --out DIR",
-      crate::spelling::shell(&[folder])
-    ));
+    return Err(Failure::source(source, folder));
   }
   if modules.is_empty() && !sources.is_empty() {
-    return Err(format!(
-      "{} has sources but no matching rule settings in @rule or .toml",
-      join(folder, "rules")
-    ));
+    let rules = join(folder, "rules");
+    return Err(format!("{rules} has sources but no matching rule settings in @rule or .toml").into());
   }
   Ok(modules.clone())
 }

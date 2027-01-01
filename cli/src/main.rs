@@ -15,6 +15,7 @@ mod find;
 mod folder;
 mod format;
 mod judge;
+mod python;
 mod replay;
 mod report;
 mod rows;
@@ -44,6 +45,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 enum Failure {
   /// Bad input. The text goes to stderr after `lox: `.
   Refused { message: String, file: Option<String> },
+  /// The Python `lox` can do this. The text is for a machine without it.
+  Source(String),
   /// The host already has words for it, as the Python command prints them.
   Host(String),
   /// Nobody reads the output any more, or it cannot be written.
@@ -57,6 +60,13 @@ impl From<String> for Failure {
 }
 
 impl Failure {
+  fn source(file: &str, folder: &str) -> Self {
+    let folder = spelling::shell(&[folder]);
+    Self::Source(format!(
+      "{file}: lox-rs alone reads compiled rules. Compile them with lox compile {folder} --out DIR."
+    ))
+  }
+
   /// A file that cannot be read or written, in the words of Python.
   fn file(error: &io::Error, file: &str) -> Self {
     Self::Refused {
@@ -140,12 +150,13 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
   }
   let name = args.first().cloned().unwrap_or_else(|| "lox".into());
   if commands::NAMES.contains(&name.as_str()) && !commands::is_here(&name) {
-    return refuse(
-      &name,
-      format,
-      &format!("lox-rs has no {name} yet. Run lox {name}."),
-      None,
-    );
+    if !guide && name == "profile" && folder_to_profile(&args[1..]).is_some_and(folder::is_compiled) {
+      // The Python lox would not help. No name is in here, since --share and
+      // --anonymous promise that.
+      let why = "lox profile takes rules in Python, and this folder has only compiled ones.";
+      return refuse(&name, format, why, None);
+    }
+    return hand_over(&name, format, &format!("{name} needs the Python lox."));
   }
   let mut root = commands::root(!plain);
   root.build();
@@ -201,6 +212,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
       Ok(answer.status)
     }
     Err(Failure::Refused { message, file }) => refuse(name, format, &message, file),
+    Err(Failure::Source(message)) => hand_over(name, format, &message),
     Err(Failure::Host(text)) => {
       eprintln!("{text}");
       if format.mode == Mode::Json {
@@ -215,6 +227,25 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
     }
     Err(Failure::Output(error)) => Err(error),
   }
+}
+
+/// The rule or folder among the words of `profile`, whose options only Python
+/// knows in full. None if they ask for help.
+fn folder_to_profile(words: &[String]) -> Option<&str> {
+  let (mut words, mut found) = (words.iter().map(String::as_str), None);
+  while let Some(word) = words.next() {
+    let is_short_for = |flag: &&str| word.len() > 2 && flag.starts_with(word);
+    if word == "--" {
+      return found.or_else(|| words.next());
+    } else if word == "-h" || is_short_for(&"--help") {
+      return None;
+    } else if !word.starts_with('-') {
+      found = found.or(Some(word));
+    } else if !word.contains('=') && !["--json", "--text", "--anonymous"].iter().any(is_short_for) {
+      words.next();
+    }
+  }
+  found
 }
 
 fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
@@ -232,8 +263,8 @@ fn dispatch(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Fai
   }
   page(name, given, format)?;
   if matches!(name, "judge" | "explain") && given.get_flag("make") {
-    let why = "lox-rs builds nothing. Run lox for --make.";
-    return Err(why.to_owned().into());
+    let why = "--make builds the sources in a checkout, which needs the Python lox.";
+    return Err(Failure::Source(why.to_owned()));
   }
   match name {
     "judge" => judge::run(given, format),
@@ -313,6 +344,24 @@ fn help(name: &str, format: &Format, body: &str) -> io::Result<u8> {
     writeln!(io::stdout(), "{line}\n{body}")?;
   }
   Ok(0)
+}
+
+/// Let the Python `lox` answer the whole call, or say why nothing does.
+fn hand_over(name: &str, format: &Format, message: &str) -> io::Result<u8> {
+  let Some(program) = python::program() else {
+    return refuse(name, format, &format!("{message} {}", python::HINT), None);
+  };
+  if python::is_back() {
+    let message = format!(
+      "{} starts lox-rs again, so it is not the Python lox.",
+      program.display()
+    );
+    return refuse(name, format, &message, None);
+  }
+  python::run(&program).or_else(|error| {
+    let message = format!("cannot start {}: {error}", program.display());
+    refuse(name, format, &message, None)
+  })
 }
 
 fn refuse(name: &str, format: &Format, message: &str, file: Option<String>) -> io::Result<u8> {

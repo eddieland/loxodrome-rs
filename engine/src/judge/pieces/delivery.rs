@@ -1,7 +1,7 @@
 //! Check the links actually resolved on a partial delivery. The source
 //! supplies the reverse evidence once per piece, shared across jobs.
-use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use super::{Inputs, Inventory, Manifest, stamp};
 use crate::map::{Map, Thing};
@@ -41,11 +41,10 @@ impl Manifest {
 pub(crate) struct Delivery {
   pub(super) tag: String,
   lost: HashMap<(Thing, usize), BTreeSet<String>>,
-  pub(super) read: RefCell<BTreeSet<String>>,
 }
 
 impl Delivery {
-  pub(super) fn for_piece(map: &Map, piece: &Manifest, have: &Inventory) -> Option<Box<Self>> {
+  pub(super) fn for_piece(map: &Map, piece: &Manifest, have: &Inventory) -> Option<Arc<Self>> {
     let tag = piece.delivery_tag(have)?;
     let mut lost: HashMap<_, BTreeSet<String>> = HashMap::new();
     // Forward lists retain their written ids even if a target was lost.
@@ -74,16 +73,10 @@ impl Delivery {
         lost.entry((t, p)).or_default().insert(ids[j].clone());
       }
     }
-    Some(Box::new(Self {
-      tag,
-      lost,
-      read: RefCell::default(),
-    }))
+    Some(Arc::new(Self { tag, lost }))
   }
 
-  pub(crate) fn missing(&self, t: Thing, p: usize) -> Option<String> {
-    let ids = self.lost.get(&(t, p))?;
-    self.read.borrow_mut().extend(ids.iter().cloned());
-    ids.first().cloned()
+  pub(crate) fn missing(&self, t: Thing, p: usize) -> Option<&BTreeSet<String>> {
+    self.lost.get(&(t, p))
   }
 }

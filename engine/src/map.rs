@@ -6,7 +6,7 @@ mod omitted;
 mod snapshot;
 mod window;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 pub use lines::{ABSENT, Line, Survey};
@@ -328,7 +328,8 @@ pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
-  pub(crate) delivery: Option<Box<crate::pieces::Delivery>>,
+  /// Lost rows of a piece that this reader asked for.
+  pub(crate) lost_reads: RefCell<BTreeSet<String>>,
 }
 /// Shared map storage. Row numbers must match the id and kind indices.
 #[derive(Clone, Debug, Default)]
@@ -345,6 +346,8 @@ pub struct Columns {
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
+  /// Rows of a piece that got lost on the way. Every copy has to know them.
+  pub(crate) delivery: Option<Arc<crate::pieces::Delivery>>,
   pub(crate) incomplete: Coverage,
   pub(crate) window: Option<Window>,
   // What the positions lie on. The schema admits only one so far.
@@ -411,9 +414,7 @@ impl Map {
   pub(crate) fn reader(shared: &Shared) -> Self {
     Self {
       data: Arc::clone(&shared.0),
-      projected: RefCell::default(),
-      made: Made::default(),
-      delivery: None,
+      ..Self::default()
     }
   }
 
@@ -427,9 +428,7 @@ impl Map {
         schema: Arc::new(schema),
         ..Columns::default()
       }),
-      projected: RefCell::default(),
-      made: Made::default(),
-      delivery: None,
+      ..Self::default()
     })
   }
 
@@ -744,7 +743,7 @@ impl Map {
     Ok(self.add_checked(batch, 0))
   }
 
-  // Both ways to add or replace rows ask this before they change anything.
+  // Every way to add or replace rows asks this before it changes anything.
   pub(crate) fn check_editable(&self) -> Result<(), String> {
     // A piece holds evidence about rows outside it, which no edit can renew.
     if !self.piece_columns.is_empty() {
@@ -1041,6 +1040,7 @@ impl Map {
     if self.ids.count() != 0 {
       return Err("load_tables needs a fresh map".into());
     }
+    self.check_editable()?;
     // Only a row claims an id. Count even rejected rows so later batches
     // of this table keep the same source numbers as one combined batch.
     let mut rows = BTreeMap::new();
