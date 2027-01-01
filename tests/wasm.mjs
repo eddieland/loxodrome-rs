@@ -369,7 +369,7 @@ refuses("reads the version of this rule", () => {
   run("lox-compile", ["example/playground/rules/swing_room.py", "target/stale.json", "target/stale.wasm"]);
 });
 refuses("built from something else", () => {
-  const given = ["target/post_load.rs.json", "tests/park/rules/post_load.toml", "target/wasm32-unknown-unknown/rule/park.wasm", "target/stale.wasm"];
+  const given = ["target/post_load.rs.json", "tests/park/rules/post_load.toml", "target/post_near.raw.wasm", "target/stale.wasm"];
   run("lox-schema", ["finish", "tests/park/schema.toml", ...given]);
 });
 refuses("was built for another schema", () => {
