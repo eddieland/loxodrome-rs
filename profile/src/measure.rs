@@ -459,8 +459,8 @@ mod tests {
 
   use super::*;
 
-  // The end-to-end check also runs the CLI with its ordinary clock. Use the
-  // exact same modules here to check source attribution under a fixed clock.
+  // tests/profile.mjs also runs the CLI with its ordinary clock. The same
+  // modules with one tick in each word give the same shares on any machine.
   #[test]
   #[ignore = "make test-profile builds the fixtures and runs this test"]
   fn sample_park_rules() {
@@ -489,7 +489,8 @@ mod tests {
       let rows = fs::read_to_string(out.join(format!("{map}.json"))).unwrap();
       let map = open_map(&schema, &rows).unwrap();
       let rule = &mut profile.rules[0].0;
-      let (result, stacks) = look::at_words(std::mem::take(&mut rule.stacks), || rule.watched.all());
+      rule.stacks.weight = 1.0;
+      let (result, stacks) = look::steady(std::mem::take(&mut rule.stacks), || rule.watched.all());
       result.unwrap();
       rule.stacks = stacks;
       let asked = rule.watched.asked();
@@ -499,10 +500,13 @@ mod tests {
       rule.runs.push(Duration::from_secs(1));
       let mut each = rule.times(0, &[false, true, false], Duration::ZERO).unwrap();
       rule.count(&mut each).unwrap();
+      // The report ranks by time. Let each link take as long as its slide.
+      for one in each.values_mut() {
+        one.time = Duration::from_nanos(one.asked.gone_through);
+      }
       rule.each.extend(each.into_values());
       // One call to nearest_pin costs the same guest fuel on every
-      // slide. Check the engine's work for every link, even the ones
-      // outside the ten that happened to take the most time.
+      // slide. Check the engine's work for every link, not only the worst.
       if name.starts_with("post_near.") {
         assert_eq!(rule.each.len(), 184);
         let (long, short): (Vec<_>, _) = rule.each.iter().partition(|one| one.ids[0] == "LONG");

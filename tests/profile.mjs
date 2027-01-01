@@ -25,8 +25,8 @@ const chute = Array.from({ length: 40 }, (_, at) => ({ id: `C${at}`, into: "P", 
 writeFileSync("target/profile/chutes.json", JSON.stringify({ crs: "OGC:CRS84", units: { pit: { depth: "mm" } }, chute, pit: [{ id: "P", geometry: {shell:[[0, 0], [100, 0], [100, 100], [0, 100]]}, depth: 400 }] }));
 const drops = run("tests/park/rules/chute_drops.py", "chutes").rules[0];
 
-// Keep the CLI and its flame file under test. Sample the same modules at
-// every engine call to test exact attribution without racing a timer.
+// The clock of the CLI has to find the line and the functions. How large each share is depends on the
+// machine, so the same modules are judged once more with one tick in each engine call.
 for (const rule of ["post_near.py", "post_near.rs", "post_near.ts", "chute_drops.py"]) {
   rmSync(`target/profile/tests/park/${rule}.samples.json`, { force: true });
 }
@@ -41,7 +41,10 @@ for (const end of ["py", "rs", "ts"]) {
   const { rule: counted, flame: samples } = saved(`post_near.${end}.samples`);
   const pin = end === "ts" ? "nearestPin(" : "nearest_pin(";
   const line = readFileSync(name, "utf8").split("\n").findIndex((text) => text.includes(pin)) + 1;
-  const hot = counted.lines.find((one) => one.file.endsWith(`post_near.${end}`) && one.line === line);
+  const at = (one) => one.file?.endsWith(`post_near.${end}`) && one.line === line;
+  const hot = counted.lines.find(at);
+  expect(`the clock finds line ${line}: ${JSON.stringify(rule.lines)}`, rule.lines.find(at)?.asks.nearest_pin > 0);
+  expect(`the clock finds the function: ${JSON.stringify(rule.functions)}`, rule.functions.some((one) => /^(post_near|judge)$/.test(one.name)));
   expect(`line ${line} asks for the nearest place, and has ${hot?.share} of the samples`, hot?.share > 0.05 && hot.asks.nearest_pin > 0.05 && hot.text.includes(pin));
   expect(`the function that is judged has a name: ${JSON.stringify(counted.functions[0])}`, /^(post_near|judge)$/.test(counted.functions[0]?.name));
   // Compare counted steps, including the positions visited inside
@@ -49,7 +52,8 @@ for (const end of ["py", "rs", "ts"]) {
   const visits = slides.reduce((n, row) => n + row.posts.length * row.geometry.length, 0) - slides[0].geometry.length;
   expect("counting the same guest steps", rule.steps > 0 && rule.steps === counted.steps && rule.cost.steps === counted.cost.steps);
   expect("scanning the full length of every slide", rule.cost.positions === +(visits / post.length).toPrecision(4));
-  expect("ten links are reported", rule.each.worst.length === 10);
+  expect("the three links of the long slide come first", counted.each.worst.every((one, at) => (one.ids[0] === "LONG") === (at < 3)));
+  for (const each of [rule, counted]) expect("ten links are reported", each.each.worst.length === 10);
   for (const one of rule.each.worst) {
     const [slideId, postId] = one.ids;
     const slide = slides.find((row) => row.id === slideId);
@@ -71,9 +75,8 @@ for (const end of ["py", "rs", "ts"]) {
   const built = readFileSync(`target/profile/tests/park/post_near.${end}.wasm`, "latin1");
   for (const folder of buildFolders) expect(`${folder} is in the module`, !built.includes(folder));
   for (const flame of [saved(`post_near.${end}.flame`), samples]) {
-    expect("the file for a viewer has as many weights as stacks", flame.profiles[0].samples.length === flame.profiles[0].weights.length);
+    expect("the file for a viewer has as many weights as stacks, and the line", flame.profiles[0].samples.length === flame.profiles[0].weights.length && flame.shared.frames.some(at));
   }
-  expect("the viewer points to the pin", samples.shared.frames.some(one => one.file?.endsWith(name.split("/").at(-1)) && one.line === line));
 }
 if (same.size !== 1) wrong.push(`three languages were asked different things: ${[...same].join(" ")}`);
 
@@ -82,6 +85,7 @@ for (const measurement of countedDrops.measurements) {
   const real = drops.measurements.find(one => one.name === measurement.name);
   if (!real || real.calls !== chute.length || real.words !== measurement.words) wrong.push(JSON.stringify(measurement));
 }
+if (!drops.measurements.some(({ share }) => share > 0)) wrong.push(`the clock finds no measurement: ${JSON.stringify(drops.measurements)}`);
 const most = Math.max(...countedDrops.measurements.map(({ share }) => share));
 if (!(most > 0.2)) wrong.push(`measurements have ${JSON.stringify(drops.measurements)}`);
 for (const word of countedDrops.words) {

@@ -43,8 +43,6 @@ enum Mode {
   Nothing,
   Times,
   Stacks,
-  #[cfg(test)]
-  Words,
   Counts,
 }
 
@@ -141,6 +139,9 @@ enum Key {
 #[derive(Default)]
 struct Look {
   mode: Mode,
+  /// Each word takes one tick, whatever the clock says.
+  #[cfg(test)]
+  is_steady: bool,
   begun: Option<Instant>,
   times: Times,
   /// The tick up to which everything is counted.
@@ -254,8 +255,6 @@ pub fn counts<T>(
 fn begin(ids: [i32; 2]) {
   look(|look| match look.mode {
     Mode::Nothing => {}
-    #[cfg(test)]
-    Mode::Words => {}
     Mode::Times => {
       if look.times.all.is_empty() {
         look.times.start = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
@@ -287,8 +286,6 @@ fn end(ids: [i32; 2], code: Option<i32>, _: &[u8]) {
   look(|look| {
     match look.mode {
       Mode::Nothing => return,
-      #[cfg(test)]
-      Mode::Words => look.is_warm = true,
       Mode::Times => {
         let time = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
         let emitted = with(|s| s.has_emissions());
@@ -424,10 +421,12 @@ impl Look {
     answer: Number,
     elapsed: Option<Duration>,
   ) {
+    #[cfg(test)]
+    if self.is_steady {
+      TICK.fetch_add(1, Ordering::Relaxed);
+    }
     match self.mode {
       Mode::Stacks => self.tick(caller.as_context_mut(), Some(word)),
-      #[cfg(test)]
-      Mode::Words => self.stacks.take(caller, Leaf::Word(word), 1, !self.is_warm),
       Mode::Counts => self.count(caller, word, given, answer, elapsed),
       Mode::Nothing | Mode::Times => {}
     }
@@ -526,19 +525,21 @@ impl Look {
   }
 }
 
-/// One tick at every word, including those inside a measurement.
+/// As [`stacks`], with one tick in each word instead of a clock. Nothing else
+/// in the process may look at a rule meanwhile.
 #[cfg(test)]
-pub fn at_words<T>(mut stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
-  stacks.weight = 1.;
-  look(|l| {
-    l.is_warm = false;
-    l.mode = Mode::Words;
-    l.stacks = stacks;
+pub fn steady<T>(stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
+  look(|look| {
+    look.mode = Mode::Stacks;
+    look.is_steady = true;
+    look.stacks = stacks;
+    look.seen = TICK.load(Ordering::Relaxed);
   });
-  let result = judge();
-  let stacks = look(|l| {
-    l.mode = Mode::Nothing;
-    std::mem::take(&mut l.stacks)
+  let given = judge();
+  let stacks = look(|look| {
+    look.mode = Mode::Nothing;
+    look.is_steady = false;
+    std::mem::take(&mut look.stacks)
   });
-  (result, stacks)
+  (given, stacks)
 }
