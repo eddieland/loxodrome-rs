@@ -640,7 +640,10 @@ def _rust_imports(use: Path, target: str) -> list[Path]:
     wasm = root / "wasm32-unknown-unknown/rule" / f"{use.name}.d"
     imports = set()
     for manifest in (native, wasm):
-        for name in shlex.split(manifest.read_text(encoding="utf-8").partition(": ")[2]):
+        dependencies = shlex.split(manifest.read_text(encoding="utf-8").partition(": ")[2])
+        if not dependencies:
+            raise SchemaError(f"{manifest}: missing Rust build inputs")
+        for name in dependencies:
             path = Path(os.path.relpath(name))
             # Generated kinds depend on the schema. The shared crates and
             # registered rule files are accounted for separately.
@@ -648,6 +651,13 @@ def _rust_imports(use: Path, target: str) -> list[Path]:
                 continue
             if path.parent != use / "rules" or path.suffix != ".rs":
                 imports.add(path)
+            # Cargo lists the sources of a path dependency, but can omit
+            # its package manifest and the script defining its build.
+            if path.suffix == ".rs" and not path.is_relative_to(use):
+                for parent in path.parents:
+                    if (parent / "Cargo.toml").is_file():
+                        imports.update((parent / "Cargo.toml", parent / "build.rs"))
+                        break
     return sorted(imports)
 
 

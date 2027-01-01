@@ -157,7 +157,16 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     ]
     if language == "rs":
         shared.extend(
-            ["park/lib.rs", "park/say.rs", "park/build.rs", "park/Cargo.toml", "rust/src/lib.rs", "shed/src/lib.rs"]
+            [
+                "park/lib.rs",
+                "park/say.rs",
+                "park/build.rs",
+                "park/Cargo.toml",
+                "rust/src/lib.rs",
+                "shed/src/lib.rs",
+                "shed/Cargo.toml",
+                "shed/build.rs",
+            ]
         )
     else:
         shared.extend(
@@ -310,3 +319,26 @@ def test_python_edit_runs_both_ruff_steps_without_starting_two_interpreters(
     mypy, formatter, lint = calls
     assert "mypy" in mypy and "format" in formatter and "--fix" in lint
     assert Path(formatter[0]).name == Path(lint[0]).name == "ruff"
+
+
+@pytest.mark.skipif(not Path("node_modules/typescript").is_dir(), reason="needs pnpm install")
+def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    shutil.copytree(PARK, tmp_path / PARK)
+    shutil.copytree("typescript", tmp_path / "typescript")
+    for path in ("tsconfig.json", "package.json"):
+        shutil.copy(path, tmp_path)
+    (tmp_path / "node_modules").symlink_to(Path("node_modules").resolve())
+    schema = PARK / "schema.toml"
+    (tmp_path / PARK / "kinds.ts").write_text(printed("typescript", schema))
+    (tmp_path / "schema.json").write_text(printed("layout", schema))
+    subprocess.run(
+        ["node", "typescript/build.mjs", "schema.json", PARK, PARK / "rules/swing_room.ts", "swing_room"],
+        cwd=tmp_path,
+        check=True,
+    )
+    paths = json.loads((tmp_path / "swing_room.imports").read_text())
+    assert "example/playground/words.ts" in paths
+    assert "typescript/rules.ts" in paths
+    assert any(path.endswith("/lib.es5.d.ts") for path in paths)

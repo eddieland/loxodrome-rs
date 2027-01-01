@@ -37,6 +37,7 @@ class Inputs:
 
     def __init__(self, use: Path) -> None:
         self.use = use
+        self._libraries: dict[tuple[Path, ...], str] = {}
 
     def python(self, one: Loaded, declared: str, flags: list[str]) -> str:
         """Compare the loaded declaration too. Trusted Python can construct examples at import time."""
@@ -69,12 +70,17 @@ class Inputs:
 
     def foreign(self, file: Path, target: str, imports: list[Path]) -> str:
         """Make chooses different recipes for a normal module and one with source locations."""
-        files = [file, file.with_suffix(".toml"), self.use / "budgets.toml", *imports]
+        # Many projects read exactly the same TypeScript declarations.
+        libraries = tuple(p for p in imports if "node_modules" in p.parts)
+        if libraries not in self._libraries:
+            self._libraries[libraries] = _files(libraries)
+        files = [file, file.with_suffix(".toml"), self.use / "budgets.toml"]
+        files.extend(p for p in imports if "node_modules" not in p.parts)
         # The notice fixtures borrow Python's decorator settings.
         if self.use == Path("tests/notices"):
             files.append(file.with_suffix(".py"))
         language = self._typescript if file.suffix == ".ts" else self._rust_rule(file)
-        return _key(target, self.schema, self._checkout, language, _files(files))
+        return _key(target, self.schema, self._checkout, language, self._libraries[libraries], _files(files))
 
     @cached_property
     def rust_kinds(self) -> str:

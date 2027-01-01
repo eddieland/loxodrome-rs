@@ -60,7 +60,7 @@ try {
   writeFileSync(`${out}.said.json`, stdout);
   writeFileSync(`${out}.tree.json`, JSON.stringify(tree));
   // A helper used only by examples need not appear in the compiled tree.
-  const sources = program.getSourceFileNames().filter((path) => !path.includes("/node_modules/"));
+  const sources = program.getSourceFileNames();
   writeFileSync(`${out}.imports`, JSON.stringify(sources.map((path) => relative("", path)).sort()));
 } catch (why) {
   if (!(why instanceof Refused)) throw why;
