@@ -13,7 +13,7 @@ from bench.along.kinds import Stream
     trial=True,
 )
 def bump_drawn(stream: Stream) -> Measured:
-    """Height above the chord at each drawn place."""
+    """Height above the chord at drawn centres only."""
     line = heights(stream.left)
     last = line.length() - mm(200)
     worst, top = mm(0), mm(0)

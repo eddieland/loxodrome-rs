@@ -13,7 +13,7 @@ from bench.along.kinds import Stream
     trial=True,
 )
 def both_sample(stream: Stream) -> Measured:
-    """Longest steep and narrow stretch sampled at midpoints."""
+    """Sample width and local slope at midpoints, without taking a one-meter window."""
     width = paired_gap(stream.left, stream.right)
     line = heights(stream.left)
     longest, run, before = mm(0), mm(0), mm(0)

@@ -83,9 +83,14 @@ three warmups on each host. Steps count one judgement.
 | Fall over 5 m, exact | 34 / 30 | 258 / 215 | 4,946 / 3,790 | 391,675,136 |
 | Fall within 5 m, exact | 34 / 48 | 414 / 479 | 7,836 / 6,982 | 689,558,803 |
 | Fall within 100 m, exact | 21 / 18 | 1,182 / 1,267 | 32,590 / 30,910 | 859,653,361 |
-| Spike against 200 mm on each side | 27 / 20 | 193 / 109 | 2,752 / 2,684 | 227,212,607 |
+| Spike against 200 mm on each side (drawn centres only) | 27 / 20 | 193 / 109 | 2,752 / 2,684 | 227,212,607 |
 | Tilt at the readings (can miss) | 36 / 25 | 330 / 247 | 4,159 / 4,433 | 291,311,847 |
 | Steep and narrow, sampled (can miss) | 33 / 23 | 262 / 207 | 6,547 / 4,958 | 417,607,540 |
+
+`bump_drawn` tries drawn centres only. A worst centre can also lie 200 mm
+either side of a bend. `both_sample` asks a slightly different question.
+It tests the local slope at a midpoint. The proposed rule tests the fall
+over the next meter.
 
 Two rules with today's words give an estimate of the cost of the new words.
 
@@ -122,7 +127,7 @@ for bend in line.readings():
             fall = line.at(start).value - line.at(start + m(5)).value
             if fall > worst:
                 worst, top = fall, start
-return check(worst <= max_fall_mm, at=line.at(top).at)
+return check(max(mm(0), worst) <= max_fall_mm, at=line.at(top).at)
 ```
 
 In TypeScript:
@@ -139,7 +144,7 @@ for (const bend of line.readings()) {
     if (fall > worst) [worst, top] = [fall, start];
   }
 }
-return { value: worst, at: line.at(top).at };
+return { value: worst.max(mm(0)), at: line.at(top).at };
 ```
 
 In Rust:
@@ -156,30 +161,30 @@ for bend in line.readings()? {
     }
   }
 }
-Ok(measured(worst).at(line.at(top)?.at))
+Ok(measured(worst.max(mm(0.))).at(line.at(top)?.at))
 ```
 
 **After:**
 
 ```python
 fall = heights(chute).change_over(m(5)).min()
-return check(abs(fall.value) <= max_fall_mm, at=fall.at)
+return check(max(mm(0), mm(0) - fall.value) <= max_fall_mm, at=fall.at)
 ```
 
 ```typescript
 const fall = heights(chute).changeOver(meters(5)).min();
-return { value: fall.value.abs(), at: fall.at };
+return { value: mm(0).minus(fall.value).max(mm(0)), at: fall.at };
 ```
 
 ```rust
 let fall = heights(chute)?.change_over(meters(5.))?.min()?;
-Ok(measured(fall.value.abs()).at(fall.at))
+Ok(measured((mm(0.) - fall.value).max(mm(0.))).at(fall.at))
 ```
 
-This is for a chute that falls everywhere. If it may also climb, use `.min()`
-for the worst fall and `.max()` for the worst climb, each with its own sign.
-In Python `slope(fall.value, m(5))` gives the mean slope to compare with a
-limit such as `pct(12)`.
+Turn the sign of the least change and clamp the fall at zero. If every window
+climbs, there is no fall. For the greatest climb take the greater of zero and
+the largest change. For a grade limit divide the fall by the effective window
+length with `slope`.
 
 **What comes out.** `value` is a length. `at` is the start of the window and
 `beside` its end, both on the first side. `after` is the start of the window,
@@ -202,24 +207,28 @@ looks harmless. A slope rule needs a second rule beside it, for spikes or for
 the greatest fall within a short window.
 
 **At the ends.** A window lies inside the stretch as a whole. On a chute of 12 m
-the windows of 5 m start at 0 to 7 m. None is cut short at an end, because a
-short window is where a spike looks like a cliff again.
+the windows of 5 m start at 0 to 7 m. No window runs past the end.
 
-- If the stretch is exactly as long as the window there is one window. Its
-  profile has length zero and still answers `min`, `max`, `at` and `mean`.
-- If the stretch is shorter there is no verdict, `too_short`. To judge a short
-  chute as a whole, write `line.change_over(min(m(5), line.length()))`.
+- A request up to 1 µm longer than the stretch uses the stretch length
+  throughout. On one 5 m edge falling 1 m, asking for 5,000,001 µm gives
+  −1,000,000 µm by interpolation or by slope times length. The two places
+  are the ends of the edge.
+- A window as long as the stretch gives one window. Its profile has length
+  zero and still answers `min`, `max`, `at` and `mean`.
+- More than 1 µm short gives `too_short`. To judge a shorter chute in full,
+  write `line.change_over(min(m(5), line.length()))`.
 - **Watch the grid in examples.** Map positions lie on a grid of about 0.1 mm.
   A chute drawn 5 m east at 51° north measures 4,999.97 mm, so a window of 5 m does not
   fit. Today `first(m(5))` gives no verdict on it for the same reason.
 - `line.first(m(10)).change_over(m(5))` has the windows that lie in the first
   10 m. `line.change_over(m(5)).first(m(10))` has those that *start* there.
 
-**Where a height is missing.** A window needs the heights at its two ends and
-nothing between them. So `at` answers wherever both ends are known. A question
-about the whole stretch needs every window, and gives `missing_height` about the
-line that lacks the height, as `heights(line).max()` does now. A missing height
-never shortens the stretch.
+**Where a height is missing.** Only the two ends of each window count.
+A summary needs the ends of every window it covers. A slice needs only
+those in the slice. A second change applies the same test to each of its
+two changes. With equal windows that needs three heights. A missing
+observation needed to interpolate an end gives `missing_height` on its line.
+Today's loop asks for all readings and needs a complete survey.
 
 **Exact, and in linear time.** Between two neighbouring starts of interest both
 ends of the window stay on their edges. The change is then affine, and an affine
@@ -342,9 +351,8 @@ falls is the height in the middle.
 
 **At the ends** nothing is said about the first and the last `a`. A spike there has
 a neighbourhood on one side only, and looks the same as a change of slope. Ask
-again with a shorter `a` on `first(…)` if the ends matter. A stretch shorter than
-2*a* gives `too_short`. **A missing height** works as for one window, now with
-three places.
+again with a shorter `a` on `first(…)` if the ends matter. Apply the 1 µm allowance to each change in turn.
+With two full windows of length *a*, only the three heights count.
 
 A spike is a fault of the survey more often than of the chute. Give it a rule
 of its own, as a warning, and keep the slope rule free of it.
@@ -436,8 +444,8 @@ Ok(measured(worst).at(line.at(top)?.at))
   fractions. Since it is the rule that is wrong and not the map, this is no gap.
   A line made by the rule that has grown in between counts as another walk.
 - **They are read where both exist.** After `rise.trim(m(1))` only that part counts.
-  A change over 5 m ends 5 m early. If nothing is left there is no verdict, `too_short`.
-- **A missing height** in either gives `missing_height` for its own line.
+  A single shared offset gives the ratio there, subject to the width rules below. Disjoint profiles give `too_short`.
+- **A missing height** needed on the common part gives `missing_height` for its own line.
 
 ### The ratio, for a tilt
 
@@ -502,25 +510,36 @@ let (rise, width) = height_above(left, right)?.max_over(paired_gap(left, right)?
 Ok(measured(checked_round(rise.value.part_of(width.value) * 1000., walk)?).at(rise.at))
 ```
 
-For a tilt to either side also take `min_over`, and compare the larger of the two.
+For a tilt to either side compare the magnitudes of both extremes.
+
+```python
+rise = height_above(walk.left, walk.right)
+width = paired_gap(walk.left, walk.right)
+lo, width_lo = rise.min_over(width)
+hi, width_hi = rise.max_over(width)
+high = abs(slope(hi.value, width_hi.value))
+low = abs(slope(lo.value, width_lo.value))
+return check(max(low, high) <= max_tilt_pct, at=hi.at if high >= low else lo.at)
+```
 
 **Which units come out.** Two lengths. The author divides them with the words that
 exist, `slope` in Python and `partOf` or `part_of` elsewhere. That is why there is
 no profile of ratios and no new unit.
 
-**When the width goes to zero.** A width below 1 µm counts as zero, since the plane
-rounds to that.
+**When the width goes to zero.** At a pointed tip the sides meet at one
+end of a piece. If the heights meet too, leave out the tip. For example,
+width 1,000*t* µm and rise 100*t* µm give 10 % all the way to the tip at
+*t* = 0. Keep the taper even where it is narrower than 1 µm. The limiting
+tilt is constant on that piece, so take both readings at its other end,
+including both places. No reading divides zero by zero.
 
-| At a place with no width | Answer |
-| --- | --- |
-| The heights are equal, and it is a single place, such as a tip where the kerbs meet | The place is left out. Next to a tip the ratio is constant, so the edge beside it gives the value |
-| The heights differ | No verdict, `arithmetic`, about the first line |
-| The kerbs lie on each other for a stretch | The same |
+A step at zero width gives `arithmetic`. So does a piece narrower than 1 µm
+throughout. In particular, check that the other end of a tip's piece is
+at least 1 µm wide before dividing. If the only shared offset
+is a tip, leaving it out leaves no answer and gives `arithmetic`.
 
-This gap is never a pass. To judge the rest, leave the tip out with `trim`, or
-take `width.stretches_above(mm(300))` and ask on those. **Do that anyway.** Heights
-in whole millimeters can make the rise wrong by 1 mm. On a width of 20 mm that is
-a tilt of 5 %.
+On a width of 20 mm a 1 mm error in rise changes the tilt by 5 percentage
+points. To judge only wider parts use `width.stretches_above(mm(300))`.
 
 **Paired places can invent a tilt.** `paired_gap` joins equal fractions of the two
 sides. On a slide that falls 40 % and is 600 mm wide, a partner 60 mm too far along
@@ -536,8 +555,9 @@ is approached and never reached. That is the next design, if slides need it.
 strictly below a limit, as profiles, in order. `stretches_above` gives the parts
 strictly above. Two conditions at once need nothing more than `between`.
 
-**Before**, for the longest run that is both steep and narrow. This tests the middle
-between two readings, so it is wrong wherever a limit is crossed on the way. In Python:
+**Before**, `both_sample` tests local slope and width halfway between readings.
+It can miss a crossing. The rule below under "after" uses the fall over the
+next meter instead of local slope. In Python:
 
 ```python
 width = paired_gap(walk.left, walk.right)
@@ -596,6 +616,8 @@ Ok(measured(longest))
 width = paired_gap(walk.left, walk.right)
 longest = Length.zero()
 for steep in heights(walk.left).change_over(m(1)).stretches_below(mm(-60)):
+    if steep.length() == mm(0):
+        continue
     start = steep.at(mm(0)).after
     for both in width.between(start, start + steep.length()).stretches_below(mm(900)):
         longest = max(longest, both.length())
@@ -606,6 +628,7 @@ return check(longest <= max_run_mm)
 const width = pairedGap(walk.left, walk.right);
 let longest = mm(0);
 for (const steep of heights(walk.left).changeOver(meters(1)).stretchesBelow(mm(-60))) {
+  if (steep.length() <= mm(0)) continue;
   const start = steep.at(mm(0)).after;
   for (const both of width.between(start, start.plus(steep.length())).stretchesBelow(mm(900))) {
     longest = longest.max(both.length());
@@ -618,6 +641,7 @@ return { value: longest };
 let width = paired_gap(walk.left()?, walk.right()?)?;
 let mut longest = mm(0.);
 for steep in heights(walk.left()?)?.change_over(meters(1.))?.stretches_below(mm(-60.))? {
+  if steep.length() == mm(0.) { continue; }
   let start = steep.at(mm(0.))?.after;
   for both in width.between(start, start + steep.length())?.stretches_below(mm(900.))? {
     longest = longest.max(both.length());
@@ -627,14 +651,17 @@ Ok(measured(longest))
 ```
 
 Here "steep" means that the next meter falls more than 6 cm. A stretch of window
-starts ends 1 m before the ground that it covers.
+starts ends 1 m before the ground that it covers. A single start contributes
+zero to the longest run, so skip it before calling `between`.
 
-- **Strict, as `share_below` is.** The lengths add up to the share times the length.
-  Two stretches that touch where the value equals the limit stay two.
-- **No stretch gives an empty list,** and that is an answer. A missing height
-  anywhere gives a gap instead, since an empty list could then look like a pass.
-- **A stretch so short that its ends have the same offset is left out.** To learn
-  whether the limit is broken at all, ask `min` or `max`.
+- **The test is strict.** Each returned section includes both ends, so its
+  `max()` can equal the limit for `stretches_below`. Two sections touching at
+  the limit stay two. Their lengths add up to the share times the length.
+- **On a profile of length zero** return the profile if its value passes the
+  strict test, otherwise an empty list. On a longer profile omit sections
+  whose ends have the same offset.
+- **An empty list is an answer.** A missing height needed for any value gives
+  a gap instead.
 - **It also answers a question of today:** the longest narrow part. `share_below`
   only gives the sum of all narrow parts.
 - **The ends are exact on both kinds of profile.** A height crosses a limit where a
@@ -683,8 +710,11 @@ In 20,000 random pieces no dense sample beat the two ends and this place.
 
 **What we promise.** For what we build, an extreme is worked out at a place that a
 formula gives, with no sampling and no step to choose. Coordinates round to 1 µm as
-they do for every profile. Binary rounding in the change adds less than 0.001 µm, for
-heights within 10 km and edges no steeper than 10 to 1.
+they do for every profile. The estimate of less than 0.001 µm of binary rounding
+in a change is for local calculations with heights and accumulated offsets
+within 10 km and slopes at most 10 to 1. It excludes error from summing
+edge lengths. A walk can double back many times inside a small map. Its accumulated offsets lose precision as
+they grow, so this estimate does not cover arbitrarily long walks.
 
 **What we would promise for the last two rows:** the value to within 1 µm, by halving
 the piece until bounds on both sides meet. Not the place, which can jump between
@@ -708,29 +738,49 @@ For the table in [Profiles along lines](../contract.md#profiles-along-lines):
 
 | Word | Answer |
 | --- | --- |
-| `along_change(profile, over)` | A new profile of heights. At each offset the value `over` micrometers further on, less the value there. The profile ends `over` before the end of the stretch. Its readings have the start of the window as the first side and its end as the second |
-| `along_stretches(profile, how, value)` | A list of profiles in walking order. 0 strictly below value, 1 strictly above. An empty list if there is none |
-| `along_ratio(top, bottom, how)` | A list of two readings at one offset, of top and of bottom. 0 where top divided by bottom is first least, 1 where it is first greatest |
+| `along_change(profile, over)` | A profile of end height minus start height. Its length is the stretch length less the effective window length. The first place is the start of the window and the second is its end |
+| `along_stretches(profile, how, value)` | A list of profiles in walking order, each a closed section. 0 strictly below value, 1 strictly above. An empty list if there is none |
+| `along_ratio(top, bottom, how)` | A list of two readings at the same offset, top then bottom. 0 for the least ratio, 1 for the greatest. On ties take the first offset after applying the tip rule below |
 
 Below it:
 
-> `along_change` takes field 1 or 2, or a change of one. `over` is finite and above
-> zero. A stretch exactly as long as `over`, or shorter by up to 1 µm, has a single
-> window. Its profile has length zero. Minimum, maximum, mean and a reading at zero
-> give that window, a share is 0 or 1, and a rate gives `too_short`. A stretch shorter
-> than that gives `too_short`. While both ends of the window lie on one edge the value is the
-> slope of that edge times `over`. A window needs the observations at its two ends
-> alone.
+> `along_change` takes field 1 or 2, or a change of one. `over` is finite and
+> positive, in micrometers. More than 1 µm beyond the stretch gives `too_short`.
+> Otherwise use the smaller of `over` and the stretch length for interpolation,
+> slope times length, the profile length and both places. When both ends
+> lie on one edge use its slope times that effective length. A window
+> spanning the stretch gives a profile of length zero. Minimum, maximum,
+> mean and a reading at zero give that window. A share is 0 or 1 and a
+> rate gives `too_short`.
 >
-> `along_stretches` needs every observation on the stretch. Neighbouring pieces join
-> unless the value where they meet equals the limit. Leave out a stretch whose ends have
-> the same offset. On a profile of length zero give that profile or an empty list.
+> Each window needs only the values at its two ends. Summaries and slices
+> apply this test to the windows they cover. A second change applies it
+> recursively at both ends. A missing height needed for an end gives
+> `missing_height` on its line.
 >
-> `along_ratio` takes a height field or a change as `top` and field 0 or 3 as `bottom`.
-> Both must come from the same first list of lines. Read them where both exist, and give
-> `too_short` if they have no stretch in common. Bottom below 1 µm counts as zero. Leave
-> out a single such offset if top is also below 1 µm in size there. Otherwise give
-> `arithmetic` about the first line on the left.
+> `along_stretches` needs every profile value on the stretch. Each section
+> includes both ends, so its maximum for a below test or its minimum for
+> an above test can equal the limit. Sections touching at the limit stay
+> separate. On a profile of length zero return that profile alone if its
+> value meets the strict test, otherwise an empty list. On a longer profile
+> omit sections whose ends have the same offset.
+>
+> `along_ratio` takes a height field or a change as `top` and field 0 or 3
+> as `bottom`. Both must have the same first list of lines. Disjoint profiles
+> give `too_short`. A single common offset of positive width gives
+> the ratio there.
+>
+> A tip is an isolated meeting of the sides at an end of a piece. If
+> `top` is zero there, omit the tip. The limiting ratio is constant on
+> that piece. Take both readings, values and places together, at its
+> other end. If that end is a tip too or less than 1 µm wide, the piece
+> has no width and gives `arithmetic` about the first line on the left.
+> Otherwise keep the whole taper apart from the tip, even where its
+> width is below 1 µm.
+>
+> Give `arithmetic` about the first line on the left for nonzero `top`
+> at zero width, a piece narrower than 1 µm throughout, or no offset
+> left after omitting tips.
 >
 > A profile of the wrong field or from another walk gives −1 with no reason, which stops
 > the rule.
@@ -781,9 +831,14 @@ For `along_change`:
   greatest fall is 800 mm, first at 2 m, where nothing is drawn.
 - `one_wrong_height_adds_at_most_itself`. The spike from the table: 40 % on the edge, 220 mm over 1 m.
 - `one_straight_edge_points_at_its_start`, forwards and backwards, whole and sliced.
-- `a_window_as_long_as_the_line_is_one_window`, also 1 µm longer. 2 µm longer is `too_short`.
+- `a_window_as_long_as_the_line_is_one_window`, also 1 µm longer. Check the same change, length and both places. 2 µm longer is `too_short`.
 - `windows_of_a_slice_and_a_slice_of_windows`. `first` before and after the change differ.
-- `a_window_steps_over_an_unknown_height`. `at` answers with both ends known, `min` names the line.
+- `a_window_steps_over_an_unknown_height`. `at` answers with both ends known. A summary fails only if a window needs the missing height.
+- `one_window_needs_only_its_ends`. Over exactly 5 m with heights 500 mm, unknown, 0 mm,
+  `at(0)`, `min`, `max` and `mean` all give −500 mm.
+- `only_the_ends_through_two_changes`. At each meter the heights in mm are
+  500, unknown, 300, unknown, 0. Two changes over 2 m give −100 mm.
+  A slice of the first change that needs the height at 1 m gives `missing_height`.
 - `twice_finds_a_spike`. Value −40 mm, `beside` on the spike, zero on an even slope.
 - `a_chain_in_parts_gives_the_same_bits`. One line, and the same in eight with some reversed.
 - `a_gap_has_no_change`. −1, and `why` is −1.
@@ -792,7 +847,8 @@ For `along_change`:
 For `along_stretches`:
 
 - `stretches_add_up_to_the_share`, on heights and on gaps, below and above.
-- `touching_the_limit_makes_two`, and a level stretch at the limit makes none.
+- `touching_the_limit_makes_two`. Each maximum equals the limit. A level stretch at the limit makes none.
+- `one_start_adds_no_length`. A qualifying point gives one section and contributes zero to the run.
 - `both_at_once`. Two profiles with known crossings, cut with `between`.
 - `an_unknown_height_is_no_empty_list`.
 - `a_gap_dips_below_within_one_edge`. Ends from the quadratic equation, without a drawn place.
@@ -800,7 +856,9 @@ For `along_stretches`:
 For `along_ratio`:
 
 - `steepest_between_two_drawn_places`. The place from the formula, by hand.
-- `a_tip_has_the_tilt_of_its_edge`, and `a_step_without_width_has_no_verdict`.
+- `a_tip_has_the_tilt_of_its_edge`. Try the 10 % taper both ways. Check values and places at the nonzero end.
+- `a_step_without_width_has_no_verdict`. Also check a tip at each end and a taper ending below 1 µm.
+- `one_common_offset`. A positive width gives a ratio there. A lone tip gives `arithmetic`.
 - `kerbs_on_each_other_have_no_verdict`.
 - `another_walk_stops_the_rule`, also for the same lines in another order.
 - `trimmed_profiles_meet_where_both_exist`, and `too_short` if they do not meet.
@@ -834,7 +892,7 @@ with two gaps each need a rule that asks for it.
 
 Eddie accepted these decisions.
 
-1. A window that does not fit gives a gap, `too_short`. Use
+1. A window more than 1 µm longer than the stretch gives a gap, `too_short`. Use
    `min(m(5), line.length())` to judge a shorter chute in full.
 2. Steps 2 and 3 stay separate. The engine and Rust come first, then Python and TypeScript.
 3. Keep `along_change`, `along_stretches` and `along_ratio` and their library names.

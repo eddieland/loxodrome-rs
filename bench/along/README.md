@@ -15,6 +15,20 @@ Both banks fall about 20 %. The first eight edges of the left bank fall
 `within_five` gives the same fall as `fall_over`. The width varies across
 900 mm so the midpoint test sees both narrow and wide stretches.
 
+`bump_drawn` tests drawn centres only. `both_sample` tests local slope
+at a midpoint. The proposed rule tests the fall over the next meter.
+The [driver](run.mjs) checks all nine answers for both splits. The other
+six results are in millimeters except for tilt, in parts per thousand.
+
+| Rule | 16 edges | 256 edges | 4,096 edges |
+| --- | ---: | ---: | ---: |
+| `within_hundred` | 2,233 | 20,151 | 20,151 |
+| `bump_drawn` | 13 | 13 | 13 |
+| `tilt_sample` | 84 | 91 | 90 |
+| `both_sample` | 2,672 | 9,351 | 9,351 |
+| `rise_max` | 61 | 61 | 61 |
+| `rise_width` | 778 | 724 | 724 |
+
 ## Straight opposite bank
 
 On the 4,096-edge plan with one line per bank, one question about clearance took 2.10 ms against 5.26 ms in the loop natively, and 2.75 ms against 6.09 ms in WebAssembly. The gain was smaller on short banks and much larger with eight lines.

@@ -14,11 +14,24 @@ const core = await loadCore(readFileSync("page/engine.wasm"));
 const schema = readFileSync(`${folder}/schema.json`, "utf8");
 console.log(`${runs} runs after ${warm} warmups, median µs per stream`);
 console.log("plan rule edges lines native wasm steps words");
+
+// Millimeters except tilt (parts per thousand). Both splits draw the same banks.
+// Eight edges fall 1,250 mm. Exactly 5 m leaves about 0.514 of the last
+// edge (196 mm of fall) outside the window.
+const survey = {
+  //             16    256   4096 edges
+  fall_drawn:    [1250, 1250, 1250],
+  fall_over:     [1149, 1149, 1149],
+  within_five:   [1149, 1149, 1149],
+  within_hundred: [2233, 20151, 20151],
+  bump_drawn:    [13, 13, 13],
+  tilt_sample:   [84, 91, 90],
+  both_sample:   [2672, 9351, 9351],
+  rise_max:      [61, 61, 61],
+  rise_width:    [778, 724, 724],
+};
 for (const plan of ["straight", "winding"]) compare(plan, clearance);
-compare("survey", [
-  "fall_drawn", "fall_over", "within_five", "within_hundred", "bump_drawn",
-  "tilt_sample", "both_sample", "rise_max", "rise_width",
-]);
+compare("survey", Object.keys(survey));
 
 function compare(plan, files) {
   const cases = [];
@@ -77,10 +90,10 @@ function compare(plan, files) {
         if (file.startsWith("along")) control.set(key, answers);
         else assert.deepEqual(answers, control.get(key), key);
       }
-      // Eight edges fall 1,250 mm. Exactly 5 m leaves about 0.514
-      // of the last edge (196 mm of fall) outside the window.
-      if (file === "fall_drawn") assert.equal(expected.findings[0].measured, 1250);
-      if (file === "fall_over" || file === "within_five") assert.equal(expected.findings[0].measured, 1149);
+      if (plan === "survey") {
+        const answer = survey[file][[16, 256, 4096].indexOf(size)];
+        for (const { measured } of expected.findings) assert.equal(measured, answer, file);
+      }
       const map = openMap(core, schema, input);
       const samples = [];
       for (let i = 0; i < warm + runs; i++) {
