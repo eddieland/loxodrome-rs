@@ -283,6 +283,204 @@ fn refuse_a_fraction_in_a_quantity_or_a_yes_or_no_column() {
 }
 
 #[test]
+fn an_omitted_link_text_or_number_column_is_unknown_and_not_absent() {
+  use crate::map::{Batch, Cells, TEXT_UNKNOWN, Text};
+
+  let batch = |cells| Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells,
+    ..Batch::default()
+  };
+  let mut map = open();
+  map.add(&batch(vec![])).unwrap();
+  let forward = [0, 1, 2, 4, 5];
+  assert!(forward.iter().all(|&p| !map.has_column(p)));
+  map.fill_unknown_columns(2);
+  assert!(forward.iter().all(|&p| map.has_column(p)));
+  for thing in 0..2 {
+    assert!([0, 4, 5].iter().all(|&p| map.number(thing, p).is_nan()));
+    assert_eq!(map.text(thing, 1), TEXT_UNKNOWN);
+    assert_eq!(map.links(thing, 2), None);
+  }
+  // Reverse links follow from the forward ones.
+  assert!(!map.has_column(3));
+  assert!(!map.has_column(6));
+  // No such table. Leave every other one alone.
+  map.fill_unknown_columns(99);
+  // A filled column holds cells of its own type when an edit brings them.
+  let row = json!([{"id":"A","size":1.5,"sort":"x","likes":["B"],"count":3}]);
+  things(&mut map, &row).unwrap();
+  assert_eq!([map.number(0, 0), map.number(0, 5)], [1.5, 3.]);
+  assert_eq!(map.texts.name(map.text(0, 1)), "x");
+  assert_eq!(map.links(0, 2), Some(&[1][..]));
+  assert!(map.number(1, 0).is_nan() && map.text(1, 1) == TEXT_UNKNOWN && map.links(1, 2).is_none());
+
+  // Supplied columns keep their cells.
+  let mut map = open();
+  map
+    .add(&batch(vec![
+      (0, Cells::Numbers(vec![1., 2.])),
+      (1, Cells::Texts(vec![Text::Is("x"), Text::Empty])),
+      (2, Cells::Links(vec![Some((0, 1)), Some((0, 0))], vec!["B"])),
+    ]))
+    .unwrap();
+  map.fill_unknown_columns(2);
+  assert_eq!([map.number(0, 0), map.number(1, 0)], [1., 2.]);
+  assert_eq!(map.texts.name(map.text(0, 1)), "x");
+  assert_eq!(map.text(1, 1), crate::map::TEXT_EMPTY);
+  assert_eq!([map.links(0, 2).unwrap(), map.links(1, 2).unwrap()], [&[1][..], &[]]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_edit_waits_for_readers_of_a_shared_map() {
+  let mut session = crate::session::Session::default();
+  let rows = r#"{"crs":"OGC:CRS84","thing":[{"id":"A"}]}"#;
+  assert_eq!(session.edit(rows).unwrap_err(), "no map is open");
+  session.hold_map(open());
+  let (stamp, epoch) = (session.map_stamp(), session.map_epoch());
+  let loan = session.share().unwrap();
+  assert_eq!(session.edit(rows).unwrap_err(), "cannot edit a shared map");
+  assert_eq!((session.map_stamp(), session.map_epoch()), (stamp, epoch));
+  assert_eq!(session.map().unwrap().ids.count(), 0);
+  drop(loan);
+  assert_eq!(session.edit(rows).unwrap(), (vec![0], vec![0]));
+  assert_eq!(session.map_stamp().1, stamp.1 + 1);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn blocks_of_any_size_give_the_same_table() {
+  use crate::map::{Batch, Cells, Survey, TablePositions, Text};
+
+  const IDS: [&str; 4] = ["A", "B", "C", "D"];
+  // Links go to later rows, across blocks and to a table that comes after.
+  let things = || Batch {
+    kind: 2,
+    ids: IDS.to_vec(),
+    cells: vec![
+      (0, Cells::Numbers(vec![1., 2., 3., 4.])),
+      (
+        1,
+        Cells::Texts(vec![Text::Is("x"), Text::Unknown, Text::Empty, Text::Is("y")]),
+      ),
+      (
+        2,
+        Cells::Links(
+          vec![Some((1, 2)), None, Some((3, 0)), Some((0, 3))],
+          vec!["B", "D", "C"],
+        ),
+      ),
+    ],
+    ..Batch::default()
+  };
+  let posts = || Batch {
+    kind: 3,
+    ids: vec!["P", "Q", "R", "S", "T"],
+    ..Batch::default()
+  };
+  let empty = || Batch {
+    kind: 4,
+    ..Batch::default()
+  };
+  let load = |size: usize, asked: &mut Vec<(usize, std::ops::Range<usize>)>| {
+    open()
+      .with_table_chunks(
+        vec![things(), empty(), posts()],
+        |_| size,
+        |index, rows| {
+          asked.push((index, rows.clone()));
+          let drawn = if index == 2 { rows.len() } else { 0 };
+          let starts = (0..=rows.len())
+            .map(|i| if index == 2 { i as u32 } else { 0 })
+            .collect();
+          let lon = (rows.start..rows.start + drawn).map(|i| i as i64 * 1000).collect();
+          let answer: TablePositions = (starts, vec![0; drawn], lon, Survey::default());
+          Ok(answer)
+        },
+      )
+      .unwrap()
+  };
+  let whole = load(usize::MAX, &mut Vec::new());
+  for size in 0..7 {
+    let mut asked = Vec::new();
+    let map = load(size, &mut asked);
+    let step = size.max(1);
+    // One question for the empty table, to check its declarations.
+    assert_eq!(asked.iter().filter(|(i, _)| *i == 1).collect::<Vec<_>>(), [&(1, 0..0)]);
+    for (index, count) in [(0, 4), (2, 5)] {
+      let rows: Vec<_> = asked
+        .iter()
+        .filter(|(i, _)| *i == index)
+        .map(|(_, r)| r.clone())
+        .collect();
+      assert!(rows.iter().all(|r| !r.is_empty() && r.len() <= step));
+      assert_eq!(
+        rows.into_iter().flatten().collect::<Vec<_>>(),
+        (0..count).collect::<Vec<_>>()
+      );
+    }
+    assert_eq!(map.missing_table(4), None);
+    assert!(map.validation("").unwrap().findings.is_empty());
+    assert_eq!(map.snapshot().unwrap(), whole.snapshot().unwrap());
+    let names = |on: &Map, id: &str, link| {
+      let all = on.links(on.ids.find(id).unwrap(), link);
+      all.map(|all| all.iter().map(|&t| on.id(t).to_owned()).collect::<Vec<_>>())
+    };
+    for id in IDS {
+      let (one, other) = (map.ids.find(id).unwrap(), whole.ids.find(id).unwrap());
+      assert_eq!(map.source_row(one), whole.source_row(other));
+      assert_eq!(names(&map, id, 2), names(&whole, id, 2), "{id} in blocks of {size}");
+      assert_eq!(names(&map, id, 3), names(&whole, id, 3), "{id} in blocks of {size}");
+    }
+    for (row, id) in ["P", "Q", "R", "S", "T"].into_iter().enumerate() {
+      let t = map.ids.find(id).unwrap();
+      assert_eq!(map.source_row(t), Some(row + 1));
+      assert_eq!(map.position(t, 0).unwrap().lon_ndeg, row as i64 * 1000);
+    }
+  }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_bad_drawing_in_the_last_block_leaves_no_rows() {
+  use crate::map::{Batch, Survey};
+
+  let mut session = crate::session::Session::default();
+  session.hold_map(open());
+  let stamp = session.map_stamp();
+  let before = session.map().unwrap().snapshot().unwrap();
+  for last in [Err("short buffer".to_owned()), Ok(vec![0, 1, 2])] {
+    let posts = Batch {
+      kind: 3,
+      ids: vec!["P", "Q", "R"],
+      ..Batch::default()
+    };
+    let mut asked = Vec::new();
+    let why = session
+      .try_load(|m| {
+        m.with_table_chunks(
+          vec![posts],
+          |_| 2,
+          |_, rows| {
+            asked.push(rows.clone());
+            // The second answer gives the whole block again for one row.
+            let starts = if rows.start == 0 { vec![0, 1, 2] } else { last.clone()? };
+            Ok((starts, vec![0; 2], vec![0; 2], Survey::default()))
+          },
+        )
+      })
+      .unwrap_err();
+    assert!(why == "short buffer" || why.contains("position columns"), "{why}");
+    assert_eq!(asked, [0..2, 2..3]);
+    assert_eq!(session.map_stamp(), stamp);
+    assert_eq!(session.map().unwrap().snapshot().unwrap(), before);
+  }
+}
+
+#[test]
 fn require_written_links_even_in_typed_batches() {
   use crate::map::{Batch, Cells};
 
