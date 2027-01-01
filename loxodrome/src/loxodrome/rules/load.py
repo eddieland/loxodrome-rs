@@ -143,7 +143,6 @@ class Loaded:
             token, rounds = _checked_units.set(self.checked_units), _rounds.set(self.rounds)
             try:
                 module = _import(file)
-                _check_origin(file, module, source)
             finally:
                 _rounds.reset(rounds)
                 _checked_units.reset(token)
@@ -305,20 +304,6 @@ def shared(ids: dict[Path, str]) -> dict[Path, str]:
     return reasons
 
 
-def _check_origin(file: Path, module: types.ModuleType, source: bytes | None) -> None:
-    """A private copy can be gone by the next call to explain."""
-    origin = getattr(module, "__file__", None)
-    if origin and Path(origin).resolve() == file.resolve():
-        vars(module).setdefault("<loaded source>", source)
-        return
-    loaded = vars(module).get("<loaded source>") or (origin and _read(Path(origin)))
-    if source is None or source != loaded:
-        raise SchemaError(
-            f"{file.absolute()} would use {module.__name__} already imported from {origin or 'an unknown location'}. "
-            "Open this project in a Python of its own."
-        )
-
-
 def schema_at(folder: Path) -> Schema:
     """Load the folder's schema and generate kinds.py without replacing local edits.
 
@@ -330,8 +315,6 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder} has no schema.toml")
     text, layout = printed("python", file), printed("layout", file)
     name = _name(kinds)
-    if name in sys.modules:
-        _check_origin(kinds, sys.modules[name], text.encode())
     if stale := _differs(_read(kinds), text.encode()):
         with _only_writer(folder):
             # Read both files again. Either can have changed while this process waited.
@@ -348,8 +331,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         module = types.ModuleType(name)
-        module.__file__ = str(kinds.absolute())
-        vars(module)["<loaded source>"] = text.encode()
+        module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
         sys.modules[name] = module
         schema = schema_of(module)
