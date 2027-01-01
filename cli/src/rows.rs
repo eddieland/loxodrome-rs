@@ -1,4 +1,5 @@
-//! `layout`, `describe` and `types`: what follows from a schema alone.
+//! `layout`, `json-schema`, `describe` and `types`: what follows from a schema
+//! alone.
 
 use std::path::Path;
 
@@ -13,11 +14,11 @@ use crate::{Done, Failure, print_or};
 pub fn run(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let folder = path(given.get_one::<String>("folder").expect("clap requires a folder"));
   let file = join(&folder, "schema.toml");
-  if name == "layout" && format.mode != Mode::Text {
-    let text = loxodrome_schema::print("layout", &file)?;
+  if name == "json-schema" || (name == "layout" && format.mode != Mode::Text) {
+    let text = loxodrome_schema::print(name, &file)?;
     let data = |text: String| match serde_json::from_str(&text) {
       Ok(Value::Object(fields)) => fields,
-      _ => unreachable!("a layout is a JSON object"),
+      _ => unreachable!("both are a JSON object"),
     };
     return print_or(format, text, data);
   }
@@ -25,10 +26,10 @@ pub fn run(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Fail
     return Err(format!("{folder} has no schema.toml").into());
   }
   let layout = loxodrome_schema::open(&file)?;
-  let (field, text) = if name == "types" {
-    ("typescript", layout.row_types())
-  } else {
-    ("markdown", layout.describe())
+  let (field, text) = match name {
+    "types" => ("typescript", layout.row_types()?),
+    "layout" => ("markdown", layout.describe("lox layout --text")?),
+    _ => ("markdown", layout.describe("lox describe")?),
   };
   print_or(format, text, |text| Map::from_iter([(field.to_owned(), text.into())]))
 }

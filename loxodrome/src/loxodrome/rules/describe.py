@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 
+from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Property, Schema
 
 
-def markdown(schema: Schema) -> str:
-    """A page for people who use the schema."""
+def markdown(schema: Schema, command: str = "lox describe") -> str:
+    """A page for people who use the schema. A refusal names the command."""
+    core.refuse_flat(schema.layout, command)
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
     lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
@@ -80,6 +82,7 @@ def _empty(one: Property) -> str:
 
 def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
+    core.refuse_flat(schema.layout, "lox types")
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
         "/** Longitude and latitude in units of 10⁻⁹ degrees. */",

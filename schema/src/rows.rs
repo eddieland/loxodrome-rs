@@ -4,16 +4,42 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::layout::{Kind, Layout, Property};
+use loxodrome_engine::schema::Crs;
+
+use crate::layout::{Layout, Property};
+
+/// For a command that reads a layout without the engine, which refuses a flat
+/// one, and then speaks of positions or compares them.
+///
+/// ```
+/// use loxodrome_engine::schema::Crs;
+/// assert!(loxodrome_schema::refuse_flat("lawn", &Crs::Wgs84, "lox describe").is_ok());
+/// ```
+///
+/// # Errors
+/// The schema has a flat frame.
+pub fn refuse_flat(schema: &str, crs: &Crs, command: &str) -> Result<(), String> {
+  let Crs::Flat { flat, .. } = crs else {
+    return Ok(());
+  };
+  Err(format!(
+    "The schema {schema} uses the flat frame {flat:?}. {command} cannot say what its positions mean yet. \
+     Use a schema with crs = \"OGC:CRS84\"."
+  ))
+}
 
 impl Layout {
   /// A page in Markdown for people who use the schema.
-  pub fn describe(&self) -> String {
+  ///
+  /// # Errors
+  /// As [`refuse_flat`], in the name of the command.
+  pub fn describe(&self, command: &str) -> Result<String, String> {
+    refuse_flat(&self.name, &self.crs, command)?;
     let mut out = format!("# The schema {}, version {}\n\n", self.name, self.version);
     out += "Written by `lox describe`. Do not change it here.\n\n\
       Maps and edits require `\"crs\":\"OGC:CRS84\"`. Give longitude then latitude in nanodegrees.\n\n\
       For a window give `covers.shell` in those coordinates. Override individual tables with `covers.kinds`.\n\n";
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let place = match kind.shape.as_str() {
         "none" => "It has no place.".to_owned(),
         shape => format!("In the data it is a {shape}."),
@@ -35,18 +61,22 @@ impl Layout {
       }
       out.push('\n');
     }
-    out.trim_end().to_owned() + "\n"
+    Ok(out.trim_end().to_owned() + "\n")
   }
 
   /// TypeScript types for the rows of a map or an edit.
-  pub fn row_types(&self) -> String {
+  ///
+  /// # Errors
+  /// As [`refuse_flat`], in the name of `lox types`.
+  pub fn row_types(&self) -> Result<String, String> {
+    refuse_flat(&self.name, &self.crs, "lox types")?;
     let mut out = format!(
       "// Rows of the schema {}, version {}. Written by `lox types`.\n\n\
        /** Longitude and latitude in units of 10⁻⁹ degrees. */\nexport type Position = [number, number];\n\n",
       self.name, self.version
     );
     let mut units = Vec::new();
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let _ = write!(
         out,
         "/** {} */\nexport interface {} {{\n  id: string;\n",
@@ -89,9 +119,9 @@ impl Layout {
         all.join(" | ")
       }
     };
-    let kinds = either(self.with_rows().map(|(table, _)| ascii(table)).collect());
+    let kinds = either(self.tables().map(|(table, _)| ascii(table)).collect());
     let incoming: BTreeSet<_> = self
-      .with_rows()
+      .tables()
       .flat_map(|(_, kind)| kind.properties.values())
       .filter_map(|one| Some(format!("{}.{}", self.declares(one)?, one.reverse_of.as_ref()?)))
       .collect();
@@ -106,18 +136,10 @@ impl Layout {
        /** Only an edit may use null to withdraw a table. */\n",
       units.join(", ")
     );
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let _ = writeln!(out, "  {table}?: {}[] | null;", kind.class);
     }
-    out + "  /** Ids to remove. */\n  removed?: string[];\n}\n"
-  }
-
-  /// A kind that others extend has no rows of its own.
-  fn with_rows(&self) -> impl Iterator<Item = (&String, &Kind)> {
-    self
-      .kinds
-      .iter()
-      .filter(|(table, _)| !self.kinds.values().any(|kind| kind.is.contains(table)))
+    Ok(out + "  /** Ids to remove. */\n  removed?: string[];\n}\n")
   }
 
   /// The kind in whose declaration a reverse property finds its links.

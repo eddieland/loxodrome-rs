@@ -476,3 +476,19 @@ def test_the_second_limit_of_a_candidate_can_be_lower(tmp_path: Path) -> None:
     }
     page = (tmp_path / "page.html").read_text()
     assert "maybe also max_depth_mm, reading not in the report" in page and "post row 2 was left out" in page
+
+
+@pytest.mark.parametrize("sides", [("earth", "flat"), ("flat", "earth"), ("flat", "flat")])
+def test_a_flat_schema_is_refused_as_judge_does(here: Path, sides: tuple[str, str]) -> None:
+    flat = POSTS.replace('"OGC:CRS84"', '{ flat = "mower", resolution = "1 mm" }')
+    for name, schema in (("earth", POSTS), ("flat", flat)):
+        (here / name / "rules").mkdir(parents=True)
+        (here / name / "schema.toml").write_text(schema)
+        (here / name / "rules/post_size.py").write_text(SIZE)
+    (here / "map.json").write_text('{"crs":"OGC:CRS84","post":[]}')
+    said = (
+        'The schema park uses the flat frame "mower". Flat maps are not built yet. Use a schema with crs = "OGC:CRS84"'
+    )
+    assert said in lox("judge", ".", "--map", "../map.json", status=2, folder=here / "flat")
+    last = side_by_side(*sides, 2).splitlines()[-1]
+    assert last.startswith("lox: flat: ") and last.endswith(said)

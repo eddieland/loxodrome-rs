@@ -354,10 +354,29 @@ impl Session {
     if !self.map()?.exclusive() {
       return None;
     }
+    self.changed();
+    self.open_map()
+  }
+
+  fn changed(&mut self) {
     self.revision += 1;
     self.map_epoch += 1;
     self.clear();
-    self.maps.get_mut(self.open)?.as_mut()
+  }
+
+  /// Apply a JSON table load or edit to the selected map.
+  ///
+  /// # Errors
+  /// No map, a shared map, or a refusal from [`crate::rows::edit`].
+  pub fn edit(&mut self, rows: &str) -> Result<crate::rows::Changed, String> {
+    let map = self.open_map().ok_or("no map is open")?;
+    if !map.exclusive() {
+      return Err("cannot edit a shared map".into());
+    }
+    // A fatal row error leaves the map untouched. Keep the judgement too.
+    let result = crate::rows::edit(map, rows)?;
+    self.changed();
+    Ok(result)
   }
 
   /// Load batches into a map with no ids. A table may span batches. Existing

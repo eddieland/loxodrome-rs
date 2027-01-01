@@ -16,6 +16,7 @@ from pathlib import Path
 from struct import pack
 
 import pytest
+from loxodrome.rules import core
 
 LOX = Path(sys.executable).with_name("lox")
 RUST = Path("target/debug/lox-rs").resolve()
@@ -199,13 +200,68 @@ def test_calls_of_judge(mill: Pair, line: str, code: int) -> None:
 def test_schemas(mill: Pair, park: Pair) -> None:
     for name in SCHEMAS:
         mill.write(f"{name}/schema.toml", Path(name, "schema.toml").read_bytes())
-    for command in ("layout", "describe", "types"):
+    for command in ("layout", "json-schema", "describe", "types"):
         for form in (command, f"--json {command}", f"--text {command}"):
             park.same(f"{form} tests/park", 0)
             mill.same(f"{form} wrong", 2)
             mill.same(f"{form} bare", 2)
         for folder in (".", *SCHEMAS):
             mill.same(f"{command} {folder}", 0)
+
+
+def _flat(pair: Pair) -> None:
+    schema = (pair.python / "schema.toml").read_bytes()
+    assert schema.count(b'crs = "OGC:CRS84"') == 1
+    pair.write("schema.toml", schema.replace(b'"OGC:CRS84"', b'{ flat = "mower", resolution = "1 mm" }'))
+
+
+def test_no_command_calls_a_flat_frame_longitude_and_latitude(tmp_path: Path) -> None:
+    pair = _mill(tmp_path)
+    _flat(pair)
+    for line, name in (
+        ("describe .", "describe"),
+        ("--json describe .", "describe"),
+        ("types .", "types"),
+        ("--json types .", "types"),
+        ("json-schema .", "json-schema"),
+        ("--json json-schema .", "json-schema"),
+        ("--text layout .", "layout --text"),
+    ):
+        pair.same(line, 2)
+        said = rust(*line.split(), cwd=pair.rust, code=2)
+        assert f'the flat frame "mower". lox {name} cannot say what its positions mean yet' in said.stderr
+        assert "longitude" not in said.stdout.lower()
+    for line in ("layout .", "--json layout ."):
+        assert json.loads(pair.same(line, 0))["crs"] == {"flat": "mower", "resolution_um": 1000}
+
+
+def test_no_command_judges_a_flat_schema(tmp_path: Path) -> None:
+    """Python refuses while it compiles, so the words around the refusal differ."""
+    pair = _mill(tmp_path)
+    pair.same("judge . --map map.json --keep run.lox", 4)
+    _flat(pair)
+    layout = pair.same("layout .", 0).encode()
+    (tmp_path / "built").mkdir()
+    shutil.copy(pair.rust / "rules/bin_fill.wasm", tmp_path / "built")
+    (tmp_path / "built/schema.json").write_bytes(layout)
+    python = subprocess.run([LOX, "judge", ".", "--map", "map.json"], cwd=pair.python, capture_output=True, text=True)
+    here = rust("judge", ".", "--map", "map.json", cwd=pair.rust, code=2)
+    built = rust("judge", str(tmp_path / "built"), "--map", "map.json", cwd=pair.rust, code=2)
+    for done in (python, here, built):
+        assert done.returncode == 2 and not done.stdout
+        assert 'the flat frame "mower". Flat maps are not built yet' in done.stderr
+        assert "Rebuild" not in done.stderr
+    # A run that only the test opening of docs/flat-maps.md can keep.
+    head, _, packed = (pair.rust / "run.lox").read_bytes().partition(b"\n")
+    manifest, body = json.loads(head), zlib.decompress(packed)
+    first = manifest["parts"][0]
+    assert first["name"] == "schema"
+    body = layout + body[first["bytes"] :]
+    first.update(bytes=len(layout), digest=core.digest(layout))
+    pair.write("flat.lox", json.dumps(manifest, separators=(",", ":")).encode() + b"\n" + zlib.compress(body))
+    pair.same("replay flat.lox", 2)
+    pair.same("--json replay flat.lox", 2)
+    assert "Flat maps are not built yet" in rust("replay", "flat.lox", cwd=pair.rust, code=2).stderr
 
 
 def test_the_choice_of_a_format(mill: Pair) -> None:
@@ -450,6 +506,7 @@ def test_help_version_and_completion(mill: Pair) -> None:
     assert rust("--version", cwd=here, code=0).stdout.startswith("lox-rs ")
     assert rust("help", "judge", cwd=here, code=0).stdout.startswith("Output: text (default)\n")
     assert rust("help", "layout", cwd=here, code=0).stdout.startswith("Output: raw JSON (0.1.0)\n")
+    assert "Only the loader checks repeated ids" in rust("help", "json-schema", cwd=here, code=0).stdout
     assert "--record-passes" in rust("judge", "--help", cwd=here, code=0).stdout
     asked = json.loads(rust("--json", "judge", "--help", cwd=here, code=0).stdout)
     assert asked["output"] == "Output: json (--json)" and "4 findings" in asked["help"]

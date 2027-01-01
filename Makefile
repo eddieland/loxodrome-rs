@@ -317,6 +317,7 @@ host-bin:
 combinations:
 	.venv/bin/python -m tests.test_combinations > target/combinations.json
 host-checks: host-bin combinations
+	node tests/closed.mjs
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
@@ -404,6 +405,24 @@ bench-along: page/engine.wasm ## Time one question and five on a stream, against
 page/pieces.wasm: ## The page engine with the calls for cutting and joining
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	cp $(WASM)/loxodrome_engine.wasm $@
+
+# The test opening of docs/flat-maps.md. These builds accept flat schemas, so they stay in a folder of their own, where
+# no page, package or wheel is taken from.
+flat = target/flat
+# Beside that folder and not in it. CI caches target/flat without its loose files, so an environment there comes back
+# without pyvenv.cfg. Its python is then the one of the system, and uv would change the packages of the system.
+flat_venv = target/flat-venv
+.PHONY: test-flat
+test-flat: ## Check flat schemas in hosts built with the feature flat-maps, which no release has
+	cargo test -q --locked --target-dir $(flat) -p loxodrome-engine --features flat-maps --lib flat
+	cargo build -q --locked --target-dir $(flat) -p loxodrome-host --features flat-maps
+	cargo build -q --locked --target-dir $(flat) -p loxodrome-profile --features flat-maps
+	cargo build -q --locked --target-dir $(flat) --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features flat-maps
+	UV_PROJECT_ENVIRONMENT=$(flat_venv) uv sync -q --locked --all-packages --no-install-workspace
+	rm -rf $(flat)/wheels
+	cd loxodrome && ../$(flat_venv)/bin/maturin build -q --locked --features flat-maps --target-dir ../$(flat) --out ../$(flat)/wheels
+	uv pip install -q --python $(flat_venv) --no-deps --reinstall $(flat)/wheels/*.whl
+	$(flat_venv)/bin/python -m pytest -q tests/flat.py
 
 .PHONY: whole
 whole: library test test-native ## Check the library, whole maps and checked pieces in all hosts
