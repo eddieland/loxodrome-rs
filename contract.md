@@ -425,7 +425,7 @@ The engine works it out for each schema that it opens, and refuses one with anot
 
 ## JSON map input
 
-[`lox schema json FOLDER`](docs/json-schema.md) describes a snapshot and
+[`lox json-schema FOLDER`](docs/json-schema.md) describes a snapshot and
 its rows in JSON Schema 2020-12. A snapshot that loads with no schema
 findings must validate, as must each row against its table in `$defs`.
 The engine still checks id uniqueness, link targets, geometry extent and

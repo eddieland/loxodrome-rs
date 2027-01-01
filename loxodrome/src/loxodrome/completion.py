@@ -109,8 +109,6 @@ def _values(before: list[str], words: list[str], options: dict[str, bool]) -> li
     last = before[-1]
     if command == "completion":
         return list(SHELLS)
-    if before == ["schema"]:
-        return ["json"]
     positional = []
     skip = False
     for word in args:

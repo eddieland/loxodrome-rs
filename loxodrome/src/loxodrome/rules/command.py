@@ -180,9 +180,7 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
     command("layout", "Print the schema as JSON")
-    schema = commands.add_parser("schema", help=COMMANDS["schema"][0], description=COMMANDS["schema"][0])
-    schema.add_argument("format", choices=["json"], metavar="json", help="JSON Schema for map input")
-    schema.add_argument("use", type=Path, metavar="FOLDER", help="folder with schema.toml")
+    command("json-schema", COMMANDS["json-schema"][0])
     proposal = "Check old rules and data against a proposed schema"
     change = commands.add_parser("schema-change", help=proposal, description=proposal)
     change.add_argument("old", type=Path, metavar="OLD", help="folder with schema.toml and rules/, or just a schema")
@@ -336,9 +334,14 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules import build
 
         return build.run(given)
-    if given.command in ("schema", "layout"):
-        return _schema(given)
-    direct = {"check": _check, "said": _said, "describe": _describe, "types": _types}
+    direct = {
+        "check": _check,
+        "said": _said,
+        "layout": _layout,
+        "json-schema": _layout,
+        "describe": _describe,
+        "types": _types,
+    }
     return direct[given.command](given)
 
 
@@ -450,13 +453,12 @@ def _types(given: argparse.Namespace) -> int:
     return 0
 
 
-def _schema(given: argparse.Namespace) -> int:
+def _layout(given: argparse.Namespace) -> int:
     from loxodrome.rules.load import printed
 
     if given.command == "layout" and given.force_text:
         return _describe(given)
-    what = given.format if given.command == "schema" else "layout"
-    text = printed(what, given.use / "schema.toml")
+    text = printed(given.command, given.use / "schema.toml")
     if given.structured:
         given.result = json.loads(text)
     else:

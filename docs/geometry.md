@@ -306,7 +306,7 @@ In Python, [open a map from coordinates, Shapely or Arrow](tables.md) with one t
 
 All hosts take JSON rows of each kind, with the names and the units that you have.
 For field suggestions in an editor or a first check of a file, generate
-[JSON Schema](json-schema.md) with `lox schema json FOLDER`.
+[JSON Schema](json-schema.md) with `lox json-schema FOLDER`.
 
 ```json
 {

@@ -67,7 +67,7 @@ fn a_survey_uses_the_named_field_and_whole_heights_in_its_own_unit() {
 #[test]
 fn the_map_printer_reads_just_the_toml_and_references_the_concrete_rows() {
   let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/park/schema.toml");
-  let text = crate::print("json", path).unwrap();
+  let text = crate::print("json-schema", path).unwrap();
   let schema: Value = serde_json::from_str(&text).unwrap();
   assert_eq!(schema, park().json_schema());
   assert_eq!(schema["$schema"], "https://json-schema.org/draft/2020-12/schema");

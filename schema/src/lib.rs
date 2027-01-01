@@ -125,7 +125,7 @@ fn load(file: &str, discover_measurements: bool) -> Result<Layout, String> {
 /// Use `layout` for numbered JSON, or `python`, `rust` or `typescript`
 /// for generated source. Rust kinds need the words but no compiled
 /// measurements, so stale editions can be rebuilt. Python, TypeScript and
-/// layout use [`open`]. `json` reads only the TOML and prints
+/// layout use [`open`]. `json-schema` reads only the TOML and prints
 /// [`Layout::json_schema`]. `source` reads just this file and returns JSON with
 /// `layout` and the source `lines` for review. `engine` returns the built-in
 /// measurement declarations as a layout, ignoring the file. No file is written.
@@ -138,10 +138,10 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
     return read("engine.toml", include_str!("engine.toml")).map(|layout| layout.json());
   }
   // Map input and proposals depend only on the declarations.
-  if matches!(what, "source" | "json") {
+  if matches!(what, "source" | "json-schema") {
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
     let (layout, lines) = source(file, &text)?;
-    if what == "json" {
+    if what == "json-schema" {
       return Ok(format!("{:#}\n", layout.json_schema()));
     }
     return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
@@ -154,7 +154,7 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
     "rust" => Ok(rust::print(&layout)),
     "typescript" => Ok(typescript::print(&layout)),
     _ => Err(format!(
-      "a schema is printed as layout, json, python, rust or typescript, and not as {what:?}"
+      "a schema is printed as layout, json-schema, python, rust or typescript, and not as {what:?}"
     )),
   }
 }

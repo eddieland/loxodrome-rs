@@ -159,7 +159,7 @@ That keeps the serialized layout of existing maps unchanged.
 
 ## Check a map before loading it
 
-Run `lox schema json tests/park` from the checkout root. The root schema
+Run `lox json-schema tests/park` from the checkout root. The root schema
 checks a snapshot. The entries in `$defs` check individual rows.
 [The Rust printer](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/json_schema.rs)
 works from the resolved layout. Its tests compare a Draft 2020-12 validator

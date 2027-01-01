@@ -92,7 +92,7 @@ write generated types or save a report.
 
 A harness marker alone leaves these streams unchanged so redirects still work.
 `types` writes TypeScript and `describe` writes Markdown. `layout`, `said`
-and [`schema json FOLDER`](json-schema.md) write JSON.
+and [`json-schema`](json-schema.md) write JSON.
 `schema-change` writes its report, `upgrade` writes a patch and
 `completion` writes shell code. `judge --record-passes` keeps its portable
 report. Use `lox --json COMMAND` to request CLI metadata for any of them.

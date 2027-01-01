@@ -4,12 +4,15 @@ Run this from the checkout root. Use `uv run --locked lox` in place
 of `lox` if you work from source.
 
 ```sh
-lox schema json tests/park > park.schema.json
+lox json-schema tests/park > park.schema.json
 ```
+
+This describes the maps that you write, for editors and validators.
+`lox layout` prints the numbered kinds and properties that the engine opens.
 
 The command reads only [schema.toml](../tests/park/schema.toml). It needs
 no built measurements and imports no rules. Regenerate the file after
-changing the TOML. Use `lox --text schema json tests/park` if your
+changing the TOML. Use `lox --text json-schema tests/park` if your
 environment sets `LOX_OUTPUT=json` and you want the file without CLI metadata.
 
 The root of the Draft 2020-12 document checks a [map snapshot](geometry.md#a-map).
@@ -58,10 +61,8 @@ Draft202012Validator(schema).validate(park)
 Draft202012Validator(schema["$defs"]["slide"]).validate(park["slide"][0])
 ```
 
-Rust hosts can call `Layout::json_schema()` or `Layout::row_schemas()`
-after `loxodrome_schema::read`. The standalone command is
-`lox-schema json tests/park/schema.toml`. Continue to use `lox layout`
-for the numbered layout that the engine reads.
+Rust hosts can call `Layout::json_schema()` or `Layout::row_schemas()` after `loxodrome_schema::read`.
+Without Python, use `lox-schema json-schema tests/park/schema.toml`.
 
 ## What a pass means
 

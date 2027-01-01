@@ -53,7 +53,7 @@ Choose the page for the task. Open its references only as needed.
 | Trace a surprising result or stop | [lox-debug](skills/lox-debug/SKILL.md) |
 | Measure and speed up a correct rule | [lox-profile](skills/lox-profile/SKILL.md) |
 
-For [JSON map input](docs/json-schema.md), `lox schema json FOLDER` prints
+For [JSON map input](docs/json-schema.md), `lox json-schema FOLDER` prints
 a schema for editors. Check loader findings for links, repeated ids and
 geometry extent.
 
