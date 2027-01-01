@@ -13,7 +13,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-xdist==3.9.0",
     "ruff==0.17.8",
-    "rumdl==0.5.0",
+    "rumdl==0.4.4",
 ]
 
 [tool.uv]
