@@ -101,7 +101,7 @@ impl Answer {
       };
       issues.push(problem(what, &next, None, None));
     }
-    let mut cli = json!({"command": command, "version": crate::version(), "ok": status == 0, "exit": status,
+    let mut cli = json!({"command": command, "version": crate::VERSION, "ok": status == 0, "exit": status,
       "problems": issues, "next": next});
     if status == 4 {
       cli["status"] = "findings".into();

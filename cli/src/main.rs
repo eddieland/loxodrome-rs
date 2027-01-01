@@ -38,13 +38,8 @@ use crate::format::{Format, Mode};
 #[global_allocator]
 static MEMORY: loxodrome_host::judging::paged::Paged = loxodrome_host::judging::paged::Paged;
 
-/// The version of the package that this tree builds.
-fn version() -> &'static str {
-  include_str!("../../python/Cargo.toml")
-    .lines()
-    .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
-    .expect("a version in python/Cargo.toml")
-}
+/// The version that every crate and package of this tree shares.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Why a command has no result.
 enum Failure {
@@ -149,7 +144,7 @@ fn run(mut args: Vec<String>, format: &Format) -> io::Result<u8> {
     if format.mode == Mode::Json {
       Answer::default().print("version", None)?;
     } else {
-      writeln!(io::stdout(), "lox-rs {}", version())?;
+      writeln!(io::stdout(), "lox-rs {VERSION}")?;
     }
     return Ok(0);
   }
