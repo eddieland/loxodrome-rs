@@ -280,6 +280,8 @@ impl Reads {
                 "list_add" => {
                   list.insert(match (&before, &last) {
                     (Operator::I64Const { value }, Operator::Call { .. }) => *value,
+                    // The same with the conversion already done.
+                    (_, Operator::F64Const { value }) if f64::from(*value).fract() == 0.0 => f64::from(*value) as i64,
                     _ => -1,
                   });
                   None
@@ -429,6 +431,25 @@ mod tests {
           .contains(&json!({"property":number,"via":"judge","when":when}))
       );
     }
+  }
+
+  #[test]
+  fn finds_a_target_with_or_without_a_call_that_widens_it() {
+    let wasm = wat::parse_str(
+      r#"(module
+      (import "core" "list_add" (func $add (param i32 f64)))
+      (import "core" "near_place" (func $near (param i32 i32 f64)))
+      (func $wide (param i64) (result f64) local.get 0 f64.convert_i64_s)
+      (func (export "judge") (param i32)
+        i32.const 4 i64.const 2 call $wide call $add
+        i32.const 4 f64.const 3 call $add
+        i32.const 0 i32.const 4 f64.const 50 call $near))"#,
+    )
+    .unwrap();
+    let mut reads = Reads::default();
+    reads.follow(&wasm, "judge", false, None).unwrap();
+    assert_eq!(reads.search, BTreeSet::from([2, 3]));
+    assert!(reads.uncertain.is_empty());
   }
 
   #[test]

@@ -26,11 +26,13 @@ def builds(work: Path, lang: str, *, single: bool = False) -> None:
     lib = work / PARK / "lib.rs"
     lib.write_text((PARK / "lib.rs").read_text())
 
-    def compile_folder(count: int) -> float:
+    def compile_folder(count: int, *, reused: int | None = None) -> float:
         start = perf_counter()
         out = subprocess.check_output(["lox", "--text", "compile", "--make", PARK], cwd=work, text=True)
         seconds = perf_counter() - start
         assert out.count(".wasm") == count, out
+        if reused is not None:
+            assert f"({count - reused} built, {reused} reused, 0 set aside)" in out, out
         print(lang, out.splitlines()[-1], round(seconds, 3), flush=True)
         return seconds
 
@@ -42,7 +44,7 @@ def builds(work: Path, lang: str, *, single: bool = False) -> None:
         rule.write_text(source.replace("swing.room", f"swing.a{i}"))
         first.append(compile_folder(1))
         rule.write_text(rule.read_text().replace("enough apart", "apart"))
-        changed.append(compile_folder(1))
+        changed.append(compile_folder(1, reused=0))
     print(lang, "first, edit (s)", median(first), median(changed), flush=True)
     if single:
         return
@@ -62,11 +64,19 @@ def builds(work: Path, lang: str, *, single: bool = False) -> None:
     if lang == "rs":
         lib.write_text(lib.read_text().replace("rules!(swing_room)", f"rules!(swing_room, {', '.join(names)})"))
     compile_folder(100)
-    unchanged = [compile_folder(100) for _ in range(5)]
+    unchanged = [compile_folder(100, reused=100) for _ in range(5)]
     print(lang, "100 unchanged (s)", median(unchanged), flush=True)
-    folder = work / "target/try" / PARK
-    check = ["target/release/lox-judge", "--record-passes", folder / "schema.json", "example/data/playground.json"]
-    report = json.loads(subprocess.run([*check, *folder.glob("*.wasm")], stdout=subprocess.PIPE).stdout)
+    # Editing swing_room itself would change the Rust helper shared by every copy.
+    one = rule.with_stem("room_5")
+    text = one.read_text()
+    changes = []
+    for i in range(5):
+        one.write_text(text.replace("enough apart", f"apart {i}"))
+        changes.append(compile_folder(100, reused=99))
+    print(lang, "one edit among 100 (s)", median(changes), flush=True)
+    # Judge from sources too. An output folder can contain older modules.
+    check = ["lox", "judge", "--make", PARK, "--record-passes", "--json"]
+    report = json.loads(subprocess.check_output(check, cwd=work))
     assert [len(report[k]) for k in ("builds", "findings", "gaps", "passed", "stopped")] == [100, 100, 100, 200, 0]
 
 

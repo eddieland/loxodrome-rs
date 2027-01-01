@@ -84,6 +84,7 @@ cache-keys = [
     { file = "src/**/*.svg" },
     { file = "src/**/*.js" },
     { file = "../Cargo.toml" },
+    { file = "../.cargo/config.toml" },
     { file = "../rust-toolchain.toml" },
     { file = "../Cargo.lock" },
     { file = "../*/Cargo.toml" },

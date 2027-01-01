@@ -1,4 +1,4 @@
-// Asks TypeScript about the files of a project: `check.mjs` about all of them, and `build.mjs` about one rule.
+// Asks TypeScript about the files of a project: `check.mjs` about all of them, and `build.mjs` about each rule.
 
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
@@ -39,13 +39,22 @@ export function constants(source) {
 
 /** Open the project of a file such as `tsconfig.json`. */
 export function open(config) {
-  if (!existsSync(config)) {
-    console.error(`there is no ${config} in ${process.cwd()}: run this in the folder that has it`);
+  const { projects: [project], close } = openAll([config]);
+  return { ...project, close };
+}
+
+/** The same for several at once, which share what they read. */
+export function openAll(configs) {
+  const missing = configs.find((config) => !existsSync(config));
+  if (missing) {
+    console.error(`there is no ${missing} in ${process.cwd()}: run this in the folder that has it`);
     process.exit(1);
   }
   const api = new API();
-  const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
-  return { program, checker, close: () => api.close() };
+  const paths = configs.map((config) => resolve(config));
+  // They come back in another order.
+  const opened = new Map(api.createSnapshot({ openProjects: paths }).getProjects().map((one) => [one.configFileName, one]));
+  return { projects: paths.map((path) => ({ program: opened.get(path).program, checker: opened.get(path).checker })), close: () => api.close() };
 }
 
 export function told(path, start, text) {

@@ -20,10 +20,11 @@ from typing import Any
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
+from loxodrome.rules.inputs import Stamp
+from loxodrome.rules.inputs import stamp as _stamp
 from loxodrome.rules.load import printed
 
 Record = dict[str, Any]
-Stamp = tuple[int, int, int, int]
 POLL = 0.04
 
 
@@ -120,19 +121,6 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool, struct
             last = result
         if state:
             return status
-
-
-def _stamp(path: Path | str) -> Stamp | None:
-    try:
-        s = os.stat(path)
-        return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
-    except FileNotFoundError:
-        # A dangling settings link still competes with a decorator.
-        try:
-            s = os.lstat(path)
-        except FileNotFoundError:
-            return None
-        return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
 
 
 class _Watch:
