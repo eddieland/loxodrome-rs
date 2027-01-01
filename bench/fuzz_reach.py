@@ -138,6 +138,7 @@ def main() -> None:
     """Compile once outside the clock and print median search times in milliseconds."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--control-only", action="store_true", help="time just the correct rule")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
@@ -152,6 +153,8 @@ def main() -> None:
         found, total, maps = 0, 0.0, 0
         print("case\tresult\tmaps\tms\trule (right → wrong)")
         for i, (kind, expression, right, wrong, *language) in enumerate([*MISTAKES, CONTROL], 1):
+            if args.control_only and right != wrong:
+                continue
             form = language[0] if language else "py"
             ext = "py" if form == "plain" else form
             modules = []
@@ -170,6 +173,7 @@ def main() -> None:
                     with builds.inside():
                         modules.append(builds.module(file))
             times = []
+            outcomes = set()
             for _ in range(max(7, args.repeat) if right == wrong else args.repeat):
                 search = Search(layout, modules, measures, {}, file.name, options)
                 start = perf_counter()
@@ -180,6 +184,11 @@ def main() -> None:
                 failure = result.get("failure")
                 if failure and (right == wrong or failure["check"] != "against" or not failure["differences"]):
                     raise RuntimeError(failure)
+                if not failure and result["cases"] != options["cases"]:
+                    raise RuntimeError(result)
+                outcomes.add((bool(failure), result["cases"]))
+            if len(outcomes) != 1:
+                raise RuntimeError(f"case {i} did not replay consistently: {outcomes}")
             ms = median(times)
             status = "control" if right == wrong else "hit" if failure else "miss"
             if right != wrong:
@@ -188,7 +197,8 @@ def main() -> None:
                 maps += result["cases"]
             label = f"{kind}.{ext} {expression.format(right)} → {wrong}"
             print(f"{i}\t{status}\t{result['cases']}\t{ms:.1f}\t{label}", flush=True)
-        print(f"{found}/{len(MISTAKES)} found in {maps} maps, {total:.1f} ms")
+        if not args.control_only:
+            print(f"{found}/{len(MISTAKES)} found in {maps} maps, {total:.1f} ms")
 
 
 if __name__ == "__main__":
