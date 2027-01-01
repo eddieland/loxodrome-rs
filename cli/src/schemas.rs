@@ -219,8 +219,12 @@ pub fn possible(column: &Value, words: &[Value]) -> bool {
   }
 }
 
-/// Modules of a folder that hold rules, or the refusal of a source.
+/// Modules of a folder that hold rules, or the refusal of a source. Nobody can
+/// tell a helper from a rule in a file that cannot be read.
 pub fn rules(folder: &str, files: &Files) -> Result<Vec<String>, Failure> {
+  if let Some(dead) = files.unread() {
+    return Err(dead.into());
+  }
   let modules = &files.modules;
   let mut sources = files.sources.clone();
   sources.retain(|file| !modules.contains(&beside(file, "wasm")));

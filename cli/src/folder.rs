@@ -24,8 +24,9 @@ pub struct Folder {
   count: usize,
   /// All that lies in `rules/`, also the sources.
   pub files: Files,
-  /// Modules in `rules/` that nobody can read, such as a link to nothing.
-  unread: Vec<String>,
+  /// Modules in `rules/` that nobody can read, such as a link to nothing, and
+  /// why.
+  unread: Vec<(String, String)>,
 }
 
 impl Folder {
@@ -45,9 +46,6 @@ impl Folder {
 
   fn compiled(given: &str, refused: impl Fn(&str) -> bool) -> Result<Self, Failure> {
     let folder = Self::read(given, refused)?;
-    for file in &folder.unread {
-      fs::read(file).map_err(|error| Failure::file(&error, file))?;
-    }
     // Nothing judged would look like a map without findings.
     if folder.count == 0 {
       let place = if folder.schema.ends_with(".toml") {
@@ -86,8 +84,8 @@ impl Folder {
       flat(&path, &table.modules)?
     };
     for file in found {
-      let bytes = fs::read(&file).unwrap_or_else(|_| {
-        unread.push(file.clone());
+      let bytes = fs::read(&file).unwrap_or_else(|error| {
+        unread.push((file.clone(), crate::spelling::file_error(&error, &file)));
         Vec::new()
       });
       if Measures::are_in(&bytes) {
@@ -176,7 +174,7 @@ impl Folder {
 
   /// Rules that share an id, as entries for `stopped`. None of them can be
   /// judged, on trial or not, because a key would not say which one it means.
-  pub fn twins(&self) -> Result<Vec<Value>, String> {
+  fn twins(&self) -> Vec<Value> {
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     // The words name them in the order of the files, as in lox.
     let old = self.old();
@@ -199,17 +197,21 @@ impl Folder {
     }
     twins.sort_unstable();
     let entry = |(file, id, why)| json!({"file": file, "rule": id, "why": why});
-    Ok(twins.into_iter().map(entry).collect())
+    twins.into_iter().map(entry).collect()
   }
 
-  /// As [`Self::twins`], and say so as `lox` does.
-  pub fn set_aside(&self) -> Result<Vec<Value>, String> {
-    let twins = self.twins()?;
-    for entry in &twins {
-      let word = |name: &str| entry[name].as_str().unwrap_or_default();
-      eprintln!("{}: set aside: {}", word("file"), word("why"));
+  /// What cannot be judged, which are modules that nobody can read and
+  /// [`Self::twins`]. Say so as `lox` does.
+  pub fn set_aside(&self) -> Vec<Value> {
+    let entry = |(file, why): &(String, String)| json!({"file": file, "rule": null, "why": why});
+    let mut aside: Vec<_> = self.unread.iter().map(entry).collect();
+    aside.extend(self.twins());
+    let word = |entry: &Value, name: &str| entry[name].as_str().unwrap_or_default().to_owned();
+    for entry in &aside {
+      eprintln!("{}: set aside: {}", word(entry, "file"), word(entry, "why"));
     }
-    Ok(twins)
+    aside.sort_by_key(|entry| word(entry, "file"));
+    aside
   }
 
   /// The modules without those that were set aside and without old ones.

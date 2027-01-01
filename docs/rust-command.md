@@ -138,7 +138,11 @@ module and a link to nothing. For `judge`, `report`, `find` and `explain` in
 both programs it asks one question: is every file either judged or named, and
 no other one? What was judged it reads from the digests and the files in the
 answer. CI takes every ninth of the 496 folders, and `LOX_FOLDERS_SHARE=1` all
-of them.
+of them. It also writes one id in every way that Python can, since both
+programs ask the compiler which rule a source beside a module is.
+
+[`tests/test_exit_codes.py`](../tests/test_exit_codes.py) holds the exit codes
+of `lox` to [the table of those that changed](command.md#changed-since-020).
 
 `lox` accepts modules in `rules/` for the four commands below, so both run
 in the same compiled park.
@@ -182,8 +186,7 @@ every other case the Python code is right.
 | A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | handed over, or refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
 | `profile` of a folder with only compiled rules | says that the folder has no rules | says that `lox profile` takes rules in Python | Exit 2 in both. To install `lox` would not help. No name is in the words, as `--share` and `--anonymous` promise |
-| `judge` on a schema with a flat frame | a `set aside` line for each rule in Python, then `target/try/FOLDER/schema.json:` and the refusal | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | Python meets it first while it compiles, and then in the layout that it wrote. The sentence and exit 2 are the same |
-| `report` on a schema with a flat frame | `target/try/FOLDER/schema.json:` and the refusal. With rules in Python `FOLDER/rules/x.py:` and the line | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | As for `judge`. Exit 2 in both |
+| `judge` and `report` on a schema with a flat frame | a `set aside` line for each rule in Python, then `target/try/FOLDER/schema.json:` and the refusal | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | Python meets it first while it compiles, and then in the layout that it wrote. The sentence and exit 2 are the same |
 | `explain` on a schema with a flat frame | exit 3, or 2 with a rule in Python | exit 3 | Python cannot build such a rule, so it does not come to the map. With modules both say `Map refused` |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
