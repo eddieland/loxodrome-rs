@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.load import copies, printed
+from loxodrome.rules.load import printed
 
 
 class Builds:
@@ -43,10 +43,6 @@ class Builds:
         folder = self.root / use
         folder.mkdir(parents=True, exist_ok=True)
         original = source_folder or use
-        if original == use:
-            copies[self.root.resolve()] = self.origin
-        else:
-            copies[folder.resolve()] = original.resolve()
         for parent in use.parents if original == use else ():
             init = parent / "__init__.py"
             if init.is_file():

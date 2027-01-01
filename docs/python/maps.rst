@@ -6,11 +6,9 @@ Loading rules
 
 Import from ``loxodrome.rules.load``.
 
-Python remembers imports by name. You can reopen a park or open two parks
-with distinct package names. If Python already knows a name like ``words``
-from another folder, ``Use`` and ``schema_at`` raise ``SchemaError`` even
-if no rule uses that file. Open the other park in a separate Python process
-or notebook kernel, or give the packages different names.
+Use one Python process per project. A second project with the same module
+names, such as ``words``, can get the first project's helpers, so open it
+in a Python of its own.
 
 .. automodule:: loxodrome.rules.load
    :members: Use, Loaded, schema_at
