@@ -62,7 +62,7 @@ gives = "Length"
 
 [measure.nearest_pin]
 about = """For the pin, not for measuring. Project onto the first edge within about a third of a millimetre of the minimum.
-Count the closing edge of an area last. At the 0.32 mm cutoff, rounding can tip the choice either way.
+Count the closing edge of an area last. An edge within the 0.32 mm cutoff always counts, and rounding can admit one just beyond it.
 All languages agree on the native host and the page."""
 takes = { drawing = "Thing", spot = "Place" }
 gives = "Place"

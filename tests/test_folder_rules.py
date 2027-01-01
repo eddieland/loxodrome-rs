@@ -201,8 +201,13 @@ def test_validation_setup_failure(garden: Path, failure: str) -> None:
         assert calls.read_text().splitlines() == ["call"]
 
 
+@pytest.mark.parametrize("colour", ["", "FORCE_COLOR", "CLICOLOR_FORCE"])
 @pytest.mark.parametrize("problem", ["helper", "formatter", "lint"])
-def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
+def test_validation_follows_the_bad_source(
+    garden: Path, problem: str, colour: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("FORCE_COLOR", "CLICOLOR_FORCE"):
+        monkeypatch.setenv(name, "1") if name == colour else monkeypatch.delenv(name, raising=False)
     path = garden / "rules/b.py"
     if problem == "helper":
         (garden / "helper.py").write_text("def incomplete(\n")
@@ -219,7 +224,7 @@ def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
     report = judge_both(garden)
     assert list(report["builds"]) == ["swing.a", "swing.c"]
     [stopped] = report["stopped"]
-    assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"]
+    assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"] and "\x1b" not in stopped["why"]
     assert report["findings"] and report["passed"] and report["gaps"]
 
 
@@ -408,6 +413,12 @@ def test_check_against_release(garden: Path) -> None:
     release = os.environ.get("LOX_011", "")
     if not release:
         pytest.skip("set LOX_011 to the absolute path of the released command")
+
+    # The playground now uses m(), added after 0.1.1. Give both commands
+    # the spelling they share, keeping every example and selector.
+    for rule in (garden / "rules").glob("*.py"):
+        text = rule.read_text().replace("fails, m, mm,", "fails, meters, mm,")
+        rule.write_text(text.replace(" m(", " meters("))
 
     def compare(label: str, *args: str) -> None:
         def call(*cli: str) -> tuple[int, list[str]]:

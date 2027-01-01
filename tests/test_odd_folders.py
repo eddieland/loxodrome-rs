@@ -6,7 +6,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -378,6 +377,35 @@ def test_bare_return_in_a_file_that_ruff_changes(tmp_path: Path, name: str) -> N
         forget(tmp_path)
 
 
+# Give settle a save at a known fraction of a second. The CLI still runs
+# Ruff, mypy and the compiler with their ordinary caches and clocks.
+SAVED = 1_700_000_000
+CHECK_AT_SAVE = f"""
+from types import SimpleNamespace
+from loxodrome.rules import unwritten
+from loxodrome.rules.command import main
+
+waits = []
+unwritten.time = SimpleNamespace(time=lambda: {SAVED} + 0.25, sleep=waits.append)
+code = main()
+assert waits == [0.75], waits
+raise SystemExit(code)
+"""
+
+
+def check_then_edit(folder: Path, file: Path, good: str, *, shadow: bool) -> None:
+    file.write_text(good)
+    os.utime(file, (SAVED, SAVED))
+    run(folder, "check", ".", tool=[sys.executable, "-c", CHECK_AT_SAVE])
+    bad = good.replace("123", '"1"')
+    assert good != bad and len(bad) == len(good)
+    file.write_text(bad)
+    # Real sources advance by exactly one second after settle. For a
+    # shadow, even identical source timestamps must not hide changed text.
+    next_save = SAVED if shadow else SAVED + 1
+    os.utime(file, (next_save, next_save))
+
+
 @pytest.mark.parametrize("command", [["check", "."], JUDGE])
 @pytest.mark.parametrize("name", ["nothing", "twice"])
 def test_type_error_of_the_same_size_beside_a_bare_return(tmp_path: Path, name: str, command: list[str]) -> None:
@@ -387,11 +415,7 @@ def test_type_error_of_the_same_size_beside_a_bare_return(tmp_path: Path, name: 
     good = BARE.replace(*REPAIRED[name])
     file.write_text(good)
     run(tmp_path, "check", ".")
-    # All shadows of a quick run fall into one second.
-    time.sleep(1.01 - time.time() % 1)
-    file.write_text(good)
-    run(tmp_path, "check", ".")
-    file.write_text(good.replace("123", '"1"'))
+    check_then_edit(tmp_path, file, good, shadow=True)
     for _ in range(2):
         assert "[assignment]" in run(tmp_path, *command, code=1)
 
@@ -420,10 +444,7 @@ def test_type_error_of_the_same_size_in_the_same_second(tmp_path: Path, where: s
     with file.open("a") as source:
         source.write("\n\nCOUNT: int = 123\n")
     good = file.read_text()
-    time.sleep(1.01 - time.time() % 1)
-    file.write_text(good)
-    run(tmp_path, "check", ".")
-    file.write_text(good.replace("123", '"1"'))
+    check_then_edit(tmp_path, file, good, shadow=False)
     for _ in range(2):
         assert "[assignment]" in run(tmp_path, *command, code=1)
 

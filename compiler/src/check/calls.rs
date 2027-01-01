@@ -741,7 +741,7 @@ impl Body<'_, '_> {
 
   /// The value of arithmetic on written numbers. None if it is anything else
   /// or leaves the whole numbers that a float holds.
-  fn folded(&self, value: &Expr, file: usize) -> Option<f64> {
+  pub(super) fn folded(&self, value: &Expr, file: usize) -> Option<f64> {
     let world = self.shared.world;
     let done = match &value.kind {
       Kind::Int(n) => *n as f64,
@@ -876,7 +876,7 @@ impl Body<'_, '_> {
         return refused(not_held(n, symbol, near));
       }
       out.truncate(last.unwrap_or_default());
-      if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
+      if let Some(Op::Literal(_, _, units, ..)) = out.last_mut()
         && let Kind::Text(name) = &unit.kind
       {
         let of = self.shared.world.quantities[number].name.clone();

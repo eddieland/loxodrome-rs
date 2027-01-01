@@ -1,4 +1,5 @@
 // Same park, rule, settings and report in Python, the page and the native host.
+import "./root.mjs";
 import { compiled, nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

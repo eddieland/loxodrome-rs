@@ -41,14 +41,15 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     let crs = serde_json::from_value(layout["crs"].clone()).map_err(|error| error.to_string())?;
     loxodrome_schema::refuse_flat(text(&layout["name"]), &crs, "lox schema-change")?;
   }
-  let mut found = Vec::new();
+  let (mut found, mut unread) = (Vec::new(), None);
   if std::path::Path::new(&old).is_dir() {
     let files = Files::of(&old)?;
     let modules = rules(&old, &files)?;
     // A rule that nobody looked at could be the one that the change breaks. A
     // module without an id is no answer.
     let said = modules.iter().filter_map(|file| Some((file.clone(), module_id(file)?)));
-    let left = files.unseen(&said.collect::<Vec<_>>(), None, false);
+    let said: Vec<_> = said.collect();
+    let left = files.unseen(&said, None, false);
     if !left.is_empty() {
       let why = format!(
         "Cannot tell whether {old} fits the new schema without {}. {MEND}",
@@ -56,6 +57,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
       );
       return Err(why.into());
     }
+    unread = files.unread_ids(&said);
     found = sections(&before.schema, &modules, &[], false)?;
   }
   let mut reports = Vec::new();
@@ -68,6 +70,9 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let status = u8::from(reports.iter().any(|one| one["status"] == EDIT) || data.iter().any(|one| must(&one)));
   if format.mode != Mode::Json && !format.is_local() && !given.get_flag("json") {
     crate::print(&lines(&reports, &data))?;
+    if let Some(unread) = unread {
+      crate::print(&format!("Warning · {}\n", text(&unread["why"])))?;
+    }
     return Ok(Done::Printed(status));
   }
   let mut answer = Answer {
@@ -111,6 +116,9 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     .map(|(name, value)| (name.to_owned(), value))
     .into_iter()
     .collect();
+  if let Some(unread) = unread {
+    answer.data.insert("unread_ids".into(), unread);
+  }
   if format.mode == Mode::Json {
     return Ok(Done::Answer(Box::new(answer)));
   }

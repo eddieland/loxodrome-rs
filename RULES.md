@@ -175,7 +175,8 @@ To show the same end of a nearly symmetric drawing, import `nearest_pin`
 from the generated kinds (`nearestPin` in TypeScript). Use
 `nearest_pin(line, end)` or `nearest_pin(area, end)` for the border.
 Choose the first edge within about a third of a millimetre of the minimum.
-At the cutoff, rounding can tip the choice either way. All languages
+An edge within that cutoff always counts, and rounding can admit one just
+beyond it. All languages
 agree on the native host and the page.
 Keep measuring to the drawing directly. See [equal distances](docs/nearest.md).
 

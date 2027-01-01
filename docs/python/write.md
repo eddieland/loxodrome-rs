@@ -42,7 +42,8 @@ Call `distance_to` on a drawing or place. Import [`line_through`](#join-places),
 
 For a pin on a line or border, import `nearest_pin` from `kinds`.
 It chooses the first edge drawn within about a third of a millimetre of the
-minimum. At the 0.32 mm cutoff, rounding can tip the choice either way.
+minimum. An edge within the 0.32 mm cutoff always counts, and rounding can
+admit one just beyond it.
 All languages agree on the native host and the page.
 Keep the measurement separate, as in
 `Measured(place.distance_to(line)).at(nearest_pin(line, place))`.

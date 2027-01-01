@@ -2,6 +2,7 @@
 // without a sign. `node tests/addresses.mjs`, from the folder above. No large map: one block that nobody writes to takes
 // the first 2 GiB, so that every text after it lies past them.
 
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 

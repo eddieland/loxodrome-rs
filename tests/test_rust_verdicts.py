@@ -4,16 +4,19 @@ They pass, fail or skip without a number, judge pairs or round to a step.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import zlib
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
-from tests.test_rust_command import LOX, RUST, Pair
+from tests.test_rust_command import LOX, RUST, Pair, _asked
 
-pytestmark = pytest.mark.xdist_group("yard")
+pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("yard")]
 
 SCHEMA = """
 name = "yard"
@@ -131,6 +134,14 @@ def _map(*ids: str) -> bytes:
     return json.dumps({"crs": "OGC:CRS84", "units": {"bin": {"level": "mm"}}, "bin": rows}).encode()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    assert RUST.is_file(), "Run make cli-bin first"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
+
+
 @pytest.fixture(scope="module")
 def yard(tmp_path_factory: pytest.TempPathFactory) -> Pair:
     pair = Pair(tmp_path_factory.mktemp("yard"))
@@ -205,6 +216,27 @@ def shed(yard: Pair, tmp_path_factory: pytest.TempPathFactory) -> Pair:
         pair.write(f"{name}.json", report)
         pair.write(f"{name}.lox", (pair.rust / f"{name}.lox").read_bytes())
     return pair
+
+
+def test_the_cache_holds_rules_without_a_number(shed: Pair, tmp_path: Path) -> None:
+    modules = {file.read_bytes() for file in (shed.rust / "rules").iterdir()}
+    for line, code in (
+        ("judge . --map map.json --json --record-skips --record-passes", 4),
+        ("replay all.lox", 0),
+        ("explain bin.pair/A@B all.lox --json", 0),
+        ("explain bin.lid/C . --map map.json --json", 0),
+    ):
+        for program, side in ((LOX, shed.python), (RUST, shed.rust)):
+            if program is LOX and line.startswith("judge"):
+                continue  # It wants the sources.
+            folder, said = tmp_path / f"{program.name}-{line.split()[0]}-{len(line)}", []
+            for cache in ("off", str(folder), str(folder)):
+                env = {**os.environ, "LOX_MODULE_CACHE": cache}
+                said.append(subprocess.run([program, *line.split()], cwd=side, env=env, capture_output=True))
+            assert [run.returncode for run in said] == [code] * 3
+            assert said[0].stdout == said[1].stdout == said[2].stdout and said[0].stderr == said[2].stderr
+            kept = [entry.read_bytes() for entry in folder.iterdir()]
+            assert kept and all(any(module in entry for module in modules) for entry in kept)
 
 
 def test_explain_without_a_number(shed: Pair) -> None:
@@ -294,3 +326,17 @@ def test_find_and_schema_change_without_a_number(shed: Pair) -> None:
         shed.write(f"new{n}.toml", SCHEMA.replace(before, after).encode())
         for form in ("schema-change . {}", "schema-change . {} --json", "--json schema-change . {}"):
             assert shed.any(form.format(f"new{n}.toml")) in (0, 1), (after, "is no schema")
+
+
+def test_tab_offers_keys_without_a_number(shed: Pair) -> None:
+    def same(line: str) -> list[str]:
+        found = [_asked(program, side, line.split(" ")) for program, side in ((LOX, shed.python), (RUST, shed.rust))]
+        assert found[0] == found[1], line
+        return found[1]
+
+    for options in ("", "--report all.lox ", "--report all.json "):
+        found = same(f"explain {options}bin.")
+        assert {"bin.lid/B", "bin.pair/A@B", "bin.step/A", "bin.trial/B"} <= set(found)
+        assert "bin.lid/C" not in found  # Skipped, so there is nothing to look at.
+    for command in ("judge", "report"):
+        assert same(f"{command} --rec") == ["--record-passes", "--record-skips"]

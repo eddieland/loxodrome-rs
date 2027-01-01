@@ -21,6 +21,8 @@ from tests.test_plain_park import compiled, interpreted
 from tests.test_settings_decorator import PARK
 from tests.test_units_range import PAGE
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 IMPORTS = """from loxodrome.rules import AtMost, Height, Length, Result, check, limit, rule, m, mm, Gap, near, height_at
 from loxodrome.rules import Drawn, Example, draw, fails, no_verdict
 from tests.park.kinds import Chute, Kerb, Pit
@@ -77,7 +79,9 @@ def test_type_checkers(tmp_path: Path) -> None:
         source += f"    return {expression}\n"
     file.write_text(source)
     lines = {i for i, line in enumerate(source.splitlines(), 1) if line.strip() in {"return " + e for e in bad}}
-    mypy = subprocess.run([sys.executable, "-m", "mypy", "--strict", file], text=True, capture_output=True)
+    mypy = subprocess.run(
+        [sys.executable, "-m", "mypy", "--no-color-output", "--strict", file], text=True, capture_output=True
+    )
     assert {int(n) for n in re.findall(r"level.py:(\d+): error:", mypy.stdout)} == lines, mypy.stdout
     if pyright := shutil.which("pyright"):
         result = subprocess.run(
@@ -96,11 +100,10 @@ def reports(tmp: Path, source: str, rows: str, side: str | None = None) -> dict[
     with closing(Map.of_rows(SCHEMA, rows)) as on:
         python: dict[str, Any] = json.loads(interpreted(use, rows, ""))
         hosts = [json.loads(compiled(on, "", [("dual.wasm", wasm, rule.source, "")]))]
-    if Path("page/engine.wasm").exists():
-        inputs = json.dumps(dict(layout=SCHEMA.layout, rows=rows, files=[str(tmp / "dual.wasm")]))
-        hosts.extend(
-            json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
-        )
+    inputs = json.dumps(dict(layout=SCHEMA.layout, rows=rows, files=[str(tmp / "dual.wasm")]))
+    hosts.extend(
+        json.loads(subprocess.check_output(["node", "--input-type=module", "-e", PAGE], input=inputs, text=True))
+    )
     for host in hosts:
         for key in ("passed", "pass_readings", "findings", "gaps", "stopped"):
             assert host.get(key) == python.get(key), key

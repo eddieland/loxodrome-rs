@@ -11,7 +11,7 @@ import random
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -52,10 +52,17 @@ def _run(program: Path, folder: Path, line: list[str]) -> subprocess.CompletedPr
     return subprocess.run([program, *line], cwd=folder, env=env, capture_output=True, timeout=100)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Both commands share the cache of compiled modules."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
+
+
 @pytest.fixture(scope="module")
-def rules(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[str, bytes]]:
+def rules(rust_command: None, tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[str, bytes]]:
     """Source and module by id and by whether the rule is on trial or strict."""
-    assert RUST.is_file(), "Run make cli-bin first"
     found = {}
     for kind, trial, most in (("plain", "", 800), ("trial", "trial=True, ", 800), ("low", "", 900 - 1)):
         folder = tmp_path_factory.mktemp(kind)
