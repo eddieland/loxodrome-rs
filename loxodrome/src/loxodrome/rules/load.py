@@ -225,6 +225,7 @@ class Use:
             try:
                 sys.pycache_prefix = cache
                 self._load(only, errors)
+                _check_imports(Path.cwd())
             finally:
                 sys.pycache_prefix = previous
 
@@ -304,6 +305,40 @@ def shared(ids: dict[Path, str]) -> dict[Path, str]:
     return reasons
 
 
+# A command can leave modules in Python after its private tree has gone.
+copies: dict[Path, Path] = {}
+
+
+def _original(file: Path) -> Path:
+    root = next((p for p in file.parents if p in copies), None)
+    return copies[root] / file.relative_to(root) if root else file
+
+
+def _check_origin(file: Path, module: types.ModuleType) -> types.ModuleType:
+    origin = _original(Path(source)) if (source := getattr(module, "__file__", None)) else None
+    wanted = _original(file.absolute())
+    if not origin or origin.resolve() != wanted.resolve():
+        raise SchemaError(
+            f"{wanted} would use {module.__name__} already imported from {origin or 'an unknown location'}. "
+            "Open this project in a Python of its own."
+        )
+    return module
+
+
+def _check_imports(folder: Path, prefix: str = "") -> None:
+    """Follow imported packages, including those without __init__.py."""
+    for file in folder.iterdir():
+        name = prefix + file.stem
+        if (module := sys.modules.get(name)) is None:
+            continue
+        if file.suffix == ".py" and file.is_file() and not (folder / file.stem / "__init__.py").is_file():
+            _check_origin(file, module)
+        elif file.name == file.stem and file.is_dir():
+            if (init := file / "__init__.py").is_file():
+                _check_origin(init, module)
+            _check_imports(file, name + ".")
+
+
 def schema_at(folder: Path) -> Schema:
     """Load the folder's schema and generate kinds.py without replacing local edits.
 
@@ -315,6 +350,9 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder} has no schema.toml")
     text, layout = printed("python", file), printed("layout", file)
     name = _name(kinds)
+    if name in sys.modules:
+        _check_origin(kinds, sys.modules[name])
+    _check_imports(Path.cwd())
     if stale := _differs(_read(kinds), text.encode()):
         with _only_writer(folder):
             # Read both files again. Either can have changed while this process waited.
@@ -331,7 +369,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         module = types.ModuleType(name)
-        module.__file__ = str(kinds)
+        module.__file__ = str(kinds.absolute())
         exec(compile(text, str(kinds), "exec"), module.__dict__)
         sys.modules[name] = module
         schema = schema_of(module)
@@ -674,7 +712,7 @@ def _import(file: Path) -> types.ModuleType:
     guard = _ImportedRules(name)
     sys.meta_path.insert(0, guard)
     try:
-        return importlib.import_module(name)
+        return _check_origin(file, importlib.import_module(name))
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:
