@@ -124,6 +124,7 @@ def test_results() -> None:
         "upgrade": ".",
         "schema-change": ". schema.toml",
         "judge": "--map map.json --keep run.lox",
+        "shadow": ". . --map map.json",
         "replay": "run.lox",
         "report": "run.lox",
         "watch": "rules/bin_fill.py --map map.json --once",
@@ -134,7 +135,7 @@ def test_results() -> None:
     }
     assert calls.keys() == COMMANDS.keys()
     for name, options in calls.items():
-        data = machine(f"--json {name} {options}", 4 if name in ("judge", "report") else 0)
+        data = machine(f"--json {name} {options}", 4 if name in ("judge", "shadow", "report") else 0)
         assert data["cli"]["command"] == name
         assert len(data) > 1
         if name == "profile":
