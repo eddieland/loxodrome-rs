@@ -73,7 +73,9 @@ def test_replay_the_strip_kept_by_0_1_0(tmp_path: Path) -> None:
     file = Path(__file__).with_name("post-strip-0.1.0.lox").resolve()
     [finding] = json.loads(open_run(file).output(False)[1])["findings"]
     assert finding["key"] == "post.strip/P" and "constructed" not in finding
-    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+    # Releases up to 0.2.0 called their engine 0.0.1.
+    line = invoke("replay", file, cwd=tmp_path)
+    assert "Same answer. Different engine (saved 0.0.1, now " in line
     invoke("report", file, "--out", "strip.html", cwd=tmp_path, code=4)
     assert (tmp_path / "strip.html").is_file()
     [answer] = json.loads(invoke("explain", "post.strip/P", file, "--json", cwd=tmp_path))["occurrences"]

@@ -124,7 +124,7 @@ fn rust_reads_each_property_by_its_number() {
   has(
     slide,
     &[
-      "pub fn drawing(self) -> loxodrome_rules::GeoLine {\n    loxodrome_rules::GeoLine::read(self.0, 0).expect(",
+      "#[track_caller]\n  pub fn drawing(self) -> loxodrome_rules::GeoLine {\n    loxodrome_rules::GeoLine::read(self.0, 0).expect(",
       "pub fn posts(self) -> loxodrome_rules::Known<Vec<Post>> {\n    printed::several(self.0, 1, 2)\n",
       "pub fn height(self) -> loxodrome_rules::Known<loxodrome_rules::Length> {\n    printed::known(self.0, 2)\n",
     ],

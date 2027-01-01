@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-schema"
 description = "Reads what there is on a map from a TOML file, and prints it as plain data and for a language of rules."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [[bin]]

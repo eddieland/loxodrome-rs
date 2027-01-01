@@ -1,8 +1,9 @@
 [package]
 name = "frozen"
 description = "A fixed sample of rule sources."
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

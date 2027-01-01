@@ -240,6 +240,16 @@ checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstyle",
  "clap_lex",
+ "strsim",
+]
+
+[[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
 ]
 
 [[package]]
@@ -720,7 +730,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "frozen"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -952,9 +962,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jiff"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+checksum = "a0555a5f2ac759c253a55f129e234c771e6fc23d9c904f4ac86b58a6628f1318"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -966,18 +976,18 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.1"
+version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+checksum = "5696afae4d60b0c721d361e00360451209d2319fcf23867ad0563e6931f04726"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "jiff-static"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+checksum = "d9a9558b2642928ea592329a003faa905f360fd458e4abf7d5e9b801c67d300b"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -1100,8 +1110,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "loxodrome-cli"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "loxodrome-host",
+ "loxodrome-schema",
+ "serde_json",
+]
+
+[[package]]
 name = "loxodrome-compiler"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "gimli 0.34.1",
  "loxodrome-digest",
@@ -1113,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-digest"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1121,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-engine"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "libm",
  "loxodrome-digest",
@@ -1135,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-host"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "libc",
@@ -1150,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-profile"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "addr2line 0.27.1",
  "gimli 0.34.1",
@@ -1193,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-rules"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "serde_json",
@@ -1201,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "loxodrome-schema"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "jsonschema",
@@ -1251,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "notices"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1348,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "park"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1356,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "park-measures"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1399,7 +1420,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "playground"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
@@ -1874,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "survey"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "loxodrome-rules",
  "loxodrome-schema",
