@@ -417,7 +417,7 @@ def test_a_rule_that_can_change_the_others_unnamed(checkout: Checkout, text: str
 
 
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
-@pytest.mark.parametrize("unknown", ["no list", "folder", "no output", "no contents", "no variable"])
+@pytest.mark.parametrize("unknown", ["no list", "folder", "no output", "cut short", "no contents", "no variable"])
 def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: str) -> None:
     both = [checkout.rule, checkout.other]
     checkout.compile(*both)
@@ -430,6 +430,8 @@ def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: st
     elif unknown == "no output":
         shutil.rmtree("target/debug/build")
         del checkout.printed["park"]
+    elif unknown == "cut short":
+        checkout.during = Path("target/debug/build/park/1f/run/stdout").unlink
     elif unknown == "no contents":
         checkout.printed["park"] = "cargo::rerun-if-changed=words.rs"
     else:

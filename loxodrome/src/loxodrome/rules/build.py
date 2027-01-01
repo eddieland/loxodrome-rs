@@ -743,7 +743,9 @@ def _listed(lists: list[Path]) -> Listed | None:
         # Cargo keeps what the script printed. Runs for other tools stand there too, so take those that made the kinds.
         runs = [build for build in builds if (build / "run").is_dir()]
         runs = [build for build in runs if any(build in path.parents for path in made)] or runs
-        said = [_WATCHED.findall((run / "run/stdout").read_text(encoding="utf-8")) for run in runs]
+        if not all((run / "run/stdout").is_file() for run in runs):
+            return None
+        said = [_WATCHED.findall((run / "run/stdout").read_text(errors="replace")) for run in runs]
         # Cargo compares only the times of what a script reads, if that does not ask for the contents.
         if not said or not all(("env-", "LOX_KINDS") in told for told in said):
             return None
