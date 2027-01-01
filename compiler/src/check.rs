@@ -536,7 +536,7 @@ impl<'s, 'a> Body<'s, 'a> {
     for statement in &function.body {
       statement.walk(
         &mut |expr| match &expr.kind {
-          Kind::Each(each) => targets(&each.target, &mut shadowed),
+          Kind::Each(each) | Kind::DictEach(_, each) => targets(&each.target, &mut shadowed),
           Kind::Fold(fold) => {
             targets(&fold.target, &mut shadowed);
             shadowed.insert(fold.so_far.clone());
@@ -1137,8 +1137,25 @@ impl<'s, 'a> Body<'s, 'a> {
     self.shared.world.item(self.file, name)
   }
 
+  /// `SIZES |= …` makes `SIZES` a name of this function, and so Python stops
+  /// there. Whoever writes it means the table at the top of the file.
+  fn merges_into_the_file(&mut self, target: &Expr) -> Option<Problem> {
+    let Kind::Name(name) = &target.kind else { return None };
+    if self.names.contains_key(name) || !self.own.remove(name) {
+      return None;
+    }
+    let kind = self.value(target, &mut Vec::new());
+    self.own.insert(name.clone());
+    matches!(kind, Ok(Type::Table(_))).then(|| Problem::new(target.at, tables::FIXED))
+  }
+
   /// `count += 1` and `list[i] += 1`.
   fn change(&mut self, target: &Expr, sign: &'static str, value: &Expr, out: &mut Vec<Op>) -> Done {
+    if sign == "|"
+      && let Some(problem) = self.merges_into_the_file(target)
+    {
+      return Err(problem);
+    }
     // Only looks at what kind of value it is.
     let kind = self.value(target, &mut Vec::new())?;
     if sign == "|" {
@@ -1427,7 +1444,7 @@ impl<'s, 'a> Body<'s, 'a> {
         (Type::Ground, Type::Place) => ". Get Place from the thing itself, as in `slide.nearest(post.place())`",
         (Type::Int | Type::Float, Type::Quantity(_)) => ". Give the number a unit, such as mm(300)",
         (Type::Int | Type::Bool, Type::Float) => ". In Python it stays a whole number: write `2.0` or `float(…)`",
-        (Type::Table(got), Type::Table(wanted)) if got.fixed && !wanted.fixed => {
+        (Type::Table(got), Type::Table(wanted)) if got.fixed && !wanted.fixed && got.view == wanted.view => {
           ". Take it as `Mapping[…]` from `collections.abc` if you only read it, or fill a dict of this function"
         }
         (Type::Float, Type::Int) => ". `round(…)`, `floor(…)` and `int(…)` give a whole number",

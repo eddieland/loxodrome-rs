@@ -432,6 +432,7 @@ fn nobody_fills_a_table_of_the_file() {
     &[
       ("SIZES[1] = 4", "read-only; counts: dict[str, int]"),
       ("SIZES[1] += 4", "read-only"),
+      ("SIZES |= {3: 4}", "read-only; counts: dict[str, int]"),
       ("SIZES.setdefault(1, 4)", "read-only"),
       ("other = SIZES\nother[1] = 4", "read-only"),
       ("other: dict[int, int] = SIZES", "Mapping"),
@@ -467,6 +468,7 @@ fn nobody_fills_a_table_of_the_file_that_could_be_none() {
         ("SIZES[1] = 5", "read-only; counts: dict[str, int]"),
         ("SIZES[1] += 5", "read-only"),
         ("if SIZES is not None: SIZES[1] = 5", "read-only"),
+        ("SIZES |= {1: 5}", "read-only; counts: dict[str, int]"),
         ("SIZES.setdefault(1, 5)", "read-only"),
         ("other = SIZES\nother[1] = 5", "read-only"),
         ("other: dict[int, int] | None = SIZES", "Mapping"),
@@ -591,6 +593,61 @@ fn only_a_rule_that_fills_looks_for_growth() {
     assert_eq!(asks_for_growth(&bytes), asks, "{more}");
     assert_eq!(Yard::open(&bytes).judge(0), "3", "{more}");
   }
+}
+
+/// A view and a dict look the same in memory, but a loop reads other parts.
+#[test]
+fn a_new_dict_never_becomes_a_view() {
+  let top =
+    "from collections.abc import Mapping\nSIZES = {1: 9}\ndef give(x: dict[int, int]) -> dict[int, int]:\n    return x";
+  let new = [
+    "{k: v for k, v in d.items()}",
+    "{1: 10}",
+    "{1: 10} if post.is_wet else {2: 20}",
+    "give({k: v for k, v in d.items()})",
+    "d",
+    "SIZES",
+  ];
+  for (view, words) in [
+    ("values", "the values of dict[int, int]; and this is"),
+    ("keys", "the keys of dict[int, int]; and this is"),
+    ("items", "the items of dict[int, int]; and this is"),
+  ] {
+    for one in new {
+      let again = format!("d = {{1: 10}}\nx = d.{view}()\nx = {one}");
+      let added = format!("d = {{1: 10}}\nx = [d.{view}()]\nx.append({one})");
+      let put = format!("d = {{1: 10}}\nx = [d.{view}()]\nx[0] = {one}");
+      let all = format!("d = {{1: 10}}\nx = [d.{view}()]\nx = [{one}]");
+      let inside = format!("d = {{1: 10}}\nx = {{1: d.{view}()}}\nx[1] = {one}");
+      let default = format!("d = {{1: 10}}\nx = {{1: d.{view}()}}\nx.setdefault(2, {one})");
+      for lines in [again, added, put, all, inside, default] {
+        refused_below(top, &[(&lines, words)]);
+      }
+    }
+  }
+  // Nor does a view become a dict.
+  refused_below(
+    top,
+    &[
+      ("x = {1: 10}\nx = x.values()", "`x` is dict[int, int]; the values of"),
+      ("one = give({1: 2}.values())", "dict[int, int]; the values of"),
+      ("x = {1: 2}.values()\nx = {}", "say what the empty table holds"),
+      (
+        "x = {1: 2}.values() if post.is_wet else {1: 2}",
+        "the values of dict[int, int]; the other is dict[int, int]",
+      ),
+    ],
+  );
+  gives(&[
+    (
+      "d = {1: 10}\nx = d.values()\nd = {k: v + 1 for k, v in d.items()}\nx = d.values()\nreturn sum(x)",
+      "11",
+    ),
+    (
+      "d = {1: 10}\nx = [d.values()]\nx.append({k: v for k, v in {2: 5}.items()}.values())\nreturn sum(x[1])",
+      "5",
+    ),
+  ]);
 }
 
 /// Run with `cargo test -p loxodrome-compiler time_dict -- --ignored

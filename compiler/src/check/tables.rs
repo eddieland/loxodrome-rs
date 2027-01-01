@@ -107,8 +107,11 @@ pub(super) fn merged(kind: &Type) -> String {
   }
 }
 
+/// The dict that should come out. `{…}` never makes a view, so a name that
+/// holds `sizes.values()` says nothing about it.
 fn declared_table(declared: Option<&Type>, at: Span) -> Done<Option<&Table>> {
   match declared {
+    Some(Type::Table(table)) if table.view != View::Table => Ok(None),
     Some(Type::Table(table)) if !valid(&table.key) => Err(Problem::new(at, KEYS)),
     Some(Type::Table(table)) => Ok(Some(table)),
     Some(Type::Maybe(of)) => declared_table(Some(of), at),

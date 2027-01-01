@@ -211,6 +211,9 @@ fn rebound_names_never_supply_a_drawing_target() {
     "run, n = post.frame.length().count(\"mm\"), 1",
     "for run in [1.0]:\n    pass",
     "seen = [run < 1200 for run in [1.0]]",
+    "seen = {1: run < 1200 for run in [1.0]}",
+    "seen = {run < 1200: 1 for run in [1.0]}",
+    "seen = {1: 1 for run in [1.0] if run < 1200}",
     "run *= 10",
     "run = post.frame.length().count(\"mm\") / 2",
   ] {

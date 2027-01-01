@@ -2,11 +2,14 @@
 
 Five park rules stand here with and without a dict. Random rules do what no author would write: they
 change a dict under a loop, under a second name or inside an expression, on maps with unknown values.
+Some give a name first a dict and then a view of one. Python allows that and the compiler has to refuse it.
 """
 
 import json
 import random
+import re
 from collections import Counter
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 from textwrap import indent
@@ -259,14 +262,39 @@ def _map(dice: random.Random, unknown: bool) -> dict[str, Any]:
     return {"crs": "OGC:CRS84", **rows}
 
 
+#: What a loop over the keys would give instead shows only with the values.
+VIEWS = ["", ".keys()", ".values()", ".values()"]
+
+
 class _Author:
     """Writes the lines of a rule that fills five dicts.
 
     `a` and `b` hold whole numbers, `m` counts mowers, `t` has pairs as keys, `c` blades, and `g` holds lists.
+    `v` is a dict or a view of one, and `w` is a list of these. `mixed` says that they get both.
     """
 
     def __init__(self, dice: random.Random) -> None:
         self.dice = dice
+        self.view = dice.choice(VIEWS)
+        self.mixed = False
+
+    def seen(self) -> str:
+        """A new value for `v` or in `w`, mostly with the type that they have."""
+        one = self.dice.choice("ab")
+        view = self.view
+        if not self.mixed and self.dice.random() < 0.25:
+            # Once in a rule, since the compiler stops at the first mistake that it sees.
+            view = self.dice.choice(VIEWS)
+            self.mixed = view != self.view
+        new = self.dice.choice(
+            [
+                one,
+                f"{{k: n + 1 for k, n in {one}.items()}}",
+                f"{{n: k for k, n in {one}.items() if n > 1}}",
+                "{5: 40, 1: 30}",
+            ]
+        )
+        return new + view
 
     def number(self, deep: int = 0) -> str:
         """A whole number. It can fill a dict, stop or need what is not known."""
@@ -309,10 +337,26 @@ class _Author:
                 ]
             )
             return f"{head}\n{body}"
+        if self.dice.random() < 0.3:
+            line = self.dice.choice(
+                [
+                    "v = NEW",
+                    f"v = NEW if {k} % 2 == 0 else NEW",
+                    "w.append(NEW)",
+                    "w[0] = NEW",
+                    "w = [NEW, NEW]",
+                    f"total = _mix(total, sum(v) + len(v) + (1 if {k} in v else 0))",
+                    "total = _mix(total, max(w[-1], default=3))",
+                    f"for k in v:\n    total = _mix(total, k + {n})",
+                ]
+            )
+            # Only what stands there can mix the types.
+            return re.sub("NEW", lambda _: self.seen(), line)
         return self.dice.choice(
             [
                 f"{one}[{k}] = {n} % 97",
                 f"{one}[{k}] = {one}.get({k}, 0) + 1",
+                f"{one}[{k}] += {n} % 97",
                 f"if {one}.get(r.day) is not None:\n    {one}[r.day] += {n} % 97",
                 f"_grow({one}, {k})",
                 f"total = _mix(total, {n})",
@@ -347,6 +391,8 @@ t: dict[tuple[int, bool], int] = {{}}
 c: dict[Literal["reel", "rotary", "robot"], int] = {{"reel": 0}}
 g: dict[int, list[int]] = {{}}
 h: dict[bool, dict[int, int]] = {{}}
+v = b{self.view}
+w = [b{self.view}]
 for r in shed.rounds:
 {indent(lines, "    ")}
 for mower, n in m.items():
@@ -361,6 +407,10 @@ for day, all in g.items():
         total = _mix(total, n)
 for early, inner in h.items():
     total = _mix(_mix(total, 1 if early else 0), _read(inner))
+w.append(v)
+for seen in w:
+    for n in seen:
+        total = _mix(total, n)
 return Measured(_mix(_mix(total, _read(a)), _read(b)))"""
 
 
@@ -388,13 +438,16 @@ def _project(folder: str, rules: list[tuple[str, str]]) -> Use:
     return Use(Path(folder))
 
 
-def _build(use: Use, tmp: Path) -> list[tuple[str, bytes, str | None, str]]:
+def _build(use: Use, tmp: Path, mixed: Sequence[str] = ()) -> list[tuple[str, bytes, str | None, str]]:
+    """Compile each rule. Only those in `mixed` can be refused, and then they are left out."""
     modules = []
     for one in use.rules:
         said, out = tmp / "said.json", tmp / "rule.wasm"
         said.write_text(one.said(use.schema))
         flags = ["--kinds", use.schema.module.__name__, str(one.file), str(said), str(out)]
-        assert not core.command("compile", flags), one.file.read_text()
+        if core.command("compile", flags):
+            assert one.rule.id in mixed, one.file.read_text()
+            continue
         modules.append((one.file.with_suffix(".wasm").name, out.read_bytes(), one.source, ""))
     return modules
 
@@ -459,16 +512,21 @@ def test_five_rules_say_the_same_without_a_dict(tmp_path: Path, monkeypatch: pyt
 def test_random_rules_agree_with_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int) -> None:
     monkeypatch.chdir(tmp_path)
     dice = random.Random(seed)
-    use = _project(f"yard_random_{seed}", [(RANDOM_TOP, _Author(dice).rule()) for _ in range(40)])
-    modules = _build(use, tmp_path)
+    authors = [_Author(dice) for _ in range(120)]
+    use = _project(f"yard_random_{seed}", [(RANDOM_TOP, author.rule()) for author in authors])
+    mixed = [f"shed.n{at}" for at, author in enumerate(authors) if author.mixed]
+    modules = _build(use, tmp_path, mixed)
+    names = {name for name, *_ in modules}
+    # A mixed rule that compiles still has to agree.
+    built = [one.rule.id for one in use.rules if one.file.with_suffix(".wasm").name in names]
+    assert len(mixed) > 5 and len(built) > 60, (mixed, built)
     kinds: Counter[str] = Counter()
     for number in range(10):
         rows = _map(dice, unknown=number % 2 == 1)
         with closing(Map.of_rows(use.schema, rows)) as on:
             python, guest = _in_python(use, on), _compiled(on, modules)
-        for one in use.rules:
-            id = one.rule.id
-            assert python[id] == guest[id], f"{one.file.read_text()}\n{json.dumps(rows)}"
+        for id in built:
+            assert python[id] == guest[id], f"{use.rule(id).file.read_text()}\n{json.dumps(rows)}"
             kinds[answer if isinstance(answer := python[id], str) else type(answer).__name__] += 1
     # A test in which nothing stops or lacks a value would not show that those agree.
     assert kinds["int"] > 100, kinds

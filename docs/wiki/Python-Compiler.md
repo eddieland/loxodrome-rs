@@ -88,7 +88,9 @@ hold one address, so an alias needs no care.
   count at the same moment and gives stop 17. It can only be seen while the
   rule runs, since a helper can hold the dict under another name. Loops ask
   for it only if `judge` or a helper that it reaches can give some dict a key.
-  Other rules keep their bytes.
+  Other rules keep the bytes that they had with fixed tables alone, with one
+  exception: a table at the top of a file is never `None`, even if its
+  annotation says `| None`. A check for that became a few bytes shorter.
 - **Order of a write.** In `d[k] = v` Python works out `v`, `d`, `k`. In
   `d[k] += v` it is `d`, `k`, the old value, `v`. A value can fill the same
   dict, so the row is looked for after all of them.
