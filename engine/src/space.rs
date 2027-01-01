@@ -2,7 +2,7 @@
 //! it, lays down a plane, divides a segment or allows for the grid asks
 //! here, so that nobody else has to know the shape of the Earth.
 //!
-//! The arithmetic of the ellipsoid stands in [`frame`].
+//! The arithmetic of the ellipsoid and of the plane stands in [`frame`].
 //!
 //! ```
 //! use loxodrome_engine::grid::GridPosition;
@@ -23,12 +23,49 @@
 //! assert!((990_000..1_000_000).contains(&north));
 //! # Ok::<(), String>(())
 //! ```
+//!
+//! On a flat plane the same fields hold micrometres, y and x.
+//!
+//! ```
+//! use loxodrome_engine::grid::GridPosition;
+//! use loxodrome_engine::space::Space;
+//!
+//! let space = Space::Flat {
+//!   resolution_um: 1_000,
+//! };
+//! let shed = GridPosition {
+//!   lat_ndeg: 4_000_000,
+//!   lon_ndeg: 3_000_000,
+//! };
+//! space.check(shed)?;
+//! assert_eq!(space.place(shed), [3.0, 4.0, 0.0]);
+//! # Ok::<(), String>(())
+//! ```
 
-use crate::frame::{self, Ecef, Gnomonic, LocalFrame, sin_cos_deg};
+use crate::frame::{self, Ecef, Gnomonic, LocalFrame, plane_distance_um, sin_cos_deg};
 use crate::grid::{GridPosition, NDEG};
 
 /// Beyond this latitude nothing is drawn in meters.
 const NEAR_POLE_DEG: f64 = 89.0;
+
+/// How far x and y may lie from the origin of a flat plane, in micrometers.
+/// The five bytes in which a map keeps each of them hold 549.755 km. Every
+/// difference fits in 2⁴⁰ and every place in metres keeps 0.0001 µm.
+const FLAT_EDGE_UM: i64 = 500_000_000_000;
+
+// Not part of the loops over the positions of a map, so that longitude and
+// latitude do not pay for it.
+#[inline(never)]
+fn check_flat(at: [i64; 2], resolution_um: u64) -> Result<(), String> {
+  for (axis, um) in ["x", "y"].into_iter().zip(at) {
+    if !(-FLAT_EDGE_UM..=FLAT_EDGE_UM).contains(&um) {
+      return Err(format!(
+        "{axis} from -500 km to 500 km, in counts of {resolution_um} um"
+      ));
+    }
+  }
+  Ok(())
+}
 
 /// The surface that a map was measured on. A map has one, see
 /// [`Map::space`](crate::map::Map::space).
@@ -37,6 +74,15 @@ pub enum Space {
   /// Longitude and latitude on the WGS84 ellipsoid, in whole nanodegrees.
   #[default]
   WGS84,
+  /// A plane that no place on Earth is known for. A [`GridPosition`] holds
+  /// whole micrometres here, x in `lon_ndeg` and y in `lat_ndeg`. Drawn
+  /// positions are multiples of the resolution. A new place, such as a
+  /// crossing, rounds to 1 µm.
+  Flat {
+    /// Whole micrometres of one count, as in
+    /// [`Crs::Flat`](crate::schema::Crs::Flat) from 1 up to 20 km.
+    resolution_um: u64,
+  },
 }
 
 /// These do not depend on the grid of the positions.
@@ -70,7 +116,9 @@ impl Space {
   ///
   /// # Errors
   /// Says what was expected: latitude in [−90°, 90°], longitude in
-  /// [−180°, 180°), and longitude 0 at a pole.
+  /// [−180°, 180°), and longitude 0 at a pole. On a flat plane x and y within
+  /// 500 km of the origin. Whether they are whole counts is not asked, because
+  /// a new place need not be.
   pub fn check(self, GridPosition { lat_ndeg, lon_ndeg }: GridPosition) -> Result<(), String> {
     match self {
       Self::WGS84 => {
@@ -85,32 +133,39 @@ impl Space {
         }
         Ok(())
       }
+      Self::Flat { resolution_um } => check_flat([lon_ndeg, lat_ndeg], resolution_um),
     }
   }
 
   /// Cartesian metres of a [checked](Self::check) position. Straight
-  /// distances and the search tree need no more than this.
+  /// distances and the search tree need no more than this. On a flat plane
+  /// it is [x, y, 0].
   pub fn place(self, at: GridPosition) -> Ecef {
     match self {
       Self::WGS84 => frame::ecef(at.lat_ndeg, at.lon_ndeg),
+      Self::Flat { .. } => frame::flat(at),
     }
   }
 
-  /// The plane to measure in around a position, east and north.
+  /// The plane to measure in around a position, east and north. On a flat
+  /// plane x and y, and every distance in it is exact before its root.
   pub fn plane(self, at: GridPosition) -> LocalFrame {
     match self {
       Self::WGS84 => LocalFrame::at(at),
+      Self::Flat { .. } => LocalFrame::flat(at),
     }
   }
 
   /// The position at a fraction of the way along a straight segment. See
-  /// [`along_segment`](frame::along_segment) for the ends and rounding.
+  /// [`along_segment`](frame::along_segment) for the ends and rounding. On a
+  /// flat plane it is the exact place rounded to 1 µm, a half upwards.
   ///
   /// # Panics
   /// Debug builds check that the fraction lies from 0 to 1.
   pub fn along(self, from: GridPosition, to: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
     match self {
       Self::WGS84 => frame::along_segment(from, to, numerator, denominator),
+      Self::Flat { .. } => frame::along_flat(from, to, numerator, denominator),
     }
   }
 
@@ -118,6 +173,10 @@ impl Space {
   /// the offset turned to the left. `None` outside ±89° latitude, ±180°
   /// longitude or [`Self::MAX_EXTENT_M`]. See
   /// [`drawn_at`](crate::measure::drawn_at) for rounding.
+  ///
+  /// On a flat plane the origin is y, then x, in metres. It and the turned
+  /// offset each round to 1 µm. `None` if the origin or the result lies
+  /// outside ±500 km, or the offset beyond [`Self::MAX_EXTENT_M`].
   pub fn offset(self, lat_deg: f64, lon_deg: f64, turned_deg: f64, [x, y]: [f64; 2]) -> Option<GridPosition> {
     match self {
       Self::WGS84 => {
@@ -149,47 +208,96 @@ impl Space {
         }
         Some(position)
       }
+      Self::Flat { .. } => {
+        // Without a root the limit is the same number in every host.
+        let near = x * x + y * y <= Self::MAX_EXTENT_M * Self::MAX_EXTENT_M;
+        let edge_m = FLAT_EDGE_UM as f64 / 1e6;
+        if !(near && lat_deg.abs() <= edge_m && lon_deg.abs() <= edge_m) {
+          return None;
+        }
+        let (sin, cos) = sin_cos_deg(turned_deg);
+        let um = |m: f64| (m * 1e6).round() as i64;
+        let position = GridPosition {
+          lat_ndeg: um(lat_deg) + um(x * sin + y * cos),
+          lon_ndeg: um(lon_deg) + um(x * cos - y * sin),
+        };
+        self.check(position).is_ok().then_some(position)
+      }
     }
   }
 
-  /// Longitude, then latitude, in degrees to show to a person.
+  /// Longitude, then latitude, in degrees to show to a person. On a flat
+  /// plane x, then y, in metres.
   pub fn degrees(self, at: GridPosition) -> [f64; 2] {
     match self {
       Self::WGS84 => [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9],
+      Self::Flat { .. } => [at.lon_ndeg as f64 / 1e6, at.lat_ndeg as f64 / 1e6],
     }
   }
 
   /// Straight distance in metres that keeps ties between the ends of two
-  /// walks, also after a rotation about the polar axis.
+  /// walks, also after a rotation about the polar axis. On a flat plane equal
+  /// offsets tie wherever they lie, also turned by a quarter or mirrored.
   pub(crate) fn end_chord_m(self, a: GridPosition, b: GridPosition) -> f64 {
     match self {
       Self::WGS84 => frame::end_chord_m(a, b),
+      // Subtract whole micrometres, so that the origin does not matter.
+      Self::Flat { .. } => plane_distance_um([a.lon_ndeg, a.lat_ndeg], [b.lon_ndeg, b.lat_ndeg]) / 1e6,
     }
   }
+}
+
+/// Twice as far as rounding moves a vertex of a flat map, in micrometers and
+/// rounded up.
+///
+/// A drawn vertex moves by half a count at most on each axis, so by
+/// resolution × √½. A line can also be made of places on a drawing. Such a
+/// place lies between two drawn vertices, so it moves no farther than they do,
+/// and then rounds to 1 µm. Together that is (resolution + 1) × √½.
+fn twice_moved_um(resolution_um: u64) -> i128 {
+  let side = i128::from(resolution_um) + 1;
+  // Twice a square is no square, so this rounds up and no farther.
+  (2 * side * side).isqrt() + 1
 }
 
 /// How far rounding to the grid can move things, in micrometers.
 impl Space {
   /// Allow 0.1 mm of sideways drift where a line runs back on itself.
+  ///
+  /// On a flat plane the vertex that turns back and the line beside it can
+  /// move apart, each by as much as rounding moves a vertex. Between two
+  /// vertices a line moves no farther than they do. So twice that is enough,
+  /// and half of it is not.
   pub(crate) fn retrace_um(self) -> i128 {
     match self {
       Self::WGS84 => 100,
+      Self::Flat { resolution_um } => twice_moved_um(resolution_um),
     }
   }
 
   /// Allow for four vertex displacements of 80 µm when comparing two
   /// distances for display. This is never an allowance on a measurement.
+  ///
+  /// On a flat plane these are the same four: each distance has two ends, and
+  /// one can grow while the other shrinks.
   pub(crate) fn pin_tie_um(self) -> f64 {
     match self {
       Self::WGS84 => 320.0,
+      Self::Flat { resolution_um } => 2.0 * twice_moved_um(resolution_um) as f64,
     }
   }
 
   /// A place on a thing lies on the grid of the map, so it can be so far
   /// beside the thing, and another one that touches it there too.
+  ///
+  /// On a flat plane the resolution plays no part. A new place rounds to 1 µm
+  /// and moves by √½ µm at most, on an edge of any length, because there is no
+  /// curve between an edge and its chord. Two of them move by √2 µm, and 2
+  /// leaves room for the last bits of a distance.
   pub(crate) fn grid_um(self) -> f64 {
     match self {
       Self::WGS84 => 200.0,
+      Self::Flat { .. } => 2.0,
     }
   }
 }
@@ -201,6 +309,7 @@ impl Space {
   pub(crate) fn chart(self, at: GridPosition) -> Gnomonic {
     match self {
       Self::WGS84 => Gnomonic::at(at),
+      Self::Flat { .. } => Gnomonic::Flat(self.plane(at)),
     }
   }
 
@@ -211,6 +320,8 @@ impl Space {
       // In this cap central projection stretches a chord by at most 1.12.
       // The search plane keeps at least 95% of it. Round out for both grids.
       Self::WGS84 => (plane_um * 1.25) as i64 + 5,
+      // Both hold the same whole numbers from another origin.
+      Self::Flat { .. } => plane_um.ceil() as i64,
     }
   }
 
@@ -218,6 +329,7 @@ impl Space {
   pub(crate) fn middle(self, a: Ecef, b: Ecef) -> Ecef {
     match self {
       Self::WGS84 => frame::arc_middle(a, b),
+      Self::Flat { .. } => [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0),
     }
   }
 
@@ -231,14 +343,18 @@ impl Space {
       // scaled unit sphere, 1/sqrt(1 - (length / (2*b))^2) - 1, rounding up
       // for chords up to 1,200 km. b is the semi-minor axis.
       Self::WGS84 => (offset_um as f64 + 22e9) * length_m * length_m / (8.0 * 6.2e6 * 6.2e6),
+      Self::Flat { .. } => 0.0,
     }
   }
 }
 
 #[cfg(test)]
+mod flat_tests;
+
+#[cfg(test)]
 mod tests {
   use super::*;
-  use crate::frame::{chord_m, distance_to_line_um, plane_distance_um};
+  use crate::frame::{chord_m, distance_to_line_um};
 
   const SPACE: Space = Space::WGS84;
   const POLE: i64 = 90 * NDEG;

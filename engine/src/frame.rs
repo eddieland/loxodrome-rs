@@ -47,6 +47,14 @@ pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
   ]
 }
 
+/// A position on a flat plane, whose fields hold y and x in micrometres, as
+/// [x, y, 0] in metres. Up to 500 km from the origin that is less than
+/// 0.0001 µm off, so a difference of two rounds back to whole micrometres.
+#[inline(never)]
+pub(crate) fn flat(at: GridPosition) -> Ecef {
+  [at.lon_ndeg as f64 / 1e6, at.lat_ndeg as f64 / 1e6, 0.0]
+}
+
 /// Straight Euclidean distance in metres. Equal finite points give zero.
 /// Long chords pass below the surface.
 pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
@@ -68,7 +76,8 @@ pub(crate) fn end_chord_m(a: GridPosition, b: GridPosition) -> f64 {
   (dr * dr + dz * dz + 4. * ra * rb * sin * sin).sqrt()
 }
 
-/// Plane that touches the ellipsoid at one position.
+/// Plane that touches the ellipsoid at one position, or a flat plane seen from
+/// one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalFrame {
   position: GridPosition,
@@ -88,6 +97,20 @@ impl LocalFrame {
       origin: ecef(position.lat_ndeg, position.lon_ndeg),
       east: [-sin_lon, cos_lon, 0.0],
       north: [-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat],
+    }
+  }
+
+  /// A flat plane with its origin here. [`Self::project`] gives x and y.
+  ///
+  /// It subtracts whole micrometres exactly and never comes near a tie. Only a
+  /// point between them can. Such a one is no position on the ellipsoid either,
+  /// which begins 6,356 km from zero, so it rounds like any other.
+  pub(crate) fn flat(position: GridPosition) -> Self {
+    Self {
+      position,
+      origin: flat(position),
+      east: [1.0, 0.0, 0.0],
+      north: [0.0, 1.0, 0.0],
     }
   }
 
@@ -150,12 +173,12 @@ impl LocalFrame {
 }
 
 /// Central projection. A plane through the center of Earth cuts the
-/// ellipsoid in an ellipse and this chart in a straight line.
+/// ellipsoid in an ellipse and this chart in a straight line. A flat plane
+/// needs no projection and is its own chart.
 #[derive(Debug)]
-pub(crate) struct Gnomonic {
-  normal: Ecef,
-  east: Ecef,
-  north: Ecef,
+pub(crate) enum Gnomonic {
+  Earth { normal: Ecef, east: Ecef, north: Ecef },
+  Flat(LocalFrame),
 }
 
 impl Gnomonic {
@@ -165,18 +188,23 @@ impl Gnomonic {
       let (j, k) = ((i + 1) % 3, (i + 2) % 3);
       east[j] * north[k] - east[k] * north[j]
     });
-    Self { normal, east, north }
+    Self::Earth { normal, east, north }
   }
 
-  /// Only the near cap. The far side can project to the same coordinates.
+  /// Only the near cap. The far side can project to the same coordinates. A
+  /// flat plane has no far side.
   pub(crate) fn project(&self, point: Ecef) -> Option<PlanePoint> {
-    let dot = |v: Ecef| v[0] * point[0] + v[1] * point[1] + v[2] * point[2];
-    let depth = dot(self.normal);
+    let (normal, east, north) = match self {
+      Self::Earth { normal, east, north } => (normal, east, north),
+      Self::Flat(plane) => return Some(plane.project(point)),
+    };
+    let dot = |v: &Ecef| v[0] * point[0] + v[1] * point[1] + v[2] * point[2];
+    let depth = dot(normal);
     if depth < 6_300_000.0 {
       return None;
     }
     let scale = SEMI_MAJOR_M * 1e6 / depth;
-    Some([self.east, self.north].map(|axis| (dot(axis) * scale).round() as i64))
+    Some([east, north].map(|axis| (dot(axis) * scale).round() as i64))
   }
 }
 
@@ -302,6 +330,27 @@ pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denomina
     pin.lon_ndeg = if lon == half { -half } else { lon };
   }
   pin
+}
+
+/// The same on a flat plane, whose fields hold y and x in micrometres. The
+/// exact place rounds to 1 µm, a half upwards on each axis. So both directions
+/// give one place, and it moves with the origin. Ends are exact.
+///
+/// Nothing overflows with a denominator below 2⁸⁵. Within ±500 km a squared
+/// length or twice an area stays below 2⁸².
+///
+/// # Panics
+/// Debug builds check the fraction.
+pub(crate) fn along_flat(a: GridPosition, b: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
+  debug_assert!(0 <= numerator && numerator <= denominator && denominator > 0);
+  let part = |from: i64, to: i64| {
+    let way = i128::from(to - from) * numerator;
+    from + (2 * way + denominator).div_euclid(2 * denominator) as i64
+  };
+  GridPosition {
+    lat_ndeg: part(a.lat_ndeg, b.lat_ndeg),
+    lon_ndeg: part(a.lon_ndeg, b.lon_ndeg),
+  }
 }
 
 /// Grid position under or over a point near the ellipsoid, by Bowring's
