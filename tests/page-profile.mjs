@@ -1,7 +1,7 @@
 // A page says of a rule in each language that it asks the same, and which thing is the slow one. After `make test-wasm`:
 // `node tests/page-profile.mjs`, from the folder above.
 
-import "./engine.mjs";
+import "./root.mjs";
 import { readFileSync } from "node:fs";
 
 import { loadCore } from "../page/core.mjs";

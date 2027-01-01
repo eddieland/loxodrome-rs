@@ -319,16 +319,13 @@ test-random-rules: node_modules/.modules.yaml page/engine.wasm page/pieces.wasm 
 	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
 
-.PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin tools
+.PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin
 test-native: test-wasm test-text test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
 	$(MAKE) explain-checks host-checks piece-checks replay-checks
 explain-checks:
 	.venv/bin/python -m tests.test_explain
 host-bin:
 	cargo build -q --locked -p loxodrome-host
-# Direct Node checks ask for these. See tests/tools.mjs.
-tools: host-bin
-	cargo build -q --locked -p loxodrome-compiler -p loxodrome-schema
 combinations:
 	.venv/bin/python -m tests.test_combinations > target/combinations.json
 host-checks: host-bin combinations

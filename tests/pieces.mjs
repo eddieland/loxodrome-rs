@@ -1,6 +1,5 @@
 // All maps are invented. Keep the ordinary report as the independent oracle.
-import "./pieces-engine.mjs";
-import "./tools.mjs";
+import "./root.mjs";
 import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

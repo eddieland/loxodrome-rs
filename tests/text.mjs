@@ -1,6 +1,6 @@
 // The literal SLOW is never a complete map value. A whole-text lookup
 // alone cannot find it. Compare all verdicts, including explicit passes.
-import "./tools.mjs";
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

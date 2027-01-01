@@ -1,5 +1,5 @@
 // Run this separately with the original rule API to reproduce the unsafe pass.
-import "./engine.mjs";
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

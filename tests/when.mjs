@@ -1,7 +1,7 @@
 // When a page runs which rule, and what it does with one that is too slow. A clock of its own, and rules that only take
 // time. `node tests/when.mjs`, from the folder above.
 
-import "./engine.mjs";
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 

@@ -1,6 +1,6 @@
 // Surviving jobs are the denominator. A missing first row is never a pass.
 // Run with --blind to see the effect of leaving out the covers header.
-import "./pieces-engine.mjs";
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync as read } from "node:fs";

@@ -1,6 +1,6 @@
 // Compare a damaged park with its complete twin. Ask about passes as well
 // as findings. Compare each job (including links and emissions) by owner.
-import "./pieces-engine.mjs";
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { readFileSync as read } from "node:fs";
 import { draw } from "../bench/maps.mjs";
