@@ -106,9 +106,8 @@ def _env() -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[str, bytes]]:
+def built(rust_command: None, tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[str, bytes]]:
     """Source and module of each rule."""
-    assert RUST.is_file(), "Run make cli-bin first"
     folder = tmp_path_factory.mktemp("built")
     use = folder / "place"
     use.mkdir()

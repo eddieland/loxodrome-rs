@@ -16,7 +16,7 @@ import pytest
 
 from tests.test_rust_command import LOX, RUST, Pair, _asked
 
-pytestmark = pytest.mark.xdist_group("yard")
+pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("yard")]
 
 SCHEMA = """
 name = "yard"

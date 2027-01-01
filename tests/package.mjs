@@ -1,4 +1,5 @@
 // Install the actual tarball in an empty project. No workspace imports in the consumer.
+import "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

@@ -27,6 +27,8 @@ from loxodrome.rules import core
 
 from tests.test_pairs import LOOP, ONCE, PAIR
 
+pytestmark = pytest.mark.usefixtures("rust_command")
+
 LOX = Path(sys.executable).with_name("lox")
 RUST = Path("target/debug/lox-rs").resolve()
 PARK = Path("tests/park").resolve()
@@ -128,8 +130,7 @@ def _built(text: bytes) -> bytes:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    assert RUST.is_file(), "Run make cli-bin first"
+def own_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))

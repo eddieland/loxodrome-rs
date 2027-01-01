@@ -25,6 +25,11 @@ def test_make_and_lox_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     # try adds coverage to swing_room.wasm. The keep tests need the plain module.
     lox = Path(".venv/bin/lox").resolve()
     monkeypatch.setenv("UV_PROJECT", str(Path.cwd()))
+    # Compare the same installed command. An implicit sync here can replace
+    # the extension under another worker or block on a simultaneous build.
+    monkeypatch.setenv("UV_NO_SYNC", "1")
+    # GNU make 4.3 passes -w down from a recursive make, even with -s.
+    monkeypatch.setenv("MAKEFLAGS", "w")
     shutil.copy("Makefile", tmp_path)
     for folder in ("example/playground", "example/data"):
         shutil.copytree(folder, tmp_path / folder, ignore=shutil.ignore_patterns("__pycache__", "kinds.*"))
@@ -41,7 +46,9 @@ def test_make_and_lox_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         cmd = subprocess.run([lox, *direct], capture_output=True)
         assert cmd.returncode == (4 if direct == ["judge", use, "--text"] else 0), cmd.stderr
         for setting in ({}, {"OPENCODE": "1"}, {"LOX_OUTPUT": "text"}, {"LOX_OUTPUT": "json"}):
-            output = subprocess.check_output(["make", "-s", *via_make], env={**os.environ, **setting})
+            output = subprocess.check_output(
+                ["make", "-s", "--no-print-directory", *via_make], env={**os.environ, **setting}
+            )
             assert output == cmd.stdout, setting
 
 

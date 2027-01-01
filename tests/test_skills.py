@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.clock import clock_from
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 FIXTURES = Path(__file__).parent / "skills"
@@ -42,9 +44,7 @@ def test_discovery() -> None:
 
 
 def _run(root: Path, *args: str, status: int = 0) -> str:
-    result = subprocess.run(
-        [Path(sys.executable).parent / "lox", *args], cwd=root, text=True, capture_output=True, timeout=60
-    )
+    result = subprocess.run([Path(sys.executable).parent / "lox", *args], cwd=root, text=True, capture_output=True)
     assert result.returncode == status, (args, result.stdout, result.stderr)
     return result.stdout
 
@@ -101,6 +101,7 @@ def test_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shutil.copytree(tmp_path / "rules", tmp_path / "old/rules")
     shutil.copy(tmp_path / "schema.toml", tmp_path / "old")
     monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}")
+    still = clock_from(tmp_path / "earlier", "never")
     for program, command, *args in commands:
         assert program == "lox"
         output = None
@@ -108,7 +109,11 @@ def test_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             assert args[-2] == ">"
             output = tmp_path / args[-1]
             args = args[:-2]
-        text = _run(tmp_path, command, *args, status=4 if command in ("judge", "report") else 0)
+        with monkeypatch.context() as patch:
+            if command == "fuzz":
+                # The old script starts for each map. That may take any time here.
+                patch.setenv("PYTHONPATH", still)
+            text = _run(tmp_path, command, *args, status=4 if command in ("judge", "report") else 0)
         if output:
             output.write_text(text)
         if command == "judge":
