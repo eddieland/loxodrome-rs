@@ -1,6 +1,8 @@
 """Deterministic JSON lines. Coordinates are already in micrometres."""
 
 import json
+from collections.abc import Iterator
+from math import isqrt
 
 KM = 10**9
 EDGE = 500 * KM
@@ -8,12 +10,25 @@ REACH = 20 * KM
 STEPS = (1, 2, 3, 10, 1000, 25400, KM, REACH)
 
 
-def local(r):
+def local(r: int) -> Iterator[tuple[str, dict]]:
     # Counted rows first. Separate example probes may be finer than a count.
     yield "leg", dict(line=[(0, 0), (r, 0)], p=(0, r), limit=r)
+    if r == 1:
+        yield "third", dict(line=[(0, 0), (1, 0)], other=[(0, -1), (1, 2)])
+        yield "tinyBend", dict(line=[(0, 0), (1, 0), (1, 1)], p=(1, 1))
+        yield "tinyReturn", dict(line=[(0, 0), (5, 0), (1, 1)])
+        yield "short", dict(line=[(2, 0), (3, 0)], p=(2, 0), q=(3, 0), at=1)
+        # A single square micrometre separates the squared distances.
+        for n in (2**25, 2**26 - 1, 2**26, 10**9):
+            yield f"tips{n}", dict(line=[(n, 1), (n + 1, 1), (n, 0)], p=(0, 0), limit=n)
+            yield f"tangent{n}", dict(line=[(0, 0), (1, 0)], p=(-1, n), limit=n)
+            yield f"almostRight{n}", dict(line=[(0, 0), (n, 1), (n + 1, -n)])
+            yield f"almostBack{n}", dict(line=[(0, 0), (n, 1), (1, 0)])
+            yield f"leftBack{n}", dict(line=[(0, 0), (n, -1), (1, 0)])
+            yield f"almostStraight{n}", dict(line=[(0, 0), (n, 1), (2 * n - 1, 2)])
     if 16 * r <= REACH:
 
-        def counts(*points):
+        def counts(*points: tuple[int, int]) -> list[tuple[int, int]]:
             return [(x * r, y * r) for x, y in points]
 
         for name, other in [
@@ -49,6 +64,13 @@ def local(r):
                 ),
             )
     for delta in (-1, 0, 1):
+        if 16 * r <= REACH:
+            room = isqrt(2 * (r + 1) ** 2) + 1
+            d = room + delta
+            yield f"retrace{delta}", dict(line=[(0, 0), (10 * r, 0), (2 * r, d)])
+            yield f"shared{delta}", dict(line=[(0, 0), (10 * r, 0), (10 * r - d, 1)])
+            d = 2 * room + delta
+            yield f"band{delta}", dict(line=[(0, 0), (0, 10 * r), (2 * r + d, 10 * r), (2 * r + d, 0)], p=(r + d, 0))
         for limit in sorted({r, 1_000_000, REACH}):
             d = limit + delta
             yield f"limit{limit}/{delta}", dict(line=[(0, 0), (1, 0)], p=(0, d), limit=limit)
@@ -68,13 +90,13 @@ def local(r):
             )
 
 
-def drawings():
+def drawings() -> Iterator[dict]:
     for r in STEPS:
         for name, data in local(r):
             for sign in (0, 1, -1):
                 coords = []
 
-                def collect(v):
+                def collect(v: object, coords: list[int] = coords) -> None:
                     if isinstance(v, tuple):
                         coords.extend(v)
                     elif isinstance(v, list):
@@ -85,7 +107,7 @@ def drawings():
                     collect(v)
                 offset = sign * ((EDGE - max(sign * x for x in coords)) // r * r)
 
-                def move(v):
+                def move(v: object, offset: int = offset) -> object:
                     if isinstance(v, tuple):
                         return [x + offset for x in v]
                     if isinstance(v, list):

@@ -39,3 +39,25 @@ means an E4-style example on the µm plane, unsuitable as a counted row.
 The 20 km ±1 probes put the query on a separate feature. Limits and
 distances along the walk (at) are in µm. Factors 1 through 4 probe the
 unspecified allowances without assuming which one applies.
+
+## Native comparison
+
+From the root with the repository Rust toolchain and locked crates available
+
+```sh
+sh tests/exact_plane/run.sh > /tmp/answers.jsonl
+python3 tests/exact_plane/compare.py < /tmp/answers.jsonl > /tmp/differences.jsonl
+```
+
+Pass `--stdin` to run.sh to replay individual generator rows from standard
+input. The comparator expects the complete set in order.
+
+The runner copies the tracked working tree to a temporary directory, adds
+one child test to map there for private access, and uses temporary lines in
+Space::Flat. No loader, index, host or rule is under test. The shed hole
+uses a doubled connector through the filled part. Side measures signed
+offset from the first leg. Stretch subtracts two length_before readings.
+The Rust output uses binary64 bits. Python recovers exact fractions and
+bounds angles with the alternating atan series and Machin's formula.
+Missing or extra rows fail the run. A decision or limit difference exits 1 after
+writing all differences. See [results](RESULTS.md) for interpretation.

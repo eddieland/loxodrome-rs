@@ -1,29 +1,35 @@
 """Plan geometry in micrometres. Supply integer or Fraction coordinates."""
 
+from collections.abc import Iterator
 from fractions import Fraction as Q
 from itertools import groupby, pairwise
 from math import isqrt
 from typing import NamedTuple
 
+Scalar = int | Q
+Point = tuple[Scalar, Scalar]
+Line = list[Point]
+Bounds = tuple[Scalar, Scalar]
 
-def sub(a, b):
+
+def sub(a: Point, b: Point) -> Point:
     return a[0] - b[0], a[1] - b[1]
 
 
-def dot(a, b):
+def dot(a: Point, b: Point) -> Scalar:
     return a[0] * b[0] + a[1] * b[1]
 
 
-def cross(a, b):
+def cross(a: Point, b: Point) -> Scalar:
     return a[0] * b[1] - a[1] * b[0]
 
 
-def distance2(a, b):
+def distance2(a: Point, b: Point) -> Scalar:
     v = sub(a, b)
     return dot(v, v)
 
 
-def root(q, bits=80):
+def root(q: Scalar, bits: int = 80) -> Bounds:
     """Closed dyadic enclosure of sqrt(q), exact for rational roots."""
     q = Q(q)
     a, b = isqrt(q.numerator), isqrt(q.denominator)
@@ -34,31 +40,31 @@ def root(q, bits=80):
     return Q(k, scale), Q(k + 1, scale)
 
 
-def length(line, bits=80):
+def length(line: Line, bits: int = 80) -> Bounds:
     lo = hi = Q(0)
     for a, b in pairwise(line):
-        l, h = root(distance2(a, b), bits)
-        lo += l
-        hi += h
+        lower, upper = root(distance2(a, b), bits)
+        lo += lower
+        hi += upper
     return lo, hi
 
 
-def interpolate(a, b, t):
-    return tuple(x + (y - x) * t for x, y in zip(a, b, strict=True))
+def interpolate(a: Point, b: Point, t: Scalar) -> Point:
+    return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
 
 
 class Foot(NamedTuple):
-    distance2: Q
+    distance2: Scalar
     edge: int
     fraction: Q
-    point: tuple
+    point: Point
 
     @property
-    def station(self):
+    def station(self) -> Q:
         return self.edge + self.fraction
 
 
-def project(a, b, p, i=0):
+def project(a: Point, b: Point, p: Point, i: int = 0) -> Foot:
     v = sub(b, a)
     t = Q(dot(sub(p, a), v), dot(v, v)) if a != b else Q(0)
     t = max(Q(0), min(Q(1), t))
@@ -66,7 +72,7 @@ def project(a, b, p, i=0):
     return Foot(distance2(p, f), i, t, f)
 
 
-def nearest(line, p, tie_um=0):
+def nearest(line: Line, p: Point, tie_um: int = 0) -> Foot:
     """First foot within tie_um of the true minimum, including equality."""
     if tie_um < 0:
         raise ValueError("negative tie allowance")
@@ -80,31 +86,31 @@ def nearest(line, p, tie_um=0):
     raise AssertionError("minimum must qualify")
 
 
-def side(line, p):
+def side(line: Line, p: Point) -> int:
     i = nearest(line, p).edge
     z = cross(sub(line[i + 1], line[i]), sub(p, line[i]))
     return (z > 0) - (z < 0)
 
 
-def stretch(line, start, end):
+def stretch(line: Line, start: Scalar, end: Scalar) -> Line:
     """Walk between exact stations (edge index plus fraction), in request order."""
     if not (0 <= start <= len(line) - 1 and 0 <= end <= len(line) - 1):
         raise ValueError("station off line")
     if start > end:
         return stretch(line, end, start)[::-1]
 
-    def at(s):
+    def at(s: Scalar) -> Point:
         i = min(int(s), len(line) - 2)
         return interpolate(line[i], line[i + 1], Q(s) - i)
 
     return [at(start)] + [p for i, p in enumerate(line) if start < i < end] + [at(end)]
 
 
-def between(line, p, q):
+def between(line: Line, p: Point, q: Point) -> Line:
     return stretch(line, nearest(line, p).station, nearest(line, q).station)
 
 
-def contacts(a, b, c, d):
+def contacts(a: Point, b: Point, c: Point, d: Point) -> set[Q]:
     """Fractions on the first edge, with both ends of a common interval."""
     u, v, w = sub(b, a), sub(d, c), sub(c, a)
     det = cross(u, v)
@@ -116,11 +122,11 @@ def contacts(a, b, c, d):
     return ts if a != b else ({Q(0)} if ts else set())
 
 
-def clean(line):
+def clean(line: Line) -> Line:
     return [p for p, _ in groupby(map(tuple, line))]
 
 
-def crossings(first, second):
+def crossings(first: Line, second: Line) -> list[tuple[Q, Point]]:
     """Ordered (station, point) pairs on the first walk, after removing repeats."""
     first, second = clean(first), clean(second)
     hits = {}
@@ -131,13 +137,13 @@ def crossings(first, second):
     return sorted(hits.items())
 
 
-def retraces(a, b, c, room_um=0):
+def retraces(a: Point, b: Point, c: Point, room_um: int = 0) -> bool:
     u, v = sub(a, b), sub(c, b)
     limit = room_um**2 * max(dot(u, u), dot(v, v))
     return dot(u, v) > 0 and (cross(u, v) == 0 or dot(u, v) ** 2 > limit >= cross(u, v) ** 2)
 
 
-def own(line, room_um=0):
+def own(line: Line, room_um: int = 0) -> Line:
     line = clean(line)
     hits = {}
     edges = list(pairwise(line))
@@ -155,7 +161,7 @@ def own(line, room_um=0):
     return list(dict.fromkeys(hits[k] for k in sorted(hits)))
 
 
-def inside(rings, p):
+def inside(rings: list[Line], p: Point) -> bool:
     parity = False
     for ring in rings:
         for a, b in pairwise([*ring, ring[0]]):
@@ -167,7 +173,7 @@ def inside(rings, p):
     return parity
 
 
-def turns(line):
+def turns(line: Line) -> Iterator[tuple[Point, Point]]:
     """Exact signed angle as (clockwise sine, cosine) times a common positive factor."""
     line = clean(line)
     if len(line) < 2 or any(distance2(a, b) > 20_000_000_000**2 for a, b in pairwise(line)):
