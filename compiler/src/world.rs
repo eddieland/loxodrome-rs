@@ -220,6 +220,7 @@ const LOX: &[&str] = &[
   "heights",
   "Profile",
   "Reading",
+  "ProfileSwing",
   "Area",
   "AtLeast",
   "AtMost",
@@ -913,6 +914,7 @@ impl World {
       (_, Some(Item::Known("MaybeSurveyed"))) => Type::MaybeSurveyed,
       (_, Some(Item::Known("Profile"))) => Type::Profile,
       (_, Some(Item::Known("Reading"))) => Type::Reading,
+      (_, Some(Item::Known("ProfileSwing"))) => Type::ProfileSwing,
       (_, Some(Item::Known("Measured"))) => Type::Measured,
       (_, Some(Item::Strange(problem))) => return Err(problem.clone()),
       _ => {

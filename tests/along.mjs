@@ -1,5 +1,6 @@
 // Compare unrounded values and both witnesses, including extrema inside a piece.
 import "./root.mjs";
+import "./reference.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -8,6 +9,8 @@ import { Rule, ask, openMap } from "../page/rules.mjs";
 
 const [rows, expected] = JSON.parse(execFileSync("uv", ["run", "python", "-m", "tests.test_along"]));
 const core = await loadCore(readFileSync("page/engine.wasm"));
+globalThis.core = core;
+const { Profile, mm } = await import("../typescript/rules.ts");
 const schema = readFileSync("target/park.json", "utf8");
 const map = openMap(core, schema, JSON.stringify(rows));
 const kind = JSON.parse(schema).kinds.find((one) => one.name === "chute");
@@ -29,6 +32,15 @@ for (const field of [0, 1, 2, 3]) {
     for (const side of [0, 1]) {
       const place = core.reading_place(r, side);
       actual.push(core.place_lat_ndeg(place), core.place_lon_ndeg(place));
+    }
+  }
+  for (const swing of new Profile(part).swings(mm(100))) {
+    actual.push(swing.change.base, swing.length.base);
+    for (const r of [swing.start, swing.end]) {
+      actual.push(r.value.base, r.after.base);
+      for (const place of [r.at, r.beside]) {
+        actual.push(core.place_lat_ndeg(place._number), core.place_lon_ndeg(place._number));
+      }
     }
   }
 }

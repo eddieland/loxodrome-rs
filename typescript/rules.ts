@@ -964,6 +964,45 @@ export class Profile {
   between(start: Length, end: Length): Profile {
     return new Profile(knownProfile(core.along_slice(this.number, 2, distance(start), distance(end))));
   }
+  /** Rises and falls in order. Smaller reversals are ignored. Only exact ties shorten a swing. */
+  swings(atLeast: Length): ProfileSwing[] {
+    const limit = distance(atLeast);
+    if (!(limit > 0 && Number.isFinite(limit))) throw new RangeError("atLeast must be positive and finite");
+    const list = knownProfile(core.along_walk(this.number));
+    const count = core.list_count(list);
+    const result: ProfileSwing[] = [];
+    let direction = 0;
+    const first = new Reading(core.list_at(list, 0));
+    let low = first.value.base, high = low;
+    let lowFirst = first, lowLast = first, highFirst = first, highLast = first;
+    for (let i = 1; i < count; i++) {
+      const here = new Reading(core.list_at(list, i));
+      const value = here.value.base;
+      if (direction <= 0 && value - low >= limit) {
+        if (direction < 0) result.push(new ProfileSwing(highLast, lowFirst));
+        direction = 1;
+        highFirst = highLast = here;
+        high = value;
+      } else if (direction >= 0 && high - value >= limit) {
+        if (direction > 0) result.push(new ProfileSwing(lowLast, highFirst));
+        direction = -1;
+        lowFirst = lowLast = here;
+        low = value;
+      } else {
+        if (direction <= 0 && value <= low) {
+          if (value < low) { lowFirst = here; low = value; }
+          lowLast = here;
+        }
+        if (direction >= 0 && value >= high) {
+          if (value > high) { highFirst = here; high = value; }
+          highLast = here;
+        }
+      }
+    }
+    if (direction > 0) result.push(new ProfileSwing(lowLast, highFirst));
+    if (direction < 0) result.push(new ProfileSwing(highLast, lowFirst));
+    return result;
+  }
   /** The ends, breaks and interior minima, in order. */
   readings(): Reading[] {
     return _all((n) => new Reading(n), false)(knownProfile(core.along_walk(this.number)));
@@ -980,6 +1019,20 @@ export class Reading {
   get beside(): Place { return new Place(knownProfile(core.reading_place(this.number, 1))); }
 }
 
+
+/** One signed change and its length along the first side. */
+export class ProfileSwing {
+  readonly change: Length;
+  readonly length: Length;
+  readonly start: Reading;
+  readonly end: Reading;
+  constructor(start: Reading, end: Reading) {
+    this.start = start;
+    this.end = end;
+    this.change = end.value.minus(start.value);
+    this.length = end.after.minus(start.after);
+  }
+}
 
 const judged: Thing[] = [];
 

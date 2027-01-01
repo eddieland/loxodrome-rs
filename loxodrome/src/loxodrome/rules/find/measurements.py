@@ -48,8 +48,9 @@ _ALIASES = {
     "height_above": "vertical clearance difference elevation",
     "heights": "slope grade gradient steep steepest rise fall elevation",
     "height_at": "elevation interpolate",
-    "max_rate": "steepest slope grade gradient",
-    "rate_at": "signed slope grade gradient",
+    "swings": "wiggly wiggles pulse pulses rises falls narrowing reversals",
+    "max_rate": "steepest slope grade gradient taper",
+    "rate_at": "signed slope grade gradient taper",
     "direction_deg": "bearing heading angle",
     "line_direction_deg": "bearing heading bend tangent change",
     "turn_deg": "bend angle corner direction change",
@@ -136,8 +137,9 @@ _SUBJECTS = {
     "turns": "each vertex vertices line path kerb",
     "vertex_turn_deg": "one line path kerb",
     "angle_between": "line kerb",
-    "max_rate": "surveyed line",
-    "rate_at": "surveyed line",
+    "swings": "width height profile line",
+    "max_rate": "surveyed line width",
+    "rate_at": "surveyed line width",
 }
 _SLOPE = terms("slope grade gradient steepest")
 
@@ -353,6 +355,7 @@ _METHODS = {
     "Surveyed": ("height_um",),
     "MaybeSurveyed": ("height_um",),
     "Profile": tuple(name for name in vars(rules.Profile) if not name.startswith("_")),
+    "ProfileSwing": ("change", "length", "start", "end"),
     "Reading": tuple(name for name in vars(rules.Reading) if not name.startswith("_")),
 }
 _FUNCTIONS = {
@@ -380,6 +383,7 @@ _RECEIVERS = {
     "Surveyed": ["line_z"],
     "MaybeSurveyed": ["line_maybe_z"],
     "Profile": ["Line"],
+    "ProfileSwing": ["Line"],
     "Reading": ["Line"],
 }
 
@@ -421,7 +425,7 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
             unit = "none"
-            if signature.endswith(("Length", "Profile", "Reading", "list[Reading]")):
+            if signature.endswith(("Length", "Profile", "Reading", "list[Reading]", "list[ProfileSwing]")):
                 unit = "Length (mm, m)"
             if name in ("max_rate", "rate_at", "share_below"):
                 unit = "ratio"
