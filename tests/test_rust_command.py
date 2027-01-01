@@ -199,7 +199,7 @@ def test_calls_of_judge(mill: Pair, line: str, code: int) -> None:
 def test_schemas(mill: Pair, park: Pair) -> None:
     for name in SCHEMAS:
         mill.write(f"{name}/schema.toml", Path(name, "schema.toml").read_bytes())
-    for command in ("layout", "describe", "types"):
+    for command in ("layout", "json-schema", "describe", "types"):
         for form in (command, f"--json {command}", f"--text {command}"):
             park.same(f"{form} tests/park", 0)
             mill.same(f"{form} wrong", 2)

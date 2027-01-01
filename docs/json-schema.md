@@ -62,7 +62,8 @@ Draft202012Validator(schema["$defs"]["slide"]).validate(park["slide"][0])
 ```
 
 Rust hosts can call `Layout::json_schema()` after `loxodrome_schema::read`.
-Without Python, use `lox-schema json-schema tests/park/schema.toml`.
+Without Python, use [`lox-rs json-schema tests/park`](rust-command.md) or
+`lox-schema json-schema tests/park/schema.toml`.
 
 ## What a pass means
 

@@ -155,6 +155,7 @@ fn usual_next(command: &str) -> &'static str {
     "judge" => "lox explain bin.fill/B --map map.json",
     "replay" => "lox report run.lox",
     "layout" => "lox compile .",
+    "json-schema" => "lox layout .",
     "describe" => "lox find .",
     "types" => "lox check .",
     "lox" => "lox init",
