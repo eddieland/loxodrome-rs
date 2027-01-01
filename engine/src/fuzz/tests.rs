@@ -52,48 +52,6 @@ fn area_uses_both_square_units_in_limits_and_source() {
 }
 
 #[test]
-fn three_differences_need_four_surveyed_vertices() {
-  let g = generator(
-    0,
-    json!({
-      "rule":{"limit":{"name":"max_hits","value":0}},
-      "measures":{"drops":"edition"},
-      "literals":[literal(3.,"count","",1.),literal(460.,"Length","mm",1000.)]
-    }),
-  );
-  for (i, step) in [(5, 461_000), (6, 459_000), (7, 460_000)] {
-    let m = map(&g, i);
-    assert!(m.things(0).any(|id| m.ecef(id).len() == 4
-      && (0..3).all(|j| m.height_um(id, j).unwrap() - m.height_um(id, j + 1).unwrap() == step)));
-  }
-  for (i, n) in [(13, 4), (14, 2), (15, 3)] {
-    let m = map(&g, i);
-    assert!(m.things(0).any(|id| m.ecef(id).len() == n + 1));
-  }
-}
-
-#[test]
-fn a_grid_step_is_wider_than_the_micrometre_we_need() {
-  for count in [700_000., 880_000., 1_245_343.] {
-    let g = generator(
-      0,
-      json!({
-        "rule":{"limit":{"name":"max_hits","value":0}},
-        "literals":[literal(count,"Length","um",1.)]
-      }),
-    );
-    for (i, offset) in super::OFFSETS.into_iter().enumerate() {
-      let m = map(&g, 3 + i as u32);
-      let length = length_um(&m, 0).unwrap();
-      assert!(
-        (length - count - offset).abs() < 0.5,
-        "{count} + {offset} gave {length}"
-      );
-    }
-  }
-}
-
-#[test]
 fn work_back_from_the_limit_without_moving_its_literal_site() {
   let mut site = literal(80., "count", "", 1.);
   site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
@@ -104,63 +62,11 @@ fn work_back_from_the_limit_without_moving_its_literal_site() {
       "literals":[literal(10.,"count","",1.),site]
     }),
   );
-  assert_eq!(g.first_case(&site), Some(3));
+  assert_eq!(g.first_case(&site), Some(11));
   for (i, mm) in [805., 795., 810., 790., 800.].into_iter().enumerate() {
-    let m = map(&g, 3 + i as u32);
-    assert_eq!(m.height_um(0, 0), Some((mm * 1000.) as i64));
-    assert!((length_um(&m, 0).unwrap() - mm * 1000.).abs() < 60.);
-  }
-}
-
-#[test]
-fn pair_a_count_with_a_length_in_the_same_row() {
-  let mut site = literal(800., "count", "", 1.);
-  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":1.,"product":true});
-  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
-  for (i, target) in [(5, 801.), (6, 799.), (7, 800.)] {
-    let data = g.map(1, i, false);
-    for n in 1..=2 {
-      let row = &data["thing"][n - 1];
-      assert_eq!(row["count"], n);
-      assert_eq!(row["likes"].as_array().unwrap().len(), n);
-      assert_eq!(row["width"], target / n as f64);
-    }
-  }
-}
-
-#[test]
-fn a_native_target_has_no_patch_site_and_shares_the_settings_schedule() {
-  let mut site = literal(80., "count", "", 1.);
-  site.as_object_mut().unwrap().remove("site");
-  site["file"] = "rules/chute.rs".into();
-  site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
-  let g = generator(
-    0,
-    json!({
-      "rule":{"limit":{"name":"max_hits","value":0},"exceptions":[{"where":{"staffed":true},"limit":1}]},
-      "targets":[site]
-    }),
-  );
-  assert_eq!(g.first_case(&site), Some(3));
-  assert_eq!(g.exception_cases(), vec![8]);
-  assert_eq!(map(&g, 7).height_um(0, 0), Some(800_000));
-}
-
-#[test]
-fn discrete_probes_cross_a_limit_even_when_one_step_rounds_away() {
-  let mut site = literal(270., "count", "", 1.);
-  site["target"] = json!({"of":"count","unit":"","count":90.,"step":1./3.});
-  let g = generator(2, json!({"rule":{"limit":{"value":0}},"literals":[site]}));
-  for (i, n) in [(5, 91), (6, 89), (7, 90)] {
-    assert_eq!(g.map(1, i, false)["thing"][0]["count"], n);
-  }
-  let g = generator(
-    0,
-    json!({"rule":{"limit":{"value":0}},
-    "literals":[literal(700_000.,"Length","um",1.)]}),
-  );
-  for (i, h) in [(5, 701_000), (6, 699_000), (7, 700_000)] {
-    assert_eq!(map(&g, i).height_um(0, 0), Some(h));
+    let m = map(&g, 11 + i as u32);
+    assert!((length_um(&m, 0).unwrap() - mm * 100.).abs() < 60.);
+    assert!((length_um(&m, 1).unwrap() - mm * 1000.).abs() < 60.);
   }
 }
 
@@ -172,4 +78,35 @@ fn a_flat_layout_cannot_supply_geographic_fuzz_drawings() {
     resolution_um: 1000,
   };
   assert!(Generator::new(layout, &[]).is_err_and(|why| why.contains(crate::schema::Crs::NOT_BUILT)));
+}
+
+#[test]
+fn targets_leave_the_settings_and_literal_schedule_in_place() {
+  let build = |sites| generator(0, json!({"rule":{"limit":{"value":0}},"literals":sites}));
+  let raw: Vec<_> = (20..30).map(|n| literal(f64::from(n), "count", "", 1.)).collect();
+  let mut sites = raw.clone();
+  for site in &mut sites {
+    site["target"] = json!({"of":"Length","unit":"mm","count":800.,"step":10.});
+  }
+  let (old, new) = (build(raw), build(sites.clone()));
+  for site in &sites {
+    assert_eq!(old.first_case(site), new.first_case(site));
+  }
+  let changed = (0..64)
+    .filter(|&i| old.map(1, i, false) != new.map(1, i, false))
+    .count();
+  assert_eq!(changed, 5);
+}
+
+#[test]
+fn invalid_source_numbers_say_to_rebuild() {
+  let mut site = literal(80., "count", "", 1.);
+  site["target"] = json!({"of":"Length","unit":"s","count":800.,"step":10.});
+  let inputs = serde_json::from_value(
+    json!({"id":"park.probe","version":1,"kinds":[0],"links":[],"limits_by":[],
+    "trial":false,"schema":"","edition":"","texts":[]}),
+  )
+  .unwrap();
+  let section = json!({"rule":{"limit":{"value":0}},"literals":[site]});
+  assert!(Generator::new(schema(), &[(&section, &inputs)]).is_err_and(|e| e.contains("rebuild")));
 }

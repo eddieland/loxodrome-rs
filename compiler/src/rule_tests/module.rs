@@ -185,7 +185,7 @@ free = 0 * run < 417"#,
   assert_eq!(target(6.)["of"], "Weight");
   assert_eq!(target(1250.)["count"], 12.5);
   assert_eq!(target(1250.)["unit"], "m2");
-  assert_eq!(target(800.)["product"], true);
+  assert!(target(800.).is_null());
   assert!(target(417.).is_null());
 }
 
@@ -202,23 +202,24 @@ busy = len(post.walks) * run > mm(803)"#,
   let target = |count| &sites.as_array().unwrap().iter().find(|s| s["count"] == count).unwrap()["target"];
   assert_eq!(target(902.)["count"], 451.);
   assert_eq!(target(902.)["unit"], "mm");
-  assert_eq!(target(803.)["product"], true);
+  assert!(target(803.).is_null());
 }
 
 #[test]
-fn arithmetic_operands_share_the_maps_but_keep_their_own_sites() {
-  let module = made(
-    "",
-    r#"short = post.frame.length().count("mm") / 10 < 80
-many = len(post.walks) > 10"#,
-  )
-  .unwrap();
-  let sites = section(&module, "lox.literals").unwrap();
-  let sites = sites.as_array().unwrap();
-  let tens: Vec<_> = sites.iter().filter(|s| s["count"] == 10.).collect();
-  let limit = sites.iter().find(|s| s["count"] == 80.).unwrap();
-  assert_eq!(tens[0]["target"]["count"], 800.);
-  assert_eq!(tens[0]["target"], limit["target"]);
-  assert_ne!(tens[0]["site"], limit["site"]);
-  assert!(tens[1]["target"].is_null());
+fn rebound_names_never_supply_a_drawing_target() {
+  for binding in [
+    "run, n = post.frame.length().count(\"mm\"), 1",
+    "for run in [1.0]:\n    pass",
+    "seen = [run < 1200 for run in [1.0]]",
+    "run *= 10",
+    "run = post.frame.length().count(\"mm\") / 2",
+  ] {
+    let body =
+      format!("run = post.frame.length().count(\"mm\") / 10\nbefore = run < 700\n{binding}\nshort = run < 1200");
+    let sites = section(&made("", &body).unwrap(), "lox.literals").unwrap();
+    assert!(
+      sites.as_array().unwrap().iter().all(|s| s.get("target").is_none()),
+      "{binding}: {sites}"
+    );
+  }
 }

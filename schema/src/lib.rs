@@ -56,7 +56,6 @@ mod rows;
 mod rust;
 #[cfg(test)]
 mod schema_tests;
-mod source;
 mod tables;
 mod typescript;
 
@@ -68,7 +67,6 @@ pub use layout::{Held, Kind, Layout, Measure, Property};
 use loxodrome_engine::schema::{Crs, Schema};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
 pub use rows::{ascii, refuse_flat};
-pub use source::add_fuzz_targets;
 
 /// Load the schema and digest neighbouring `words.*` files. Read
 /// `measures/*.wasm` in path order. A missing directory is fine.

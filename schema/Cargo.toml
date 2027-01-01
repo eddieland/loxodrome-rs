@@ -17,7 +17,3 @@ indexmap = { version = "2", features = ["serde"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "std"] }
-# Read Rust expressions in lox-schema finish for optional fuzz guidance.
-syn = { version = "3", default-features = false, features = ["full", "parsing", "visit"] }
-proc-macro2 = { version = "1", features = ["span-locations"] }
-wasm-encoder = { version = "=0.264.0", default-features = false }

@@ -1,7 +1,6 @@
 //! Small maps made from the same layout, declarations and compiled reads
 //! used by a checked worker. No source language or example is involved.
 
-mod precise;
 mod scenarios;
 #[cfg(test)]
 mod tests;
@@ -49,35 +48,18 @@ enum Role {
 }
 
 /// A boundary in its author's units, with the selectors that put it there.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Edge {
   role: Role,
   count: f64,
   factor: f64,
   step: f64,
-  product: bool,
   quantity: String,
   name: String,
   place: Value,
 }
 
 impl Edge {
-  // A fraction of a list entry or survey unit cannot separate two answers.
-  fn discrete(&self, i: usize) -> f64 {
-    self.count + self.step.max(1.) * OFFSETS[i % GROUP - 3]
-  }
-
-  fn literal(schema: &Schema, site: &Value) -> Option<Self> {
-    let source = Self::number(schema, site)?;
-    if site["factor"].as_f64()? != source.factor {
-      return None;
-    }
-    match site.get("target") {
-      Some(target) => Self::number(schema, target),
-      None => Some(source),
-    }
-  }
-
   fn number(schema: &Schema, site: &Value) -> Option<Self> {
     let of = site["of"].as_str()?;
     let unit = site["unit"].as_str()?;
@@ -86,9 +68,8 @@ impl Edge {
       _ => *schema.quantities.get(of)?.get(unit)?,
     };
     let step = site.get("step").map_or(Some(1.), Value::as_f64)?;
-    let product = site.get("product").map_or(Some(false), Value::as_bool)?;
     let count = site["count"].as_f64()?;
-    if factor <= 0. || step <= 0. || !((count.abs() + step) * factor).is_finite() || product && of != "Length" {
+    if factor <= 0. || step <= 0. || !((count.abs() + step) * factor).is_finite() {
       return None;
     }
     Some(Self {
@@ -96,7 +77,6 @@ impl Edge {
       count,
       factor,
       step,
-      product,
       quantity: if of == "count" { String::new() } else { of.to_owned() },
       name: unit.to_owned(),
       place: Value::Null,
@@ -124,7 +104,7 @@ pub struct Generator {
   required_targets: BTreeSet<u8>,
   shared: BTreeSet<String>,
   strict: bool,
-  profiles: bool,
+  target: Option<(Edge, Edge)>,
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {
@@ -156,7 +136,7 @@ impl Generator {
       required_targets: BTreeSet::new(),
       shared: BTreeSet::new(),
       strict: false,
-      profiles: false,
+      target: None,
     };
     for &(section, spec) in modules {
       result.judged.extend(&spec.kinds);
@@ -166,9 +146,6 @@ impl Generator {
       result
         .words
         .extend(list(&section["reads"]).filter_map(Value::as_str).map(String::from));
-      // A custom measurement can inspect all vertices internally.
-      result.profiles |=
-        section["measures"].as_object().is_some_and(|m| !m.is_empty()) || result.words.contains("position_count");
       // A written list never dereferences a row, so the worker plan
       // omits that dependency. Supply its targets here.
       if list(&section["reads"]).any(|w| w == "written") {
@@ -204,24 +181,24 @@ impl Generator {
         result.add(Role::Reach, "reach_mm", "Length", reach as f64 / 1000.0, &Value::Null);
       }
       result.boundaries(&section["rule"]);
-      let compiled = list(&section["literals"]).map(|site| (site, true));
-      let native = list(&section["targets"]).map(|site| (site, false));
-      for (site, compiled) in compiled.chain(native) {
-        let error = if compiled {
-          "invalid source number or unit in lox.literals"
-        } else {
-          "invalid source number or unit in lox.targets"
-        };
-        let edge = Edge::literal(&result.schema, site).ok_or(error)?;
-        let valid_site = if compiled {
-          site["site"]
+      for site in list(&section["literals"]) {
+        const INVALID: &str = "invalid source number or unit in lox.literals, rebuild the rule";
+        let edge = Edge::number(&result.schema, site).ok_or(INVALID)?;
+        if site["factor"].as_f64() != Some(edge.factor)
+          || !site["file"].is_string()
+          || !site["line"].is_u64()
+          || !site["column"].is_u64()
+          || !site["site"]
             .as_array()
             .is_some_and(|pair| pair.len() == 2 && pair.iter().all(Value::is_u64))
-        } else {
-          site.get("site").is_none()
-        };
-        if !site["file"].is_string() || !site["line"].is_u64() || !site["column"].is_u64() || !valid_site {
-          return Err(error.to_owned());
+        {
+          return Err(INVALID.to_owned());
+        }
+        if let Some(info) = site.get("target") {
+          let target = Edge::number(&result.schema, info).ok_or(INVALID)?;
+          if result.target.is_none() && edge != target {
+            result.target = Some((edge.clone(), target));
+          }
         }
         if !result.literals.contains(&edge) {
           result.literals.push(edge);
@@ -278,7 +255,6 @@ impl Generator {
       count,
       factor,
       step: 1.,
-      product: false,
       quantity: of.to_owned(),
       name: name.to_owned(),
       place: place.clone(),
@@ -376,7 +352,7 @@ impl Generator {
   /// Scans the recorded literals in order. A malformed site or one
   /// outside the selected rules gives `None`.
   pub fn first_case(&self, site: &Value) -> Option<usize> {
-    let edge = Edge::literal(&self.schema, site)?;
+    let edge = Edge::number(&self.schema, site)?;
     self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)
   }
 
@@ -419,7 +395,7 @@ impl Generator {
       let n = if literal.is_some() {
         // Keep two point anchors for distances. A small integer is also
         // worth trying as the size of a search result or an incoming list.
-        let count = edge.discrete(i);
+        let count = edge.count + OFFSETS[i % GROUP - 3];
         if edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
           (count.round() as usize).max(usize::from(self.judged.contains(&k)))
         } else if edge.quantity == "Length" && !self.judged.contains(&k) {
@@ -461,7 +437,12 @@ impl Generator {
           i,
           j,
           kind,
-          edge,
+          // Keep every settings case, population and original literal slot.
+          // Only the second row of one group can use a comparison target.
+          edge: match &self.target {
+            Some((source, target)) if j == 1 && edge == source => target,
+            _ => edge,
+          },
           names: &names,
           generator: self,
         };
@@ -574,16 +555,9 @@ impl Case<'_> {
     self.edge.role == Role::Literal || self.j == 0 && self.i < self.generator.edges.len() * 3
   }
 
-  fn multiplier(&self) -> usize {
-    if self.edge.product { self.j + 1 } else { 1 }
-  }
-
   fn count(&self) -> f64 {
     if self.edge.role == Role::Literal {
       let delta = self.edge.step * OFFSETS[self.i % GROUP - 3];
-      if self.edge.product {
-        return (self.edge.count + delta) / self.multiplier() as f64;
-      }
       // Also try half and one percentage point for a fractional share.
       self.edge.count
         + if self.edge.quantity == "share" && self.j == 1 {
@@ -658,15 +632,8 @@ impl Case<'_> {
         );
       }
       if self.guided() {
-        let count = if self.edge.role == Role::Literal {
-          self.edge.discrete(i)
-        } else {
-          self.count()
-        };
-        let length = if self.edge.product {
-          self.multiplier()
-        } else if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
-          count.round() as usize
+        let length = if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
+          self.count().round() as usize
         } else if self.edge.role == Role::Literal {
           ids.len().min(2)
         } else {
@@ -703,11 +670,7 @@ impl Case<'_> {
         }
       }
       _ => {
-        let number = if self.edge.product && matches!(p.holds.as_str(), "float" | "int") {
-          self.multiplier() as f64
-        } else if self.edge.role == Role::Literal && self.edge.quantity.is_empty() && p.holds == "int" {
-          self.edge.discrete(i)
-        } else if self.edge.role == Role::Literal
+        let number = if self.edge.role == Role::Literal
           && matches!(p.holds.as_str(), "float" | "int")
           && matches!(self.edge.quantity.as_str(), "share" | "")
         {
@@ -735,28 +698,6 @@ impl Case<'_> {
       }
     };
     Some(v)
-  }
-
-  // A list read from a survey can have one entry per stretch or per
-  // vertex. Keep the first two rows for those two interpretations. Also
-  // try the written fall on every stretch of a multi-part survey.
-  fn stretches(&self, p: &Property) -> usize {
-    if !self.generator.profiles || self.edge.role != Role::Literal || self.j > 1 || !p.holds.starts_with("line") {
-      return 1;
-    }
-    let count = self.edge.discrete(self.i);
-    if self.edge.quantity.is_empty() && (2.0..=12.0).contains(&count) {
-      return count.round() as usize - self.j;
-    }
-    if self.j == 1 && p.datum.is_some() && self.edge.quantity == "Length" {
-      return self
-        .generator
-        .literals
-        .iter()
-        .find(|e| e.quantity.is_empty() && (2.0..=12.0).contains(&e.count))
-        .map_or(1, |e| e.count.round() as usize);
-    }
-    1
   }
 
   fn drawing(&self, p: &Property, line: usize, rng: &mut Random) -> Value {
@@ -798,7 +739,6 @@ impl Case<'_> {
       }
     }
     let y = if line == 0 || d > 10_000.0 { 0.0 } else { d };
-    let stretches = self.stretches(p);
     let xy = match p.holds.as_str() {
       "point" => vec![match mode {
         3 => [0.0, 0.0],
@@ -835,7 +775,6 @@ impl Case<'_> {
         };
         vec![[x, -0.5], [x + width, -0.5], [x + width, 0.5], [x, 0.5]]
       }
-      _ if stretches > 1 => (0..=stretches).map(|at| [at as f64, y]).collect(),
       _ if self.edge.quantity == "share" => {
         // Parallel banks with a small slope on the second bank. The
         // separation crosses a known limit at this fraction of the run.
@@ -877,42 +816,15 @@ impl Case<'_> {
     }
     let scale = space.drawing_extent_m() / extent;
     let lon = if i % 8 == 6 { space.eastern_edge_deg() } else { 0.0 };
-    let fine = self.edge.role == Role::Literal
-      && self.edge.quantity == "Length"
-      && self.edge.factor * self.edge.step < space.grid_um()
-      && d >= 0.0005
-      && scale == 1.;
     let mut path = Vec::new();
-    let mut start = None;
     for (at, pair) in xy.into_iter().enumerate() {
-      let mut pos = space
+      let pos = space
         .offset(0., lon, 0., pair.map(|v| v * scale))
         .expect("bounded drawing");
-      if fine {
-        if p.holds == "point" && j == 0 {
-          let origin = space.offset(0., lon, 0., [0., 0.]).expect("origin");
-          pos = precise::diagonal(space, origin, pos, d);
-        } else if p.holds.starts_with("line") && stretches == 1 {
-          if let Some(first) = start {
-            pos = precise::diagonal(space, first, pos, d);
-          }
-          start = Some(pos);
-        }
-      }
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
       if p.datum.is_some() {
         let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
-        let meters = if self.edge.role == Role::Literal
-          && self.edge.quantity == "Length"
-          && self.edge.step * self.edge.factor < factor
-        {
-          (self.edge.count * self.edge.factor + factor * OFFSETS[i % GROUP - 3]) / self.multiplier() as f64 / 1e6
-        } else {
-          meters
-        };
-        let z = if stretches > 1 {
-          (stretches + j - at) as f64 * meters
-        } else if self.guided() && self.edge.role == Role::Input && at == 1 {
+        let z = if self.guided() && self.edge.role == Role::Input && at == 1 {
           // Distinguish an inclusive input guard from an exclusive one.
           self
             .generator

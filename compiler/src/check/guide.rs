@@ -1,31 +1,16 @@
 //! Invert simple comparisons for fuzz without changing their instructions.
 
-use loxodrome_digest::targets::Expression;
-
 use super::Body;
+use super::targets::Expression;
 use crate::ast::{Expr, Kind};
 use crate::code::Op;
 use crate::world::Item;
 
 impl Body<'_, '_> {
-  // Both parsers give us the same tree. Only remember straight-line
-  // definitions. A later assignment invalidates the old expression.
-  pub(super) fn remember(&mut self, target: &Expr, value: &Expr) {
-    if let Kind::Name(name) = &target.kind {
-      let expression = self.expression(value);
-      self.readings.remove(name);
-      if self.depth == 0
-        && let Some(expression) = expression
-      {
-        self.readings.insert(name.clone(), expression);
-      }
-    }
-  }
-
   pub(super) fn guide(&self, a: &Expr, b: &Expr, left: &mut [Op], right: &mut [Op]) {
-    let (input, limit, ops, reading, terms) = match (self.expression(a), self.expression(b)) {
-      (Some(input @ Expression::Reading(_)), Some(Expression::Number(n))) => (input, n, right, a, left),
-      (Some(Expression::Number(n)), Some(input @ Expression::Reading(_))) => (input, n, left, b, right),
+    let (input, limit, ops) = match (self.expression(a), self.expression(b)) {
+      (Some(input @ Expression::Reading(_)), Some(Expression::Number(n))) => (input, n, right),
+      (Some(Expression::Number(n)), Some(input @ Expression::Reading(_))) => (input, n, left),
       _ => return,
     };
     // Keep the actual site and its units for the coverage mutation.
@@ -37,14 +22,13 @@ impl Body<'_, '_> {
       )
       && (target["of"] != "count" || target["count"] != limit || target["step"] != 1.)
     {
-      share(reading, terms, &target);
       *slot = Some(Box::new(target));
     }
   }
 
-  fn expression(&self, expr: &Expr) -> Option<Expression> {
+  pub(super) fn expression(&self, expr: &Expr) -> Option<Expression> {
     let input = match &expr.kind {
-      Kind::Name(name) if self.readings.contains_key(name) => self.readings[name].clone(),
+      Kind::Name(name) if self.readings.contains_key(name) => self.readings[name].clone()?,
       Kind::Name(name) if matches!(self.item(name), Some(Item::Constant(_))) => {
         Expression::Number(self.folded(expr, self.file)?)
       }
@@ -73,38 +57,17 @@ impl Body<'_, '_> {
         Kind::Attribute(_, name) if name == "square_meters" => Expression::read("AreaSize", "m2"),
         Kind::Attribute(_, name) if name == "written" => Expression::count(),
         Kind::Name(name) if name == "len" => Expression::count(),
-        Kind::Name(name) if matches!(name.as_str(), "round" | "int" | "float" | "$round") => {
+        Kind::Name(name)
+          if matches!(self.item(name), Some(Item::Known("$round")))
+            || matches!(name.as_str(), "round" | "int" | "float") && self.item(name).is_none() =>
+        {
           self.expression(args.first()?)?
         }
         _ => return None,
       },
-      Kind::Name(_) | Kind::Attribute(..) => Expression::count(),
+      Kind::Attribute(..) => Expression::count(),
       _ => return None,
     };
     Some(input)
-  }
-}
-
-// A change to the divisor in run / 10 < 80 can be seen around 800.
-// Drawing ten rows instead is both expensive and unlikely to show it.
-// Stop at calls and subscripts: their inner numbers have other jobs.
-fn share(expr: &Expr, ops: &mut [Op], target: &serde_json::Value) {
-  match &expr.kind {
-    Kind::Math(_, a, b) => {
-      share(a, ops, target);
-      share(b, ops, target);
-    }
-    Kind::Minus(v) => share(v, ops, target),
-    Kind::Int(_) | Kind::Float(_) => {
-      for op in ops {
-        if let Op::Literal(at, _, None, _, slot) = op
-          && *at == expr.at
-        {
-          *slot = Some(Box::new(target.clone()));
-          break;
-        }
-      }
-    }
-    _ => (),
   }
 }

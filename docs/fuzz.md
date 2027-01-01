@@ -118,34 +118,27 @@ A selector written as `false` on an optional link or choice gets an explicit `nu
 
 ### How a comparison becomes a drawing
 
-Both versions can supply numbers. Python and TypeScript use the compiler's expressions.
-When `lox-schema finish` or `finish-lines` finds the Rust file beside its settings, it reads
-`judge`, constants and helpers it calls in that file. A Rust file constant can set a limit
-directly, as in `const RUN: f64 = 800.0;`. For a calculated constant such as
-`const RUN: f64 = 80.0 * 10.0;`, fuzz tries the individual numbers. Comments and
-example drawings do not supply limits. Rebuild old modules for this guidance.
-Settings still work without source.
+Rebuild Python and TypeScript rules to include comparison targets in `lox.literals`.
+Fuzz can work back through addition, subtraction, multiplication and division by a
+constant. It follows a local reading only when the name has one plain assignment
+outside loops and branches. Reusing that name in a tuple, loop or comprehension
+also rules it out. Rust rules still guide drawings through their settings.
 
-Fuzz tries equality and both sides of a comparison in the unit the rule uses. It can follow a
-local reading through addition, subtraction, multiplication and division by a constant.
-The same calculation works with the limit on the left.
+For `chute.length().count("mm") / 10 < 80`, the source number is 80 and its
+`target` in JSON is 800 mm with a step of 10 mm. Fuzz keeps the ordinary probes
+for 10 and 80. For the first distinct comparison target across both versions,
+it uses the second row when present in at most five existing maps. Here it aims
+for 805, 795, 810, 790 and 800 mm. No settings or source probes move to later
+maps. The coordinate grid and survey unit can prevent an exact match.
 
-| Check in the park | What fuzz draws |
-| --- | --- |
-| `chute.length().count("mm") / 10 < 80` | Runs of 805, 795, 810, 790 and 800 mm. |
-| `2 * slide.length().count("mm") < 900` | Runs around 450 mm, including a quarter millimetre either side. |
-| `len(slide.posts) * slide.length().count("mm") > 800` | One entry and 800 mm, two entries and 400 mm, and neighbours of both. |
-| `area(pit) < m2(30)` | A rectangle one metre high with width around 30 m. The same area is 3,000 dm². |
-| `len(drops(chute)) == 3` | A descending survey with four vertices. With a length limit too, fuzz tries that fall on each stretch. |
+For `area(pit) < m2(30)`, a rectangle one metre high needs a width of 30 m.
+The same area is 3,000 dm².
 
-Plain numbers also guide numeric fields, small populations and distances in millimetres.
-Shares guide slopes. Names ending in `_um` or `_deg` guide micrometres or directions in degrees.
-For a fine limit such as `chute.length().count("um") < 700000`, a single step on the map
-grid can be about 110 µm. Fuzz tries short diagonals to get closer. Measured equality
-still depends on the grid and the survey unit. Large drawings scale together to stay
-within 20 km of the first vertex. Complicated expressions, including arbitrary products
-of two readings, can still leave the search with just the individual numbers.
-See [the search results for 40 wrong park rules](../bench/fuzz-reach.md).
+Plain numbers guide numeric fields and small populations. They also guide distances in millimetres
+because a rule can compare `distance.count("mm") < 300` with a plain number. Fuzz tries the boundary
+and its neighbours. Lengths keep their units, shares guide slopes and names ending in `_um` or
+`_deg` guide micrometres or directions in degrees. To fit a large drawing, fuzz scales the whole
+shape together, leaving room for projection and rounding inside the 20 km limit from its first vertex.
 
 In the park, the first `chute.crossings` map has a gap for one partner and two bad crossings of another.
 The first three `post.depth` maps walk past the horizon, leave an unresolved branch and prove a finding despite
@@ -159,20 +152,16 @@ Changing `mm(300)` to `mm(299)` on line 17 of `post_clear.py` left every example
 put **two posts 299.5 mm apart**. The original found both too close. The changed rule found nothing.
 Version 2 tests the search at 299.5 and 300.5 mm.
 
-For every three cases around settings, fuzz tries another number from either version.
-It draws half a unit and one unit either side, then equality.
+Python and TypeScript record numbers from executable expressions, including helpers. For every three cases around
+settings, fuzz tries another number from either version, half a unit and one unit either side, then equality.
 A length keeps its written unit. Counts guide whole fields, link lists and populations (up to 12 rows per kind).
 For fractional shares it also tries half and one percentage point either side, using numeric fields and the gap
 between two lines with a small relative slope. Discrete values use representable neighbours. Coordinates snap to the map grid.
-Look for unreached numbers and increase `--cases` on long rules. In JSON, a number's `count` and
-`unit` describe the source. An optional `target` gives the corresponding map input. For the
-division above, both 10 and 80 share the five drawings around 800 mm. Changing
-either number can change the answer there. Each source location still gets its own
-example check in Python and TypeScript. Rust source locations guide drawings only. Optimization can combine or remove the corresponding instructions.
+Look for unreached numbers and increase `--cases` on long rules. Rust and older modules without source numbers
+say so. Their declarations and any numbers supplied by the other version still guide the search.
 
-For Python and TypeScript on a valid run without `--against`, fuzz changes one compiled number at
-a time in private copies of the module and runs the existing examples both ways.
-It tries plus and minus one unit (one percentage point for a fraction).
+On a valid run without `--against`, fuzz changes one compiled number at a time in private copies of the module
+and runs the existing examples both ways. It tries plus and minus one unit (one percentage point for a fraction).
 For file constants, fuzz edits the source and rebuilds the whole rule so the declaration changes too.
 It reports only changes that compile. For `post.pair`, 1 m would fall short of the declared 1.5 m range.
 Only the 3 m change survives. Fuzz skips file constants if given just a module. Rebuild older modules

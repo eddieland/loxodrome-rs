@@ -44,9 +44,6 @@ impl Fuzzer {
       if let Some(bytes) = loxodrome_digest::module::section(module, "lox.literals") {
         let sites: Vec<Value> = serde_json::from_slice(bytes).map_err(|e| format!("lox.literals: {e}"))?;
         section["literals"] = Value::Array(sites);
-      } else if let Some(bytes) = loxodrome_digest::module::section(module, "lox.targets") {
-        let targets: Vec<Value> = serde_json::from_slice(bytes).map_err(|e| format!("lox.targets: {e}"))?;
-        section["targets"] = Value::Array(targets);
       }
       let needs = section["measures"].as_object().is_some_and(|m| !m.is_empty());
       let modules: Vec<_> = std::iter::once(module)
@@ -78,8 +75,8 @@ impl Fuzzer {
       .map(|s| {
         let mut section = s.section.clone();
         section["exception_cases"] = json!(self.generator.exception_cases());
-        for key in ["literals", "targets"] {
-          for site in section.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(sites) = section.get_mut("literals").and_then(Value::as_array_mut) {
+          for site in sites {
             if let Some(first) = self.generator.first_case(site) {
               site["first"] = first.into();
             }
