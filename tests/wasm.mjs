@@ -118,14 +118,14 @@ checked(park, "target/post_near", 9);
 checked(park, "target/post_tether", 3);
 checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);
-checked(park, "target/post_passage", 6);
+checked(park, "target/post_passage", 7);
 checked(park, "target/post_entries", 4);
-checked(park, "target/post_load", 6);
+checked(park, "target/post_load", 7);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
-checked(park, "target/chute_band", 7);
+checked(park, "target/chute_band", 8);
 // Three links to P give one offset. U has its own measurement.
-const offsets = checked(park, "target/slide_offset", 2);
+const offsets = checked(park, "target/slide_offset", 3);
 const offsetMap = openMap(core, park, readFileSync("tests/park/say-more.json", "utf8"));
 for (const rule of offsets) {
   const { findings, gaps } = rule.all();
@@ -160,7 +160,7 @@ checked(park, "target/chute_bare", 4);
 }
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
-checked(park, "target/post_depth", 5);
+checked(park, "target/post_depth", 6);
 checked(park, "target/walk_first", 5);
 checked(park, "target/walk_sideways", 3);
 checked(park, "target/frame_posts", 3);
@@ -187,7 +187,7 @@ checked(park, "target/chute_steep", 5);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
-checked(park, "target/chute_enters", 8);
+checked(park, "target/chute_enters", 10);
 checked(park, "target/chute_turns", 2);
 checked(park, "target/chute_bend", 4);
 checked(park, "target/chute_shade", 6);
@@ -223,7 +223,7 @@ const refuses = (text, call) => {
   const [header] = WebAssembly.Module.customSections(new WebAssembly.Module(file), "measures");
   assert.equal(JSON.parse(new TextDecoder().decode(header)).format, JSON.parse(park).format);
   const measures = [new Measures(core, park, file)];
-  const strips = checked(park, "target/post_strip", 8, CALLING, measures);
+  const strips = checked(park, "target/post_strip", 9, CALLING, measures);
   const strip = openMap(core, park, readFileSync(STRIP, "utf8"));
   for (const rule of strips) {
     assert.ok(cutsRightSide(rule.all()));
@@ -232,7 +232,7 @@ const refuses = (text, call) => {
   core.drop_map(strip);
   const drops = checked(park, "target/chute_drops", 7, CALLING, measures);
   const totals = checked(park, "target/slide_total", 4, CALLING, measures);
-  const ropes = checked(park, "target/post_rope", 4, CALLING, measures);
+  const ropes = checked(park, "target/post_rope", 5, CALLING, measures);
   // Seed 61, case 26, at its original longitude. Interchange only the frame ids.
   for (const [a, b] of [["u0002", "u0001"], ["u0001", "u0002"]]) {
     const map = openMap(core, park, JSON.stringify({

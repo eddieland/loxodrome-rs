@@ -30,4 +30,9 @@ EXAMPLES = [
         ],
         fails("S@Q", mm(1001), at=(0, 0)),
     ),
+    Example(
+        "The only post is two meters away",
+        [draw(Slide, "S", [(0, 0), (1, 0)], posts=["P"]), draw(Post, "P", [(0, 2)])],
+        fails("S@P", mm(2000), at=(0, 0)),
+    ),
 ]

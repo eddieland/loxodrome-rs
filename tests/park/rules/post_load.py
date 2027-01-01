@@ -38,4 +38,8 @@ EXAMPLES = [
         [POST, draw(Slide, "S", [(0, 0), (4, 0)], posts=["P"])],
         no_verdict("P", "missing_value"),
     ),
+    Example(
+        "One toddler slide fastened twice",
+        [POST, draw(Slide, "S", [(0, 0), (4, 0)], age_group="toddlers", posts=["P", "P"])],
+    ),
 ]

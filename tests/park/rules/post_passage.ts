@@ -33,5 +33,6 @@ export default rule({
       draw(Slide, "B", [[0, 2], [2, 2], [2, 8], [4, 8], [4, 2], [9, 0.5], [12, 2]], { posts: ["P"] }),
     ], fails("P", mm(500), [9, 0], { beside: [9, 0.5] })),
     example("One frame", [post, left]),
+    example("One frame fastened twice", [post, draw(Slide, "A", [[0, 0], [4, 0]], { posts: ["P", "P"] })]),
   ],
 });

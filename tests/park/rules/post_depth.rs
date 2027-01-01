@@ -49,5 +49,6 @@ pub fn examples() -> Vec<Example> {
     example("One branch is enough", three().into_iter().chain([unknown()])).fails("P", 3, (0., 0.)),
     example("The other could be longer", two().into_iter().chain([unknown()])).no_verdict("P", "missing_link"),
     example("Stop after four", [post(), frame(), a(), corner("B", Some("A"))]).fails("P", 4, (0., 0.)),
+    example("A corner is part of itself", [post(), frame(), corner("A", Some("A"))]).fails("P", 4, (0., 0.)),
   ]
 }

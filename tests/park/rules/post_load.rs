@@ -34,5 +34,6 @@ pub fn examples() -> Vec<Example> {
     example("Two for toddlers", [post(), slide("S", toddlers), slide("T", toddlers)]).fails("P", 2, (2.0, 1.0)),
     example("One for nobody", [post(), slide("S", None), slide("T", toddlers)]).fails("P", 2, (2.0, 1.0)),
     example("Nobody looked", [post(), bare("S")]).no_verdict("P", "missing_value"),
+    example("One toddler slide fastened twice", [post(), slide("S", toddlers).with(Frame::POSTS, ["P", "P"])]),
   ]
 }

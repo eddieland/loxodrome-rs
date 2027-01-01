@@ -400,7 +400,7 @@ for (const language of ["py", "ts", "rs"]) {
   assert.ok(tied.at.lat_ndeg > 0);
 }
 
-// Each endpoint of the open band passes once, while the third crossing fails.
+// Both band edges pass. The third crossing fails. Equal heights at the fourth give no comparison.
 for (const language of ["py", "ts", "rs"]) {
   await recording(["chute_band"], {
     crs: "OGC:CRS84",
@@ -409,6 +409,7 @@ for (const language of ["py", "ts", "rs"]) {
       { id: "B", geometry: [[10000, -9000, 3000], [10000, 9000, 3000]] },
       { id: "C", geometry: [[20000, -9000, 1000], [20000, 9000, 1000]] },
       { id: "D", geometry: [[30000, -9000, 1100], [30000, 9000, 1100]] },
+      { id: "E", geometry: [[35000, -9000, 4000], [35000, 9000, 4000]] },
     ],
   }, ["chute.band/A@B", "chute.band/A@C"], [], language);
   assert.deepEqual(cases.at(-1).report.findings.map(f => f.key), ["chute.band/A@D"]);

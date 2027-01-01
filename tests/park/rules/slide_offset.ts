@@ -27,5 +27,9 @@ export default rule({
       [draw(Slide, "S", [[0, 0], [1, 0]], { posts: ["P", "Q", "P", "Q"] }), draw(Post, "P", [[0, 1]]), draw(Post, "Q", [[1, 1.001]])],
       fails("S@Q", mm(1001), [0, 0]),
     ),
+    example("The only post is two meters away", [
+      draw(Slide, "S", [[0, 0], [1, 0]], { posts: ["P"] }),
+      draw(Post, "P", [[0, 2]]),
+    ], fails("S@P", mm(2000), [0, 0])),
   ],
 });

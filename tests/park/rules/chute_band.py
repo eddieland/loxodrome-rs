@@ -30,4 +30,5 @@ EXAMPLES = [
     Example("With staff", _pair(2800, staffed=True)),
     Example("Unknown", _pair(1100), no_verdict("A@B", "missing_value")),
     Example("Either way", _pair(2000), fails("A@B", mm(2000), at=(0, 0))),
+    Example("Both chutes cross at the same height", _pair(0, staffed=False)),
 ]

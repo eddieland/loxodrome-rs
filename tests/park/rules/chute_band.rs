@@ -35,5 +35,6 @@ pub fn examples() -> Vec<Example> {
     example("With staff", pair(2800.0, Some(true))),
     example("Unknown", pair(1100.0, None)).no_verdict("A@B", "missing_value"),
     example("Either way", pair(2000.0, None)).fails("A@B", mm(2000.0), at),
+    example("Both chutes cross at the same height", pair(0.0, Some(false))),
   ]
 }
