@@ -32,4 +32,7 @@ EXAMPLES = [
     Example("The sides share both corners", _strip((0, 0), (1, 0.5), (0, 1))),
     Example("Opposite directions cross the joins", _strip((1, 1), (1, 0)), fails("P", 1, at=(0.5, 0.5))),
     Example("One side drawn twice", _strip((0, 0), (0, 1)), fails("P", 2, at=(0, 0))),
+    Example(
+        "One side fastened twice", [draw(Post, "P", [(0, 0)]), draw(Slide, "L", [(0, 0), (0, 1)], posts=["P", "P"])]
+    ),
 ]

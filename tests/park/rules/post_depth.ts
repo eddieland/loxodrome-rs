@@ -48,5 +48,6 @@ export default rule({
     example("One branch is enough", [...three, incomplete], fails("P", 3, [0, 0])),
     example("The other could be longer", [...two, end, incomplete], noVerdict("P", "missing_link")),
     example("Stop after four", [...two, draw(Corner, "B", [], { partOf: "A" })], fails("P", 4, [0, 0])),
+    example("A corner is part of itself", [post, frame, draw(Corner, "A", [], { partOf: "A" })], fails("P", 4, [0, 0])),
   ],
 });

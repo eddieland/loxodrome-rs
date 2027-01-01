@@ -35,4 +35,9 @@ EXAMPLES = [
         [POST, NET, draw(Slide, "S", [(0, 0), (2, 1.001), (4, 0)], posts=["P"])],
         fails("S", mm(1001), at=(2, 1.001), beside=(2, 0)),
     ),
+    Example(
+        "Only the start is too far from the net",
+        [POST, NET, draw(Slide, "S", [(0, 2), (4, 0)], posts=["P"])],
+        fails("S", mm(2000), at=(0, 2), beside=(0, 0)),
+    ),
 ]

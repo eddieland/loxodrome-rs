@@ -53,5 +53,11 @@ pub fn examples() -> Vec<Example> {
         pit(),
       ],
     ),
+    example("Only half a meter remains over the pit", [chute(&[(5.5, 0.0), (6.5, 0.0)], &[2.0, 0.0]), pit()])
+      .fails("C", mm(1000.0), (6.0, 0.0)),
+    example(
+      "It doubles back with no pit recorded",
+      [Chute::draw("C", &[(0.0, 0.0), (1.0, 0.0), (0.0, 0.0)]).heights(&[mm(0.0); 3])],
+    ),
   ]
 }

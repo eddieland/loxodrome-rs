@@ -46,4 +46,13 @@ EXAMPLES = [
     Example("It passes 2 m beside the pit", [chute([(0, 3), (9, 3), (9, 4)], [9, 0, 0]), PIT]),
     Example("It swings out", [chute([(0, 0), (6.5, 0), (6.5, 9)], [9, 9, 0]), PIT]),
     Example("Over itself", [chute([(0, 0), (8, 0), (8, 3), (4, 3), (4, -3)], [9, 7, 5, 3, 0]), PIT]),
+    Example(
+        "Only half a meter remains over the pit",
+        [chute([(5.5, 0), (6.5, 0)], [2, 0]), PIT],
+        fails("C", mm(1000), at=(6, 0)),
+    ),
+    Example(
+        "It doubles back with no pit recorded",
+        [draw(Chute, "C", geometry=[(0, 0, mm(0)), (1, 0, mm(0)), (0, 0, mm(0))])],
+    ),
 ]

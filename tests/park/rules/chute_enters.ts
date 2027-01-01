@@ -36,5 +36,7 @@ export default rule({
     example("It passes 2 m beside the pit", [chute([[0, 3], [9, 3], [9, 4]], [9, 0, 0]), pit]),
     example("It swings out", [chute([[0, 0], [6.5, 0], [6.5, 9]], [9, 9, 0]), pit]),
     example("Over itself", [chute([[0, 0], [8, 0], [8, 3], [4, 3], [4, -3]], [9, 7, 5, 3, 0]), pit]),
+    example("Only half a meter remains over the pit", [chute([[5.5, 0], [6.5, 0]], [2, 0]), pit], fails("C", mm(1000), [6, 0])),
+    example("It doubles back with no pit recorded", [draw(Chute, "C", [[0, 0], [1, 0], [0, 0]], {}, [mm(0), mm(0), mm(0)])]),
   ],
 });

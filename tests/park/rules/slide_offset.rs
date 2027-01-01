@@ -37,5 +37,13 @@ pub fn examples() -> Vec<Example> {
       ],
     )
     .fails("S@Q", mm(1001.), (0., 0.)),
+    example(
+      "The only post is two meters away",
+      [
+        Slide::draw("S", &[(0., 0.), (1., 0.)]).with(Frame::POSTS, "P"),
+        Post::draw("P", &[(0., 2.)]),
+      ],
+    )
+    .fails("S@P", mm(2000.), (0., 0.)),
   ]
 }

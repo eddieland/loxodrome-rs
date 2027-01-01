@@ -39,4 +39,5 @@ EXAMPLES = [
         fails("P", mm(500), at=(9, 0), beside=(9, 0.5)),
     ),
     Example("One frame", [POST, LEFT]),
+    Example("One frame fastened twice", [POST, draw(Slide, "A", [(0, 0), (4, 0)], posts=["P", "P"])]),
 ]

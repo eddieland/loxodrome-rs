@@ -30,7 +30,7 @@ def paired() -> tuple[Use, Use]:
         new.rules.append(Loaded(module, file, source))
     old.rules = [old.rule(one.rule.id) for one in new.rules]
     assert len(old.rules) == 8
-    assert sum(len(one.examples) for one in new.rules) == 37
+    assert sum(len(one.examples) for one in new.rules) == 40
     return old, new
 
 
@@ -91,6 +91,20 @@ def test_park_reports(tmp_path: Path) -> None:
                 reported, sandboxed = json.loads(python), json.loads(guest)
                 for key in ("passed", "pass_readings", "findings", "gaps", "not_in_data", "tried", "notes"):
                     assert reported.get(key) == sandboxed.get(key), (name, profile, key)
+
+
+def test_a_corner_is_part_of_itself() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "P", "geometry": [0, 0]}],
+        "slide": [{"id": "S", "geometry": [[0, 0], [9000, 0]], "posts": ["P"], "corner": "A"}],
+        "net": [],
+        "corner": [{"id": "A", "part_of": "A"}],
+    }
+    for use in paired():
+        use.rules = [use.rule("post.depth")]
+        [finding] = judge(use, rows)["findings"]
+        assert (finding["measured"], finding["bound"]) == (4, "lower")
 
 
 def test_signature_locations(tmp_path: Path) -> None:

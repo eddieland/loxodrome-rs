@@ -138,6 +138,7 @@ def test_repairs() -> None:
     assert fixed[STEM + "1:130000:0"] == first[STEM + "1:130000:0"]
     assert [(g["key"], g["reason"], g["about"]) for g in expected[2]["gaps"]] == [("post.depth/P", "missing_link", "U")]
     assert all(cycle["post.depth/" + end]["measured"] == 4 for end in "PQ")
+    assert all(cycle["post.depth/" + end]["bound"] == "lower" for end in "PQ")
     capped = judge(USE, loop, REVIEW.replace("max_levels=3", "max_levels=4"))
     assert [(g["key"], g["reason"]) for g in capped["gaps"]] == [("post.depth/" + end, "horizon") for end in "PQ"]
     with closing(Map.of_rows(USE.schema, before)) as on:

@@ -30,5 +30,6 @@ export default rule({
     example("Too far along two", [post, slide("T", [4, 3], [9, 3]), first], fails("P", meters(12), [9, 3])),
     example("Two meters less", [post, slide("T", [4, 3], [7, 3]), first]),
     example("It carries nothing", [post, draw(Slide, "S", [[0, 0], [90, 0]], { posts: ["Q"] })]),
+    example("One six-meter slide fastened twice", [post, draw(Slide, "S", [[1, 0], [7, 0]], { posts: ["P", "P"] })]),
   ],
 });

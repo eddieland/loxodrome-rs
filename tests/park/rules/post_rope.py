@@ -36,4 +36,5 @@ EXAMPLES = [
     ),
     Example("Two meters less", [POST, draw(Slide, "T", [(4, 3), (7, 3)], posts=["P"]), FIRST]),
     Example("It carries nothing", [POST, draw(Slide, "S", [(0, 0), (90, 0)], posts=["Q"])]),
+    Example("One six-meter slide fastened twice", [POST, draw(Slide, "S", [(1, 0), (7, 0)], posts=["P", "P"])]),
 ]

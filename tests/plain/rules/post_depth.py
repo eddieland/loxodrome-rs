@@ -58,4 +58,5 @@ EXAMPLES = [
     Example("One branch is enough", [*THREE, UNKNOWN], fails("P", 3, at=(0, 0))),
     Example("The other could be longer", [*TWO, END, UNKNOWN], no_verdict("P", "missing_link")),
     Example("Stop after four", [*TWO, draw(Corner, "B", part_of="A")], fails("P", 4, at=(0, 0))),
+    Example("A corner is part of itself", [POST, FRAME, draw(Corner, "A", part_of="A")], fails("P", 4, at=(0, 0))),
 ]

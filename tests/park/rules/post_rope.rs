@@ -46,5 +46,9 @@ pub fn examples() -> Vec<Example> {
       [post(), slide("T", &[(4.0, 3.0), (7.0, 3.0)]), first()],
     ),
     example("It carries nothing", [post(), other]),
+    example(
+      "One six-meter slide fastened twice",
+      [post(), slide("S", &[(1.0, 0.0), (7.0, 0.0)]).with(Frame::POSTS, ["P", "P"])],
+    ),
   ]
 }

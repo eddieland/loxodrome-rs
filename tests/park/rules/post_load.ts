@@ -36,5 +36,6 @@ export default rule({
       fails("P", 2, [2, 1]),
     ),
     example("Nobody looked", [post, slide("S", {})], noVerdict("P", "missing_value")),
+    example("One toddler slide fastened twice", [post, slide("S", { ageGroup: "toddlers", posts: ["P", "P"] })]),
   ],
 });
