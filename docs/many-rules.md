@@ -83,13 +83,15 @@ independent rule in a hundred leaves 99 modules untouched.
 
 | `lox compile --make` of 100 rules, in seconds | Python | Rust | TypeScript |
 | --- | ---: | ---: | ---: |
-| Unchanged, `4584785` | 0.98 | 123 | 61 |
-| Unchanged, now | 1.11 | 0.46 | 0.54 |
-| One edit, `4584785` | 1.05 | 123 | 61 |
-| One edit, now | 1.12 | 1.97 | 0.86 |
+| Unchanged, `fab58a8` | 1.01 | 122 | 66 |
+| Unchanged, now | 1.01 | 1.04 | 2.45 |
+| One edit, `fab58a8` | 1.00 | 121 | 65 |
+| One edit, now | 0.97 | 2.21 | 2.24 |
 
-These are medians on four CPUs. Python has five runs of each version in turns.
-Rust and TypeScript have two of the old version and seven of the new.
+These are medians on four CPUs, with both versions in turns. Python has five runs
+of each. Rust and TypeScript have two of the old version and six of the new.
+A single unchanged rule takes 0.5 s in Rust, as before, since Cargo and its lints
+start each time. In TypeScript it takes 0.4 s instead of 0.8.
 
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local
