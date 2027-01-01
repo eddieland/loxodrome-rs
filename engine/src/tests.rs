@@ -1168,6 +1168,25 @@ fn a_typed_target_repair_restores_the_hidden_source() {
 }
 
 #[test]
+fn a_source_changes_with_the_first_target_it_misses() {
+  let mut map = open();
+  let rows = r#"{"crs":"OGC:CRS84","left":[],"right":[],"line":[],"thing":[
+    {"id":"S","likes":["P","Q"]},{"id":"P","likes":[]},{"id":"T","likes":["Q"]}]}"#;
+  edit(&mut map, rows).unwrap();
+  let [s, p, q, t] = ["S", "P", "Q", "T"].map(|id| map.ids.find(id).unwrap());
+  assert_eq!(map.blocked_link(s, 2), Some(("missing_thing", "Q".into())));
+  // T misses Q as before, so nobody has to look at it again.
+  let (changed, _) = edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["P"]}"#).unwrap();
+  assert!(changed.contains(&s) && !changed.contains(&t));
+  assert_eq!(map.blocked_link(s, 2), Some(("missing_thing", "P".into())));
+  let (changed, _) = edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"P","likes":[]}]}"#).unwrap();
+  assert!(changed.contains(&p) && changed.contains(&s) && !changed.contains(&t));
+  let (changed, _) = edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"Q","likes":[]}]}"#).unwrap();
+  assert!([s, q, t].iter().all(|one| changed.contains(one)));
+  assert_eq!(map.blocked_link(s, 2), None);
+}
+
+#[test]
 fn repeated_names_refuse_the_edit_before_any_row_is_changed() {
   let mut map = open();
   edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":10}]}"#).unwrap();
