@@ -46,9 +46,11 @@ See the [operation order and park comparisons](https://github.com/eddieland/loxo
 
 A [fixed dictionary](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/tables.rs)
 uses list storage for pairs in source order. Each function initialises a
-file-level table once per call, outside its loops. An alias keeps the table
-type. The checker refuses writes through either name and checks file-level
-values for shared mutable state. Ordinary literals need no annotation.
+file-level table once per call, outside its loops. A name that first gets a
+fixed table can get another one later, or a dict of the function. Its type stays
+fixed, so the checker refuses writes through it, whatever it holds by then. A
+name that first gets a `dict` never gets a fixed table. The checker also looks
+for shared mutable state in file-level values. Ordinary literals need no annotation.
 After all the files load, Python compares each table the rule reads with
 its source literal, including the order and types of the entries. Example
 helpers can read the table. Changing it while loading another rule stops

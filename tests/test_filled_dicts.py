@@ -9,7 +9,7 @@ import json
 import random
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from contextlib import closing
 from pathlib import Path
 from textwrap import indent
@@ -270,13 +270,40 @@ class _Author:
     """Writes the lines of a rule that fills five dicts.
 
     `a` and `b` hold whole numbers, `m` counts mowers, `t` has pairs as keys, `c` blades, and `g` holds lists.
-    `v` is a dict or a view of one, and `w` is a list of these. `mixed` says that they get both.
+    `v` is a dict or a view of one, and `w` is a list of these. `s` is a table of the file or a dict. `mixed` says that
+    a name gets two types, or that something writes to what could be a table of the file.
     """
 
     def __init__(self, dice: random.Random) -> None:
         self.dice = dice
         self.view = dice.choice(VIEWS)
         self.mixed = False
+        #: Whether `s` begins as a table, and so stays read-only.
+        self.fixed = dice.random() < 0.8
+
+    def swap(self) -> str:
+        """Another table or dict for `s`, or what reads it. Seldom something that writes to it."""
+        one, k, n = self.dice.choice("ab"), self.number(1), self.number(1)
+        if self.dice.random() < 0.08:
+            self.mixed |= self.fixed
+            return self.dice.choice([f"s[{k}] = {n} % 97", f"total = _mix(total, _grow(s, {k}))", "s[r.day] = 1"])
+        new = self.dice.choice(["SMALL", "LARGE", "LARGE", one, f"{{k: n + 1 for k, n in {one}.items()}}", "{2: 8}"])
+        other = self.dice.choice(["SMALL", "LARGE", one])
+        line = self.dice.choice(
+            [
+                f"s = {new}",
+                f"s = {new} if {k} % 2 == 0 else {other}",
+                f"if {k} % 2 == 0:\n    s = {new}",
+                f"for s in [{new}, {other}]:\n    total = _mix(total, _read(s))",
+                f"s, total = {new}, _mix(total, {n})",
+                "total = _mix(total, _read(s))",
+                f"for k, n in s.items():\n    total = _mix(total, k + n * {n})",
+                f"for k in s:\n    total = _mix(total, _grow({one}, k))",
+                f"total = _mix(total, s.get({k}, {n}))",
+            ]
+        )
+        self.mixed |= not self.fixed and ("SMALL" in line or "LARGE" in line)
+        return line
 
     def seen(self) -> str:
         """A new value for `v` or in `w`, mostly with the type that they have."""
@@ -337,6 +364,8 @@ class _Author:
                 ]
             )
             return f"{head}\n{body}"
+        if self.dice.random() < 0.15:
+            return self.swap()
         if self.dice.random() < 0.3:
             line = self.dice.choice(
                 [
@@ -393,6 +422,7 @@ g: dict[int, list[int]] = {{}}
 h: dict[bool, dict[int, int]] = {{}}
 v = b{self.view}
 w = [b{self.view}]
+s = {"SMALL" if self.fixed else "b"}
 for r in shed.rounds:
 {indent(lines, "    ")}
 for mower, n in m.items():
@@ -411,10 +441,14 @@ w.append(v)
 for seen in w:
     for n in seen:
         total = _mix(total, n)
-return Measured(_mix(_mix(total, _read(a)), _read(b)))"""
+return Measured(_mix(_mix(_mix(_mix(total, _read(a)), _read(b)), _read(s)), _read(SMALL) + _read(LARGE)))"""
 
 
-RANDOM_TOP = """def _grow(one: dict[int, int], key: int) -> int:
+RANDOM_TOP = """SMALL = {1: 9, 4: 3}
+LARGE: dict[int, int] = {3: 20, 1: 30, 8: 5}
+
+
+def _grow(one: dict[int, int], key: int) -> int:
     one[key % 11] = one.get(key % 11, 0) + 1
     return one[key % 11]
 
@@ -452,10 +486,12 @@ def _build(use: Use, tmp: Path, mixed: Sequence[str] = ()) -> list[tuple[str, by
     return modules
 
 
-def _in_python(use: Use, on: Map) -> dict[str, object]:
+def _in_python(use: Use, on: Map, only: Container[str] | None = None) -> dict[str, object]:
     """What each rule says: a number, a gap or the kind of a stop."""
     answers: dict[str, object] = {}
     for one in use.rules:
+        if only is not None and one.rule.id not in only:
+            continue
         on.use()
         with closing(Judge(use.schema, one)) as judge:
             try:
@@ -505,6 +541,80 @@ def test_five_rules_say_the_same_without_a_dict(tmp_path: Path, monkeypatch: pyt
             one, other = answers[0][f"shed.n{2 * at}"], answers[0][f"shed.n{2 * at + 1}"]
             assert one == other, (name, rows)
             seen[name].add(one)
+    assert all(len(found) > 1 for found in seen.values()), seen
+
+
+#: Each is read through a name that can hold a table of the file or a dict of the rule.
+TABLES = """SMALL = {1: 9}
+LARGE: dict[int, int] = {1: 20, 2: 30}
+
+
+def _pick(big: bool) -> Mapping[int, int]:
+    return LARGE if big else SMALL
+
+
+def _add(one: dict[int, int], key: int) -> int:
+    one[key] = one.get(key, 0) + 50
+    return one[key]
+
+
+def _sum(one: Mapping[int, int] = SMALL, big: bool = False) -> int:
+    if big:
+        one = LARGE
+    return sum(one.values()) * 10 + len(one)
+
+
+def _many(all: list[Mapping[int, int]] | None) -> int:
+    return 0 if all is None else sum([sum(one.values()) for one in all])"""
+READS = [
+    "sizes = SMALL\nif BIG:\n    sizes = LARGE\nreturn Measured(sizes[1])",
+    "sizes = SMALL\nif BIG:\n    sizes = {1: 4}\nreturn Measured(sizes[1] * 100 + SMALL[1])",
+    """total = 0
+sizes = SMALL
+for r in shed.rounds:
+    total = _mix(total, sum(sizes.values()))
+    sizes = LARGE if r.early else SMALL
+    for k in sizes:
+        total = _mix(total, k)
+return Measured(total)""",
+    "one, two = SMALL, LARGE\nfor r in shed.rounds:\n    one, two = two, one\nreturn Measured(one[1] * 100 + two[1])",
+    "seen = SMALL.values()\nif BIG:\n    seen = LARGE.values()\nreturn Measured(sum(seen))",
+    "mine = {5: 6}\nsizes = SMALL\nif BIG:\n    sizes = mine\nn = _add(mine, 5)\nreturn Measured(_mix(n, _sum(sizes)))",
+    "mine = {5: 6}\nsizes = SMALL\nif BIG:\n    sizes = mine\nfor k in sizes:\n    _add(mine, k + 1)\nreturn Measured(1)",
+    "sizes = _pick(BIG)\nif shed.rounds:\n    sizes = {k: n + 1 for k, n in sizes.items()}\nreturn Measured(_sum(sizes))",
+    "return Measured(_sum() * 1000000 + _sum(LARGE) * 1000 + _sum(big=BIG))",
+    "return Measured(_many([{1: 2}, SMALL]) + _many([{3: 4}] if BIG else None))",
+]
+#: Each would put the 7 into a table of the file, at least if `BIG`.
+WRITES = [
+    "sizes = SMALL\nif not BIG:\n    sizes = {1: 4}\nsizes[1] = 7\nreturn Measured(1)",
+    "sizes = {1: 4}\nif BIG:\n    sizes = SMALL\nsizes[1] = 7\nreturn Measured(1)",
+    "if BIG:\n    sizes = SMALL\nelse:\n    sizes = {1: 4}\nsizes[1] = 7\nreturn Measured(1)",
+    "sizes = {1: 4} if not BIG else SMALL\nsizes[1] = 7\nreturn Measured(1)",
+    "sizes = {1: 4}\nfor r in shed.rounds:\n    sizes[1] = 7\n    sizes = SMALL\nreturn Measured(1)",
+    "sizes = {1: 4}\nfor sizes in [sizes, SMALL]:\n    sizes[1] = 7\nreturn Measured(1)",
+    "sizes = {1: 4}\nif BIG:\n    sizes = SMALL\nreturn Measured(_add(sizes, 1))",
+    "sizes = _pick(BIG)\nreturn Measured(_add(sizes, 1))",
+]
+
+
+def test_a_name_goes_from_one_table_to_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    bodies = [body.replace("BIG", "len(shed.rounds) > 1") for body in READS + WRITES]
+    use = _project("yard_tables", [(TABLES, body) for body in bodies])
+    writes = [f"shed.n{at}" for at in range(len(READS), len(bodies))]
+    modules = _build(use, tmp_path, writes)
+    assert sorted(name for name, *_ in modules) == sorted(f"n{at}.wasm" for at in range(len(READS)))
+    seen: dict[str, set[object]] = {f"shed.n{at}": set() for at in range(len(READS))}
+    dice = random.Random(5)
+    for number in range(16):
+        rows = _map(dice, unknown=number % 2 == 1)
+        with closing(Map.of_rows(use.schema, rows)) as on:
+            python, guest = _in_python(use, on, set(seen)), _compiled(on, modules)
+        assert python == guest, rows
+        for id, answer in python.items():
+            seen[id].add(answer)
+    # Each name has held the one and the other.
     assert all(len(found) > 1 for found in seen.values()), seen
 
 

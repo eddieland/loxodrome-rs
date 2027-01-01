@@ -650,6 +650,142 @@ fn a_new_dict_never_becomes_a_view() {
   ]);
 }
 
+const TWO: &str = "from collections.abc import Mapping\nSMALL = {1: 9}\nLARGE: dict[int, int] = {1: 20, 2: 30}\n\
+                   def pick(big: bool) -> Mapping[int, int]:\n    return LARGE if big else SMALL\n\
+                   def fill(one: dict[int, int]) -> int:\n    one[1] = 50\n    return one[1]\n\
+                   def size(one: Mapping[int, int] = SMALL, big: bool = True) -> int:\n    if big:\n        one = LARGE\n    return one[1]";
+
+/// Only to read, a name can go from one table to another.
+#[test]
+fn a_name_changes_its_table() {
+  gives_below(
+    TWO,
+    &[
+      ("x = SMALL\nif len(SMALL) == 1: x = LARGE\nreturn x[1]", "20"),
+      ("x = SMALL\nif len(SMALL) == 2: x = LARGE\nreturn x[1]", "9"),
+      (
+        "x = SMALL\ntotal = 0\nfor k in range(3):\n    total = total * 100 + x[1]\n    x = LARGE if k == 0 else SMALL\nreturn total",
+        "92009",
+      ),
+      // The loop goes on over the table that it began with.
+      (
+        "x = LARGE\ntotal = 0\nfor k in x:\n    total = total * 100 + x[1] + k\n    x = SMALL\nreturn total",
+        "2111",
+      ),
+      ("x, y = SMALL, LARGE\nx, y = y, x\nreturn x[1] * 100 + y[1]", "2009"),
+      ("x = SMALL.values()\nx = LARGE.values()\nreturn sum(x)", "50"),
+      (
+        "x = SMALL\nx = {k: v + 1 for k, v in x.items()}\nreturn x[1] + SMALL[1]",
+        "19",
+      ),
+      ("x = pick(False)\nx = pick(True)\nreturn x[1]", "20"),
+      (
+        "return size() * 10000 + size(big=False) * 100 + size({1: 7}, False)",
+        "200907",
+      ),
+      // Python sees what is written through the other name.
+      (
+        "x = SMALL\nd = {1: 2}\nx = d\nd[1] = 5\nreturn x[1] * 10 + fill(d) + x[1]",
+        "150",
+      ),
+      ("x: Mapping[int, int] = {1: 2}\nx = SMALL\nreturn x[1]", "9"),
+    ],
+  );
+  let (_, stop) = made(
+    TWO,
+    "x = SMALL\nd = {1: 2}\nx = d\nfor k in x: d[k + 1] = 1\nreturn Measured(1)",
+  )
+  .map(|bytes| ((), Yard::open(&bytes).judge(0)))
+  .unwrap();
+  assert_eq!(stop, "stops: changed");
+  refused_below(
+    TWO,
+    &[
+      ("x = SMALL\nx = 5", "`x` is Mapping[int, int] since line; this is int"),
+      (
+        "x = SMALL.values()\nx = {k: v for k, v in SMALL.items()}",
+        "the values of Mapping[int, int] since line; this is dict[int, int]",
+      ),
+    ],
+  );
+}
+
+/// A name that can hold a table of the file is never one to write through.
+#[test]
+fn nobody_writes_through_a_name_that_changes_its_table() {
+  let read = "read-only";
+  let first = "`x` is dict[int, int] since line; Start it with `x: Mapping[int, int] = …`";
+  let mapping = "dict[int, int], and this is Mapping[int, int]";
+  refused_below(
+    TWO,
+    &[
+      ("x = SMALL\nif post.is_wet: x = {1: 4}\nx[1] = 7", read),
+      ("x = SMALL\nx = {1: 4}\nx[1] += 7", read),
+      ("x = SMALL\nx = {1: 4}\nx |= {2: 7}", read),
+      ("x = SMALL\nx = {1: 4}\nx.setdefault(2, 7)", read),
+      ("x = SMALL\nx = {1: 4}\ny = x\ny[1] = 7", read),
+      ("x = SMALL\nx = {1: 4}\none = fill(x)", mapping),
+      ("if post.is_wet:\n    x = SMALL\nelse:\n    x = {1: 4}\nx[1] = 7", read),
+      (
+        "if post.is_wet:\n    x = {1: 4}\n    x[1] = 7\nelse:\n    x = SMALL",
+        first,
+      ),
+      ("x = {1: 4}\nx[1] = 7\nif post.is_wet: x = SMALL", first),
+      ("x = {1: 4} if post.is_wet else SMALL\nx[1] = 7", read),
+      ("x = {1: 4}\nfor k in range(3):\n    x[1] = k\n    x = SMALL", first),
+      ("x = SMALL\nfor k in range(3):\n    x = {1: 4}\n    x[1] = k", read),
+      ("x = SMALL\nfor x in [{1: 4}]: x[1] = 7", read),
+      ("for x in [{1: 4}, SMALL]: x[1] = 7", read),
+      ("x, n = SMALL, 1\nx, n = {1: 4}, 2\nx[1] = 7", read),
+      (
+        "x = None\nif post.is_wet:\n    x = SMALL\nelse:\n    x = {1: 4}\nx[1] = 7",
+        read,
+      ),
+      (
+        "x = None\nif post.is_wet:\n    x = {1: 4}\n    x[1] = 7\nelse:\n    x = SMALL",
+        "this is Mapping[int, int]",
+      ),
+      ("x = (SMALL, 1)\nx = ({1: 4}, 1)\nx[0][1] = 7", read),
+      ("x = [SMALL]\nx = [{1: 4}]\nx[0][1] = 7", read),
+      ("by = {1: {1: 4}}\nby.get(2, SMALL)[1] = 7", read),
+      ("by = {1: {1: 4}}\nby.setdefault(2, SMALL)[1] = 7", mapping),
+      ("x = pick(True)\nx[1] = 7", read),
+      ("one = fill(pick(True))", mapping),
+    ],
+  );
+  for (top, why) in [
+    (
+      "def add(one: dict[int, int] = SMALL) -> int:\n    one[1] = 7\n    return 1",
+      mapping,
+    ),
+    (
+      "def add(one: Mapping[int, int] = SMALL) -> int:\n    one = {1: 4}\n    one[1] = 7\n    return 1",
+      read,
+    ),
+  ] {
+    let (_, text) = made(&format!("{TWO}\n{top}"), "one = add()").unwrap_err();
+    assert!(text.contains(why), "{text}");
+  }
+}
+
+#[test]
+fn a_parameter_that_could_be_none_says_what_to_write() {
+  let top = "from collections.abc import Mapping\nSIZES = {1: 9}\n\
+             def many(all: list[Mapping[int, int]] | None) -> int:\n    return 0 if all is None else len(all)\n\
+             def add(one: dict[int, int] | None) -> int:\n    return 1";
+  let words = "`list[dict[int, int]] | None` as the type there";
+  refused_below(
+    top,
+    &[
+      ("x = [{1: 2}]\none = many(x)", words),
+      ("x = [{1: 2}]\ny: list[Mapping[int, int]] | None = x", words),
+      ("x = [{1: 2}] if post.is_wet else None\none = many(x)", words),
+      ("one = add(SIZES)", "Take it as `Mapping[…]`"),
+    ],
+  );
+  gives_below(top, &[("return many([{1: 2}, SIZES]) + many(None)", "2")]);
+}
+
 /// Run with `cargo test -p loxodrome-compiler time_dict -- --ignored
 /// --nocapture`.
 #[test]

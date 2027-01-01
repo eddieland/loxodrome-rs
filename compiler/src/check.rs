@@ -23,7 +23,7 @@ use wasm_encoder::{BlockType, Ieee64, Instruction as W, ValType};
 use crate::ast::{Do, Expr, Function, Kind, Span, Statement};
 use crate::code::{ABOUT_TEXT, ABOUT_THING, Body as Made, FAILED, Helper, Op, Own, STEPS_LEFT, at as offset};
 use crate::parse::SELF;
-use crate::types::Type;
+use crate::types::{Type, View};
 use crate::words::{REASONS, number, reason};
 use crate::world::{Item, Used, Word, World};
 use crate::{Problem, hint};
@@ -1349,14 +1349,6 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// Store what lies on the stack in a variable.
   fn put(&mut self, name: &str, at: Span, kind: &Type, out: &mut Vec<Op>) -> Done {
-    if self.knows(name)
-      && self
-        .names
-        .get(name)
-        .is_some_and(|v| matches!(&v.kind, Type::Table(t) if t.fixed))
-    {
-      return Err(Problem::new(at, tables::FIXED));
-    }
     let variable = match self.names.get(name) {
       Some(variable) => variable.clone(),
       None => self.declare(name, kind, at.line),
@@ -1372,6 +1364,9 @@ impl<'s, 'a> Body<'s, 'a> {
         let more = match (first, kind) {
           (Type::Int, Type::Float) => format!(". Start it as a float, such as `{name} = 0.0`"),
           (_, Type::Nothing) => format!(". Start it with `{name}: {} | None = …`", first.shown()),
+          (Type::Table(one), Type::Table(_)) if one.view == View::Table && first.fits(kind) => {
+            format!(". Start it with `{name}: {} = …` if you only read it", kind.shown())
+          }
           _ => String::new(),
         };
         return Err(Problem::new(
@@ -1434,7 +1429,11 @@ impl<'s, 'a> Body<'s, 'a> {
         return Err(Problem::new(at, repair));
       }
       let inside;
-      let more = match (got, wanted) {
+      let (bare, none) = match wanted {
+        Type::Maybe(of) if !matches!(got, Type::Maybe(_)) => (&**of, " | None"),
+        _ => (wanted, ""),
+      };
+      let more = match (got, bare) {
         (Type::Quantity(a), Type::Quantity(b)) if a.name == b.name => {
           return Err(Problem::new(
             at,
@@ -1451,7 +1450,7 @@ impl<'s, 'a> Body<'s, 'a> {
         (Type::Maybe(of), wanted) if of.fits(wanted) => ". Test it first with `if … is not None`",
         (got, wanted) if got.read_only() == wanted.read_only() => {
           inside = format!(
-            ". Write `{}` as the type there: what a list or a dict holds has to be of exactly the same type",
+            ". Write `{}{none}` as the type there: what a list or a dict holds has to be of exactly the same type",
             got.shown()
           );
           &inside

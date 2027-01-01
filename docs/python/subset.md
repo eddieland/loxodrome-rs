@@ -92,6 +92,9 @@ A local table can hold the same values as a list. At file scope keep
 the values constant too, including every part of a tuple. Nobody can write
 to a table at the top of a file or behind a `Mapping` annotation from
 `collections.abc`. `Final` alone would still allow changing an entry.
+A name can change from one table to another, as in `sizes = SMALL` and later
+`sizes = LARGE`. It can also get a dict of the function then, but only to read.
+Start with `sizes: Mapping[int, int] = {1: 9}` if the dict comes first.
 
 Leave out `**` unpacking.
 Keep limits in the rule signature or its TOML file. Reports and settings
