@@ -214,9 +214,14 @@ test-rust:
 # before any of the three pytest workers starts collecting tests.
 ci-python: workers = 3
 ci-python: lint-python
-test-python ci-python: check measures
+test-python ci-python: check measures cli-bin
 	uv run lox check --text tests/park
 	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
+
+# tests/test_rust_command.py compares it with the Python command.
+.PHONY: cli-bin
+cli-bin: ## Build lox-rs, the command for compiled rules without Python
+	cargo build -q --locked -p loxodrome-cli
 
 .PHONY: library
 library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules
