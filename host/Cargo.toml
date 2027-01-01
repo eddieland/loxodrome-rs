@@ -32,4 +32,5 @@ wasmtime = { version = "=51.0.2", default-features = false, features = ["craneli
 libc = "0.2"
 
 [dev-dependencies]
+loxodrome-compiler = { path = "../compiler" }
 wat = "1"

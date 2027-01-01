@@ -857,6 +857,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "libc",
+ "loxodrome-compiler",
  "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-schema",
