@@ -494,6 +494,10 @@ hunt: hunt-grid measures page/pieces.wasm ## Compare park rules and generated ru
 	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)
 
+.PHONY: since-release
+since-release: measures ## Compare answers with the last release on PyPI, before the next one
+	uv run -q --locked --with-editable './loxodrome[arrow]' python tests/since_release.py $(if $(first),--first $(first))
+
 .PHONY: docs-site
 docs-site: ## Build the Python manual without compiling Rust
 	uv run --no-project --python 3.13 --with-requirements docs/python/requirements.txt sphinx-build -E -W -b html docs/python target/docs-site
