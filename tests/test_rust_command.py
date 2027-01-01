@@ -1254,6 +1254,10 @@ def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
         ("try . --map map.json", 0),
         ("watch rules/bin_fill.py --map map.json --once --json", 0),
         ("upgrade .", 0),
+        ("shadow . . --map map.json", 4),
+        ("shadow . . --map map.json --json", 4),
+        ("shadow . . --map none.json", 2),
+        ("help shadow", 0),
         ("judge . --map map.json", 4),
         ("judge . --map map.json --text", 4),
         ("--json judge . --map map.json --limit 1", 4),
@@ -1462,11 +1466,14 @@ def test_every_command_of_lox_is_known(tmp_path: Path) -> None:
     page = Path("docs/rust-command.md").read_text()
     for name in console.COMMANDS:
         assert re.search(rf"^\| `{name}[ `]", page, re.MULTILINE), name
-        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True)
-        assert not done.returncode or f"lox-rs has no {name} yet. Run lox {name}." in done.stderr, done
-    line = [RUST, "shadow", "a", "b", "--map", "map.json"]
-    done = subprocess.run(line, cwd=tmp_path, capture_output=True, text=True)
-    assert done.returncode == 2 and done.stderr == "lox: lox-rs has no shadow yet. Run lox shadow.\n"
+        env = {**os.environ, "LOX_PYTHON": "off"}
+        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True, env=env)
+        assert not done.returncode or f"{name} needs the Python lox." in done.stderr, done
+    # The help and Tab have them all, those that are handed over as well.
+    told = rust("--text", "help", cwd=tmp_path, code=0).stdout
+    assert set(console.COMMANDS) <= set(re.findall(r"[a-z-]+", told))
+    offered = rust("__complete", "1", "", cwd=tmp_path, code=0, LOX_PYTHON=str(LOX)).stdout
+    assert set(console.COMMANDS) <= set(offered.split()), offered
 
 
 @pytest.mark.xdist_group("kept")

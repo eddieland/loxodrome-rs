@@ -48,6 +48,13 @@ pub fn is_here(name: &str) -> bool {
   )
 }
 
+/// The other commands in a sentence, so that the help cannot lack one.
+fn handed_over() -> String {
+  let names: Vec<_> = NAMES.into_iter().filter(|name| !is_here(name)).collect();
+  let (last, first) = names.split_last().expect("Python has more commands");
+  format!("{} and {last}", first.join(", "))
+}
+
 fn flag(name: &'static str, help: &'static str) -> Arg {
   Arg::new(name).long(name).action(ArgAction::SetTrue).help(help)
 }
@@ -114,10 +121,11 @@ pub fn root(paging: bool) -> Command {
   Command::new("lox-rs")
     .version(crate::VERSION)
     .about("Judge maps with compiled rules. Needs no Python.")
-    .after_help(
+    .after_help(format!(
       "Put --json or --text before the command to choose the output, or set LOX_OUTPUT.\n\
-       check, try, compile, watch, said, profile, fuzz, init and upgrade are handed to the Python lox on PATH.",
-    )
+       {} are handed to the Python lox on PATH.",
+      handed_over()
+    ))
     .disable_help_subcommand(true)
     .disable_version_flag(true)
     .subcommand_required(true)
