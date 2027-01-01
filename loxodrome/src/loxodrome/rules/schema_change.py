@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from loxodrome.rules import expectations
+from loxodrome.rules import core, expectations
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.files import Files, named
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
@@ -25,6 +25,8 @@ _MEND = "Build or correct what is a rule and remove the rest"
 def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
+    for side in (before, after):
+        core.refuse_flat(json.dumps(side.layout), "lox schema-change")
     found: list[tuple[Path, Record]] = []
     if old.is_dir():
         table = Files(old)

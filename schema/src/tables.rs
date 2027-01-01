@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use loxodrome_engine::schema::Crs;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -54,20 +55,24 @@ struct File<'a> {
 pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
   let file = File { name, text };
   let parsed = DeTable::parse(text).map_err(|error| {
-    file.at(
-      error.span().map_or(0, |span| span.start),
-      &format!("this is no TOML: {}", error.message()),
-    )
+    let span = error.span().unwrap_or_default();
+    // The text for longitude and latitude beside the table of a flat frame.
+    if error.message() == "duplicate key" && text.get(span.clone()) == Some("crs") {
+      return file.at(
+        span.start,
+        "crs stands here twice. Keep crs = \"OGC:CRS84\" or the flat frame",
+      );
+    }
+    file.at(span.start, &format!("this is no TOML: {}", error.message()))
   })?;
   let top = parsed.get_ref();
   file.known(top, &TOP, "a schema")?;
-  if top.get("crs").is_some_and(|v| v.get_ref().as_table().is_some()) {
-    return Err(format!("{name}: flat coordinate systems are not built yet"));
-  }
   let mut layout = Layout {
-    crs: file
-      .text(top, "crs")?
-      .ok_or("The schema requires crs = \"OGC:CRS84\" (longitude then latitude).")?,
+    crs: file.crs(
+      top
+        .get("crs")
+        .ok_or("The schema requires crs = \"OGC:CRS84\" (longitude then latitude).")?,
+    )?,
     name: file
       .text(top, "name")?
       .ok_or_else(|| format!("{name}: `name = \"…\"` is missing"))?,
@@ -170,6 +175,29 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
 }
 
 impl File<'_> {
+  /// `"OGC:CRS84"`, or `{ flat = "mower", resolution = "1 mm" }`.
+  fn crs(&self, value: &Value<'_>) -> Result<Crs, String> {
+    let wrong = |text: &str| self.at(value.span().start, &format!("crs: {text}"));
+    let Some(table) = value.get_ref().as_table() else {
+      return match value.get_ref().as_str() {
+        Some("OGC:CRS84") => Ok(Crs::Wgs84),
+        _ => Err(wrong("use OGC:CRS84 (longitude then latitude)")),
+      };
+    };
+    self.known(table, &["flat", "resolution"], "a flat crs")?;
+    let text = |key: &str| table.get(key).and_then(|one| one.get_ref().as_str());
+    let flat = text("flat").ok_or_else(|| wrong("name the flat frame, such as flat = \"mower\""))?;
+    let resolution = text("resolution").ok_or_else(|| {
+      wrong("give the size of one count as text with a unit, such as resolution = \"1 mm\". There is no default")
+    })?;
+    let crs = Crs::Flat {
+      flat: flat.to_owned(),
+      resolution_um: micrometres(resolution).map_err(|error| wrong(&error))?,
+    };
+    crs.check().map_err(|error| wrong(&error))?;
+    Ok(crs)
+  }
+
   fn kind(&self, layout: &mut Layout, class: &str, start: usize, said: &Table<'_>) -> Result<(), String> {
     let name = table(class);
     let about = self.text(said, "about")?;
@@ -400,6 +428,30 @@ impl File<'_> {
     some.sort_by_key(|(_, start, _)| *start);
     Ok(some)
   }
+}
+
+/// The whole micrometres of a text such as `1 mm`. It never rounds: a sixteenth
+/// of an inch is 1587.5 and is refused.
+fn micrometres(text: &str) -> Result<u64, String> {
+  let units = built_in("Length").unwrap_or_default();
+  let (count, unit) = text.split_once(' ').unwrap_or((text, ""));
+  let Some(&factor) = units.get(unit) else {
+    return Err(format!(
+      "resolution {text:?} needs a number, a space and one of the units {}, such as resolution = \"1 mm\"",
+      list(units.keys())
+    ));
+  };
+  let (whole, part) = count.split_once('.').unwrap_or((count, "0"));
+  let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+  let exact = || {
+    let scale = 10_u128.checked_pow(part.len().try_into().ok()?)?;
+    let count: u128 = format!("{whole}{part}").parse().ok()?;
+    let micrometres = count.checked_mul(factor as u128)?;
+    (micrometres % scale == 0).then(|| u64::try_from(micrometres / scale).ok())?
+  };
+  (digits(whole) && digits(part)).then(exact).flatten().ok_or_else(|| {
+    format!("resolution {text:?} is no whole number of micrometres from 1 um to 20 km, such as resolution = \"1 mm\"")
+  })
 }
 
 fn number(value: &Value<'_>) -> Option<f64> {
