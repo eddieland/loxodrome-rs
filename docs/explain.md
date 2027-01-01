@@ -30,7 +30,8 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 ## Running it
 
 - The folder defaults to `.`. Without `--map`, the same data file is chosen as by `judge`.
-  Source commands import trusted code. Use `--rule rules/name.py` to select a particular file.
+  Source commands import trusted code. Use `--rule rules/name.py` to select a particular file,
+  even if others in `rules/` share its id. The answer does not name those that load.
   In a checkout use `make explain` for Rust or TypeScript, with `rule=…rs` or `rule=…ts`.
   With `use=FOLDER` the first language per stem wins as for `make judge`. Add `profile=FILE`,
   `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
@@ -39,6 +40,23 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 - Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
   with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
   A `warning` names the differences or tells you there is no recorded build.
+- <a id="left-out"></a>A pass stands alone only if every file in `rules/` was looked at. The command
+  lists the folder once and stops with exit 2 if it cannot. `judge`, `explain`, `find` and `report`
+  then name each source and compiled module beside their answer, unless it is
+
+  - the file that the answer comes from, which is `file` in the JSON,
+  - the source or the compiled module of that file. That is one with the same name, unless its id can
+    be read and is another one. `explain` also names one whose id it cannot read,
+  - a module of measurements, or
+  - with `explain` a file that loads and holds another rule.
+
+  The warning gives a reason for each: its id if it has one, such as an old module with the id of the
+  rule that was judged, `not compiled`, `not loaded`, `no id` or `cannot be read`. What nobody can read
+  is always named. `make explain` builds Rust and TypeScript, but beside a `rule=FILE` it does not
+  build the others. Standard error has the reason why a rule in Python does not load.
+- **In a script** do not take exit 0 for a pass. If no rule in `rules/` could be looked at, the
+  exit code is 0 with the status `unknown_rule`. Up to 0.2.0 it was 2. Read `status` in the
+  JSON, and accept a `pass` only if there is no `left_out`.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
   with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
@@ -63,6 +81,8 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 
 - The envelope has `format`, `key`, `map`, `profile`, `status` and, for a loaded rule,
   `rule` (id), `text`, `version`, `link` and `trial`. `occurrences` preserves repeated links in order.
+  `file` is the source or module that was explained. `left_out` has the `files` that this answer says
+  nothing about and `why` they matter, if there are any.
   Top-level status follows the first occurrence. Check each occurrence's own `status`.
 - A verdict is `pass` or `finding`. `gap` means no verdict. `schema` identifies a schema finding.
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,

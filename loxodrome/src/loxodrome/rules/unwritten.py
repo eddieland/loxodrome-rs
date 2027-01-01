@@ -17,7 +17,8 @@ from tempfile import TemporaryDirectory
 
 from loxodrome.rules import build, folder
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
+from loxodrome.rules.files import Files
+from loxodrome.rules.load import Use, declared_id, python_folder, schema_at
 from loxodrome.rules.run import Map
 
 
@@ -35,13 +36,13 @@ class Unwritten:
 
         Their modules are where judge looks for them, if that place can be written.
         """
-        files = build._rules(use, suffixes=(".py",), allow_empty=True)
+        files = Files(use).rules(".py", empty=True)
         python_folder(use)
         # Without a rule nothing else asks the engine whether it can open the schema.
         Map(schema_at(use)).close()
         if names:
             # An id that no source spells out can be in any file.
-            known = {file: {str(file), _declared_id(file)} for file in files}
+            known = {file: {str(file), declared_id(file)} for file in files}
             if set(names) <= set().union(*known.values()):
                 files = [file for file in files if known[file] & set(names)]
         settle()

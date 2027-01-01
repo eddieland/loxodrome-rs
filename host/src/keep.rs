@@ -11,7 +11,7 @@ use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::{VERSION, rows, session};
 #[cfg(feature = "replay")]
-pub use native::{open_file, replay_command, replay_file, save_file};
+pub use native::{new_file, open_file, replay_command, replay_file, save_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -461,11 +461,19 @@ impl Run {
     let times = budgets.get(id).map_or(1, |b| b.times);
     let mut files = serde_json::json!({"profile":{"text":self.profile,"file":"kept profile"}});
     let mut modules = Vec::new();
+    let mut name: Option<&str> = None;
     for m in &self.settings.modules {
       if let Ok(text) = crate::says(&m.bytes)
         && let Ok(section) = serde_json::from_str::<Value>(&text)
         && section["rule"]["id"] == id
       {
+        if let Some(name) = name {
+          return Err(format!(
+            "The id {id} is not clear because {name} and {} share it.",
+            m.name
+          ));
+        }
+        name = Some(&m.name);
         modules.push(m.bytes.clone());
         files["override"] = serde_json::json!({"text":m.beside,"file":"kept settings"});
         files["rule"] = files["override"].clone();
@@ -475,7 +483,6 @@ impl Run {
             .filter(|m| crate::Measures::are_in(m))
             .map(<[u8]>::to_vec),
         );
-        break;
       }
     }
     Ok((modules, files, times))

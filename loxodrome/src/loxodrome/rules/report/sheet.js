@@ -53,7 +53,7 @@ function blocks() {
     const stops = trial ? items.filter(f=>f.why) : sets.Stopped;
     add(prefix+"Stopped · no results kept",stops.map(f=>html`<div class="issue"><code>${f.rule || f.file || "Module"}</code> ${f.why}</div>`));
   }
-  if (missing.length || total(run.not_in_data) || total(run.tried.not_in_data) || run.notes.length)
+  if (leftOut || missing.length || total(run.not_in_data) || total(run.tried.not_in_data) || run.notes.length)
     add("Coverage and notes",[html`<div class="issue">${coverage()}</div>`]);
   for (const [part,items] of [[run,sets.Passes],[run.tried,trialPasses]]) {
     if (!items?.length) continue;
