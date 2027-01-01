@@ -76,6 +76,31 @@ jobs:
       - name: Check invented surveys against the independent reference
         run: make hunt-grid
 
+  # Builds with the feature flat-maps, which no release has. See docs/flat-maps.md.
+  flat:
+    name: Flat maps / test opening
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Cache cargo build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: . -> target/flat
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Test every host with flat schemas open
+        run: make test-flat
+
   quick:
     name: Rules / format, types and migration
     runs-on: ubuntu-latest
@@ -159,7 +184,7 @@ jobs:
   # The only check that a ruleset has to require. It passes when all others did.
   ci-passed:
     if: ${{ always() }}
-    needs: [library, quick, rules, wrong-passes]
+    needs: [flat, library, quick, rules, wrong-passes]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

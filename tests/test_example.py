@@ -122,6 +122,13 @@ def test_a_number_that_is_none_is_refused_with_its_name() -> None:
         Map.of_rows(USE.schema, {"crs": "OGC:CRS84", "swing": [{"id": "A", "seats": float("nan")}]})
 
 
+def test_rows_that_hold_themselves_are_refused() -> None:
+    rows: dict[str, object] = {"crs": "OGC:CRS84"}
+    rows["swing"] = rows
+    with pytest.raises(SchemaError, match="the data does not fit: Circular"):
+        Map.of_rows(USE.schema, rows)
+
+
 def test_an_edit_is_judged_like_a_new_map() -> None:
     rows = json.loads(Path("example/data/playground.json").read_text())
     live = Live(Map.of_rows(USE.schema, rows), USE.rules)

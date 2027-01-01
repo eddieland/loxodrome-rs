@@ -8,6 +8,7 @@ use loxodrome_engine::schema::Schema;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
 
 #[derive(FromPyObject)]
 pub(crate) struct Positions {
@@ -36,7 +37,7 @@ pub(crate) struct Columns {
   #[pyo3(default)]
   table: Option<Source>,
   number: u8,
-  ids: Vec<String>,
+  ids: Vec<PyBackedStr>,
   names: BTreeMap<String, String>,
   #[pyo3(default)]
   units: BTreeMap<String, String>,
@@ -87,13 +88,39 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
   Ok(())
 }
 
+// Name the row as the engine does, across all batches of its table.
+pub(crate) fn check_source_ids(schema: &Schema, tables: &[Columns]) -> Result<(), String> {
+  let mut rows = BTreeMap::new();
+  for table in tables {
+    let row = rows.entry(table.number).or_insert(0_usize);
+    for (id, &integer) in table.ids.iter().zip(&table.integer_ids) {
+      *row += 1;
+      // Recovery leaves a blank slot for an unreadable id.
+      if id.is_empty() && !integer {
+        continue;
+      }
+      let source = TableId {
+        kind: table.number,
+        prefix_bytes: table.prefix_bytes,
+        integer,
+      };
+      source
+        .check(id)
+        .map_err(|why| format!("{} row {row}: {why}", schema.table(table.number)))?;
+    }
+  }
+  Ok(())
+}
+
 // Borrow ids and cell values while checking the table headers. Only the
-// current table needs a native copy of its coordinate buffers.
+// current table needs a native copy of its coordinate buffers. `blocks` holds
+// the most rows to draw at once, for the tables that can be cut.
 pub(crate) fn load(
   py: Python<'_>,
   map: Map,
   tables: &mut [Columns],
-  mut draw: impl FnMut(usize) -> Result<Option<Positions>, String>,
+  blocks: &BTreeMap<usize, usize>,
+  mut draw: impl FnMut(usize, Option<std::ops::Range<usize>>) -> Result<Option<Positions>, String>,
 ) -> Result<Map, String> {
   // Several batches can declare the same table. Its source columns
   // and units must have one meaning before any drawing is read.
@@ -114,6 +141,7 @@ pub(crate) fn load(
     }
     group.push(i);
   }
+  check_source_ids(&map.schema, tables)?;
   let mut buffers = Vec::with_capacity(tables.len());
   let mut headers = Vec::with_capacity(tables.len());
   for table in tables.iter_mut() {
@@ -126,16 +154,25 @@ pub(crate) fn load(
     buffers.push((batch.ids.len(), positions));
     headers.push(batch);
   }
-  let mut map = map.with_tables(headers, |index| {
-    let (count, positions) = &buffers[index];
-    let current = draw(index)?;
-    match current.as_ref().or(*positions) {
-      None => Ok((vec![0; count + 1], Vec::new(), Vec::new(), Survey::default())),
-      Some(p) => p.read(py).map_err(|e| e.to_string()),
-    }
-  })?;
+  let mut map = map.with_table_chunks(
+    headers,
+    |index| blocks.get(&index).copied().unwrap_or(usize::MAX),
+    |index, rows| {
+      let (count, positions) = buffers[index];
+      let length = rows.len();
+      let current = draw(index, (length != count).then_some(rows))?;
+      match current.as_ref().or(positions) {
+        None => Ok((vec![0; length + 1], Vec::new(), Vec::new(), Survey::default())),
+        Some(p) => p.read(py).map_err(|e| e.to_string()),
+      }
+    },
+  )?;
   for group in groups.values() {
     let first = &tables[group[0]];
+    // Raw native batches can distinguish absent columns from unknown ones.
+    if first.table.is_some() {
+      map.fill_unknown_columns(first.number);
+    }
     // Rejected rows are numbered through the whole table. Gather their
     // source types in that order, leaving each batch's ids in place.
     if group.len() == 1 {
@@ -218,7 +255,7 @@ impl Columns {
     let n = self.ids.len();
     let mut batch = Batch {
       kind: self.number,
-      ids: self.ids.iter().map(String::as_str).collect(),
+      ids: self.ids.iter().map(PyBackedStr::as_str).collect(),
       ..Batch::default()
     };
     for (number, values) in self.numbers.drain(..) {

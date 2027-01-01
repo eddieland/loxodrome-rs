@@ -33,7 +33,7 @@ use std::path::Path;
 
 use loxodrome_engine::map::Map;
 use loxodrome_engine::rows;
-use loxodrome_engine::schema::Schema;
+use loxodrome_engine::schema::{Crs, Schema};
 use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
@@ -590,6 +590,18 @@ impl Drop for Scratch {
   }
 }
 
+fn opened(file: &str, layout: &str) -> Result<Schema, String> {
+  Schema::read(layout).map_err(|error| {
+    let flat = error.ends_with(Crs::NOT_BUILT);
+    let advice = if flat {
+      ""
+    } else {
+      ". Rebuild the schema and rules together."
+    };
+    format!("{file}: {error}{advice}")
+  })
+}
+
 fn judge_files(
   args: Arguments,
   known: &Known,
@@ -605,8 +617,7 @@ fn judge_files(
   let setup = timings.then(|| Clock::start(false));
   let schema_file = schema;
   let schema = known.layout.clone().map_or_else(|| text(schema_file), Ok)?;
-  let layout =
-    Schema::read(&schema).map_err(|e| format!("{schema_file}: {e}. Rebuild the schema and rules together."))?;
+  let layout = opened(schema_file, &schema)?;
   let modules = modules
     .iter()
     .map(|name| Module::read(name, known.sources.get(name).cloned()))
@@ -954,7 +965,25 @@ fn sound(mut rule: Rule) -> Result<Rule, String> {
 mod tests {
   use serde_json::json;
 
-  use super::{describe_limit, lines};
+  use super::{describe_limit, lines, opened};
+
+  #[test]
+  fn only_a_schema_that_a_build_can_mend_asks_for_one() {
+    let refused = |crs| {
+      let layout = json!({"format":loxodrome_engine::FORMAT,"crs":crs,"name":"lawn","version":1,"digest":"",
+        "limits_by":[],"quantities":{},"kinds":[]});
+      opened("lawn.json", &layout.to_string()).unwrap_err()
+    };
+    assert!(refused(json!("OGC:CRS84")).ends_with(". Rebuild the schema and rules together."));
+    if !cfg!(feature = "flat-maps") {
+      let said = refused(json!({"flat":"mower","resolution_um":1000}));
+      assert!(
+        said.starts_with("lawn.json: The schema lawn uses the flat frame \"mower\""),
+        "{said}"
+      );
+      assert!(said.ends_with(". Use a schema with crs = \"OGC:CRS84\""), "{said}");
+    }
+  }
 
   #[test]
   fn each_finding_gives_its_own_place_when_known() {
