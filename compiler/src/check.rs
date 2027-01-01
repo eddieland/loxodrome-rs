@@ -10,6 +10,7 @@ mod measures;
 mod order;
 mod reach;
 mod script;
+mod tables;
 mod values;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -298,7 +299,8 @@ fn constant(world: &World, file: usize, value: &Expr, place: &str) -> Done {
     }
     let remembers = match &part.kind {
       Kind::Call(function, ..) => !unit(function),
-      Kind::List(_) | Kind::Dict(_) | Kind::Each(_) => true,
+      Kind::Dict(_) => part.at != value.at || place != "at the top of a file",
+      Kind::List(_) | Kind::Each(_) => true,
       _ => false,
     };
     if remembers && wrong.is_none() {
@@ -361,6 +363,9 @@ struct Body<'s, 'a> {
   /// Names that get a value somewhere in the function. In Python they hide the
   /// names of the file in all its lines.
   own: HashSet<String>,
+  /// Initialise each file-level table once per call, before any loop.
+  tables: HashMap<usize, (Type, u32)>,
+  initialise: Vec<Op>,
   /// `None` where no way leads.
   known: Option<Facts>,
   /// Types of variables that began as `None` or `[]`.
@@ -477,6 +482,8 @@ impl<'s, 'a> Body<'s, 'a> {
       locals: Vec::new(),
       names: HashMap::new(),
       own: HashSet::new(),
+      tables: HashMap::new(),
+      initialise: Vec::new(),
       known: Some(Facts::new()),
       hints: HashMap::new(),
       lenient: false,
@@ -511,7 +518,11 @@ impl<'s, 'a> Body<'s, 'a> {
     }
     let mut ops = vec![Op::At(function.at)];
     let bill = body.pay(function.at, &mut ops);
+    let start = ops.len();
     let done = body.block(&function.body, &mut ops);
+    if !body.initialise.is_empty() {
+      ops.splice(start..start, body.initialise.drain(..));
+    }
     bill.settle(&mut ops);
     hints.clone_from(&body.hints);
     // A mistake can come from a list of which nobody knows what it holds.
@@ -1112,6 +1123,9 @@ impl<'s, 'a> Body<'s, 'a> {
       let got = self.value(value, out)?;
       let slots = self.keep(&got, out);
       let kind = self.value(list, out)?;
+      if matches!(kind, Type::Table(_)) {
+        return Err(Problem::new(list.at, tables::FIXED));
+      }
       let Type::List(of) = &kind else {
         return Err(Problem::new(list.at, format!("{} cannot be changed", kind.shown())));
       };
@@ -1128,7 +1142,7 @@ impl<'s, 'a> Body<'s, 'a> {
       if self.names.get(name).is_some_and(|known| known.kind != wanted) {
         return Err(Problem::new(target.at, format!("`{name}` has another type already")));
       }
-      let got = self.value(value, out)?;
+      let got = self.declared_value(value, Some(&wanted), out)?;
       self.convert(&got, &wanted, &format!("`{name}` is"), value.at, out)?;
       self.put(name, target.at, &wanted, out)?;
       if matches!(wanted, Type::Maybe(_)) && !matches!(got, Type::Maybe(_) | Type::Nothing) {
@@ -1230,6 +1244,9 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// Store what lies on the stack in a variable.
   fn put(&mut self, name: &str, at: Span, kind: &Type, out: &mut Vec<Op>) -> Done {
+    if self.names.get(name).is_some_and(|v| matches!(v.kind, Type::Table(_))) {
+      return Err(Problem::new(at, tables::FIXED));
+    }
     let variable = match self.names.get(name) {
       Some(variable) => variable.clone(),
       None => self.declare(name, kind, at.line),

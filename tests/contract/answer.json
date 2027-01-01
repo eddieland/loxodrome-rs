@@ -40,6 +40,8 @@
     "NoNumber",
     "Measured",
     "Reach",
-    "ShortLine"
+    "ShortLine",
+    "Quantity",
+    "Key"
   ]
 }

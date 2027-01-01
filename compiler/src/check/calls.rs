@@ -9,7 +9,7 @@ use crate::ast::{Expr, Kind, Span};
 use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
 use crate::declare::whole;
 use crate::helpers::ORDERING;
-use crate::types::{AREA, LINE, POINT, Type};
+use crate::types::{AREA, LINE, POINT, Type, View};
 use crate::units::{ANGLE, AREA_SIZE, OF_NEW, SLOPE, SPEED};
 use crate::words::{FROM, MEASURE};
 use crate::world::Item;
@@ -560,7 +560,7 @@ impl Body<'_, '_> {
       Err(Problem::new(value_at, text))
     };
     Ok(match (name, kind) {
-      ("len", Type::List(_) | Type::Links(_)) => {
+      ("len", Type::List(_) | Type::Links(_) | Type::Table(_)) => {
         out.extend([Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)]);
         Type::Int
       }
@@ -1398,6 +1398,22 @@ impl Body<'_, '_> {
       }
     }
     let kind = self.value(owner, out)?;
+    if let Type::Table(mut table) = kind {
+      if table.view != View::Table {
+        return Err(Problem::new(at, super::tables::FIXED));
+      }
+      match (name, values, named) {
+        ("get", [index, ..], []) if values.len() <= 2 => {
+          return self.lookup(&table, index, values.get(1), false, at, out);
+        }
+        ("get", ..) => return Err(Problem::new(at, "write `table.get(key)` or `table.get(key, default)`")),
+        ("keys", [], []) => table.view = View::Keys,
+        ("values", [], []) => table.view = View::Values,
+        ("items", [], []) => table.view = View::Items,
+        _ => return Err(Problem::new(at, super::tables::FIXED)),
+      }
+      return Ok(Type::Table(table));
+    }
     if kind.is_text() {
       let word = match name {
         "startswith" => "text_starts_with",

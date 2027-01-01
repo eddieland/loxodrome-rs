@@ -20,6 +20,7 @@ mod parsing;
 mod plain;
 mod schema;
 mod script;
+mod tables;
 mod truth;
 mod values;
 mod yard;

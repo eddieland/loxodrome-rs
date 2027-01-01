@@ -179,7 +179,7 @@ fn a_value_at_the_top_of_a_file_never_changes() {
       ("FAR = 7\nreturn FAR", "7"),
     ],
   );
-  for top in ["ALL = [1, 2]  # here\n", "ALL = {1: 2}  # here\n"] {
+  for top in ["ALL = [1, 2]  # here\n", "ALL = {1: [2]}  # here\n"] {
     let Err((_, text)) = made(top, "a = ALL") else {
       panic!("compiled: {top}")
     };

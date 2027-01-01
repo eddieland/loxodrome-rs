@@ -402,7 +402,7 @@ fn word(store: &mut Store<Core>, name: &str, kind: FuncType) -> Func {
 }
 
 /// In the order of their numbers, as in `contract.md`.
-const FAULTS: [&str; 14] = [
+const FAULTS: [&str; 16] = [
   "index",
   "zero",
   "steps",
@@ -417,4 +417,6 @@ const FAULTS: [&str; 14] = [
   "measured",
   "reach",
   "short line",
+  "quantity",
+  "key",
 ];

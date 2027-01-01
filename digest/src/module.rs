@@ -131,6 +131,8 @@ pub enum Fault {
   ShortLine = 14,
   /// A quantity cannot retain its base-unit precision.
   Quantity = 15,
+  /// A required entry was absent from a fixed table.
+  Key = 16,
 }
 
 /// Shared by the compiler, native host and page.
@@ -180,6 +182,10 @@ pub fn fault(number: u32, file: &str) -> String {
     ),
     (ShortLine, "a line needs at least two places"),
     (Quantity, QUANTITY_RANGE),
+    (
+      Key,
+      "key missing from table. Check membership first or use .get(key, default)",
+    ),
     (Reach, "the search exceeds reach. Increase reach or shorten the search"),
   ];
   reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(
