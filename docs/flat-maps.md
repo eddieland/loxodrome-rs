@@ -165,10 +165,15 @@ work moves less of them.
 | E4 | Try the examples of a rule on a flat plane | E3 | `engine/src/example.rs` |
 | E5 | Refuse bearings in a flat frame | E3, #112, `next/heights` | `engine/src/session/geometry.rs`, `engine/src/measures.rs`, `engine/src/rule.rs`, `host/src/lib.rs`, `page/rules.mjs`, `rules/rule.py`, `rules/run.py`, `rules/find/uses.py`, `rules/find/measurements.py`, the message in `compiler/` |
 | E6 | Refuse flat maps where a tool cannot read them yet | E2 | `engine/src/fuzz.rs`, `engine/src/map/window.rs`, `engine/src/map/snapshot.rs`, `engine/src/judge/pieces.rs`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/columns.rs`, `ext/_arrow.py`, `rules/report/data.py`, `page/show.mjs` |
-| E7 | Judge flat maps | E1 to E6 | the gate in `engine/src/schema.rs`, the test opening, new `tests/mower/`, `Makefile`, `contract.md`, `docs/geometry.md`, `docs/results.md`, `docs/rule-stability.md` |
+| E1 lengths | Keep flat lengths the same at every origin | E1 | `engine/src/space.rs`, `map/flat_tests.rs`, `map.rs`, `map/lines.rs`, `measure.rs`, `geometry.rs`, `along.rs` |
+| E7 | Judge flat maps | E1 to E6, E1 lengths | the gate in `engine/src/schema.rs`, the test opening, new `tests/mower/`, `Makefile`, `contract.md`, `docs/geometry.md`, `docs/results.md`, `docs/rule-stability.md` |
 
 - **E1** adds the second variant of `Space`. A flat point is `[x, y, 0]` in
-  metres, so straight distances and the search tree need no other code.
+  metres for the search tree.
+- **E1 lengths** subtracts whole micrometres before taking the root and
+  adds the lengths in micrometres. A mower lane of exactly 20 km meets
+  a limit of at most 20 km wherever the mower started. On Earth the
+  engine still adds chords in metres before converting the sum.
 - E1 must not take the 200 µm of `grid_um` for a bound on longitude and
   latitude. A place on a long edge stands on the curve and not on the chord. A
   reader found one 421 µm beside its projected segment. On edges of 20 km a
@@ -265,6 +270,19 @@ describes what there is.
   `engine/src/along/nearest.rs` cannot overflow.
 - **Several frames in one map,** transforms, units finer than 1 µm and a
   declared north.
+
+### A nearest end to check before E7
+
+From (0, 0) on a flat map, take the nearest place on a shed wall through
+(N, 1), (N + 1, 1), (N, 0), with N = 67,108,864 µm. The squared distances
+to the two ends are N² + 1 and N². Both roots round to N, so the first
+end wins and the length before it is zero. Only the display pin may
+prefer that end. The measurement should give the last end and 1 + √2 µm.
+
+Both the short scan and the cached search must agree even when the cache
+starts at a later edge. Comparing squares just for two ends leaves the
+order ambiguous when a third distance rounds to N at an interior foot.
+Its squared distance is a fraction. Keep drawing order for true ties.
 
 ### Older faults in `Space::offset`
 

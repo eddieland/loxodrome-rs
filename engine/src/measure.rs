@@ -135,6 +135,9 @@ impl Home {
   /// straight chord. Otherwise use the projected integer grid, moving the
   /// origin to `one` if it is more than 20 km from home.
   pub fn distance_um(&self, one: &Place, other: &Place) -> f64 {
+    if matches!(one.space, Space::Flat { .. }) {
+      return crate::space::flat_distance_um(one.position, other.position);
+    }
     if one.space.is_beyond(one.ecef, other.ecef, Space::MAX_EXTENT_M) {
       return chord_m(one.ecef, other.ecef) * 1e6;
     }
@@ -197,10 +200,7 @@ pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
 }
 #[doc = include_str!("docs/measure-length_um.md")]
 pub fn length_um(map: &Map, line: Thing) -> Option<f64> {
-  let drawn = map.ecef(line);
-  // Edges are chords, so their lengths add up in space without a plane.
-  let meters: f64 = drawn.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();
-  (!drawn.is_empty()).then_some(meters * 1e6)
+  (!map.ecef(line).is_empty()).then(|| map.edge_lengths(line).sum::<f64>() * map.space().edge_unit_um())
 }
 #[doc = include_str!("docs/measure-nearest.md")]
 pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
