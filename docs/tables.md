@@ -52,8 +52,9 @@ about = "The surface of the slide."
 `rules/post_clear.py`
 
 ```python
-from kinds import Post
 from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, near, rule
+
+from kinds import Post
 
 
 @rule(
@@ -84,8 +85,9 @@ EXAMPLES = [
 `rules/chute_steep.py`
 
 ```python
-from kinds import Chute
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, rule
+
+from kinds import Chute
 
 
 @rule(
@@ -130,6 +132,7 @@ Start with two WKB points about 11 cm apart. Here the owner says a null age grou
 
 ```python
 import struct
+
 import pyarrow as pa
 
 posts = pa.table(
@@ -144,6 +147,7 @@ posts = pa.table(
 ```python
 from contextlib import closing
 from pathlib import Path
+
 from loxodrome.ext.tables import Table, open_map, to_arrow
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge

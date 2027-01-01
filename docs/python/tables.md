@@ -104,7 +104,6 @@ assignment leaves the question open.
 `rules/post_assigned.py`
 
 ```python
-from kinds import Post
 from loxodrome.rules import (
     AtMost,
     Example,
@@ -114,6 +113,8 @@ from loxodrome.rules import (
     no_verdict,
     rule,
 )
+
+from kinds import Post
 
 
 @rule(

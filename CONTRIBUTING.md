@@ -36,7 +36,8 @@ npm stays for the upload of `@eddieland/loxodrome` and the test that installs it
 
 While editing, `make quick` checks Rust formatting and runs Ruff on the
 submitted files. It keeps its tools in `target/quick` and needs no native
-Python extension. Add `types` to check TypeScript too. Try one test below
+Python extension. Add `types` to check TypeScript too. `make docs-imports`
+sorts the imports of the Python in Markdown. Try one test below
 for the behaviour you changed.
 
 ```bash

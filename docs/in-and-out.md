@@ -12,8 +12,9 @@ directory beside the schema and save this as `rules/pit_depth.py`.
 Use a docstring and uppercase `EXAMPLES`. A lowercase list gave our second park **zero examples**.
 
 ```python
-from kinds import Pit
 from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, rule
+
+from kinds import Pit
 
 
 @rule(
@@ -49,8 +50,10 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from tempfile import mkdtemp
+
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
+
 from example.nightly.source import seed, west
 
 folder = Path(mkdtemp())
@@ -111,6 +114,7 @@ Visits themselves must be within 30 days.
 ```python
 import json
 import sys
+
 from example.nightly.run import night
 from example.nightly.sheet import sheet
 

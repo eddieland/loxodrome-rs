@@ -177,6 +177,12 @@ quick: ## Check Rust and Python formatting and Ruff in a fresh checkout
 	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
 	target/quick/bin/ruff check
 	target/quick/bin/ruff format --check
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check --allow-code-block-tools .
+
+.PHONY: docs-imports
+docs-imports: ## Sort the imports of the Python in Markdown
+	UV_PROJECT_ENVIRONMENT=target/quick uv sync -q --locked --no-install-workspace
+	UV_PROJECT_ENVIRONMENT=target/quick uv run --no-sync rumdl check --fix --allow-code-block-tools .
 
 .PHONY: lint lint-rust lint-python
 lint: types measures check-docs lint-rust lint-python ## Check format, lints and types
@@ -194,6 +200,7 @@ lint-python: types measures
 	uv run lox check --text example/nightly
 	uv run ruff check
 	uv run ruff format --check
+	uv run rumdl check --allow-code-block-tools .
 	uv run pyrefly check
 
 .PHONY: test test-fast test-rust test-python

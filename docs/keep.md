@@ -67,6 +67,7 @@ judgement before closing the map. The same call works after edits, with
 
 ```python
 from contextlib import closing
+
 from loxodrome.ext.tables import open_map
 from loxodrome.rules.run import Judge
 
