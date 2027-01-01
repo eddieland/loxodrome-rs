@@ -20,7 +20,6 @@ use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
-use crate::left::left_out;
 use crate::spelling::{Dump, path, tags};
 use crate::{Done, Failure, brand, replay, spelling};
 
@@ -70,7 +69,7 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   let budgets = Some(join(&folder.path, "budgets.toml")).filter(|file| Path::new(file).is_file());
   folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
   let aside = folder.set_aside()?;
-  let left = left_out(&folder.path, &[], &folder.ids(), None)?;
+  let left = folder.files.left_out(&folder.answered(), None, false);
   if let Some(left) = &left {
     eprintln!("Warning · {}", left["why"].as_str().unwrap_or_default());
   }
@@ -307,6 +306,7 @@ fn read(file: &str) -> Result<Map<String, Value>, Failure> {
     }
   }
   saved.shift_remove("unmeasured");
+  saved.shift_remove("left_out");
   Ok(saved)
 }
 

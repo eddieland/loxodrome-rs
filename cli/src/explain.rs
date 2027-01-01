@@ -18,7 +18,6 @@ pub use self::facts::{limits, list};
 use crate::envelope::Answer;
 use crate::folder::{Folder, join};
 use crate::format::{Format, Mode};
-use crate::left::left_out;
 use crate::spelling::{Dump, path, read_file, truthy};
 use crate::{Done, Failure, replay};
 
@@ -180,7 +179,7 @@ impl Call<'_> {
     } else {
       find(&folder, &selected, chosen)?
     };
-    let answered: Vec<_> = found.iter().map(|_| selected.clone()).collect();
+    let judged: Vec<_> = found.iter().map(|(file, _)| (file.clone(), selected.clone())).collect();
     if let Some((file, module)) = found {
       let beside = Path::new(&file).with_extension("toml").display().to_string();
       if Path::new(&beside).is_file() {
@@ -207,7 +206,11 @@ impl Call<'_> {
       &mut result,
       json!({"format":1,"key":self.key,"map":map,"profile":self.profile}),
     );
-    if !schema_rule && let Some(left) = left_out(&folder.path, &[], &answered, Some(&selected))? {
+    if let Some((file, _)) = judged.first() {
+      result["file"] = file.as_str().into();
+    }
+    let is_chosen = chosen.is_some() && !judged.is_empty();
+    if !schema_rule && let Some(left) = folder.files.left_out(&judged, Some(&selected), is_chosen) {
       result["left_out"] = left;
     }
     if let Some(report) = self.report.as_ref().filter(|_| !current.is_empty()) {

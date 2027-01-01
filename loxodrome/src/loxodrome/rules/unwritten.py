@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 
 from loxodrome.rules import build, folder
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import Files
 from loxodrome.rules.load import Use, declared_id, python_folder, schema_at
 
 
@@ -34,7 +35,7 @@ class Unwritten:
 
         Their modules are where judge looks for them, if that place can be written.
         """
-        files = build._rules(use, suffixes=(".py",), allow_empty=True)
+        files = Files(use).rules(".py", empty=True)
         python_folder(use)
         schema_at(use)
         if names:

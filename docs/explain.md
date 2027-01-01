@@ -40,14 +40,19 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
 - Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
   with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
   A `warning` names the differences or tells you there is no recorded build.
-- <a id="left-out"></a>A pass stands alone only if every file in `rules/` was looked at. Each source
-  and compiled module begins on a list of files left out. One comes off when it was loaded for this
-  question and holds measurements, another rule or the one that was explained. A Rust or TypeScript
-  source goes with the rule in Python of its name, or with its own module if that says an id.
-  A warning names whatever is still on the list, with any options and also with `--rule`: a source
-  without such a module, a rule in Python that does not load, a link to nothing. `make explain`
-  builds Rust and TypeScript, but beside a `rule=FILE` it does not build the others.
-  Standard error has the reason why a rule in Python does not load.
+- <a id="left-out"></a>A pass stands alone only if every file in `rules/` was looked at. The command
+  lists the folder once and stops with exit 2 if it cannot. `judge`, `explain`, `find` and `report`
+  then name each source and compiled module beside their answer, unless it is
+
+  - the file that the answer comes from, which is `file` in the JSON,
+  - the source or the compiled module of that file, with the same name and id,
+  - a module of measurements, or
+  - with `explain` a file that loads and holds another rule.
+
+  The warning gives a reason for each: its id if it has one, such as an old module with the id of the
+  rule that was judged, `not compiled`, `not loaded`, `no id` or `cannot be read`. What nobody can read
+  is always named. `make explain` builds Rust and TypeScript, but beside a `rule=FILE` it does not
+  build the others. Standard error has the reason why a rule in Python does not load.
 - **In a script** do not take exit 0 for a pass. If no rule in `rules/` could be looked at, the
   exit code is 0 with the status `unknown_rule`. Up to 0.1.1 it was 2. Read `status` in the
   JSON, and accept a `pass` only if there is no `left_out`.
@@ -75,7 +80,8 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 
 - The envelope has `format`, `key`, `map`, `profile`, `status` and, for a loaded rule,
   `rule` (id), `text`, `version`, `link` and `trial`. `occurrences` preserves repeated links in order.
-  `left_out` has the `files` that this answer says nothing about and `why` they matter, if there are any.
+  `file` is the source or module that was explained. `left_out` has the `files` that this answer says
+  nothing about and `why` they matter, if there are any.
   Top-level status follows the first occurrence. Check each occurrence's own `status`.
 - A verdict is `pass` or `finding`. `gap` means no verdict. `schema` identifies a schema finding.
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,

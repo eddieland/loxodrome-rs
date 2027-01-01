@@ -18,9 +18,9 @@ use self::query::{Query, Terms};
 use self::uses::{Use, When, dependencies, inventory};
 use self::words::{Corpus, Line, Similarity, lines, terms};
 use crate::envelope::Answer;
-use crate::folder::{files, join};
+use crate::files::Files;
+use crate::folder::join;
 use crate::format::{Format, Mode};
-use crate::left::left_out;
 use crate::schemas::{Schema, rules, sections, text};
 use crate::spelling::{Dump, lines as split, path, quoted, shell};
 use crate::{Done, Failure};
@@ -152,6 +152,13 @@ fn schema_at(folder: &str) -> Result<Schema, Failure> {
   }
 }
 
+/// Whether a file is the one with this resolved name, or a link to it.
+fn is_same(file: &str, resolved: &str) -> bool {
+  Path::new(file)
+    .canonicalize()
+    .is_ok_and(|file| file == Path::new(resolved))
+}
+
 fn reference(folder: &str, like: &str) -> Result<String, Failure> {
   let inside = |folder: &str| Path::new(folder).join(like);
   let options = [PathBuf::from(like), inside(folder), inside(&join(folder, "rules"))];
@@ -213,14 +220,19 @@ impl Call {
   }
 
   fn search(&self, schema: &Schema, query: &Query) -> Result<Found, Failure> {
-    let (mut entries, draft) = self.entries(schema)?;
-    let loaded: Vec<_> = entries
+    let files = Files::of(&self.folder)?;
+    let (mut entries, draft) = self.entries(schema, &files)?;
+    let id = |section: &Value| text(&section["rule"]["id"]).to_owned();
+    let mut searched: Vec<_> = entries
       .iter()
-      .chain(&draft)
-      .map(|(file, section)| (file.clone(), text(&section["rule"]["id"]).to_owned()))
+      .map(|(file, section)| (file.clone(), id(section)))
       .collect();
-    let ids: Vec<_> = loaded.iter().map(|(_, id)| id.clone()).collect();
-    let left = left_out(&self.folder, &loaded, &ids, None)?;
+    if let Some((reference, section)) = &draft {
+      // It was resolved before, and can be a link in this folder.
+      let same = files.all.iter().filter(|file| is_same(file, reference));
+      searched.extend(same.map(|file| (file.clone(), id(section))));
+    }
+    let left = files.left_out(&searched, None, false);
     let has_words = self.words.as_ref().is_some_and(|words| !words.is_empty());
     let mut corpus = None;
     let mut draft_uses = None;
@@ -289,10 +301,15 @@ impl Call {
 
   /// The rules of `rules/` or of the flat folder that lox compile wrote, and
   /// the one that `--like` names.
-  fn entries(&self, schema: &Schema) -> Result<(Vec<Entry>, Option<Entry>), Failure> {
-    let mut modules = rules(&self.folder)?;
+  fn entries(&self, schema: &Schema, files: &Files) -> Result<(Vec<Entry>, Option<Entry>), Failure> {
+    let mut modules = rules(&self.folder, files)?;
     if modules.is_empty() {
-      modules = files(&self.folder, "wasm")?;
+      modules = files
+        .all
+        .iter()
+        .filter(|file| file.ends_with(".wasm"))
+        .cloned()
+        .collect();
     }
     let (mut own, mut extra) = (Vec::new(), Vec::new());
     for file in modules {
@@ -306,12 +323,7 @@ impl Call {
     }
     let mut draft = None;
     if let Some(reference) = &self.reference {
-      let same = |file: &String| {
-        Path::new(file)
-          .canonicalize()
-          .is_ok_and(|file| file == Path::new(reference))
-      };
-      own.retain(|file| !same(file));
+      own.retain(|file| !is_same(file, reference));
       // It can be a draft that still has the id of another rule.
       draft = sections(schema, std::slice::from_ref(reference), &extra, true)?.pop();
     }
