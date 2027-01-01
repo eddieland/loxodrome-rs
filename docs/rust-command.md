@@ -27,7 +27,7 @@ is already Rust or could be. A folder of compiled rules is what
 | `shadow ACTIVE CANDIDATE` | `--map` `--html` | Rule | Each side builds its sources in an interpreter of its own |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |
 | `init [FOLDER]` | | None | It writes a Python rule |
-| `completion SHELL` | | None | Rule ids and keys come from a Python helper today |
+| `completion SHELL` | | None | |
 | `help [COMMAND]`, `--help`, `--version` | | None | |
 | `check FOLDER [RULE…]` | | Rule | Runs the examples in the interpreter |
 | `said FOLDER RULE` | | Rule | A module carries the same text, with the settings filled in |
@@ -51,7 +51,8 @@ is already Rust or could be. A folder of compiled rules is what
 | Types of the rows, and the page of a schema | `describe.py`, from imported classes | `schema/` has the same facts in its layout |
 | Shape of a schema | `schema.py` reads `kinds.py` again | `schema/src/layout.rs` |
 | Examples | `check.py` in the interpreter | `engine/src/example.rs` |
-| Usage, help and completion | argparse tables, `completion.py` | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
+| Completion of names and keys | `completion.py` | `cli/src/complete.rs` |
+| Usage and help | argparse tables | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
 
 The interpreter on examples is a deliberate second opinion. It stays.
 
@@ -70,11 +71,11 @@ The interpreter on examples is a deliberate second opinion. It stays.
    changes nothing that a person sees.
 
 `init`, `check`, `said`, `compile`, `try`, `watch`, `profile`, `shadow`, `fuzz` and
-`upgrade` wait for step 6. Until then `lox-rs` names the Python command and exits 2.
+`upgrade` have no Rust part here. `lox-rs` [hands them over](#when-a-rule-is-in-python).
 
 ## What works now
 
-Steps 2 and 3 are in [`cli/`](../cli). Build it with `make cli-bin` and give it a
+All steps are in [`cli/`](../cli), and the cache in `host/`. Build it with `make cli-bin` and give it a
 folder of compiled rules.
 
 ```bash
@@ -85,7 +86,7 @@ target/debug/lox-rs judge target/built --map example/data/playground.json --text
 `judge`, `explain`, `report`, `find` and `schema-change` with all their
 options, `replay`, `layout`, `json-schema`, `describe`, `types`,
 `completion` and `help`. `report` writes the file and leaves publishing to
-`lox`. The rest names the Python command.
+`lox`. The rest goes to the Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
 the wheel uses. `judging::outcome` gives the report and the exit code before
@@ -122,6 +123,9 @@ exit code.
   round to a step, with `--record-skips` in the report, its pages and `replay`.
   Also `explain`, `report`, `find` and `schema-change` on them, and the page of
   a kept run or a saved report that recorded skips or did not.
+- Completion of commands, options, kinds, columns, profiles and finding keys,
+  and pressing Tab in bash and zsh in a real terminal. fish is asked what it
+  would offer.
 - Every finding and gap of the starter written out by hand, because a fault in
   the host would give the same wrong bytes twice.
 
@@ -173,23 +177,28 @@ every other case the Python code is right.
 | A line on stderr | "Ruff may rewrite …" | nothing | Nothing is rewritten |
 | `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` refuses such a report with the sources, as another build, and takes it with a folder that has `schema.toml` and the modules in `rules/`. The folder from `lox compile --out` has `schema.json` instead, so there only `lox-rs report` works |
 | Path of a module in `stopped` | `target/try/FOLDER/x.wasm`, or `FOLDER/rules/x.py` for two rules with one id | `FOLDER/rules/x.wasm` | It is judged where it lies |
-| Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
-| Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
+| Help and usage errors | argparse | clap | They follow from one declaration. In the envelope only `message` differs |
+| Completion of `explain` without a run or report nearby | nothing | the ids of the compiled rules, as `post.near/` | A module says its id, so nothing has to be judged first |
+| Completion in bash after `:`, `=` or `@` | only `:` in `find` | all three | Bash cuts a word there, and the key of a pair has an `@` |
+| Completed words in bash | file names are quoted | all are | Each stays one word for the shell |
+| Completion of a damaged kept run | its keys if the JSON can be read | nothing | The digest of the report is checked |
 | On Python 3.12.3, an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept it, and then nothing differs |
 | `lox-rs --version` | `lox 0.2.0` | `lox-rs 0.2.0` | So that nobody confuses the two. The envelope is the same |
-| `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
-| A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
-| A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
+| `--make` | hidden, builds other languages in the checkout | handed over, or refused with exit 2 | It is for the Makefile, and here is nothing to build |
+| A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | handed over, or refused with exit 2 | It needs Python, and without it the answer would lack a rule |
+| A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | handed over, or refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
+| `profile` of a folder with only compiled rules | says that the folder has no rules | says that `lox profile` takes rules in Python | Exit 2 in both. To install `lox` would not help. No name is in the words, as `--share` and `--anonymous` promise |
 | `judge` and `report` on a schema with a flat frame | a `set aside` line for each rule in Python, then `target/try/FOLDER/schema.json:` and the refusal | `FOLDER/schema.toml:` or `FOLDER/schema.json:` and the refusal | Python meets it first while it compiles, and then in the layout that it wrote. The sentence and exit 2 are the same |
 | `explain` on a schema with a flat frame | exit 3, or 2 with a rule in Python | exit 3 | Python cannot build such a rule, so it does not come to the map. With modules both say `Map refused` |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
 | Report above 3 MB of data | packed by zlib | packed by miniz | The unpacked data and the rest of the page are the same |
-| `report --to` | publishes to a Louvre | refused with exit 2 | It needs a client that only the Python extra has |
+| `report --to` | publishes to a Louvre | handed over, or refused with exit 2 | It needs a client that only the Python extra has |
 | A `--report` that is not JSON | the message of the parser | the same with the name of the file | |
 | `find` | keeps `.lox-find.json` in the folder | reads each module again | The park takes 0.1 s without it, and a folder of modules can be read-only |
-| `find --like RULE.py` | builds the rule | refused with exit 2 | It needs the compiler of a Python rule |
+| `find --like RULE.py` | builds the rule | handed over, or refused with exit 2 | It needs the compiler of a Python rule |
+| Completion of the options of `check` and the others that are handed over | yes | their names only | Their options are declared in Python |
 | Short forms of options | `--js` for `--json`, except in `find` | the same | |
 | Bytes of a kept run | zlib | miniz | The manifest and the inflated parts have the same form. Without a source digest the settings differ too. Each command replays the runs of the other |
 | `describe` and `types` | refuse if someone edited `kinds.py`, and write it if it is missing | neither | They read the schema alone |
@@ -243,6 +252,15 @@ faster:
 
 These were measured later, on the same machine with more noise.
 What is left in `lox-rs` is to start the modules and run their examples.
+
+One press of Tab, measured the same way:
+
+| Offers | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| Commands and options | 18 | 2 |
+| Columns of the park | 54 | 5 |
+| Keys of a kept run | 50 | 3 |
+| Rules of a flat build, 40 modules | | 8 |
 
 | Build | Size | With gzip |
 | --- | ---: | ---: |
@@ -306,6 +324,56 @@ restore the folder from a shared CI cache.
 Wasmtime has a cache of its own. It keeps a digest in place of the module,
 does not look at the owner of its folder, and brings zstd and more along.
 
+## When a rule is in Python
+
+`lox-rs` starts the Python `lox` in its own place, with the same words,
+streams and environment, for
+
+- a command that it does not have, and its help,
+- `judge`, `explain`, `report`, `find` or `schema-change` on a folder with a
+  source that has no module, for `judge` and `report` any source,
+- `find --like RULE.py`, `explain --rule RULE.py` and `report --to`.
+
+The process is replaced, so Ctrl-C, exit codes and a terminal work as before
+(on Windows it waits for the other one). A test compares each kind byte for
+byte.
+
+**Which `lox` it starts.** The one that `LOX_PYTHON` names by its full path, or
+else the first `lox` on `PATH`. It never looks into the folder of a project,
+since a `lox` that comes with a download would run then. An activated
+environment and `uv run` put theirs on `PATH`. Without one the call exits 2 and says what is missing.
+**Its version is not compared**, since to ask costs another start of Python.
+An older `lox` can answer otherwise than this page says, so install both from
+the same release. `lox --version` and `lox-rs --version` tell.
+
+A `lox` on `PATH` can also be a script that starts `lox-rs`. The hand-over sets
+`LOX_HANDED_OVER`, and `lox-rs` exits 2 if it would hand over with that set.
+The Python `lox` removes it, so a rule or a script that it runs can use
+`lox-rs` as before. `lox` up to 0.2.0 leaves it, and there such a `lox-rs`
+refuses a rule in Python.
+
+**This runs the rules as Python code**, as `lox` does. `lox-rs` on compiled
+rules runs them in the sandbox only. Set `LOX_PYTHON=off` where a folder is
+not trusted, and a source in it is refused.
+
+Medians of 15 runs each in turn, 7 for the park, in milliseconds, with a
+full cache of modules:
+
+| Command on sources | `lox` | `lox-rs`, then `lox` |
+| --- | ---: | ---: |
+| `check` the starter | 115 | 114 |
+| `said` | 104 | 106 |
+| `explain` a key of the starter | 121 | 123 |
+| `judge` the starter | 325 | 322 |
+| `judge` the park | 730 | 782 |
+
+The way over costs 1 to 4 ms. The rest is noise. In a profile of the last
+row, which slows Python down to 890 ms, importing and reading the 40 rules
+takes 330 ms, the type check with Ruff 180 ms, the host 190 ms and the search
+for built modules 70 ms. So a warm interpreter or a faster way over would
+gain little. Knowing from the content that nothing changed would save all
+but the host, and the next section has a file for that.
+
 ## When a compiled folder is older than its sources
 
 `lox-rs` cannot tell today. A module names its source files but not their
@@ -325,6 +393,8 @@ Then `lox-rs` can always say that a module is missing, was replaced or did
 not build, which today is the way in which an old module hides a finding.
 Where the sources are at hand, such as in CI, `--sources FOLDER` could
 compare them without Python and refuse if one differs, is new or is gone.
+With the same file `lox-rs judge` on sources could skip Python while nothing
+has changed: about 200 ms in place of 730 for the park.
 On a machine without the sources it can only show which commit or date the
 build names. This needs a change to `lox compile` in the Python package, so
 nothing of it is built here.
@@ -366,8 +436,8 @@ nothing of it is built here.
   or a rule. Until 0.2.0 `lox` protected fewer files and would overwrite the
   schema.
 - **A source is never skipped.** If `rules/` has a `.py`, `.rs` or `.ts`,
-  `lox-rs judge` refuses with exit 2, even with a module of the same name
-  beside it. It cannot tell whether that module is an older build. `report`,
+  `lox-rs judge` leaves the folder to `lox`, or refuses with exit 2, even with
+  a module of the same name beside it. It cannot tell whether that module is an older build. `report`,
   `find` and `schema-change` take the module, as `lox` does. They refuse a
   rule that has none, and `report` also every `.py`.
 - **What `find` says about the Python library** is a table in
@@ -395,5 +465,7 @@ nothing of it is built here.
   above.
 - **Help and usage errors come from clap** and read differently. Scripts
   should rely on exit codes and on the JSON.
-- **Step 6 has the hard part.** The type check, Ruff and the import have to
-  run in the interpreter of the project, and most of the waiting is there.
+- **Starting Python widens what `lox-rs` runs.** A folder with a `.py` in
+  `rules/` then runs code of its author. `LOX_PYTHON=off` keeps it out.
+- **The type check, Ruff and the import stay in Python**, and with them most
+  of the waiting for a rule in Python.

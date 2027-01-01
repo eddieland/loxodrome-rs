@@ -100,6 +100,9 @@ _GROUPS = {
 
 def main() -> int:
     """Run the console entry point."""
+    # lox-rs sets it to notice a lox that only starts lox-rs again. This one
+    # does not, and what it runs, such as a script, may use lox-rs as well.
+    os.environ.pop("LOX_HANDED_OVER", None)
     argv = sys.argv[1:]
     flags = argv[: argv.index("--")] if "--" in argv else argv
     mode, reason = _format(flags)

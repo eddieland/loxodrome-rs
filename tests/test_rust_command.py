@@ -7,10 +7,14 @@ for each difference that is removed here before the comparison.
 
 import json
 import os
+import pty
 import re
+import select
+import shlex
 import shutil
 import subprocess
 import sys
+import time
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,6 +33,8 @@ LOX = Path(sys.executable).with_name("lox")
 RUST = Path("target/debug/lox-rs").resolve()
 PARK = Path("tests/park").resolve()
 KEPT = sorted(Path("tests").resolve().glob("*.lox"))
+PUBLISHING = ("--address", "--allow-http", "--artifact", "--dry-run", "--title", "--to")
+SHELLS = ("bash", "zsh", "fish")
 SCHEMAS = ("tests/survey", "example/playground", "tests/frozen", "tests/notices")
 MAPS = sorted(file.name for file in PARK.glob("*.json"))
 
@@ -126,6 +132,7 @@ def _built(text: bytes) -> bytes:
 @pytest.fixture(scope="module", autouse=True)
 def own_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
         yield
 
@@ -1232,6 +1239,189 @@ def test_sources_and_empty_folders_are_never_passed_over(tmp_path: Path) -> None
     assert report["stopped"] and not report["findings"]
 
 
+def test_python_answers_for_a_rule_in_python(tmp_path: Path) -> None:
+    """Handed over with the same words, so the answer is that of lox."""
+    pair = _mill(tmp_path)
+    here = pair.python
+
+    for line, code in [
+        ("check .", 0),
+        ("check . nope", 2),
+        ("--json check .", 0),
+        ("said . bin.fill", 0),
+        ("help check", 0),
+        ("try --help", 0),
+        ("try . --nope", 2),
+        ("try . --map map.json", 0),
+        ("watch rules/bin_fill.py --map map.json --once --json", 0),
+        ("upgrade .", 0),
+        ("shadow . . --map map.json", 4),
+        ("shadow . . --map map.json --json", 4),
+        ("shadow . . --map none.json", 2),
+        ("help shadow", 0),
+        ("judge . --map map.json", 4),
+        ("judge . --map map.json --text", 4),
+        ("--json judge . --map map.json --limit 1", 4),
+        ("explain bin.fill/B . --map map.json", 0),
+        ("explain bin.fill/B --rule rules/bin_fill.py --map map.json", 0),
+        ("--json explain bin.fill/B . --rule rules/bin_fill.py --map map.json", 0),
+        ("explain bin.fill/B rules/bin_fill.py --map map.json", 0),
+        ("explain bin.fill/B --rule rules/none.py --map map.json", 2),
+        ("report . --map map.json --time now --out page.html", 4),
+        ("report . --map map.json --out schema.toml", 2),
+        ("find . Bin.level", 0),
+        ("find . --like rules/bin_fill.py", 0),
+        ("schema-change . schema.toml", 0),
+        ("judge . --map map.json --make", 0),
+        ("judge . --map map.json --keep broken.lox", 2),
+        ("judge . --map map.json", 1),
+        ("--json judge . --map map.json", 1),
+    ]:
+        if code == 1 or "broken" in line:
+            # One source that is not there. It is set aside, not passed over.
+            (here / "rules/other.py").unlink(missing_ok=True)
+            (here / "rules/other.py").symlink_to("nowhere.py")
+        runs = [
+            subprocess.run(
+                [program, *line.split()], cwd=here, capture_output=True, env={**os.environ, "LOX_PYTHON": str(LOX)}
+            )
+            for program in (LOX, LOX, RUST)  # The first one can still build.
+        ][1:]
+        assert [run.returncode for run in runs] == [code, code], (line, runs)
+        assert runs[0].stdout == runs[1].stdout and runs[0].stderr == runs[1].stderr, line
+    (here / "rules/other.py").unlink()
+    # The same through PATH, and only there.
+    ways: list[tuple[dict[str, str], int]] = [
+        ({"LOX_PYTHON": "", "PATH": f"{LOX.parent}:{os.environ['PATH']}"}, 0),
+        ({"LOX_PYTHON": "", "PATH": "/nowhere:.:"}, 2),
+        ({"LOX_PYTHON": "off", "PATH": str(LOX.parent)}, 2),
+        ({"LOX_PYTHON": "lox"}, 2),
+        ({"LOX_PYTHON": str(RUST)}, 2),  # It would start itself for ever.
+    ]
+    (here / "lox").write_text("#!/bin/sh\necho planted\n")
+    (here / "lox").chmod(0o755)
+    for env, code in ways:
+        done = rust("check", ".", cwd=here, code=code, **env)
+        assert "planted" not in done.stdout and ("LOX_PYTHON" in done.stderr) == (code == 2), done
+
+
+def test_profile_of_compiled_rules(tmp_path: Path) -> None:
+    """The Python lox takes none either, so nobody should be told to install it."""
+    here = _mill(tmp_path / "mill").python
+    subprocess.run([LOX, "compile", ".", "--out", "flat"], cwd=here, check=True, capture_output=True)
+    (here / "zebra/rules").mkdir(parents=True)
+    shutil.copy(here / "schema.toml", here / "zebra")
+    shutil.copy(here / "flat/bin_fill.wasm", here / "zebra/rules")
+    why = "lox: lox profile takes rules in Python, and this folder has only compiled ones.\n"
+    for python in ("off", str(LOX)):
+        for line in (
+            "profile zebra",
+            "profile flat --map map.json",
+            "profile --map map.json zebra --share out.txt",
+            "profile --json --anonymous --map=map.json zebra",
+            "profile --anon --js -- zebra",
+            "--json profile zebra --share out.txt --key key.txt",
+        ):
+            done = rust(*line.split(), cwd=here, code=2, LOX_PYTHON=python)
+            assert done.stderr == why and "zebra" not in done.stdout, line
+            assert (why[5:-1] in done.stdout) == line.startswith("--json"), line
+        assert not (here / "out.txt").exists() and not (here / "key.txt").exists()
+    # A rule in Python, one word of help and a folder without rules are still for lox.
+    (here / "empty").mkdir()
+    for line in ("profile . --map map.json", "profile zebra --help", "help profile", "profile empty", "profile"):
+        assert "needs the Python lox" in rust(*line.split(), cwd=here, code=2, LOX_PYTHON="off").stderr, line
+    (here / "zebra/rules/other.py").write_text("")
+    assert "needs the Python lox" in rust("profile", "zebra", cwd=here, code=2, LOX_PYTHON="off").stderr
+    done = rust("profile", ".", "--map", "map.json", "--share", "out.txt", cwd=here, code=0, LOX_PYTHON=str(LOX))
+    assert "bin.fill" not in done.stdout and (here / "out.txt").is_file()
+
+
+def test_what_a_handed_over_lox_starts(tmp_path: Path) -> None:
+    """A rule file runs as Python, so it can start lox-rs, which hands over again."""
+    pair = _mill(tmp_path)
+    rule = pair.rust / "rules/bin_fill.py"
+    # The rule itself may only give names to values, but it can import.
+    (pair.rust / "starts.py").write_text(f"""import os, subprocess
+if "INNER" not in os.environ:
+    done = subprocess.run([{str(RUST)!r}, "layout", "."], capture_output=True)
+    done = subprocess.run([{str(RUST)!r}, "said", ".", "bin.fill"], env={{**os.environ, "INNER": "1"}}, capture_output=True)
+    open("inner.txt", "w").write(f"{{done.returncode}} {{done.stderr.decode()}}")
+""")
+    (pair.rust / "rules/bin_fill.wasm").unlink(missing_ok=True)
+    rule.write_text("import starts\n" + (pair.python / "rules/bin_fill.py").read_text())
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+    done = subprocess.run([RUST, "said", ".", "bin.fill"], cwd=pair.rust, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (pair.rust / "inner.txt").read_text().startswith("0 ")
+
+
+def test_explain_of_a_shared_id_is_handed_over(tmp_path: Path) -> None:
+    """The module beside a.ts says Pass, and the rule in Python has a finding."""
+    pair, modules, text = _limits(tmp_path)
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+
+    def same(line: str, code: int) -> str:
+        """Python answers for both, so not even a name differs."""
+        sides = ((LOX, pair.python), (RUST, pair.rust))
+        lox, other = (subprocess.run([p, *line.split()], cwd=c, env=env, capture_output=True) for p, c in sides)
+        assert (lox.returncode, lox.stdout, lox.stderr) == (other.returncode, other.stdout, other.stderr)
+        assert other.returncode == code, other.stderr
+        return (other.stdout + other.stderr).decode()
+
+    pair.write("rules/a.ts", FOREIGN.encode())
+    pair.write("rules/a.wasm", modules[900])
+    pair.write("rules/z.py", text[800].encode())
+    shares = "The id bin.fill is not clear because rules/a.wasm and rules/z.py share it."
+    for form in ("explain bin.fill/B . --map map.json", "--json explain bin.fill/B --map map.json"):
+        assert shares in same(form, 2)
+    # A left over module beside the source, and what judge suggests.
+    for side in (pair.python, pair.rust):
+        (side / "rules/a.ts").unlink()
+        (side / "rules/a.wasm").rename(side / "rules/z_old.wasm")
+    same("judge . --map map.json --text", 4)
+    old = "rules/z_old.wasm (bin.fill)"
+    said = same("explain bin.fill/B . --map map.json --text", 0)
+    assert "Finding" in said and f"Left out: {old}. This answer" in said
+    same("report . --map map.json --time now --out page.html", 4)
+    # A comment gives a source no id. Without its module nobody knows it.
+    pair.write("rules/bin_low.ts", b"// Stricter than `bin.fill`\n" + FOREIGN.replace("bin.fill", "bin.low").encode())
+    said = same("explain bin.fill/B . --map map.json --text", 0)
+    assert said.startswith("Finding") and said.count(f"Left out: rules/bin_low.ts (not compiled), {old}. This") == 1
+    assert '"files": [' in same("explain bin.fill/B . --map map.json --json", 0)
+    # Nor does an empty module say one, and it does not stop the rule in Python.
+    pair.write("rules/bin_low.wasm", b"")
+    named = f"Left out: rules/bin_low.ts (not compiled), rules/bin_low.wasm (no id), {old}. This answer"
+    assert named in same("explain bin.fill/B . --map map.json --text", 0)
+    # A rule in Python that does not load is named as well.
+    pair.write("rules/gone.py", b"import nothing_there\n")
+    done = subprocess.run(
+        [RUST, *"explain bin.fill/B . --map map.json --text".split()],
+        cwd=pair.rust,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    named = f"rules/bin_low.ts (not compiled), rules/bin_low.wasm (no id), rules/gone.py (not loaded), {old}. This"
+    assert done.returncode == 0 and f"Left out: {named}" in done.stdout
+    assert "rules/gone.py: left out: " in done.stderr
+
+
+@pytest.mark.parametrize("start", ["exec ", ""])
+def test_a_lox_that_starts_this_one_again(start: str, tmp_path: Path) -> None:
+    """It ran for ever, and without exec it took a new process each time."""
+    script = tmp_path / "bin/lox"
+    script.parent.mkdir()
+    script.write_text(f'#!/bin/sh\necho start >> {tmp_path}/log\n{start}{RUST} "$@"\n')
+    script.chmod(0o755)
+    for env in ({"LOX_PYTHON": "", "PATH": f"{script.parent}:{os.environ['PATH']}"}, {"LOX_PYTHON": str(script)}):
+        for line in (["check", "."], ["--json", "check", "."]):
+            (tmp_path / "log").unlink(missing_ok=True)
+            done = subprocess.run([RUST, *line], env={**os.environ, **env}, capture_output=True, text=True, timeout=20)
+            assert done.returncode == 2 and (tmp_path / "log").read_text() == "start\n"
+            assert done.stderr == f"lox: {script} starts lox-rs again, so it is not the Python lox.\n"
+            assert bool(done.stdout) == (line[0] == "--json")
+
+
 def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
     pair = _mill(tmp_path)
     subprocess.run([LOX, "compile", ".", "--out", "built"], cwd=pair.python, check=True, capture_output=True)
@@ -1277,11 +1467,14 @@ def test_every_command_of_lox_is_known(tmp_path: Path) -> None:
     page = Path("docs/rust-command.md").read_text()
     for name in console.COMMANDS:
         assert re.search(rf"^\| `{name}[ `]", page, re.MULTILINE), name
-        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True)
-        assert not done.returncode or f"lox-rs has no {name} yet. Run lox {name}." in done.stderr, done
-    line = [RUST, "shadow", "a", "b", "--map", "map.json"]
-    done = subprocess.run(line, cwd=tmp_path, capture_output=True, text=True)
-    assert done.returncode == 2 and done.stderr == "lox: lox-rs has no shadow yet. Run lox shadow.\n"
+        env = {**os.environ, "LOX_PYTHON": "off"}
+        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True, env=env)
+        assert not done.returncode or f"{name} needs the Python lox." in done.stderr, done
+    # The help and Tab have them all, those that are handed over as well.
+    told = rust("--text", "help", cwd=tmp_path, code=0).stdout
+    assert set(console.COMMANDS) <= set(re.findall(r"[a-z-]+", told))
+    offered = rust("__complete", "1", "", cwd=tmp_path, code=0, LOX_PYTHON=str(LOX)).stdout
+    assert set(console.COMMANDS) <= set(offered.split()), offered
 
 
 @pytest.mark.xdist_group("kept")
@@ -1296,19 +1489,159 @@ def test_help_version_and_completion(mill: Pair) -> None:
     assert asked["output"] == "Output: json (--json)" and "4 findings" in asked["help"]
     bare = rust(cwd=here, code=2, CLAUDECODE="1")
     assert not bare.stdout and "Usage" in bare.stderr
-    for shell in ("bash", "zsh", "fish"):
+    for shell in SHELLS:
         script = rust("completion", shell, cwd=here, code=0).stdout
-        assert "record-passes" in script and "replay" in script
+        assert str(RUST) in script
         assert json.loads(rust("--json", "completion", shell, cwd=here, code=0).stdout)["script"] == script
         if shutil.which(shell):
             subprocess.run([shell, "-n"], input=script, text=True, check=True)
-    ask = (
-        "source <(lox-rs completion bash); COMP_WORDS=(lox-rs judge --rec); COMP_CWORD=2; "
-        '$(complete -p lox-rs | sed "s/.*-F \\([^ ]*\\).*/\\1/") lox-rs --rec judge; echo "${COMPREPLY[@]}"'
-    )
-    env = {**os.environ, "PATH": f"{RUST.parent}:{os.environ['PATH']}"}
-    done = subprocess.run(["bash", "-c", ask], capture_output=True, text=True, env=env)
-    assert done.stdout == "--record-skips --record-passes\n", done
+
+
+def _asked(program: Path, folder: Path, words: list[str]) -> list[str]:
+    """What a shell gets for the last word. The script of fish names the helper."""
+    helper = _HELPERS.get(program)
+    if helper is None:
+        script = subprocess.check_output([program, "completion", "fish", "--text"], cwd=folder, text=True)
+        line = next(line for line in script.splitlines() if "(count $before)" in line)
+        helper = _HELPERS[program] = shlex.split(line.partition(" (count")[0])
+    done = subprocess.run([*helper, str(len(words)), *words], cwd=folder, capture_output=True, text=True)
+    assert done.returncode == 0 and not done.stderr, (words, done)
+    return done.stdout.splitlines()
+
+
+_HELPERS: dict[Path, list[str]] = {}
+
+
+@pytest.mark.xdist_group("park")
+def test_tab_offers_what_lox_offers(built: Pair, tmp_path: Path) -> None:
+    kept = next(file for file in KEPT if "gap" in file.name)
+    for side in (built.python, built.rust):
+        shutil.copy(kept, side / "tab.lox")
+        (side / "tab.json").write_text('{"findings":[{"key":"other.key/2"}],"tried":{"findings":[{"key":"a\\nb"}]}}')
+        (side / "tests/park/profiles").mkdir(exist_ok=True)
+        (side / "tests/park/profiles/winter.toml").touch()
+
+    def same(line: str) -> list[str]:
+        words = line.split(" ")
+        found = [_asked(program, side, words) for program, side in ((LOX, built.python), (RUST, built.rust))]
+        assert found[0] == found[1], line
+        return found[1]
+
+    commands = ("judge", "explain", "report", "replay", "layout", "describe", "types", "schema-change", "find")
+    for command in commands:
+        offered = [_asked(program, built.rust, [command, "--"]) for program in (LOX, RUST)]
+        if command == "report":  # Only lox publishes.
+            offered[0] = [one for one in offered[0] if one not in PUBLISHING]
+        assert offered[0] == offered[1] and "--help" in offered[1]
+        assert command in same(command[:3]) and command in same(f"help {command[:3]}")
+    for line, offer in [
+        ("-", "--version"),
+        ("--json ju", "judge"),
+        ("completion ", "zsh"),
+        ("find tests/park Pos", "Post"),
+        ("find tests/park Walk.k", "Walk.kerb"),
+        ("find tests/park text:", "text:contains"),
+        ("find tests/park required:", "required:link"),
+        ("find tests/park --any P", "Post"),
+        ("find tests/park Post --without ", "Walk.kerb"),
+        ("judge tests/park --jobs ", "auto"),
+        ("judge tests/park --profile ", "tests/park/profiles/winter.toml"),
+        ("explain --report tab.json ", "other.key/2"),
+        ("explain --report tab.json --js", "--json"),
+        ("explain --report nothing.json ", None),
+        ("find tests/park --words ", None),
+        ("judge tests/park --map ", None),
+        ("judge nothing ", None),
+        ("nonsense ", None),
+    ]:
+        found = same(line)
+        assert offer in found if offer else not found, (line, found)
+    keys = same("explain --report tab.lox ")
+    assert keys and all("/" in key for key in keys)
+    assert same(f"explain --report tab.lox {keys[0][:9]}")
+    # The schema counts. Nothing is compiled or run, and nothing is printed for damage.
+    for text in ("", "[", '{"findings":3}', '{"findings":[3,{}]}'):
+        (built.rust / "bad.json").write_text(text)
+        assert not any(_asked(RUST, built.rust, ["explain", "--report", "bad.json", ""]))
+    whole = kept.read_bytes()
+    for data in (b"", whole[:200], whole[:-200], whole.replace(b'"format":1', b'"format":7')):
+        (built.rust / "bad.lox").write_bytes(data)
+        _asked(RUST, built.rust, ["explain", "--report", "bad.lox", ""])
+    # Without a run the compiled rules are known, which lox does not offer.
+    shutil.copytree(built.rust / "tests/park/rules", tmp_path / "rules")
+    shutil.copy(PARK / "schema.toml", tmp_path)
+    assert "post.clear/" in _asked(RUST, tmp_path, ["explain", "post."])
+    # Bash hands over the pieces and replaces only the last one.
+    for words, expected in [
+        (["find", "tests/park", "required", ":", "l"], ["link"]),
+        (["find", "tests/park", "required", ":"], [one[9:] for one in same("find tests/park required:")]),
+    ]:
+        assert _asked(RUST, built.rust, words) == expected
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_press_of_tab(shell: str, tmp_path: Path) -> None:
+    """In a real line editor, with files, spaces and the pieces of bash."""
+    if not shutil.which(shell):
+        pytest.skip(f"{shell} unavailable")
+    here = tmp_path / "it's here"
+    here.mkdir()
+    program = here / "lox-rs"
+    shutil.copy(RUST, program)
+    (tmp_path / "rc").write_bytes(subprocess.check_output([program, "completion", shell, "--text"]))
+    shutil.copy(PARK / "schema.toml", here)
+    (here / "map-unique.json").touch()
+    (here / "winter map.json").touch()
+    (here / "profiles").mkdir()
+    (here / "profiles/first choice.toml").touch()
+    (here / "run.json").write_text('{"findings":[{"key":"room.near/P@Q%2F"}]}')
+    (here / "evil.json").write_text('{"findings":[{"key":"$(touch bad)/A"}]}')
+    presses = [
+        ("ju", ["judge"]),
+        ("schema-c", ["schema-change"]),
+        ("find . required:W", ["find", ".", "required:Walk.kerb"]),
+        ("judge --map map-uni", ["judge", "--map", "map-unique.json"]),
+        ("judge --map win", ["judge", "--map", "winter map.json"]),
+        ("judge --profile profiles/fi", ["judge", "--profile", "profiles/first choice.toml"]),
+        ("explain room", ["explain", "room.near/P@Q%2F"]),
+        ("explain room.near/P@", ["explain", "room.near/P@Q%2F"]),
+        ("explain --report evil.json ", ["explain", "--report", "evil.json", "$(touch bad)/A"]),
+    ]
+    if shell == "fish":
+        # Its editor wants a terminal that answers. It can say what Tab offers.
+        for line, words in presses:
+            ask = f"source {shlex.quote(str(tmp_path / 'rc'))}; complete -C {shlex.quote('lox-rs ' + line)}"
+            got = subprocess.check_output(["fish", "--no-config", "-c", ask], cwd=here, text=True).splitlines()
+            assert words[-1] in {re.sub(r"\\(.)", r"\1", one.partition("\t")[0]) for one in got}, (line, got)
+        return
+    parent, child = pty.openpty()
+    flags = ["--norc", "--noprofile"] if shell == "bash" else ["-f"]
+    env = {**os.environ, "TERM": "dumb", "HOME": str(tmp_path)}
+    with subprocess.Popen([shell, *flags, "-i"], cwd=here, stdin=child, stdout=child, stderr=child, env=env) as proc:
+        os.close(child)
+        try:
+
+            def until(needle: str) -> None:
+                seen, deadline = b"", time.monotonic() + 20
+                while needle.encode() not in seen:
+                    assert select.select([parent], [], [], max(0, deadline - time.monotonic()))[0], (needle, seen)
+                    seen += os.read(parent, 4096)
+
+            start = "autoload -Uz compinit; compinit -D; bindkey -e; " if shell == "zsh" else ""
+            start += 'lox-rs() { echo "ARGS-$#"; printf "<%s>" "$@"; echo; }; '
+            os.write(parent, (start + "source ../rc; echo READY-$((3+4))\n").encode())
+            until("READY-7")
+            for line, words in presses:
+                os.write(parent, f"lox-rs {line}\t\n".encode())
+                until("".join(f"<{word}>" for word in words))
+        finally:
+            os.close(parent)
+            proc.terminate()
+            try:
+                proc.wait(1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    assert not (here / "bad").exists()
 
 
 @pytest.mark.xdist_group("mill")

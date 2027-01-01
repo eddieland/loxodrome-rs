@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_rust_command import LOX, RUST, Pair
+from tests.test_rust_command import LOX, RUST, Pair, _asked
 
 pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("yard")]
 
@@ -138,6 +138,7 @@ def _map(*ids: str) -> bytes:
 def binary(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     assert RUST.is_file(), "Run make cli-bin first"
     with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_PYTHON", "off")
         patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
         yield
 
@@ -326,3 +327,35 @@ def test_find_and_schema_change_without_a_number(shed: Pair) -> None:
         shed.write(f"new{n}.toml", SCHEMA.replace(before, after).encode())
         for form in ("schema-change . {}", "schema-change . {} --json", "--json schema-change . {}"):
             assert shed.any(form.format(f"new{n}.toml")) in (0, 1), (after, "is no schema")
+
+
+def test_tab_offers_keys_without_a_number(shed: Pair) -> None:
+    def same(line: str) -> list[str]:
+        found = [_asked(program, side, line.split(" ")) for program, side in ((LOX, shed.python), (RUST, shed.rust))]
+        assert found[0] == found[1], line
+        return found[1]
+
+    for options in ("", "--report all.lox ", "--report all.json "):
+        found = same(f"explain {options}bin.")
+        assert {"bin.lid/B", "bin.pair/A@B", "bin.step/A", "bin.trial/B"} <= set(found)
+        assert "bin.lid/C" not in found  # Skipped, so there is nothing to look at.
+    for command in ("judge", "report"):
+        assert same(f"{command} --rec") == ["--record-passes", "--record-skips"]
+
+
+def test_sources_without_a_number_are_handed_over(yard: Pair) -> None:
+    env = {**os.environ, "LOX_PYTHON": str(LOX)}
+    for line, code in (
+        ("judge . --map map.json --record-skips", 4),
+        ("--json judge . --map map.json --record-skips --limit 2", 4),
+        ("judge . --map skips.json --record-skips --text", 0),
+        ("explain bin.lid/B . --map map.json", 0),
+        ("explain bin.pair/A@C . --map map.json --json", 0),
+        ("report . --map map.json --record-skips --time now --out page.html", 4),
+    ):
+        done = [
+            subprocess.run([program, *line.split()], cwd=yard.python, env=env, capture_output=True)
+            for program in (LOX, RUST)
+        ]
+        assert [run.returncode for run in done] == [code, code], (line, done)
+        assert done[0].stdout == done[1].stdout and done[0].stderr == done[1].stderr
