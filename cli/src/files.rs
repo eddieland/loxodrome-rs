@@ -7,6 +7,7 @@ use std::{fs, io};
 
 use loxodrome_digest::module::single_section;
 use loxodrome_host::Measures;
+use rule_compiler::command::rule_id;
 use serde_json::{Value, json};
 
 use crate::Failure;
@@ -49,6 +50,14 @@ impl Files {
     Ok(Self { modules, sources, all })
   }
 
+  /// The files that nobody can read, in a sentence.
+  pub fn unread(&self) -> Option<String> {
+    let dead = self.all.iter().filter(|file| read(file).is_none());
+    let dead: Vec<_> = dead.map(String::as_str).collect();
+    let it = if dead.len() == 1 { "it" } else { "them" };
+    (!dead.is_empty()).then(|| format!("Cannot read {}. Correct or remove {it}", dead.join(", ")))
+  }
+
   /// Say beside an answer what `unseen` names.
   pub fn left_out(&self, judged: &[(String, String)], asked: Option<&str>, chosen: bool) -> Option<Value> {
     let left = self.unseen(judged, asked, chosen);
@@ -87,10 +96,10 @@ impl Files {
     let ids: HashMap<_, _> = self.all.iter().map(|file| (file.clone(), id(file))).collect();
     let mut left = Vec::new();
     for file in self.all.iter().filter(|file| answer(file).is_none()) {
-      let Some(text) = read(file) else {
+      if read(file).is_none() {
         left.push((file, "cannot be read".to_owned()));
         continue;
-      };
+      }
       let forms = ["py", "rs", "ts", "wasm"].map(|ending| beside(file, ending));
       let own = forms.iter().find_map(|form| answer(form));
       let ending = Path::new(file).extension().unwrap_or_default().to_string_lossy();
@@ -101,14 +110,8 @@ impl Files {
           let mut speaking = forms.iter().filter_map(|form| ids.get(form)?.clone());
           speaking.find(|id| !id.is_empty())
         } else {
-          let quoted = |id: &&str| {
-            text
-              .windows(id.len() + 2)
-              .any(|part| part == format!("\"{id}\"").as_bytes())
-          };
-          own
-            .filter(|id| asked.is_none() && !id.is_empty() && quoted(id))
-            .map(str::to_owned)
+          let is_form = asked.is_none() && own.is_some_and(|id| !id.is_empty());
+          is_form.then(|| rule_id(file)).flatten()
         };
       }
       let is_other = |id: &str| asked.is_some_and(|asked| id != asked || chosen);

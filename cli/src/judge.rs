@@ -57,7 +57,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   if let Some(file) = &budgets {
     loxodrome_schema::budgets(file)?;
   }
-  let aside = folder.set_aside()?;
+  let aside = folder.set_aside();
   if keep.is_some() && !aside.is_empty() {
     let why = "Cannot keep an incomplete build. Correct the sources above first.";
     return Err(why.to_owned().into());

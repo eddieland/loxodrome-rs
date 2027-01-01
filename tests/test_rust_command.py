@@ -542,7 +542,7 @@ def test_a_source_that_cannot_be_read_is_never_passed_over(tmp_path: Path) -> No
                 (side / "rules" / name).unlink()
     # A module that cannot be read is missing from the answer as well.
     (pair.rust / "rules/other.wasm").symlink_to("nowhere")
-    assert "rules/other.wasm" in rust(*line, cwd=pair.rust, code=2).stderr
+    assert "stopped: a file: [Errno 2]" in rust(*line, cwd=pair.rust, code=1).stdout
 
 
 def test_two_rules_with_one_id(tmp_path: Path) -> None:

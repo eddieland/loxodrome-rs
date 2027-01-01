@@ -243,7 +243,7 @@ def _run(args: argparse.Namespace) -> int:
     args.step = "The schema was refused"
     schema = schema_at(use)
     args.step = "The rules could not be built"
-    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, _validate) if directory or multi else None
     modules = []
     sources = {}
     for file in files:
@@ -274,7 +274,7 @@ def _run(args: argparse.Namespace) -> int:
                 target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
                 _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
         except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
-            if not batch:
+            if not batch or (export and file.suffix != ".py"):
                 raise
             batch.errors[file] = str(error)
             continue
@@ -322,7 +322,7 @@ def _run(args: argparse.Namespace) -> int:
         return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
     assert rows is not None
     if multi:
-        assert table is not None
+        assert table is not None and batch is not None
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
         if args.record_skips:
@@ -330,8 +330,7 @@ def _run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, use, layout, rows, table, files, modules, flags, measures, sources)
-        assert batch
+            return write(args, use, layout, rows, table, batch, files, modules, flags, measures, sources)
         # Those set aside have their own words above. Whatever else is not judged is named here.
         built = [file for file in files if file not in batch.errors]
         judged = {file: batch.ids.get(file, "") for file in batch.errors}
