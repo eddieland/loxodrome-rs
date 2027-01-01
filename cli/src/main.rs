@@ -13,6 +13,7 @@ fn main() -> ExitCode {
   ExitCode::from(run(Outside {
     words: std::env::args_os().skip(1).collect(),
     env: &|name| std::env::var_os(name),
+    program: &std::env::current_exe,
     is_terminal: io::stdout().is_terminal(),
     stdout: &mut io::stdout(),
     stderr: &mut io::stderr(),

@@ -1,6 +1,5 @@
 //! `judge`: pass a folder of compiled rules to the host.
 
-use std::env::temp_dir;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -264,13 +263,7 @@ fn on_disk(env: Env, write: impl FnOnce(&File) -> io::Result<()>) -> Result<(Fil
 fn scratch(env: Env) -> Result<(PathBuf, File), String> {
   let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(env);
   let named = named.filter(|name| !name.is_empty()).map(PathBuf::from);
-  let usual = [
-    temp_dir(),
-    "/tmp".into(),
-    "/var/tmp".into(),
-    "/usr/tmp".into(),
-    ".".into(),
-  ];
+  let usual = ["/tmp".into(), "/var/tmp".into(), "/usr/tmp".into(), ".".into()];
   let mut why = None;
   for folder in named.chain(usual) {
     match new_file(&folder) {

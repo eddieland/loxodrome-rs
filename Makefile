@@ -226,8 +226,8 @@ lint-python: types measures
 
 .PHONY: test test-fast test-rust test-python
 test: check measures check-docs test-rust test-python test-command ## Test distances, the engine, the compiler, and the example in Python
-test-fast: ## Only the unit tests in Rust, to run on each save
-	cargo test -q --locked --features loxodrome-host/replay --lib
+test-fast: ## Only the unit tests in Rust and the contract of lox-rs, to run on each save
+	cargo test -q --locked --features loxodrome-host/replay --lib --test contract
 
 test-rust:
 	cargo test -q --locked --features loxodrome-host/replay --tests

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, io};
 
-use crate::outside::Env;
+use crate::outside::{Env, Outside};
 
 /// The full path of the Python `lox`, or `off`.
 pub const SETTING: &str = "LOX_PYTHON";
@@ -18,17 +18,17 @@ pub const HINT: &str = "Install lox on PATH, or give its full path in LOX_PYTHON
 
 /// The program to run. Never one from the folder of a project, which can come
 /// from elsewhere: a virtual environment counts once it is on PATH.
-pub fn program(outside: Env) -> Option<PathBuf> {
-  let found = choose(outside(SETTING), outside("PATH"))?;
+pub fn program(outside: &Outside) -> Option<PathBuf> {
+  let found = choose((outside.env)(SETTING), (outside.env)("PATH"))?;
   // A link with the name of lox could lead back here.
-  let own = env::current_exe().and_then(|own| own.canonicalize()).ok()?;
+  let own = (outside.program)().and_then(|own| own.canonicalize()).ok()?;
   (found.canonicalize().ok()? != own).then_some(found)
 }
 
 /// Whether the program that was started came back here, as a script with the
 /// name of `lox` can. It would do so for ever.
-pub fn is_back(outside: Env) -> bool {
-  outside(MARK).is_some()
+pub fn is_back(env: Env) -> bool {
+  env(MARK).is_some()
 }
 
 fn choose(setting: Option<OsString>, path: Option<OsString>) -> Option<PathBuf> {

@@ -148,7 +148,7 @@ fn folder_to_profile(words: &[String]) -> Option<&str> {
 fn dispatch(name: &str, given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result<Done, Failure> {
   if name == "completion" {
     let shell = given.get_one::<String>("shell").expect("clap requires a shell");
-    let script = complete::script(shell)?;
+    let script = complete::script(shell, &(outside.program)()?);
     return print_or(format, outside, script, |script| {
       [
         ("shell".to_owned(), shell.as_str().into()),
