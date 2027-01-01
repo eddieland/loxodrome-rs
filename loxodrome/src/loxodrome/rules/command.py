@@ -186,7 +186,15 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
-    shadow = commands.add_parser("shadow", help=COMMANDS["shadow"][0], description=COMMANDS["shadow"][0])
+    from loxodrome.rules.shadow.display import WORDS
+
+    shadow = commands.add_parser(
+        "shadow",
+        help=COMMANDS["shadow"][0],
+        description=COMMANDS["shadow"][0],
+        epilog=WORDS,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     shadow.add_argument("active", type=Path, metavar="ACTIVE", help="folder whose judgement sets the exit code")
     shadow.add_argument("candidate", type=Path, metavar="CANDIDATE", help="folder to try alongside it")
     shadow.add_argument("--map", required=True, type=Path, metavar="MAP", help="one JSON map for both folders")
@@ -265,7 +273,7 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
         )
     if name == "shadow":
         examples = "Examples with two trusted rule folders"
-        prefix = "Only the active judgement counts. Check both sides for gaps, stops and missing tables.\n"
+        prefix = f"{parser.epilog}\nOnly the active judgement sets the exit code.\n"
     if name == "watch":
         prefix = f"{parser.epilog}\nJSON writes one document per line for each save. Use --once for one answer.\n"
     if name == "find":

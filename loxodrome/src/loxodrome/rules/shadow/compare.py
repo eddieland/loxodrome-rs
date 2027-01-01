@@ -10,12 +10,18 @@ from urllib.parse import unquote
 Record = dict[str, Any]
 
 
-def compare(active: Record, candidate: Record) -> Record:
-    """Keep trials apart and never infer a pass from a missing answer."""
+def compare(active: Record, candidate: Record, *, measures: bool = True) -> Record:
+    """Keep trials apart and never infer a pass from a missing answer.
+
+    `measures` says whether both folders have the same modules of measurements.
+    """
     if active.get("problems") or candidate.get("problems"):
         return dict(changes=[], incomplete=True)
     changes: list[Record] = []
     incomplete = False
+    modules = [
+        {rule: build.get("module") for rule, build in side.get("builds", {}).items()} for side in (active, candidate)
+    ]
     for trial in (False, True):
         sides = [report.get("tried", {}) if trial else report for report in (active, candidate)]
         if any(
@@ -32,6 +38,11 @@ def compare(active: Record, candidate: Record) -> Record:
             before = before or stops[0].get(rule, [])
             after = after or stops[1].get(rule, [])
             change = _change(before, after)
+            # Of a second broken limit a report has only the name. One module says one thing of one map.
+            alone = not any(item.get("limit", {}).get("alternatives") for item in before)
+            built = measures and modules[0].get(rule) and modules[0][rule] == modules[1].get(rule)
+            if change == "same" and not (alone or built):
+                change = "review"
             if change == "review":
                 incomplete = True
             if change:

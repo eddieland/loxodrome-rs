@@ -48,9 +48,7 @@ To preserve everything needed to judge again, [keep the run](keep.md) and compar
 ## Try a candidate folder
 
 Run two trusted Python projects against one snapshot. Each build can
-generate kinds and apply Ruff fixes, just as on judge. Start where package
-imports begin. A project using `from kinds import Post` runs inside its own
-folder, so both can use the same names.
+generate kinds and apply Ruff fixes, just as on judge.
 
 ```sh
 lox shadow park candidate --map park.json --text
@@ -67,7 +65,21 @@ Use `--html FILE` (also `--out FILE`) for a printable offline page.
 Open a key to see the observations side by side, including pins and
 witnesses. The page can contain private map data.
 
+**Each side runs only its own files.** Shadow reads from the import of the
+kinds where the imports of a folder begin, and judges it there. So two folders
+with `from kinds import Post` can be anywhere. For a package such as
+`from example.park.kinds import Post` copy the folder above it, here `example/`.
+
+```sh
+mkdir new && cp -r example new/
+lox shadow example/park new/example/park --map park.json
+```
+
+A copy beside the original, such as `example/candidate/`, has to write its own
+name in all of its imports. Exit 2 names an import that still leads elsewhere.
+
 In `changes` look up the whole escaped `key` and the `trial` flag.
+[`lox help shadow`](command.md) explains each word.
 Each side gives the observations with their counts. A version bump alone
 leaves a finding `same`. A different reading, limit, reason or other evidence
 makes it `changed`. A candidate finding can be `new` even when both totals
@@ -76,8 +88,17 @@ the candidate decided about the same park. Nothing on the map moved.
 
 A `gap`, a `skipped` check or a `stopped` rule gives no pass. Look for
 `review` when a key disappears or repetitions cannot be paired safely.
+It also marks an equal finding that [may break a second limit](#which-limit-broke).
+A report has only the name of that limit, so its reading or value could differ.
+Only if both sides have the same compiled module is such a finding `same`.
 Identical pass groups take no line. Check both sides for missing tables,
 unmeasured rules and absent columns even when there are no keys to list.
+
+Use shadow while you change what rules say, to read what becomes of each
+finding. When the answers have to stay as they are, as after a rewrite, use the
+[script that compares two reports](rewrite-0.2.md#rewrite-one-rule). It gives
+exit 1 on any difference, also in the reading of a pass, and takes reports from
+another version or with a profile.
 
 ## Judge only some rows
 

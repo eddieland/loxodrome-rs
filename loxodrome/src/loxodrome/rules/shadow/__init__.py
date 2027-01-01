@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
-import re
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,8 +10,9 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 
-from .compare import Record, compare
+from .compare import compare
 from .display import lines
+from .side import judge
 
 
 def run(args: argparse.Namespace) -> int:
@@ -29,9 +26,13 @@ def run(args: argparse.Namespace) -> int:
     with TemporaryDirectory(prefix="lox_shadow_") as private:
         snapshot = Path(private).resolve() / "map.json"
         snapshot.write_bytes(rows)
-        active = _judge(args.active, snapshot, digest)
-        candidate = _judge(args.candidate, snapshot, digest)
-    result = compare(active, candidate)
+        active = judge(args.active, args.candidate, snapshot)
+        candidate = judge(args.candidate, args.active, snapshot)
+    measures = [
+        {file.name: file.read_bytes() for file in folder.glob("measures/*.wasm")}
+        for folder in (args.active, args.candidate)
+    ]
+    result = compare(active, candidate, measures=measures[0] == measures[1])
     result.update(active=active, candidate=candidate, map_digest=digest)
     status = int(active["cli"]["exit"])
     args.result = result
@@ -60,31 +61,3 @@ def _inputs(args: argparse.Namespace) -> Iterator[Path]:
     for folder in (args.active, args.candidate):
         for pattern in ("*.toml", "*.py", "rules/*.py", "rules/*.toml", "measures/*.wasm"):
             yield from folder.glob(pattern)
-
-
-def _judge(folder: Path, snapshot: Path, digest: str) -> Record:
-    # Separate interpreters isolate imports, in particular two projects
-    # that both use "from kinds import Post" and the same helper names.
-    if not (folder / "schema.toml").is_file():
-        raise SchemaError(f"{folder} has no schema.toml")
-    local = any(
-        re.search(rb"(?m)^\s*(?:from\s+kinds\s+import|import\s+kinds\b)", file.read_bytes())
-        for file in (folder / "rules").glob("*.py")
-    )
-    command = [sys.executable, "-m", "loxodrome.rules.command"]
-    flags = ["--json", "judge", "--record-passes", "--record-skips", f"--map={snapshot}", "--"]
-    child = subprocess.run(
-        [*command, *flags, "." if local else str(folder)], cwd=folder if local else None, stdout=subprocess.PIPE
-    )
-    if child.returncode == 130:
-        raise KeyboardInterrupt
-    try:
-        report: Record = json.loads(child.stdout)
-    except ValueError:
-        raise SchemaError(f"{folder}: judge gave no readable report (exit {child.returncode}).") from None
-    if child.returncode not in (0, 1, 3, 4) or "findings" not in report:
-        why = " ".join(issue["message"] for issue in report["cli"]["problems"])
-        raise SchemaError(f"{folder}: {why or 'judge gave no report'}")
-    if report.get("map_digest", digest) != digest:
-        raise SchemaError(f"{folder}: the map changed during judgement.")
-    return report

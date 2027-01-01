@@ -1,5 +1,10 @@
-"""Compare the park reports without compiling rules or starting a subprocess."""
+"""Compare reports of the park, then whole folders with the command."""
 
+import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -86,7 +91,7 @@ def test_active_exit_and_one_snapshot(
     source = tmp_path / "park.json"
     seen: list[bytes] = []
 
-    def judge(folder: Path, snapshot: Path, digest: str) -> dict[str, Any]:
+    def judge(folder: Path, other: Path, snapshot: Path) -> dict[str, Any]:
         seen.append(snapshot.read_bytes())
         source.write_bytes(b"changed")
         if folder == Path("park"):
@@ -99,7 +104,7 @@ def test_active_exit_and_one_snapshot(
             missing_tables=dict(net=["post.near"]),
         )
 
-    monkeypatch.setattr(shadow, "_judge", judge)
+    monkeypatch.setattr(shadow, "judge", judge)
     source.write_bytes(b"survey")
     assert command.run(["shadow", "park", "candidate", "--map", str(source)], "text", "--text") == 0
     text = capsys.readouterr().out
@@ -179,7 +184,179 @@ def test_offline_output_cannot_replace_candidate_settings(
     settings.write_text("max_gap_mm = 500")
     monkeypatch.chdir(tmp_path)
     empty = dict(cli=dict(exit=0, problems=[]), builds={}, findings=[], stopped=[], gaps=[])
-    monkeypatch.setattr(shadow, "_judge", lambda *args: empty)
+    monkeypatch.setattr(shadow, "judge", lambda *args: empty)
     args = ["shadow", "park", "candidate", "--map", str(source), "--html", str(settings)]
     assert command.run(args, "text", "--text") == 2
     assert "separate" in capsys.readouterr().err and settings.read_text() == "max_gap_mm = 500"
+
+
+TWO = dict(POST, limit=dict(POST["limit"], alternatives=["max_posts"]))
+
+
+def test_a_second_broken_limit_is_never_the_same_unseen() -> None:
+    from loxodrome.rules.shadow.display import label_for
+
+    builds = [{"post.near": dict(version=1, module=module)} for module in ("a1", "b2")]
+    active, candidate = (dict(findings=[TWO], builds=one) for one in builds)
+    result = compare(active, candidate)
+    [row] = result["changes"]
+    assert row["change"] == "review" and result["incomplete"]
+    assert "max_posts" in label_for(row["candidate"])
+    # The same module asks the same of the same map, unless a measurement of the folder differs.
+    assert compare(active, active)["changes"][0]["change"] == "same"
+    assert compare(active, active, measures=False)["changes"][0]["change"] == "review"
+
+
+def test_a_rejected_row_reads_as_judge_says_it() -> None:
+    from loxodrome.rules.shadow.display import label_for
+
+    said = "post row 2 was left out. It has null for id. Expected a text id."
+    row = dict(rule="schema.invalid_id", measured=0, unit="values", limit=dict(name="required", value=1), detail=said)
+    assert label_for([dict(row, state="finding", count=1)]) == said
+
+
+@pytest.mark.parametrize("ask", [["shadow", "--help"], ["help", "shadow"]])
+def test_help_explains_each_word(ask: list[str]) -> None:
+    text = lox(*ask)
+    for word in ("new", "changed", "same", "gone", "gap", "skipped", "stopped", "review", "incomplete"):
+        assert f"\n  {word} " in text, word
+
+
+def lox(*args: str, status: int = 0, folder: Path | None = None, **env: str) -> str:
+    """What the command prints on both streams."""
+    command = [str(Path(sys.executable).with_name("lox")), *args]
+    done = subprocess.run(
+        command, cwd=folder, env={**os.environ, **env}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    assert done.returncode == status, done.stdout
+    assert "Traceback" not in done.stdout
+    return done.stdout
+
+
+def shadow_json(*args: str, status: int = 4, folder: Path) -> dict[str, Any]:
+    """The comparison, which is the one line of JSON, and the page beside it."""
+    files = ("--map", "map.json", "--html", "page.html")
+    text = lox("shadow", *args, *files, "--json", status=status, folder=folder)
+    return dict(json.loads(next(line for line in text.splitlines() if line.startswith("{"))))
+
+
+@pytest.fixture
+def park(tmp_path: Path) -> Path:
+    """The playground of the examples as a package, with the map beside it."""
+    shutil.copytree("example/playground", tmp_path / "example/playground", ignore=shutil.ignore_patterns("kinds.*"))
+    shutil.copy("example/data/playground.json", tmp_path / "map.json")
+    return tmp_path
+
+
+def changes(result: dict[str, Any]) -> set[str]:
+    return {row["change"] for row in result["changes"]}
+
+
+def rename(folder: Path, old: str, new: str) -> None:
+    for file in [*folder.glob("rules/*.py"), *folder.glob("*.py")]:
+        file.write_text(file.read_text().replace(old, new))
+
+
+def test_a_copy_of_a_package_under_a_parent_of_its_own(park: Path) -> None:
+    shutil.copytree(park / "example", park / "two/example")
+    (park / "two/map.json").write_bytes((park / "map.json").read_bytes())
+    both = ["example/playground", "two/example/playground"]
+    assert changes(shadow_json(*both, folder=park)) == {"same", "gap"}
+    # Each runs its own helper, also from a folder that does not hold both.
+    words = park / "two/example/playground/words.py"
+    third = "    if swing.seats == 3:\n        return swing.length() / 6\n"
+    words.write_text(words.read_text().replace("    return swing", third + "    return swing"))
+    result = shadow_json("../example/playground", "example/playground", folder=park / "two")
+    assert changes(result) == {"changed", "gap"} and not result["candidate"]["stopped"]
+
+
+def test_a_copy_beside_the_original_never_runs_its_files(park: Path) -> None:
+    beside = park / "example/candidate"
+    shutil.copytree(park / "example/playground", beside)
+    both = ["shadow", "example/playground", "example/candidate", "--map", "map.json"]
+    text = lox(*both, status=2, folder=park)
+    assert "example/candidate imports example.playground.kinds, which is not its own" in text
+    rename(beside, "example.playground.kinds", "example.candidate.kinds")
+    text = lox(*both, status=2, folder=park)
+    assert "swing_room.py runs example.playground.words, which is outside example/candidate" in text
+    rename(beside, "example.playground", "example.candidate")
+    assert changes(shadow_json("example/playground", "example/candidate", folder=park)) == {"same", "gap"}
+
+
+def test_python_cannot_take_a_side_from_an_installed_project(park: Path) -> None:
+    shutil.copytree(park / "example", park / "two/example")
+    (park / "example/__init__.py").touch()
+    both = ["shadow", "example/playground", "two/example/playground", "--map", "map.json"]
+    text = lox(*both, status=2, folder=park, PYTHONPATH=str(park))
+    assert "two/example/playground: Python took example.playground" in text and "__init__.py" in text
+
+
+def test_a_candidate_that_does_not_load_shows_no_path_of_the_machine(park: Path) -> None:
+    shutil.copytree(park / "example", park / "two/example")
+    words = park / "two/example/playground/words.py"
+    both = ["example/playground", "two/example/playground"]
+    for line in ("LEFT = [1][2]", "LEFT = open(__file__ + '.no')", "import json; LEFT = json.loads('')"):
+        before = words.read_text()
+        words.write_text(f"{before}\n{line}\n")
+        result = shadow_json(*both, folder=park)
+        words.write_text(before)
+        [stop] = result["candidate"]["stopped"]
+        assert "does not load" in stop["why"]
+        for text in (json.dumps(result), (park / "page.html").read_text()):
+            for place in (park, sys.prefix, sys.base_prefix):
+                assert f"{place}/" not in text
+    (park / "map.json").write_text("{")
+    result = shadow_json(*both, status=3, folder=park)
+    assert "lox_shadow_" not in json.dumps(result) + (park / "page.html").read_text()
+
+
+POSTS = """crs = "OGC:CRS84"
+name = "park"
+version = 1
+kind.Post.about = "A post."
+kind.Post.geometry = { holds = "point", required = true, about = "Where it stands." }
+kind.Post.height_mm = { holds = "whole number", required = true, about = "Above the ground." }
+kind.Post.depth_mm = { holds = "whole number", required = true, about = "Below the ground." }
+"""
+SIZE = '''from kinds import Post
+from loxodrome.rules import AtMost, Drawn, Example, Length, Result, check, draw, fails, limit, mm, rule
+
+
+@rule("post.size", version=1, severity="error")
+def post_size(
+    post: Post,
+    max_height_mm: AtMost[Length] = limit(mm(500), round_to=mm(1), why="Reach"),
+    max_depth_mm: AtMost[Length] = limit(mm(300), round_to=mm(1), why="Rock"),
+) -> Result:
+    """A post is neither too high nor too deep."""
+    return check(mm(post.height_mm) <= max_height_mm, mm(post.depth_mm) <= max_depth_mm)
+
+
+def post(height: int, depth: int) -> Drawn:
+    """A post of an example."""
+    return draw(Post, "P", [(0, 0)], height_mm=height, depth_mm=depth)
+
+
+EXAMPLES = [
+    Example("At both limits", [post(500, 300)]),
+    Example("Too high", [post(501, 300)], fails("P", mm(501), at=(0, 0)).breaking("max_height_mm")),
+    Example("Too deep", [post(500, 301)], fails("P", mm(301), at=(0, 0)).breaking("max_depth_mm")),
+]
+'''
+
+
+def test_the_second_limit_of_a_candidate_can_be_lower(tmp_path: Path) -> None:
+    for name, source in dict(park=SIZE, copy=SIZE, lower=SIZE.replace("30", "20")).items():
+        (tmp_path / name / "rules").mkdir(parents=True)
+        (tmp_path / name / "schema.toml").write_text(POSTS)
+        (tmp_path / name / "rules/post_size.py").write_text(source)
+    posts = [dict(id="A", geometry=[0, 0], height_mm=600, depth_mm=400), dict(geometry=[0, 0])]
+    (tmp_path / "map.json").write_text(json.dumps(dict(crs="OGC:CRS84", post=posts)))
+    assert changes(shadow_json("park", "copy", folder=tmp_path)) == {"same"}
+    result = shadow_json("park", "lower", folder=tmp_path)
+    assert {row["key"]: row["change"] for row in result["changes"]} == {
+        "post.size/A": "review",
+        "schema.invalid_id/post/2@id": "same",
+    }
+    page = (tmp_path / "page.html").read_text()
+    assert "maybe also max_depth_mm, reading not in the report" in page and "post row 2 was left out" in page

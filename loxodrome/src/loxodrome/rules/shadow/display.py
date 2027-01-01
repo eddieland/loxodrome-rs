@@ -7,6 +7,20 @@ from collections.abc import Iterator
 
 from .compare import Record
 
+WORDS = """\
+Each line is a change, a key, then the active and the candidate side.
+  new      only the candidate has this finding
+  changed  both have it, with another reading, limit, severity or reason
+  same     both have it, with the same reading and limit
+  gone     the candidate passes what the active side found
+  gap      the candidate lacks a value and cannot decide
+  skipped  the candidate gives a reason not to compare
+  stopped  the rule of the candidate stopped or did not build
+  review   the reports cannot tell. A side has no record, the counts differ,
+           or a second limit broke, whose reading no report has
+What passes on both sides has no line.
+  incomplete  either side has a gap, skip, stop, missing table, or a review"""
+
 
 def lines(result: Record, status: int) -> Iterator[str]:
     """Show missing evidence even when neither rule produced a key."""
@@ -65,10 +79,14 @@ def _label(item: Record) -> str:
         about = f" ({item['about']})" if "about" in item else ""
         return f"{state} · {item['reason']}{about}{count}"
     where = " · no place" if item.get("no_place") else ""
+    if str(item.get("rule")).startswith("schema.") and "detail" in item:
+        return f"{item['detail']}{count}"
     if "measured" not in item:
         return f"{item.get('reason') or item.get('detail', state)}{where}{count}"
     limit = item["limit"]
     unit = f" {item['unit']}" if item["unit"] else ""
     bound = f"{item['bound']} bound " if "bound" in item else ""
     upper = f" to {limit['upper']['value']}" if "upper" in limit else ""
-    return f"{bound}{item['measured']}{unit} · {limit['name']} {limit['value']}{upper}{unit}{where}{count}"
+    others = ", ".join(limit.get("alternatives", []))
+    others = others and f" · maybe also {others}, reading not in the report"
+    return f"{bound}{item['measured']}{unit} · {limit['name']} {limit['value']}{upper}{unit}{others}{where}{count}"
