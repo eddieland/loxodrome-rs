@@ -84,6 +84,27 @@ class Files:
             why += " Compile Rust or TypeScript with make in a checkout."
         return {"files": list(map(str, left)), "why": why}
 
+    def unread_ids(self, judged: Mapping[Path, str]) -> dict[str, Any] | None:
+        """Say which sources in Python have an id that nobody can read beside a module that was judged.
+
+        `unseen` takes them for one rule. But the module can be an old one of a rule with a
+        new name. Nobody reads an id in Rust or TypeScript, where the module always says it.
+        """
+        answers = {_place(file): name for file, name in judged.items()}
+        found = [
+            str(file)
+            for file in self.all
+            if file.suffix == ".py"
+            and _place(file) not in answers
+            and answers.get(_place(file.with_suffix(MODULE)))
+            and _read(file) is not None
+            and core.rule_id(str(file)) is None
+        ]
+        if not found:
+            return None
+        why = f"Cannot read the id in {', '.join(found)}. This answer is from the module of the same name,"
+        return {"files": found, "why": why + " which could be an old build of another rule."}
+
     def unseen(
         self,
         judged: Mapping[Path, str],

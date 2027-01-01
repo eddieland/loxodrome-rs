@@ -211,7 +211,8 @@ def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     assert "net_tested.py (net.other)" in command(old, schema, status=2)
     # An id that nobody can read is no reason to stop. The module beside it has the same name.
     source.write_text('raise AssertionError("net.tested")')
-    assert "FITS  net.tested" in command(old, schema, status=0)
+    said = command(old, schema, status=0)
+    assert "FITS  net.tested" in said and "Warning · Cannot read the id in" in said and "net_tested.py" in said
     source.write_text(good)
     # It cannot tell whether these are rules that the change breaks.
     for name, why in (("gone.py", "cannot be read"), ("gone.ts", "cannot be read"), ("new.ts", "not compiled")):

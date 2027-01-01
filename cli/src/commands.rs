@@ -3,7 +3,7 @@
 use clap::{Arg, ArgAction, ArgGroup, Command, value_parser};
 
 /// Every command of the Python `lox`, in the order of its help.
-pub const NAMES: [&str; 20] = [
+pub const NAMES: [&str; 21] = [
   "init",
   "describe",
   "find",
@@ -14,6 +14,7 @@ pub const NAMES: [&str; 20] = [
   "fuzz",
   "profile",
   "judge",
+  "shadow",
   "explain",
   "report",
   "replay",
