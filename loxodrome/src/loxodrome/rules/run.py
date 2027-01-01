@@ -7,13 +7,13 @@ import math
 import operator
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
-from loxodrome.rules.load import Loaded
+from loxodrome.rules.load import Loaded, project
 from loxodrome.rules.measurement import Asked, Unknown, _near, edited, raise_fault
 from loxodrome.rules.quantities import Quantity, _checked_units, _rounds
 from loxodrome.rules.rule import (
@@ -526,6 +526,10 @@ class Judge:
     def _batch(
         self, things: list[int], *, selected: bool = False, record_passes: bool = False, record_skips: bool = False
     ) -> None:
+        with project(root=self.rule.root) if self.rule.root else nullcontext():
+            self._enter_batch(things, selected, record_passes, record_skips)
+
+    def _enter_batch(self, things: list[int], selected: bool, record_passes: bool, record_skips: bool) -> None:
         # A rejected selection has not started and must leave pending answers intact.
         if selected:
             self._require_map()

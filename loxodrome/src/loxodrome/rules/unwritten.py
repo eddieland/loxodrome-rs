@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import build, folder
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.files import Files
-from loxodrome.rules.load import Use, copied, declared_id, python_folder, schema_at
+from loxodrome.rules.load import Use, declared_id, project, python_folder, schema_at
 from loxodrome.rules.run import Map
 
 
@@ -93,8 +93,9 @@ class Unwritten:
                         shutil.copy2(item, copy)
                     elif not copy.exists():
                         copy.symlink_to(item)
-            copied(self.copied(self.project), self.project)
             os.chdir(self.copied(self.project))
+            with project():
+                return Use.collect(use, errors)
         return Use.collect(use, errors)
 
     def copied(self, path: Path) -> Path:
