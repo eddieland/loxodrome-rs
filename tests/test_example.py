@@ -235,7 +235,10 @@ def _some_park(pick: random.Random) -> dict[str, Any]:
 KINDS = ("corner", "net", "slide", "pit", "chute", "post")
 
 
-def test_any_edit_is_judged_like_a_new_map() -> None:
+def test_any_edit_is_judged_like_a_new_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only the maps differ. Read the settings of each rule once, not for each of its 600 judges.
+    sections = {one.rule.id: one.section(PARK.schema) for one in PARK.rules}
+    monkeypatch.setattr(Loaded, "section", lambda rule, schema: sections[rule.rule.id])
     pick = random.Random(1)
     found = 0
     for _ in range(300):
