@@ -11,7 +11,8 @@ use clap::parser::ValueSource;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use loxodrome_digest::digest;
-use loxodrome_host::judging::{Known, outcome};
+use loxodrome_host::command::request;
+use loxodrome_host::judging::{Request, outcome};
 use loxodrome_host::keep::Run;
 use loxodrome_host::{Recording, says};
 use serde_json::{Map, Value, json};
@@ -92,13 +93,13 @@ pub fn run(given: &ArgMatches, outside: &mut Outside) -> Result<Done, Failure> {
   }
   flags.extend(["--".to_owned(), folder.schema.clone(), map.clone()]);
   flags.extend(folder.left(&aside).cloned());
-  let known = Known {
+  let request = Request {
     layout: Some(folder.layout.clone()),
     failed: aside.clone(),
     map_digest: true,
-    ..Known::default()
+    ..request(flags)?
   };
-  let run = outcome(flags, known)?.into_report();
+  let run = outcome(request)?.into_report();
   let raw = fs::read(&map).map_err(|error| Failure::file(&error, &map))?;
   if run["map_digest"] != digest(&raw) {
     let why = "The map changed while it was being judged. Run the report again.";

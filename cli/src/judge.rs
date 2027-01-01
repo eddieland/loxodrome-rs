@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use loxodrome_host::Recording;
-use loxodrome_host::judging::{Known, outcome, spill_summary, workers};
+use loxodrome_host::command::request;
+use loxodrome_host::judging::{Request, outcome, spill_summary, workers};
 use loxodrome_host::keep::{Build, Input, Run, new_file, save_file};
 use serde_json::{Map, Value};
 
@@ -135,14 +136,15 @@ impl Call {
     flags.extend(["--", &self.folder.schema, &self.map]);
     flags.extend(self.folder.left(&self.aside).map(String::as_str));
     let is_judged = self.folder.rules().len() > self.aside.len();
-    let known = Known {
+    let flags = flags.into_iter().map(str::to_owned).collect();
+    let request = Request {
       layout: Some(self.folder.layout.clone()),
       failed: self.aside.clone(),
       // As from lox, which takes the digest along with those of the sources.
       map_digest: is_judged,
-      ..Known::default()
+      ..request(flags).map_err(Failure::Host)?
     };
-    let mut said = outcome(flags.into_iter().map(str::to_owned).collect(), known).map_err(Failure::Host)?;
+    let mut said = outcome(request).map_err(Failure::Host)?;
     let (status, hint) = (said.status(), said.hint());
     let mut spilled = None;
     let data = if !self.structured {
