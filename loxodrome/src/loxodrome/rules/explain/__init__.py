@@ -16,9 +16,9 @@ from urllib.parse import unquote
 
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import Files, module_id
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.left import left_out, module_id
-from loxodrome.rules.load import Use, declared_id, files, printed, shared
+from loxodrome.rules.load import Use, declared_id, printed, shared
 
 Record = dict[str, Any]
 
@@ -119,11 +119,13 @@ def explain(
         folder = use
         built, left = None, None
         if not selected.startswith("schema."):
+            table = Files(use)
             if rule is None or rule.suffix != ".wasm":
                 builds.stage(use, measures=make, partial=True)
                 folder = builds.root / use
-            built, loaded = _build(builds, use, selected, rule, make)
-            left = left_out(use, loaded, [selected] if built else [], selected, make=make)
+            built, loaded = _build(builds, use, table, selected, rule, make)
+            judged = {built[0]: selected} if built else {}
+            left = table.left_out(judged, loaded=loaded, asked=selected, chosen=bool(rule and built), make=make)
         layout = printed("layout", folder / "schema.toml")
         files["schema"] = _source(folder / "schema.toml", use / "schema.toml")
         if built:
@@ -159,6 +161,8 @@ def explain(
 
     result = judge(raw)
     result.update(format=1, key=key, map=str(rows), profile=str(profile) if profile else None)
+    if built:
+        result["file"] = str(built[0])
     if left:
         result["left_out"] = left
     if report and current:
@@ -245,8 +249,6 @@ def _source(path: Path, original: Path | None = None) -> Record:
 
 def _python(builds: Builds, use: Path) -> dict[Path, str]:
     """The ids of the rules in Python that load, and on standard error why others do not."""
-    if not files(use / "rules"):
-        return {}
     errors: dict[Path, str] = {}
     try:
         # Not there yet if the chosen rule is a module.
@@ -274,11 +276,11 @@ def _made(builds: Builds, file: Path) -> str | None:
 
 
 def _build(
-    builds: Builds, use: Path, selected: str, rule: Path | None, make: bool
+    builds: Builds, use: Path, table: Files, selected: str, rule: Path | None, make: bool
 ) -> tuple[tuple[Path, bytes] | None, dict[Path, str]]:
     """The rule with its module, and the ids of all files that were loaded to find it."""
-    taken = build.judged(use, make=make, allow_empty=bool(rule))
-    loaded = _python(builds, use)
+    taken = table.taken(make=make, empty=bool(rule))
+    loaded = _python(builds, use) if table.rules(".py", empty=True) else {}
     if rule:
         chosen = [rule if rule.suffix == ".wasm" else build._relative(rule)]
     else:

@@ -24,6 +24,7 @@ from typing import Any, override
 
 from loxodrome.rules import core, plain, settings
 from loxodrome.rules.errors import SchemaError, told
+from loxodrome.rules.files import Files
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.quantities import _checked_units, _rounds
 from loxodrome.rules.rule import Example, Judge, rules_in, section
@@ -227,7 +228,7 @@ class Use:
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
-        for file in files(folder / "rules"):
+        for file in sorted(Files(folder).rules(".py", empty=True)):
             if only is not None and only != file:
                 continue
             if errors is None or file not in errors:
@@ -296,11 +297,6 @@ def shared(ids: dict[Path, str]) -> dict[Path, str]:
             reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
             reasons.update(dict.fromkeys(group, reason))
     return reasons
-
-
-def files(folder: Path) -> list[Path]:
-    """The Python files of a folder, by name."""
-    return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
 
 
 def schema_at(folder: Path) -> Schema:

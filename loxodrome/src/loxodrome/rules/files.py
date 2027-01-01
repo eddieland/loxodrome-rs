@@ -1,0 +1,141 @@
+"""The one list of rules and modules in a folder, and what becomes of each file on it."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Mapping
+from os.path import realpath
+from pathlib import Path
+from typing import Any
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+
+SOURCES = (".py", ".rs", ".ts")
+MODULE = ".wasm"
+
+
+class Files:
+    """Every source and compiled module of `rules/`, listed once for a whole command.
+
+    A folder that cannot be read raises OSError. A link to nothing and a folder
+    with such a name are on the list, so whoever takes one has to say what is
+    wrong with it.
+    """
+
+    def __init__(self, use: Path) -> None:
+        self.folder = use / "rules"
+        self.inside = _listed(self.folder, (*SOURCES, MODULE))
+        #: Without rules/ the modules that lox compile --out wrote.
+        self.all = self.inside or _listed(use, (MODULE,))
+
+    def rules(self, *endings: str, empty: bool = False) -> list[Path]:
+        """One file per name in `rules/`, in this order of preference."""
+        by_name: dict[str, Path] = {}
+        for ending in endings or SOURCES:
+            for file in self.inside:
+                if file.name.endswith(ending):
+                    by_name.setdefault(file.stem, file)
+        if not by_name and not empty:
+            raise SchemaError(f"{self.folder} has no rules. Add a Python rule with settings")
+        return [by_name[name] for name in sorted(by_name)]
+
+    def taken(self, *, make: bool = False, empty: bool = False) -> dict[Path, Path]:
+        """The rules that judge takes, each with the file that says which rule it is.
+
+        A module says so for its Rust or TypeScript source, unless make builds that
+        again. Any other module is left over, as from a rule with a new name, and
+        counts only in a folder without sources.
+        """
+        sources = self.rules(empty=True)
+        if not sources:
+            return {file: file for file in self.rules(MODULE, empty=empty)}
+        found = {}
+        for file in sources:
+            module = file.with_suffix(MODULE)
+            found[file] = module if file.suffix != ".py" and not make and module.is_file() else file
+        return found
+
+    def left_out(
+        self,
+        judged: Mapping[Path, str],
+        *,
+        loaded: Mapping[Path, str] | None = None,
+        asked: str | None = None,
+        chosen: bool = False,
+        make: bool = False,
+    ) -> dict[str, Any] | None:
+        """Name every file beside the answer that is not one of these.
+
+        - one of those `judged`, by its path and whatever id another file has,
+        - the source or the compiled form of one that was judged, with the same name and id,
+        - no rule but measurements, or
+        - known to be another rule than the one that was `asked` for. If the person
+          has `chosen` a file for that id, the others with this id were not wanted.
+
+        What nobody can read is always named. `judged` and `loaded` give the id of
+        each file that the caller read. Modules are read here as well.
+        """
+        answers = {_place(file): name for file, name in judged.items()}
+        known = {**{_place(file): name for file, name in (loaded or {}).items()}, **answers}
+        ids = {file: known.get(_place(file)) for file in self.all}
+        ids.update({file: module_id(file) for file, name in ids.items() if name is None and file.suffix == MODULE})
+        left = {}
+        for file in self.all:
+            if _place(file) in answers:
+                continue
+            forms = [file.with_suffix(ending) for ending in (*SOURCES, MODULE)]
+            own = next((answers[_place(form)] for form in forms if _place(form) in answers), None)
+            name = ids[file]
+            try:
+                text = file.read_bytes()
+            except OSError:
+                left[file] = "cannot be read"
+                continue
+            if name is None and file.suffix in (".rs", ".ts"):
+                # Another form speaks for one that nobody built. With make the module can be an old one.
+                speaking = forms[:-1] if make else forms
+                name = next((ids[form] for form in speaking if ids.get(form)), None)
+            elif name is None and file.suffix == ".py" and asked is None and own and f'"{own}"'.encode() in text:
+                name = own
+            if name == "" or (name and (name == own or (asked is not None and (name != asked or chosen)))):
+                continue
+            left[file] = name or {".py": "not loaded", MODULE: "no id"}.get(file.suffix, "not compiled")
+        if not left:
+            return None
+        it, one = ("it", "it") if len(left) == 1 else ("them", "one")
+        why = f"Left out: {', '.join(f'{file} ({reason})' for file, reason in left.items())}."
+        why += f" This answer says nothing about {it}"
+        why += f", and {one} may be a rule with this id." if asked is not None else "."
+        if not make and "not compiled" in left.values():
+            why += " Compile Rust or TypeScript with make in a checkout."
+        return {"files": list(map(str, left)), "why": why}
+
+
+def module_id(file: Path) -> str | None:
+    """The id that a module says, or an empty one if it holds measurements. None if nobody can tell."""
+    try:
+        module = file.read_bytes()
+        if core.measures_in(module)[1]:
+            return ""
+        name = json.loads(core.rule_section(module))["rule"]["id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return name if isinstance(name, str) else None
+
+
+def _place(file: Path) -> Path:
+    # Without following the file itself. Two links to one target are two entries.
+    return Path(realpath(file.parent), file.name)
+
+
+def _listed(folder: Path, endings: tuple[str, ...]) -> list[Path]:
+    # Path.glob gives an empty answer for a folder that it may not read.
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        if folder.is_symlink():
+            raise
+        return []
+    return sorted(folder / name for name in names if name.endswith(endings) and name != "__init__.py")

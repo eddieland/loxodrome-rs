@@ -112,9 +112,6 @@ exit code.
   and on damaged files.
 - Slopes, areas and heights in [`tests/test_rust_units.py`](../tests/test_rust_units.py),
   on every map of the park, and `schema-change` to other units of a slope.
-- What is left out in [`tests/test_rust_left.py`](../tests/test_rust_left.py): each kind
-  of source beside each kind of module, in `explain` with and without `--rule`,
-  in `find` and in `report`.
 - `layout`, `describe` and `types` on six schemas.
 - Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
   which pass, fail with a reason or skip without a number, judge pairs and
@@ -132,6 +129,14 @@ folders at random, with links to nothing, folders named like files, names that
 sort in an unusual way and rules that share an id. It also makes command lines
 at random and compares how they end. `LOX_FOLDERS=400` runs more of them than
 the 24 of each kind in CI.
+
+[`tests/test_rust_left.py`](../tests/test_rust_left.py) puts each pair of 30
+kinds of entries into a folder, such as a source without its module, an old
+module and a link to nothing. For `judge`, `report`, `find` and `explain` in
+both programs it asks one question: is every file either judged or named, and
+no other one? What was judged it reads from the digests and the files in the
+answer. CI takes every ninth of the 465 folders, and `LOX_FOLDERS_SHARE=1` all
+of them.
 
 `lox` accepts modules in `rules/` for the four commands below, so both run
 in the same compiled park.
@@ -173,7 +178,6 @@ every other case the Python code is right.
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
 | A source in `rules/`, or a link to nothing with such a name | compiled, or set aside with exit 1 | refused with exit 2 | It needs Python, and without it the answer would lack a rule |
 | A Rust or TypeScript source in `rules/` for `judge` | builds it with `--make`, or refuses | refused with exit 2, even beside its module | The module can be an older build. `report` takes the module in both |
-| A module in `rules/` that cannot be read | named by `report` and `find`, left out by `schema-change` | refused with exit 2 | A missing rule can look like a pass. `explain` names it in both |
 | `explain --rule FILE.wasm` beside rules in Python | names those that do not load | names all of them in `left_out` | It cannot load any |
 | A folder with a hyphen in its name | `judge` refuses with exit 2 | judged | Python has to import the sources. `lox` too reads modules there |
 | Nobody reads the output, or the disk is full | 120, 1 or 2 | 1 | Python decides by the length of the text and `PYTHONUNBUFFERED`, and 120 is how its interpreter ends. Where the host writes, both give 1, or 2 for a report with `--spill`. No code is 0 |
@@ -341,7 +345,8 @@ nothing of it is built here.
 - **One function lists every folder**, in the order of the names. Rules sort
   by name without the ending, as in `lox`. A link to nothing counts as a file
   and stops the command, because the rest alone could look like a pass. Only
-  `explain` goes on and names it.
+  `explain` goes on and names it. A folder that cannot be read is an error, and
+  not an empty one.
 - **Two rules with one id are both set aside**, even if one is on trial, and
   the run cannot be kept. The host alone would judge the first. `report` does
   the same, and `explain` refuses such an id and names the files. Until 0.1.1
@@ -352,14 +357,12 @@ nothing of it is built here.
   a folder with sources is left over and does not count, so its key is that of
   an unknown rule. Name such a module with `--rule`. `lox report` still
   judges one that has an id of its own.
-- **An answer names every file that it says nothing about.** One function in
-  each program, [`left.py`](../loxodrome/src/loxodrome/rules/left.py) and
-  [`left.rs`](../cli/src/left.rs), begins with all sources and modules in
-  `rules/` as left out. A file comes off when it was loaded for this very
-  question and holds measurements, a rule that is answered, or with `explain`
-  another rule than the one asked for. A module speaks for the Rust or
-  TypeScript source of its name if it says an id. `explain`, `find` and
-  `report` put what is left into `left_out` and the text, with any options.
+- **An answer names every file that it says nothing about.** A command lists
+  `rules/` once, in [`files.py`](../loxodrome/src/loxodrome/rules/files.py) or
+  [`files.rs`](../cli/src/files.rs), takes its rules from that list and hands
+  back the files that its answer comes from. The same list then gives all the
+  others, but for [a few that it can account for](explain.md#left-out). It goes
+  by the file and never by the id, because another file can have the same id.
   Keys of the schema and kept runs read no `rules/`, so they have no list.
 - **Measurements for one rule lie in `measures/`.** `explain` in both programs
   ignores those in `rules/` beside `schema.toml`. `report` takes them.

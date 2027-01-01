@@ -10,10 +10,10 @@ from shlex import quote
 
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema
+from loxodrome.rules.files import Files
 from loxodrome.rules.find import alike, index, measurements, words
 from loxodrome.rules.find.uses import Use, dependencies, inventory
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.left import left_out
 
 _LIMITS = (
     "Possible uses include computed operands, drawing pins and ambiguous paths. No map or external profile was run."
@@ -86,9 +86,13 @@ def run(args: argparse.Namespace) -> int:
         reference = next((file.resolve() for file in options if file.is_file()), None)
         if not reference:
             raise SchemaError(f"no rule file {args.like}")
-    entries = list(index.sections(schema, reference))
-    ids = {file: section["rule"]["id"] for file, section in entries}
-    left = left_out(args.folder, ids, set(ids.values()))
+    table = Files(args.folder)
+    entries = list(index.sections(schema, reference, table))
+    searched = {file: section["rule"]["id"] for file, section in entries}
+    if reference:
+        # It was resolved above, and can be a link in this folder.
+        searched.update({file: searched[reference] for file in table.all if file.resolve() == reference})
+    left = table.left_out(searched)
     corpus = None
     draft = None
     if args.words or reference:

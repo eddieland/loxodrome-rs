@@ -149,6 +149,8 @@ measurement and rule digests.
 `--json` gives `format: 1`, `rules`, `measurements`, `unused` and `limitations`.
 If a file in `rules/` was not searched, `left_out` has its name in `files` and the reason in `why`,
 and the text ends with a warning. See [what is left out](explain.md#left-out).
+Where a source and its module lie side by side, the module is searched. A source in Python counts as
+searched if its text has the id of that module. This cannot tell whether the module is older.
 Each measurement has `name`, `signature`, `about`, `unit`, `kinds`, `source`
 and a rule id in `rule` (or `null`). Each rule hit has
 `id`, `title`, `file`, `line`, `reason`, `matches`, all `uses`, and where

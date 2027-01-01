@@ -550,15 +550,17 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
         pair.write("rules/z.ts", text.encode())
         for more in ("", " --rule rules/a.wasm"):
             said = pair.same(forms[0] + more + " --text", 0)
-            assert said.startswith("Pass") and said.count("Warning · Left out: rules/z.ts. This answer") == 1
+            assert (
+                said.startswith("Pass")
+                and said.count("Warning · Left out: rules/z.ts (not compiled). This answer") == 1
+            )
             pair.same(forms[1] + more, 0)
     pair.same(forms[0] + " --html page.html", 0)
     assert (pair.python / "page.html").read_bytes() == (pair.rust / "page.html").read_bytes()
     pair.write("rules/b.rs", b"")
     pair.write("rules/b.ts", b"")
-    assert "Left out: rules/b.rs, rules/b.ts, rules/z.ts. This answer says nothing about them" in pair.same(
-        forms[0] + " --text", 0
-    )
+    words = "Left out: rules/b.rs (not compiled), rules/b.ts (not compiled), rules/z.ts (not compiled). This answer"
+    assert words + " says nothing about them" in pair.same(forms[0] + " --text", 0)
     for side in (pair.python, pair.rust):
         (side / "rules/b.rs").unlink()
         (side / "rules/b.ts").unlink()
@@ -572,13 +574,13 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
     for data in broken.values():
         pair.write("rules/z.wasm", data)
         for form in (forms[0] + " --text", forms[0] + " --rule rules/a.wasm --text", forms[1]):
-            words = "Left out: rules/z.ts, rules/z.wasm. This answer"
+            words = "Left out: rules/z.ts (not compiled), rules/z.wasm (no id). This answer"
             assert words in pair.same(form, 0) or form.startswith("--json")
         for side in (pair.python, pair.rust):
             (side / "rules/a.ts").rename(side / "a.ts")
             (side / "rules/z.ts").rename(side / "z.ts")
         said = pair.same(forms[0] + " --text", 0)
-        assert said.startswith("Pass") and "Left out: rules/z.wasm. This answer" in said
+        assert said.startswith("Pass") and "Left out: rules/z.wasm (no id). This answer" in said
         for side in (pair.python, pair.rust):
             (side / "a.ts").rename(side / "rules/a.ts")
             (side / "z.ts").rename(side / "rules/z.ts")
@@ -587,32 +589,36 @@ def test_explain_counts_the_rules_that_judge_takes(tmp_path: Path) -> None:
         (side / "rules/z.ts").unlink()
         (side / "rules/z.ts").symlink_to("nowhere")
     said = pair.same(forms[0] + " --text", 0)
-    assert said.startswith("Pass") and said.count("Left out: rules/z.ts. This answer") == 1
+    assert said.startswith("Pass") and said.count("Left out: rules/z.ts (cannot be read). This answer") == 1
     pair.same(forms[1], 0)
     # A module that is a link to nothing is none either, and lox-rs cannot load a rule in Python.
     for side in (pair.python, pair.rust):
         (side / "rules/z.wasm").symlink_to("nowhere")
-    assert "Left out: rules/z.ts, rules/z.wasm. This answer" in pair.same(forms[0] + " --text", 0)
+    words = "Left out: rules/z.ts (cannot be read), rules/z.wasm (cannot be read). This answer"
+    assert words in pair.same(forms[0] + " --text", 0)
     for side in (pair.python, pair.rust):
         (side / "rules/z.wasm").unlink()
         (side / "rules/z.py").symlink_to("nowhere")
     line = f"{forms[0]} --rule rules/a.wasm --text".split()
     done = subprocess.run([LOX, *line], cwd=pair.python, capture_output=True, text=True)
-    assert "Left out: rules/z.py, rules/z.ts. This answer" in done.stdout
+    assert "Left out: rules/z.py (cannot be read), rules/z.ts (cannot be read). This answer" in done.stdout
     assert done.stdout == rust(*line, cwd=pair.rust, code=0).stdout
     assert "rules/z.py: lox-rs" in rust(*forms[0].split(), cwd=pair.rust, code=2).stderr
     pair.write("rules/fine.py", b"")
     said = rust(*line, cwd=pair.rust, code=0).stdout
-    assert "Left out: rules/fine.py, rules/z.py, rules/z.ts. This answer says nothing about them" in said
+    assert (
+        "Left out: rules/fine.py (not loaded), rules/z.py (cannot be read), rules/z.ts (cannot be read). This" in said
+    )
     for side in (pair.python, pair.rust):
         (side / "rules/z.py").unlink()
         (side / "rules/fine.py").unlink()
-    # Another module is left over, whatever its limit. Judge does not take it.
+    # Another module is left over, whatever its limit. Judge does not take it, and a pass would hide that.
     for side in (pair.python, pair.rust):
         (side / "rules/z.ts").unlink()
         (side / "rules/a.wasm").write_bytes(modules[800])
         (side / "rules/old.wasm").write_bytes(modules[900])
-    assert "Finding" in pair.same(forms[0] + " --text", 0)
+    said = pair.same(forms[0] + " --text", 0)
+    assert "Finding" in said and "Left out: rules/old.wasm (bin.fill). This answer" in said
     pair.same(forms[1], 0)
     # Without any source each module is a rule.
     for side in (pair.python, pair.rust):
@@ -1144,6 +1150,7 @@ def test_the_folder_that_compile_writes(tmp_path: Path) -> None:
         for form in (("explain",), ("--json", "explain")):
             line = (*form, key, "--map", str(pair.rust / "map.json"))
             flat = rust(*line, str(pair.python / "built"), cwd=pair.rust, code=0).stdout
+            flat = flat.replace(f"{pair.python}/built/", "rules/")
             assert flat == rust(*line, cwd=pair.rust, code=0).stdout
     assert "Finding" in rust("explain", "bin.fill/B", "built", "--map", "map.json", cwd=pair.python, code=0).stdout
 
@@ -1157,7 +1164,7 @@ def test_explain_reads_the_folder_that_compile_writes(built: Pair, tmp_path: Pat
     (flat / "schema.json").write_bytes(subprocess.check_output([RUST, "layout", "tests/park"], cwd=built.rust))
     for key in _keys(json.loads((built.rust / "run.json").read_text())):
         line = ("explain", key, "--map", "tests/park/three.json", "--json")
-        said = rust(*line, str(flat), cwd=built.rust, code=0).stdout
+        said = rust(*line, str(flat), cwd=built.rust, code=0).stdout.replace(f"{flat}/", "tests/park/rules/")
         assert said == rust(*line, "tests/park", cwd=built.rust, code=0).stdout, key
 
 
