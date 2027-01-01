@@ -211,6 +211,7 @@ mod tests {
       assert_eq!(asked.words, (words - words / THINGS) as u64);
     }
     assert_eq!(idle.clocks.len(), 3);
+    assert!(idle.clocks.iter().chain(&idle.entries).all(|&ms| ms > 0.0));
 
     // Same scale as the real calibration, with a preemption in one round.
     idle.forget();
