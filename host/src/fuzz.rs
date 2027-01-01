@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use crate::pieces::Pieces;
 use crate::{Rule, open_map, says};
 
+#[cfg(test)]
+mod tests;
+
 struct Subject {
   section: Value,
   workers: Pieces,

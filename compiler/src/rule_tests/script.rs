@@ -54,6 +54,7 @@ fn said() -> Value {
 fn compiled(body: Vec<Value>, said: &Value) -> Result<Vec<u8>, String> {
   let words = ["$at", "$first", "$found", "$maybe_at", "$maybe_at_end", "$or", "$round"];
   let mut imports: Vec<Value> = words.iter().map(|word| json!(["$typescript", word, word])).collect();
+  imports.push(json!(["$typescript", "$round", "%$round"]));
   imports.push(json!(["loxodrome.rules", "Measured", "Measured"]));
   imports.push(json!(["loxodrome.rules", "mm", "mm"]));
   imports.push(json!(["kinds", "Post", "Post"]));
@@ -257,4 +258,25 @@ fn what_a_rule_declares_reaches_its_module() {
   let mut all = said();
   all["version"] = Value::Null;
   assert!(compiled(measured(int(1)), &all).unwrap_err().ends_with("no version"));
+}
+
+#[test]
+fn a_typescript_count_guides_the_drawing_in_its_own_unit() {
+  let length = part("attribute", [name("post"), json!("lost")]);
+  let count = part("attribute", [length, json!("count")]);
+  let read = part("call", [count, json!([part("text", [json!("um")])]), json!([])]);
+  let twice = part("math", [json!("*"), int(2), read]);
+  let small = compare("<", call("%$round", vec![twice]), int(900000));
+  let mut body = vec![part("assign", [name("small"), small, Value::Null])];
+  body.extend(measured(int(1)));
+  let module = compiled(body, &said()).unwrap();
+  let sites = section(&module, "lox.literals").unwrap();
+  let target = &sites
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|n| n["count"] == 900000.)
+    .unwrap()["target"];
+  assert_eq!(target["unit"], "um");
+  assert_eq!(target["count"], 450000.);
 }

@@ -156,12 +156,12 @@ impl Body<'_, '_> {
     self.shared.left -= 1;
     Ok(match &value.kind {
       Kind::Int(number) => {
-        out.push(Op::Literal(at, *number as f64, None, self.constants > 0));
+        out.push(Op::Literal(at, *number as f64, None, self.constants > 0, None));
         out.push(Op::W(W::I64Const(*number)));
         Type::Int
       }
       Kind::Float(number) => {
-        out.push(Op::Literal(at, *number, None, self.constants > 0));
+        out.push(Op::Literal(at, *number, None, self.constants > 0, None));
         out.push(float(*number));
         Type::Float
       }
@@ -434,6 +434,7 @@ impl Body<'_, '_> {
       let mut right_kind = self.value(right, &mut right_ops)?;
       // A text that stands here is compared with what the other side can be.
       let before = if number == 0 { first } else { &rest[number - 1].1 };
+      self.guide(before, right, &mut left, &mut right_ops);
       for (kind, value) in [(&mut left_kind, before), (&mut right_kind, right)] {
         if let Kind::Text(text) = &value.kind {
           *kind = Type::Choice([text.clone()].into());
