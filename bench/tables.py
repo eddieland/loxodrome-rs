@@ -83,7 +83,7 @@ def direct(schema: Schema, name: str, data: Any) -> Map:
 
 def main(method: str, count: int, size: int) -> None:
     """Time input through a connected map, excluding generation and verification."""
-    name = method if method in ("post", "slide") else "swing"
+    name = {"post": "post", "batches": "post", "slide": "slide"}.get(method, "swing")
     schema = schema_at(Path("example/playground" if name == "swing" else "tests/park"))
     kind = next(i for i, k in enumerate(schema.kinds) if k.table == name)
     if method == "rows":
@@ -91,16 +91,19 @@ def main(method: str, count: int, size: int) -> None:
         Map.of_rows(schema, rows(1, size)).close()
     else:
         data = arrow(count, size, name)
+        if method == "batches":
+            # As a stream that sends each post in a record batch of its own.
+            data = type(data).from_batches(data.to_batches(max_chunksize=1))
         direct(schema, name, data.slice(0, 1)).close()
     start = perf_counter()
     if method == "rows":
         m = Map.of_rows(schema, data)
     elif method == "via":
         m = via_rows(schema, data)
-    elif method in ("direct", "post", "slide"):
+    elif method in ("direct", "post", "batches", "slide"):
         m = direct(schema, name, data)
     else:
-        raise ValueError("choose rows, via, direct, post or slide")
+        raise ValueError("choose rows, via, direct, post, batches or slide")
     elapsed = perf_counter() - start
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     assert not m.findings and len(core.things(kind)) == count

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import sys
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field, replace
 from numbers import Integral
 from pathlib import Path
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     from ._positions import Positions
 
 __all__ = ["Table", "open_map", "to_arrow", "kept_to_arrow"]
+
+# Convert the drawings of so many Arrow rows at a time.
+_BLOCK_ROWS = 8192
 
 
 @dataclass(frozen=True)
@@ -102,19 +105,28 @@ def open_map(schema: Schema, **tables: Any) -> Map:
 
     # A later table can still refuse an id or a column. Only convert
     # coordinates after every strict table has passed those checks.
+    # The engine asks for the blocks of one table in order.
+    cuts: dict[int, Iterator[Any]] = {}
+
     def draw(index: int, start: int = 0, count: int | None = None) -> Positions | None:
         data = drawings[index]
         if data is None:
             return None
+        batch = batches[index]
         if count is not None:
-            data = data.slice(start, count)
-        return _positions_of(batches[index], data, start, count)
+            if start == 0:
+                from ._arrow import blocks
+
+                cuts[index] = blocks(data, batch.table.geometry, count)
+            data = next(cuts[index])
+        return _positions_of(batch, data, start, count)
 
     if covers is not None:
         if rows is None:
             rows = {"crs": "OGC:CRS84"}
         rows["covers"] = covers
-    result = Map._from_tables(schema, batches, rows, recover, draw)
+    arrow = {i: _BLOCK_ROWS for i, data in enumerate(drawings) if data is not None and not isinstance(data, Mapping)}
+    result = Map._from_tables(schema, batches, rows, recover, draw, arrow)
     if isinstance(result, Map):
         return result
     target = next(iter(result["subjects"]), None)
@@ -171,7 +183,6 @@ class _Batch:
     integer_ids: list[bool]
     positions: Positions | None
     number: int
-    chunk_rows: int | None = None
     names: dict[str, str] = field(default_factory=dict)
     units: dict[str, str] = field(default_factory=dict)
     numbers: list[tuple[int, list[float]]] = field(default_factory=list)
@@ -342,8 +353,6 @@ def _read(
     # defers its drawings until the last header has been checked.
     if drawings is not None:
         drawings.append(data if drawing is not None else None)
-        if drawing is not None and not isinstance(data, Mapping):
-            batch.chunk_rows = 8192
     elif drawing is not None:
         batch.positions = _positions_of(batch, data)
     return batch

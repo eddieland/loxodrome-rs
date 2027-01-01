@@ -1,6 +1,6 @@
 """The core, as Python sees it: numbers in and numbers out. `engine/src/session.rs` says what each one does."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 WORDS_OF_CORE: int
@@ -159,7 +159,12 @@ def near_error() -> str | None: ...
 def open_map(schema: str, rows: str | None = None) -> int: ...
 def refresh_schema(previous: str, layout: str) -> bool: ...
 def open_tables(
-    schema: str, tables: Sequence[object], edit: str, recover: bool, draw: Callable[[int], object]
+    schema: str,
+    tables: Sequence[object],
+    edit: str,
+    recover: bool,
+    draw: Callable[..., object],
+    blocks: Mapping[int, int] | None = None,
 ) -> tuple[int, str | None]: ...
 def load_tables(tables: Sequence[object]) -> None: ...
 def table_sources(tables: Sequence[object]) -> None: ...

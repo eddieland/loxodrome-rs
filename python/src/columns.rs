@@ -44,8 +44,6 @@ pub(crate) struct Columns {
   prefix_bytes: u8,
   integer_ids: Vec<bool>,
   positions: Option<Positions>,
-  #[pyo3(default)]
-  chunk_rows: Option<usize>,
   numbers: Vec<(usize, Vec<f64>)>,
   texts: Vec<TextColumn>,
   links: Vec<LinkColumn>,
@@ -115,11 +113,13 @@ pub(crate) fn check_source_ids(schema: &Schema, tables: &[Columns]) -> Result<()
 }
 
 // Borrow ids and cell values while checking the table headers. Only the
-// current table needs a native copy of its coordinate buffers.
+// current table needs a native copy of its coordinate buffers. `blocks` holds
+// the most rows to draw at once, for the tables that can be cut.
 pub(crate) fn load(
   py: Python<'_>,
   map: Map,
   tables: &mut [Columns],
+  blocks: &BTreeMap<usize, usize>,
   mut draw: impl FnMut(usize, Option<std::ops::Range<usize>>) -> Result<Option<Positions>, String>,
 ) -> Result<Map, String> {
   // Several batches can declare the same table. Its source columns
@@ -150,16 +150,15 @@ pub(crate) fn load(
         return Err(format!("{} has no column {name}.", map.schema.table(table.number)));
       }
     }
-    let size = table.chunk_rows.unwrap_or(usize::MAX);
     let (batch, positions) = table.header()?;
-    buffers.push((batch.ids.len(), positions, size));
+    buffers.push((batch.ids.len(), positions));
     headers.push(batch);
   }
   let mut map = map.with_table_chunks(
     headers,
-    |index| buffers[index].2,
+    |index| blocks.get(&index).copied().unwrap_or(usize::MAX),
     |index, rows| {
-      let (count, positions, _) = buffers[index];
+      let (count, positions) = buffers[index];
       let length = rows.len();
       let current = draw(index, (length != count).then_some(rows))?;
       match current.as_ref().or(positions) {

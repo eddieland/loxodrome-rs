@@ -68,6 +68,49 @@ def test_posts_past_the_first_8192_rows_keep_their_own_places() -> None:
                 assert (core.place_lon_ndeg(place), core.place_lat_ndeg(place)) == (i * 1000, -i * 1000)
 
 
+def test_a_chunk_for_each_row_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.ext import _arrow
+
+    class Unsliced:
+        """Slicing a table walks all chunks before the cut, again for each block."""
+
+        def __init__(self, data: Any) -> None:
+            self.data = data
+
+        def __getattr__(self, name: str) -> Any:
+            assert name != "slice", "cut the whole table once for each block"
+            return getattr(self.data, name)
+
+        def __getitem__(self, name: str) -> Any:
+            return self.data[name]
+
+    as_table = _arrow.as_table
+    monkeypatch.setattr(_arrow, "as_table", lambda *args: Unsliced(as_table(*args)))
+    xy = pa.struct([pa.field(name, pa.float64(), nullable=False) for name in "xy"])
+    data = _native("point", pa.array([(i / 1e6, 0.0) for i in range(8194)], type=xy))
+    single = pa.Table.from_batches(data.to_batches(max_chunksize=1))
+    assert single["geometry"].num_chunks == 8194
+    with closing(open_map(schema, post=single)) as on:
+        assert not on.findings
+        assert [core.place_lon_ndeg(core.place_on(i, 0)) for i in range(8194)] == [i * 1000 for i in range(8194)]
+
+
+@pytest.mark.parametrize("lengths", [[7], [3, 3, 1], [1] * 7, [0, 5, 0, 2, 0], [4, 3], [2, 5]])
+def test_blocks_keep_every_row_and_the_declarations(lengths: list[int]) -> None:
+    from loxodrome.ext._arrow import blocks
+
+    rows = pa.array(range(sum(lengths)))
+    starts = [sum(lengths[:i]) for i in range(len(lengths))]
+    column = pa.chunked_array([rows.slice(at, n) for at, n in zip(starts, lengths)], type=rows.type)
+    layout = pa.schema([pa.field("n", rows.type, metadata={"unit": "m"})], metadata={"geo": "{}"})
+    data = pa.Table.from_arrays([column], schema=layout)
+    for size in range(1, 9):
+        cut = list(blocks(data, "n", size))
+        assert [len(one) for one in cut] == [min(size, 7 - at) for at in range(0, 7, size)]
+        assert [n for one in cut for n in one["n"].to_pylist()] == list(range(7))
+        assert all(one.schema.equals(layout, check_metadata=True) for one in cut)
+
+
 _LINE = [(0.0, 0.0), (0.00001, 0.0)]
 _RING = [(0.0, 0.0), (0.00001, 0.0), (0.0, 0.00001), (0.0, 0.0)]
 

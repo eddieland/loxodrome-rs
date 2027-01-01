@@ -42,6 +42,8 @@ mod _loxodrome_rs {
 /// shelves.
 #[pymodule(submodule)]
 mod rules {
+  use std::collections::BTreeMap;
+
   use loxodrome_digest::json;
   use loxodrome_engine::map::{Map, Thing};
   use loxodrome_engine::schema::Schema;
@@ -371,13 +373,17 @@ mod rules {
     // before extraction and check the destination again when publishing.
     let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
     let mut tables = super::columns::extract(tables, &schema)?;
-    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_, _| Ok(None))))
-      .map_err(PyValueError::new_err)
+    with(|session| {
+      session.try_load(|map| super::columns::load(py, map, &mut tables, &BTreeMap::new(), |_, _| Ok(None)))
+    })
+    .map_err(PyValueError::new_err)
   }
 
   /// Check a new table map in isolation. A strict row refusal returns the
   /// first finding for the adapter to name its original column and row.
+  /// For a table in `blocks`, `draw` gets at most so many rows at a time.
   #[pyfunction]
+  #[pyo3(signature = (schema, tables, edit, recover, draw, blocks=None))]
   fn open_tables(
     py: Python<'_>,
     schema: &str,
@@ -385,6 +391,7 @@ mod rules {
     edit: &str,
     recover: bool,
     draw: &Bound<'_, PyAny>,
+    blocks: Option<BTreeMap<usize, usize>>,
   ) -> PyResult<(i32, Option<String>)> {
     super::columns::check_sources(&tables)?;
     let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
@@ -402,7 +409,7 @@ mod rules {
           String::new()
         })
       };
-      map = super::columns::load(py, map, &mut tables, read)
+      map = super::columns::load(py, map, &mut tables, &blocks.unwrap_or_default(), read)
         .map_err(|why| failure.unwrap_or_else(|| PyValueError::new_err(why)))?;
     }
     if !edit.is_empty() {

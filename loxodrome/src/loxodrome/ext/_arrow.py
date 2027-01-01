@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from collections.abc import Iterator
 from importlib import import_module
 from typing import Any
 
@@ -221,6 +222,31 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
         return data[key].to_pylist(), unit.decode() if unit is not None else None
     except UnicodeDecodeError as e:
         raise SchemaError(f"{name}.{key}: invalid UTF-8: {e}") from None
+
+
+def blocks(data: Any, name: str, size: int) -> Iterator[Any]:
+    """Cut one column into tables of `size` rows, with a shorter last one.
+
+    Table.slice walks all chunks before the cut. With a chunk for each row
+    that takes time by the square of their number. Here each is read once.
+    """
+    column = data[name]
+    schema = pa.schema([data.schema.field(name)], metadata=data.schema.metadata)
+    parts: list[Any] = []
+    missing = size
+    for chunk in column.iterchunks():
+        first = 0
+        while first < len(chunk):
+            whole = first == 0 and len(chunk) <= missing
+            part = chunk if whole else chunk.slice(first, missing)
+            first += len(part)
+            missing -= len(part)
+            parts.append(part)
+            if missing == 0:
+                yield pa.Table.from_arrays([pa.chunked_array(parts, type=column.type)], schema=schema)
+                parts, missing = [], size
+    if parts:
+        yield pa.Table.from_arrays([pa.chunked_array(parts, type=column.type)], schema=schema)
 
 
 def geometry(data: Any, kind: type[Thing], table: Table, offset: int = 0) -> Positions:
