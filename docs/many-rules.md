@@ -62,6 +62,23 @@ Use `make module rule=example/playground/rules/swing_room.rs` for one implementa
 Changing languages or requesting branch coverage needs a matching module.
 Changing only a map or a run profile reuses the build. The host still judges the new inputs.
 
+The [build tests](../tests/test_build_cache.py) change one input at a time.
+They count calls even when the compiler would produce identical bytes.
+
+| Edit in the playground | What needs a build |
+| --- | --- |
+| Save a rule or its settings, even with the old length and timestamp | That rule and any rules importing the changed source |
+| Change a helper, including one used for examples | Rules using that helper |
+| Edit the schema or install a new measurement edition | Rules in that folder |
+| Replace the compiler, change a tool version or edit a shared crate | Rules using that toolchain |
+| Damage a module, its stamp or its dependency list | That module |
+| Move a swing on the map or change a limit in the run profile | None |
+
+For Rust and TypeScript, use the checkout’s `module`, `modules`, `try` and
+`judge` targets. They check the inputs before running the build recipes.
+The [language benchmark](../bench/languages.py) checks that one edit to an
+independent rule in a hundred leaves 99 modules untouched.
+
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local
 `--json` stream one result at a time. The new envelope collects the reports
