@@ -130,6 +130,25 @@ fn short_edges_after_many_long_ones_still_reach_the_drawn_end() {
 }
 
 #[test]
+fn the_true_end_of_many_edges_is_the_last_vertex() {
+  let mut map = open();
+  let plan: Vec<_> = (0..=10_000).map(|i| json!([i % 2 * 130_000_000, 0, null])).collect();
+  edit(
+    &mut map,
+    &json!({"crs":"OGC:CRS84","line":[{"id":"a","plan":plan}]}).to_string(),
+  )
+  .unwrap();
+  judge(map);
+  // All edges have this length. Their plain sum loses 27 micrometres.
+  let end = 10_000. * length_before(0, place_on(0, 1));
+  assert!(end - line_length(0) > 27.);
+  for after in [line_length(0), end, end + 0.9] {
+    assert_eq!(length_before(0, place_along(0, after)), line_length(0));
+  }
+  assert_eq!(place_along(0, end + 1.1), -2);
+}
+
+#[test]
 fn it_goes_there_and_back() {
   let zigzag: Vec<[f64; 2]> = (0..50)
     .map(|at| [f64::from(at) * 7.3, f64::from(at % 3) * 2.1])

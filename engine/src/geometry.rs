@@ -27,6 +27,15 @@ fn lengths_m(map: &Map, line: Thing) -> impl Iterator<Item = f64> {
   map.ecef(line).windows(2).map(|edge| chord_m(edge[0], edge[1]))
 }
 
+/// Neumaier's sum. Its error does not grow with the number of edges.
+fn exact_m(lengths: impl Iterator<Item = f64>) -> f64 {
+  let (sum, lost) = lengths.fold((0.0_f64, 0.0), |(sum, lost), one| {
+    let next = sum + one;
+    (next, lost + (sum.max(one) - next + sum.min(one)))
+  });
+  sum + lost
+}
+
 #[doc = include_str!("docs/geometry-place_along.md")]
 pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>> {
   let last = map.ecef(line).len().checked_sub(1).ok_or(TooShort(line))?;
@@ -58,7 +67,11 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   if left_um == 0.0 {
     return Ok(Some(Place::vertex(map, line, last)));
   }
-  let index = snapped.or_else(|| (left_um <= Space::ROUNDING_UM).then_some(last));
+  // The plain sum of many edges can end before the line does. Keep it, since
+  // length_um gives the same, and take the rest of the line for its end.
+  let is_beyond = |end_m: f64| after_um - end_m * 1e6 > Space::ROUNDING_UM;
+  let is_end = || !is_beyond(before_m) || !is_beyond(exact_m(lengths_m(map, line)));
+  let index = snapped.or_else(|| is_end().then_some(last));
   Ok(index.map(|index| Place::vertex(map, line, index)))
 }
 
