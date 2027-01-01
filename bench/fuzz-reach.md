@@ -4,7 +4,7 @@ Each pair compares a Python park rule returning `Measured` with a plain check th
 Seeds 1–5, up to 64 maps each. Cells show seeds with a disagreement and the first map in parentheses.
 The first seven pairs also run as a [Rust test](../host/src/fuzz/tests.rs).
 
-| Comparison and change | Main (aba3fbed) | With targets |
+| Comparison and change | Main (5c4a1286) | With targets |
 | --- | ---: | ---: |
 | Chute length in mm / 10, < 80 → < 81 | 0 | 5 (13) |
 | Twice the slide length in mm, < 900 → < 901 | 0 | 5 (13) |
