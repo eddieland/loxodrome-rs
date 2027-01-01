@@ -370,6 +370,9 @@ pub struct Columns {
   missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
+  /// A kept map has no values for a row that was left out. Without them an
+  /// edit could revive an empty row, or clear a finding.
+  reopened_without: Option<String>,
   /// Where everything lies, once somebody asks.
   tree: OnceLock<Tree>,
 }
@@ -722,8 +725,10 @@ impl Map {
   ///
   /// # Errors
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
-  /// before changing the map.
+  /// before changing the map. Refuses a map from [`Self::from_snapshot`]
+  /// that left out a row.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
+    self.check_editable()?;
     let replaced = self.checked_ids(batch)?;
     // As in a JSON edit, recheck wrong-kind links against the new targets.
     // Retire all earlier claims on each replaced id only after validation.
@@ -737,6 +742,15 @@ impl Map {
     }
     drop(replaced);
     Ok(self.add_checked(batch, 0))
+  }
+
+  // Both ways to add or replace rows ask this before they change anything.
+  pub(crate) fn check_editable(&self) -> Result<(), String> {
+    self.reopened_without.as_ref().map_or(Ok(()), |id| {
+      Err(format!(
+        "Cannot edit this reopened map. It left out {id:?} and has no values for it. Open the original map and edit that."
+      ))
+    })
   }
 
   // Whole table loads check every batch before changing any of them.

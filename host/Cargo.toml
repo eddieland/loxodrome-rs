@@ -28,6 +28,10 @@ loxodrome-schema = { path = "../schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
 
+# Wasmtime has it too. Tells whose the cache folder is.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["process"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 

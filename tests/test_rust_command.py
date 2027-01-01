@@ -12,11 +12,13 @@ import shutil
 import subprocess
 import sys
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from struct import pack
 from typing import Any
 
 import pytest
+from loxodrome import console
 from loxodrome.rules import core
 
 from tests.test_pairs import LOOP, ONCE, PAIR
@@ -119,6 +121,13 @@ def _built(text: bytes) -> bytes:
     text = RUFF.sub(b"", text)
     text = re.sub(rb',\s*"source": ?"[0-9a-f]{16}"(?=\s*\})', b"", text)
     return re.sub(rb"(?:target/try/(?:tests/park/)?|(?:tests/park/)?rules/)(\w+\.wasm)", rb"MODULES/\1", text)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def own_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LOX_MODULE_CACHE", str(tmp_path_factory.mktemp("code") / "modules"))
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -376,6 +385,98 @@ def test_no_command_looks_into_a_flat_schema(tmp_path: Path) -> None:
     # Python writes the layout first and names that.
     assert python.stderr.replace("target/try/schema.json", "schema.toml") == other.stderr
     assert not (pair.python / "page.html").exists() and not (pair.rust / "page.html").exists()
+
+
+def test_the_cache_of_compiled_modules(tmp_path: Path) -> None:
+    """Both commands use it, and no state of it changes a byte of the answer."""
+    pair = _mill(tmp_path / "mill")
+    folder = tmp_path / "code/modules"
+    judge = "judge . --map map.json --json"
+
+    def entries() -> dict[str, bytes]:
+        return {file.name: file.read_bytes() for file in folder.iterdir()}
+
+    without = pair.same(judge, 4, LOX_MODULE_CACHE="off")
+    assert not folder.parent.exists()
+    assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+    whole = entries()
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert whole and all((folder / name).stat().st_mode & 0o777 == 0o600 for name in whole)
+    assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+    assert entries() == whole
+    for change in (lambda data: data[:-1] + bytes([data[-1] ^ 1]), lambda data: data[:99], lambda data: b""):
+        for name, data in whole.items():
+            (folder / name).write_bytes(change(data))
+        assert pair.same(judge, 4, LOX_MODULE_CACHE=str(folder)) == without
+        assert entries().keys() == whole.keys() and all(map(len, entries().values()))
+    # Another limit is another module, so the old one is not asked.
+    rule = pair.python / "rules/bin_fill.py"
+    higher = rule.read_text().replace("mm(800), round_to", "mm(801), round_to").replace('"B", mm(801)', '"B", mm(802)')
+    higher = higher.replace('"B", [(0, 0)], level=mm(801)', '"B", [(0, 0)], level=mm(802)')
+    assert higher.count("mm(802)") == 2
+    rule.write_text(higher)
+    pair.build()
+    assert json.loads(pair.same(judge, 0, LOX_MODULE_CACHE=str(folder)))["findings"] == []
+    # Somebody else could write there.
+    shutil.rmtree(folder)
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    pair.same(judge, 0, LOX_MODULE_CACHE=str(folder))
+    assert not list(folder.iterdir())
+
+
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_the_cache_leaves_the_files_of_others(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here, folder = mill.python if program is LOX else mill.rust, tmp_path / "mine"
+    folder.mkdir(mode=0o700)
+    line = [str(program), "judge", "--map", "map.json", "--json"]
+    env = {**os.environ, "LOX_MODULE_CACHE": str(folder)}
+    subprocess.run([*line, "--keep", str(folder / "saved.lox")], cwd=here, env=env, capture_output=True)
+    names = ["saved.lox", "old.part", "large.lox", "0123456789abcdef.lox"]
+    for name in names[1:]:
+        (folder / name).write_bytes(b"mine")
+        (folder / name).chmod(0o600)
+    # More than the cache may hold. The file has a hole in place of the bytes.
+    os.truncate(folder / "large.lox", 65 << 20)
+    before = {name: (folder / name).stat().st_size for name in names}
+    for name in names:
+        os.utime(folder / name, (0, 0))
+    left = folder / "0123456789abcdef.1-2.part"
+    left.touch(mode=0o600)
+    os.utime(left, (0, 0))
+    for entry in folder.glob("*.lox"):
+        if entry.name not in names:
+            entry.unlink()
+    assert subprocess.run(line, cwd=here, env=env, capture_output=True).returncode == 4
+    assert {name: (folder / name).stat().st_size for name in names} == before
+    assert not left.exists() and len(list(folder.iterdir())) > len(names)
+
+
+@pytest.mark.parametrize("program", [LOX, RUST], ids=["lox", "lox-rs"])
+def test_a_cache_that_cannot_be_written(program: Path, mill: Pair, tmp_path: Path) -> None:
+    here = mill.python if program is LOX else mill.rust
+
+    def judge(before: str, folder: str) -> tuple[int, bytes, bytes]:
+        line = f'{before}; exec "$@"'
+        words = ["bash", "-c", line, "bash", str(program), "judge", "--map", "map.json", "--json"]
+        done = subprocess.run(words, cwd=here, env={**os.environ, "LOX_MODULE_CACHE": folder}, capture_output=True)
+        # The type checker of lox has a cache of its own, which complains.
+        return done.returncode, done.stdout, b"" if program is LOX else done.stderr
+
+    without = judge("true", "off")
+    assert without[0] == 4
+    # Neither may a larger file end the process, nor may a full disk stop it.
+    assert judge("ulimit -f 8", str(tmp_path / "small")) == without
+    assert not list((tmp_path / "small").iterdir())
+    pipes = tmp_path / "pipes"
+    assert judge("true", str(pipes)) == without
+    for entry in list(pipes.iterdir()):
+        entry.unlink()
+        os.mkfifo(entry, 0o600)
+    assert judge("true", str(pipes)) == without
+    (tmp_path / "file").touch()
+    for folder in (tmp_path / "file", tmp_path / "file/inside", Path("/proc/none")):
+        assert judge("true", str(folder)) == without
 
 
 @pytest.mark.xdist_group("mill")
@@ -1160,6 +1261,27 @@ def test_explain_reads_the_folder_that_compile_writes(built: Pair, tmp_path: Pat
         line = ("explain", key, "--map", "tests/park/three.json", "--json")
         said = rust(*line, str(flat), cwd=built.rust, code=0).stdout.replace(f"{flat}/", "tests/park/rules/")
         assert said == rust(*line, "tests/park", cwd=built.rust, code=0).stdout, key
+
+
+def test_every_command_of_lox_is_known(tmp_path: Path) -> None:
+    """A new command of lox fails here until lox-rs has it on its lists, and does not become an unknown one."""
+
+    def listed(file: str, name: str) -> list[str]:
+        found = re.search(rf"const {name}: \[&str; \d+\] = \[(.*?)\];", Path(file).read_text(), re.DOTALL)
+        assert found, name
+        return re.findall(r'"([^"]+)"', found[1])
+
+    assert listed("cli/src/commands.rs", "NAMES") == [*console.COMMANDS]
+    assert set(listed("cli/src/format.rs", "LOCAL_JSON")) == console._LOCAL_JSON
+    assert set(listed("cli/src/format.rs", "FILE_OUTPUT")) == console._FILE_OUTPUT
+    page = Path("docs/rust-command.md").read_text()
+    for name in console.COMMANDS:
+        assert re.search(rf"^\| `{name}[ `]", page, re.MULTILINE), name
+        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True)
+        assert not done.returncode or f"lox-rs has no {name} yet. Run lox {name}." in done.stderr, done
+    line = [RUST, "shadow", "a", "b", "--map", "map.json"]
+    done = subprocess.run(line, cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 2 and done.stderr == "lox: lox-rs has no shadow yet. Run lox shadow.\n"
 
 
 @pytest.mark.xdist_group("kept")
