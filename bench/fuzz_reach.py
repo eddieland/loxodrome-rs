@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -108,8 +110,11 @@ def rust(park: Path, kind: str, test: str) -> bytes:
         (park / "kinds.rs").write_bytes(subprocess.check_output([tool, "rust", schema]))
         manifest = (park / "Cargo.toml").read_text().split("[build-dependencies]")[0]
         manifest = manifest.replace("../../rust", str(Path("rust").resolve()))
-        profiles = Path("Cargo.toml").read_text().split("[profile.release]")[1]
-        (park / "Cargo.toml").write_text(manifest + "\n[workspace]\n[profile.release]" + profiles)
+        root = Path("Cargo.toml").read_text()
+        for field, value in tomllib.loads(root)["workspace"]["package"].items():
+            manifest = manifest.replace(f"{field}.workspace = true", f"{field} = {json.dumps(value)}")
+        profiles = root[root.index("[profile.release]") :]
+        (park / "Cargo.toml").write_text(manifest + "\n[workspace]\n" + profiles)
         (park / "Cargo.lock").write_bytes(Path("Cargo.lock").read_bytes())
         (park / "lib.rs").write_text("pub mod kinds; pub mod rules { loxodrome_rules::rules!(probe); }")
         (park / "build.rs").write_text("fn main() {}")
