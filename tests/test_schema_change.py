@@ -204,15 +204,16 @@ def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     schema = old / "schema.toml"
     edit = schema.read_text() + '\n[kind.Lamp]\nabout = "A light."\n'
     assert compare(old, edit)["net.tested"]["status"] == "FITS"
-    # It cannot tell whether these are rules that the change breaks.
+    # Another id that can be read is another rule, and the change may break it.
     source = old / "rules/net_tested.py"
     good = source.read_text()
     source.write_text(good.replace("net.tested", "net.other"))
     assert "net_tested.py (net.other)" in command(old, schema, status=2)
-    # An error that only speaks of the rule is none.
+    # An id that nobody can read is no reason to stop. The module beside it has the same name.
     source.write_text('raise AssertionError("net.tested")')
-    assert "net_tested.py (not loaded)" in command(old, schema, status=2)
+    assert "FITS  net.tested" in command(old, schema, status=0)
     source.write_text(good)
+    # It cannot tell whether these are rules that the change breaks.
     for name, why in (("gone.py", "cannot be read"), ("gone.ts", "cannot be read"), ("new.ts", "not compiled")):
         file = old / "rules" / name
         file.write_text("") if why == "not compiled" else file.symlink_to("nowhere")
