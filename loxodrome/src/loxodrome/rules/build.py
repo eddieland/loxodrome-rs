@@ -14,8 +14,6 @@ import sys
 import tomllib
 import zlib
 from collections.abc import Callable, Mapping
-from contextlib import suppress
-from importlib.machinery import PathFinder
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -518,15 +516,7 @@ def _validate(
             print(NEAREST, file=sys.stderr)
         return checked.returncode
     config = Path(__file__).with_name("rule.toml")
-    # Resolve the same binary as python -m ruff once for both steps.
-    # Keep the launcher's diagnostics when a local module shadows Ruff.
-    ruff = [*run, "ruff"]
-    if not PathFinder.find_spec("ruff", [os.getcwd()]):
-        with suppress(ImportError):
-            from ruff import find_ruff_bin
-
-            ruff = [find_ruff_bin()]
-    ruff.extend(["--config", str(config)])
+    ruff = [*run, "ruff", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
     if run_ruff is _rewrite:
         print(
