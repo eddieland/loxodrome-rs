@@ -183,7 +183,9 @@ as in the [tether rule](../tests/plain/rules/post_tether.py).
 
 ## Judge a pair
 
-Use `each=pairs(…)` when the answer belongs to two neighbours that no link joins.
+Use `each=pairs(…)` when two things belong together because they are near each
+other. It judges all of them within the distance, also those that a link joins.
+Use `each=Frame.posts` when the link decides, however far apart its two ends are.
 
 ```python
 from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule

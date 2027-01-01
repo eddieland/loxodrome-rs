@@ -722,6 +722,9 @@ def _judged(judge: Judge, each: Any, kinds: list[Any] | None = None) -> tuple[ty
         own = [one for one in vars(first).values() if isinstance(one, Property)]
         joins = [one for one in own if one.links and one.type is kinds[1]]
         link = f": `each={joins[0]!r}`" if len(joins) == 1 else ", such as `each=Slide.ladders`"
+        if isinstance(each, Property) and (turned := each.reverse_of):
+            ends = f"the {turned.owner.__name__} first, then the {turned.type.__name__}"
+            link = f". {each!r} is turned around. Take {ends}, and write each={turned!r} on @rule"
         raise SchemaError(f"{named} takes two things, so say which link joins them{link}")
     if first is not each.owner:
         raise SchemaError(f"{each!r} begins at a {each.owner.__name__}, and {named} takes a {first.__name__} first")
