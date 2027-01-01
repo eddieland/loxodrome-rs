@@ -80,6 +80,16 @@ For Rust and TypeScript, use the checkout’s `module`, `modules`, `try` and
 The [language benchmark](../bench/languages.py) checks that one edit to an
 independent rule in a hundred leaves 99 modules untouched.
 
+| `lox compile --make` of 100 rules, in seconds | Python | Rust | TypeScript |
+| --- | ---: | ---: | ---: |
+| Unchanged, `f1583e9` | 0.99 | 120 | 65 |
+| Unchanged, now | 1.05 | 0.33 | 0.41 |
+| One edit, `f1583e9` | 1.01 | 123 | 62 |
+| One edit, now | 1.04 | 1.96 | 0.69 |
+
+These are medians on four CPUs, both versions in turns. Python has seven runs
+of each. Rust and TypeScript have two of the old version and six of the new.
+
 `try` closes the map after each rule. It also finishes that rule's thread
 to free the slots kept for earlier drawings. Text and the original local
 `--json` stream one result at a time. The new envelope collects the reports
