@@ -8,6 +8,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** For the real path of each file of the user, from where to where the lists, tables and sets stand that its constants hold: `constants`. */
 export const written = new Map();
 
+/** For the real path of a file what `plain` said of it before. */
+export const sources = new Map();
+/** A script without its types. They become spaces, so each line keeps its number. */
+export const plain = (path) => sources.get(path) ?? stripTypeScriptTypes(readFileSync(path, "utf8"));
+
 const stays = "what a constant at the top of a file holds stays as it is written, because the compiled rule has it like that. "
   + "Change a copy, such as `[...list]`";
 /** The compiler reads a constant as it is written. So nothing may change it, whatever name it goes by. */
@@ -41,13 +46,12 @@ export function scripts(core, prepare) {
       if (name === "core") return { url: `data:text/javascript,${encodeURIComponent(core)}`, shortCircuit: true };
       return next(name, context);
     },
-    // Types become spaces, so each line keeps its number.
     load(url, context, next) {
       if (!url.endsWith(".ts")) return next(url, context);
       const path = fileURLToPath(url);
       // Without its places nothing would keep its constants as they are.
       if (written.size && !written.has(path) && url !== lox) throw new Error(`nobody looked at the types of ${path}`);
-      let source = stripTypeScriptTypes(readFileSync(path, "utf8"));
+      let source = plain(path);
       for (const [start, end] of (written.get(path) ?? []).toReversed()) {
         source = `${source.slice(0, start)}_still(${source.slice(start, end)})${source.slice(end)}`;
       }

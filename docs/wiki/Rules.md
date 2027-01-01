@@ -9,7 +9,8 @@ Run `lox upgrade FOLDER` to preview [repairs](https://github.com/eddieland/loxod
 and add `--write` to apply them.
 
 [Build a folder together](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md)
-to reuse unchanged Python modules and see which files failed.
+to reuse unchanged modules and see which files failed. In a checkout, `make judge`
+also reuses [[Rust and TypeScript]] builds.
 
 ## Where does a finding get its position?
 

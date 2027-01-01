@@ -13,7 +13,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Run the functions as Python | 220 ms, 133.2 MiB peak RSS | — | — |
 | First build of one rule | 0.54 s | 1.19 s | 2.69 s |
 | Rebuild after a text edit | 0.56 s | 1.36 s | 2.47 s |
-| Rebuild 100 unchanged rules | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
+| Rebuild 100 unchanged rules at `954d37f` | 0.9–2.4 s, all reused | 89–147.5 s, all rebuilt | 166–169.7 s, all rebuilt |
 | Build tools | [Python wheel](packages.md#wheels) | Checkout, Cargo, Node and pnpm | Checkout, Cargo and Wasm target |
 | `for` and `while` | Both | Both, including `for…of` | Both |
 | Transform a list | List comprehension | `map(x => …)` | Iterator, `map`, `collect` |
@@ -28,7 +28,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Standard library | `from math import sqrt`, clear refusal for `sin` | `Math.sqrt`, clear refusal for `Math.sin` | `sqrt` and `sin` |
 | Call a [custom measurement](geometry.md#measurements-for-all-three) | `sand` | `sand` | `sand` |
 | Call an installed package | Vague refusal for `packaging.version` | Clear refusal for `typescript/path` | `itoa` |
-| `lox check` | Runs examples as Python, then type checks and compiles | Schema only | Schema only |
+| `lox check` | Runs examples as Python, then type checks and compiles | Use `make try` | Use `make try` |
 | `try` | `lox try` | `make try` | `make try` |
 | [Watch](watch.md) | Examples and map changes | Same | Same |
 | [Fuzz](fuzz.md) | Branches and source numbers | Same | Branches, no source numbers |
@@ -40,7 +40,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 
 The original run used a Linux x86-64 cloud machine with an Intel Xeon Platinum 8573C, a four-CPU quota and 16 GiB. Times are medians of five. Judging times are rounded to the nearest 10 ms. The ranges for 100 unchanged rules span the original and review medians. The [6,144 things](../bench/maps.mjs) gave 5,045 findings, 1,180 gaps and 5,858 passes in every run.
 
-**The compiled rules take about the same time to judge.** The order changes from run to run. Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. Searches, drawings and the number of findings can change the timings.
+**The compiled rules take about the same time to judge.** The order changes from run to run. In the original comparison Python reused all 100 unchanged modules. TypeScript and Rust each rebuilt every one. The [folder builder](many-rules.md#what-changed) now reuses modules in all three languages. Searches, drawings and the number of findings can change the timings.
 
 <details>
 <summary>Rules, clocks and build conditions</summary>
@@ -100,7 +100,7 @@ For a minimum of 3, rounding 2.5 in the rule gives a finding in Python (2) and a
 
 ## Trying an edit
 
-`lox check` can exit successfully with **zero rules** in a Rust or TypeScript folder. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples, reports branch coverage and tries the map. Only Python and TypeScript gave `fuzz` a number from the source to vary.
+`lox check` checks Python. If the folder has only Rust or TypeScript rules, it reports that it checked no rules and exits 1. Use `make try rule=example/playground/rules/swing_room.ts` or give the `.rs` file. It builds, checks examples, reports branch coverage and tries the map. Only Python and TypeScript gave `fuzz` a number from the source to vary.
 
 With matching filenames `lox find` takes Wasm first, then Python, Rust and TypeScript. For `explain`, select a file explicitly. All three traced `swing.room/by-the-gate` to the seat count and the length in the helper. Rust can inline a call.
 

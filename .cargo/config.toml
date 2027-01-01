@@ -1,0 +1,6 @@
+# Compare what is in the sources, not when they were saved. A restored timestamp must not hide an edit.
+[unstable]
+checksum-freshness = true
+
+[build]
+fingerprint = "content"
