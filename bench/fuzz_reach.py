@@ -259,9 +259,10 @@ def main() -> None:
             form = language[0] if language else "py"
             ext = "py" if form == "plain" else form
             modules = []
-            file = PARK / "rules" / ("probe.rs" if ext == "rs" else f"probe_{i}.{ext}")
-            source = builds.root / file
-            for value in (wrong, right):
+            # The Python loader checks that an imported rule still matches its source.
+            files = [PARK / "rules" / ("probe.rs" if ext == "rs" else f"probe_{i}_{j}.{ext}") for j in range(2)]
+            for file, value in zip(files, (wrong, right), strict=True):
+                source = builds.root / file
                 test = expression.format(value)
                 if form != "plain":
                     source.with_suffix(".toml").write_text('severity = "error"\nmax_hits = 0\nwhy = "Check the park"\n')
@@ -275,7 +276,7 @@ def main() -> None:
             times = []
             outcomes = set()
             for _ in range(max(7, args.repeat) if right == wrong else args.repeat):
-                search = Search(layout, modules, measures, {}, file.name, options)
+                search = Search(layout, modules, measures, {}, files[0].name, options)
                 hit, tried, ms = trial(search, right == wrong)
                 times.append(ms)
                 outcomes.add((hit, tried))
