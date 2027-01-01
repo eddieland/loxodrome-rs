@@ -201,8 +201,13 @@ def test_validation_setup_failure(garden: Path, failure: str) -> None:
         assert calls.read_text().splitlines() == ["call"]
 
 
+@pytest.mark.parametrize("colour", ["", "FORCE_COLOR", "CLICOLOR_FORCE"])
 @pytest.mark.parametrize("problem", ["helper", "formatter", "lint"])
-def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
+def test_validation_follows_the_bad_source(
+    garden: Path, problem: str, colour: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("FORCE_COLOR", "CLICOLOR_FORCE"):
+        monkeypatch.setenv(name, "1") if name == colour else monkeypatch.delenv(name, raising=False)
     path = garden / "rules/b.py"
     if problem == "helper":
         (garden / "helper.py").write_text("def incomplete(\n")
@@ -219,7 +224,7 @@ def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
     report = judge_both(garden)
     assert list(report["builds"]) == ["swing.a", "swing.c"]
     [stopped] = report["stopped"]
-    assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"]
+    assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"] and "\x1b" not in stopped["why"]
     assert report["findings"] and report["passed"] and report["gaps"]
 
 

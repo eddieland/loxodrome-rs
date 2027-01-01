@@ -48,5 +48,5 @@ def rust_command(pytestconfig: pytest.Config) -> None:
 @pytest.fixture(autouse=True)
 def default_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start subprocess tests from the documented default unless they opt in."""
-    for key in ("LOX_OUTPUT", "OPENCODE", "GEMINI_CLI", "CLAUDECODE", "CODEX_THREAD_ID", "FORCE_COLOR", "COLUMNS"):
+    for key in ("LOX_OUTPUT", "OPENCODE", "GEMINI_CLI", "CLAUDECODE", "CODEX_THREAD_ID", "COLUMNS"):
         monkeypatch.delenv(key, raising=False)
