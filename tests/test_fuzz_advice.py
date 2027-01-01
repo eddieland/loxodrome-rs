@@ -15,8 +15,15 @@ from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.builds import _module
 from loxodrome.rules.load import schema_at
 
+from tests.clock import clock_from
+
 PARK = Path("tests/park")
 LOX = Path(".venv/bin/lox").resolve()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def typescript() -> None:
+    subprocess.run(["make", "-s", "--no-print-directory", "node_modules/.modules.yaml"], check=True)
 
 
 def run(name: str, *args: str, status: int = 0) -> dict[str, Any]:
@@ -45,8 +52,6 @@ def test_omit_may_be_the_point() -> None:
 
 
 def run_copy(path: Path, source: str, *, text: bool = False, seed: int = 1) -> subprocess.CompletedProcess[str]:
-    if path.suffix == ".ts" and not Path("node_modules/typescript").is_dir():
-        pytest.skip("TypeScript tools are installed by make types")
     Path("target").mkdir(exist_ok=True)
     with TemporaryDirectory(dir="target", prefix="fuzz_") as temp:
         root = Path(temp).resolve().relative_to(Path.cwd())
@@ -186,8 +191,6 @@ def test_partner_and_limit_are_part_of_the_decision() -> None:
 @pytest.mark.parametrize("language", ["py", "ts"])
 def test_search_must_cover_the_declared_range(language: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TMPDIR", str(tmp_path))
-    if language == "ts" and not Path("node_modules/typescript").is_dir():
-        pytest.skip("TypeScript tools are installed by make types")
     report = run("post_pair." + language, "--cases", "8")
     assert not list(tmp_path.iterdir())
     [search] = report["literals"]["numbers"]
@@ -209,9 +212,26 @@ def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.Mo
         "    fcntl.flock(lock, fcntl.LOCK_EX)\n"
         "    print(os.getpid(), file=lock, flush=True)\n"
         "    time.sleep(30)\n"
+        "    print('not ended', file=lock)\n"
     )
     parent = tmp_path / "parent.py"
     parent.write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, {str(child)!r}])\n")
+    # Hold the clock, and the worker at the start of the reference, until the child runs.
+    monkeypatch.setenv("PYTHONPATH", clock_from(tmp_path, marker.name))
+    with (tmp_path / "clock/sitecustomize.py").open("a") as file:
+        file.write(f"""
+import subprocess
+
+
+class Started(subprocess.Popen):
+    def __init__(self, args, **options):
+        super().__init__(args, **options)
+        while args[-1] == {str(parent)!r} and not time.monotonic() and self.poll() is None:
+            time.sleep(0.01)
+
+
+subprocess.Popen = Started
+""")
     result = run(
         "chute_run.py",
         "--against",

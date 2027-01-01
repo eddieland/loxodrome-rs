@@ -68,8 +68,8 @@ by file. Leave out `workers` to run them in order. `make help` lists the rest.
 CI runs these checks on each pull request. To repeat one Rules job, run
 `make ci-hosts`, for example, replacing `hosts` with the name in the log.
 Follow `ci-surveys` with `make hunt` and `ci-packages` with `make test-package`.
-Run `ci-replay` on a quiet machine. It compares the time spent on different
-lines of a rule. The early check runs `make quick types` and checks migration
+`ci-replay` checks profile counts and samples each engine call to compare
+source lines. The early check runs `make quick types` and checks migration
 notes. Only `ci-passed` reports the result of all jobs together.
 
 The first GitHub Actions run at `f72b177` started with an empty cache on

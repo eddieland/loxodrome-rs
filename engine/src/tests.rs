@@ -1732,7 +1732,7 @@ fn table_load_commits_once_and_preserves_rowless_state() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn table_load_keeps_the_whole_maps_evidence_on_a_piece() {
+fn a_table_load_cannot_fill_a_piece() {
   use crate::map::{Batch, Cells, Incomplete};
   let mut map = open();
   map.piece_columns = vec![true, false, true, true, false, true];
@@ -1741,21 +1741,24 @@ fn table_load_keeps_the_whole_maps_evidence_on_a_piece() {
   let incoming = map.incomplete.clone();
   let mut session = crate::session::Session::default();
   session.hold_map(map);
-  let mut thing = Batch {
+  let thing = Batch {
     kind: 2,
     ids: vec!["A"],
     starts: vec![0, 0],
-    cells: vec![(2, Cells::Links(vec![], vec![]))],
+    cells: vec![(2, Cells::Links(vec![Some((0, 0))], vec![]))],
     ..Batch::default()
   };
-  assert!(session.load_tables(std::slice::from_ref(&thing)).is_err());
-  assert_eq!(session.map().unwrap().piece_columns, columns);
-  assert_eq!(session.map().unwrap().incomplete, incoming);
-  thing.cells[0].1 = Cells::Links(vec![Some((0, 0))], vec![]);
-  let loaded = session.load_tables(&[thing]).unwrap();
-  assert_eq!(loaded.piece_columns, columns);
-  assert_eq!(loaded.incomplete, incoming);
-  assert_eq!(loaded.blocked_incoming(0, 3), Some(("unknown_incoming", "B".into())));
+  let why = session.load_tables(&[thing]).unwrap_err();
+  assert!(why.starts_with("Cannot edit a piece of a map."), "{why}");
+  assert_eq!(session.for_load().unwrap_err(), why);
+  assert_eq!(
+    session.try_load(|_| panic!("a piece cannot be loaded")).unwrap_err(),
+    why
+  );
+  let map = session.map().unwrap();
+  assert_eq!(map.ids.count(), 0);
+  assert_eq!(map.piece_columns, columns);
+  assert_eq!(map.incomplete, incoming);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

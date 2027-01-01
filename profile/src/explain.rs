@@ -165,7 +165,7 @@ fn judge(
 ) -> Result<(Vec<Value>, bool), String> {
   let mut config = Config::new();
   config.wasm_backtrace_details(WasmBacktraceDetails::Disable);
-  let host = Host::watched(config, WATCH)?;
+  let host = Host::watched(config, WATCH)?.cached();
   let measures = measures
     .iter()
     .map(|m| Measures::new(&host, layout, m))

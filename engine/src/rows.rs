@@ -501,6 +501,8 @@ pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce()
 ///
 /// # Errors
 /// A fatal decoding, table or coverage error leaves the map unchanged.
+/// So does a map from [`Map::from_snapshot`] that left out a row, or a
+/// piece of a map.
 /// Recoverable row defects are reported separately.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   edit_observed(map, text, || || ())
@@ -516,6 +518,7 @@ pub fn edit_observed<F: FnOnce()>(
   text: &str,
   before_links: impl FnOnce() -> F,
 ) -> Result<Changed, String> {
+  map.check_editable()?;
   // Only the general reader retains the original field values for
   // comparison with an earlier anonymous row.
   let pending = map.omitted.iter().any(|o| o.repair.is_some());

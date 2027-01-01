@@ -1,4 +1,5 @@
 // All maps are invented. Keep the ordinary report as the independent oracle.
+import "./root.mjs";
 import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,8 @@ import { sayMore } from "./say-more.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const plain = await loadCore(readFileSync("page/engine.wasm"));
+assert.equal(plain.inspect, undefined);
+assert.equal(typeof core.inspect, "function");
 const schema = readFileSync("target/park.json","utf8");
 const profile = `["net.tested"]
 version = 1

@@ -6,8 +6,8 @@ use super::{M, all, drawn, is_near, judge, kinds, may_look, reason};
 use crate::judge::TOO_SHORT;
 use crate::rows::edit;
 use crate::session::{
-  begin, border_distance, distance_to_thing, drop_map, kind, line_nearest, near_place, near_thing, place_along,
-  place_distance, place_on, thing_distance, with,
+  begin, border_distance, distance_to_thing, drop_map, kind, length_before, line_nearest, near_place, near_thing,
+  place_along, place_distance, place_on, thing_distance, with,
 };
 use crate::tests::open;
 
@@ -60,6 +60,26 @@ fn a_display_tie_never_changes_search_order_membership_or_height() {
   assert_eq!(distance_to_thing(p, c), d);
   assert_eq!(all(near_place(p, kinds(&[0]), d)), [b, c]);
   assert_eq!(all(near_thing(post, kinds(&[0]), d + 320.)), [b, c, a]);
+}
+
+#[test]
+fn a_first_edge_just_inside_the_tie_keeps_the_pin() {
+  use crate::session::nearest_pin;
+
+  // The last vertex is the closest. In exact numbers the first edge is less
+  // than 320 um farther, and its rounded distance is one float beyond that.
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","left":[{"id":"P","plan":[0,0]}],"line":[{"id":"a","plan":[
+    [30_000_026,-30_002_375,null],[30_000_083,60_001_945,null],[23_267,30_202_210,null]
+  ]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  let [post, line] = ["P", "a"].map(|id| map.ids.find(id).unwrap() as i32);
+  judge(map);
+  begin(post, -1);
+  let p = place_on(post, 0);
+  assert_eq!(place_distance(line_nearest(line, p), place_on(line, 2)), 0.);
+  let bend = length_before(line, place_on(line, 1));
+  assert!(length_before(line, nearest_pin(line, p)) < bend);
 }
 
 #[test]

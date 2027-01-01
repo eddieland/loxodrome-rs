@@ -6,7 +6,7 @@ mod omitted;
 mod snapshot;
 mod window;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 pub use lines::{ABSENT, Line, Survey};
@@ -329,7 +329,8 @@ pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
-  pub(crate) delivery: Option<Box<crate::pieces::Delivery>>,
+  /// Lost rows of a piece that this reader asked for.
+  pub(crate) lost_reads: RefCell<BTreeSet<String>>,
 }
 /// Shared map storage. Row numbers must match the id and kind indices.
 #[derive(Clone, Debug, Default)]
@@ -346,6 +347,8 @@ pub struct Columns {
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
+  /// Rows of a piece that got lost on the way. Every copy has to know them.
+  pub(crate) delivery: Option<Arc<crate::pieces::Delivery>>,
   pub(crate) incomplete: Coverage,
   pub(crate) window: Option<Window>,
   // What the positions lie on. The schema admits only one so far.
@@ -371,6 +374,9 @@ pub struct Columns {
   missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
+  /// A kept map has no values for a row that was left out. Without them an
+  /// edit could revive an empty row, or clear a finding.
+  reopened_without: Option<String>,
   /// Where everything lies, once somebody asks.
   tree: OnceLock<Tree>,
 }
@@ -409,9 +415,7 @@ impl Map {
   pub(crate) fn reader(shared: &Shared) -> Self {
     Self {
       data: Arc::clone(&shared.0),
-      projected: RefCell::default(),
-      made: Made::default(),
-      delivery: None,
+      ..Self::default()
     }
   }
 
@@ -425,9 +429,7 @@ impl Map {
         schema: Arc::new(schema),
         ..Columns::default()
       }),
-      projected: RefCell::default(),
-      made: Made::default(),
-      delivery: None,
+      ..Self::default()
     })
   }
 
@@ -724,8 +726,10 @@ impl Map {
   ///
   /// # Errors
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
-  /// before changing the map.
+  /// before changing the map. Refuses a map from [`Self::from_snapshot`]
+  /// that left out a row, and a piece of a map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
+    self.check_editable()?;
     let replaced = self.checked_ids(batch)?;
     // As in a JSON edit, recheck wrong-kind links against the new targets.
     // Retire all earlier claims on each replaced id only after validation.
@@ -739,6 +743,22 @@ impl Map {
     }
     drop(replaced);
     Ok(self.add_checked(batch, 0))
+  }
+
+  // Every way to add or replace rows asks this before it changes anything.
+  pub(crate) fn check_editable(&self) -> Result<(), String> {
+    // A piece holds evidence about rows outside it, which no edit can renew.
+    if !self.piece_columns.is_empty() {
+      return Err(
+        "Cannot edit a piece of a map. Rows outside it are missing here. Edit the original map and cut it again."
+          .into(),
+      );
+    }
+    self.reopened_without.as_ref().map_or(Ok(()), |id| {
+      Err(format!(
+        "Cannot edit this reopened map. It left out {id:?} and has no values for it. Open the original map and edit that."
+      ))
+    })
   }
 
   // Whole table loads check every batch before changing any of them.
@@ -1023,6 +1043,7 @@ impl Map {
     if self.ids.count() != 0 {
       return Err("load_tables needs a fresh map".into());
     }
+    self.check_editable()?;
     // Only a row claims an id. Count even rejected rows so later batches
     // of this table keep the same source numbers as one combined batch.
     let mut rows = BTreeMap::new();
@@ -1035,16 +1056,6 @@ impl Map {
       *offset += batch.ids.len();
     }
     Ok(offsets)
-  }
-
-  // A checked piece also knows about links from outside its own rows.
-  #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn connect_tables(&mut self) {
-    let whole = (!self.piece_columns.is_empty()).then(|| std::mem::take(&mut self.incomplete));
-    self.connect();
-    if let Some(known) = whole {
-      self.incomplete.extend(known);
-    }
   }
 
   /// Fill a private map with one buffer of coordinates at a time. Supply
@@ -1092,7 +1103,7 @@ impl Map {
         self.add_drawings(chunk, offset + start, positions(index, range)?)?;
       }
     }
-    self.connect_tables();
+    self.connect();
     Ok(self)
   }
 
@@ -1379,7 +1390,7 @@ impl Map {
       .chain(now.iter().filter(|&(at, _)| !before.contains_key(at)))
       .map(|(&(source, _), _)| source)
       .collect();
-    self.incomplete.clear();
+    let whole = std::mem::take(&mut self.incomplete);
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {
       self.thing(&o.id);
@@ -1394,6 +1405,10 @@ impl Map {
           changed.extend(self.turn_around(number as u8, property.number, of, &layout));
         }
       }
+    }
+    // A checked piece also knows about links from outside its own rows.
+    if !self.piece_columns.is_empty() {
+      self.incomplete.extend(whole);
     }
     self.layout = layout;
     changed

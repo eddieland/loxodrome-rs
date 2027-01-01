@@ -285,6 +285,8 @@ A map with no ids can already describe a survey. For example, an empty
 slides and posts keeps both that answer and the survey boundary.
 
 `core.load_tables` refuses a populated map before asking for tables.
+It also refuses a piece of a map, even one without rows. The manifest names
+the rows of a piece, and a load cannot say which of them got lost.
 It checks table names, ids and property columns before copying coordinates.
 It then works on a private copy of the selected map's columns, including
 everything the map already knows without rows. It converts one table's
@@ -310,7 +312,7 @@ map, the previous selection, readings and matched exceptions remain available.
 | Survey `window` | Keeps the original claim, common outline, per-kind overrides and bounds on incoming links. |
 | Rejected rows (`omitted`) | Records each kind, id, outline, links, missing or bad targets, finding, source and any repair. |
 | Absent destinations (`missing_targets`) and incomplete reverse links (`incomplete`) | Checks targets after all rows arrive. A previously empty destination can establish a missing target. |
-| Answers from the whole map on a checked piece (`piece_columns` and incoming evidence in `incomplete`) | Keeps what the worker cannot infer from its rows. |
+| Answers from the whole map on a checked piece (`piece_columns`, incoming evidence in `incomplete` and lost rows in `delivery`) | A piece takes no load. Each copy for a reader keeps them. |
 | Spatial index (`tree`), nearest projection (`projected`) and temporary lines (`made`) | Invalidates geometry caches when storing rows and retires temporary lines. |
 
 The [session](../engine/src/session.rs) keeps the map slots and selection

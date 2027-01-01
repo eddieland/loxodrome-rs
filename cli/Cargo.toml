@@ -12,7 +12,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["error-context", "help", "std", "suggestions", "usage"] }
-clap_complete = { version = "4.6", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+loxodrome-compiler = { path = "../compiler" }
+loxodrome-digest = { path = "../digest" }
 loxodrome-host = { path = "../host", features = ["replay"] }
+loxodrome-profile = { path = "../profile" }
 loxodrome-schema = { path = "../schema" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = { version = "0.10", default-features = false }

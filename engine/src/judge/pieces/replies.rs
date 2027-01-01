@@ -229,10 +229,10 @@ fn check_links(rule: &Inputs) -> Result<(), String> {
 pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
   let mut answer = finish_job(number, rule, job, error);
   session::with(|s| {
-    let Some(delivery) = s.map().and_then(|map| map.delivery.as_ref()) else {
+    let Some((map, delivery)) = s.map().and_then(|map| Some((map, map.delivery.as_ref()?))) else {
       return answer.seal(tag);
     };
-    let missing = delivery.read.take();
+    let missing = map.lost_reads.take();
     if !missing.is_empty() && answer.stopped.is_none() {
       answer = job.gap("missing_rows", missing.into_iter().collect());
     }

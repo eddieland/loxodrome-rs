@@ -5,11 +5,13 @@
 //! number of more than 64 bits, ends the call too.
 
 mod calls;
+mod guide;
 mod loops;
 mod measures;
 mod order;
 mod reach;
 mod script;
+mod targets;
 mod values;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -358,6 +360,7 @@ struct Body<'s, 'a> {
   gives: Type,
   locals: Vec<ValType>,
   names: HashMap<String, Variable>,
+  readings: HashMap<String, Option<targets::Expression>>,
   /// Names that get a value somewhere in the function. In Python they hide the
   /// names of the file in all its lines.
   own: HashSet<String>,
@@ -476,6 +479,7 @@ impl<'s, 'a> Body<'s, 'a> {
       gives,
       locals: Vec::new(),
       names: HashMap::new(),
+      readings: HashMap::new(),
       own: HashSet::new(),
       known: Some(Facts::new()),
       hints: HashMap::new(),
@@ -506,9 +510,37 @@ impl<'s, 'a> Body<'s, 'a> {
       body.learn(parameter.name.clone());
     }
     let parameters = body.locals.len();
+    // A drawing can follow a name only if it has a single plain definition
+    // throughout the function. Comprehensions can also shadow such a name.
+    let mut shadowed = HashSet::new();
     for statement in &function.body {
-      statement.walk(&mut |_| {}, &mut |target, _| targets(target, &mut body.own));
+      statement.walk(
+        &mut |expr| match &expr.kind {
+          Kind::Each(each) => targets(&each.target, &mut shadowed),
+          Kind::Fold(fold) => {
+            targets(&fold.target, &mut shadowed);
+            shadowed.insert(fold.so_far.clone());
+          }
+          Kind::Lambda(args, _) => shadowed.extend(args.iter().map(|(name, _)| name.clone())),
+          _ => (),
+        },
+        &mut |target, _| {
+          if let Kind::Name(name) = &target.kind
+            && !body.hides(name)
+          {
+            body.readings.insert(name.clone(), None);
+          } else {
+            target.walk(&mut |part| {
+              if let Kind::Name(name) = &part.kind {
+                body.readings.remove(name);
+              }
+            });
+          }
+          targets(target, &mut body.own);
+        },
+      );
     }
+    body.readings.retain(|name, _| !shadowed.contains(name));
     let mut ops = vec![Op::At(function.at)];
     let bill = body.pay(function.at, &mut ops);
     let done = body.block(&function.body, &mut ops);
@@ -937,7 +969,15 @@ impl<'s, 'a> Body<'s, 'a> {
         kind: Kind::Star(_) | Kind::Lambda(..),
         at,
       }) => return Err(Problem::new(*at, "this line does nothing with its value")),
-      Do::Assign(target, kind, value) => self.assign(target, kind.as_ref(), value, out)?,
+      Do::Assign(target, kind, value) => {
+        self.assign(target, kind.as_ref(), value, out)?;
+        if self.depth == 0
+          && let Kind::Name(name) = &target.kind
+          && self.readings.contains_key(name)
+        {
+          self.readings.insert(name.clone(), self.expression(value));
+        }
+      }
       Do::SetPresent(target, value) => {
         let got = self.value(value, out)?;
         if matches!(got, Type::Maybe(_) | Type::Nothing) {

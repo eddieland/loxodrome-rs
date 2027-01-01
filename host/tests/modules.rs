@@ -90,7 +90,11 @@ fn a_sound_one_is_judged() {
 
 #[test]
 fn what_does_not_end_is_stopped() {
-  refused(check(&judge("(loop $on (br $on)) (i32.const 0)")), "it stopped at A: ");
+  // Wasmtime charges the constants even though it folds away the drops.
+  // Exhaust the full budget with fewer trips round the infinite loop.
+  let work = "(drop (i32.const 1))".repeat(1024);
+  let body = format!("(loop $on {work} (br $on)) (i32.const 0)");
+  refused(check(&judge(&body)), "it stopped at A: it takes more than");
 }
 
 #[test]

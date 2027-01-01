@@ -257,6 +257,11 @@ impl Map {
   /// empty table counts as supplied. Resolve ids again before reusing a
   /// saved judgement. The old row handles may now refer to other things.
   ///
+  /// The text has no values for a row that was left out, for example for a
+  /// link to the wrong kind. Such a map can be judged and kept again, but
+  /// [`rows::edit`](crate::rows::edit) and [`Self::add`] refuse it. Edit
+  /// the original map instead.
+  ///
   /// # Errors
   /// Invalid JSON, rows, coverage, references or schema. The row and cell
   /// limits of [`Self::snapshot`] also apply on input.
@@ -325,6 +330,7 @@ impl Map {
       }
       map.thing(&row.id);
     }
+    map.reopened_without = saved.omitted.first().map(|row| row.id.clone());
     map.omitted = saved.omitted;
     map.lines.failures.clear();
     for (id, failures) in saved.failures {
@@ -378,6 +384,108 @@ mod tests {
     again
   }
 
+  /// What a caller can see of a map.
+  fn seen(map: &Map) -> (String, Vec<Value>) {
+    (map.snapshot().unwrap(), map.validation("").unwrap().findings)
+  }
+
+  fn reopen(rows: &str) -> (Map, Map) {
+    let mut map = open();
+    edit(&mut map, rows).unwrap();
+    let again = round_trip(&map);
+    (map, again)
+  }
+
+  #[test]
+  fn an_edit_cannot_clean_a_reopened_map_that_left_out_a_row() {
+    // A post cannot be liked. The row without an id, the unknown sort and
+    // the flat line are left out for reasons of their own.
+    for (rows, first) in [
+      (
+        r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":3,"likes":["P"]}],"left":[{"id":"P","plan":[0,0]}]}"#,
+        "A",
+      ),
+      (
+        r#"{"crs":"OGC:CRS84","thing":[{"size":3},{"id":"A","sort":"z"}]}"#,
+        "thing row 1",
+      ),
+      (
+        r#"{"crs":"OGC:CRS84","thing":[],"line":[{"id":"L","plan":[[0,0,null],[0,0,null]]}]}"#,
+        "L",
+      ),
+    ] {
+      let (_, mut again) = reopen(rows);
+      let before = seen(&again);
+      assert!(!before.1.is_empty());
+      let why = format!(
+        "Cannot edit this reopened map. It left out {first:?} and has no values for it. Open the original map and edit that."
+      );
+      for change in [
+        r#"{"crs":"OGC:CRS84"}"#,
+        r#"{"crs":"OGC:CRS84","right":[{"id":"far","plan":[9000,9000]}]}"#,
+        r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":3}]}"#,
+        r#"{"crs":"OGC:CRS84","removed":["A","P","L"]}"#,
+        r#"{"crs":"OGC:CRS84","thing":null}"#,
+        r#"{"crs":"OGC:CRS84","covers":null}"#,
+      ] {
+        assert_eq!(edit(&mut again, change).unwrap_err(), why, "{change}");
+        assert_eq!(seen(&again), before, "{change}");
+      }
+      let typed = Batch {
+        kind: 2,
+        ids: vec!["far"],
+        starts: vec![0, 0],
+        ..Batch::default()
+      };
+      assert_eq!(again.add(&typed).unwrap_err(), why);
+      assert_eq!(seen(&again), before);
+
+      // Hosts edit the selected map of a session.
+      let mut session = crate::session::Session::default();
+      session.hold_map(again);
+      assert_eq!(session.edit(r#"{"crs":"OGC:CRS84"}"#).unwrap_err(), why);
+      assert!(session.load_tables(&[typed]).is_err());
+      assert_eq!(seen(session.map().unwrap()), before);
+    }
+  }
+
+  #[test]
+  fn removing_from_a_reopened_map_revives_no_row() {
+    let (mut map, mut again) = reopen(
+      r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":3,"likes":["P"]},{"id":"B"}],"left":[{"id":"P","plan":[0,0]}]}"#,
+    );
+    for id in ["A", "B", "P"] {
+      for one in [&mut map, &mut again] {
+        one.remove(&[id]);
+        one.connect();
+      }
+      assert_eq!(seen(&again), seen(&map));
+      let findings = seen(&again).1;
+      assert!(findings.iter().any(|f| f["key"] == "schema.wrong_link_kind/A@likes"));
+    }
+  }
+
+  #[test]
+  fn a_reopened_map_with_all_its_rows_takes_the_same_edits() {
+    let (mut map, mut again) = reopen(
+      r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":3,"likes":["B"]},{"id":"B","likes":[]}],"left":[{"id":"P","plan":[0,0]}]}"#,
+    );
+    // The edit hides A for a while. Its values are still in the map.
+    for (change, findings) in [
+      (r#"{"crs":"OGC:CRS84","removed":["B"]}"#, 1),
+      (r#"{"crs":"OGC:CRS84","right":[{"id":"B","plan":[1000,0]}]}"#, 1),
+      (r#"{"crs":"OGC:CRS84","left":null}"#, 1),
+      (r#"{"crs":"OGC:CRS84","thing":[{"id":"B","likes":["A"]}]}"#, 0),
+    ] {
+      edit(&mut map, change).unwrap();
+      edit(&mut again, change).unwrap();
+      assert_eq!(seen(&again), seen(&map), "{change}");
+      assert_eq!(seen(&again).1.len(), findings, "{change}");
+    }
+    let a = again.ids.find("A").unwrap();
+    assert!((again.number(a, 0) - 3.0).abs() < f64::EPSILON);
+  }
+
   #[test]
   fn a_null_plan_stays_known_across_edits_and_snapshots() {
     let mut layout = crate::tests::schema();
@@ -427,6 +535,33 @@ mod tests {
       assert!(why.contains("once"), "{why}");
     }
     round_trip(&map);
+  }
+
+  #[test]
+  fn a_row_hidden_for_a_wrong_link_keeps_its_first_missing_target() {
+    let found = |rows: Value| {
+      let mut map = open();
+      edit(&mut map, &rows.to_string()).unwrap();
+      round_trip(&map).validation("").unwrap().findings
+    };
+    let gate = json!({"id":"gate","plan":[7,8]});
+    let bench = json!({"id":"bench","likes":["gone","bench","gate","lost","gone"]});
+    let all = found(json!({"crs":"OGC:CRS84","left":[gate],"thing":[null,bench]}));
+    let missing = all.iter().find(|f| f["rule"] == "schema.missing_target").unwrap();
+    assert_eq!(missing["key"], "schema.missing_target/bench@likes");
+    assert_eq!(missing["found"]["id"], "gone");
+    assert_eq!((&missing["row"], &missing["severity"]), (&json!(2), &json!("error")));
+    assert!(all.iter().any(|f| f["key"] == "schema.wrong_link_kind/bench@likes"));
+    // Neither a repeated wrong target nor an unsurveyed area is a missing one.
+    for covers in [Value::Null, json!({"shell":[[-9,-9],[9,-9],[9,9],[-9,9]]})] {
+      let likes = if covers.is_null() {
+        json!(["gate", "gate"])
+      } else {
+        bench["likes"].clone()
+      };
+      let rows = json!({"crs":"OGC:CRS84","covers":covers,"left":[gate],"thing":[{"id":"bench","likes":likes}]});
+      assert!(found(rows).iter().all(|f| f["rule"] != "schema.missing_target"));
+    }
   }
 
   #[test]

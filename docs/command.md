@@ -175,6 +175,14 @@ and no emitted candidates. Inspect their scope, switches and data. A gap has
 its own explanation. Neither a gap nor an empty return establishes a pass.
 This field belongs to the command. Kept evidence and host comparisons omit it.
 
+## Compiled modules
+
+`judge`, `replay`, `explain` and `report` keep the native code of each module
+in `~/.cache/loxodrome/modules` (macOS: `~/Library/Caches`), at most 64 MB.
+Set `LOX_MODULE_CACHE=off` to do without it, or give the full path of another
+folder. You can delete the folder at any time. Verdicts are never kept. See
+[what is checked and what a bad entry could do](rust-command.md#the-cache-of-compiled-modules).
+
 ## Exit codes
 
 | Exit | Meaning |
@@ -191,6 +199,61 @@ For judge, setup precedes refusal, then stops, findings and success.
 Trial results never set that status. Watch compares saves and try checks
 examples, so a finding on the preview map alone does not fail either.
 Replay compares answers. Explain diagnoses a key even when it failed a limit.
+
+What happens with a file in `rules/` that a command cannot use follows from what
+it answers:
+
+- **For each rule by itself: it goes on and ends with 1.** `judge`, `report`, `check`,
+  `compile` and `try` set a rule aside if nobody can read, build or load it or if
+  another one has its id. But the wheel builds no Rust or TypeScript, so those four
+  that build refuse the folder with 2. `check` takes only Python.
+- **For the whole folder: it ends with 2.** With `find`, `schema-change` and `fuzz` the
+  missing rule could be the one that counts. Only `find` goes on past a source that it
+  can read and that has no rule settings, with a warning.
+- **For one rule: it goes on with a warning**, and the exit code is that of the answer.
+  `explain` ends with 2 only if two files have the id, unless `--rule` chooses one. If no
+  rule is left it still ends with 0, so a script reads `status` and `left_out` in the JSON.
+  `profile FOLDER` measures what builds, and ends with 2 if nothing does.
+
+A module with the id of a source that was judged is an old one. Beside sources a
+module counts only for the Rust or TypeScript rule of the same name.
+`judge`, `report`, `explain` and `find` [name each file](explain.md#left-out) that
+their answer says nothing about. If `rules/` itself cannot be read, all end with 2.
+
+Rules are the files directly in `rules/` that end in `.py`, `.rs`, `.ts` or
+`.wasm` in lower case. So `b.PY`, `rules/more/b.py` and a rule in
+`rules/__init__.py` are not rules for any command, and none names them.
+
+### Changed since 0.2.0
+
+A script that compares exit codes can meet these. Each has its reason in the rule above.
+`judge` 2 → 1 says that `lox judge` ended with 2 in 0.2.0 and ends with 1 now. Rust is the
+same as TypeScript. `profile` is `lox profile FOLDER`, which is new.
+
+[`python -m tests.exit_codes`](../tests/exit_codes.py) runs both versions on each of these
+folders and prints the table. Do not edit it by hand.
+
+| In `rules/` | Beside a good `z.py` | Beside a good `z.wasm` | Beside its own `b.wasm` | Alone |
+| --- | --- | --- | --- | --- |
+| a good rule with another id | `profile` 2 → 0 | `profile` 2 → 0 | `profile` 2 → 0 | `profile` 2 → 0 |
+| a second rule with the id | `explain` 0 → 2 | `report` 1 → 0, `profile` 2 → 0 | `profile` 2 → 0, `schema-change` 0 → 2 | `profile` 2 → 0 |
+| `.py`, a link to nothing<br>`.py`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `report` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.py` without the right to read it | `judge` `report` `check` `compile` `try` 2 → 1, `profile` `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 |
+| `.py`, empty | `report` 2 → 1, `profile` `explain` 2 → 0, `schema-change` 0 → 2 | `report` 2 → 1, `schema-change` 0 → 2, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
+| `.py` with a syntax error | `profile` `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 |
+| `.py` that the checks refuse<br>`.wasm` with another id | `profile` 2 → 0 |  |  |  |
+| `.py` that does not load | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
+| `.ts`, not compiled | `schema-change` 0 → 2 | `schema-change` 0 → 2 |  | `explain` 2 → 0 |
+| `.ts`, a link to nothing<br>`.ts`, a folder | `judge` `report` `compile` `try` `fuzz` `find` `schema-change` 0 → 2 | `report` `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.ts` without the right to read it | `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `explain` 2 → 0 |
+| `.wasm` with the id, as from before a new name | `report` 1 → 0, `profile` 2 → 0 | `explain` 0 → 2 |  |  |
+| `.wasm`, empty or cut off | `profile` 2 → 0, `fuzz` 0 → 2 | `explain` 2 → 0 |  | `explain` 2 → 0 |
+| `.wasm`, a link to nothing<br>`.wasm`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `report` 0 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |  | `report` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.wasm` without the right to read it | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |  | `report` 2 → 1, `explain` 2 → 0 |
+| nobody may read `rules/` | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 |
+
+Apart from files in `rules/`, `lox report --out` now ends with 2 if it would replace
+`schema.toml` or another input. 0.2.0 wrote over it.
 
 ## Design references
 
