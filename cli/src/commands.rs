@@ -3,7 +3,7 @@
 use clap::{Arg, ArgAction, ArgGroup, Command, value_parser};
 
 /// Every command of the Python `lox`, in the order of its help.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 20] = [
   "init",
   "describe",
   "find",
@@ -20,6 +20,7 @@ pub const NAMES: [&str; 19] = [
   "compile",
   "types",
   "layout",
+  "json-schema",
   "schema-change",
   "upgrade",
   "completion",
@@ -39,6 +40,7 @@ pub fn is_here(name: &str) -> bool {
       | "schema-change"
       | "replay"
       | "layout"
+      | "json-schema"
       | "describe"
       | "types"
       | "completion"
@@ -143,6 +145,16 @@ pub fn root(paging: bool) -> Command {
     .subcommand(paged(schema_change()))
     .subcommand(paged(find()))
     .subcommand(schema("layout", "Print the compiled schema as JSON"))
+    .subcommand(
+      schema(
+        "json-schema",
+        "Print JSON Schema 2020-12 to check maps in an editor (layout is for the engine)",
+      )
+      .after_help(
+        "Only the loader checks repeated ids, link targets, extent, lines without\n\
+         two distinct places, and quantities after conversion.",
+      ),
+    )
     .subcommand(schema("describe", "Print the schema as a page to read"))
     .subcommand(schema("types", "Print TypeScript types for the rows"))
     .subcommand(

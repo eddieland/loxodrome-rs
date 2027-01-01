@@ -180,6 +180,7 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
     command("layout", "Print the schema as JSON")
+    command("json-schema", COMMANDS["json-schema"][0])
     proposal = "Check old rules and data against a proposed schema"
     change = commands.add_parser("schema-change", help=proposal, description=proposal)
     change.add_argument("old", type=Path, metavar="OLD", help="folder with schema.toml and rules/, or just a schema")
@@ -261,6 +262,11 @@ def _guide(name: str, parser: argparse.ArgumentParser) -> None:
         prefix = "Also try judge:Bin or direct:Bin.level.\n"
     if name == "explain":
         prefix = "Use a full finding key, including escapes. Builds in a private directory.\n"
+    if name == "json-schema":
+        prefix = (
+            "Only the loader checks repeated ids, link targets, extent, lines without\n"
+            "two distinct places, and quantities after conversion.\n"
+        )
     if name in ("judge", "report"):
         prefix = "Trials do not set the exit code. Check gaps and missing tables even on 0.\n"
     extras = ", " + codes[name] if name in codes else ""
@@ -333,7 +339,14 @@ def _dispatch(given: argparse.Namespace) -> int:
         from loxodrome.rules import build
 
         return build.run(given)
-    direct = {"check": _check, "said": _said, "layout": _layout, "describe": _describe, "types": _types}
+    direct = {
+        "check": _check,
+        "said": _said,
+        "layout": _layout,
+        "json-schema": _layout,
+        "describe": _describe,
+        "types": _types,
+    }
     return direct[given.command](given)
 
 
@@ -449,9 +462,9 @@ def _types(given: argparse.Namespace) -> int:
 def _layout(given: argparse.Namespace) -> int:
     from loxodrome.rules.load import printed
 
-    if given.force_text:
+    if given.command == "layout" and given.force_text:
         return _describe(given)
-    text = printed("layout", given.use / "schema.toml")
+    text = printed(given.command, given.use / "schema.toml")
     if given.structured:
         given.result = json.loads(text)
     else:

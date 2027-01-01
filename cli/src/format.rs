@@ -13,9 +13,10 @@ const LOCAL_JSON: [&str; 8] = [
   "fuzz",
 ];
 /// Streams that a shell often writes to a file or sources.
-const FILE_OUTPUT: [&str; 7] = [
+const FILE_OUTPUT: [&str; 8] = [
   "completion",
   "describe",
+  "json-schema",
   "layout",
   "said",
   "schema-change",

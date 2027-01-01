@@ -28,7 +28,7 @@ def lawn(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize("command", [["describe"], ["types"], ["layout", "--text"]])
+@pytest.mark.parametrize("command", [["describe"], ["types"], ["json-schema"], ["layout", "--text"]])
 def test_no_page_calls_a_flat_frame_longitude_and_latitude(lawn: Path, command: list[str]) -> None:
     done = subprocess.run([LOX, command[0], ".", *command[1:]], cwd=lawn, text=True, capture_output=True)
     assert done.returncode != 0
