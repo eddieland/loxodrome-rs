@@ -111,6 +111,10 @@ tells hosts which behaviour to use. Both use core revision 3.
   even in rules without [text tests](../RULES.md#text-on-notices).
   With a missing link list, `any()` and `.some()` can take 72 guest steps
   where they used to take 74.
+- A release changes the version of the crates that [your own measurements](geometry.md#measurements-for-all-three)
+  are built from, and so their bytes. When you rebuild the measurements, rebuild the rules that call them too.
+  Rules that call none need nothing. Modules you do not rebuild keep working together.
+- Replaying a run kept by 0.2.0 or earlier says `Different engine (saved 0.0.1, now …)`. The number alone changes no answer. Those releases all called their engine `0.0.1`, and now it has the number of the release.
 - Expect better validation, different answers at rounding edges and fixes to
   false passes. Review affected examples before accepting a new answer.
   - **Whole decimal heights.** In 0.1.0 a raw height of `2000.0` in a
