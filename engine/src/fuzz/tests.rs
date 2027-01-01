@@ -67,6 +67,9 @@ fn work_back_from_the_limit_without_moving_its_literal_site() {
     let m = map(&g, 11 + i as u32);
     assert!((length_um(&m, 0).unwrap() - mm * 100.).abs() < 60.);
     assert!((length_um(&m, 1).unwrap() - mm * 1000.).abs() < 60.);
+    for end in [0, 1] {
+      assert_eq!(m.height_um(1, end), Some((mm * 1000.) as i64));
+    }
   }
 }
 

@@ -433,16 +433,15 @@ impl Generator {
       let mut rows = Vec::new();
       for (j, id) in ids.iter().enumerate() {
         let mut row = json!({"id":id});
+        // Keep every settings case, population and original literal slot.
+        // Only the second row of one group can use a comparison target.
+        let target = self.target.as_ref().filter(|(source, _)| j == 1 && edge == source);
         let case = Case {
           i,
           j,
           kind,
-          // Keep every settings case, population and original literal slot.
-          // Only the second row of one group can use a comparison target.
-          edge: match &self.target {
-            Some((source, target)) if j == 1 && edge == source => target,
-            _ => edge,
-          },
+          edge: target.map_or(edge, |(_, value)| value),
+          both_ends: target.is_some_and(|(_, value)| value.quantity == "Length"),
           names: &names,
           generator: self,
         };
@@ -544,6 +543,7 @@ struct Case<'a> {
   j: usize,
   kind: u8,
   edge: &'a Edge,
+  both_ends: bool,
   names: &'a BTreeMap<u8, Vec<String>>,
   generator: &'a Generator,
 }
@@ -833,7 +833,7 @@ impl Case<'_> {
             .filter(|e| e.role == Role::Additional && e.quantity == "Length")
             .map(|e| (e.count + 1.0) * e.factor / 1e6)
             .fold(0.0, f64::max)
-        } else if at == if end_edge { 1 } else { j % 2 } {
+        } else if self.both_ends || at == if end_edge { 1 } else { j % 2 } {
           meters
         } else if mode == 9 {
           2.5
