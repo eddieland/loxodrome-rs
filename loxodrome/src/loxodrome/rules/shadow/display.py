@@ -7,6 +7,11 @@ from collections.abc import Iterator
 
 from .compare import Record
 
+#: What a comparison stands for, in the help and on the page.
+PROMISE = """\
+Each side is judged as lox judge would judge its folder in the same environment,
+but a module under the package name of either side has to come from the side's own folder."""
+
 #: What the help and the page say of each change.
 WORDS = """\
   new      only the candidate has this finding
@@ -41,7 +46,9 @@ def lines(result: Record, status: int) -> Iterator[str]:
 
 
 def notices(role: str, report: Record) -> Iterator[str]:
-    """Identify refusals and incomplete coverage even without keyed results."""
+    """Identify refusals, incomplete coverage and code from elsewhere, even without keyed results."""
+    if report.get("also_runs"):
+        yield f"  {role} also runs {', '.join(report['also_runs'])}"
     for label, part in ((role, report), (role + " trial", report.get("tried", {}))):
         for problem in part.get("problems", []):
             yield f"  {label} refused map · {problem['text']}"

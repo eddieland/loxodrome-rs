@@ -186,13 +186,13 @@ def _parsers(selected: str, legacy: bool) -> tuple[argparse.ArgumentParser, dict
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
-    from loxodrome.rules.shadow.display import WORDS
+    from loxodrome.rules.shadow.display import PROMISE, WORDS
 
     shadow = commands.add_parser(
         "shadow",
         help=COMMANDS["shadow"][0],
         description=COMMANDS["shadow"][0],
-        epilog=f"Each line is a change, a key, then the active and the candidate side.\n{WORDS}",
+        epilog=f"{PROMISE}\nEach line is a change, a key, then the active and the candidate side.\n{WORDS}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     shadow.add_argument("active", type=Path, metavar="ACTIVE", help="folder whose judgement sets the exit code")

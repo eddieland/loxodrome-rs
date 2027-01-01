@@ -10,7 +10,7 @@ from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.report import _hash
 
 from .compare import Record
-from .display import WORDS, labels, notices
+from .display import PROMISE, WORDS, labels, notices
 
 
 def page(result: Record, name: str, status: int) -> str:
@@ -27,8 +27,8 @@ img-src data:; style-src {_hash(style)}">
 <body><main><header><h1>{TITLE_MARK_SVG}Shadow · {title}</h1>
 <code>{escape(result["map_digest"])}</code><strong>Shadow exit {status}</strong></header>
 <p>Only the active judgement counts. Both folders read the same map.
-Each side runs its own package, and takes all other imports from the environment as judge does, even a file that lies
-beside the other folder.</p>"""
+{PROMISE}
+All other imports are the environment, even a file that lies in or beside the other folder.</p>"""
     ]
     if result["incomplete"]:
         body.append('<p class="warning"><b>Comparison incomplete.</b> Check coverage and unresolved keys below.</p>')

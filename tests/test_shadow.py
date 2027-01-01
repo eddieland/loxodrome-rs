@@ -146,7 +146,7 @@ def test_offline_comparison_escapes_the_evidence_and_prints_coverage() -> None:
         "missing_tables",
         "123abc",
         "Comparison incomplete",
-        "takes all other imports from the environment",
+        "in or beside the other folder",
         escape(WORDS),
     ):
         assert text in html
@@ -283,7 +283,10 @@ def test_a_copy_beside_the_original_never_runs_its_files(park: Path) -> None:
     shutil.copytree(park / "example/playground", beside)
     both = ["shadow", "example/playground", "example/candidate", "--map", "map.json"]
     text = lox(*both, status=2, folder=park)
-    assert "example/candidate imports example.playground.kinds, which is not its own" in text
+    assert (
+        "example/candidate imports example.playground.kinds, which is not its own. Each side runs its own package"
+        in text
+    )
     rename(beside, "example.playground", "example.candidate")
     assert changes(shadow_json("example/playground", "example/candidate", folder=park)) == {"same", "gap"}
 
@@ -371,6 +374,37 @@ def test_both_sides_can_share_a_helper_but_not_the_package_of_the_other(here: Pa
     rename(trial, "base.kit", "base.park")
     text = side_by_side("base/park", "base/trial", 2)
     assert "base/trial: Python took base.park.draws from another folder" in text
+
+
+def test_each_side_names_the_modules_that_it_runs_from_outside(here: Path) -> None:
+    """Both still import the helper of the original, so an edit in their own copy never runs."""
+    draws(here / "park")
+    for side in ("v1", "v2"):
+        draws(yard(here, side, "park.draws"))
+    (here / "v2/draws.py").write_text("def deep() -> int:\n    return 400\n")
+    text = side_by_side("v1", "v2")
+    assert (
+        SAME in text and "\n  active also runs park.draws\n" in text and "\n  candidate also runs park.draws\n" in text
+    )
+    result = shadow_json("v1", "v2", folder=here)
+    assert [result[role]["also_runs"] for role in ("active", "candidate")] == [["park.draws"]] * 2
+    assert "candidate also runs park.draws" in (here / "page.html").read_text()
+    # One that takes nothing from there says nothing.
+    rename(here / "v2", "park.draws", "v2.draws")
+    assert "candidate also runs" not in side_by_side("v1", "v2")
+
+
+def test_a_side_can_lie_in_the_package_of_the_other(here: Path) -> None:
+    draws(yard(here, "park", "park.draws"))
+    trial = yard(here, "park.trial", "park.trial.draws")
+    draws(trial)
+    (here / "park/__init__.py").write_text('"""A park."""\n')
+    lox("judge", "park/trial", "--map", "map.json", status=4)
+    text = side_by_side("park", "park/trial")
+    assert SAME in text and "candidate also runs park\n" in text
+    # Only what Python runs by itself is exempt.
+    rename(trial, "park.trial.draws", "park.draws")
+    assert "park/trial: Python took park.draws" in side_by_side("park", "park/trial", 2)
 
 
 def test_a_candidate_that_does_not_load_shows_no_path_of_the_machine(park: Path) -> None:

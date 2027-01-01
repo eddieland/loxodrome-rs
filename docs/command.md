@@ -49,6 +49,9 @@ say only which step did. Run the same command without the option for the reason.
 
 Run [shadow](results.md#try-a-candidate-folder) on two trusted Python
 projects. The first folder sets the exit code. Read both sides even on 0.
+Each side is judged as `lox judge` would judge its folder in the same
+environment, but a module under the package name of either side has to come from
+the side's own folder.
 
 ```sh
 lox shadow park candidate --map park.json --html comparison.html

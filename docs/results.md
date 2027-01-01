@@ -68,8 +68,10 @@ witnesses. The page can contain private map data.
 **Each side is judged as `lox judge` would judge that folder in the same
 environment.** One thing more is refused with exit 2. A module under the package
 name of either side has to come from the side's own folder. All other imports
-are the environment. A helper that both share is fine, and shadow does not say
-where it lies, even if that is beside the other folder.
+are the environment, also the packages above the folder and a helper that lies
+in or beside the other one. Under each side a line such as
+`candidate also runs park.helpers`, in JSON `also_runs`, names the modules from
+outside its folder. Installed packages and an empty `__init__.py` are left out.
 
 Shadow reads the package name from the import of the kinds. With
 `from kinds import Post` there is none, so the rule holds for `kinds` and
