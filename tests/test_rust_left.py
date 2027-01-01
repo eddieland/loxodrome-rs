@@ -52,7 +52,8 @@ MAP = (
 )
 
 #: What the files of one name are. `fill` and `other` are rules, and `foreign` is a source that only a module can say
-#: something about. Nobody can load what is `broken`, and nobody can read what is `gone`, a `folder` or a `pipe`.
+#: something about. Nobody can load what is `broken`, `unsaid` has no id that anybody can read, and nobody can read what
+#: is `gone`, a `folder` or a `pipe`.
 KINDS = {
     "source": {"py": "fill"},
     "other source": {"py": "other"},
@@ -74,6 +75,8 @@ KINDS = {
     "source, old module": {"py": "fill", "wasm": "other"},
     "other source, old module": {"py": "other", "wasm": "fill"},
     "broken source, module": {"py": "broken", "wasm": "fill"},
+    "source without an id, module": {"py": "unsaid", "wasm": "fill"},
+    "source, module cut off": {"py": "fill", "wasm": "broken"},
     "source gone, module": {"py": "gone", "wasm": "fill"},
     "source, module gone": {"py": "fill", "wasm": "gone"},
     "source, measurements": {"py": "fill", "wasm": "measurements"},
@@ -153,6 +156,8 @@ def _place(root: Path, kinds: tuple[str, ...], built: dict[str, tuple[str, bytes
                 os.mkfifo(file)
             elif what == "foreign":
                 file.write_text("")
+            elif what == "unsaid":
+                file.write_text("def (\n")
             elif what == "measurements":
                 file.write_bytes(_measurements())
             elif what == "broken":
@@ -187,15 +192,15 @@ def _to_name(command: str, truth: dict[str, str], judged: dict[str, str | None],
     if command.startswith("explain") and program is RUST:
         # It cannot load a rule in Python, so it cannot know that it is another one.
         ids.update({file: None for file in truth if file.endswith(".py")})
-    if command in ("find", "schema-change"):
-        # It reads the text of a source beside a module that it searched. That of a broken one has the id too.
-        ids.update({file: "fill" for file, what in truth.items() if what == "broken" and file.endswith(".py")})
     ids.update({file: id.removeprefix("bin.") for file, id in judged.items() if id})
     named = set()
     for file, what in truth.items():
         beside = [f"{file.rpartition('.')[0]}.{ending}" for ending in ("py", "rs", "ts", "wasm")]
         says = next((ids[one] for one in beside if ids.get(one)), None) if what == "foreign" else ids[file]
         form = {ids[one] for one in beside if one in judged and one != file} - {None}
+        if says is None and what in ("broken", "unsaid") and form and not command.startswith("explain"):
+            # Of one name they are one rule, unless an id says that it is another one.
+            continue
         is_other = command.startswith("explain") and says == "other"
         is_unwanted = command == "explain the chosen" and says == "fill"
         if file not in judged and what != "measurements" and not (says in form or is_other or is_unwanted):
@@ -327,6 +332,66 @@ SPELLINGS = {
 }
 #: These do not build. That the module is the one of this source is plain all the same.
 UNBUILT = {"below another line": ("'bin.fill'", "print('Hello')\n"), "above another body": ("'bin.fill'", "")}
+#: What the compiler refuses to read, by what was done to the text. Ruff cleans the first ones for `lox judge`.
+CLEANED = {
+    "tabs": lambda text: text.replace(b"    ", b"\t"),
+    "byte order mark": lambda text: b"\xef\xbb\xbf" + text,
+    "form feed": lambda text: text.replace(b"\n@rule", b"\n\x0c\n@rule"),
+    "u before the text": lambda text: text.replace(b'"bin.fill"', b'u"bin.fill"'),
+    "semicolon": lambda text: text.replace(b"(bin.level)", b"(bin.level);"),
+}
+UNREAD = {
+    "escape": lambda text: text.replace(b"bin.fill", b"bin\\x2efill"),
+    "computed": lambda text: text.replace(b'"bin.fill"', b'".".join(["bin", "full"])'),
+    "syntax error": lambda text: text + b"\n)\n",
+    "not UTF-8": lambda text: text + b"# \xff\n",
+    "cut off": lambda text: text[:100],
+    "empty": lambda text: b"",
+}
+
+
+@pytest.mark.parametrize("fault", [*CLEANED, *UNREAD])
+def test_an_id_that_nobody_can_read_refuses_nothing(
+    built: dict[str, tuple[str, bytes]], tmp_path: Path, fault: str
+) -> None:
+    """A module is the one of the source with its name unless an id says otherwise, and no id says nothing."""
+    _place(tmp_path, ("source, module", "typescript, module"), built)
+    rules = tmp_path / "place/rules"
+    for file in rules.glob("b.*"):
+        file.unlink()
+    source = rules / "a.py"
+    source.write_bytes((CLEANED | UNREAD)[fault](source.read_bytes()))
+    assert core.rule_id(str(source)) in (None, "bin.fill")
+    for command in ("schema-change", "find"):
+        said = []
+        for program in (LOX, RUST):
+            line = [program, *LINES[command][:-1]]
+            done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+            assert done.returncode == 0 and "a.py" not in done.stdout + done.stderr, (command, program, done.stderr)
+            said.append((done.stdout, done.stderr))
+        assert said[0] == said[1], command
+    if fault in CLEANED:
+        line = [LOX, "--json", *LINES["judge"]]
+        done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+        said = json.loads(done.stdout)
+        assert done.returncode == 0 and [*said["builds"]] == ["bin.fill"] and "left_out" not in said, done.stderr
+
+
+def test_fuzz_names_a_module_that_nobody_can_read(built: dict[str, tuple[str, bytes]], tmp_path: Path) -> None:
+    """It searches the sources, so this rule would be missing without a word."""
+    for at, (kind, file) in enumerate(
+        (
+            ("module gone", "b.wasm (cannot be read)"),
+            ("module cut off", "b.wasm (no id)"),
+            ("source, module cut off", ""),
+        )
+    ):
+        root = tmp_path / str(at)
+        _place(root, ("source", kind), {**built, "fill b": built["other b"]})
+        line = [LOX, "fuzz", "place", "--cases", "2"]
+        done = subprocess.run(line, cwd=root, env=_env(), capture_output=True, text=True, timeout=100)
+        assert done.returncode == (2 if file else 0) and ("Building" in done.stderr) != bool(file), (kind, done.stderr)
+        assert f"place/rules/{file}" in done.stderr
 
 
 @pytest.mark.parametrize("spelling", [*SPELLINGS, *UNBUILT, "another id"])

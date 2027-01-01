@@ -5,19 +5,16 @@
 use super::{Session, handle, number, with};
 use crate::frame::{Ecef, LocalFrame, chord_m};
 use crate::geometry::{self, Known};
-use crate::grid::MAX_EXTENT_M;
+use crate::grid::GridPosition;
 use crate::judge::{A_THING, BEYOND_REACH, TOO_SHORT};
 use crate::made;
 use crate::map::{Map, Thing};
 use crate::measure::{Home, Place};
 use crate::nearby::{Shape, apart_um, is_within, shape, to_thing_um};
+use crate::space::Space;
 
 /// There is none, and that is known.
 const NONE: i32 = -2;
-
-/// A place on a thing lies on the grid of the map, so it can be so far beside
-/// the thing, and another one that touches it there too.
-const GRID_UM: f64 = 200.0;
 
 enum Search {
   All,
@@ -66,7 +63,7 @@ impl Session {
       return true;
     }
     // From the other side of the Earth a plane shows it as if it were here.
-    let is_here = |at: &Ecef| own.iter().any(|own| chord_m(*at, *own) <= MAX_EXTENT_M);
+    let is_here = |at: &Ecef| own.iter().any(|own| chord_m(*at, *own) <= Space::MAX_EXTENT_M);
     let drawn = if shape_of.0.len() > 1 {
       map.ecef(place.thing)
     } else {
@@ -85,7 +82,7 @@ impl Session {
     // A crossing can move off the judged line when pinned. An arbitrary
     // spot on a linked line does not earn the same extra reach. Check
     // that its station *before* pinning was within the original budget.
-    if place.part == 0. || most < 0.002 || !is_within(shape_of, &target, most + GRID_UM) {
+    if place.part == 0. || most < 0.002 || !is_within(shape_of, &target, most + map.space().grid_um()) {
       return false;
     }
     let line = map.ecef(place.thing);
@@ -377,15 +374,16 @@ impl Session {
           // Even the first item could be wrong, including a tie at zero.
           f64::NEG_INFINITY
         } else {
-          let other: Vec<_> = o.plan.iter().map(|&[lon, lat]| crate::frame::ecef(lat, lon)).collect();
+          let space = map.space();
+          let grid = |&[lon_ndeg, lat_ndeg]: &[i64; 2]| GridPosition { lat_ndeg, lon_ndeg };
+          let other: Vec<_> = o.plan.iter().map(|at| space.place(grid(at))).collect();
           if !crate::nearby::candidate(&positions, &other, within / 1e6) {
             return None;
           }
           let area = map.area_kind(o.kind);
           let distance = apart_um(&own, &(frame.project_all(&other), area), within);
           if unordered {
-            let [lon_ndeg, lat_ndeg] = o.plan[0];
-            let back = LocalFrame::at(crate::grid::GridPosition { lon_ndeg, lat_ndeg });
+            let back = space.plane(grid(&o.plan[0]));
             shorter(
               distance,
               apart_um(
@@ -420,7 +418,7 @@ impl Session {
       }
       let mut distance = to_thing_um(map, &frame, &own, thing, within);
       if unordered {
-        let back = LocalFrame::at(Place::vertex(map, thing, 0).position);
+        let back = map.space().plane(map.vertex(thing, 0));
         let reverse = to_thing_um(map, &back, &shape(map, &back, thing), from.thing, within);
         distance = shorter(distance, reverse);
       }
