@@ -6,7 +6,7 @@ The same Rust source builds into the native host, the Python library and the Web
 
 ## Positions are whole numbers
 
-Read [[Exact positions]] for the two grids, the 0.1 mm miss and the rules at a pole. [grid.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/grid.rs) defines the input units. [frame.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) converts positions to Earth-centred points in space.
+Read [[Exact positions]] for the two grids, the 0.1 mm miss and the rules at a pole. [grid.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/grid.rs) defines the input units. [space.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/space.rs) checks positions and holds the limits and tolerances. [frame.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) has the arithmetic that converts positions to Earth-centred points in space.
 
 ## Space first, then a plane
 

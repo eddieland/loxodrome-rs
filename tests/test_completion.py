@@ -90,6 +90,7 @@ def test_shell(shell: str) -> None:
     startup = dict(os.environ, PYTHONPATH=str(Path.cwd()))
     for args, expected in [
         ("ju", "judge"),
+        ("js", "json-schema"),
         ("judge --ma", "--map"),
         ("check . uns", "unsafe.name"),
         ("said . bin", "bin.fill"),

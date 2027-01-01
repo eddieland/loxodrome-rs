@@ -1,12 +1,9 @@
 //! What can be measured on lines and areas.
 
-use crate::frame::{
-  Ecef, LocalFrame, PlanePoint, along_segment, chord_m, ecef, nearest_on_segment, plane_distance_um, sin_cos_deg,
-};
-use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
+use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, nearest_on_segment, plane_distance_um};
+use crate::grid::GridPosition;
 use crate::map::{Map, Thing};
-/// Beyond this latitude nothing is drawn in meters.
-const NEAR_POLE_DEG: f64 = 89.0;
+use crate::space::Space;
 /// A place on a thing: a drawn position, or some part of the way to the next.
 #[derive(Debug, Clone, Copy)]
 pub struct Place {
@@ -19,6 +16,8 @@ pub struct Place {
   // Among exact crossings on this edge that round to the same pin.
   pub(crate) occurrence: u32,
   interpolated_um: Option<f64>,
+  // What the position lies on, so that a place alone can lay down a plane.
+  pub(crate) space: Space,
   /// Pin rounded to the nanodegree grid. Distinct stations may share it.
   pub position: GridPosition,
   /// Cartesian metres of the pin, independent of height.
@@ -43,6 +42,7 @@ impl Place {
       part: 0.0,
       occurrence: 0,
       interpolated_um: None,
+      space: map.space(),
       position: map.vertex(thing, index),
       ecef: map.ecef(thing)[index],
     }
@@ -60,7 +60,7 @@ impl Place {
       return drawn;
     }
     let next = map.vertex(thing, after);
-    let position = along_segment(drawn.position, next, along, whole);
+    let position = drawn.space.along(drawn.position, next, along, whole);
     // Use the exact station before rounding the fraction. The largest
     // product is bounded by a survey height (2.15e12 µm) times twice
     // the squared edge length (edges are at most 40 km).
@@ -75,7 +75,7 @@ impl Place {
       part: along as f64 / whole as f64,
       interpolated_um,
       position,
-      ecef: ecef(position.lat_ndeg, position.lon_ndeg),
+      ecef: drawn.space.place(position),
       ..drawn
     }
   }
@@ -93,40 +93,18 @@ impl Place {
 }
 
 #[doc = include_str!("docs/measure-drawn_at.md")]
-pub fn drawn_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, [x, y]: [f64; 2]) -> Option<Place> {
-  let near = x.hypot(y) <= MAX_EXTENT_M;
-  if !(near && lat_deg.abs() <= NEAR_POLE_DEG && lon_deg.abs() <= 180.0) {
-    return None;
-  }
-  let home = GridPosition {
-    lat_ndeg: (lat_deg * 1e9).round() as i64,
-    lon_ndeg: (lon_deg * 1e9).round() as i64,
-  };
-  let (sin, cos) = sin_cos_deg(turned_deg);
-  let wanted = [x * cos - y * sin, x * sin + y * cos].map(|m| m * 1e6);
-  let frame = LocalFrame::at(home);
-  let (_, cos_lat) = sin_cos_deg(lat_deg);
-  // One degree is about 111 km. Each step takes away nearly all that is left.
-  let mut position = home;
-  for _ in 0..30 {
-    let at = frame.project(ecef(position.lat_ndeg, position.lon_ndeg));
-    let left = [wanted[0] - at[0] as f64, wanted[1] - at[1] as f64];
-    let step = [left[1] / 111.3, left[0] / (111.3 * cos_lat)].map(|ndeg| ndeg.round() as i64);
-    if step == [0, 0] {
-      break;
-    }
-    position.lat_ndeg += step[0];
-    position.lon_ndeg += step[1];
-    position.lon_ndeg = (position.lon_ndeg + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG;
-  }
+pub fn drawn_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, offset_m: [f64; 2]) -> Option<Place> {
+  let space = Space::WGS84;
+  let position = space.offset(lat_deg, lon_deg, turned_deg, offset_m)?;
   Some(Place {
     thing: Thing::MAX,
     index: 0,
     part: 0.0,
     occurrence: 0,
     interpolated_um: None,
+    space,
     position,
-    ecef: ecef(position.lat_ndeg, position.lon_ndeg),
+    ecef: space.place(position),
   })
 }
 
@@ -143,12 +121,12 @@ impl Home {
   pub fn at(place: &Place) -> Self {
     Self {
       origin: place.ecef,
-      frame: LocalFrame::at(place.position),
+      frame: place.space.plane(place.position),
     }
   }
   pub(crate) fn plane_from(&self, place: &Place) -> LocalFrame {
-    if chord_m(self.origin, place.ecef) > MAX_EXTENT_M {
-      LocalFrame::at(place.position)
+    if chord_m(self.origin, place.ecef) > Space::MAX_EXTENT_M {
+      place.space.plane(place.position)
     } else {
       self.frame
     }
@@ -158,7 +136,7 @@ impl Home {
   /// origin to `one` if it is more than 20 km from home.
   pub fn distance_um(&self, one: &Place, other: &Place) -> f64 {
     let direct_m = chord_m(one.ecef, other.ecef);
-    if direct_m > MAX_EXTENT_M {
+    if direct_m > Space::MAX_EXTENT_M {
       return direct_m * 1e6;
     }
     let frame = self.plane_from(one);
@@ -175,7 +153,7 @@ pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
   };
   // No position of an area is farther from its first one. What is lies outside,
   // or even on the other side of the Earth, which a plane does not show.
-  if chord_m(first, place.ecef) > MAX_EXTENT_M {
+  if chord_m(first, place.ecef) > Space::MAX_EXTENT_M {
     return false;
   }
   let frame = area_frame(map, area);
@@ -183,7 +161,7 @@ pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
 }
 
 fn area_frame(map: &Map, area: Thing) -> LocalFrame {
-  LocalFrame::at(Place::vertex(map, area, 0).position)
+  map.space().plane(map.vertex(area, 0))
 }
 
 /// Whether a closed ring holds a point. Its border belongs to it.
@@ -230,14 +208,11 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
   project_place(map, home, line, from, Choice::Closest)
 }
 
-/// Allow for four vertex displacements of 80 µm when comparing two
-/// distances for display. This is never an allowance on a measurement.
-const PIN_TIE_UM: f64 = 320.;
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 enum Choice {
   Closest,
-  FirstInBand,
+  /// The first edge within so many micrometres of the closest.
+  FirstInBand(f64),
 }
 
 /// For the pin, not for measuring. Prefer the first edge within about a third
@@ -246,14 +221,14 @@ enum Choice {
 /// Count the closing edge of an area last. Same range and failure as
 /// [`nearest`].
 pub fn nearest_pin(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
-  project_place(map, home, line, from, Choice::FirstInBand)
+  project_place(map, home, line, from, Choice::FirstInBand(map.space().pin_tie_um()))
 }
 
 fn project_place(map: &Map, home: &Home, line: Thing, from: &Place, choice: Choice) -> Option<Place> {
   let drawn = map.ecef(line);
   if drawn
     .first()
-    .is_none_or(|&first| chord_m(first, from.ecef) > MAX_EXTENT_M)
+    .is_none_or(|&first| chord_m(first, from.ecef) > Space::MAX_EXTENT_M)
   {
     return None;
   }
@@ -326,10 +301,10 @@ fn select_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint, choi
 // Anchor the second pass at the strict minimum. Even if the last search
 // started there, an earlier box outside the strict radius can win the pin.
 fn choose(here: PlanePoint, closest: Foot, choice: Choice, points: &[PlanePoint], boxes: &[[PlanePoint; 2]]) -> Foot {
-  if choice == Choice::Closest {
+  let Choice::FirstInBand(tie_um) = choice else {
     return closest;
-  }
-  let limit = closest.distance_um + PIN_TIE_UM;
+  };
+  let limit = closest.distance_um + tie_um;
   for start in (0..closest.index).step_by(BLOCK) {
     if let Some([low, high]) = boxes.get(start / BLOCK)
       && (0..2).any(|axis| (low[axis] - here[axis]).max(here[axis] - high[axis]) as f64 > limit.ceil() + 1.)
@@ -471,7 +446,13 @@ mod tests {
     let mut line = Projected::new(0, frame, points);
     let closest = line.nearest([0, 0]);
     assert_eq!(closest.distance_um, 995169.);
-    let pin = choose([0, 0], closest, Choice::FirstInBand, &line.points, &line.boxes);
+    let pin = choose(
+      [0, 0],
+      closest,
+      Choice::FirstInBand(Space::WGS84.pin_tie_um()),
+      &line.points,
+      &line.boxes,
+    );
     assert_eq!((pin.index, pin.along, pin.distance_um), (0, 0, 995488.));
   }
 
@@ -498,7 +479,7 @@ mod tests {
         let pin = choose(
           [0, 0],
           closest,
-          Choice::FirstInBand,
+          Choice::FirstInBand(Space::WGS84.pin_tie_um()),
           &line.points,
           if boxes { &line.boxes } else { &[] },
         );
@@ -545,7 +526,7 @@ mod tests {
             .windows(2)
             .enumerate()
             .map(|(i, edge)| (i, nearest_on_segment(here, edge)))
-            .find(|(_, (gap, _, _))| *gap <= distance + PIN_TIE_UM)
+            .find(|(_, (gap, _, _))| *gap <= distance + Space::WGS84.pin_tie_um())
             .unwrap();
           let pin = nearest_pin(&map, &home, 0, &from).unwrap();
           assert_eq!(exact(pin), exact(Place::between(&map, 0, first, n, d)));

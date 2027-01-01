@@ -16,6 +16,7 @@ use crate::rows::edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
+use crate::space::Space;
 
 /// Where examples are drawn: longitude, latitude, and by how much they are
 /// turned to the left, all in degrees. Near the line where the date changes and
@@ -27,8 +28,6 @@ const HOMES: [[f64; 3]; 4] = [
   [179.999_9, -17.0, 200.0],
   [-40.0, 70.0, 315.0],
 ];
-/// So far may a place be from where the example says, in micrometers.
-const NEAR_UM: f64 = 2_000.0;
 
 // Follow the actual .nearest result, not every pin from a rule that used it.
 // Place handles increase within a judgement. Only examples keep this list.
@@ -339,7 +338,9 @@ impl Example {
               .ok_or("expected east and north")?
               .clone();
             let xy = [point[0].as_f64().ok_or("east")?, point[1].as_f64().ok_or("north")?];
-            let pos = drawn_at(lat, lon, turned, xy).ok_or("a position is no place")?.position;
+            let pos = Space::WGS84
+              .offset(lat, lon, turned, xy)
+              .ok_or("a position is no place")?;
             point[0] = pos.lon_ndeg.into();
             point[1] = pos.lat_ndeg.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
@@ -568,7 +569,7 @@ impl Example {
               ));
             }
             let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
-            if apart > NEAR_UM {
+            if apart > Space::NEAR_UM {
               let what = if name.is_empty() { "the finding" } else { name };
               let hint = if found["nearest"][name] == true {
                 "\n  two places may be equally near, use nearest_pin"

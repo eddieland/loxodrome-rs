@@ -45,6 +45,22 @@ That form is an experiment. It names your rules. `--share FILE` writes a new fil
 somebody else and prints it. For JSON without names give `--json --anonymous`. If these fail, they
 say only which step did. Run the same command without the option for the reason.
 
+## Compare rule folders
+
+Run [shadow](results.md#try-a-candidate-folder) on two trusted Python
+projects. The first folder sets the exit code. Read both sides even on 0.
+Each side is judged as `lox judge` would judge its folder in the same
+environment, but a module under the package name of either side has to come from
+the side's own folder.
+
+```sh
+lox shadow park candidate --map park.json --html comparison.html
+lox shadow park candidate --map park.json --json
+```
+
+Shadow always returns the full comparison. Check `incomplete`
+and inspect each report's gaps, missing tables, stops and trials.
+
 ## Completion for the current shell
 
 Run just one line, in Bash, Zsh (after compinit), or Fish respectively.
@@ -91,8 +107,9 @@ write generated types or save a report.
 | Gemini CLI | `GEMINI_CLI=1` | [core 0.74.1](https://registry.npmjs.org/@google/gemini-cli-core/-/gemini-cli-core-0.74.1.tgz), package/dist/src/services/shellExecutionService.js sets GEMINI_CLI_IDENTIFICATION_ENV_VAR in baseEnv. |
 
 A harness marker alone leaves these streams unchanged so redirects still work.
-`types` writes TypeScript, `describe` writes Markdown, `layout` and `said` write
-JSON, `schema-change` writes its report, `upgrade` writes a patch and
+`types` writes TypeScript and `describe` writes Markdown. `layout`, `said`
+and [`json-schema`](json-schema.md) write JSON.
+`schema-change` writes its report, `upgrade` writes a patch and
 `completion` writes shell code. `judge --record-passes` keeps its portable
 report. Use `lox --json COMMAND` to request CLI metadata for any of them.
 
@@ -165,8 +182,8 @@ This field belongs to the command. Kept evidence and host comparisons omit it.
 | 0 | Completed. Check gaps, missing tables, unmeasured rules and trial results. |
 | 1 | Failed check, build, comparison, search or rule. Inspect stopped rules and examples. |
 | 2 | Bad invocation, setup failure or incomplete fuzz search. |
-| 3 | Refused map on judge, report, watch or explain. |
-| 4 | Active findings on judge or report, including warnings. |
+| 3 | Refused map on judge, report, watch or explain, or the active side of shadow. |
+| 4 | Active findings on judge, shadow or report, including warnings. |
 | 5 | Report publication failed. The offline file remains. |
 | 130 | Interrupted. |
 
@@ -174,6 +191,61 @@ For judge, setup precedes refusal, then stops, findings and success.
 Trial results never set that status. Watch compares saves and try checks
 examples, so a finding on the preview map alone does not fail either.
 Replay compares answers. Explain diagnoses a key even when it failed a limit.
+
+What happens with a file in `rules/` that a command cannot use follows from what
+it answers:
+
+- **For each rule by itself: it goes on and ends with 1.** `judge`, `report`, `check`,
+  `compile` and `try` set a rule aside if nobody can read, build or load it or if
+  another one has its id. But the wheel builds no Rust or TypeScript, so those four
+  that build refuse the folder with 2. `check` takes only Python.
+- **For the whole folder: it ends with 2.** With `find`, `schema-change` and `fuzz` the
+  missing rule could be the one that counts. Only `find` goes on past a source that it
+  can read and that has no rule settings, with a warning.
+- **For one rule: it goes on with a warning**, and the exit code is that of the answer.
+  `explain` ends with 2 only if two files have the id, unless `--rule` chooses one. If no
+  rule is left it still ends with 0, so a script reads `status` and `left_out` in the JSON.
+  `profile FOLDER` measures what builds, and ends with 2 if nothing does.
+
+A module with the id of a source that was judged is an old one. Beside sources a
+module counts only for the Rust or TypeScript rule of the same name.
+`judge`, `report`, `explain` and `find` [name each file](explain.md#left-out) that
+their answer says nothing about. If `rules/` itself cannot be read, all end with 2.
+
+Rules are the files directly in `rules/` that end in `.py`, `.rs`, `.ts` or
+`.wasm` in lower case. So `b.PY`, `rules/more/b.py` and a rule in
+`rules/__init__.py` are not rules for any command, and none names them.
+
+### Changed since 0.2.0
+
+A script that compares exit codes can meet these. Each has its reason in the rule above.
+`judge` 2 → 1 says that `lox judge` ended with 2 in 0.2.0 and ends with 1 now. Rust is the
+same as TypeScript. `profile` is `lox profile FOLDER`, which is new.
+
+[`python -m tests.exit_codes`](../tests/exit_codes.py) runs both versions on each of these
+folders and prints the table. Do not edit it by hand.
+
+| In `rules/` | Beside a good `z.py` | Beside a good `z.wasm` | Beside its own `b.wasm` | Alone |
+| --- | --- | --- | --- | --- |
+| a good rule with another id | `profile` 2 → 0 | `profile` 2 → 0 | `profile` 2 → 0 | `profile` 2 → 0 |
+| a second rule with the id | `explain` 0 → 2 | `report` 1 → 0, `profile` 2 → 0 | `profile` 2 → 0, `schema-change` 0 → 2 | `profile` 2 → 0 |
+| `.py`, a link to nothing<br>`.py`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `compile` `try` 2 → 1, `report` 0 → 1, `find` `schema-change` 0 → 2 | `judge` `report` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.py` without the right to read it | `judge` `report` `check` `compile` `try` 2 → 1, `profile` `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 | `judge` `report` `check` `compile` `try` 2 → 1, `explain` 2 → 0 |
+| `.py`, empty | `report` 2 → 1, `profile` `explain` 2 → 0, `schema-change` 0 → 2 | `report` 2 → 1, `schema-change` 0 → 2, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
+| `.py` with a syntax error | `profile` `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 | `explain` 2 → 0 |
+| `.py` that the checks refuse<br>`.wasm` with another id | `profile` 2 → 0 |  |  |  |
+| `.py` that does not load | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |
+| `.ts`, not compiled | `schema-change` 0 → 2 | `schema-change` 0 → 2 |  | `explain` 2 → 0 |
+| `.ts`, a link to nothing<br>`.ts`, a folder | `judge` `report` `compile` `try` `fuzz` `find` `schema-change` 0 → 2 | `report` `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2 | `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.ts` without the right to read it | `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `find` `schema-change` 0 → 2, `explain` 2 → 0 | `explain` 2 → 0 |
+| `.wasm` with the id, as from before a new name | `report` 1 → 0, `profile` 2 → 0 | `explain` 0 → 2 |  |  |
+| `.wasm`, empty or cut off | `profile` 2 → 0, `fuzz` 0 → 2 | `explain` 2 → 0 |  | `explain` 2 → 0 |
+| `.wasm`, a link to nothing<br>`.wasm`, a folder | `report` 0 → 1, `profile` 2 → 0, `fuzz` `find` `schema-change` 0 → 2 | `report` 0 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |  | `report` 2 → 1, `find` `schema-change` 0 → 2, `explain` 2 → 0 |
+| `.wasm` without the right to read it | `report` 2 → 1, `profile` `explain` 2 → 0 | `report` 2 → 1, `explain` 2 → 0 |  | `report` 2 → 1, `explain` 2 → 0 |
+| nobody may read `rules/` | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 | `check` `find` `schema-change` 0 → 2 |
+
+Apart from files in `rules/`, `lox report --out` now ends with 2 if it would replace
+`schema.toml` or another input. 0.2.0 wrote over it.
 
 ## Design references
 

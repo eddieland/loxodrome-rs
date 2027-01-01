@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from contextlib import redirect_stdout
@@ -15,8 +16,9 @@ from urllib.parse import unquote
 
 from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import Files, module_id
 from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import Use, printed
+from loxodrome.rules.load import Use, declared_id, printed, shared
 
 Record = dict[str, Any]
 
@@ -115,12 +117,15 @@ def explain(
     with TemporaryDirectory(prefix="lox_explain_") as temp, redirect_stdout(sys.stderr):
         builds = Builds(Path(temp).resolve())
         folder = use
-        built = None
+        built, left = None, None
         if not selected.startswith("schema."):
+            table = Files(use)
             if rule is None or rule.suffix != ".wasm":
-                builds.stage(use, measures=make)
+                builds.stage(use, measures=make, partial=True)
                 folder = builds.root / use
-            built = _build(builds, use, selected, rule, make)
+            built, loaded = _build(builds, use, table, selected, rule, make)
+            judged = {built[0]: selected} if built else {}
+            left = table.left_out(judged, loaded=loaded, asked=selected, chosen=bool(rule and built), make=make)
         layout = printed("layout", folder / "schema.toml")
         files["schema"] = _source(folder / "schema.toml", use / "schema.toml")
         if built:
@@ -156,6 +161,10 @@ def explain(
 
     result = judge(raw)
     result.update(format=1, key=key, map=str(rows), profile=str(profile) if profile else None)
+    if built:
+        result["file"] = str(built[0])
+    if left:
+        result["left_out"] = left
     if report and current:
         result["build"] = current
         changed = [k for k in current if previous.get(k) is not None and current[k] != previous[k]]
@@ -238,22 +247,61 @@ def _source(path: Path, original: Path | None = None) -> Record:
     return {"file": str(original or path), "text": path.read_text(encoding="utf-8")}
 
 
-def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
+def _python(builds: Builds, use: Path) -> dict[Path, str]:
+    """The ids of the rules in Python that load, and on standard error why others do not."""
+    errors: dict[Path, str] = {}
+    try:
+        # Not there yet if the chosen rule is a module.
+        builds.stage(use, measures=False, partial=True)
+        with builds.inside():
+            ids = Use.collect(use, errors).ids
+    except (SchemaError, OSError, ValueError) as wrong:
+        print(wrong, file=sys.stderr)
+        return {}
+    # Those that only share an id do load.
+    twins = shared(ids)
+    broken = {file: why for file, why in errors.items() if why != twins.get(file)}
+    for file, why in broken.items():
+        print(f"{file}: left out: {why}", file=sys.stderr)
+    return {file: name for file, name in ids.items() if file not in broken}
+
+
+def _made(builds: Builds, file: Path) -> str | None:
+    """The id of a rule in Rust or TypeScript once make has built it."""
+    try:
+        name = json.loads(core.rule_section(builds.module(file, explain=True)))["rule"]["id"]
+        return name if isinstance(name, str) else None
+    except (SchemaError, OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        return None
+
+
+def _build(
+    builds: Builds, use: Path, table: Files, selected: str, rule: Path | None, make: bool
+) -> tuple[tuple[Path, bytes] | None, dict[Path, str]]:
+    """The rule with its module, and the ids of all files that were loaded to find it."""
+    taken = table.taken(make=make, empty=bool(rule))
+    loaded = _python(builds, use) if table.rules(".py", empty=True) else {}
     if rule:
-        files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
+        chosen = [rule if rule.suffix == ".wasm" else build._relative(rule)]
     else:
-        binaries = sorted((use / "rules").glob("*.wasm"))
-        try:
-            files = build._rules(use)
-        except SchemaError:
-            if not binaries:
-                raise
-            files = []
-        files += binaries
-        # A matching filename is only a hint. Always check the declared id.
-        files.sort(key=lambda p: (p.stem != selected.replace(".", "_"), p.suffix not in (".py", ".wasm")))
-    skipped = False
-    for file in files:
+        for file in taken.values():
+            if file.suffix != ".py":
+                name = module_id(file) if file.suffix == ".wasm" else _made(builds, file) if make else None
+                loaded.update({file: name} if name is not None else {})
+        # A rule in Python that does not load can still be the one that was asked for.
+        named = sorted(
+            file
+            for file in taken.values()
+            if (loaded[file] if file in loaded else declared_id(file) if file.suffix == ".py" else None) == selected
+        )
+        if len(named) > 1:
+            raise SchemaError(
+                f"The id {selected} is not clear because {', '.join(map(str, named[:-1]))} and {named[-1]} share it. "
+                "Choose one with --rule FILE."
+            )
+        # With make the error of a build is worth more than an unknown rule.
+        chosen = named or [file for file in sorted(taken) if make and taken[file] not in loaded]
+    for file in chosen:
         if not file.is_file():
             raise SchemaError(f"there is no rule {file}")
         if file.suffix != ".wasm" and file.parent != use / "rules":
@@ -264,16 +312,15 @@ def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bo
                     continue
         elif file.suffix in (".rs", ".ts"):
             if not make:
-                skipped = True
-                continue
+                raise SchemaError("use make explain in a checkout or pass a compiled .wasm rule")
             if not rule and not settings.read(file).path.is_file():
                 continue
         data = builds.module(file, explain=True)
         declaration = json.loads(core.rule_section(data))
         if not isinstance(declaration, dict) or not isinstance(declaration.get("rule"), dict):
             raise SchemaError(f"{file} has no rule declaration")
-        if declaration["rule"].get("id") == selected:
-            return file, data
-    if skipped and (rule or not any(f.suffix in (".py", ".wasm") for f in files)):
-        raise SchemaError("use make explain in a checkout or pass a compiled .wasm rule")
-    return None
+        if isinstance(name := declaration["rule"].get("id"), str):
+            loaded[file] = name
+        if name == selected:
+            return (file, data), loaded
+    return None, loaded

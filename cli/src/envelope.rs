@@ -85,6 +85,13 @@ impl Answer {
         one["rule"].as_str(),
       ));
     }
+    let why = &self.data.get("why").unwrap_or(&Value::Null);
+    if let ("explain", Some(why)) = (command, why.as_str())
+      && status != 0
+    {
+      let rule = self.data.get("rule").and_then(Value::as_str);
+      issues.push(problem(why, "Check the input and rule.", None, rule));
+    }
     if issues.is_empty() && !matches!(status, 0 | 4) {
       let what = match status {
         1 => "Check failed.",
@@ -100,12 +107,12 @@ impl Answer {
       cli["status"] = "findings".into();
     }
     if let Some((start, limit)) = page {
-      self.cut(&mut cli, start, limit);
+      self.cut(command, &mut cli, start, limit);
     }
     cli
   }
 
-  fn cut(&mut self, cli: &mut Value, start: usize, limit: usize) {
+  fn cut(&mut self, command: &str, cli: &mut Value, start: usize, limit: usize) {
     let mut totals = Map::new();
     let mut lists = |prefix: &str, data: &mut Map<String, Value>| {
       for name in LISTS {
@@ -123,10 +130,19 @@ impl Answer {
     let above = |least: usize| totals.values().any(|n| n.as_u64() > Some(least as u64));
     let (more, any) = (above(start + limit), above(limit));
     let mut page = json!({"offset": start, "limit": limit, "totals": totals});
+    let hits = self.data.get_mut("rules").and_then(Value::as_array_mut);
+    let hits = hits.filter(|hits| command == "find" && !hits.is_empty());
+    let omitted = hits.is_some();
+    for hit in hits.into_iter().flatten().filter_map(Value::as_object_mut) {
+      hit.shift_remove("uses");
+    }
+    if omitted {
+      page["omitted"] = json!(["rules[].uses"]);
+    }
     if more {
       page["more"] = format!("--limit {limit} --offset {}", start + limit).into();
     }
-    if start > 0 || any {
+    if start > 0 || omitted || any {
       page["full"] = "--json --full".into();
       cli["page"] = page;
     }
@@ -153,8 +169,12 @@ fn slice(value: &mut Value, start: usize, limit: usize) -> Option<usize> {
 fn usual_next(command: &str) -> &'static str {
   match command {
     "judge" => "lox explain bin.fill/B --map map.json",
+    "explain" => "lox try .",
+    "report" => "lox explain bin.fill/B --map map.json",
+    "find" | "schema-change" => "lox check .",
     "replay" => "lox report run.lox",
     "layout" => "lox compile .",
+    "json-schema" => "lox layout .",
     "describe" => "lox find .",
     "types" => "lox check .",
     "lox" => "lox init",
