@@ -333,8 +333,11 @@ snapshot leaves out, including the reader’s temporary handles.
 `open_map` checks its columns in Python. A host that fills typed batches
 itself, with `core.load_tables` in Python or `Map::add` and
 `Session::load_tables` in Rust, gets these refusals from the engine. Each
-names the table, the row and what it found. Rows count from 1, for a whole
-load across all batches of their table. The map stays as it was.
+names the table, the row and what it found, except for a whole number with
+`required = true`. There a cell that is a fraction, too large, unknown or
+absent, or a column left out, gives only the property, such as
+`seats: requires a whole number in every row`. Rows count from 1, for a
+whole load across all batches of their table. The map stays as it was.
 
 | In a batch | Refused |
 | --- | --- |

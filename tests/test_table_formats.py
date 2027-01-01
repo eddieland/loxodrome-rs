@@ -68,6 +68,23 @@ def test_posts_past_the_first_8192_rows_keep_their_own_places() -> None:
                 assert (core.place_lon_ndeg(place), core.place_lat_ndeg(place)) == (i * 1000, -i * 1000)
 
 
+def test_arrow_drawings_are_read_in_blocks_of_8192_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.ext import _arrow
+
+    read = []
+    geometry = _arrow.geometry
+
+    def spy(data: Any, kind: Any, table: Table, offset: int = 0) -> Any:
+        read.append((offset, len(data)))
+        return geometry(data, kind, table, offset)
+
+    monkeypatch.setattr(_arrow, "geometry", spy)
+    data = pa.table({"id": range(8194), "geometry": [point] * 8194})
+    with closing(open_map(schema, post=Table(data, crs="OGC:CRS84"))) as on:
+        assert not on.findings
+    assert read == [(0, 8192), (8192, 2)]
+
+
 def test_a_chunk_for_each_row_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     from loxodrome.ext import _arrow
 
@@ -127,6 +144,7 @@ def _wkb_line(coords: Sequence[tuple[float, ...]]) -> bytes:
         ("chute", _wkb_line(_LINE), b"short", None, "invalid WKB"),
         ("chute", _wkb_line([(*v, 0.0) for v in _LINE]), _wkb_line(_LINE), "m", "expected XYZ, got XY"),
         ("chute", _wkb_line(_LINE), _wkb_line([(*v, 0.0) for v in _LINE]), None, "Z differs from declaration"),
+        ("chute", _wkb_line(_LINE), _wkb_line([(0.0, 0.0), (181.0, 0.0)]), None, "longitude outside"),
         ("chute", _LINE, _LINE[:1], None, "fewer than 2 positions"),
         ("chute", _LINE, [(0.0, 0.0), (181.0, 0.0)], None, "longitude outside"),
         ("chute", _LINE, [(0.0, 0.0), None], None, "null geometry or vertex"),
