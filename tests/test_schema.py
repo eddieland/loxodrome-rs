@@ -496,6 +496,35 @@ def test_two_writers_of_the_same_file(
     monkeypatch.delitem(sys.modules, "kinds")
 
 
+def test_the_wait_for_another_writer_ends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    monkeypatch.setattr("loxodrome.rules.load._PATIENCE", 0.1)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    file.write_text(GARDEN)
+    schema_at(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds")
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
+
+    def meanwhile(_: float) -> None:
+        # The other writer moved the old file away and never came back. Someone saved the schema again.
+        kinds.unlink(missing_ok=True)
+        file.write_text(GARDEN.replace("version = 1", "version = 3"))
+
+    monkeypatch.setattr("time.sleep", meanwhile)
+    held = os.open(tmp_path, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert schema_at(tmp_path).version == 3
+    finally:
+        os.close(held)
+    assert kinds.read_bytes() == printed("python", file).encode()
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
 def test_failed_rename_keeps_the_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
