@@ -18,6 +18,7 @@ from struct import pack
 from typing import Any
 
 import pytest
+from loxodrome import console
 from loxodrome.rules import core
 
 from tests.test_pairs import LOOP, ONCE, PAIR
@@ -1259,6 +1260,27 @@ def test_explain_reads_the_folder_that_compile_writes(built: Pair, tmp_path: Pat
         line = ("explain", key, "--map", "tests/park/three.json", "--json")
         said = rust(*line, str(flat), cwd=built.rust, code=0).stdout.replace(f"{flat}/", "tests/park/rules/")
         assert said == rust(*line, "tests/park", cwd=built.rust, code=0).stdout, key
+
+
+def test_every_command_of_lox_is_known(tmp_path: Path) -> None:
+    """A new command of lox fails here until lox-rs has it on its lists, and does not become an unknown one."""
+
+    def listed(file: str, name: str) -> list[str]:
+        found = re.search(rf"const {name}: \[&str; \d+\] = \[(.*?)\];", Path(file).read_text(), re.DOTALL)
+        assert found, name
+        return re.findall(r'"([^"]+)"', found[1])
+
+    assert listed("cli/src/commands.rs", "NAMES") == [*console.COMMANDS]
+    assert set(listed("cli/src/format.rs", "LOCAL_JSON")) == console._LOCAL_JSON
+    assert set(listed("cli/src/format.rs", "FILE_OUTPUT")) == console._FILE_OUTPUT
+    page = Path("docs/rust-command.md").read_text()
+    for name in console.COMMANDS:
+        assert re.search(rf"^\| `{name}[ `]", page, re.MULTILINE), name
+        done = subprocess.run([RUST, "help", name], cwd=tmp_path, capture_output=True, text=True)
+        assert not done.returncode or f"lox-rs has no {name} yet. Run lox {name}." in done.stderr, done
+    line = [RUST, "shadow", "a", "b", "--map", "map.json"]
+    done = subprocess.run(line, cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 2 and done.stderr == "lox: lox-rs has no shadow yet. Run lox shadow.\n"
 
 
 @pytest.mark.xdist_group("kept")
