@@ -587,7 +587,12 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 
 def _make(target: str, *variables: str) -> None:
-    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True)
+    # The recipes look for what Cargo built in the target folder of the checkout. Variables of a make that called
+    # this command are about its own target.
+    env = dict(os.environ, CARGO_TARGET_DIR="target")
+    for name in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+        env.pop(name, None)
+    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], env=env, check=True)
 
 
 def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: Path) -> None:

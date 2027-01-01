@@ -353,3 +353,17 @@ def test_cargo_sees_an_edit_with_an_old_timestamp(tmp_path: Path) -> None:
         os.utime(source, (1, 1))
         env = {k: v for k, v in os.environ.items() if not k.startswith("CARGO_TARGET")}
         assert subprocess.check_output(["cargo", "run", "-q"], cwd=tmp_path, env=env, text=True) == seats
+
+
+def test_make_gets_only_its_own_variables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cargo must write where the recipe looks. Otherwise the recipe takes an older module."""
+    from loxodrome.rules import build
+
+    (tmp_path / "Makefile").write_text("foreign:\n\t@echo '$(CARGO_TARGET_DIR) $(explain)' > said\n")
+    monkeypatch.setenv("CARGO_TARGET_DIR", "elsewhere")
+    shown = subprocess.check_output(["make", "-n", "page/engine.wasm"], text=True)
+    assert "cp elsewhere/wasm32-unknown-unknown/small/" in shown
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MAKEFLAGS", "-- explain=1")
+    build._make("foreign")
+    assert Path("said").read_text() == "target \n"

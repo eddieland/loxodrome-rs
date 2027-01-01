@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-WASM := target/wasm32-unknown-unknown/small
+WASM := $(or $(CARGO_TARGET_DIR),target)/wasm32-unknown-unknown/small
 # Compile fixtures with the same command that builds a user's rule.
 module = uv run -q --locked lox compile --text $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
