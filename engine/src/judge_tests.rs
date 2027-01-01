@@ -1751,7 +1751,11 @@ fn an_edited_map_drops_old_exception_observations() {
   judge_said(rule).unwrap();
   assert!(rule_notes(rule).unwrap().is_empty());
 
-  with(|session| edit(session.map_mut().unwrap(), r#"{"crs":"OGC:CRS84","removed":["A"]}"#).unwrap());
+  let refused = with(|session| session.edit(r#"{"crs":"OGC:CRS84","covers":{"shell":[]}}"#));
+  assert!(refused.unwrap_err().contains("covers"));
+  assert!(rule_notes(rule).unwrap().is_empty());
+
+  with(|session| session.edit(r#"{"crs":"OGC:CRS84","removed":["A"]}"#).unwrap());
   judge(rule, &[2], |_, _| Some(100_000.));
   assert_eq!(judge_said(rule).unwrap()["findings"], json!([]));
   let fresh = laid(&section(), "", profile).unwrap();

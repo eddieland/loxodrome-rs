@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import build, folder
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, _declared_id, python_folder, schema_at
+from loxodrome.rules.run import Map
 
 
 class Unwritten:
@@ -36,7 +37,8 @@ class Unwritten:
         """
         files = build._rules(use, suffixes=(".py",), allow_empty=True)
         python_folder(use)
-        schema_at(use)
+        # Without a rule nothing else asks the engine whether it can open the schema.
+        Map(schema_at(use)).close()
         if names:
             # An id that no source spells out can be in any file.
             known = {file: {str(file), _declared_id(file)} for file in files}

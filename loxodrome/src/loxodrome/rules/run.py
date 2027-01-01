@@ -151,17 +151,27 @@ class Map:
 
     @classmethod
     def _from_tables(
-        cls, schema: Schema, batches: Sequence[object], rows: Rows | None, recover: bool, draw: Callable[[int], object]
+        cls,
+        schema: Schema,
+        batches: Sequence[object],
+        rows: Rows | None,
+        recover: bool,
+        draw: Callable[..., object],
+        blocks: Mapping[int, int] | None = None,
     ) -> Map | Said:
         """Select the finished map or return the first strict row finding."""
         try:
             data = json.dumps(rows, default=_no_json) if rows is not None else ""
-            number, problem = core.open_tables(schema.layout, batches, data, recover, draw)
+            number, problem = core.open_tables(schema.layout, batches, data, recover, draw, blocks)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         if problem is not None:
             finding: Said = json.loads(problem)
             return finding
+        return cls._opened(schema, number)
+
+    @classmethod
+    def _opened(cls, schema: Schema, number: int) -> Map:
         edited()
         on = cls.__new__(cls)
         on.schema = schema
@@ -184,20 +194,19 @@ class Map:
         nanodegrees. A refused snapshot raises SchemaError. A usable snapshot
         can still have rejected rows. Inspect the returned map's findings.
         """
-        made = cls(schema)
+        if not isinstance(rows, (str, Mapping)):
+            raise SchemaError("Supply a JSON object of tables with a crs.")
         try:
-            if isinstance(rows, str):
-                edited()
-                core.edit(rows)
-            else:
-                made.change(rows)
+            data = rows if isinstance(rows, str) else json.dumps(rows, default=_no_json)
         except ValueError as wrong:
-            made.close()
+            # These rows can hold themselves. Do not look through them.
             raise SchemaError(f"the data does not fit: {wrong}") from None
-        except SchemaError:
-            made.close()
-            raise
-        return made
+        try:
+            number = core.open_map(schema.layout, data)
+        except ValueError as wrong:
+            hint = "" if isinstance(rows, str) else _no_number(rows)
+            raise SchemaError(f"the data does not fit: {hint}{wrong}") from None
+        return cls._opened(schema, number)
 
     def use(self) -> None:
         """Select this map for subsequent judgements. A closed map raises SchemaError."""
@@ -237,7 +246,6 @@ class Map:
             raise SchemaError("Supply a JSON object of tables with a crs.")
         self.use()
         try:
-            edited()
             # Let the reader reject nonfinite tokens at the field that declares their type.
             data = json.dumps(rows, default=_no_json)
         except ValueError as wrong:
@@ -246,6 +254,7 @@ class Map:
             changed, came = core.edit(data)
         except ValueError as wrong:
             raise SchemaError(f"the data does not fit: {_no_number(rows)}{wrong}") from None
+        edited()
         return set(changed), set(came)
 
 
@@ -741,6 +750,8 @@ class Live:
         self._record_skips = record_skips
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
+        #: Those of `said` that add something to a report. Most rows add nothing.
+        self._reported: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
         #: Judgements that read a thing.
         self.readers: dict[int, set[tuple[int, int]]] = {}
@@ -788,7 +799,7 @@ class Live:
             out.skipped = []
         out.findings.extend(self.on.findings)
         out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
-        for said in self.said.values():
+        for said in self._reported.values():
             out.add(said)
         return out.sorted()
 
@@ -803,6 +814,7 @@ class Live:
         for read in self.reads.pop(key, ()):
             self.readers[read].discard(key)
         self.said.pop(key, None)
+        self._reported.pop(key, None)
         judge = self.judges[index]
         if not self._applies(judge, thing):
             return
@@ -821,5 +833,7 @@ class Live:
             if self._record_passes:
                 core.judge_passes(judge.number, 0)
         self.said[key], self.reads[key] = out, reads
+        if out.findings or out.gaps or out.not_in_data or out.passed or out.skipped:
+            self._reported[key] = out
         for read in reads:
             self.readers.setdefault(read, set()).add(key)

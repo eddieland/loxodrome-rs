@@ -26,10 +26,10 @@ pub fn run(name: &str, given: &ArgMatches, format: &Format) -> Result<Done, Fail
     return Err(format!("{folder} has no schema.toml").into());
   }
   let layout = loxodrome_schema::open(&file)?;
-  let (field, text) = if name == "types" {
-    ("typescript", layout.row_types())
-  } else {
-    ("markdown", layout.describe())
+  let (field, text) = match name {
+    "types" => ("typescript", layout.row_types()?),
+    "layout" => ("markdown", layout.describe("lox layout --text")?),
+    _ => ("markdown", layout.describe("lox describe")?),
   };
   print_or(format, text, |text| Map::from_iter([(field.to_owned(), text.into())]))
 }
