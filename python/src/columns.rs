@@ -86,7 +86,17 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
     if table.integer_ids.len() != table.ids.len() {
       return Err(PyValueError::new_err("one source type per table id"));
     }
+  }
+  Ok(())
+}
+
+// Name the row as the engine does, across all batches of its table.
+pub(crate) fn check_source_ids(schema: &Schema, tables: &[Columns]) -> Result<(), String> {
+  let mut rows = BTreeMap::new();
+  for table in tables {
+    let row = rows.entry(table.number).or_insert(0_usize);
     for (id, &integer) in table.ids.iter().zip(&table.integer_ids) {
+      *row += 1;
       // Recovery leaves a blank slot for an unreadable id.
       if id.is_empty() && !integer {
         continue;
@@ -96,14 +106,9 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
         prefix_bytes: table.prefix_bytes,
         integer,
       };
-      if source.original(id).is_none() {
-        let advice = if integer {
-          "Give a decimal integer after the prefix or mark the id as text."
-        } else {
-          "Check the length of the id prefix."
-        };
-        return Err(PyValueError::new_err(format!("Invalid source id {id:?}. {advice}")));
-      }
+      source
+        .check(id)
+        .map_err(|why| format!("{} row {row}: {why}", schema.table(table.number)))?;
     }
   }
   Ok(())
@@ -136,6 +141,7 @@ pub(crate) fn load(
     }
     group.push(i);
   }
+  check_source_ids(&map.schema, tables)?;
   let mut buffers = Vec::with_capacity(tables.len());
   let mut headers = Vec::with_capacity(tables.len());
   for table in tables.iter_mut() {

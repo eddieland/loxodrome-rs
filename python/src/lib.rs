@@ -409,6 +409,7 @@ mod rules {
       rows::edit(&mut map, edit).map_err(|why| PyValueError::new_err(format!("the data does not fit: {why}")))?;
     }
     if recover {
+      super::columns::check_source_ids(&map.schema, &tables).map_err(PyValueError::new_err)?;
       for table in &tables {
         table.remember(&mut map);
       }
@@ -422,6 +423,12 @@ mod rules {
   #[pyfunction]
   fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
     super::columns::check_sources(&tables)?;
+    // Borrowing for a write retires readings, so refuse before it.
+    with(|session| match session.map() {
+      Some(map) => super::columns::check_source_ids(&map.schema, &tables),
+      None => Ok(()),
+    })
+    .map_err(PyValueError::new_err)?;
     on_map(|map| {
       for table in &tables {
         table.remember(map);

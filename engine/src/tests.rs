@@ -177,6 +177,45 @@ fn a_text_id_marked_as_an_integer_cannot_spoil_a_finding() {
 }
 
 #[test]
+fn a_bad_source_id_says_what_to_mend() {
+  use crate::map::TableId;
+
+  let why = |id, prefix_bytes, integer| {
+    let source = TableId {
+      kind: 0,
+      prefix_bytes,
+      integer,
+    };
+    source.check(id).unwrap_err()
+  };
+  assert!(why("west", 0, true).starts_with(r#""west" is marked as an integer and has no prefix."#));
+  let printable = "give an id of 1 to 64 printable ASCII characters without spaces.";
+  assert_eq!(why("a b", 0, true), printable);
+  assert_eq!(why("\u{e9}", 1, false), printable);
+  // Digits alone cannot be the mistake in these.
+  for (id, prefix_bytes, integer) in [("2", 1, true), ("2", 2, true), ("2", 2, false)] {
+    let said = why(id, prefix_bytes, integer);
+    assert!(
+      said.contains("Check the length of the id prefix") && !said.contains("integer"),
+      "{said}"
+    );
+  }
+  let said = why("P:2", 1, true);
+  assert!(
+    said.contains(r#"":2""#) && said.contains("length of the id prefix"),
+    "{said}"
+  );
+  for (id, prefix_bytes, integer) in [("P:-2", 2, true), ("west", 0, false), ("2", 0, true)] {
+    let source = TableId {
+      kind: 0,
+      prefix_bytes,
+      integer,
+    };
+    source.check(id).unwrap();
+  }
+}
+
+#[test]
 fn a_fractional_door_count_cannot_change_when_the_map_is_kept() {
   use crate::map::{Batch, Cells, UNKNOWN};
 

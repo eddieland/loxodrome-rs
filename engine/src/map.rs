@@ -266,6 +266,30 @@ impl TableId {
     }
     Some(value)
   }
+
+  /// Check that [`Self::original`] can give the source id back.
+  ///
+  /// # Errors
+  /// Says what to mend in an unreadable id, its prefix or its type. Put the
+  /// table and the row before it.
+  pub fn check(self, id: &str) -> Result<(), String> {
+    if self.original(id).is_some() {
+      return Ok(());
+    }
+    check_id(id).map_err(|why| format!("give {why}."))?;
+    let prefix = self.prefix_bytes;
+    match id.get(usize::from(prefix)..).filter(|rest| !rest.is_empty()) {
+      None => Err(format!(
+        "{id:?} has nothing after its {prefix}-byte prefix. Check the length of the id prefix."
+      )),
+      Some(_) if prefix == 0 => Err(format!(
+        "{id:?} is marked as an integer and has no prefix. Give a decimal integer or the length of its prefix, or mark the id as text."
+      )),
+      Some(rest) => Err(format!(
+        "{id:?} is marked as an integer, but {rest:?} after its {prefix}-byte prefix is none. Check the length of the id prefix, or mark the id as text."
+      )),
+    }
+  }
 }
 
 /// A forward id without a row. Only a complete survey can establish a fault.
