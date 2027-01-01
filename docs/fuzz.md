@@ -120,8 +120,11 @@ A selector written as `false` on an optional link or choice gets an explicit `nu
 
 Both versions can supply numbers. Python and TypeScript use the compiler's expressions.
 When `lox-schema finish` or `finish-lines` finds the Rust file beside its settings, it reads
-`judge`, constants and directly called helpers in that file. Comments and example drawings
-do not supply limits. Rebuild old modules for this guidance. Settings still work without source.
+`judge`, constants and helpers it calls in that file. A Rust file constant can set a limit
+directly, as in `const RUN: f64 = 800.0;`. For a calculated constant such as
+`const RUN: f64 = 80.0 * 10.0;`, fuzz tries the individual numbers. Comments and
+example drawings do not supply limits. Rebuild old modules for this guidance.
+Settings still work without source.
 
 Fuzz tries equality and both sides of a comparison in the unit the rule uses. It can follow a
 local reading through addition, subtraction, multiplication and division by a constant.
@@ -142,6 +145,7 @@ grid can be about 110 µm. Fuzz tries short diagonals to get closer. Measured eq
 still depends on the grid and the survey unit. Large drawings scale together to stay
 within 20 km of the first vertex. Complicated expressions, including arbitrary products
 of two readings, can still leave the search with just the individual numbers.
+See [the search results for 40 wrong park rules](../bench/fuzz-reach.md).
 
 In the park, the first `chute.crossings` map has a gap for one partner and two bad crossings of another.
 The first three `post.depth` maps walk past the horizon, leave an unresolved branch and prove a finding despite
