@@ -11,8 +11,8 @@ use crate::rows::edit;
 use crate::session::{
   begin, border_nearest, crossings, direction_deg, kind, left_of, length_before, line_add, line_direction_deg,
   line_extend, line_has_extent, line_length, line_new, list_add, list_at, list_count, list_new, name, near_place,
-  near_thing, own_crossings, place_along, place_at, place_distance, place_height, place_on, place_thing,
-  position_count, turn_deg, vertex_turn_deg, why, with,
+  near_thing, own_crossings, place_along, place_at, place_distance, place_height, place_lon_ndeg, place_on,
+  place_thing, position_count, turn_deg, vertex_turn_deg, why, with,
 };
 use crate::tests::{draw, open};
 
@@ -296,6 +296,30 @@ fn a_line_through_the_same_position_twice_crosses_there_once() {
     assert_eq!(found.len(), 1);
     is_at(found[0], 0.0, 0.0);
   }
+}
+
+#[test]
+fn own_crossings_with_one_rounded_fraction_keep_the_walking_order() {
+  // Two arms cut the first edge so near each other that both fractions
+  // are the same float. The later arm cuts it first.
+  let mut map = open();
+  let plan = [
+    [0, 0],
+    [150_000_003, 0],
+    [75_000_090, 116_216_142],
+    [75_000_091, -116_216_142],
+    [75_000_090, 116_216_141],
+  ]
+  .map(|[x, y]| json!([x, y, null]));
+  edit(
+    &mut map,
+    &json!({"crs":"OGC:CRS84","line":[{"id":"a","plan":plan}]}).to_string(),
+  )
+  .unwrap();
+  judge(map);
+  let east: Vec<_> = all(own_crossings(0)).into_iter().map(place_lon_ndeg).collect();
+  // The last contact lies on a later edge.
+  assert_eq!(east, [75_000_001., 75_000_002., 75_000_091.]);
 }
 
 #[test]

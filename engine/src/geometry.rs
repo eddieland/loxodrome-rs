@@ -314,10 +314,15 @@ pub fn own_crossings(map: &Map, home: &Home, thing: Thing) -> Known<Vec<Place>> 
 }
 
 fn in_order(map: &Map, thing: Thing, found: Vec<At>) -> Vec<Place> {
-  let mut places: Vec<Place> = found
+  // Two different fractions can be the same float, so compare them exactly
+  // as in crossings. The end of an edge is the start of the next one.
+  let mut places: Vec<_> = found
     .into_iter()
-    .map(|(index, along, whole)| Place::between(map, thing, index, along, whole))
+    .map(|(index, along, whole)| {
+      let station = num_rational::Ratio::new_raw(along % whole, whole);
+      (Place::between(map, thing, index, along, whole), station)
+    })
     .collect();
-  places.sort_by(|one, other| one.index.cmp(&other.index).then(one.part.total_cmp(&other.part)));
-  places
+  places.sort_by(|(one, a), (other, b)| one.index.cmp(&other.index).then_with(|| a.cmp(b)));
+  places.into_iter().map(|(place, _)| place).collect()
 }
