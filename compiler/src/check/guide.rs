@@ -9,17 +9,14 @@ use crate::world::Item;
 impl Body<'_, '_> {
   pub(super) fn guide(&self, a: &Expr, b: &Expr, left: &mut [Op], right: &mut [Op]) {
     let (input, limit, ops) = match (self.expression(a), self.expression(b)) {
-      (Some(input @ Expression::Reading(_)), Some(Expression::Number(n))) => (input, n, right),
-      (Some(Expression::Number(n)), Some(input @ Expression::Reading(_))) => (input, n, left),
+      (Some(Expression::Reading(input)), Some(Expression::Number(n))) => (input, n, right),
+      (Some(Expression::Number(n)), Some(Expression::Reading(input))) => (input, n, left),
       _ => return,
     };
     // Keep the actual site and its units for the coverage mutation.
     // The target describes the map, not a constant to patch in Wasm.
     if let Some(Op::Literal(_, _, units, _, slot)) = ops.iter_mut().find(|op| matches!(op, Op::Literal(..)))
-      && let Some(target) = input.target(
-        limit,
-        units.as_deref().map(|(of, unit, _)| (of.as_str(), unit.as_str())),
-      )
+      && let Some(target) = input.target(limit, units.as_deref())
       && (target["of"] != "count" || target["count"] != limit || target["step"] != 1.)
     {
       *slot = Some(Box::new(target));
@@ -27,6 +24,7 @@ impl Body<'_, '_> {
   }
 
   pub(super) fn expression(&self, expr: &Expr) -> Option<Expression> {
+    let count = || Expression::read("count", "");
     let input = match &expr.kind {
       Kind::Name(name) if self.readings.contains_key(name) => self.readings[name].clone()?,
       Kind::Name(name) if matches!(self.item(name), Some(Item::Constant(_))) => {
@@ -55,8 +53,8 @@ impl Body<'_, '_> {
         }
         Kind::Name(name) if matches!(self.item(name), Some(Item::Unit(..))) => self.expression(args.first()?)?,
         Kind::Attribute(_, name) if name == "square_meters" => Expression::read("AreaSize", "m2"),
-        Kind::Attribute(_, name) if name == "written" => Expression::count(),
-        Kind::Name(name) if name == "len" => Expression::count(),
+        Kind::Attribute(_, name) if name == "written" => count(),
+        Kind::Name(name) if name == "len" => count(),
         Kind::Name(name)
           if matches!(self.item(name), Some(Item::Known("$round")))
             || matches!(name.as_str(), "round" | "int" | "float") && self.item(name).is_none() =>
@@ -65,7 +63,7 @@ impl Body<'_, '_> {
         }
         _ => return None,
       },
-      Kind::Attribute(..) => Expression::count(),
+      Kind::Attribute(..) => count(),
       _ => return None,
     };
     Some(input)

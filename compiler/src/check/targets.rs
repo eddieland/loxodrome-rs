@@ -32,11 +32,6 @@ impl Expression {
     })
   }
 
-  /// A plain numeric field or the size of a collection.
-  pub(super) fn count() -> Self {
-    Self::read("count", "")
-  }
-
   /// Combine simple arithmetic. Leave unsupported expressions alone.
   pub(super) fn math(self, op: &str, other: Self) -> Option<Self> {
     use Expression::{Number, Reading};
@@ -66,21 +61,22 @@ impl Expression {
       _ => None,
     }
   }
+}
 
+impl Reading {
   /// Input at equality, and the input change for one unit at the comparison.
   /// For a typed comparison, take the unit from the literal on the other side.
-  pub(super) fn target(&self, limit: f64, bound: Option<(&str, &str)>) -> Option<Value> {
-    let Self::Reading(input) = self else { return None };
+  pub(super) fn target(&self, limit: f64, bound: Option<&crate::code::LiteralUnit>) -> Option<Value> {
     let unit = match bound {
-      Some((of, unit)) if of == input.of && input.unit.is_empty() => unit,
-      None if !input.unit.is_empty() || input.of == "count" => &input.unit,
+      Some((of, unit, _)) if *of == self.of && self.unit.is_empty() => unit,
+      None if !self.unit.is_empty() || self.of == "count" => &self.unit,
       _ => return None,
     };
-    let count = (limit - input.shift) / input.scale;
-    let step = input.scale.abs().recip();
+    let count = (limit - self.shift) / self.scale;
+    let step = self.scale.abs().recip();
     if !count.is_finite() || !step.is_finite() || step == 0. || count.abs() >= loxodrome_digest::LARGEST {
       return None;
     }
-    Some(json!({"of":input.of,"unit":unit,"count":count,"step":step}))
+    Some(json!({"of":self.of,"unit":unit,"count":count,"step":step}))
   }
 }
