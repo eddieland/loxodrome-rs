@@ -431,6 +431,14 @@ bench-build: types measures page/engine.wasm
 	@$(call script,tests/park,pit_size,target/bench/pit_size.wasm)
 	cargo build -q --locked --release -p loxodrome-host --example maps
 
+.PHONY: bench-swings
+bench-swings: types measures ## Compare profile swings in three languages with a loop over readings
+	$(call park_modules,chute_rises)
+	$(call park_scripts,chute_rises)
+	$(call park_rust,chute_rises)
+	cargo build -q --locked --release -p loxodrome-host --example along
+	uv run --locked python bench/along/swings.py
+
 .PHONY: bench-along
 bench-along: page/engine.wasm ## Time one question and five on a stream, against the loop over drawn places
 	@for rule in bench/along/rules/*.py; do $(MAKE) -s --no-print-directory module rule=$$rule || exit 1; done
