@@ -14,6 +14,7 @@ import sys
 import tomllib
 import zlib
 from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -650,25 +651,42 @@ def _publish(
 
     if current():
         return
-    with TemporaryDirectory(dir=base.parent) as work:
-        since = os.stat(work).st_ctime_ns
-        made = make(Path(work))
-        imports = set(_cargo_imports([*lists, Path("target/debug/lox-schema.d")]))
-        if file is not None and file.suffix == ".ts":
-            listed = _imports(made.with_suffix(".imports"))
-            if listed is None:
-                raise SchemaError(f"{file}: missing TypeScript build inputs")
-            # Make prints the kinds from the schema for each build.
-            imports.update(p for p in listed if p != file.parent.parent / "kinds.ts")
-        if file is not None:
-            imports = {p for p in imports if p.parent != file.parent or p.suffix != ".rs"}
-        key = cache.inputs.foreign(file, target, sorted(imports))
-        with folder.pending(module) as built:
-            shutil.copyfile(made, built.path)
-            if not cache.inputs.settled(key, since):
-                raise SchemaError(f"{file or module}: a source changed during the build. Try again")
-            folder.write_text(sources, json.dumps(sorted(map(str, imports))))
-            built.publish_module(base, key.text)
+    # Another command can have built it while this one waited.
+    with _alone():
+        if current():
+            return
+        with TemporaryDirectory(dir=base.parent) as work:
+            since = os.stat(work).st_ctime_ns
+            made = make(Path(work))
+            imports = set(_cargo_imports([*lists, Path("target/debug/lox-schema.d")]))
+            if file is not None and file.suffix == ".ts":
+                listed = _imports(made.with_suffix(".imports"))
+                if listed is None:
+                    raise SchemaError(f"{file}: missing TypeScript build inputs")
+                # Make prints the kinds from the schema for each build.
+                imports.update(p for p in listed if p != file.parent.parent / "kinds.ts")
+            if file is not None:
+                imports = {p for p in imports if p.parent != file.parent or p.suffix != ".rs"}
+            key = cache.inputs.foreign(file, target, sorted(imports))
+            with folder.pending(module) as built:
+                shutil.copyfile(made, built.path)
+                if not cache.inputs.settled(key, since):
+                    raise SchemaError(f"{file or module}: a source changed during the build. Try again")
+                folder.write_text(sources, json.dumps(sorted(map(str, imports))))
+                built.publish_module(base, key.text)
+
+
+@contextmanager
+def _alone() -> Generator[None]:
+    """Cargo writes all rules of a crate to one file, so a second command must wait until the first has read it."""
+    import fcntl
+
+    lock = os.open("target/.lox-make", os.O_RDONLY | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)
 
 
 def _cargo_imports(lists: list[Path]) -> Generator[Path]:

@@ -5,9 +5,12 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 from typing import Any
 
@@ -367,6 +370,34 @@ def test_measurements(checkout: Checkout) -> None:
     checkout.compile("own-measures")
     checkout.change(Path("digest/src/lib.rs"))
     checkout.compile("own-measures", checkout.rule, checkout.other)
+
+
+def test_two_builds_at_once(checkout: Checkout, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cargo leaves the modules of all rules of a crate in the same file."""
+    from loxodrome.rules import build, folder
+
+    shared = Path("target/last.wasm")
+    checkout.module.parent.mkdir(parents=True)
+    started = Barrier(2)
+
+    def make(target: str, *variables: str) -> None:
+        args = dict(value.split("=", 1) for value in variables)
+        rule = Path(args["rule"])
+        checkout.make(target, *variables)
+        shared.write_text(rule.stem)
+        time.sleep(0.05)
+        shutil.copy(shared, Path(args["trying"], rule.stem).with_suffix(".wasm"))
+
+    def compile_rule(rule: Path) -> bytes:
+        module = checkout.module.with_stem(rule.stem)
+        cache = folder.Cache(Path("park"))
+        started.wait()
+        build._foreign(cache, "foreign", rule, module.with_suffix(""), module)
+        return module.read_bytes()
+
+    monkeypatch.setattr(build, "_make", make)
+    with ThreadPoolExecutor() as pool:
+        assert list(pool.map(compile_rule, [checkout.rule, checkout.other])) == [b"post_clear", b"post_near"]
 
 
 def test_make_gets_only_its_own_variables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

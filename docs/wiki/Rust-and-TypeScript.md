@@ -19,7 +19,7 @@ A missing list or a different module digest forces a build.
 
 An edit can come and go while a build runs. So the builder compares the change
 time of each input, which no program can set back, and asks you to try again.
-`.cargo/config.toml` makes Cargo
+Two commands at once wait for each other. `.cargo/config.toml` makes Cargo
 compare contents too, because a restored timestamp hid an edit from it. When
 adding a crate, copy the playground’s `build.rs`. Cargo still takes the time for
 files that only a `build.rs` reads, and `LOX_KINDS` gives it their contents.
