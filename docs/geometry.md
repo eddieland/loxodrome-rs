@@ -221,6 +221,8 @@ exclusive access and a writable file. Each refresh keeps the old file
 in `__pycache__/kinds-*/original` until cache cleanup. Look there for
 late saves before clearing the cache. This cannot coordinate other
 writers or make the source and cache changes atomic across a crash.
+Without folder locks, as on Windows and some network drives, two runs that
+refresh an old file together can stop one of them. Run it again.
 Move the old file to a safe unused name outside the rules folder, run
 `lox check <folder>` again and compare the two before discarding anything.
 
