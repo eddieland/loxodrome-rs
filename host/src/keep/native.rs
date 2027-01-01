@@ -1,6 +1,7 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
@@ -75,6 +76,28 @@ pub fn open_file(path: impl AsRef<Path>) -> Result<Run, String> {
   Run::open(line, &body[..size])
 }
 
+/// Make an empty file in a folder under a name that nothing there has. Only
+/// its owner can read it. The caller removes it.
+///
+/// # Errors
+/// The folder takes no new files.
+pub fn new_file(folder: &Path) -> io::Result<(PathBuf, File)> {
+  static NEXT: AtomicU32 = AtomicU32::new(0);
+  loop {
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = folder.join(format!(".lox-{}-{next}.tmp", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    match options.open(&path) {
+      // Left by someone else. It is not ours to use or to remove.
+      Err(error) if error.kind() == io::ErrorKind::AlreadyExists && next < u32::MAX => {}
+      opened => return opened.map(|file| (path, file)),
+    }
+  }
+}
+
 /// Write a kept file. A reader sees the previous file until the new one is
 /// complete. Only its owner can read it, because it holds the whole map.
 ///
@@ -83,24 +106,18 @@ pub fn open_file(path: impl AsRef<Path>) -> Result<Run, String> {
 pub fn save_file(path: impl AsRef<Path>, run: &Run) -> Result<(), String> {
   let path = path.as_ref();
   let (line, body) = run.pack()?;
-  let mut name = std::ffi::OsString::from(".");
-  name.push(path.file_name().unwrap_or_default());
-  name.push(format!(".{}.tmp", std::process::id()));
-  let pending = path.with_file_name(name);
+  let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+  let failed = |error: io::Error| format!("{}: {error}", path.display());
+  let (pending, mut file) = new_file(folder.unwrap_or(Path::new("."))).map_err(failed)?;
   let write = || {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&pending)?;
     writeln!(file, "{line}")?;
     let mut encoder = ZlibEncoder::new(file, Compression::new(6));
     encoder.write_all(&body)?;
     encoder.finish()?;
     std::fs::rename(&pending, path)
   };
-  write().map_err(|e: std::io::Error| {
+  write().map_err(|error| {
     let _ = std::fs::remove_file(&pending);
-    format!("{}: {e}", path.display())
+    failed(error)
   })
 }

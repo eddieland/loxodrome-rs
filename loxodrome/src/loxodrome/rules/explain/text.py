@@ -45,6 +45,8 @@ def context(result: Record) -> Iterator[str]:
     """State run scope, trial status and any absence the engine can establish."""
     if warning := result.get("warning"):
         yield "Warning · " + warning
+    if left := result.get("left_out"):
+        yield "Warning · " + left["why"]
     if result.get("trial"):
         yield "On trial. This result does not count."
     if result.get("problem"):

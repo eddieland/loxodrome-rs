@@ -174,6 +174,17 @@ fn argument<'e>(call: &'e Expr, name: &str, place: usize) -> Option<&'e Expr> {
   named.or_else(|| values.get(place))
 }
 
+/// The id in the one `@rule(…)` of the first file, whose `@` are `heads`. The
+/// function below it need not compile.
+pub fn id(world: &World, heads: &[Expr]) -> Option<String> {
+  let read = Reader { world, file: 0 };
+  let mut rules = heads
+    .iter()
+    .filter(|head| matches!(&head.kind, Kind::Call(function, ..) if read.known(function) == "rule"));
+  let rule = rules.next().filter(|_| rules.next().is_none())?;
+  read.text(argument(rule, "id", 0)?).ok()
+}
+
 /// Read `@rule(…)` of the first file.
 ///
 /// # Errors

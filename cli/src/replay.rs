@@ -2,14 +2,16 @@
 
 use std::fs::File;
 use std::io;
+use std::path::Path;
 
 use clap::ArgMatches;
 use loxodrome_host::judging::workers;
 use loxodrome_host::keep::{Run, open_file};
 
 use crate::envelope::Answer;
+use crate::folder::whole;
 use crate::format::{Format, Mode};
-use crate::spelling::{file_error, path, shell};
+use crate::spelling::{path, shell};
 use crate::{Done, Failure, print_or};
 
 pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
@@ -42,6 +44,31 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   Ok(Done::Printed(status))
 }
 
+/// The kept run that `report` or `explain` was given in place of a folder.
+pub fn is_named(use_: &str, report: Option<&str>) -> Option<String> {
+  let whole = Path::new(use_);
+  let is_run = |file: &Path| file.extension().is_some_and(|ending| ending == "lox");
+  let in_rules = whole.parent().is_some_and(|folder| folder.ends_with("rules"));
+  if let Some(report) = report.filter(|file| is_run(Path::new(file))) {
+    return Some(report.to_owned());
+  }
+  // With a saved report as well, that is what gets opened and refused.
+  let file = whole.is_file() && (!in_rules || is_run(whole));
+  file.then(|| report.unwrap_or(use_).to_owned())
+}
+
+/// Open a run to look into. It already has its rules, map and profile.
+pub fn alone(file: &str, alone: bool, out: Option<&str>) -> Result<Run, Failure> {
+  if !alone {
+    let why = "Give the kept run alone. It already contains the rules, map and profile.";
+    return Err(why.to_owned().into());
+  }
+  if out.is_some_and(|out| whole(out) == whole(file)) {
+    return Err("Choose an output file separate from the kept run.".to_owned().into());
+  }
+  open(file)
+}
+
 /// Open a kept run. A missing file is said as Python says it.
 fn open(file: &str) -> Result<Run, Failure> {
   let opened = File::open(file).and_then(|open| {
@@ -53,9 +80,6 @@ fn open(file: &str) -> Result<Run, Failure> {
       Ok(())
     }
   });
-  opened.map_err(|error| Failure::Refused {
-    message: file_error(&error, file),
-    file: Some(file.to_owned()),
-  })?;
+  opened.map_err(|error| Failure::file(&error, file))?;
   Ok(open_file(file)?)
 }

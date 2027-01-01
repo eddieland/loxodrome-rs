@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from loxodrome.rules import core, expectations
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema
+from loxodrome.rules.files import Files
 from loxodrome.rules.fuzz.maps import Record
 
 
@@ -25,11 +26,12 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder}/schema.json: invalid compiled schema ({e})") from None
 
 
-def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Path, Record]]:
+def sections(
+    schema: Schema, reference: Path | None = None, table: Files | None = None
+) -> Iterator[tuple[Path, Record]]:
     """Accept rules/ or the flat directory written by lox compile."""
-    files = expectations.rules(schema.folder)
-    if not files:
-        files = sorted(schema.folder.glob("*.wasm"))
+    table = table or Files(schema.folder)
+    files = expectations.rules(table) or [file for file in table.all if file.suffix == ".wasm"]
     # A page build puts the measurement modules beside the rules.
     extra = []
     rules = []

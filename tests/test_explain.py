@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
@@ -26,6 +27,7 @@ PARK = Path("tests/park")
 RESULTS = PARK / "results.json"
 MORE = PARK / "say-more.json"
 RIDES = PARK / "rides.json"
+LOX = Path(sys.executable).with_name("lox")
 CROSSING = "chute.crossings/C@B#0:20000:0"
 
 
@@ -157,6 +159,250 @@ def test_report_builds_and_old_report(tmp_path: Path, monkeypatch: pytest.Monkey
     saved.write_text(json.dumps(report))
     old = subprocess.check_output([lox, "explain", key, folder, "--map", rows, "--report", saved, "--json"], text=True)
     assert json.loads(old)["status"] == "finding" and "no recorded build" in old and "different build" not in old
+
+
+LIDS = """from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, rule
+from kinds import Bin
+
+NAME = "bin.fill"
+
+@rule("bin.fill", version=1, severity="error", limit=AtMost("max_mm", Length, value=LIMIT, why="Shut the lid."))
+def lid(bin: Bin) -> Measured:
+    \"\"\"Is the bin too full?\"\"\"
+    return Measured(bin.level)
+
+EXAMPLES = [Example("Over", [draw(Bin, "X", [(0, 0)], level=mm(950))], fails("X", mm(950), at=(0, 0)))]
+"""
+
+
+@pytest.fixture
+def bins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The starter without its rule. Bin B reads 801 mm, so 800 finds it and 900 does not."""
+    monkeypatch.chdir(tmp_path)
+    subprocess.run([LOX, "init"], check=True, capture_output=True)
+    Path("rules/bin_fill.py").unlink()
+    for limit in (800, 900):
+        Path(f"rules/m{limit}.py").write_text(LIDS.replace("LIMIT", str(limit)))
+        lox(0, "compile", f"rules/m{limit}.py")
+        Path(f"rules/m{limit}.py").unlink()
+    return tmp_path / "target/try"
+
+
+def lox(code: int, *args: str) -> str:
+    done = subprocess.run([LOX, *args], capture_output=True, text=True)
+    assert done.returncode == code, (args, done.stdout, done.stderr)
+    return done.stdout + done.stderr
+
+
+BIN = ("explain", "bin.fill/B", ".", "--map", "map.json", "--text")
+
+
+@pytest.mark.parametrize("second", ["ts", "py", "constant"])
+def test_a_shared_id_is_not_explained(bins: Path, second: str) -> None:
+    """The first rule alone says Pass, and the other one has a finding."""
+    rules = Path("rules")
+    foreign = 'export default rule({ id: "bin.fill" });\\n'
+    (rules / "a.ts").write_text(foreign)
+    shutil.copy(bins / "m900.wasm", rules / "a.wasm")
+    text = LIDS.replace("LIMIT", "800")
+    if second == "ts":
+        (rules / "z.ts").write_text(foreign)
+        shutil.copy(bins / "m800.wasm", rules / "z.wasm")
+    else:
+        (rules / "z.py").write_text(text.replace('@rule("bin.fill"', "@rule(NAME") if second == "constant" else text)
+    other = "z.wasm" if second == "ts" else "z.py"
+    said = lox(2, *BIN)
+    assert f"The id bin.fill is not clear because rules/a.wasm and rules/{other} share it." in said
+    assert "Pass" in lox(0, *BIN, "--rule", "rules/a.wasm")
+    assert "Finding" in lox(0, *BIN, "--rule", f"rules/{other}")
+    assert "Left out" not in lox(0, *BIN, "--rule", "rules/a.wasm")
+
+
+def left(*names: str) -> str:
+    """The sentence beside an answer that says nothing about these files."""
+    it, one = ("it", "it") if len(names) == 1 else ("them", "one")
+    files = ", ".join(f"rules/{name}" for name in names)
+    why = f"Left out: {files}. This answer says nothing about {it}, and {one} may be a rule with this id."
+    foreign = any("not compiled" in name for name in names)
+    return why + (" Compile Rust or TypeScript with make in a checkout.\n" if foreign else "\n")
+
+
+def test_a_source_without_its_module_has_no_id(bins: Path) -> None:
+    """Whatever its text says. The answer names it and stands."""
+    rules, form = Path("rules"), ("--json", *BIN[:-1])
+    (rules / "bin_fill.py").write_text(LIDS.replace("LIMIT", "800"))
+    (rules / "bin_low.ts").write_text('// Stricter than `bin.fill`\nexport default rule({ id: "bin.low" });\n')
+    for chosen in ((), ("--rule", "rules/bin_fill.py")):
+        said = lox(0, *BIN, *chosen)
+        assert said.startswith("Finding") and said.count(f"\nWarning · {left('bin_low.ts (not compiled)')}") == 1
+    found = json.loads(lox(0, *form))["left_out"]
+    assert found == {"files": ["rules/bin_low.ts"], "why": left("bin_low.ts (not compiled)").strip()}
+    # The id of this one is a constant from elsewhere, and its limit would find B.
+    (rules / "bin_low.ts").unlink()
+    (rules / "bin_fill.py").unlink()
+    Path("ids.ts").write_text('export const FILL = "bin.fill";\n')
+    (rules / "a.ts").write_text('import { FILL } from "../ids";\nexport default rule({ id: FILL });\n')
+    (rules / "z.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    shutil.copy(bins / "m900.wasm", rules / "z.wasm")
+    said = lox(0, *BIN, "--html", "page.html")
+    assert said.startswith("Pass") and said.count(left("a.ts (not compiled)")) == 1
+    assert Path("page.html").read_text().count(left("a.ts (not compiled)").strip()) == 1
+    assert json.loads(lox(0, *form))["left_out"]["files"] == ["rules/a.ts"]
+    # With no module at all no rule is known, and that is no pass either.
+    (rules / "z.wasm").unlink()
+    said = lox(0, *BIN)
+    assert said.startswith("Unknown rule") and "This is not a pass." in said
+    assert left("a.ts (not compiled)", "z.ts (not compiled)") in said
+    assert "use make explain in a checkout" in lox(2, *BIN, "--rule", "rules/a.ts")
+
+
+@pytest.mark.parametrize("fault", ["empty", "cut off", "no rule", "link to nothing"])
+def test_a_module_without_an_id_is_no_module(bins: Path, fault: str) -> None:
+    rules = Path("rules")
+    text = {"empty": b"", "cut off": (bins / "m800.wasm").read_bytes()[:300], "no rule": b"\0asm\1\0\0\0"}
+    why = "no id" if fault in text else "cannot be read"
+
+    def broken(file: Path) -> None:
+        file.unlink(missing_ok=True)
+        if fault in text:
+            file.write_bytes(text[fault])
+        else:
+            file.symlink_to("nowhere")
+
+    (rules / "a.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    (rules / "z.ts").write_text('export default rule({ id: "bin.fill" });\n')
+    shutil.copy(bins / "m900.wasm", rules / "a.wasm")
+    broken(rules / "z.wasm")
+    for chosen in ((), ("--rule", "rules/a.wasm")):
+        said = lox(0, *BIN, *chosen)
+        assert said.startswith("Pass") and said.count(left("z.ts (not compiled)", f"z.wasm ({why})")) == 1
+    # The same without any source, where the module is all there is.
+    (rules / "a.ts").rename("a.ts")
+    (rules / "z.ts").unlink()
+    said = lox(0, *BIN)
+    assert said.startswith("Pass") and said.count(left(f"z.wasm ({why})")) == 1
+    # It does not stand in the way of a rule in Python.
+    (rules / "z.wasm").unlink()
+    Path("a.ts").rename(rules / "a.ts")
+    broken(rules / "a.wasm")
+    (rules / "z.py").write_text(LIDS.replace("LIMIT", "800"))
+    said = lox(0, *BIN)
+    assert said.startswith("Finding") and said.count(left("a.ts (not compiled)", f"a.wasm ({why})")) == 1
+
+
+@pytest.mark.parametrize("ending", ["ts", "rs", "py"])
+@pytest.mark.parametrize("fault", ["link to nothing", "folder", "may not be read"])
+def test_a_source_that_nobody_can_read_is_named(bins: Path, ending: str, fault: str) -> None:
+    shutil.copy(bins / "m900.wasm", "rules/a.wasm")
+    Path("rules/a.ts").write_text("")
+    Path("rules/fine.py").write_text(LIDS.replace("LIMIT", "900").replace('"bin.fill"', '"bin.fine"'))
+    file, run = Path(f"rules/z.{ending}"), [LOX]
+    if fault == "folder":
+        file.mkdir()
+    elif fault == "link to nothing":
+        file.symlink_to("nowhere")
+    else:
+        file.write_text(LIDS.replace("LIMIT", "800"))
+        file.chmod(0)
+        if os.access(file, os.R_OK):
+            # Such as root. Without this right it is an owner like any other.
+            if not shutil.which("setpriv"):
+                pytest.skip("This user can read every file.")
+            rights = "-dac_override,-dac_read_search"
+            run = ["setpriv", f"--bounding-set={rights}", f"--inh-caps={rights}", LOX]
+    for chosen in ((), ("--rule", "rules/a.wasm")):
+        done = subprocess.run([*run, *BIN, *chosen], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.startswith("Pass") and done.stdout.count(left(f"{file.name} (cannot be read)")) == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "import nothing_there\n",
+        "raise SystemExit(0)\n",
+        "1 / 0\n",
+        "def (\n",
+    ],
+)
+def test_a_rule_in_python_that_does_not_load_is_named(bins: Path, fault: str) -> None:
+    """Its id can be a constant from anywhere. The reason goes to standard error."""
+    text = LIDS.replace("LIMIT", "800")
+    Path("rules/a.py").write_text(text.replace("800", "900"))
+    broken = Path("rules/z.py")
+    for id in ("NAME", '"bin.other"'):
+        broken.write_text(fault + text.replace('rule("bin.fill"', f"rule({id}"))
+        for chosen in ((), ("--rule", "rules/a.py")):
+            done = subprocess.run([LOX, *BIN, *chosen], capture_output=True, text=True)
+            assert done.returncode == 0 and done.stdout.startswith("Pass"), done.stderr
+            assert done.stdout.count(left("z.py (not loaded)")) == 1
+            assert "rules/z.py: left out: rules/z.py" in done.stderr
+    # One before the rule does not stop the call, and alone it is no pass.
+    broken.rename("rules/_.py")
+    assert lox(0, *BIN).startswith("Pass")
+    Path("rules/a.py").unlink()
+    assert lox(0, *BIN).startswith("Unknown rule")
+    if fault != "def (\n":
+        # One that says it is the rule gives its reason instead.
+        broken.write_text(fault + text)
+        assert "z.py does not load" in lox(2, *BIN)
+        # So does it where another one says the same.
+        Path("rules/a.py").write_text(text)
+        assert "rules/a.py and rules/z.py share it" in lox(2, *BIN)
+
+
+def test_a_chosen_module_needs_no_rules_beside_it(bins: Path) -> None:
+    shutil.copy(bins / "m800.wasm", "one.wasm")
+    assert lox(0, *BIN, "--rule", "one.wasm").startswith("Finding")
+    assert "rules has no rules" in lox(2, *BIN)
+
+
+def test_a_source_that_make_cannot_build_is_named(bins: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No rule in Python here: this process would keep its modules for the tests after it."""
+    for name in ("a", "z"):
+        Path(f"rules/{name}.rs").write_text("")
+        Path(f"rules/{name}.toml").write_text('severity = "error"\n')
+
+    def make(self: Builds, target: str, path: Path, *, explain: bool = False) -> None:
+        if path.stem == "z":
+            raise subprocess.CalledProcessError(2, ["make", target, str(path)])
+        shutil.copy(bins / "m900.wasm", self.out / f"{path.name}.wasm")
+
+    before = set(sys.modules)
+    monkeypatch.setattr(Builds, "_make", make)
+    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    assert result["status"] == "pass"
+    assert result["left_out"] == {
+        "files": ["rules/z.rs"],
+        "why": "Left out: rules/z.rs (not compiled). This answer says nothing about it, and it may be a rule with this id.",
+    }
+    # Alone the error of the build stands, or without settings beside it the rule is unknown.
+    Path("rules/a.rs").unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    Path("rules/z.toml").unlink()
+    result = explain("bin.fill/B", Path(), Path("map.json"), make=True)
+    assert result["status"] == "unknown_rule" and result["left_out"]["files"] == ["rules/z.rs"]
+    assert not {name for name in set(sys.modules) - before if name.split(".")[0] in ("kinds", "rules")}
+
+
+@pytest.mark.parametrize("limit", [800, 900])
+def test_a_left_over_module_is_no_rule(bins: Path, limit: int) -> None:
+    """Judge takes the source alone, whatever the module beside it says."""
+    Path("rules/bin_fill.py").write_text(LIDS.replace("LIMIT", str(limit)))
+    shutil.copy(bins / f"m{1700 - limit}.wasm", "rules/bin_fill_old.wasm")
+    code, word = (4, "Finding") if limit == 800 else (0, "Pass")
+    Path("run.json").write_text(
+        subprocess.run([LOX, "judge", ".", "--map", "map.json", "--json"], capture_output=True, text=True).stdout
+    )
+    assert len(json.loads(Path("run.json").read_text())["findings"]) == (limit == 800)
+    assert word in lox(0, *BIN)
+    for saved in ((), ("--report", "run.json")):
+        assert "set aside" not in lox(code, "report", ".", "--map", "map.json", *saved)
+    # Only a module that says so is left over. Without the source both count.
+    Path("rules/bin_fill.py").unlink()
+    shutil.copy(bins / f"m{limit}.wasm", "rules/bin_fill.wasm")
+    assert "rules/bin_fill.wasm and rules/bin_fill_old.wasm share it" in lox(2, *BIN)
 
 
 def test_exact_profile_and_measured_segment(tmp_path: Path) -> None:

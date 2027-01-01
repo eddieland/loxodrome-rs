@@ -430,6 +430,33 @@ mod tests {
   }
 
   #[test]
+  fn a_row_hidden_for_a_wrong_link_keeps_its_first_missing_target() {
+    let found = |rows: Value| {
+      let mut map = open();
+      edit(&mut map, &rows.to_string()).unwrap();
+      round_trip(&map).validation("").unwrap().findings
+    };
+    let gate = json!({"id":"gate","plan":[7,8]});
+    let bench = json!({"id":"bench","likes":["gone","bench","gate","lost","gone"]});
+    let all = found(json!({"crs":"OGC:CRS84","left":[gate],"thing":[null,bench]}));
+    let missing = all.iter().find(|f| f["rule"] == "schema.missing_target").unwrap();
+    assert_eq!(missing["key"], "schema.missing_target/bench@likes");
+    assert_eq!(missing["found"]["id"], "gone");
+    assert_eq!((&missing["row"], &missing["severity"]), (&json!(2), &json!("error")));
+    assert!(all.iter().any(|f| f["key"] == "schema.wrong_link_kind/bench@likes"));
+    // Neither a repeated wrong target nor an unsurveyed area is a missing one.
+    for covers in [Value::Null, json!({"shell":[[-9,-9],[9,-9],[9,9],[-9,9]]})] {
+      let likes = if covers.is_null() {
+        json!(["gate", "gate"])
+      } else {
+        bench["likes"].clone()
+      };
+      let rows = json!({"crs":"OGC:CRS84","covers":covers,"left":[gate],"thing":[{"id":"bench","likes":likes}]});
+      assert!(found(rows).iter().all(|f| f["rule"] != "schema.missing_target"));
+    }
+  }
+
+  #[test]
   fn keep_row_numbers_and_check_ids_across_batches() {
     let mut map = open();
     let mut rows: Vec<_> = (0..super::BATCH_ROWS).map(|i| json!({"id":format!("P{i}")})).collect();
