@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-python"
 description = "Distances, the engine, the reader of schemas and the native host as one module for Python."
-version = "0.2.0"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

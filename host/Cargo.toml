@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-host"
 description = "Judges maps with rules that are WebAssembly modules, outside of a browser."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

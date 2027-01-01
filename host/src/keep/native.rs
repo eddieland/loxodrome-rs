@@ -1,7 +1,9 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
 
-use flate2::{Decompress, FlushDecompress, Status};
+use flate2::write::ZlibEncoder;
+use flate2::{Compression, Decompress, FlushDecompress, Status};
 
 use super::{MAX_HEADER, Run, length};
 
@@ -32,7 +34,15 @@ pub fn replay_command(mut args: Vec<String>) -> Result<(bool, String), String> {
 }
 
 fn replay(path: &str, jobs: usize) -> Result<(bool, String), String> {
-  let bad = "Cannot decompress the kept run.";
+  let run = open_file(path)?;
+  Ok(run.compare(&run.replay_with(jobs)?))
+}
+
+/// Read a kept file and check its sizes and digests. Runs no module.
+///
+/// # Errors
+/// A damaged, oversized or incompatible file. The texts are those of `lox`.
+pub fn open_file(path: impl AsRef<Path>) -> Result<Run, String> {
   let mut reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
   let mut line = String::new();
   reader
@@ -58,10 +68,39 @@ fn replay(path: &str, jobs: usize) -> Result<(bool, String), String> {
   let mut decoder = Decompress::new(true);
   let status = decoder
     .decompress(&input, &mut body, FlushDecompress::Finish)
-    .map_err(|_| bad)?;
+    .map_err(|_| "Cannot decompress the kept run.")?;
   if status != Status::StreamEnd || decoder.total_in() != input.len() as u64 || decoder.total_out() != size as u64 {
-    return Err(bad.into());
+    return Err("The compressed run is incomplete or has extra data.".into());
   }
-  let run = Run::open(line, &body[..size])?;
-  Ok(run.compare(&run.replay_with(jobs)?))
+  Run::open(line, &body[..size])
+}
+
+/// Write a kept file. A reader sees the previous file until the new one is
+/// complete. Only its owner can read it, because it holds the whole map.
+///
+/// # Errors
+/// A part is too large or the folder cannot be written.
+pub fn save_file(path: impl AsRef<Path>, run: &Run) -> Result<(), String> {
+  let path = path.as_ref();
+  let (line, body) = run.pack()?;
+  let mut name = std::ffi::OsString::from(".");
+  name.push(path.file_name().unwrap_or_default());
+  name.push(format!(".{}.tmp", std::process::id()));
+  let pending = path.with_file_name(name);
+  let write = || {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&pending)?;
+    writeln!(file, "{line}")?;
+    let mut encoder = ZlibEncoder::new(file, Compression::new(6));
+    encoder.write_all(&body)?;
+    encoder.finish()?;
+    std::fs::rename(&pending, path)
+  };
+  write().map_err(|e: std::io::Error| {
+    let _ = std::fs::remove_file(&pending);
+    format!("{}: {e}", path.display())
+  })
 }

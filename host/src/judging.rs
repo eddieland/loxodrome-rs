@@ -28,6 +28,7 @@ pub mod paged;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Write};
 use std::path::Path;
 
 use loxodrome_engine::map::Map;
@@ -187,88 +188,164 @@ impl Arguments {
   }
 }
 
+/// What a command knows about its files that the files do not say.
+#[derive(Default)]
+pub struct Known {
+  /// The layout as JSON. The name of the schema file then only labels it.
+  pub layout: Option<String>,
+  /// Digests of the source files, by the path of the module built from each.
+  pub sources: BTreeMap<String, String>,
+  /// Files the builder set aside, as entries for `stopped`.
+  pub failed: Vec<Value>,
+  /// Identify the bytes of the map in the report.
+  pub map_digest: bool,
+}
+
+/// A finished or refused judgement, before anything is printed.
+pub struct Outcome {
+  report: Value,
+  spill: Option<Spill>,
+  status: u8,
+  text: bool,
+  human: bool,
+  timings: bool,
+  has_budgets: bool,
+  /// Last, so that it is dropped last.
+  _scratch: Scratch,
+}
+
+impl Outcome {
+  /// The exit status in the priority order of [`command`].
+  pub fn status(&self) -> u8 {
+    self.status
+  }
+
+  /// The report. With `--spill` its lists stay on disk until [`Self::write`].
+  pub fn into_report(self) -> Value {
+    self.report
+  }
+
+  /// Write the report as `--text`, `--human` or JSON, whichever was asked for.
+  ///
+  /// # Errors
+  /// The writer or a scratch file fails.
+  pub fn write(&mut self, mut to: impl Write) -> io::Result<()> {
+    if self.status == 3 {
+      // The original --text protocol also returns a portable refusal.
+      // In a terminal the diagnostic on stderr is enough.
+      return if self.human {
+        Ok(())
+      } else {
+        writeln!(to, "{:#}", self.report)
+      };
+    }
+    let clock = self.timings.then(|| Clock::start(false));
+    let said = &mut self.report;
+    if let Some(spill) = &mut self.spill {
+      spill.write(said, to)?;
+    } else if self.text {
+      write!(to, "{}", lines(said))?;
+      if self.human
+        && let Some(key) = said["findings"][0]["key"]
+          .as_str()
+          .or_else(|| said["tried"]["findings"][0]["key"].as_str())
+      {
+        writeln!(to, "First finding key: {key} (lox help explain)")?;
+      }
+    } else {
+      writeln!(to, "{said:#}")?;
+    }
+    if let Some(clock) = clock {
+      clock.end("write", None);
+    }
+    Ok(())
+  }
+
+  /// Why a rule may have run out of its budget, for the error output.
+  pub fn hint(&self) -> Option<&'static str> {
+    (self.status != 3 && !self.has_budgets && self.report["stopped"].to_string().contains("budgets.toml"))
+      .then_some("lox-judge: it reads budgets.toml only if you name it: --budgets FILE")
+  }
+}
+
+/// Judge with the arguments of [`command`] and leave the printing to the
+/// caller. A refused map is an outcome too.
+///
+/// # Errors
+/// What [`command`] prints before it ends with 2.
+pub fn outcome(given: Vec<String>, known: Known) -> Result<Outcome, String> {
+  let mut scratch = Scratch::default();
+  let done = judged(given, known, &mut scratch)?;
+  Ok(Outcome {
+    _scratch: scratch,
+    ..done
+  })
+}
+
+fn judged(given: Vec<String>, mut known: Known, scratch: &mut Scratch) -> Result<Outcome, String> {
+  let mut args = Arguments::parse(given)?;
+  scratch.timings = args.timings;
+  let failed = std::mem::take(&mut known.failed);
+  let mut spill = args.spill.take();
+  let (text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
+  let mut report = judge_files(args, &known, spill.as_mut(), scratch)?;
+  let status = if report["problems"][0]["fatal"] == true {
+    3
+  } else {
+    if let Some(stopped) = report["stopped"].as_array_mut() {
+      stopped.splice(0..0, failed);
+    }
+    // A stopped module already has its explanation in the report.
+    if !report["stopped"][0].is_null() {
+      1
+    } else if !report["findings"][0].is_null() || spill.as_ref().is_some_and(Spill::has_findings) {
+      4
+    } else {
+      0
+    }
+  };
+  Ok(Outcome {
+    report,
+    spill,
+    status,
+    text,
+    human,
+    timings,
+    has_budgets,
+    _scratch: Scratch::default(),
+  })
+}
+
 /// As [with_sources], including files the builder set aside before judging.
 pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
   }
-  let args = match Arguments::parse(given) {
-    Ok(args) => args,
+  let known = Known {
+    map_digest: !sources.is_empty(),
+    sources: sources.clone(),
+    failed,
+    layout: None,
+  };
+  // Dropped last, after the report or the error was written.
+  let mut scratch = Scratch::default();
+  let mut outcome = match judged(given, known, &mut scratch) {
+    Ok(outcome) => outcome,
     Err(error) => {
       eprintln!("{error}");
       return 2;
     }
   };
-  let timings = args.timings;
-  let mut paging = None;
-  let code = answer(args, sources, failed, &mut paging);
-  // The report is written and gone.
-  finish(paging, timings);
-  code
-}
-
-/// Judge and write the report. The answer is the exit code.
-fn answer(
-  mut args: Arguments,
-  sources: &BTreeMap<String, String>,
-  failed: Vec<Value>,
-  paging: &mut Option<Paging>,
-) -> u8 {
-  let mut spill = args.spill.take();
-  let (as_text, human, timings, has_budgets) = (args.text, args.human, args.timings, args.budgets.is_some());
-  match judge_files(args, sources, spill.as_mut(), paging) {
-    Ok(mut said) => {
-      if said["problems"][0]["fatal"] == true {
-        // The original --text protocol also returns a portable refusal.
-        // In a terminal the diagnostic above is enough.
-        if !human {
-          println!("{said:#}");
-        }
-        return 3;
-      }
-      if let Some(stopped) = said["stopped"].as_array_mut() {
-        stopped.splice(0..0, failed);
-      }
-      let output = timings.then(|| Clock::start(false));
-      let findings = !said["findings"][0].is_null() || spill.as_ref().is_some_and(Spill::has_findings);
-      if let Some(spill) = &mut spill {
-        if let Err(error) = spill.write(&mut said, std::io::stdout().lock()) {
-          eprintln!("cannot finish report: {error}");
-          return 2;
-        }
-      } else if as_text {
-        print!("{}", lines(&said));
-        if human
-          && let Some(key) = said["findings"][0]["key"]
-            .as_str()
-            .or_else(|| said["tried"]["findings"][0]["key"].as_str())
-        {
-          println!("First finding key: {key} (lox help explain)");
-        }
-      } else {
-        println!("{said:#}");
-      }
-      if let Some(clock) = output {
-        clock.end("write", None);
-      }
-      if !has_budgets && said["stopped"].to_string().contains("budgets.toml") {
-        eprintln!("lox-judge: it reads budgets.toml only if you name it: --budgets FILE");
-      }
-      // A stopped module already has its explanation in the report.
-      if !said["stopped"][0].is_null() {
-        1
-      } else if findings {
-        4
-      } else {
-        0
-      }
-    }
-    Err(error) => {
-      eprintln!("{error}");
-      2
-    }
+  if let Err(error) = outcome.write(io::stdout().lock()) {
+    assert!(outcome.spill.is_some(), "failed printing to stdout: {error}");
+    eprintln!("cannot finish report: {error}");
+    return 2;
   }
+  if let Some(hint) = outcome.hint() {
+    eprintln!("{hint}");
+  }
+  outcome.status
 }
 
 /// Tie the displayed threshold to its limit and explain a variable breach.
@@ -473,25 +550,43 @@ pub fn from_files(
   let mut args = Arguments::parse(given)?;
   args.cost = cost;
   args.passes = record_passes;
-  let timings = args.timings;
-  let mut paging = None;
-  let report = judge_files(args, sources, None, &mut paging);
-  finish(paging, timings);
-  report
+  let known = Known {
+    map_digest: !sources.is_empty(),
+    sources: sources.clone(),
+    ..Known::default()
+  };
+  let mut scratch = Scratch::new(args.timings);
+  judge_files(args, &known, None, &mut scratch)
 }
 
-fn finish(paging: Option<Paging>, timings: bool) {
-  if let Some(text) = paging.and_then(Paging::finish) {
-    note(timings, &format!("{text}."));
+/// The paging of one run, if somebody asked for it. Keep it longer than the
+/// map, all workers and the report. At its end it says what went wrong.
+#[derive(Default)]
+struct Scratch {
+  paging: Option<Paging>,
+  timings: bool,
+}
+
+impl Scratch {
+  fn new(timings: bool) -> Self {
+    Self { paging: None, timings }
+  }
+
+  /// On stderr, as a line of its own form where a program reads each line.
+  fn note(&self, text: &str) {
+    if self.timings {
+      eprintln!("{}", json!({"stage":"note","rule":null,"text":text}));
+    } else {
+      eprintln!("note: {text}");
+    }
   }
 }
 
-/// On stderr, as a line of its own form where a program reads each line.
-fn note(timings: bool, text: &str) {
-  if timings {
-    eprintln!("{}", json!({"stage":"note","rule":null,"text":text}));
-  } else {
-    eprintln!("note: {text}");
+impl Drop for Scratch {
+  fn drop(&mut self) {
+    if let Some(text) = self.paging.take().and_then(Paging::finish) {
+      self.note(&format!("{text}."));
+    }
   }
 }
 
@@ -509,10 +604,9 @@ fn opened(file: &str, layout: &str) -> Result<Schema, String> {
 
 fn judge_files(
   args: Arguments,
-  sources: &BTreeMap<String, String>,
+  known: &Known,
   spill: Option<&mut Spill>,
-  // Outlives the map, all workers and the report.
-  paging: &mut Option<Paging>,
+  paging: &mut Scratch,
 ) -> Result<Value, String> {
   let (timings, packed, as_text) = (args.timings, args.packed, args.text);
   let mut unmeasured = Vec::new();
@@ -522,11 +616,11 @@ fn judge_files(
   };
   let setup = timings.then(|| Clock::start(false));
   let schema_file = schema;
-  let schema = text(schema_file)?;
+  let schema = known.layout.clone().map_or_else(|| text(schema_file), Ok)?;
   let layout = opened(schema_file, &schema)?;
   let modules = modules
     .iter()
-    .map(|name| Module::read(name, sources.get(name).cloned()))
+    .map(|name| Module::read(name, known.sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
   let scratch = spill.as_ref().map(|spill| spill.dir.clone());
   let options = Options {
@@ -546,8 +640,8 @@ fn judge_files(
     let start = || timings.then(|| Clock::start(false));
     if is_paged {
       match paged::begin(rows, scratch.as_deref()) {
-        Ok(begun) => *paging = Some(begun),
-        Err(why) => note(timings, &format!("The map stays in memory: {why}.")),
+        Ok(begun) => paging.paging = Some(begun),
+        Err(why) => paging.note(&format!("The map stays in memory: {why}.")),
       }
     }
     let load = start();
@@ -563,7 +657,7 @@ fn judge_files(
       let file = fs::File::open(rows)
         .map_err(|e| rows::packed::refused(&format!("{rows}: {e}. Supply a readable LOXROW1 packed map.")))?;
       let input = std::io::BufReader::new(file);
-      if sources.is_empty() {
+      if !known.map_digest {
         rows::packed::open(layout, input, before_links)
       } else {
         let mut reader = loxodrome_digest::Reader::new(input);
@@ -576,7 +670,7 @@ fn judge_files(
       .map_err(|e| rows::packed::refused(&e))?
     } else {
       let data = text(rows).map_err(|error| rows::fatal(&error))?;
-      if !sources.is_empty() {
+      if known.map_digest {
         identity = Some(loxodrome_digest::digest(data.as_bytes()));
       }
       rows::open(layout, &data, before_links).map_err(|error| rows::refused(&schema, &data, &error))?
@@ -586,7 +680,7 @@ fn judge_files(
       let tree = Clock::start(false);
       map.tree();
       tree.end("tree", None);
-    } else if paging.is_some() {
+    } else if paging.paging.is_some() {
       // Workers do not page. Build here what all of them share.
       map.tree();
     }

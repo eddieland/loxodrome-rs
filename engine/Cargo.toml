@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-engine"
 description = "Points, lines, areas, links and typed columns, and what can be measured on them. It knows no kind of thing by name."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]
