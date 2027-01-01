@@ -91,8 +91,9 @@ write generated types or save a report.
 | Gemini CLI | `GEMINI_CLI=1` | [core 0.74.1](https://registry.npmjs.org/@google/gemini-cli-core/-/gemini-cli-core-0.74.1.tgz), package/dist/src/services/shellExecutionService.js sets GEMINI_CLI_IDENTIFICATION_ENV_VAR in baseEnv. |
 
 A harness marker alone leaves these streams unchanged so redirects still work.
-`types` writes TypeScript, `describe` writes Markdown, `layout` and `said` write
-JSON, `schema-change` writes its report, `upgrade` writes a patch and
+`types` writes TypeScript and `describe` writes Markdown. `layout`, `said`
+and [`json-schema`](json-schema.md) write JSON.
+`schema-change` writes its report, `upgrade` writes a patch and
 `completion` writes shell code. `judge --record-passes` keeps its portable
 report. Use `lox --json COMMAND` to request CLI metadata for any of them.
 

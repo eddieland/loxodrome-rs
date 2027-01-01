@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use loxodrome_engine::schema::Crs;
 
-use crate::layout::{Kind, Layout, Property};
+use crate::layout::{Layout, Property};
 
 /// For a command that reads a layout without the engine, which refuses a flat
 /// one, and then speaks of positions or compares them.
@@ -39,7 +39,7 @@ impl Layout {
     out += "Written by `lox describe`. Do not change it here.\n\n\
       Maps and edits require `\"crs\":\"OGC:CRS84\"`. Give longitude then latitude in nanodegrees.\n\n\
       For a window give `covers.shell` in those coordinates. Override individual tables with `covers.kinds`.\n\n";
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let place = match kind.shape.as_str() {
         "none" => "It has no place.".to_owned(),
         shape => format!("In the data it is a {shape}."),
@@ -76,7 +76,7 @@ impl Layout {
       self.name, self.version
     );
     let mut units = Vec::new();
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let _ = write!(
         out,
         "/** {} */\nexport interface {} {{\n  id: string;\n",
@@ -119,9 +119,9 @@ impl Layout {
         all.join(" | ")
       }
     };
-    let kinds = either(self.with_rows().map(|(table, _)| ascii(table)).collect());
+    let kinds = either(self.tables().map(|(table, _)| ascii(table)).collect());
     let incoming: BTreeSet<_> = self
-      .with_rows()
+      .tables()
       .flat_map(|(_, kind)| kind.properties.values())
       .filter_map(|one| Some(format!("{}.{}", self.declares(one)?, one.reverse_of.as_ref()?)))
       .collect();
@@ -136,18 +136,10 @@ impl Layout {
        /** Only an edit may use null to withdraw a table. */\n",
       units.join(", ")
     );
-    for (table, kind) in self.with_rows() {
+    for (table, kind) in self.tables() {
       let _ = writeln!(out, "  {table}?: {}[] | null;", kind.class);
     }
     Ok(out + "  /** Ids to remove. */\n  removed?: string[];\n}\n")
-  }
-
-  /// A kind that others extend has no rows of its own.
-  fn with_rows(&self) -> impl Iterator<Item = (&String, &Kind)> {
-    self
-      .kinds
-      .iter()
-      .filter(|(table, _)| !self.kinds.values().any(|kind| kind.is.contains(table)))
   }
 
   /// The kind in whose declaration a reverse property finds its links.
