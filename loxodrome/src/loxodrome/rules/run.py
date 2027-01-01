@@ -192,6 +192,10 @@ class Map:
             raise SchemaError("Supply a JSON object of tables with a crs.")
         try:
             data = rows if isinstance(rows, str) else json.dumps(rows, default=_no_json)
+        except ValueError as wrong:
+            # These rows can hold themselves. Do not look through them.
+            raise SchemaError(f"the data does not fit: {wrong}") from None
+        try:
             number = core.open_map(schema.layout, data)
         except ValueError as wrong:
             hint = "" if isinstance(rows, str) else _no_number(rows)
