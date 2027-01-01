@@ -106,8 +106,11 @@ from loxodrome import Point, ProjectedCrs
 web = ProjectedCrs.from_epsg(3857)
 there = web.project(Point(lat=45, lon=90))
 print(there.x_m, there.y_m)  # about 10018754.17 east and 5621521.49 north
-print(web.unproject(there))
+print(there.unproject())
 ```
+
+The projected point keeps its map in `there.crs`. For metres from a file, name
+the map yourself: `ProjectedPoint(x_m, y_m, web).unproject()`.
 
 These metres are stretched by about 1 / cos(latitude), twice as long at 60°.
 Use them to place things on such a map. For a distance on the ground, give

@@ -8,16 +8,58 @@ use crate::{GeodistError, Point};
 
 /// A place on a projected map in metres, x east and y north.
 /// Every [`ProjectedCrs`] uses this order and unit, whatever its EPSG entry
-/// says. The point does not know its CRS, so keep the two together.
-/// Maps stretch the ground. For a distance, take the degrees to
+/// says. The place keeps its CRS, so metres of two maps never compare equal
+/// and the way back cannot take the wrong map. Maps stretch the ground. For
+/// a distance, take the degrees to
 /// [`geodesic_distance_on_ellipsoid`](crate::geodesic_distance_on_ellipsoid).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[repr(C)]
 pub struct ProjectedPoint {
+  x_m: f64,
+  y_m: f64,
+  crs: ProjectedCrs,
+}
+
+impl ProjectedPoint {
+  /// Name the map of metres from a file or a survey. Whether they lie on
+  /// the map is checked by [`Self::unproject`].
+  ///
+  /// ```
+  /// use loxodrome_rs::{ProjectedCrs, ProjectedPoint};
+  /// let centre = ProjectedPoint::new(0.0, 0.0, ProjectedCrs::web_mercator());
+  /// assert_eq!(centre.unproject()?.lat, 0.0);
+  /// # Ok::<(), loxodrome_rs::GeodistError>(())
+  /// ```
+  pub const fn new(x_m: f64, y_m: f64, crs: ProjectedCrs) -> Self {
+    Self { x_m, y_m, crs }
+  }
+
   /// Metres to the east on the map.
-  pub x_m: f64,
+  pub const fn x_m(&self) -> f64 {
+    self.x_m
+  }
+
   /// Metres to the north on the map.
-  pub y_m: f64,
+  pub const fn y_m(&self) -> f64 {
+    self.y_m
+  }
+
+  /// The map that the metres belong to.
+  pub const fn crs(&self) -> ProjectedCrs {
+    self.crs
+  }
+
+  /// Turn the metres back into degrees on the datum of their CRS. Constant
+  /// work.
+  ///
+  /// # Errors
+  /// [`GeodistError::PositionOutsideCrs`] if a coordinate is not finite or
+  /// lies off the map.
+  pub fn unproject(&self) -> Result<Point, GeodistError> {
+    match self.crs.method {
+      Method::WebMercator => web_mercator::unproject(self.x_m, self.y_m),
+    }
+    .ok_or(GeodistError::PositionOutsideCrs(*self))
+  }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,9 +73,9 @@ enum Method {
 /// use loxodrome_rs::{Point, ProjectedCrs};
 /// let web = ProjectedCrs::from_epsg(3857)?;
 /// let gate = web.project(Point::new(45.0, 90.0)?)?;
-/// assert!((gate.x_m - 10_018_754.171_395).abs() < 1e-6);
-/// assert!((gate.y_m - 5_621_521.486_192).abs() < 1e-6);
-/// assert!((web.unproject(gate)?.lat - 45.0).abs() < 1e-12);
+/// assert!((gate.x_m() - 10_018_754.171_395).abs() < 1e-6);
+/// assert!((gate.y_m() - 5_621_521.486_192).abs() < 1e-6);
+/// assert!((gate.unproject()?.lat - 45.0).abs() < 1e-12);
 /// # Ok::<(), loxodrome_rs::GeodistError>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,19 +120,8 @@ impl ProjectedCrs {
     match self.method {
       Method::WebMercator => web_mercator::project(point),
     }
+    .map(|(x_m, y_m)| ProjectedPoint::new(x_m, y_m, *self))
     .ok_or(GeodistError::PointOutsideCrs { crs: *self, point })
-  }
-
-  /// Turn metres back into degrees on the datum of this CRS. Constant work.
-  ///
-  /// # Errors
-  /// [`GeodistError::PositionOutsideCrs`] if a coordinate is not finite or
-  /// lies off the map.
-  pub fn unproject(&self, position: ProjectedPoint) -> Result<Point, GeodistError> {
-    match self.method {
-      Method::WebMercator => web_mercator::unproject(position),
-    }
-    .ok_or(GeodistError::PositionOutsideCrs { crs: *self, position })
   }
 
   /// Where the map ends, for an error message.
@@ -139,15 +170,26 @@ mod tests {
   }
 
   #[test]
+  fn a_place_keeps_its_crs() {
+    let web = ProjectedCrs::web_mercator();
+    let gate = Point::new(45.0, 90.0).unwrap();
+    let there = web.project(gate).unwrap();
+    assert_eq!(there.crs(), web);
+    assert_eq!(ProjectedPoint::new(there.x_m(), there.y_m(), web), there);
+    let back = there.unproject().unwrap();
+    assert!((back.lat - gate.lat).abs() < 1e-12 && (back.lon - gate.lon).abs() < 1e-12);
+  }
+
+  #[test]
   fn errors_name_the_crs() {
     let web = ProjectedCrs::web_mercator();
     let pole = web.project(Point::new(90.0, 0.0).unwrap()).unwrap_err();
     assert!(matches!(pole, GeodistError::PointOutsideCrs { .. }));
     assert!(pole.to_string().contains("EPSG:3857 (Web Mercator)"), "{pole}");
 
-    let position = ProjectedPoint { x_m: 3e7, y_m: 0.0 };
-    let off = web.unproject(position).unwrap_err();
-    assert_eq!(off, GeodistError::PositionOutsideCrs { crs: web, position });
+    let position = ProjectedPoint::new(3e7, 0.0, web);
+    let off = position.unproject().unwrap_err();
+    assert_eq!(off, GeodistError::PositionOutsideCrs(position));
     assert!(off.to_string().contains("EPSG:3857 (Web Mercator)"), "{off}");
   }
 }

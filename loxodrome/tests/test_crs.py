@@ -19,11 +19,20 @@ def test_projects_to_reference_metres() -> None:
 
 
 def test_comes_back_to_the_same_degrees() -> None:
-    web = ProjectedCrs.web_mercator()
-    back = web.unproject(web.project(Point(lat=60.0, lon=-120.0)))
+    back = ProjectedCrs.web_mercator().project(Point(lat=60.0, lon=-120.0)).unproject()
 
     assert isinstance(back, Point)
     assert back.to_tuple() == approx((60.0, -120.0), abs=1e-12)
+
+
+def test_a_place_keeps_its_crs() -> None:
+    web = ProjectedCrs.web_mercator()
+    there = web.project(Point(lat=45.0, lon=90.0))
+
+    assert there.crs == web
+    named = ProjectedPoint(there.x_m, there.y_m, ProjectedCrs.from_epsg(3857))
+    assert named == there
+    assert len({named, there}) == 1
 
 
 def test_finds_a_crs_by_its_code() -> None:
@@ -54,6 +63,7 @@ def test_degrees_off_the_map(lat: float) -> None:
 
 @pytest.mark.parametrize("bad", [20_037_509.0, -20_037_509.0, math.inf, math.nan])
 def test_metres_off_the_map(bad: float) -> None:
-    for position in (ProjectedPoint(bad, 0.0), ProjectedPoint(0.0, bad)):
+    web = ProjectedCrs.web_mercator()
+    for position in (ProjectedPoint(bad, 0.0, web), ProjectedPoint(0.0, bad, web)):
         with pytest.raises(OutsideCrsError, match="off the map of EPSG:3857"):
-            ProjectedCrs.web_mercator().unproject(position)
+            position.unproject()

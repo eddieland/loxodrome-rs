@@ -13,8 +13,8 @@ time, without a change to the calls that are there.
 | Part | What it is | State |
 | --- | --- | --- |
 | `Point` | Latitude, longitude in degrees on some datum | built |
-| `ProjectedPoint` | `x_m` east, `y_m` north | built |
-| `ProjectedCrs` | A formula, its numbers and the datum of its degrees. Has `project` and `unproject`. | built, with EPSG:3857 |
+| `ProjectedPoint` | `x_m` east, `y_m` north and the CRS they belong to. Has `unproject`. | built |
+| `ProjectedCrs` | A formula, its numbers and the datum of its degrees. Has `project`. | built, with EPSG:3857 |
 | `Datum` | The ellipsoid and the frame that degrees refer to | with the second datum |
 | `DatumShift` | Degrees on one datum to degrees on another | with the second datum |
 | `Transform` | From one CRS to another: unproject, shift if needed, project | with the second CRS |
@@ -36,10 +36,10 @@ two formulas and none for each pair.
    because its formula alone puts a WGS84 position about 100 m away.
 6. **The formulas know no codes.** A CRS with your own central meridian uses
    the same file as one from the registry. Its `epsg` is `None`.
-7. **The rule engine transforms nothing**, as in [flat maps](flat-maps.md).
-
-A `ProjectedPoint` does not know its CRS. Metres from one map given to
-another can come back as a wrong place without an error.
+7. **A projected point knows its CRS.** The way back cannot take the wrong map.
+   Metres from a file have no CRS until the caller names one. That is the one
+   place where a wrong name goes unnoticed.
+8. **The rule engine transforms nothing**, as in [flat maps](flat-maps.md).
 
 ## Order of work
 
@@ -48,7 +48,7 @@ its test, and the accuracy and the area where it holds on this page.
 
 | | What | Why then |
 | --- | --- | --- |
-| 1 | Many points at once for NumPy, for any CRS | One loop serves every later map |
+| 1 | Many points at once for NumPy, with one CRS for the batch | One loop serves every later map |
 | 2 | Transverse Mercator, UTM zones and `Transform` | Most surveys in metres |
 | 3 | Helpers for web maps: tiles, their bounds and metres for each pixel | Uses only what is built |
 | 4 | Scale and the angle to true north at a point | Needs a second map to get the shape right |

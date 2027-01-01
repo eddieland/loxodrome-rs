@@ -16,13 +16,22 @@ class ProjectedPoint:
     """A place on a projected map in metres, x east and y north.
 
     Every ProjectedCrs uses this order and unit, whatever its EPSG entry says.
-    The point does not know its CRS, so keep the two together. Maps stretch
-    the ground. For a distance, give the degrees to
-    :func:`geodesic_distance_on_ellipsoid`.
+    For metres from a file, name their map, as in
+    ``ProjectedPoint(x_m, y_m, ProjectedCrs.web_mercator())``. Metres of two
+    maps never compare equal. Maps stretch the ground. For a distance, give
+    the degrees to :func:`geodesic_distance_on_ellipsoid`.
     """
 
     x_m: float
     y_m: float
+    crs: ProjectedCrs
+
+    def unproject(self) -> Point:
+        """Turn the metres back into degrees on the datum of their CRS.
+
+        A coordinate that is not finite or lies off the map raises OutsideCrsError.
+        """
+        return Point._from_handle(self.crs._handle.unproject(self.x_m, self.y_m))
 
 
 class ProjectedCrs:
@@ -32,6 +41,8 @@ class ProjectedCrs:
     >>> there = ProjectedCrs.from_epsg(3857).project(Point(lat=45, lon=90))
     >>> round(there.x_m), round(there.y_m)
     (10018754, 5621521)
+    >>> round(there.unproject().lat, 9)
+    45.0
     """
 
     __slots__ = ("_handle",)
@@ -78,14 +89,7 @@ class ProjectedCrs:
         A place off the map raises OutsideCrsError. Nothing is moved to the edge.
         """
         x_m, y_m = self._handle.project(point._handle)
-        return ProjectedPoint(x_m=x_m, y_m=y_m)
-
-    def unproject(self, position: ProjectedPoint) -> Point:
-        """Turn metres back into degrees on the datum of this CRS.
-
-        A coordinate that is not finite or lies off the map raises OutsideCrsError.
-        """
-        return Point._from_handle(self._handle.unproject(position.x_m, position.y_m))
+        return ProjectedPoint(x_m=x_m, y_m=y_m, crs=self)
 
     def __repr__(self) -> str:
         """Return the code and name."""
@@ -96,3 +100,7 @@ class ProjectedCrs:
         if not isinstance(other, ProjectedCrs):
             return NotImplemented
         return self._handle == other._handle
+
+    def __hash__(self) -> int:
+        """Hash the name, which equal maps share, so a ProjectedPoint can be a key."""
+        return hash(str(self._handle))

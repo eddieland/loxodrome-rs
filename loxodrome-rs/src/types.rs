@@ -32,13 +32,8 @@ pub enum GeodistError {
     /// The degrees supplied.
     point: Point,
   },
-  /// Projected metres that are not finite or lie off the map of this CRS.
-  PositionOutsideCrs {
-    /// The CRS that refused.
-    crs: ProjectedCrs,
-    /// The metres supplied.
-    position: ProjectedPoint,
-  },
+  /// Projected metres that are not finite or lie off the map of their CRS.
+  PositionOutsideCrs(ProjectedPoint),
   /// An invalid metre result, or a bad flat index from
   /// [`part_and_index`](crate::FlattenedPolyline::part_and_index).
   InvalidDistance(f64),
@@ -185,12 +180,13 @@ impl fmt::Display for GeodistError {
         point.lon,
         crs.area()
       ),
-      Self::PositionOutsideCrs { crs, position } => write!(
+      Self::PositionOutsideCrs(position) => write!(
         f,
-        "x_m={}, y_m={} is off the map of {crs}; expected {}",
-        position.x_m,
-        position.y_m,
-        crs.area()
+        "x_m={}, y_m={} is off the map of {}; expected {}",
+        position.x_m(),
+        position.y_m(),
+        position.crs(),
+        position.crs().area()
       ),
       Self::InvalidDistance(value) => write!(f, "invalid distance {value}; expected finite meters >= 0"),
       Self::InvalidRadius(value) => write!(f, "invalid radius {value}; expected finite meters > 0"),

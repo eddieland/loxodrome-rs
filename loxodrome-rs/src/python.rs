@@ -772,13 +772,13 @@ impl ProjectedCrs {
   #[cfg_attr(doc, doc = "# Errors\nInvalid degrees or a place off the map.")]
   pub fn project(&self, point: &Point) -> PyResult<(f64, f64)> {
     let projected = map_geodist_result(self.inner.project(map_to_point(point)?))?;
-    Ok((projected.x_m, projected.y_m))
+    Ok((projected.x_m(), projected.y_m()))
   }
 
   /// Degrees for metres east and north.
   #[cfg_attr(doc, doc = "# Errors\nMetres that are not finite or lie off the map.")]
   pub fn unproject(&self, x_m: f64, y_m: f64) -> PyResult<Point> {
-    let point = map_geodist_result(self.inner.unproject(crs::ProjectedPoint { x_m, y_m }))?;
+    let point = map_geodist_result(crs::ProjectedPoint::new(x_m, y_m, self.inner).unproject())?;
     Ok(Point::new(point.lat, point.lon))
   }
 
@@ -800,7 +800,7 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
     types::GeodistError::InvalidEllipsoid { .. } => InvalidEllipsoidError::new_err(message),
     types::GeodistError::InvalidBoundingBox { .. } => InvalidBoundingBoxError::new_err(message),
     types::GeodistError::UnsupportedEpsg(_) => UnsupportedCrsError::new_err(message),
-    types::GeodistError::PointOutsideCrs { .. } | types::GeodistError::PositionOutsideCrs { .. } => {
+    types::GeodistError::PointOutsideCrs { .. } | types::GeodistError::PositionOutsideCrs(_) => {
       OutsideCrsError::new_err(message)
     }
     types::GeodistError::EmptyPointSet => EmptyPointSetError::new_err(message),
