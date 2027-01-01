@@ -72,10 +72,9 @@ class Inputs:
         """Compare the loaded declaration too. Trusted Python can construct examples at import time."""
         names = [name for name, _ in core.compiler_sources(str(one.file))]
         helpers = [Path(*name.split(".")).with_suffix(".py") for name in names[1:]]
-        tools = [sys.version, version("mypy"), version("ruff")]
         said = [one.settings, declared, one.times, flags, bool(one.rule._received)]
         compiler = Path(_loxodrome_rs.__file__)
-        return self._key([tools, names, said], [*_LOADED, compiler, *self._schema, one.file, *helpers])
+        return self._key([self._checkers, names, said], [*_LOADED, compiler, *self._schema, one.file, *helpers])
 
     def foreign(self, file: Path | None, target: str, imports: list[Path]) -> Key:
         """Make chooses different recipes for a normal module, one with source locations and the measurements."""
@@ -118,6 +117,10 @@ class Inputs:
     @cached_property
     def _words(self) -> list[Path]:
         return list(self.use.glob("words.*rs"))
+
+    @cached_property
+    def _checkers(self) -> list[str]:
+        return [sys.version, version("mypy"), version("ruff")]
 
     @cached_property
     def _cargo(self) -> list[object]:
