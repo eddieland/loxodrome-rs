@@ -7,7 +7,7 @@ To bring a rule from 0.1.1 to this form, see [old and new side by side](rewrite-
 
 ```python
 from loxodrome.rules import AtMost, Height, Length, Result, Skip, check, height_at, limit, mm, rule, setting
-from loxodrome.rules import Example, draw, fails, no_verdict
+
 from tests.park.kinds import Chute
 
 
@@ -26,8 +26,12 @@ def chute_run(
     start = height_at(chute, chute.start())
     end = height_at(chute, chute.end())
     return check(start <= max_start_mm, end <= max_end_mm)
+```
 
+Its examples go below it. They also import `Example`, `draw`, `fails` and
+`no_verdict` from `loxodrome.rules`.
 
+```python
 EXAMPLES = [
     Example("At both limits", [draw(Chute, "C", geometry=[(0, 0, mm(2000)), (2, 0, mm(300))])]),
     Example(
@@ -85,6 +89,7 @@ can itself be the fault. Give the rule no limits and return a decision.
 
 ```python
 from loxodrome.rules import Fail, Pass, Result, Skip, knows_height, mm, rule
+
 from tests.park.kinds import Chute
 
 
@@ -150,6 +155,7 @@ Use `each=pairs(…)` when the answer belongs to two neighbours. For a
 
 ```python
 from loxodrome.rules import AtLeast, Length, Result, check, distance, limit, m, mm, pairs, rule
+
 from kinds import Post
 
 
@@ -220,6 +226,7 @@ whether nearby signs agree on who can play.
 
 ```python
 from loxodrome.rules import Fail, Pass, Result, Skip, m, pairs, rule
+
 from kinds import Post
 
 
