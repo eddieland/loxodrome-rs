@@ -384,7 +384,7 @@ impl Session {
   /// updated map for recording source ids.
   ///
   /// # Errors
-  /// Refuse a missing, shared or populated map, repeated ids,
+  /// Refuse a missing, shared or populated map, a piece of a map, repeated ids,
   /// or a batch that fails [`Map::fits`]. A refusal leaves the judgement,
   /// its scratch handles and the map revision alone.
   #[cfg(not(target_arch = "wasm32"))]
@@ -406,13 +406,15 @@ impl Session {
   /// [`Self::try_load`].
   ///
   /// # Errors
-  /// Refuse an absent, populated or shared map without retiring any readings.
+  /// Refuse an absent, populated or shared map, or a piece of a map, without
+  /// retiring any readings.
   #[cfg(not(target_arch = "wasm32"))]
   pub fn for_load(&self) -> Result<&Map, String> {
     let map = self.map().ok_or("no map is open")?;
     if map.ids.count() != 0 {
       return Err("load_tables needs a fresh map".into());
     }
+    map.check_editable()?;
     if !map.exclusive() {
       return Err("cannot load tables while the map is shared".into());
     }
@@ -423,7 +425,8 @@ impl Session {
   /// row. Publish the columns together, retiring readings only on success.
   ///
   /// # Errors
-  /// Reject an absent, populated or shared map before calling the reader.
+  /// Reject an absent, populated or shared map, or a piece of a map, before
+  /// calling the reader.
   /// A reader error discards the private copy and leaves the session intact.
   #[cfg(not(target_arch = "wasm32"))]
   pub fn try_load(&mut self, read: impl FnOnce(Map) -> Result<Map, String>) -> Result<(), String> {
@@ -651,8 +654,10 @@ impl Session {
     // the list (including its length) needs every source and target.
     if !ids_only
       && let Some(delivery) = &map.delivery
-      && let Some(id) = delivery.missing(thing, property as usize)
+      && let Some(ids) = delivery.missing(thing, property as usize)
+      && let Some(id) = ids.first().cloned()
     {
+      map.lost_reads.borrow_mut().extend(ids.iter().cloned());
       self.block_read("missing_thing", id);
       return None;
     }
