@@ -1454,7 +1454,7 @@ impl Map {
     }
     let size = self.tables[usize::from(kind)].things.len();
     let entries = Links::by_target(&pairs, &self.rows, size, known);
-    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+    pairs.sort_unstable_by(|a, b| by_target(&self.ids, *a, *b));
     pairs.dedup();
     let sources = Links::by_target(&pairs, &self.rows, size, known);
     let columns = &mut self.tables[usize::from(kind)].columns;
@@ -1505,6 +1505,13 @@ impl Column {
       Self::Reverse { .. } => {}
     }
   }
+}
+
+// Out of line, or the compiler may copy it into each step of a sort. That made
+// one of 28 KB, which pushes the rest of an edit out of the instruction cache.
+#[inline(never)]
+fn by_target(ids: &Names, a: (Thing, Thing), b: (Thing, Thing)) -> std::cmp::Ordering {
+  a.0.cmp(&b.0).then_with(|| ids.name(a.1).cmp(ids.name(b.1)))
 }
 
 // All untrusted map coordinates, including coverage shells, enter here.
