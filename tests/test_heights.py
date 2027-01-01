@@ -21,6 +21,8 @@ from tests.test_plain_park import compiled, interpreted
 from tests.test_settings_decorator import PARK
 from tests.test_units_range import PAGE
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 IMPORTS = """from loxodrome.rules import AtMost, Height, Length, Result, check, limit, rule, m, mm, Gap, near, height_at
 from loxodrome.rules import Drawn, Example, draw, fails, no_verdict
 from tests.park.kinds import Chute, Kerb, Pit

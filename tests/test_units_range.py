@@ -13,6 +13,8 @@ from loxodrome.rules.run import Judge, Map
 from tests.test_plain_build import SCHEMA, compile_rule
 from tests.test_units_build import GRADE
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 STOP = "Keep the magnitude of a quantity below 2^53 base units."
 ROWS = json.dumps({"crs": "OGC:CRS84", "chute": [{"id": "C", "geometry": [[0, 0, 0], [10000, 0, 0]], "is_wet": False}]})
 BAD = [

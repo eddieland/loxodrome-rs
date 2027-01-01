@@ -68,7 +68,7 @@ All pairs agree.
 
 [Range checks](../tests/test_units_range.py) send the same out-of-range
 readings to Python, the compiled host and the page engine in Node. Pytest
-builds that engine before it collects tests. The limit applies to the
+builds that engine for them. The limit applies to the
 base count before a bearing wraps. Whole nanodegrees make opposite
 directions exactly half a turn apart. Bearings are local to the new
 rules and change no stored measurement or old park module.

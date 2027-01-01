@@ -22,6 +22,8 @@ from tests.test_python_subset import _lox
 from tests.test_units_build import both
 from tests.test_units_ratios import grade
 
+pytestmark = pytest.mark.usefixtures("page_engine")
+
 SCHEMA = """name = "park"
 version = 1
 crs = "OGC:CRS84"

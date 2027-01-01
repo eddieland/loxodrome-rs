@@ -15,9 +15,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if hasattr(session.config, "workerinput"):
         return
     with chdir(session.config.rootpath):
-        result = subprocess.run(["make", "-s", "--no-print-directory", "measures", "page/engine.wasm"])
+        result = subprocess.run(["make", "-s", "--no-print-directory", "measures"])
         if result.returncode:
-            raise pytest.UsageError("Cannot build test fixtures. Run make measures page/engine.wasm.")
+            raise pytest.UsageError("Cannot build test fixtures. Run make measures.")
         for folder in ("example/playground", "tests/park", "tests/survey"):
             schema_at(Path(folder))
 
@@ -26,6 +26,12 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 def pytest_collection(session: pytest.Session) -> None:
     """Keep the launch directory until xdist has passed relative paths to workers."""
     os.chdir(session.config.rootpath)
+
+
+@pytest.fixture(scope="session")
+def page_engine(pytestconfig: pytest.Config) -> None:
+    """Build the current engine of the page for the checks that run it in Node."""
+    subprocess.run(["make", "-s", "--no-print-directory", "page/engine.wasm"], cwd=pytestconfig.rootpath, check=True)
 
 
 @pytest.fixture(autouse=True)
