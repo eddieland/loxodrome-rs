@@ -185,6 +185,8 @@ struct Found {
   unused: Vec<Use>,
   /// Files that were not searched.
   left: Option<Value>,
+  /// Sources that stand for the module beside them without an id to read.
+  unread: Option<Value>,
 }
 
 impl Found {
@@ -200,6 +202,9 @@ impl Found {
       "unused":self.unused.iter().map(Use::json).collect::<Vec<_>>(),"limitations":LIMITS});
     if let Some(left) = &self.left {
       all["left_out"] = left.clone();
+    }
+    if let Some(unread) = &self.unread {
+      all["unread_ids"] = unread.clone();
     }
     all
   }
@@ -233,6 +238,7 @@ impl Call {
       searched.extend(same.map(|file| (file.clone(), id(section))));
     }
     let left = files.left_out(&searched, None, false);
+    let unread = files.unread_ids(&searched);
     let has_words = self.words.as_ref().is_some_and(|words| !words.is_empty());
     let mut corpus = None;
     let mut draft_uses = None;
@@ -296,6 +302,7 @@ impl Call {
       measurements,
       unused,
       left,
+      unread,
     })
   }
 
@@ -431,8 +438,8 @@ impl Call {
     if found.hits.is_empty() && found.unused.is_empty() && found.measurements.is_empty() {
       self.nothing(&mut out, found.count, &folder, &question);
     }
-    if let Some(left) = &found.left {
-      out.push(format!("Warning · {}", text(&left["why"])));
+    for warning in [&found.left, &found.unread].into_iter().flatten() {
+      out.push(format!("Warning · {}", text(&warning["why"])));
     }
     out.join("\n") + "\n"
   }
