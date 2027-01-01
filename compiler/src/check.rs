@@ -223,7 +223,6 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     functions.push(whole(&mut shared, number, function)?);
   }
   no_circle(world, &shared.calls)?;
-  tables::check_imports(world, &shared.used)?;
   // An old import can be used in a new way, even in the last helper.
   // Re-emit earlier operations with guards too. A genuine legacy rule
   // keeps its original instructions and digest.

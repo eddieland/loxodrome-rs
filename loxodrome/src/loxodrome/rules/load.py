@@ -116,6 +116,7 @@ class Loaded:
         self.source = core.digest(source) if source is not None else None
         self._settings = author or settings.read(file, source)
         self.checked_units = False
+        self._tables: list[tuple[str, str]] = []
         #: Why the compiler refuses a rule that has units or reads from a new one.
         #: Python alone must not judge it either.
         self.refused: str | None = None
@@ -123,7 +124,7 @@ class Loaded:
         self.rounds = not self._settings.subjects
         if source is not None:
             try:
-                checked, self.checked_units = core.check_source(str(file), kinds)
+                checked, self.checked_units, self._tables = core.check_source(str(file), kinds)
             except ValueError as wrong:
                 if self._settings.subjects:
                     raise SchemaError(str(wrong)) from None
@@ -245,6 +246,19 @@ class Use:
             # Do not execute a rejected file just to find out which id it claims.
             if (declared := _declared_id(file)) is not None:
                 self.ids[file] = declared
+        # A later import can change a shared table used by an earlier rule.
+        checked: dict[tuple[str, str], bool] = {}
+        for one in loaded:
+            for table in one._tables:
+                if table not in checked:
+                    checked[table] = _unchanged(*table)
+                if not checked[table]:
+                    module, name = table
+                    reason = f"{module}.{name} changed while loading the rules. Leave the table as written"
+                    if errors is None:
+                        raise SchemaError(reason)
+                    errors[one.file] = reason
+                    break
         by_id: dict[str, list[Path]] = {}
         for file, name in self.ids.items():
             by_id.setdefault(name, []).append(file)
@@ -279,6 +293,38 @@ class Use:
             if one.rule.id == id or one.file == Path(id):
                 return one
         raise SchemaError(f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}")
+
+
+def _same_entry(left: object, right: object) -> bool:
+    """Python equality alone misses True in place of 1, even in a tuple."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, tuple) and isinstance(right, tuple):
+        return len(left) == len(right) and all(_same_entry(a, b) for a, b in zip(left, right, strict=True))
+    return left == right
+
+
+def _unchanged(module: str, name: str) -> bool:
+    """Compare in source order. Evaluate only the constant literal checked by the compiler."""
+    file = Path(*module.split(".")).with_suffix(".py")
+    namespace = vars(sys.modules[module])
+    actual = namespace.get(name)
+    if type(actual) is not dict:
+        return False
+    source = file.read_bytes()
+    for node in ast.parse(source).body:
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=key)], value=ast.Dict() as literal)
+                | ast.AnnAssign(target=ast.Name(id=key), value=ast.Dict() as literal)
+            ) if key == name:
+                token = _rounds.set(not settings.read(file, source).subjects)
+                try:
+                    expected = eval(compile(ast.Expression(literal), str(file), "eval"), namespace)
+                finally:
+                    _rounds.reset(token)
+                return _same_entry(tuple(actual.items()), tuple(expected.items()))
+    return False
 
 
 def python_folder(folder: Path) -> None:

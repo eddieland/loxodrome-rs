@@ -49,6 +49,10 @@ uses list storage for pairs in source order. Each function initialises a
 file-level table once per call, outside its loops. An alias keeps the table
 type. The checker refuses writes through either name and checks file-level
 values for shared mutable state. Ordinary literals need no annotation.
+After all the files load, Python compares each table the rule reads with
+its source literal, including the order and types of the entries. Example
+helpers can read the table. Changing it while loading another rule stops
+the rules that depend on it.
 
 A lookup compares typed slots in a loop charged to the rule. Text and
 schema choices share interned text numbers. Thing handles also occupy

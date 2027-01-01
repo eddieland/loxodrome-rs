@@ -424,3 +424,38 @@ def test_what_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     wrong = [(row.code, said.get(at)) for at, row in enumerate(rows) if said.get(at) != row.says[0]]
     assert wrong == [], run.stderr
     assert [code for at, code in enumerate(codes) if at not in said] == [], run.stderr
+
+
+def test_example_helper_can_read_a_shared_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = "park_examples"
+    source = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    _project(folder, [source.replace("seats for part", 'seats + SPACES["wood"] - 3 for part')])
+    [one] = Use(Path(folder)).rules
+    assert one.refused is None
+    assert len(one.examples) == 2
+    assert core.check_source(str(one.file), f"{folder}.kinds")[2] == [(f"{folder}.words", "SPACES")]
+
+
+@pytest.mark.parametrize(
+    ("folder", "change"),
+    [
+        ("park_pop", 'OLD = SPACES.pop("wood")'),
+        ("park_alias", 'import park_alias.words as w\nOLD = w.SPACES.pop("wood")'),
+        ("park_class", 'class _Old:\n    old = SPACES.pop("wood")'),
+        ("park_order", 'SPACES["wood"] = SPACES.pop("wood")'),
+        ("park_type", 'SPACES["wood"] = 3.0'),
+    ],
+)
+def test_a_neighbour_cannot_change_a_shared_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, change: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    reader = _source(folder, "row.n0", "SPACES[material]", "return Measured(value)")
+    other = _source(folder, "row.n1", "count", "return Measured(value)")
+    _project(folder, [reader, f"{other}\nfrom {folder}.words import SPACES\n{change}\n"])
+    with pytest.raises(SchemaError, match="SPACES changed while loading"):
+        Use(Path(folder))
+    errors: dict[Path, str] = {}
+    Use.collect(Path(folder), errors)
+    assert "SPACES changed while loading" in errors[Path(folder, "rules/n0.py")]

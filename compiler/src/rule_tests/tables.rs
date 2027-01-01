@@ -136,14 +136,7 @@ fn tables_are_fixed_and_unambiguous() {
     ("sizes = {1: 3}\nother = sizes\nother.update({2: 5})", "read-only"),
     ("sizes = {1: 3}\nsizes.clear()", "read-only"),
   ]);
-  for change in [
-    "OLD = SIZES.pop(1)",
-    "IGNORED = change(SIZES)",
-    "SIZES[1] = 4",
-    "SIZES.clear()",
-    "def change() -> int:\n    SIZES[1] = 4\n    return 0\nOLD = change()",
-    "def change() -> int:\n    return SIZES.pop(1)\ndef run() -> int:\n    return change()\nOLD = run()",
-  ] {
+  for change in ["SIZES[1] = 4", "SIZES.clear()"] {
     let (_, why) = made(&format!("SIZES = {{1: 3}}\n{change}"), "size = SIZES[1]").unwrap_err();
     assert!(why.contains("table"), "{change}: {why}");
   }

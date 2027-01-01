@@ -11,83 +11,9 @@ use crate::Problem;
 use crate::ast::{Expr, Kind, Span};
 use crate::code::{Helper, Op};
 use crate::types::{Table, Type, View};
-use crate::world::{Item, Used, World};
 
 pub(super) const FIXED: &str = "a table is read-only. Write all its entries together, or use a list of pairs";
 const KEYS: &str = "Write whole numbers, text, choices, bools or tuples of these as keys. Floats and quantities can compare equal after rounding";
-
-/// Even an unused constant runs at import. Do not let it hand a table
-/// to unchecked code or change it with e.g. `OLD = SIZES.pop("shed")`.
-pub(super) fn check_imports(world: &World, used: &Used) -> Done {
-  let tables: HashSet<_> = used
-    .constants
-    .iter()
-    .copied()
-    .filter(|&n| matches!(world.constants[n].1.value.kind, Kind::Dict(_)))
-    .collect();
-  if tables.is_empty() {
-    return Ok(());
-  }
-  let mut wrong = None;
-  let mut pending = Vec::new();
-  let mut reference = |file, name: &str, at, pending: &mut Vec<usize>| match world.item(file, name) {
-    Some(Item::Function(n)) => pending.push(*n),
-    Some(Item::Constant(n)) if tables.contains(n) => {
-      wrong.get_or_insert(at);
-    }
-    _ => {}
-  };
-  let mut check = |file, value: &Expr| {
-    let mut read = None;
-    value.walk(&mut |part| match &part.kind {
-      Kind::Index(owner, _) => read = Some(owner.at),
-      Kind::Attribute(owner, word) if matches!(word.as_str(), "get" | "keys" | "items" | "values") => {
-        read = Some(owner.at)
-      }
-      Kind::Name(name) if Some(part.at) != read => reference(file, name, part.at, &mut pending),
-      _ => {}
-    });
-  };
-  for (file, constant) in &world.constants {
-    check(*file, &constant.value);
-  }
-  for word in &world.functions {
-    for default in word.function.parameters.iter().filter_map(|arg| arg.default.as_ref()) {
-      check(word.file, default);
-    }
-  }
-  // A helper called during import need never be compiled. Follow its
-  // references too, including aliases, without mistaking locals for globals.
-  let mut seen = HashSet::new();
-  while let Some(n) = pending.pop() {
-    if !seen.insert(n) {
-      continue;
-    }
-    let word = &world.functions[n];
-    let mut own: HashSet<_> = word.function.parameters.iter().map(|arg| arg.name.clone()).collect();
-    for statement in &word.function.body {
-      statement.walk(&mut |_| {}, &mut |target, _| super::targets(target, &mut own));
-    }
-    for statement in &word.function.body {
-      statement.walk(
-        &mut |part| {
-          if let Kind::Name(name) = &part.kind
-            && !own.contains(name)
-          {
-            reference(word.file, name, part.at, &mut pending);
-          }
-        },
-        &mut |_, _| {},
-      );
-    }
-  }
-  wrong.map_or(Ok(()), |at| {
-    Err(Problem::new(
-      at,
-      "a table is read-only. At the top of a file use an entry such as SIZES[key], or read the table inside the rule",
-    ))
-  })
-}
 
 /// Python counts True as 1 and False as 0, also inside a tuple.
 #[derive(Eq, Hash, PartialEq)]

@@ -258,9 +258,9 @@ mod rules {
     rule_compiler::command::check_plain(file, kinds).map_err(PyValueError::new_err)
   }
 
-  /// The source digest and the compiler’s choice of arithmetic.
+  /// The source digest, choice of arithmetic and tables to check after import.
   #[pyfunction]
-  fn check_source(file: &str, kinds: &str) -> PyResult<(String, bool)> {
+  fn check_source(file: &str, kinds: &str) -> PyResult<rule_compiler::command::CheckedSource> {
     rule_compiler::command::check_source(file, kinds).map_err(PyValueError::new_err)
   }
 
