@@ -212,6 +212,7 @@ def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.Mo
         "    fcntl.flock(lock, fcntl.LOCK_EX)\n"
         "    print(os.getpid(), file=lock, flush=True)\n"
         "    time.sleep(30)\n"
+        "    print('not ended', file=lock)\n"
     )
     parent = tmp_path / "parent.py"
     parent.write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, {str(child)!r}])\n")
