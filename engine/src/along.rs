@@ -9,10 +9,10 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use self::curve::{Curve, between, minus};
-use crate::frame::{LocalFrame, chord_m, end_chord_m};
-use crate::grid::MAX_EXTENT_M;
+use crate::frame::chord_m;
 use crate::map::{Map, Thing};
 use crate::measure::Place;
+use crate::space::Space;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Error {
@@ -142,7 +142,7 @@ fn ends(map: &Map, side: &[(Thing, bool)]) -> [Place; 2] {
 }
 
 fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answer<Vec<Edge>> {
-  let frame = LocalFrame::at(origin.position);
+  let frame = origin.space.plane(origin.position);
   let home = origin.ecef;
   let mut result = Vec::with_capacity(side.iter().map(|&(line, _)| map.ecef(line).len() - 1).sum());
   let mut before = 0.;
@@ -168,7 +168,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
     }
     for i in 1..points.len() {
       let (a, b) = (index(i - 1), index(i));
-      if chord_m(home, points[b]) > MAX_EXTENT_M || (i == 1 && chord_m(home, points[a]) > MAX_EXTENT_M) {
+      if chord_m(home, points[b]) > Space::MAX_EXTENT_M || (i == 1 && chord_m(home, points[a]) > Space::MAX_EXTENT_M) {
         return Err(Error::Short(line));
       }
       let next = at(b);
@@ -276,8 +276,9 @@ impl Profile {
       let mut b = chain(map, right)?;
       let [start, finish] = ends(map, &b);
       let [p, q, r, s] = [origin, end, start, finish].map(|p| p.position);
-      let forward = end_chord_m(p, r) + end_chord_m(q, s);
-      let reverse = end_chord_m(p, s) + end_chord_m(q, r);
+      let space = map.space();
+      let forward = space.end_chord_m(p, r) + space.end_chord_m(q, s);
+      let reverse = space.end_chord_m(p, s) + space.end_chord_m(q, r);
       // At a tie pair the smaller ends, independent of drawing direction.
       let opposed = (origin.position < end.position) != (start.position < finish.position);
       if reverse < forward || (reverse == forward && opposed) {
