@@ -17,6 +17,7 @@ from loxodrome.rules import core
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.files import Files, module_id
+from loxodrome.rules.folder import Folder
 from loxodrome.rules.load import shared
 
 from .data import Record, snapshot
@@ -28,6 +29,7 @@ def write(
     layout: Path,
     rows: Path,
     table: Files,
+    batch: Folder,
     rules: list[Path],
     modules: list[Path],
     flags: list[str],
@@ -42,14 +44,21 @@ def write(
     louvre.check_options(args)
     inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
     separate(args.out, use, rules + modules, inputs, "report")
+    unbuilt = batch.stopped()
+    rules = [rule for rule in rules if rule not in batch.errors]
     for module in modules:
         # The host would name it after the work.
-        module.read_bytes()
-    stopped, ids = _shared(table, rules, modules)
-    aside = {entry["file"] for entry in stopped}
-    for entry in stopped:
+        try:
+            module.read_bytes()
+        except OSError as error:
+            unbuilt.append({"file": str(module), "rule": None, "why": str(error)})
+            print(f"{module}: set aside: {error}", file=sys.stderr)
+    shared, ids = _shared(table, rules, modules)
+    for entry in shared:
         print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
-    left = table.left_out(ids)
+    stopped = sorted([*unbuilt, *shared], key=lambda entry: str(entry["file"]))
+    aside = {entry["file"] for entry in stopped}
+    left = table.left_out({**ids, **{file: batch.ids.get(file, "") for file in batch.errors}})
     if left:
         print("Warning · " + left["why"], file=sys.stderr)
     modules = [module for rule, module in zip(rules, modules, strict=True) if rule in ids and str(rule) not in aside]

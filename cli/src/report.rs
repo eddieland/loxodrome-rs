@@ -68,7 +68,7 @@ pub fn run(given: &ArgMatches) -> Result<Done, Failure> {
   call.check()?;
   let budgets = Some(join(&folder.path, "budgets.toml")).filter(|file| Path::new(file).is_file());
   folder.separate(&call.out, &[Some(&map), saved.as_ref(), profile.as_ref()], "report")?;
-  let aside = folder.set_aside()?;
+  let aside = folder.set_aside();
   let left = folder.files.left_out(&folder.answered(), None, false);
   if let Some(left) = &left {
     eprintln!("Warning · {}", left["why"].as_str().unwrap_or_default());

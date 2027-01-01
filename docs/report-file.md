@@ -16,7 +16,7 @@ Open the HTML in a recent browser with JavaScript enabled. Press `/` to find an 
 
 When a tap reaches several marks, the nearest centre wins. If that mark is a witness, a pin or cluster less than one pixel from the witness, centre to centre, takes precedence.
 
-Check **Run details** for missing tables, counts, builds and files that were [left out](explain.md#left-out). With such a file the page says Incomplete. A [gap](results.md) has no verdict. Exit 4 means findings, 1 a stopped rule and 3 a refused map. Each writes a file. Review IDs, diagnostics and locations before sharing.
+Check **Run details** for missing tables, counts, builds and files that were [left out](explain.md#left-out). With such a file the page says Incomplete. A [gap](results.md) has no verdict. Exit 4 means findings, 1 a stopped rule and 3 a refused map. Each writes a file. A rule that cannot be read or built is stopped, as in `lox judge`. Review IDs, diagnostics and locations before sharing.
 
 A pin on a line made by a rule has a dashed path labelled “Constructed line”.
 A finding with no pin or a gap for a missing drawing can also show this

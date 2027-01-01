@@ -57,6 +57,11 @@ class Files:
             found[file] = module if file.suffix != ".py" and not make and module.is_file() else file
         return found
 
+    def unread(self) -> str:
+        """The files that nobody can read, in a sentence, or nothing."""
+        dead = [str(file) for file in self.all if _read(file) is None]
+        return f"Cannot read {', '.join(dead)}. Correct or remove {'it' if len(dead) == 1 else 'them'}" if dead else ""
+
     def left_out(
         self,
         judged: Mapping[Path, str],
@@ -108,16 +113,15 @@ class Files:
             forms = [file.with_suffix(ending) for ending in (*SOURCES, MODULE)]
             own = next((answers[_place(form)] for form in forms if _place(form) in answers), None)
             name = ids[file]
-            text = _read(file)
-            if text is None:
+            if _read(file) is None:
                 left[file] = "cannot be read"
                 continue
             if name is None and file.suffix in (".rs", ".ts"):
                 # Another form speaks for one that nobody built. With make the module can be an old one.
                 speaking = forms[:-1] if make else forms
                 name = next((ids[form] for form in speaking if ids.get(form)), None)
-            elif name is None and file.suffix == ".py" and asked is None and own and f'"{own}"'.encode() in text:
-                name = own
+            elif name is None and file.suffix == ".py" and asked is None and own:
+                name = core.rule_id(str(file))
             if name == "" or (name and (name == own or (asked is not None and (name != asked or chosen)))):
                 continue
             left[file] = name or {".py": "not loaded", MODULE: "no id"}.get(file.suffix, "not compiled")

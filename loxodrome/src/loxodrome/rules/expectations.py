@@ -20,7 +20,12 @@ from loxodrome.rules.load import printed
 
 
 def rules(table: Files) -> list[Path]:
-    """Prefer a supplied module, and distinguish sources from helpers by their settings."""
+    """Prefer a supplied module, and distinguish sources from helpers by their settings.
+
+    Nobody can tell a helper from a rule in a file that cannot be read.
+    """
+    if dead := table.unread():
+        raise SchemaError(dead)
     files = table.rules(".wasm", ".py", ".rs", ".ts", empty=True)
     found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
     if files and not found:
