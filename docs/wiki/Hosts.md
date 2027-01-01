@@ -96,7 +96,7 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 
 See [[Engine]] for rejection and [[Missing values]] for affected judgements.
 
-`lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
+`lox-rs` in `cli/` puts the options, formats and exit codes of `lox` in front of the same library, for compiled rules on a machine without Python. The [page of the command](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rust-command.md) has what differs. `lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
 
 A program that wants to look on while a rule runs, such as the profiler, gives the host four functions ([`watch.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/watch.rs)). Without them nothing of it is in the way of a rule.
 
