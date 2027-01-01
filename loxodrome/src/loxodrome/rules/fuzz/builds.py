@@ -30,8 +30,13 @@ class Builds:
         self.out.mkdir(exist_ok=True)
         self.prepared: set[Path] = set()
 
-    def stage(self, use: Path, source_folder: Path | None = None, *, measures: bool | None = None) -> None:
-        """Copy inputs once and generate kinds out of the source tree."""
+    def stage(
+        self, use: Path, source_folder: Path | None = None, *, measures: bool | None = None, partial: bool = False
+    ) -> None:
+        """Copy inputs once and generate kinds out of the source tree.
+
+        With `partial` leave out a rule that may not be read. The caller has to name it.
+        """
         if use in self.prepared:
             return
         self.prepared.add(use)
@@ -53,7 +58,11 @@ class Builds:
                 if source.suffix in (".py", ".ts", ".rs", ".toml", ".wasm") and source.is_file():
                     dest = folder / source.relative_to(original)
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source, dest)
+                    try:
+                        shutil.copyfile(source, dest)
+                    except PermissionError:
+                        if not partial or sub != "rules":
+                            raise
         # A wheel uses the supplied modules. A checkout can ask for a fresh
         # edition. All later readers, including the judge, need the same copy.
         if measures is None:

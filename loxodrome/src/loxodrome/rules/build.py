@@ -21,6 +21,7 @@ from types import MappingProxyType
 from loxodrome import output
 from loxodrome.rules import core, folder, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
+from loxodrome.rules.files import Files, module_id
 from loxodrome.rules.load import Use, printed, python_folder, schema_at
 
 WATCH = (
@@ -124,7 +125,10 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
     if args.command != "profile":
-        return _run(args)
+        status = _run(args)
+        if left := getattr(args, "left_out", None):
+            args.result["left_out"] = left
+        return status
     if args.against if args.rule.is_dir() else args.share or args.anonymous or args.key:
         raise SchemaError(
             "--against compares one rule." if args.against else "--share, --anonymous and --key take a folder."
@@ -193,10 +197,12 @@ def _run(args: argparse.Namespace) -> int:
     directory = args.command in ("compile", "try", "profile") and args.rule.is_dir()
     lines = args.command == "profile" and not directory
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
+    table = None
     if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
+        table = Files(use)
+        files = table.rules(".py", ".wasm", ".rs", ".ts") if export else table.rules()
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -240,14 +246,14 @@ def _run(args: argparse.Namespace) -> int:
     args.step = "The schema was refused"
     schema = schema_at(use)
     args.step = "The rules could not be built"
-    batch = folder.Folder(use, files, _validate, cache=cache) if directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, _validate, cache=cache) if directory or multi else None
     modules = []
     sources = {}
     bases = {file: work / (file.name if lines else file.stem) for file in files if file.suffix != ".wasm"}
     given = args.out if args.command == "compile" and not directory else None
     places = {file: given or (out if directory else work) / f"{base.name}.wasm" for file, base in bases.items()}
     foreign = {file: places[file] for file in files if file.suffix in (".rs", ".ts") and not export}
-    built = _foreign(cache, args.command, foreign, work) if foreign else set()
+    compiled = _foreign(cache, args.command, foreign, work) if foreign else set()
     for file in files:
         if file.suffix == ".wasm":
             modules.append(file)
@@ -267,10 +273,10 @@ def _run(args: argparse.Namespace) -> int:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
-            elif file not in built:
+            elif file not in compiled:
                 raise SchemaError(f"{file} did not build, see above")
         except (ValueError, SchemaError) as error:
-            if not batch:
+            if not batch or (export and file.suffix != ".py"):
                 raise
             batch.errors[file] = str(error)
             continue
@@ -318,6 +324,7 @@ def _run(args: argparse.Namespace) -> int:
         return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
     assert rows is not None
     if multi:
+        assert table is not None and batch is not None
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
         if args.record_skips:
@@ -325,7 +332,14 @@ def _run(args: argparse.Namespace) -> int:
         if export:
             from loxodrome.rules.report import write
 
-            return write(args, layout, rows, modules, [*flags, "--", str(layout), str(rows), *loaded], sources)
+            return write(args, use, layout, rows, table, batch, files, modules, flags, measures, sources)
+        # Those set aside have their own words above. Whatever else is not judged is named here.
+        built = [file for file in files if file not in batch.errors]
+        judged = {file: batch.ids.get(file, "") for file in batch.errors}
+        judged.update({file: module_id(module) or "" for file, module in zip(built, modules, strict=True)})
+        args.left_out = table.left_out(judged, make=args.make)
+        if args.left_out:
+            print("Warning · " + args.left_out["why"], file=sys.stderr)
         if args.keep:
             from loxodrome.rules.keep import from_files
 
@@ -342,7 +356,7 @@ def _run(args: argparse.Namespace) -> int:
         if not args.json and (not (args.record_passes or args.record_skips) or args.force_text):
             flags.append("--human" if args.force_text else "--text")
         # Let the host include build failures even when it streams the report from disk.
-        stopped = batch.stopped() if batch else []
+        stopped = batch.stopped()
         with output.native(args):
             status = core.command("judge", [*flags, "--", str(layout), str(rows), *loaded], sources, stopped)
         # Existing Make callers treat findings as a completed judgement.
@@ -377,19 +391,6 @@ def _relative(path: Path) -> Path:
         raise SchemaError(
             f"{path} is outside this folder. Run from the folder where the rule's imports begin"
         ) from None
-
-
-def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False) -> list[Path]:
-    """Choose one file per stem in the caller's order of preference."""
-    folder = use / "rules"
-    by_name: dict[str, Path] = {}
-    for suffix in suffixes:
-        for file in folder.glob(f"*{suffix}"):
-            if file.name != "__init__.py" and file.is_file():
-                by_name.setdefault(file.stem, file)
-    if not by_name and not allow_empty:
-        raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
-    return [by_name[name] for name in sorted(by_name)]
 
 
 def _map(use: Path, rows: Path | None, command: str) -> Path | None:

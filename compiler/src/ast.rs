@@ -171,6 +171,8 @@ pub struct Block {
   /// Names of the functions with an `@` above them, also of those that nobody
   /// could read.
   pub decorated: Vec<(String, Vec<String>)>,
+  /// What stands after each `@`, also above a function that nobody could read.
+  pub heads: Vec<Expr>,
   /// What a compiled rule cannot use. It is told only to who uses the name:
   /// most of a schema is not for rules.
   pub strange: Vec<(String, Problem)>,

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from loxodrome.rules import core, expectations
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import MODULE, Files, module_id, named
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.quantities import Angle, AreaSize, Duration, Slope, Speed
 
@@ -18,6 +19,7 @@ _EDIT = "BUILD AGAIN CANNOT HELP"
 _BLIND = (
     "Cannot see new meanings in unchanged words, external profiles or every computed read. Rebuild and test every rule."
 )
+_MEND = "Build or correct what is a rule and remove the rest"
 
 
 def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> int:
@@ -25,8 +27,17 @@ def run(old: Path, new: Path, as_json: bool, result: Record | None = None) -> in
     before, after = _Schema("OLD", old), _Schema("NEW", new)
     for side in (before, after):
         core.refuse_flat(json.dumps(side.layout), "lox schema-change")
-    files = expectations.rules(old)
-    reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
+    found: list[tuple[Path, Record]] = []
+    if old.is_dir():
+        table = Files(old)
+        files = expectations.rules(table)
+        # A rule that nobody looked at could be the one that the change breaks. The list and the
+        # texts say which, before a build that can take minutes. A module without an id is no answer.
+        said = {file: module_id(file) if file.suffix == MODULE else core.rule_id(str(file)) or "?" for file in files}
+        if left := table.unseen({file: id for file, id in said.items() if id is not None}):
+            raise SchemaError(f"Cannot tell whether {old} fits the new schema without {named(left)}. {_MEND}")
+        found = list(expectations.sections(before, files))
+    reports = [_Rule(before, after, section).check() for _, section in found]
     rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)
     if result is not None:

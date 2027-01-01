@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import re
+import sys
 import zlib
 from collections.abc import Iterable
 from html import escape, unescape
@@ -15,19 +16,53 @@ from pathlib import Path
 from loxodrome.rules import core
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import Files, module_id
+from loxodrome.rules.folder import Folder
+from loxodrome.rules.load import shared
 
 from .data import Record, snapshot
 
 
 def write(
-    args: argparse.Namespace, layout: Path, rows: Path, modules: list[Path], files: list[str], sources: dict[str, str]
+    args: argparse.Namespace,
+    use: Path,
+    layout: Path,
+    rows: Path,
+    table: Files,
+    batch: Folder,
+    rules: list[Path],
+    modules: list[Path],
+    flags: list[str],
+    measures: list[Path],
+    sources: dict[str, str],
 ) -> int:
     """Use the same compiled files and exit codes as judge, including on refusal."""
+    from loxodrome.rules.keep import separate
+
     from . import louvre
 
     louvre.check_options(args)
-    if any(args.out.resolve() == p.resolve() for p in [rows, layout, args.report, args.profile, *modules] if p):
-        raise SchemaError("Choose a separate output file for the report.")
+    inputs = [layout, rows, use / "budgets.toml", args.report, args.profile, *measures]
+    separate(args.out, use, rules + modules, inputs, "report")
+    unbuilt = batch.stopped()
+    rules = [rule for rule in rules if rule not in batch.errors]
+    for module in modules:
+        # The host would name it after the work.
+        try:
+            module.read_bytes()
+        except OSError as error:
+            unbuilt.append({"file": str(module), "rule": None, "why": str(error)})
+            print(f"{module}: set aside: {error}", file=sys.stderr)
+    shared, ids = _shared(table, rules, modules)
+    for entry in shared:
+        print(f"{entry['file']}: set aside: {entry['why']}", file=sys.stderr)
+    stopped = sorted([*unbuilt, *shared], key=lambda entry: str(entry["file"]))
+    aside = {entry["file"] for entry in stopped}
+    left = table.left_out({**ids, **{file: batch.ids.get(file, "") for file in batch.errors}})
+    if left:
+        print("Warning · " + left["why"], file=sys.stderr)
+    modules = [module for rule, module in zip(rules, modules, strict=True) if rule in ids and str(rule) not in aside]
+    files = [*flags, "--", *map(str, [layout, rows, *modules, *measures])]
     saved = _read(args.report) if args.report else None
     passes = "passed" in saved if saved is not None else args.record_passes
     if saved is not None:
@@ -43,14 +78,28 @@ def write(
     digest = core.digest(raw)
     if run.setdefault("map_digest", digest) != digest:
         raise SchemaError("The map changed while it was being judged. Run the report again.")
+    if not run["problems"]:
+        run["stopped"][:0] = stopped
     if saved is not None:
         _check(saved, run)
     refused = bool(run["problems"])
     schema = json.loads(layout.read_bytes())
-    rules = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
-    data = snapshot(run, schema, {} if refused else json.loads(raw), rules)
+    declared = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
+    data = snapshot(run, schema, {} if refused else json.loads(raw), declared)
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
+    if left:
+        data["left_out"] = left
     return _finish(args, data, run)
+
+
+def _shared(table: Files, rules: list[Path], modules: list[Path]) -> tuple[list[Record], dict[Path, str]]:
+    """Rules that share an id, as judge sets them aside, and the ids of all but the old modules of a rule here."""
+    ids = {rule: module_id(module) or "" for rule, module in zip(rules, modules, strict=True)}
+    taken = set(table.taken().values())
+    names = {ids[rule] for rule in ids if rule in taken} - {""}
+    ids = {rule: name for rule, name in ids.items() if rule in taken or name not in names}
+    reasons = shared({rule: name for rule, name in sorted(ids.items()) if name})
+    return [{"file": str(rule), "rule": ids[rule], "why": why} for rule, why in sorted(reasons.items())], ids
 
 
 def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) -> int:
@@ -77,6 +126,8 @@ def _finish(args: argparse.Namespace, data: Record, run: Record) -> int:
     args.result = dict(
         file=str(args.out), findings=len(run["findings"]), stopped=run["stopped"], problems=run["problems"]
     )
+    if "left_out" in data:
+        args.result["left_out"] = data["left_out"]
     status = 3 if run["problems"] else 1 if run["stopped"] else 4 if run["findings"] else 0
     return louvre.send(args, data, status) if args.to == "louvre" else status
 
@@ -144,6 +195,7 @@ def _read(file: Path) -> Record:
                 raise SchemaError("This report is a page. Save lox judge with --json --full first.")
             saved.pop("cli", None)
             saved.pop("unmeasured", None)
+            saved.pop("left_out", None)
             return saved
     except ValueError:
         pass

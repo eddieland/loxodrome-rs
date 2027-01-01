@@ -11,21 +11,25 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from loxodrome.rules import build, core, settings
+from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.files import Files
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
 from loxodrome.rules.load import printed
 
 
-def rules(folder: Path) -> list[Path]:
-    """Prefer a supplied module, and distinguish sources from helpers by their settings."""
-    if not folder.is_dir():
-        return []
-    files = build._rules(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
+def rules(table: Files) -> list[Path]:
+    """Prefer a supplied module, and distinguish sources from helpers by their settings.
+
+    Nobody can tell a helper from a rule in a file that cannot be read.
+    """
+    if dead := table.unread():
+        raise SchemaError(dead)
+    files = table.rules(".wasm", ".py", ".rs", ".ts", empty=True)
     found = [f for f in files if f.suffix == ".wasm" or settings.read(f).path.is_file()]
     if files and not found:
-        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings in @rule or .toml")
+        raise SchemaError(f"{table.folder} has sources but no matching rule settings in @rule or .toml")
     return found
 
 
@@ -38,7 +42,7 @@ def sections(
 ) -> Iterator[tuple[Path, Record]]:
     """Stage sources once. Only compiled modules supply the dependencies."""
     inputs: dict[Path, tuple[str, list[bytes]]] = {}
-    names: set[str] = set()
+    names: dict[str, Path] = {}
     with TemporaryDirectory(prefix="lox_rules_") as work:
         builds = Builds(Path(work))
         for file in files:
@@ -79,8 +83,8 @@ def sections(
                 raise SchemaError(f"{file}: {error}") from None
             name = section["rule"]["id"]
             if name in names:
-                raise SchemaError(f"two rules are called {name}")
-            names.add(name)
+                raise SchemaError(f"two rules are called {name}: {names[name]}, {file}")
+            names[name] = file
             yield file, section
 
 

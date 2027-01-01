@@ -214,7 +214,7 @@ lint-python: types measures
 	uv run pyrefly check
 
 .PHONY: test test-fast test-rust test-python
-test: check measures check-docs test-rust test-python ## Test distances, the engine, the compiler, and the example in Python
+test: check measures check-docs test-rust test-python test-command ## Test distances, the engine, the compiler, and the example in Python
 test-fast: ## Only the unit tests in Rust, to run on each save
 	cargo test -q --locked --features loxodrome-host/replay --lib
 
@@ -225,14 +225,16 @@ test-rust:
 # before any of the three pytest workers starts collecting tests.
 ci-python: workers = 3
 ci-python: lint-python
-test-python ci-python: check measures cli-bin
+test-python ci-python: check measures
 	uv run lox check --text tests/park
-	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
+	uv run pytest -q --ignore-glob 'tests/test_rust_*.py' $(if $(workers),-n $(workers) --dist loadfile)
 
-# tests/test_rust_command.py compares it with the Python command.
-.PHONY: cli-bin
+.PHONY: cli-bin test-command
 cli-bin: ## Build lox-rs, the command for compiled rules without Python
 	cargo build -q --locked -p loxodrome-cli
+test-command: cli-bin ## Compare lox-rs with the Python command, byte for byte
+	uv sync -q --locked
+	.venv/bin/pytest -q -n 4 --dist loadgroup tests/test_rust_*.py
 
 .PHONY: library
 library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules
@@ -353,7 +355,8 @@ piece-checks: host-bin
 .PHONY: ci-rust ci-python ci-surveys ci-packages
 ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
-ci-surveys: test-typescript test-text test-geometry test-random-rules
+# The debug host for the surveys is also what lox-rs needs.
+ci-surveys: test-typescript test-text test-geometry test-random-rules test-command
 ci-packages: test-frozen
 
 # Only these groups have independent outputs. In particular, both engine
