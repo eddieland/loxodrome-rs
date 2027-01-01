@@ -10,26 +10,32 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
-# The rules library and private crates have independent versions.
+# Every crate takes the first of these versions.
 FILES = [
+    ("Cargo.toml", r'^\[workspace\.package\]\nversion = "([^"]+)"'),
     ("loxodrome/pyproject.toml", r'^version = "([^"]+)"'),
     ("uv.lock", r'^name = "loxodrome"\nversion = "([^"]+)"'),
     ("page/package.json", r'^  "version": "([^"]+)"'),
     ("loxodrome/README.md", r"\*\*loxodrome ([^*]+)\*\*"),
 ]
-for folder, crate in [("python", "loxodrome-python"), ("loxodrome-rs", "loxodrome-rs")]:
-    FILES.extend(
-        [
-            (f"{folder}/Cargo.toml", r'^version = "([^"]+)"'),
-            ("Cargo.lock", rf'^name = "{crate}"\nversion = "([^"]+)"'),
-        ]
-    )
 for readme in ("README.md", "page/README.md", "loxodrome/README.md"):
     FILES.append((readme, r"loxodrome==([^`\s]+)"))
     if readme != "loxodrome/README.md":
         FILES.append((readme, r"@eddieland/loxodrome@([^`\s]+)"))
+
+
+def crates() -> list[str]:
+    """The names of all members of the workspace. None may have a version of its own."""
+    names = []
+    for folder in tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]:
+        package = tomllib.loads(Path(folder, "Cargo.toml").read_text(encoding="utf-8"))["package"]
+        if package.get("version") != {"workspace": True}:
+            sys.exit(f"{folder}/Cargo.toml needs version.workspace = true")
+        names.append(package["name"])
+    return names
 
 
 def main(what: str, version: str) -> None:
@@ -38,7 +44,8 @@ def main(what: str, version: str) -> None:
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
         sys.exit(f"{version!r} is no version such as 1.2.3")
     files: dict[Path, str] = {}
-    for name, pattern in FILES:
+    locked = [("Cargo.lock", rf'^name = "{crate}"\nversion = "([^"]+)"') for crate in crates()]
+    for name, pattern in FILES + locked:
         file = Path(name)
         if file not in files:
             files[file] = file.read_text(encoding="utf-8")

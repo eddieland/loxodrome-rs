@@ -11,6 +11,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import tomllib
 from email.message import Message
 from pathlib import Path
 from types import ModuleType
@@ -35,10 +36,16 @@ registry = script("registry")
 version = script("version")
 
 
+def members() -> list[str]:
+    folders: list[str] = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["members"]
+    return folders
+
+
 def version_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    for file, _ in version.FILES:
-        Path(file).parent.mkdir(exist_ok=True)
+    manifests = [f"{folder}/Cargo.toml" for folder in members()]
+    for file in ["Cargo.lock", *manifests, *(file for file, _ in version.FILES)]:
+        Path(file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / file, file)
     version.main("set", "1.2.3")
 
@@ -57,6 +64,23 @@ def test_release_versions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     for bad in ("1.2", "1.2.03", "v1.2.3rc1", "vv1.2.3"):
         with pytest.raises(SystemExit):
             version.main("set", bad)
+
+
+def test_every_crate_takes_the_version_of_the_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    version_files(tmp_path, monkeypatch)
+    lock = Path("Cargo.lock").read_text()
+    local = [one["version"] for one in tomllib.loads(lock)["package"] if "source" not in one]
+    assert local == ["1.2.3"] * len(members())
+    for folder in members():
+        manifest = Path(folder, "Cargo.toml")
+        original = manifest.read_text()
+        for own in ('version = "1.2.3"\n', ""):
+            manifest.write_text(original.replace("version.workspace = true\n", own))
+            for what in ("set", "check"):
+                with pytest.raises(SystemExit, match=f"{folder}/Cargo.toml"):
+                    version.main(what, "1.2.3")
+        manifest.write_text(original)
+    version.main("check", "1.2.3")
 
 
 def test_only_latest_main_ci_attempt_qualifies() -> None:
@@ -239,9 +263,9 @@ def test_only_a_404_means_missing() -> None:
                     registry._get(error.url)
 
 
-def test_crates_guard_and_independent_versions() -> None:
+def test_crates_guard() -> None:
     rs = {"name": "loxodrome-rs", "version": "1.2.3", "publish": None}
-    rules: dict[str, object] = {"name": "loxodrome-rules", "version": "0.0.1", "publish": []}
+    rules: dict[str, object] = {"name": "loxodrome-rules", "version": "1.2.3", "publish": []}
     metadata = {"packages": [rs, rules]}
     found = {"version": {"crate": "loxodrome-rs", "num": "1.2.3", "yanked": False}}
     with (
@@ -262,7 +286,7 @@ def test_crates_guard_and_independent_versions() -> None:
         patch.object(registry, "_get", side_effect=[found, None]) as lookup,
     ):
         assert registry.missing_crates() == {"rs": False, "rules": True}
-        assert lookup.call_args.args[0].endswith("/loxodrome-rules/0.0.1")
+        assert lookup.call_args.args[0].endswith("/loxodrome-rules/1.2.3")
 
 
 def test_only_the_original_published_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -396,6 +420,10 @@ def test_release_workflow_guards() -> None:
     matrix = workflow.split("  wheels:\n")[1].split("\n  packages:")[0]
     assert "download-artifact@" not in matrix
     assert "github.run_attempt" in matrix and "steps.build.outputs.restored" not in matrix
+    # The publishers check out only what the version check reads.
+    sparse = workflow.split("sparse-checkout: |\n", 1)[1].split("\n\n", 1)[0].split()
+    assert "Cargo.toml" in sparse  # in every folder
+    assert {f"/{file}" for file, _ in version.FILES if file != "Cargo.toml"} | {"/Cargo.lock"} <= set(sparse)
     for publisher, upload in (
         ("pypi", "uses: pypa/gh-action-pypi-publish@"),
         ("npm", "npm publish "),

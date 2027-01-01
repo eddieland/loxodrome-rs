@@ -17,12 +17,12 @@ no support crate to upload before them.
 | [loxodrome-rs](../loxodrome-rs/Cargo.toml) | `geographiclib-rs` and `rstar`. Optional `pyo3`. Criterion for development. | Surface and chord distances, sampling and comparison. Default features need no Python. |
 | [loxodrome-rules](../rust/Cargo.toml) | `serde_json` | Quantities, declarations and guest calls. Running a rule still needs a matching schema generator, build profile and host from the checkout. |
 
-Keep `loxodrome-rs` and Python on the same release number. [The version check](../.github/scripts/version.py)
-already checks them together. `loxodrome-rules` says `0.0.1` and is outside
-that check. Review its version separately in `rust/Cargo.toml` and
-`Cargo.lock`. If it changes, run `cargo check -p loxodrome-rules` and
-review the lockfile diff in the release change. Manifest numbers alone
-do not identify a release.
+Both crates take the release number of Python and npm from
+`[workspace.package]` in the root `Cargo.toml`, as every crate here does.
+[The version check](../.github/scripts/version.py) sets it with the lockfile
+and refuses a crate with a version of its own. Cargo writes the version,
+edition, licence and repository into the manifest of each archive, so an
+archive needs no workspace. Manifest numbers alone do not identify a release.
 
 Before 1.0, keep compatible fixes within a minor series and change the
 minor number for breaking changes. Review the public Rust API, defaults,
@@ -49,7 +49,7 @@ Cargo uses the underscore spellings for Rust imports.
 
 Start in a fresh checkout of the reviewed commit with the pinned
 toolchain. Run both blocks in the same shell from the root. Stop on the
-first error. Check the two printed versions against the release plan.
+first error. Check the printed version against the release plan.
 Fetch once to fill the cache, then package offline. Cargo verifies each
 unpacked crate.
 
@@ -57,10 +57,9 @@ unpacked crate.
 set -e
 test -z "$(git status --porcelain)"
 git rev-parse HEAD
-distance=$(sed -n 's/^version = "\(.*\)"/\1/p' loxodrome-rs/Cargo.toml)
-rules=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
-echo "loxodrome-rs $distance, loxodrome-rules $rules"
-python3 .github/scripts/version.py check "$distance"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+echo "loxodrome-rs and loxodrome-rules $version"
+python3 .github/scripts/version.py check "$version"
 cargo fetch --locked
 for name in loxodrome-rs loxodrome-rules
 do
@@ -127,6 +126,8 @@ The copies lacked `.cargo_vcs_info.json` and so contained 20 and 35 files.
 Apart from the guard in the two forms of the manifest, every remaining
 file matched byte for byte. A fresh local project also built and ran
 against the two extracted crates. Never upload a rehearsal copy.
+Since then the original manifest needs the workspace. Take the normalized
+one for such a copy and leave out `Cargo.toml.orig`.
 
 A dry run cannot establish name availability, account permissions or
 the outcome on docs.rs. If an upload times out, check
@@ -136,7 +137,7 @@ Yank a bad version with `cargo yank --version VERSION NAME` and publish a fix.
 ## Check both releases from the registry
 
 After both uploads, run this in the rehearsal shell. It uses the exact
-versions printed above and carries the toolchain pin into a fresh project.
+version printed above and carries the toolchain pin into a fresh project.
 
 ```sh
 (
@@ -146,7 +147,7 @@ versions printed above and carries the toolchain pin into a fresh project.
   cd "$tmp"
   cargo new --vcs none check_crates
   cd check_crates
-  cargo add "loxodrome-rs@=$distance" "loxodrome-rules@=$rules"
+  cargo add "loxodrome-rs@=$version" "loxodrome-rules@=$version"
   cat > src/main.rs <<'RS'
 use loxodrome_rs::{Point, geodesic_distance};
 use loxodrome_rules::{meters, mm};
@@ -168,7 +169,7 @@ The [workflow](../.github/workflows/release.yml) also checks both manifests.
 It never edits them or reads a saved registry key.
 
 1. Check names and owners for [distances](https://crates.io/crates/loxodrome-rs) and [rules](https://crates.io/crates/loxodrome-rules), two-factor authentication and [email](https://crates.io/settings/profile).
-2. Review the two versions and remove `publish = false` only in `loxodrome-rs/Cargo.toml` and `rust/Cargo.toml` in a reviewed PR. Repeat the [clean rehearsal](#rehearse-from-a-clean-checkout), `make docs` and `cargo publish --dry-run --locked -p NAME` for each crate.
+2. Review the version and remove `publish = false` only in `loxodrome-rs/Cargo.toml` and `rust/Cargo.toml` in a reviewed PR. Repeat the [clean rehearsal](#rehearse-from-a-clean-checkout), `make docs` and `cargo publish --dry-run --locked -p NAME` for each crate.
 3. Protect `crates-io` like [the other environments](release-design.md). Configure [trusted publishing](https://crates.io/docs/trusted-publishing) for both crates with `eddieland/loxodrome-rs`, `release.yml` and `crates-io`. If registration needs a first owner upload, keep the switch off through that release. Never put a bootstrap token in Actions.
 4. Once both trusts work, set `PUBLISH_CRATES` to `true`. After npm, approve `crates-io`. The job uses temporary OIDC credentials and publishes missing versions in order, `loxodrome-rs` then `loxodrome-rules`. It refuses yanked versions.
 5. Inspect both docs.rs builds and run the [registry check](#check-both-releases-from-the-registry).

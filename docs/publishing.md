@@ -17,7 +17,7 @@ Check `npm trust list @eddieland/loxodrome`. If no publisher is listed, register
 
 **Replace every `0.1.1` below** with a version newer than both registries, including in tags and URLs.
 
-1. On clean, current `main`, run `bash .github/scripts/prepare.sh 0.1.1`. Merge its PR. Wait for `ci-passed` on the merged SHA.
+1. On clean, current `main`, run `bash .github/scripts/prepare.sh 0.1.1`. It sets Python, npm and `[workspace.package]` in `Cargo.toml`, from which every crate takes its version. Merge its PR. Wait for `ci-passed` on the merged SHA.
 2. Confirm `git ls-remote --tags origin refs/tags/v0.1.1` succeeds silently. Substitute the full SHA in `gh release create v0.1.1 --target SHA --title v0.1.1 --generate-notes`. Leave the stable release and tag unchanged.
 3. Check the SHA and four files in Actions. Approve `pypi`. Match all three wheel SHA-256 values at `https://pypi.org/project/loxodrome/0.1.1/#files` by filename against **Verify all four downloads**.
 4. Approve `npm`. Match `npm view @eddieland/loxodrome@latest version dist.integrity` to the version and full `sha512-` in **Test npm with the Linux wheel**.

@@ -124,7 +124,8 @@ they can load the module but stop the rule on its first unplaced failure.
 
 ### Package and engine versions
 
-Stable releases of the Python and the npm package share a version.
+Stable releases of the Python package, the npm package and all crates share
+a version. The engine gives it as its own, in a [kept run](#kept-runs) too.
 The layout format and core revision below are independent of that number.
 
 Rebuild all rule sources for 0.2.0 with format 4. A compiler given an
@@ -1077,9 +1078,9 @@ In a page, what takes or gives a text is `call(name, text, number)`, and `open_m
 
 A [kept judgement](docs/keep.md) has its own format number, independent of
 the schema and module formats. Only format 1 is defined. The first line is
-a UTF-8 JSON object with `format`, `engine` (the engine crate version) and
-`parts`. Each part has `name`, `bytes` and `digest` (FNV-1a as for builds, over
-the uncompressed bytes). After LF comes one zlib stream of the concatenated
+a UTF-8 JSON object with `format`, `engine` (the release of the engine) and
+`parts`. Releases up to 0.2.0 wrote `0.0.1` there. Each part has `name`,
+`bytes` and `digest` (FNV-1a as for builds, over the uncompressed bytes). After LF comes one zlib stream of the concatenated
 parts. Read them in the following order. No entry names a filesystem path.
 
 | Part | Contents | Maximum |
