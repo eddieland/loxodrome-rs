@@ -77,6 +77,23 @@ assert(calls[0].length > 0);
 for (const numbers of calls) assert.deepEqual(numbers, calls[0]);
 console.log(`The same bits for ${calls[0].length} numbers read by Python, TypeScript and Rust rules`);
 
+// Many small moves, an exact reversal, tied ends and a last rise
+// with only a small dip at the end. Pin the larger rise.
+const levels = [0, 40, 80, 120, 160, 60, 60, 110, 150, 140, 300, 300, 260];
+const climb = openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84",
+  chute: [{ id: "C", geometry: levels.map((z, i) => [i * 1000, 0, z]) }],
+}));
+for (const language of ["py", "ts", "rs"]) {
+  const rule = new Rule(core, schema, readFileSync(`target/chute_rises.${language}.wasm`));
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(gaps, []);
+  assert.equal(findings.length, 1);
+  const [{ measured, at, shown }] = findings;
+  assert.deepEqual([measured, at.lon_ndeg, shown.to.lon_ndeg], [240, 6000, 10000]);
+  rule.close();
+}
+core.drop_map(climb);
+
 // Every bounding box overlaps when both banks retrace the same edge.
 // A budget supplied before the search must stop it before making a profile.
 const folded = Array.from({ length: 33 }, (_, i) => [i % 2 * 20000, 0, null]);
