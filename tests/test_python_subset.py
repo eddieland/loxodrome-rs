@@ -56,6 +56,10 @@ about = "Rise in percent."
 holds = "text"
 about = "What its sign says."
 
+[kind.Bench.material]
+choice = ["wood", "steel"]
+about = "What the seat is made of."
+
 [kind.Bench.painted]
 holds = "whole number"
 may_be_none = true
@@ -75,6 +79,7 @@ ROWS = {
             "seats": 3,
             "slope": 2.5,
             "sign": "WET PAINT",
+            "material": "wood",
             "painted": None,
             "posts": ["P", "Q"],
         }
@@ -97,7 +102,7 @@ def judge(bench: Bench) -> Measured:
 def _draw(seats: int) -> Drawn:
     # The rule never calls this, so nothing here has to compile.
     values = {{f"{{part}}s": seats for part in {{"seat"}}}}
-    return draw(Bench, "B", [(0, 0), (1, 0)], **values)
+    return draw(Bench, "B", [(0, 0), (1, 0)], material="wood", **values)
 
 
 EXAMPLES = [
@@ -120,7 +125,7 @@ IMPORTS = {
     | {"m", "cm", "deg", "s", "m2", "bearing", "mm_per_m", "pct", "slope"}
     | {"Drawn", "Example", "draw", "fails", "logarithm", "square_root"},
     "{folder}.kinds": {"Bench", "Post"},
-    "{folder}.words": {"longest"},
+    "{folder}.words": {"SPACES", "longest"},
 }
 
 
@@ -251,6 +256,9 @@ def _same(name: str, value: Any) -> list[str]:
             return [f'{name}.count("{unit}") == {value.count(unit)!r}']
         case Thing():
             return [f"{name} == bench" if value.id == "B" else f"{name} == bench.posts[{'PQ'.index(value.id)}]"]
+        case dict():
+            inside = [part for key, one in value.items() for part in _same(f"{name}[{key!r}]", one)]
+            return [f"len({name}) == {len(value)}", *inside]
         case list() | tuple():
             inside = [part for at, one in enumerate(value) for part in _same(f"{name}[{at}]", one)]
             return [f"len({name}) == {len(value)}", *inside]

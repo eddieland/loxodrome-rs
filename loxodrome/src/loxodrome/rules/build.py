@@ -417,15 +417,21 @@ def _settings_error(files: list[Path]) -> bool:
     return False
 
 
-def _operator_advice(files: list[Path], diagnostics: str) -> None:
-    """Keep the compiler's repair, such as Length.zero(), when mypy gets there first."""
+def _compiler_advice(files: list[Path], diagnostics: str) -> None:
+    """Keep the compiler's repair, such as Length.zero(), when mypy or Ruff gets there first."""
     pending = {str(path) for path in files}
     for line in diagnostics.splitlines():
         path, _, message = line.partition(":")
         # Mypy reports the shared Bearing and Height operators as calls with a Never argument.
         missing_unit = '"count" of ' in message and message.endswith("[call-overload]")
+        # Mypy can stop at an empty table or an invalid key. Ruff spots repeated literal keys.
+        table = (
+            ": F601 " in message
+            or ("dict[" in message or "Mapping[" in message)
+            and message.endswith(("[var-annotated]", "[index]", "[attr-defined]", "[call-overload]", "[arg-type]"))
+        )
         if path not in pending or not (
-            missing_unit or message.endswith(("[operator]", 'expected "Never"  [arg-type]'))
+            table or missing_unit or message.endswith(("[operator]", 'expected "Never"  [arg-type]'))
         ):
             continue
         pending.remove(path)
@@ -501,7 +507,7 @@ def _validate(
     if checked.returncode and _settings_error(files):
         return 1
     if checked.returncode:
-        _operator_advice(files, checked.stdout)
+        _compiler_advice(files, checked.stdout)
     if checked.stdout or checked.stderr:
         print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:
@@ -535,6 +541,7 @@ def _validate(
                 )
             if _settings_error(files):
                 return 1
+            _compiler_advice(files, result.stdout)
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0

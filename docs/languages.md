@@ -22,7 +22,7 @@ Start with **Python** for field checks, links and geometry, especially if you ed
 | Local function value | Vague refusal for a called lambda | Clear refusal for a local arrow | Closure |
 | Catch an exception | Clear refusal | Clear refusal | `catch_unwind` built, panic stopped the rule |
 | Text | Compare choices, clear refusal for `+` | Compare choices, clear refusal for `+` | `format!` |
-| Dictionary | Clear refusal | Fixed table, clear refusal for `Map.get` | `BTreeMap` |
+| Dictionary | [Fixed table](python/subset.md#fixed-tables), including `.get` and ordered iteration | Fixed table, clear refusal for `Map.get` | `BTreeMap` |
 | Set membership | Clear refusal | `new Set([…]).has(x)` | `BTreeSet` |
 | Recursive call | Clear refusal | Clear refusal | Works for a short countdown |
 | Standard library | `from math import sqrt`, clear refusal for `sin` | `Math.sqrt`, clear refusal for `Math.sin` | `sqrt` and `sin` |

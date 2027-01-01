@@ -42,6 +42,26 @@ See the [operation order and park comparisons](https://github.com/eddieland/loxo
 
 **The compiler never runs Python.** A separate step, `lox said`, loads the file as Python and records what the rule says about itself. The compiler reads id, version, kind, link, limit and reach again from the source. If the six fields disagree, it refuses the rule. That check cannot detect old examples. Use the `make try` command in [[A tour]] to run both steps in order.
 
+## Fixed tables
+
+A [fixed dictionary](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/tables.rs)
+uses list storage for pairs in source order. Each function initialises a
+file-level table once per call, outside its loops. An alias keeps the table
+type. The checker refuses writes through either name and checks file-level
+values for shared mutable state. Ordinary literals need no annotation.
+
+A lookup compares typed slots in a loop charged to the rule. Text and
+schema choices share interned text numbers. Thing handles also occupy
+32 bits but cannot be keys. Compare whole numbers as signed 64-bit values.
+Extend bools for comparison with whole numbers, including inside tuples.
+Check duplicate keys with the same equality before emitting code.
+A separate presence flag distinguishes a stored `None` from a miss.
+A missing subscript gives stop code 16. The two arguments of `get` run
+in order before the search.
+
+Limits stand in the signature or settings file. Reading a table to choose
+a limit would leave the settings reader without a number before judgement.
+
 ## What it refuses
 
 For a table of what compiles, what does not and what to write instead, see [which Python compiles](https://github.com/eddieland/loxodrome-rs/blob/main/docs/python/subset.md). A [test](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_python_subset.py) builds each of its snippets, so change that page with the compiler. The reasons behind the refusals are here.
@@ -53,7 +73,7 @@ Most refusals suggest a way to rewrite the code. Try the first case with `an_und
 - **Catching an unknown.** A `try` could hide a missing value and turn a gap into a pass.
 - **Implicit conditions.** A quantity is neither true nor false, as in Python. Compare it. A list, a number or a text works as a condition.
 - **Unordered values.** Avoid sets and ordering comparisons between things.
-- **Unsupported constructs.** These include dictionaries, powers, user-defined decorators, nested functions, files and wildcard imports.
+- **Unsupported constructs.** These include growing dictionaries, dictionary comprehensions, powers, user-defined decorators, nested functions, files and wildcard imports.
 
 A mistake of the author gets the same care. If a name is not there, the message names the nearest one that is. A quantity that is added to a plain number gets the unit to write.
 
@@ -81,7 +101,7 @@ With `--lines` the module also says for each instruction which line it comes fro
 - **Python is right.** `make test-wasm` and `make test-native` judge the same maps with the module and with plain Python, and compare the whole reports.
 - **Try new combinations** with `make test-random-rules seed=48 count=500`. The [generator](https://github.com/eddieland/loxodrome-rs/tree/main/tests/random_rules) checks the same rule against Python, Node and Rust, on a whole park and on joined pieces.
 - **To accept more of Python**, first ask whether it does the same in each version that `pyproject.toml` allows. If not, refuse it, and say what to write.
-- **A new reason to stop** needs a number in `Fault`, and its text in [`lox-try.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/bin/lox-try.rs). A host shows only the number.
+- **A new reason to stop** needs a number in `Fault`, and its text in [`digest/src/module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/digest/src/module.rs).
 - **A new word of the engine** goes into [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/words.rs) only if the library in Python has it too.
 
 ## Ordering things

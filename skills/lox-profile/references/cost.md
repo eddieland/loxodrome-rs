@@ -40,4 +40,7 @@ their profiles. It can miss the middle height in `chute.steep` when
 two reads use different geometry tickets. If `repeats_lower_bound` is
 true, check `untracked` for calls beyond the history limit. If
 `repeat_sites_limited` is true, some calls count without a line.
-Never keep a handle or a dictionary in a rule between judgements.
+Never keep a handle or a changing dictionary between judgements.
+A fixed dictionary of constants can stand at the top of a rule or in
+`words.py`. Each lookup scans entries in order. Move a repeated lookup
+outside a loop when the key stays the same.
