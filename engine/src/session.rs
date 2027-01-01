@@ -834,6 +834,7 @@ macro_rules! each_word {
       crossings(one: i32, other: i32) -> i32;
       own_crossings(one: i32) -> i32;
       along_open(field: i32, left: i32, right: i32) -> i32;
+      along_change(profile: i32, over: f64) -> i32;
       along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32;
       along_read(profile: i32, how: i32, offset: f64) -> i32;
       along_stat(profile: i32, how: i32, value: f64) -> f64;

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from loxodrome.rules import NoVerdict, core, height_above, heights, meters, mm, nearest_gap, paired_gap, position
+from loxodrome.rules.along import Profile
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Live, Map
 
@@ -204,7 +205,10 @@ def _bits() -> list[str]:
     try:
         a, b, _ = _lines()
         values = []
-        for p in (paired_gap(a, b), height_above(a, b), heights(a), nearest_gap(a, b)):
+        above, height = height_above(a, b), heights(a)
+        changes = [Profile(core.along_change(p._n, 200000)) for p in (above, height)]
+        changes.append(Profile(core.along_change(changes[-1]._n, 200000)))
+        for p in (paired_gap(a, b), above, height, nearest_gap(a, b), *changes):
             part = p.first(meters(4)).trim(mm(125))
             values.extend([part.mean().count("um"), part.max_rate(), part.share_below(mm(1450)), part.rate_at(mm(300))])
             for r in [part.min(), part.max(), part.at(mm(300)), *part.readings()]:

@@ -84,7 +84,10 @@ fn known(handle: i32) -> Known<i32> {
     return Ok(handle);
   }
   let why = core::why();
-  assert!(why >= 0, "the profile is too large or from another judgement");
+  assert!(
+    why >= 0,
+    "the profile or window is invalid, too large or from another judgement"
+  );
   Err(NoVerdict::as_said(why))
 }
 
@@ -106,14 +109,14 @@ fn known(handle: i32) -> Known<i32> {
 /// # Panics
 /// All profile calls require the WebAssembly host. Stale handles and
 /// exhausted storage can stop the rule. Cap a judgement at 1,000,000
-/// input positions, 1,000,000 nearest pieces and 2,000,000 walk readings.
-/// See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/along.rs).
+/// input positions, 1,000,000 nearest and change pieces and 2,000,000 walk
+/// readings. See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/along.rs).
 #[derive(Clone, Copy, Debug)]
 pub struct Profile(i32);
 
 /// A value before pin rounding. The two positions describe the same
-/// station on the profile. On a switch between equally near targets
-/// the pin uses the incoming target.
+/// station on the profile. On a change they mark the window ends. On a switch
+/// between equally near targets the pin uses the incoming target.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
   /// Unrounded gap or signed height in base micrometres. Comparing the
@@ -229,6 +232,20 @@ impl Profile {
   pub fn length(self) -> Length {
     Length::of_base(core::along_stat(self.0, 4, 0.))
   }
+  /// Height at the end of each window minus height at its start.
+  /// Use on heights, height above or a previous change. Both pins
+  /// follow the first side. One fitting window has length zero.
+  ///
+  /// # Errors
+  /// The window exceeds the stretch by more than 1 µm.
+  ///
+  /// # Panics
+  /// As for [`Profile`], on a gap profile or for a nonpositive or
+  /// non-finite window.
+  pub fn change_over(self, over: Length) -> Known<Self> {
+    known(core::along_change(self.0, over.base())).map(Self)
+  }
+
   /// Require this much from the start. An excess of at most 1 µm snaps
   /// to the end. Use [`Self::up_to`] when a shorter section is acceptable.
   ///
