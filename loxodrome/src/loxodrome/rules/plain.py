@@ -307,22 +307,73 @@ def limit_type(hint: ast.expr | None) -> tuple[str | None, str | None]:
     return None, name(hint)
 
 
+def without_none(hint: ast.expr | None) -> ast.expr | None:
+    """The type beside None in `Post | None` or `Optional[Post]`, or None if there is no such type."""
+    match hint:
+        case ast.BinOp(one, ast.BitOr(), ast.Constant(None)) | ast.BinOp(ast.Constant(None), ast.BitOr(), one):
+            return one
+        case ast.Subscript(ast.Name("Optional"), one):
+            return one
+    return None
+
+
+def check_subject(arg: ast.arg, own: dict[str, Own]) -> None:
+    """Refuse a subject that is not given as one kind."""
+    key, hint = arg.arg, arg.annotation
+    if name(hint):
+        return
+    if hint is None:
+        no(arg, f"{key} has no type. Write the kind that the rule judges, such as chute: Chute")
+    one, why = without_none(hint), "is never None, because the rule runs only for what is there"
+    match hint:
+        case ast.Subscript(ast.Name("list" | "tuple" | "set" | "Links" | "Sequence" | "Iterable"), one):
+            why = "is a list, and a rule judges one thing at a time"
+    if of := name(one):
+        if of in ("Place", "Height", "int", "float", "bool", "str") or units_of(own.get(of, of)):
+            no(arg, f"loxodrome does not fill in {key}. Measure it in the rule")
+        no(arg, f"{key} {why}. Write {key}: {of}")
+    no(arg, "give each subject its kind directly, such as chute: Chute")
+
+
+def quantity_in(call: ast.Call) -> str:
+    """The quantity of a limit that has no type, as its number or step says. A bare number is a count."""
+    for value in (*call.args[:1], *(option.value for option in call.keywords if option.arg == "round_to")):
+        word = name(value.func if isinstance(value, ast.Call) else getattr(value, "right", None))
+        if word:
+            return UNITS[word].kind.__name__ if word in UNITS else word
+    return "int"
+
+
 def read_number(
     arg: ast.arg, value: ast.expr | None, beside: bool | None, literal: Literals, own: dict[str, Own]
 ) -> Number | None:
     """Read one parameter of the rule. None for a thing of the map."""
     key = arg.arg
-    kind, of = limit_type(arg.annotation)
+    if isinstance(arg.annotation, ast.Constant) and isinstance(arg.annotation.value, str):
+        no(arg, f"{key}: write its type without quotes: {key}: {arg.annotation.value}")
+    hint, inner = arg.annotation, without_none(arg.annotation)
+    if limit_type(inner)[0] or (value is None and name(inner)):
+        hint = inner
+    kind, of = limit_type(hint)
     of = own.get(of, of) if of else of
     want = "limit" if kind else "setting"
     literal.such = spelled(key, of, 5 if of in ("int", None) else "…")
-    if (kind or value is not None or of == "Length") and units_of(of) and not unit_of(key, of):
+    if value is None and not kind and of in ("Length", "int"):
+        ending = key if of == "int" or unit_of(key, of) else f"{key}_mm"
+        no(
+            arg,
+            f"loxodrome does not fill in {key}. Measure it in the rule. "
+            f"For a fixed number write {ending}: {of} = {default(ending, None, of)}",
+        )
+    if (kind or value is not None) and units_of(of) and not unit_of(key, of):
         ends = ", ".join(suffix(unit) for unit in units_of(of))
         no(arg, f"{key} is a {of}, so its name has to end in the unit that reports show, one of {ends}")
     if value is None:
-        if arg.annotation and (kind or of in ("Length", "int")):
-            no(arg, f"{key} has no number. Write {key}: {ast.unparse(arg.annotation)} = {default(key, kind, of)}")
+        if hint and kind:
+            no(arg, f"{key} has no number. Write {key}: {ast.unparse(hint)} = {default(key, kind, of)}")
         return None
+    if hint and hint is not arg.annotation:
+        no(arg, f"{key} is a limit, and a limit is never None. Write {key}: {ast.unparse(hint)}")
     written = ast.unparse(arg.annotation) if arg.annotation else "no type"
     if isinstance(arg.annotation, ast.Subscript) and not kind or isinstance(arg.annotation, ast.Call):
         word = name(arg.annotation.value if isinstance(arg.annotation, ast.Subscript) else arg.annotation.func)
@@ -342,6 +393,12 @@ def read_number(
     if name(value.func) != want:
         if kind:
             no(arg, f"{key} is a limit, so write {default(key, kind, of)}")
+        if not of:
+            no(
+                arg,
+                f"{key} is a limit without a type. Write {key}: AtMost[{quantity_in(value)}], "
+                "or AtLeast, Below or Above if check(…) compares so",
+            )
         no(
             arg,
             f"{key} is a plain {of}. If check(…) compares with it, its type is AtMost[{of}], AtLeast[{of}], "
@@ -1005,6 +1062,9 @@ def read(
                 partner = judge.args.args[1].arg
                 if not node.args or name(node.args[0]) != partner:
                     no(node, f"send this pair's answer to its partner with emit({partner}, …)")
+    for arg in judge.args.args:
+        if arg.arg not in numbers:
+            check_subject(arg, own)
     checker.run()
     for item in decorator.keywords:
         if item.arg not in OPTIONS:
@@ -1107,8 +1167,5 @@ def _imports(
             no(node, f"use another name for {node.name}")
         if isinstance(node, ast.arg) and node.arg in reserved:
             no(node, f"use another name for {node.arg}")
-    for arg in judge.args.args:
-        if arg.arg not in numbers and not name(arg.annotation):
-            no(arg, "give each subject its kind directly, such as chute: Chute")
     if len(judge.args.args) - len(numbers) not in (1, 2):
         no(judge, "give the rule one subject or both ends of a link before the numbers")

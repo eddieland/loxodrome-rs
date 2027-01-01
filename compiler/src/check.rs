@@ -206,6 +206,27 @@ fn compile(world: &World, limit: Type, numbers: &[crate::declare::Number], check
     &world.functions[judge].function.name,
   );
   let things = signature.takes.iter().all(|one| matches!(one, Type::Thing(_)));
+  // Python reads the signature first and refuses a length or a count there. The
+  // other values come here.
+  let parameters = &world.functions[judge].function.parameters;
+  let mut asked = parameters.iter().zip(&signature.takes);
+  let is_value = |of: &Type| {
+    matches!(
+      of,
+      Type::Quantity(_)
+        | Type::Height
+        | Type::Bearing
+        | Type::Int
+        | Type::Float
+        | Type::Bool
+        | Type::Text
+        | Type::Place
+    )
+  };
+  if let Some((own, _)) = asked.find(|(_, of)| is_value(of)) {
+    let text = format!("loxodrome does not fill in {}. Measure it in the rule", own.name);
+    return Err(Problem::new(at, text));
+  }
   if !things || !(1..=2).contains(&signature.takes.len()) {
     return Err(Problem::new(
       at,
