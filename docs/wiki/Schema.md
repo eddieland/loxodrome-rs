@@ -182,6 +182,8 @@ A digest is a short name for the meaning of the layout. The engine computes it a
 
 None of them is in git. A printed file that is committed is soon an old one, and nobody sees that by looking at it.
 
+Python keeps each imported module under its name, such as `kinds` or `rules.post_near`, until it ends. Two projects can have the same names, in a notebook for example. The second is refused with "Restart Python because …", because the files of the first would run in its place. Loading it anew would not be enough: a function of the first can still import, and would then get a file of the second. Projects without a common name open side by side. A private copy, as `lox check` and `lox explain` make, counts as its original. See [test_two_projects.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_two_projects.py).
+
 Each language gives kinds and quantities distinct types. A weight cannot stand in for a length. The Python, Rust and TypeScript checks catch that before judgement. See `test_the_printed_classes_say_what_the_layout_says` and `test_a_layout_says_which_words_lie_beside_it` in [test_schema.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_schema.py).
 
 **A value that nobody knows is no value in the types.** To read it ends the rule, with an exception in Python and TypeScript and with `?` in Rust. A value that can be none is in the type, as `None`, `null` or an `Option`. So the author has to say what none means, and does not have to think of what is not known.

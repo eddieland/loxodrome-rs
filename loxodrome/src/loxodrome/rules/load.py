@@ -35,6 +35,9 @@ from loxodrome.rules.schema import Schema, _MapText, schema_of
 #: Seconds to wait for another process that refreshes kinds.py. It needs some milliseconds.
 _PATIENCE = 5.0
 
+#: The private copies that commands import from, and the folder where the imports of each original begin.
+_copies: dict[Path, Path] = {}
+
 
 def _legacy_imports(file: Path) -> bool:
     """When compilation failed, only old imports may fall back to Python alone."""
@@ -211,7 +214,8 @@ class Use:
     Pass `Path(".")` from the project root. To isolate a broken neighbour
     set `only` to one source path under the same folder. Loading generates
     kinds.py and imports trusted code. Invalid schemas, duplicate rule ids
-    and malformed declarations raise SchemaError.
+    and malformed declarations raise SchemaError. So does a second project
+    with module names of the first. Open that one in a Python of its own.
     """
 
     def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
@@ -331,7 +335,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         module = types.ModuleType(name)
-        module.__file__ = str(kinds)
+        module.__file__ = str(kinds.resolve())
         exec(compile(text, str(kinds), "exec"), module.__dict__)
         sys.modules[name] = module
         schema = schema_of(module)
@@ -536,11 +540,61 @@ def _budgets(folder: Path) -> dict[str, tuple[int, str]]:
 def _name(file: Path) -> str:
     """Files are imported by their path from here, such as `example.playground.kinds`."""
     here = Path.cwd()
-    if str(here) not in sys.path:
-        sys.path.insert(0, str(here))
     if not file.resolve().is_relative_to(here.resolve()):
         raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
-    return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
+    name = ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
+    # Look before the path changes. The rules of the other project can still import.
+    if _others_open(name, here) and str(here) in sys.path:
+        sys.path.remove(str(here))
+    if str(here) not in sys.path:
+        sys.path.insert(0, str(here))
+    return name
+
+
+def copied(copy: Path, folder: Path, use: Path = Path()) -> None:
+    """Say that a private copy has the files of this folder, which its rules import as `use`."""
+    folder, package = folder.resolve(), use.parts
+    if package and folder.parts[-len(package) :] == package:
+        folder = folder.parents[len(package) - 1]
+    _copies[copy.resolve()] = folder
+
+
+def _original(root: Path) -> Path:
+    return _copies.get(root.resolve(), root.resolve())
+
+
+def _root(name: str, module: types.ModuleType) -> Path | None:
+    """The folder where the import of this module began. For a private copy that of the original."""
+    if not isinstance(file := vars(module).get("__file__"), str):
+        return None
+    path, parts = Path(file), tuple(name.split("."))
+    path = path.with_suffix("")
+    if path.name == "__init__" != parts[-1]:
+        path = path.parent
+    return _original(path.parents[len(parts) - 1]) if path.parts[-len(parts) :] == parts else None
+
+
+def _check_root(name: str, module: types.ModuleType, here: Path) -> None:
+    if (root := _root(name, module)) != _original(here):
+        raise SchemaError(f"Restart Python because {name} was imported from {root or module}, not from {here}.")
+
+
+def _others_open(name: str, here: Path) -> bool:
+    """Whether a project from elsewhere is open. Refuse if Python keeps a module of it for a file of this one."""
+    # Each rule file asks this. With one project open it has to be quick.
+    modules = [(at, one) for at, one in sys.modules.copy().items() if type(one) is types.ModuleType]
+    others = {_root(at, one) for at, one in modules if "SCHEMA" in one.__dict__ and isinstance(one.SCHEMA, Schema)}
+    others -= {_original(here), None}
+    if not others:
+        return False
+    found = {entry.name.removesuffix(".py") for entry in here.iterdir()}
+    for at, one in modules:
+        # Python asks for a folder or a file of this name. The kinds may not be written yet.
+        path = here.joinpath(*at.split("."))
+        ours = at.partition(".")[0] in found and (path.is_dir() or Path(f"{path}.py").is_file())
+        if (ours or at == name) and _root(at, one) in others:
+            _check_root(at, one, here)
+    return True
 
 
 def declared_id(file: Path) -> str | None:
@@ -674,7 +728,9 @@ def _import(file: Path) -> types.ModuleType:
     guard = _ImportedRules(name)
     sys.meta_path.insert(0, guard)
     try:
-        return importlib.import_module(name)
+        module = importlib.import_module(name)
+        _check_root(name, module, Path.cwd())
+        return module
     except SchemaError:
         raise
     except (Exception, SystemExit) as wrong:

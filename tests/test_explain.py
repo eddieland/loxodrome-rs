@@ -134,6 +134,9 @@ def test_report_builds_and_old_report(tmp_path: Path, monkeypatch: pytest.Monkey
     shutil.copytree(folder, tmp_path / folder)
     shutil.copytree("example/data", tmp_path / "example/data")
     monkeypatch.chdir(tmp_path)
+    # Another test may have opened the original, and one Python runs only one of the two.
+    for name in [name for name in sys.modules if name.partition(".")[0] == "example"]:
+        monkeypatch.delitem(sys.modules, name)
     source = folder / "rules/swing_room.py"
     rows = Path("example/data/playground.json")
     key = "swing.room/by-the-gate"
