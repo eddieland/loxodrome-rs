@@ -771,22 +771,16 @@ mod rules {
     use loxodrome_engine::space::Space;
     // Without a map. The fuzzer draws its maps on this one.
     let space = Space::WGS84;
-    let frame = space.plane(GridPosition {
-      lon_ndeg: origin,
-      lat_ndeg: 0,
-    });
-    let [x, y] = frame.project(space.place(GridPosition {
-      lon_ndeg: lon,
-      lat_ndeg: lat,
-    }));
+    let frame = space.plane(GridPosition { x: origin, y: 0 });
+    let [x, y] = frame.project(space.place(GridPosition { x: lon, y: lat }));
     let (x, y) = (x as f64 / 1e6, y as f64 / 1e6);
     if simplify {
       // Prefer round author distances if they reproduce the exact grid point.
       for scale in [1.0, 10.0, 100.0, 1000.0, 2000.0, 10000.0] {
         let xy = [x, y].map(|v| (v * scale).round() / scale);
         if let Some(at) = space.offset(0.0, origin as f64 / 1e9, 0.0, xy)
-          && at.lon_ndeg == lon
-          && at.lat_ndeg == lat
+          && at.x == lon
+          && at.y == lat
         {
           return (xy[0], xy[1]);
         }

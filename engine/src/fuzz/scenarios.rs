@@ -292,7 +292,7 @@ const BEND: [(i32, i32); 6] = [(1, -1), (1, 0), (1, 1), (3, 1), (3, 0), (3, -1)]
 
 fn point(x: f64, y: f64) -> Value {
   let pos = Space::WGS84.offset(0.0, 0.0, 0.0, [x, y]).expect("small drawing");
-  json!([pos.lon_ndeg, pos.lat_ndeg])
+  json!([pos.x, pos.y])
 }
 
 fn line(g: &Generator, p: &Property, path: &[(i32, i32)], height: Option<f64>, rise: f64) -> Value {

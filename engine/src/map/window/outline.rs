@@ -32,10 +32,7 @@ impl Outline {
     let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
     let positions = project(space, &lat, &lon)?;
     check_shape(space, Shape::Area, &positions, Space::MAX_CORNER_M)?;
-    let chart = space.chart(GridPosition {
-      lat_ndeg: lat[0],
-      lon_ndeg: lon[0],
-    });
+    let chart = space.chart(GridPosition { y: lat[0], x: lon[0] });
     let ring: Vec<_> = positions.iter().map(|&p| chart.project(p).unwrap()).collect();
     if ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| a == b) || !ring_contacts(&ring).is_empty() {
       return Err("give one simple outline without crossings or repeated corners".into());
@@ -236,8 +233,8 @@ mod tests {
     };
     for i in 0..4096 {
       let pos = GridPosition {
-        lat_ndeg: coordinate(),
-        lon_ndeg: coordinate(),
+        y: coordinate(),
+        x: coordinate(),
       };
       let origin = outline.space.place(pos);
       let frame = outline.space.plane(pos);

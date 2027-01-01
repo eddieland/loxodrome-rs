@@ -824,7 +824,7 @@ impl Case<'_> {
       let pos = Space::WGS84
         .offset(0.0, lon, 0.0, pair.map(|v| v * scale))
         .expect("bounded drawing");
-      let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
+      let mut point = vec![json!(pos.x), json!(pos.y)];
       if p.datum.is_some() {
         let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
         let z = if self.guided() && self.edge.role == Role::Input && at == 1 {

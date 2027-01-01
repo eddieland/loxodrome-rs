@@ -247,7 +247,7 @@ fn asked_for(word: usize, judged: i32, [from, kinds]: [i32; 2], within: f64, ans
     let spot = if is_place {
       session.whereabouts(from).map(|(thing, at)| Spot {
         thing,
-        place: Some((at.lon_ndeg, at.lat_ndeg)),
+        place: Some((at.x, at.y)),
       })
     } else {
       Some(Spot {

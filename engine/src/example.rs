@@ -341,8 +341,8 @@ impl Example {
             let pos = Space::WGS84
               .offset(lat, lon, turned, xy)
               .ok_or("a position is no place")?;
-            point[0] = pos.lon_ndeg.into();
-            point[1] = pos.lat_ndeg.into();
+            point[0] = pos.x.into();
+            point[1] = pos.y.into();
             if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
               let unit = p.unit.as_deref().ok_or("unexpected height")?;
               // Modules, including those in kept runs, have always rounded

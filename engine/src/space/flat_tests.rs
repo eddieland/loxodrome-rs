@@ -23,14 +23,11 @@ const HOMES: [[i64; 2]; 5] = [
 const MICRO: Space = Space::Flat { resolution_um: 1 };
 
 fn at([x, y]: [i64; 2]) -> GridPosition {
-  GridPosition {
-    lat_ndeg: y,
-    lon_ndeg: x,
-  }
+  GridPosition { y, x }
 }
 
 fn xy(at: GridPosition) -> [i64; 2] {
-  [at.lon_ndeg, at.lat_ndeg]
+  [at.x, at.y]
 }
 
 /// Whole numbers from −most to most, the same ones each time.

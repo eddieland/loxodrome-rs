@@ -199,10 +199,7 @@ mod tests {
   fn a_closed_disk_can_touch_the_border() {
     let outline = Outline::read(Space::WGS84, serde_json::from_value(square()).unwrap()).unwrap();
     let start = ecef(0, 0);
-    let plane = LocalFrame::at(GridPosition {
-      lat_ndeg: 0,
-      lon_ndeg: 0,
-    });
+    let plane = LocalFrame::at(GridPosition { y: 0, x: 0 });
     let corner = plane.project(ecef(-100000, -100000));
     let reaches = corner[0].abs().min(corner[1].abs()) as f64;
     let point = (vec![[0, 0]], false);

@@ -8,10 +8,7 @@
 //! use loxodrome_engine::pin;
 //! use loxodrome_engine::space::Space;
 //!
-//! let shed = GridPosition {
-//!   lat_ndeg: 9_000,
-//!   lon_ndeg: -4,
-//! };
+//! let shed = GridPosition { y: 9_000, x: -4 };
 //! let written = pin::write(Space::WGS84, shed);
 //! assert_eq!(written["lon_ndeg"], -4);
 //! assert_eq!(pin::read(Space::WGS84, &written), Some(shed));
@@ -34,10 +31,9 @@ fn names(space: Space) -> [&'static str; 2] {
   }
 }
 
-/// The two numbers, in the same order. On a flat plane `lon_ndeg` holds x and
-/// `lat_ndeg` y, see [`Space::Flat`].
+/// The two numbers, in the same order.
 fn numbers(at: GridPosition) -> [i64; 2] {
-  [at.lon_ndeg, at.lat_ndeg]
+  [at.x, at.y]
 }
 
 /// The pin of a position.
@@ -73,10 +69,7 @@ pub fn put(space: Space, into: &mut Value, at: GridPosition) {
 /// without one. The position is not checked.
 pub fn read(space: Space, pin: &Value) -> Option<GridPosition> {
   let [x, y] = names(space).map(|name| pin[name].as_i64());
-  Some(GridPosition {
-    lon_ndeg: x?,
-    lat_ndeg: y?,
-  })
+  Some(GridPosition { x: x?, y: y? })
 }
 
 fn object(fields: [(&str, Value); 2]) -> Value {
@@ -93,8 +86,8 @@ mod tests {
 
   const SPACE: Space = Space::WGS84;
   const SHED: GridPosition = GridPosition {
-    lat_ndeg: -9_000,
-    lon_ndeg: 179 * NDEG,
+    y: -9_000,
+    x: 179 * NDEG,
   };
 
   /// The names in the order of this build. Without `preserve_order` a map
@@ -116,17 +109,14 @@ mod tests {
     let pin = write(SPACE, SHED);
     assert_eq!(pin, json!({"lat_ndeg": -9_000, "lon_ndeg": 179_000_000_000_i64}));
     assert_eq!(keys(&pin), in_order(["lat_ndeg", "lon_ndeg"]));
-    let row = from_row(SPACE, &json!([SHED.lon_ndeg, SHED.lat_ndeg, 7]));
+    let row = from_row(SPACE, &json!([SHED.x, SHED.y, 7]));
     assert_eq!(row, pin);
     assert_eq!(keys(&row), in_order(["lon_ndeg", "lat_ndeg"]));
   }
 
   #[test]
   fn a_path_keeps_its_order_and_its_repeats() {
-    let mower = GridPosition {
-      lat_ndeg: 1,
-      lon_ndeg: 2,
-    };
+    let mower = GridPosition { y: 1, x: 2 };
     let path = write_all(SPACE, &[mower, SHED, mower]);
     assert_eq!(
       path,
@@ -177,10 +167,7 @@ mod tests {
   #[test]
   fn a_pin_of_a_flat_map_never_looks_like_one_on_earth() {
     let flat = Space::Flat { resolution_um: 1_000 };
-    let mower = GridPosition {
-      lon_ndeg: -4_000,
-      lat_ndeg: 9_000,
-    };
+    let mower = GridPosition { x: -4_000, y: 9_000 };
     let pin = write(flat, mower);
     assert_eq!(pin, json!({"x_um": -4_000, "y_um": 9_000}));
     assert_eq!(read(flat, &pin), Some(mower));

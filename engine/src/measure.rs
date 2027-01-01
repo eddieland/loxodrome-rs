@@ -423,10 +423,7 @@ mod tests {
 
   #[test]
   fn a_crossing_with_both_ends_outside_can_win_a_tie() {
-    let frame = LocalFrame::at(GridPosition {
-      lat_ndeg: 0,
-      lon_ndeg: 0,
-    });
+    let frame = LocalFrame::at(GridPosition { y: 0, x: 0 });
     let points = vec![[-80, 0], [80, 0], [80, 20], [80, 20], [-80, 20]];
     let mut line = Projected::new(0, frame, points);
     assert_eq!(line.nearest([0, 20]).index, 3);
@@ -439,10 +436,7 @@ mod tests {
 
   #[test]
   fn a_repeated_edge_counts_just_inside_the_band() {
-    let frame = LocalFrame::at(GridPosition {
-      lat_ndeg: 0,
-      lon_ndeg: 0,
-    });
+    let frame = LocalFrame::at(GridPosition { y: 0, x: 0 });
     let first = [0, 995488];
     let points = vec![first, first, [20000, 995169], [-20000, 995169]];
     let mut line = Projected::new(0, frame, points);
@@ -460,10 +454,7 @@ mod tests {
 
   #[test]
   fn distance_chains_cannot_move_the_pin_past_the_band() {
-    let frame = LocalFrame::at(GridPosition {
-      lat_ndeg: 0,
-      lon_ndeg: 0,
-    });
+    let frame = LocalFrame::at(GridPosition { y: 0, x: 0 });
     // Four horizontal runs, each within the allowance of the next.
     // The first is just outside the band, the second just inside it.
     let mut points = Vec::new();

@@ -302,8 +302,9 @@ enum MissingTarget {
   Outside(u8),
   Fault(serde_json::Value),
 }
-// A checked longitude fits in 39 signed bits and a latitude in 38.
-// Store the low five bytes of each. Projection still uses the original i64s.
+// A checked longitude fits in 39 signed bits and a latitude in 38, x and y on
+// a flat plane in 40. Store the low five bytes of each. Projection still uses
+// the original i64s.
 #[derive(Debug, Clone, Copy)]
 struct PackedPosition([[u8; 5]; 2]);
 
@@ -316,10 +317,10 @@ impl PackedPosition {
   }
 
   fn grid(self) -> GridPosition {
-    let [lat_ndeg, lon_ndeg] = self
+    let [y, x] = self
       .0
       .map(|[a, b, c, d, e]| i64::from_le_bytes([0, 0, 0, a, b, c, d, e]) >> 24);
-    GridPosition { lat_ndeg, lon_ndeg }
+    GridPosition { y, x }
   }
 }
 /// The same columns and tree for every reader. Only the session may
@@ -1534,14 +1535,11 @@ fn by_target(ids: &Names, a: (Thing, Thing), b: (Thing, Thing)) -> std::cmp::Ord
 
 // All untrusted map coordinates, including coverage shells, enter here.
 fn project(space: Space, lat: &[i64], lon: &[i64]) -> Result<Vec<Ecef>, String> {
-  for (&lat_ndeg, &lon_ndeg) in lat.iter().zip(lon) {
-    space.check(GridPosition { lat_ndeg, lon_ndeg })?;
+  for (&y, &x) in lat.iter().zip(lon) {
+    space.check(GridPosition { y, x })?;
   }
   let some = |lat: &[i64], lon: &[i64]| -> Vec<Ecef> {
-    let grid = lat
-      .iter()
-      .zip(lon)
-      .map(|(&lat_ndeg, &lon_ndeg)| GridPosition { lat_ndeg, lon_ndeg });
+    let grid = lat.iter().zip(lon).map(|(&y, &x)| GridPosition { y, x });
     grid.map(|at| space.place(at)).collect()
   };
   if lat.len() < MANY || cfg!(target_arch = "wasm32") {
@@ -1574,7 +1572,10 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
 
 // A kept row is checked while it is read, before there is a map to ask.
 fn check_grid(lat_ndeg: i64, lon_ndeg: i64) -> Result<(), String> {
-  Space::WGS84.check(GridPosition { lat_ndeg, lon_ndeg })
+  Space::WGS84.check(GridPosition {
+    y: lat_ndeg,
+    x: lon_ndeg,
+  })
 }
 
 fn check_shape(space: Space, shape: Shape, ecef: &[Ecef], limit_m: f64) -> Result<(), String> {
@@ -1599,7 +1600,7 @@ fn a_flat_line_of_20_km_fits_wherever_the_origin_is() {
   let space = Space::Flat { resolution_um: 1 };
   for x in [0, 262_143_999_996] {
     let fits = |length: i64| {
-      let ends = [x, x + length].map(|lon_ndeg| space.place(GridPosition { lat_ndeg: 0, lon_ndeg }));
+      let ends = [x, x + length].map(|x| space.place(GridPosition { y: 0, x }));
       check_shape(space, Shape::Line, &ends, Space::MAX_EXTENT_M).is_ok()
     };
     assert!(fits(20_000_000_000), "{x}");
@@ -1613,13 +1614,7 @@ fn stored_grid_round_trips_at_both_ends_and_across_zero() {
   assert_eq!(size_of::<PackedPosition>(), 10);
   for lat in [-90 * NDEG, -1, 0, 1, 90 * NDEG] {
     for lon in [-180 * NDEG, -1, 0, 1, 180 * NDEG - 1] {
-      assert_eq!(
-        PackedPosition::new(lat, lon).grid(),
-        GridPosition {
-          lat_ndeg: lat,
-          lon_ndeg: lon
-        }
-      );
+      assert_eq!(PackedPosition::new(lat, lon).grid(), GridPosition { y: lat, x: lon });
     }
   }
 }

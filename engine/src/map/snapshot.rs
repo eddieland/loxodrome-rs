@@ -205,7 +205,7 @@ impl Map {
           let mut points = Vec::new();
           for (i, at) in self.range(t).enumerate() {
             let point = self.positions[at].grid();
-            let (x, y) = (point.lon_ndeg, point.lat_ndeg);
+            let (x, y) = (point.x, point.y);
             points.push(if property.survey() == 0 {
               json!([x, y])
             } else {
@@ -685,7 +685,7 @@ mod tests {
     assert_eq!(restored.height_um(0, 0), Some(0));
     assert_eq!(restored.height_um(0, 1), None);
     assert_eq!(restored.height_um(0, 2), Some(-1234567));
-    assert_eq!(restored.position(0, 0).unwrap().lon_ndeg, 120000000001);
+    assert_eq!(restored.position(0, 0).unwrap().x, 120000000001);
     assert!(restored.table_ids[0].unwrap().integer);
     assert!(!restored.has_column(0));
   }
