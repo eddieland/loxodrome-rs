@@ -1,11 +1,12 @@
 //! What a command did with its result, or why it has none.
 
-use std::io::{self, Write};
+use std::io;
 
 use serde_json::{Map, Value};
 
 use crate::envelope::Answer;
 use crate::format::{Format, Mode};
+use crate::outside::Outside;
 use crate::spelling;
 
 /// Why a command has no result.
@@ -61,6 +62,7 @@ pub(crate) enum Done {
 /// Text on stdout as it is, or as fields of the envelope.
 pub(crate) fn print_or(
   format: &Format,
+  outside: &mut Outside,
   text: String,
   data: impl FnOnce(String) -> Map<String, Value>,
 ) -> Result<Done, Failure> {
@@ -70,10 +72,6 @@ pub(crate) fn print_or(
       ..Answer::default()
     })));
   }
-  print(&text)?;
+  outside.print(&text)?;
   Ok(Done::Printed(0))
-}
-
-pub(crate) fn print(text: &str) -> io::Result<()> {
-  io::stdout().write_all(text.as_bytes())
 }

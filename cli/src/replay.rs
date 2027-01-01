@@ -12,9 +12,10 @@ use crate::envelope::Answer;
 use crate::folder::whole;
 use crate::format::{Format, Mode};
 use crate::outcome::{Done, Failure, print_or};
+use crate::outside::Outside;
 use crate::spelling::{path, shell};
 
-pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
+pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result<Done, Failure> {
   if given.contains_id("spill") {
     return Err(
       "Replay compares the whole report in memory. Omit --spill."
@@ -40,7 +41,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
       ..Answer::default()
     })));
   }
-  print_or(format, line + "\n", |_| unreachable!("JSON is handled above"))?;
+  print_or(format, outside, line + "\n", |_| unreachable!("JSON is handled above"))?;
   Ok(Done::Printed(status))
 }
 

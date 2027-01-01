@@ -7,28 +7,35 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 
 use crate::envelope::{Answer, problem};
 use crate::format::{Format, Mode};
+use crate::outside::Outside;
 use crate::{commands, python};
 
 /// Let the Python `lox` answer the whole call, or say why nothing does.
-pub(crate) fn hand_over(name: &str, format: &Format, message: &str) -> io::Result<u8> {
-  let Some(program) = python::program() else {
-    return refuse(name, format, &format!("{message} {}", python::HINT), None);
+pub(crate) fn hand_over(name: &str, format: &Format, outside: &mut Outside, message: &str) -> io::Result<u8> {
+  let Some(program) = python::program(outside.env) else {
+    return refuse(name, format, outside, &format!("{message} {}", python::HINT), None);
   };
-  if python::is_back() {
+  if python::is_back(outside.env) {
     let message = format!(
       "{} starts lox-rs again, so it is not the Python lox.",
       program.display()
     );
-    return refuse(name, format, &message, None);
+    return refuse(name, format, outside, &message, None);
   }
-  python::run(&program).or_else(|error| {
+  python::run(&program, &outside.words).or_else(|error| {
     let message = format!("cannot start {}: {error}", program.display());
-    refuse(name, format, &message, None)
+    refuse(name, format, outside, &message, None)
   })
 }
 
-pub(crate) fn refuse(name: &str, format: &Format, message: &str, file: Option<String>) -> io::Result<u8> {
-  eprintln!("lox: {message}");
+pub(crate) fn refuse(
+  name: &str,
+  format: &Format,
+  outside: &mut Outside,
+  message: &str,
+  file: Option<String>,
+) -> io::Result<u8> {
+  outside.warn(format_args!("lox: {message}\n"));
   if format.mode == Mode::Json {
     let action = if message.contains("has no schema.toml") {
       "Run lox init in an empty folder or give the project folder.".to_owned()
@@ -42,7 +49,7 @@ pub(crate) fn refuse(name: &str, format: &Format, message: &str, file: Option<St
       issues: vec![problem(message, &action, file.as_deref(), None)],
       ..Answer::default()
     };
-    answer.print(name, None)?;
+    answer.print(outside.stdout, name, None)?;
   }
   Ok(2)
 }

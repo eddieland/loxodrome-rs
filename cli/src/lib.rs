@@ -4,7 +4,8 @@
 //! exit code are the same bytes as from the Python `lox`. The page
 //! `docs/rust-command.md` has every difference and its reason.
 //!
-//! [`run`] is the whole command in the process of its caller.
+//! [`run`] is the whole command in the process of its caller, on the words,
+//! environment and streams of an [`Outside`].
 
 mod arguments;
 mod brand;
@@ -20,6 +21,7 @@ mod format;
 mod help;
 mod judge;
 mod outcome;
+mod outside;
 mod paging;
 mod python;
 mod refusal;
@@ -30,37 +32,43 @@ mod schema_change;
 mod schemas;
 mod spelling;
 
-use std::ffi::OsString;
-use std::io::{self, IsTerminal};
+use std::io;
 
 use crate::format::Format;
+pub use crate::outside::Outside;
 
 /// The version that every crate and package of this tree shares.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Run one call, and give back its exit code. `words` are those after the name
-/// of the program.
-pub fn run(words: impl IntoIterator<Item = OsString>) -> u8 {
+/// Run one call, and give back its exit code.
+///
+/// On Unix a call for the Python `lox` replaces the process and does not
+/// return. `LOX_PYTHON=off` in the environment of the call keeps it here.
+///
+/// # Panics
+/// If `stderr` cannot be written, as `eprintln!` does.
+pub fn run(mut outside: Outside) -> u8 {
+  let outside = &mut outside;
   let mut args = Vec::new();
-  for word in words {
-    match word.into_string() {
-      Ok(word) => args.push(word),
-      Err(word) => {
-        eprintln!("lox: {} is not UTF-8.", word.display());
-        return 2;
-      }
-    }
+  for word in &outside.words {
+    let Some(word) = word.to_str() else {
+      let word = word.display().to_string();
+      outside.warn(format_args!("lox: {word} is not UTF-8.\n"));
+      return 2;
+    };
+    args.push(word.to_owned());
   }
   if let Some((complete::COMMAND, words)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
     // Whatever went wrong would only disturb the line that somebody types.
-    let _ = complete::run(words);
+    let _ = complete::run(words, outside);
     return 0;
   }
-  let format = Format::choose(&args, io::stdout().is_terminal(), |name| std::env::var(name).ok());
-  dispatch::run(format.strip(args), &format).unwrap_or_else(|error| {
+  let env = |name: &str| (outside.env)(name)?.into_string().ok();
+  let format = Format::choose(&args, outside.is_terminal, env);
+  dispatch::run(format.strip(args), &format, outside).unwrap_or_else(|error| {
     // A closed pipe is the reader's choice and needs no message.
     if error.kind() != io::ErrorKind::BrokenPipe {
-      eprintln!("lox: {error}");
+      outside.warn(format_args!("lox: {error}\n"));
     }
     1
   })

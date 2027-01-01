@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::files::{Files, listed, module_id};
 use crate::outcome::Failure;
+use crate::outside::Outside;
 use crate::schemas::beside;
 
 pub struct Folder {
@@ -202,13 +203,17 @@ impl Folder {
 
   /// What cannot be judged, which are modules that nobody can read and
   /// [`Self::twins`]. Say so as `lox` does.
-  pub fn set_aside(&self) -> Vec<Value> {
+  pub fn set_aside(&self, outside: &mut Outside) -> Vec<Value> {
     let entry = |(file, why): &(String, String)| json!({"file": file, "rule": null, "why": why});
     let mut aside: Vec<_> = self.unread.iter().map(entry).collect();
     aside.extend(self.twins());
     let word = |entry: &Value, name: &str| entry[name].as_str().unwrap_or_default().to_owned();
     for entry in &aside {
-      eprintln!("{}: set aside: {}", word(entry, "file"), word(entry, "why"));
+      outside.warn(format_args!(
+        "{}: set aside: {}\n",
+        word(entry, "file"),
+        word(entry, "why")
+      ));
     }
     aside.sort_by_key(|entry| word(entry, "file"));
     aside

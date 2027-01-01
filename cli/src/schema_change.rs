@@ -12,6 +12,7 @@ use crate::files::{Files, module_id, named};
 use crate::folder::join;
 use crate::format::{Format, Mode};
 use crate::outcome::{Done, Failure};
+use crate::outside::Outside;
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
 use crate::spelling::{Dump, general, path, plain, quoted, repr, truthy};
 
@@ -22,7 +23,7 @@ const BLIND: &str =
   "Cannot see new meanings in unchanged words, external profiles or every computed read. Rebuild and test every rule.";
 const MEND: &str = "Build or correct what is a rule and remove the rest";
 
-pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
+pub fn run(given: &ArgMatches, format: &Format, outside: &mut Outside) -> Result<Done, Failure> {
   let word = |name: &str| path(given.get_one::<String>(name).expect("clap requires both schemas"));
   let (old, new) = (word("old"), word("new"));
   let (before, after) = (
@@ -69,9 +70,9 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let must = |change: &&Value| matches!(change["action"].as_str(), Some("give" | "refuse"));
   let status = u8::from(reports.iter().any(|one| one["status"] == EDIT) || data.iter().any(|one| must(&one)));
   if format.mode != Mode::Json && !format.is_local() && !given.get_flag("json") {
-    crate::outcome::print(&lines(&reports, &data))?;
+    outside.print(&lines(&reports, &data))?;
     if let Some(unread) = unread {
-      crate::outcome::print(&format!("Warning · {}\n", text(&unread["why"])))?;
+      outside.print(&format!("Warning · {}\n", text(&unread["why"])))?;
     }
     return Ok(Done::Printed(status));
   }
@@ -126,7 +127,7 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
     spaced: true,
     ..Dump::default()
   };
-  crate::outcome::print(&(spaced.text(&answer.data.into()) + "\n"))?;
+  outside.print(&(spaced.text(&answer.data.into()) + "\n"))?;
   Ok(Done::Printed(status))
 }
 

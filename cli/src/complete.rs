@@ -3,7 +3,7 @@
 //! reports, runs no module, and says nothing about an error.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use loxodrome_host::keep::report_in;
@@ -11,6 +11,7 @@ use loxodrome_host::keep::report_in;
 use crate::commands::{self, SHELLS};
 use crate::explain::list;
 use crate::files::{declared, listed};
+use crate::outside::{Env, Outside};
 use crate::python;
 use crate::schemas::{Schema, is_drawing, text};
 use crate::spelling::{shell as quote, truthy};
@@ -43,7 +44,7 @@ pub fn script(shell: &str) -> io::Result<String> {
 }
 
 /// The number of the word at the cursor, and all words after the program.
-pub fn run(args: &[String]) -> io::Result<()> {
+pub fn run(args: &[String], outside: &mut Outside) -> io::Result<()> {
   let Some((at, words)) = args.split_first() else {
     return Ok(());
   };
@@ -51,7 +52,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
     return Ok(());
   };
   let (words, at, cut) = joined(words, at);
-  let mut found = candidates(&words, at);
+  let mut found = candidates(&words, at, outside.env);
   found.sort_unstable();
   found.dedup();
   let prefix = words.get(at).map_or("", String::as_str);
@@ -62,7 +63,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
       out.push('\n');
     }
   }
-  io::stdout().write_all(out.as_bytes())
+  outside.print(&out)
 }
 
 /// Bash cuts `judge:Bin` and `post.near/A@B` in three and replaces only the
@@ -103,13 +104,13 @@ fn owned(all: &[&str]) -> Vec<String> {
   all.iter().map(|one| (*one).to_owned()).collect()
 }
 
-fn candidates(words: &[String], at: usize) -> Vec<String> {
+fn candidates(words: &[String], at: usize, env: Env) -> Vec<String> {
   let prefix = words.get(at).map_or("", String::as_str);
   let before = words[..at.min(words.len())].iter().map(String::as_str);
   let before: Vec<_> = before.filter(|word| !matches!(*word, "--json" | "--text")).collect();
   let root = commands::root(true);
   let mut all: Vec<_> = root.get_subcommands().map(|one| one.get_name().to_owned()).collect();
-  if python::program().is_some() {
+  if python::program(env).is_some() {
     all.extend(owned(&commands::NAMES));
   }
   let names = || all.iter().cloned();
