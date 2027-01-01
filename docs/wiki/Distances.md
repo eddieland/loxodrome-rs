@@ -23,11 +23,11 @@ Bearings count clockwise from north in degrees. On the surface, all longitudes a
 
 **With heights**, `geodesic_distance_3d` takes the straight line in space. For distant points that line can pass through the ground. At either pole, converting equal heights and different longitudes to Cartesian coordinates can leave a tiny chord through rounding. On WGS84 at height zero, longitudes 0° and 180° gave about 7.84 × 10⁻¹⁰ m.
 
-## Web Mercator
+## Projected maps
 
-`web_mercator_project` and `web_mercator_unproject` go between degrees and the metres of EPSG:3857 ([`web_mercator.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/web_mercator.rs)). No measurement uses them: the metres grow with the latitude, by about 1 / cos(latitude).
+A `ProjectedCrs` goes between degrees and the metres of a map ([`crs.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/crs.rs)). Each formula has a file in [`projection/`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/projection/mod.rs). No measurement uses these metres, because a map stretches the ground. The [plan for projections](https://github.com/eddieland/loxodrome-rs/blob/main/docs/projections.md) says how the parts fit and what comes next.
 
-The projection puts the geodetic latitude of WGS84 on a sphere with the equatorial radius, 6,378,137 m. That is not the mean radius of `Spherical`. The northward formula is asinh(tan(latitude)), which keeps its digits next to the equator. A latitude beyond atan(sinh(π)), about 85.05°, is an error, because the poles lie at infinity and a point moved to the edge would be a guess.
+Web Mercator puts the geodetic latitude of WGS84 on a sphere with the equatorial radius, 6,378,137 m. That is not the mean radius of `Spherical`. The northward formula is asinh(tan(latitude)), which keeps its digits next to the equator. A latitude beyond atan(sinh(π)), about 85.05°, is an error, because the poles lie at infinity and a point moved to the edge would be a guess.
 
 ## Hausdorff distance
 

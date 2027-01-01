@@ -34,7 +34,7 @@
 //! | Worst miss between two sets of observations | [`hausdorff`] |
 //! | Worst or typical miss between paths | [`hausdorff_polyline`] or [`chamfer_polyline`] |
 //! | Compare outlines including holes | [`hausdorff_boundary`] |
-//! | Metres on a Web Mercator map (EPSG:3857) and back to degrees | [`web_mercator_project`] and [`web_mercator_unproject`] |
+//! | Metres on a projected map and back to degrees | [`ProjectedCrs`] |
 //!
 //! ## What accuracy can I quote?
 //!
@@ -112,13 +112,14 @@ pub mod python;
 mod algorithms;
 mod chamfer;
 mod constants;
+mod crs;
 mod distance;
 mod hausdorff;
 mod polygon;
 mod polyline;
+mod projection;
 mod surface;
 mod types;
-mod web_mercator;
 
 pub use algorithms::{GeodesicAlgorithm, Geographiclib, Spherical};
 pub use chamfer::{
@@ -127,6 +128,7 @@ pub use chamfer::{
   chamfer_polyline_clipped_with, chamfer_polyline_with,
 };
 pub use constants::EARTH_RADIUS_METERS;
+pub use crs::{ProjectedCrs, ProjectedPoint};
 pub use distance::{
   GeodesicSolution, geodesic_distance, geodesic_distance_3d, geodesic_distance_3d_on_ellipsoid,
   geodesic_distance_on_ellipsoid, geodesic_distance_on_radius, geodesic_distances, geodesic_with_bearings,
@@ -146,7 +148,4 @@ pub use polygon::{
 pub use polyline::{DensificationOptions, FlattenedPolyline, densify_multiline, densify_polyline};
 pub use types::{
   BoundingBox, Distance, Ellipsoid, GeodistError, Point, Point3D, RingOrientation, VertexValidationError,
-};
-pub use web_mercator::{
-  WEB_MERCATOR_MAX_LATITUDE_DEGREES, WebMercatorPoint, web_mercator_project, web_mercator_unproject,
 };

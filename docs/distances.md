@@ -52,7 +52,7 @@ assert round(geodesic_distance_on_ellipsoid(a, b)) == 111319
 - **Hausdorff distance**: how far two sets of points are apart at most, and which two points decide it. For each point in A, find the nearest point in B. The largest such distance is the directed distance from A to B. The symmetric distance takes the larger of both directions. The clipped ones look only at a part of the map. Only the points count that you hand over: give a line as `line.densify()`, or the way between its points is missing. `hausdorff_polygon_boundary` does that by itself for two polygons, and gives the distance alone.
 - **Areas** of polygons, on the ellipsoid.
 
-**Latitude comes first, in degrees.** Map rows for rules use longitude first in integer nanodegrees. A value out of range raises an error that says which one. Two numbers in the wrong order go unnoticed where both are in range. No measurement projects its points. [Web Mercator](#web-mercator) is a separate step.
+**Latitude comes first, in degrees.** Map rows for rules use longitude first in integer nanodegrees. A value out of range raises an error that says which one. Two numbers in the wrong order go unnoticed where both are in range. No measurement projects its points. [Projected maps](#projected-maps) are a separate step.
 
 Bearings lie in `[0, 360)` degrees. Give finite positive ellipsoid axes
 in metres, larger first. A negative or non-finite result raises
@@ -96,25 +96,26 @@ plots = vz.polygons_from_coords(ring, [0, 5], [0, 1])
 print(vz.area_batch(plots).to_python())  # square metres
 ```
 
-## Web Mercator
+## Projected maps
 
 Web maps draw in Web Mercator, EPSG:3857. Project a point to its metres and back:
 
 ```python
-from loxodrome import Point, web_mercator_project, web_mercator_unproject
+from loxodrome import Point, ProjectedCrs
 
-there = web_mercator_project(Point(lat=45, lon=90))
+web = ProjectedCrs.from_epsg(3857)
+there = web.project(Point(lat=45, lon=90))
 print(there.x_m, there.y_m)  # about 10018754.17 east and 5621521.49 north
-print(web_mercator_unproject(there))
+print(web.unproject(there))
 ```
 
 These metres are stretched by about 1 / cos(latitude), twice as long at 60°.
 Use them to place things on such a map. For a distance on the ground, give
 the degrees to `geodesic_distance_on_ellipsoid`.
 
-The map ends about 85.05° north and south, at `WEB_MERCATOR_MAX_LATITUDE_DEGREES`.
-A latitude beyond it raises `InvalidLatitudeError`, and metres off the map
-raise `InvalidGeometryError`. Nothing is moved to the edge.
+The map ends about 85.05° north and south. A place off it raises
+`OutsideCrsError`. Nothing is moved to the edge. Any other EPSG code raises
+`UnsupportedCrsError` for now. See [what comes next](projections.md).
 
 ## With Shapely
 

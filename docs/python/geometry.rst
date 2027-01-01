@@ -46,18 +46,14 @@ Distances and bearings
 .. autoclass:: GeodesicResult
    :members:
 
-Web Mercator
-------------
+Projected maps
+--------------
 
-.. autofunction:: web_mercator_project
-
-.. autofunction:: web_mercator_unproject
-
-.. autoclass:: WebMercatorPoint
+.. autoclass:: ProjectedCrs
    :members:
 
-.. autodata:: WEB_MERCATOR_MAX_LATITUDE_DEGREES
-   :no-value:
+.. autoclass:: ProjectedPoint
+   :members:
 
 Hausdorff distance
 ------------------
@@ -94,6 +90,10 @@ Errors
 .. autoexception:: InvalidGeometryError
 
 .. autoexception:: EmptyPointSetError
+
+.. autoexception:: UnsupportedCrsError
+
+.. autoexception:: OutsideCrsError
 
 .. autoexception:: InvalidLatitudeError
 

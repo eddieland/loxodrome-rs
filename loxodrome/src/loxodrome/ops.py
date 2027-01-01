@@ -13,7 +13,6 @@ __all__ = (
     "GeodesicResult",
     "HausdorffDirectedWitness",
     "HausdorffWitness",
-    "WebMercatorPoint",
     "geodesic_distance",
     "geodesic_distance_on_ellipsoid",
     "geodesic_distance_3d",
@@ -28,8 +27,6 @@ __all__ = (
     "hausdorff_clipped_3d",
     "hausdorff_clipped",
     "hausdorff_polygon_boundary",
-    "web_mercator_project",
-    "web_mercator_unproject",
 )
 
 
@@ -72,18 +69,6 @@ class HausdorffWitness:
     distance_m: Meters
     a_to_b: HausdorffDirectedWitness
     b_to_a: HausdorffDirectedWitness
-
-
-@dataclass(frozen=True, slots=True)
-class WebMercatorPoint:
-    """Projected metres in EPSG:3857, x east and y north of 0°, 0°.
-
-    They are stretched by about ``1 / cos(latitude)``. For a distance on
-    the ground use :func:`geodesic_distance_on_ellipsoid`.
-    """
-
-    x_m: float
-    y_m: float
 
 
 def geodesic_distance(origin: Point, destination: Point) -> Meters:
@@ -172,30 +157,6 @@ def geodesic_with_bearings_on_ellipsoid(
         initial_bearing_deg=float(solution.initial_bearing_deg),
         final_bearing_deg=float(solution.final_bearing_deg),
     )
-
-
-def web_mercator_project(point: Point) -> WebMercatorPoint:
-    """Project degrees on WGS84 to metres in Web Mercator, EPSG:3857.
-
-    The map ends at ``WEB_MERCATOR_MAX_LATITUDE_DEGREES``, about 85.05°
-    north and south. A latitude beyond it raises InvalidLatitudeError.
-
-    >>> from loxodrome import Point, web_mercator_project
-    >>> there = web_mercator_project(Point(lat=45, lon=90))
-    >>> round(there.x_m), round(there.y_m)
-    (10018754, 5621521)
-    """
-    x_m, y_m = _loxodrome_rs.web_mercator_project(point._handle)
-    return WebMercatorPoint(x_m=x_m, y_m=y_m)
-
-
-def web_mercator_unproject(position: WebMercatorPoint) -> Point:
-    """Turn metres in Web Mercator, EPSG:3857, back into a Point in degrees.
-
-    Each coordinate lies within about 20,037,508.34 metres of zero. One that
-    is not finite or lies off the map raises InvalidGeometryError.
-    """
-    return Point._from_handle(_loxodrome_rs.web_mercator_unproject(position.x_m, position.y_m))
 
 
 def hausdorff_directed(a: Iterable[Point], b: Iterable[Point]) -> HausdorffDirectedWitness:

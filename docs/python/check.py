@@ -174,7 +174,7 @@ def reference(folder: Path) -> None:
             for name in ast.literal_eval(node.value):
                 # Public aliases resolve at the package root or their defining module.
                 paths = {f"{module}.{name}"}
-                if module in {"loxodrome.geometry", "loxodrome.ops", "loxodrome.errors"}:
+                if module in {"loxodrome.crs", "loxodrome.geometry", "loxodrome.ops", "loxodrome.errors"}:
                     paths.add(f"loxodrome.{name}")
                 if module.startswith("loxodrome.rules."):
                     paths.add(f"loxodrome.rules.{name}")
