@@ -1,7 +1,7 @@
 //! The object `cli` that `--json` before a command adds to its result.
 
 use std::fs::File;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Seek, SeekFrom, Write};
 
 use serde_json::{Map, Value, json};
 
@@ -46,7 +46,8 @@ impl Answer {
     if let Some(mut report) = self.spilled.take() {
       write!(out, "{{\"cli\":{},", spelling::json(&cli, true))?;
       report.seek(SeekFrom::Start(1))?;
-      io::copy(&mut report, out)?;
+      // The kernel cannot copy into any writer. 64 KiB at once come close.
+      io::copy(&mut BufReader::with_capacity(1 << 16, report), out)?;
     } else {
       let mut all = Map::from_iter([("cli".to_owned(), cli)]);
       all.append(&mut self.data);

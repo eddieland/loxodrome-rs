@@ -12,7 +12,7 @@ use crate::{commands, python};
 
 /// Let the Python `lox` answer the whole call, or say why nothing does.
 pub(crate) fn hand_over(name: &str, format: &Format, outside: &mut Outside, message: &str) -> io::Result<u8> {
-  let Some(program) = python::program(outside.env) else {
+  let Some(program) = python::program(outside) else {
     return refuse(name, format, outside, &format!("{message} {}", python::HINT), None);
   };
   if python::is_back(outside.env) {

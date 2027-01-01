@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use loxodrome_cli::{Outside, run};
 use loxodrome_host::keep::open_file;
@@ -19,6 +19,22 @@ const HARNESS: &[(&str, &str)] = &[("CLAUDECODE", "1")];
 /// That is 898 mm for each metre, and the limit is 700.
 const STEEP: &str = r#"{"id":"A","geometry":[[0,0,1000],[10000,0,0]]}"#;
 const FLAT: &str = r#"{"id":"A","geometry":[[0,0,100],[10000,0,0]]}"#;
+
+/// Ends with an optional field.
+const SCHEMA: &str = r#"
+crs = "OGC:CRS84"
+name = "park"
+version = 1
+[kind.Bin]
+about = "For litter."
+[kind.Bin.geometry]
+holds = "point"
+required = true
+about = "Where it stands."
+[kind.Bin.level]
+holds = "whole number"
+about = "How full it is."
+"#;
 
 /// What one call left behind.
 struct Said {
@@ -62,11 +78,19 @@ impl Write for Broken {
   }
 }
 
+/// What the command takes for its own program. Any file will do.
+const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs");
+
+fn program() -> io::Result<PathBuf> {
+  Ok(PROGRAM.into())
+}
+
 fn call(words: &[&str], is_terminal: bool, env: &[(&str, &str)]) -> Said {
   let all = RefCell::new(Vec::new());
   let code = run(Outside {
     words: words.iter().map(OsString::from).collect(),
     env: &|name| env.iter().find(|one| one.0 == name).map(|one| one.1.into()),
+    program: &program,
     is_terminal,
     stdout: &mut Stream('o', &all),
     stderr: &mut Stream('e', &all),
@@ -96,32 +120,65 @@ fn kept(name: &str) -> String {
   format!("{}/../tests/{name}-0.1.0.lox", env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A folder as `lox compile --out` writes it, with one map. Each test has its
-/// own.
+/// A folder of one test in one process, gone when the test ends.
+struct Folder(PathBuf);
+
+impl Folder {
+  fn new(name: &str) -> Self {
+    let name = format!("contract-{name}-{}", std::process::id());
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(&folder).unwrap();
+    Self(folder)
+  }
+
+  /// The full name of a file in it.
+  fn at(&self, name: &str) -> String {
+    self.0.join(name).to_str().unwrap().to_owned()
+  }
+
+  fn write(&self, name: &str, text: impl AsRef<[u8]>) -> String {
+    let file = self.at(name);
+    fs::write(&file, text).unwrap();
+    file
+  }
+}
+
+impl Drop for Folder {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.0);
+  }
+}
+
+/// A folder as `lox compile --out` writes it, with one map.
 struct Park {
+  files: Folder,
   folder: String,
   map: String,
 }
 
 impl Park {
   fn new(name: &str, run: &str, chutes: &[&str]) -> Self {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("contract-{name}"));
-    fs::create_dir_all(&folder).unwrap();
+    let files = Folder::new(name);
     let run = open_file(kept(run)).unwrap();
-    fs::write(folder.join("schema.json"), &run.schema).unwrap();
-    fs::write(folder.join("chute_steep.wasm"), run.modules().next().unwrap()).unwrap();
-    let map = folder.join("map.json");
+    files.write("schema.json", &run.schema);
+    files.write("chute_steep.wasm", run.modules().next().unwrap());
     let chutes = chutes.join(",");
-    fs::write(&map, format!(r#"{{"crs":"OGC:CRS84","chute":[{chutes}]}}"#)).unwrap();
-    let text = |path: PathBuf| path.to_str().unwrap().to_owned();
     Self {
-      folder: text(folder),
-      map: text(map),
+      map: files.write("map.json", format!(r#"{{"crs":"OGC:CRS84","chute":[{chutes}]}}"#)),
+      folder: files.0.to_str().unwrap().to_owned(),
+      files,
     }
   }
 
   fn steep(name: &str, chutes: &[&str]) -> Self {
     Self::new(name, "chute-height", chutes)
+  }
+
+  /// Its map does not say what its positions mean.
+  fn refused(name: &str) -> Self {
+    let park = Self::steep(name, &[]);
+    park.files.write("map.json", r#"{"chute":[]}"#);
+    park
   }
 
   /// `before` stands in front of the command and `after` at the end.
@@ -154,14 +211,21 @@ fn judge_says_by_its_exit_code_what_it_found() {
   let said = Park::steep("finding", &[STEEP]).judge(&["--json"], &[]);
   assert_eq!((said.code, &said.json()["cli"]["status"]), (4, &json!("findings")));
   // An example of this old build expects what the engine no longer says.
-  let said = Park::new("stopped", "chute-gap", &[STEEP]).judge(&["--json"], &[]);
+  let park = Park::new("stopped", "chute-gap", &[STEEP]);
+  let said = park.judge(&["--json"], &[]);
   let result = said.json();
   assert_eq!((said.code, &result["findings"]), (1, &json!([])));
   assert_eq!(result["stopped"][0]["rule"], "chute.steep");
-  let park = Park::steep("refused", &[]);
-  fs::write(&park.map, r#"{"chute":[]}"#).unwrap();
+  let (cli, module) = (&result["cli"], park.files.at("chute_steep.wasm"));
+  assert_eq!(
+    (&cli["next"], &cli["problems"][0]["file"]),
+    (&json!("lox check ."), &json!(module))
+  );
+  let park = Park::refused("refused");
   let said = park.judge(&["--json"], &[]);
-  assert_eq!((said.code, &said.json()["problems"][0]["code"]), (3, &json!("crs")));
+  let result = said.json();
+  assert_eq!((said.code, &result["problems"][0]["code"]), (3, &json!("crs")));
+  assert_eq!(result["cli"]["problems"][0]["file"], json!(park.map));
 }
 
 #[test]
@@ -243,12 +307,166 @@ fn explain_gives_the_numbers_behind_a_finding() {
 }
 
 #[test]
+fn explain_fails_where_judge_would() {
+  let (refused, stopped) = (
+    Park::refused("explain-refused"),
+    Park::new("explain-stopped", "chute-gap", &[STEEP]),
+  );
+  for (park, code, status) in [(refused, 3, "refused"), (stopped, 1, "stopped")] {
+    for before in [&[][..], &["--json"]] {
+      let line = ["explain", "chute.steep/A", &park.folder, "--map", &park.map];
+      let said = lox(&[before, &line].concat());
+      assert_eq!(said.code, code, "{}", said.out);
+      if !before.is_empty() {
+        let result = said.json();
+        assert_eq!(
+          (&result["status"], &result["cli"]["exit"]),
+          (&json!(status), &json!(code))
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn a_schema_that_wants_more_of_the_maps_is_a_failure() {
+  let files = Folder::new("schemas");
+  let old = files.write("old.toml", SCHEMA);
+  let new = files.write("new.toml", format!("{SCHEMA}required = true\n"));
+  // Less than before is never wrong.
+  for (line, code) in [([&old, &old], 0), ([&old, &new], 1), ([&new, &old], 0)] {
+    let said = lox(&["--json", "schema-change", line[0], line[1]]);
+    assert_eq!(
+      (said.code, &said.json()["cli"]["exit"]),
+      (code, &json!(code)),
+      "{}",
+      said.out
+    );
+    assert_eq!(lox(&["schema-change", line[0], line[1]]).code, code);
+  }
+}
+
+#[test]
+fn what_the_host_says_of_a_failure_stays_as_it_is() {
+  let park = Park::steep("host", &[STEEP]);
+  let nowhere = park.files.at("nowhere");
+  let why = format!("--spill needs a directory: {nowhere}");
+  let said = park.judge(&[], &["--spill", &nowhere]);
+  assert_eq!((said.code, said.out.as_str(), said.err), (2, "", format!("{why}\n")));
+  let said = park.judge(&["--json"], &["--spill", &nowhere]);
+  assert_eq!(
+    (said.code, &said.err, said.order.as_str()),
+    (2, &format!("{why}\n"), "eo")
+  );
+  let cli = &said.json()["cli"];
+  assert_eq!((&cli["exit"], &cli["problems"][0]["message"]), (&json!(2), &json!(why)));
+}
+
+#[test]
+fn a_spilled_report_has_the_same_envelope() {
+  let park = Park::steep("spill", &[STEEP]);
+  let (whole, spilled) = (
+    park.judge(&["--json"], &[]),
+    park.judge(&["--json"], &["--spill", &park.folder]),
+  );
+  assert_eq!((spilled.code, spilled.err.as_str()), (4, ""));
+  assert!(spilled.out.starts_with(r#"{"cli":{"command":"judge""#) && spilled.out.ends_with("}\n"));
+  assert_eq!(spilled.json(), whole.json());
+}
+
+#[test]
+fn a_kept_run_prints_what_judge_prints() {
+  let park = Park::steep("keep", &[STEEP]);
+  let run = park.files.at("run.lox");
+  for after in [&["--json"][..], &["--record-passes"]] {
+    let (plain, kept) = (
+      park.judge(&[], after),
+      park.judge(&[], &[&["--keep", &run], after].concat()),
+    );
+    assert_eq!((kept.code, kept.err.as_str()), (4, ""));
+    assert!(plain.out.contains("chute.steep/A"));
+    assert_eq!(kept.out, plain.out, "{after:?}");
+  }
+  let text = park.judge(&["--text"], &["--keep", &run]);
+  assert!(text.out.contains("898, the limit is 700"), "{}", text.out);
+  let next = text.out.lines().last().unwrap();
+  assert!(
+    next.starts_with("Next: lox explain chute.steep/A ") && next.contains("run.lox"),
+    "{next}"
+  );
+  let result = park.judge(&["--json"], &["--keep", &run]).json();
+  let next = result["cli"]["next"].as_str().unwrap();
+  assert!(
+    next.starts_with("lox explain chute.steep/A ") && next.contains("run.lox"),
+    "{next}"
+  );
+  assert_eq!(keys(&result["findings"]), ["chute.steep/A"]);
+}
+
+#[test]
+fn rules_with_one_id_are_set_aside_aloud() {
+  let park = Park::steep("twins", &[STEEP]);
+  let (one, other) = (park.files.at("chute_steep.wasm"), park.files.at("other.wasm"));
+  fs::copy(&one, &other).unwrap();
+  let said = park.judge(&["--json"], &[]);
+  let why = format!("two rules are called chute.steep: {one}, {other}");
+  assert_eq!(
+    said.err,
+    format!("{one}: set aside: {why}\n{other}: set aside: {why}\n")
+  );
+  let result = said.json();
+  assert_eq!(
+    (said.code, said.order.as_str(), &result["findings"]),
+    (1, "eo", &json!([]))
+  );
+  assert_eq!(
+    (&result["stopped"][0]["file"], &result["stopped"][1]["file"]),
+    (&json!(one), &json!(other))
+  );
+}
+
+#[test]
+fn tab_offers_what_can_follow() {
+  let park = Park::steep("tab", &[STEEP]);
+  let (folder, run) = (park.folder.as_str(), park.files.at("run.lox"));
+  assert_eq!(park.judge(&[], &["--keep", &run]).code, 4);
+  for (line, expected) in [
+    (&["1", "ju"][..], "judge\n"),
+    (&["1", "che"], ""),
+    (&["2", "judge", "--ma"], "--map\n"),
+    (&["2", "completion", "z"], "zsh\n"),
+    (&["3", "find", folder, "Chute.g"], "Chute.geometry\n"),
+    // The findings of a kept run, or else the rules of a folder.
+    (&["2", "explain", "chute", &run], "chute.steep/A\n"),
+    (&["2", "explain", "chute", folder], "chute.steep/\n"),
+    (&["2", "explain", "slide", &run], ""),
+  ] {
+    let said = lox(&[&["__complete"], line].concat());
+    assert_eq!(
+      (said.code, said.out.as_str(), said.err.as_str()),
+      (0, expected, ""),
+      "{line:?}"
+    );
+  }
+  // With a Python lox its commands are there too. This very program is none.
+  for (python, expected) in [(run.as_str(), "check\n"), (PROGRAM, "")] {
+    let said = call(&["__complete", "1", "che"], false, &[("LOX_PYTHON", python)]);
+    assert_eq!(said.out, expected, "{python}");
+  }
+  // The script calls the program by its full path.
+  let script = lox(&["completion", "bash"]);
+  assert!(
+    script.out.contains("/src/main.rs") && script.out.contains(" __complete"),
+    "{}",
+    script.out
+  );
+}
+
+#[test]
 fn a_refusal_names_the_file_and_what_to_do() {
-  let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("contract-refusal");
-  fs::create_dir_all(&folder).unwrap();
-  fs::write(folder.join("schema.toml"), "[park]\n").unwrap();
-  let folder = folder.to_str().unwrap();
-  let schema = format!("{folder}/schema.toml");
+  let files = Folder::new("refusal");
+  let schema = files.write("schema.toml", "[park]\n");
+  let folder = files.0.to_str().unwrap();
   let help = |name: &str| format!("lox help {name}");
   for (line, file, at, action, next) in [
     (
@@ -442,6 +660,7 @@ fn a_reader_who_left_gets_no_message() {
       let code = run(Outside {
         words: words.iter().map(OsString::from).collect(),
         env: &|_| None,
+        program: &program,
         is_terminal: false,
         stdout: &mut Broken(kind),
         stderr: &mut err,
@@ -464,6 +683,7 @@ fn a_word_that_is_no_text_is_refused() {
   let code = run(Outside {
     words: vec!["judge".into(), word],
     env: &|_| None,
+    program: &program,
     is_terminal: false,
     stdout: &mut out,
     stderr: &mut err,
