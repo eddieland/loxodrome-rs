@@ -8,17 +8,17 @@ import importlib
 import json
 import os
 import sys
-import threading
 import time
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import cache, partial
+from functools import partial
 from hashlib import sha256
 from importlib.abc import MetaPathFinder, SourceLoader
 from importlib.machinery import ModuleSpec
 from importlib.util import cache_from_source
+from itertools import accumulate, chain
 from pathlib import Path
 from shlex import quote
 from stat import S_IMODE
@@ -36,12 +36,12 @@ from loxodrome.rules.schema import Schema, _MapText, schema_of
 #: Seconds to wait for another process that refreshes kinds.py. It needs some milliseconds.
 _PATIENCE = 5.0
 
-#: The folder where the imports of each opened project begin, and its modules that are not in `sys.modules` now.
-_projects: dict[Path, dict[str, types.ModuleType]] = {}
-#: The project that Python imports from at this moment, and the folders that the loader put on the path.
-_inside: Path | None = None
+#: What the loader imported for each project, by the folder where its imports begin. The last one is in place.
+_opened: dict[Path, dict[str, types.ModuleType]] = {}
+#: Private copies that commands import from, and the folder of the original. Both are one project.
+copies: dict[Path, Path] = {}
+#: What the loader put on the import path.
 _added: set[str] = set()
-_swapping = threading.RLock()
 
 
 def _legacy_imports(file: Path) -> bool:
@@ -82,16 +82,25 @@ def _legacy_imports(file: Path) -> bool:
 
 
 def _reads_new(file: Path) -> bool:
-    """Whether it imports from the file of a rule that returns Result. Python rounds nothing there.
+    """Whether it imports from the file of a rule that returns Result. Python rounds nothing there."""
+    for name in _imports(file):
+        for other in _files(Path(), name):
+            if other != file and other.is_file() and settings.read(other, other.read_bytes()).subjects:
+                return True
+    return False
+
+
+def _imports(file: Path) -> Iterator[str]:
+    """What it imports, also by way of other files here.
 
     The compiler reads no further than an import that it refuses, so follow all of them here.
     """
-    left, seen = [file], {file}
+    left, seen = [file], {""}
     while left:
         at = left.pop()
         try:
             tree = ast.parse(at.read_bytes())
-        except SyntaxError:
+        except (SyntaxError, OSError):
             continue
         names: set[str] = set()
         for node in ast.walk(tree):
@@ -101,85 +110,57 @@ def _reads_new(file: Path) -> bool:
                 above = at.with_suffix("").parts[: -node.level] if node.level else ()
                 owner = ".".join([*above, *([node.module] if node.module else [])])
                 names |= {owner} | {f"{owner}.{item.name}" for item in node.names}
-        for name in names:
-            path = Path(*name.split("."))
-            for other in (path.with_suffix(".py"), path / "__init__.py"):
-                if other in seen or not other.is_file():
-                    continue
-                seen.add(other)
-                if settings.read(other, other.read_bytes()).subjects:
-                    return True
-                left.append(other)
-    return False
+        for name in names - seen:
+            seen.add(name)
+            yield name
+            left += [other for other in _files(Path(), name) if other.is_file()]
 
 
-def _home(name: str, module: types.ModuleType) -> str:
-    """The folder where the import of a module began. Empty for a part of Python or of this package."""
-    if (top := name.partition(".")[0]) in sys.stdlib_module_names or top in ("loxodrome", "__main__"):
-        return ""
-    names = getattr(module, "__dict__", {})
-    # Reading the path of a package without a file looks at its parent, which can be another project's.
-    inner = getattr(names.get("__path__"), "_path", None) or ["-"]
-    folder, _, base = str(names.get("__file__") or f"{inner[0]}{os.sep}__init__").rpartition(os.sep)
-    place = folder if base.startswith("__init__") else f"{folder}{os.sep}{base.partition('.')[0]}"
-    return place.removesuffix(os.sep + name.removesuffix(".__init__").replace(".", os.sep))
+def _files(folder: Path, name: str) -> tuple[Path, Path]:
+    """Where a module can be, in the order of Python."""
+    place = folder.joinpath(*name.split("."))
+    return place / "__init__.py", Path(f"{place}.py")
 
 
-def _taken(root: Path, name: str, home: str) -> bool:
-    """Whether a module from elsewhere has the name of a file here, or of a folder unless it is installed."""
-    top = root / name.partition(".")[0]
-    files = (Path(f"{top}.py"), top / "__init__.py")
-    return any(one.is_file() for one in files) or (top.is_dir() and not home.endswith("-packages"))
+def _open(names: Iterable[str]) -> dict[str, types.ModuleType]:
+    """What the loader imported for the project here. If another one was opened last, this one takes its place.
 
-
-@contextmanager
-def project(*, stay: bool = False, root: Path | None = None) -> Iterator[None]:
-    """Let Python import from the project here and from no other one. It has a single place for each name.
-
-    With `stay` the modules keep their places afterwards, for code that imports from the project just opened.
+    With one project this does nothing. Otherwise refuse a module that somebody else imported under one of these names.
     """
-    global _inside
-    root = (root or Path.cwd()).resolve()
-    with _swapping:
-        if (outer := _inside) == root:
-            yield
-            return
-        for gone in [one for one in _projects if not one.is_dir()]:
-            _projects[gone].clear()
-        mine, path, before = _projects.setdefault(root, {}), sys.path.copy(), sys.modules.copy()
-        real = cache(Path.resolve)
-        homes = {name: real(Path(home)) for name, one in before.items() if (home := _home(name, one))}
-        away = {
-            name: sys.modules.pop(name)
-            for name, home in homes.items()
-            if home != root and (home in _projects or _taken(root, name, home.name))
-        }
-        sys.modules.update(mine)
-        mine.clear()
-        sys.path[:] = [str(root), *(one for one in path if one not in _added | {"", str(root)})]
-        _inside = root
-        try:
-            yield
-        finally:
-            _inside = outer
-            new = {name: one for name, one in sys.modules.copy().items() if name in away or name not in before}
-            ours = [name for name, one in new.items() if (home := _home(name, one)) and real(Path(home)) == root]
-            sys.path[:] = path
-            if stay and (str(root) not in path or len(_projects) > 1):
-                _added.update({str(root)} - set(path))
-                sys.path[:] = [str(root), *(one for one in path if one != str(root))]
-            for name in ours:
-                # A module of no project keeps its place.
-                if not stay or (name in away and homes[name] not in _projects):
-                    mine[name] = sys.modules.pop(name)
-            for name in sorted(away):
-                # A folder there can be a file here. What is in it has no place either.
-                above = name.rpartition(".")[0]
-                lost = above and not hasattr(sys.modules.get(above), "__path__") and homes[name] in _projects
-                if name in sys.modules or lost:
-                    _projects[homes[name]][name] = away[name]
-                else:
-                    sys.modules[name] = away[name]
+    here = Path.cwd()
+    root = copies.get(here, here)
+    last = next(reversed(_opened.values()), None)
+    mine = _opened[root] = _opened.pop(root, {})
+    others = [one for one in _opened if one != root]
+    if not others:
+        return mine
+    if last is not None and last is not mine:
+        for name, module in last.copy().items():
+            if sys.modules.get(name) is module:
+                del sys.modules[name]
+            else:
+                del last[name]
+        for name, module in mine.items():
+            sys.modules.setdefault(name, module)
+    gone = _added & set(map(str, others))
+    sys.path[:] = [one for one in sys.path if one not in gone]
+    for name in {part for name in names for part in _parts(name)}:
+        above, _, leaf = name.rpartition(".")
+        module = sys.modules.get(name) or getattr(sys.modules.get(above), leaf, None)
+        if not isinstance(module, types.ModuleType) or module is mine.get(name):
+            continue
+        file, places = Path(getattr(module, "__file__", None) or "-"), _files(here, name)
+        if isinstance(vars(module).get("SCHEMA"), Schema) and _read(file) == _read(places[1]) is not None:
+            continue  # Generated kinds with the same text are the same.
+        other = any(one.is_file() for one in places) and file not in (*places, *_files(root, name))
+        if other or any(file in _files(one, name) for one in others):
+            raise SchemaError(f"{name} was already imported from {file}. Open this project in a Python of its own.")
+    return mine
+
+
+def _parts(name: str) -> Iterator[str]:
+    """It, and the packages above it."""
+    return accumulate(name.split("."), "{}.{}".format)
 
 
 class Loaded:
@@ -202,8 +183,6 @@ class Loaded:
         #: Why the compiler refuses a rule that has units or reads from a new one.
         #: Python alone must not judge it either.
         self.refused: str | None = None
-        #: Where its imports begin, if Python alone runs the rule. Such a rule can import inside a function.
-        self.root: Path | None = None
         #: The old style, returning Measured, keeps the rounding of 0.1.1.
         self.rounds = not self._settings.subjects
         if source is not None:
@@ -212,7 +191,6 @@ class Loaded:
             except ValueError as wrong:
                 if self._settings.subjects:
                     raise SchemaError(str(wrong)) from None
-                self.root = Path.cwd()
                 # The compile step says why, under the id of the rule.
                 if not _legacy_imports(file) or _reads_new(file):
                     self.refused = str(wrong)
@@ -294,10 +272,8 @@ class Use:
     and malformed declarations raise SchemaError.
     """
 
-    @project(stay=True)
     def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
         self.folder = folder
-        self._absolute = folder.absolute()
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
@@ -347,7 +323,7 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        return _import(self._absolute / file)
+        return _import(self.folder / file)
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -386,7 +362,6 @@ def shared(ids: dict[Path, str]) -> dict[Path, str]:
     return reasons
 
 
-@project(stay=True)
 def schema_at(folder: Path) -> Schema:
     """Load the folder's schema and generate kinds.py without replacing local edits.
 
@@ -398,6 +373,7 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder} has no schema.toml")
     text, layout = printed("python", file), printed("layout", file)
     name = _name(kinds)
+    mine = _open([name])
     if stale := _differs(_read(kinds), text.encode()):
         with _only_writer(folder):
             # Read both files again. Either can have changed while this process waited.
@@ -410,13 +386,16 @@ def schema_at(folder: Path) -> Schema:
                     stale = False
     if name in sys.modules:
         schema = schema_of(sys.modules[name])
+        if len(_opened) > 1 and name not in mine and schema.layout:
+            if json.loads(schema.layout)["measures"] != json.loads(layout)["measures"]:
+                raise SchemaError(f"{name} has other measurements already. Open this project in a Python of its own.")
         if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         module = types.ModuleType(name)
-        module.__file__ = str(kinds.resolve())
+        module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
-        sys.modules[name] = module
+        sys.modules[name] = mine[name] = module
         schema = schema_of(module)
     schema.layout = layout
     for table in json.loads(schema.layout)["kinds"]:
@@ -619,6 +598,9 @@ def _budgets(folder: Path) -> dict[str, tuple[int, str]]:
 def _name(file: Path) -> str:
     """Files are imported by their path from here, such as `example.playground.kinds`."""
     here = Path.cwd()
+    if str(here) not in sys.path:
+        sys.path.insert(0, str(here))
+        _added.add(str(here))
     if not file.resolve().is_relative_to(here.resolve()):
         raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
     return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
@@ -750,9 +732,10 @@ class _ImportedRules(MetaPathFinder):
         return None
 
 
-@project(stay=True)
 def _import(file: Path) -> types.ModuleType:
     name = _name(file)
+    mine = _open(chain([name], _imports(_files(Path(), name)[1])))
+    before = set(sys.modules.copy())
     guard = _ImportedRules(name)
     sys.meta_path.insert(0, guard)
     try:
@@ -763,3 +746,7 @@ def _import(file: Path) -> types.ModuleType:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
     finally:
         sys.meta_path.remove(guard)
+        new = {at: module for at, module in sys.modules.copy().items() if at not in before}
+        for at in new:
+            if any(one.is_file() and getattr(new[at], "__file__", None) == str(one) for one in _files(Path.cwd(), at)):
+                mine.update({part: new[part] for part in _parts(at) if part in new})

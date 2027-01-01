@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
-from loxodrome.rules.load import printed, project
+from loxodrome.rules.load import copies, printed
 
 
 class Builds:
@@ -43,6 +43,10 @@ class Builds:
         folder = self.root / use
         folder.mkdir(parents=True, exist_ok=True)
         original = source_folder or use
+        home = original.resolve()
+        for part in reversed(use.parts):
+            home = home.parent if home.name == part else home
+        copies[self.root.resolve()] = home
         for parent in use.parents if original == use else ():
             init = parent / "__init__.py"
             if init.is_file():
@@ -79,11 +83,12 @@ class Builds:
         before = sys.dont_write_bytecode
         sys.dont_write_bytecode = True
         os.chdir(self.root)
+        sys.path.insert(0, str(self.root))
         try:
-            with project():
-                yield
+            yield
         finally:
             sys.dont_write_bytecode = before
+            sys.path.remove(str(self.root))
             os.chdir(self.origin)
 
     def _make(self, target: str, path: Path, *, out: Path | None = None, explain: bool = False) -> None:

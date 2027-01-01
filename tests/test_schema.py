@@ -1,7 +1,6 @@
 """What a person writes as TOML is what a rule and the engine get, and a mistake is refused with its line."""
 
 import importlib.util
-import inspect
 import json
 import os
 import re
@@ -480,8 +479,7 @@ def test_two_writers_of_the_same_file(
         if target == kinds and first:
             first = False
             # The first writer stands just before its last step. The second one waits, or overtakes it without locks.
-            # It stands for another process. In this one it would wait for its turn to import.
-            others.append(pool.submit(inspect.unwrap(schema_at), tmp_path))
+            others.append(pool.submit(schema_at, tmp_path))
             assert bool(wait(others, timeout=0.2 if locks else 10).done) != locks
         link(path, target, follow_symlinks=follow_symlinks)
 
