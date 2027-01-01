@@ -26,7 +26,9 @@ Build or correct what is a rule and move the rest out of `rules/`.
 
 A module answers for the source in Python with the same name. The command stops
 only if it can read the id in that source and it is another one. An id that it
-cannot read, such as a computed one, is no reason.
+cannot read, such as a computed one, is no reason. The answer then ends with a
+warning that names the source, and the exit code stays the same. Look whether the
+module is an old build of a rule with a new name.
 
 The check follows compiled reads, links, searches, default pins and settings on
 both ends of a link. This includes reads by helpers called through a function
@@ -36,7 +38,8 @@ It cannot prove the new examples pass or check external profiles. Every release
 still builds all rules together. Hosts still require the exact layout digest.
 
 Use `--json` for `rules` with `id`, `status` and `reasons`, then `data` with an
-`action` per line and one `limitations` message. Exit 2 means a setup or usage
+`action` per line and one `limitations` message. With a warning about ids,
+`unread_ids` has the `files` and the reason in `why`. Exit 2 means a setup or usage
 error. Exit 1 means an edit, a new requirement on existing rows or a refusal.
 Exit 0 includes advice. Review it before merging.
 
