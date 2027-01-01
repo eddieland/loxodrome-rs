@@ -14,7 +14,7 @@ import pytest
 from tests.test_heights import IMPORTS, RULE
 from tests.test_rust_command import RUST, Pair
 
-pytestmark = pytest.mark.xdist_group("units")
+pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("units")]
 USE = "tests/park"
 LEVELS = {"low": 249_000, "at": 250_000, "over": 251_000}
 
