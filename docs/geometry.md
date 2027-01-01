@@ -305,6 +305,8 @@ coverage can leave a gap even for a count. See [coverage](../contract.md#map-cov
 In Python, [open a map from coordinates, Shapely or Arrow](tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
 
 All hosts take JSON rows of each kind, with the names and the units that you have.
+For field suggestions in an editor or a first check of a file, generate
+[JSON Schema](json-schema.md) with `lox json-schema FOLDER`.
 
 ```json
 {

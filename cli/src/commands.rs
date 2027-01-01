@@ -3,7 +3,7 @@
 use clap::{Arg, ArgAction, Command, value_parser};
 
 /// Every command of the Python `lox`, in the order of its help.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 20] = [
   "init",
   "describe",
   "find",
@@ -20,6 +20,7 @@ pub const NAMES: [&str; 19] = [
   "compile",
   "types",
   "layout",
+  "json-schema",
   "schema-change",
   "upgrade",
   "completion",
@@ -30,7 +31,7 @@ const SHELLS: [&str; 3] = ["bash", "zsh", "fish"];
 pub fn is_here(name: &str) -> bool {
   matches!(
     name,
-    "judge" | "replay" | "layout" | "describe" | "types" | "completion"
+    "judge" | "replay" | "layout" | "json-schema" | "describe" | "types" | "completion"
   )
 }
 
@@ -118,6 +119,16 @@ pub fn root(paging: bool) -> Command {
         .after_help("Exit 0 same answers, 1 changed answers, 2 usage or setup."),
     )
     .subcommand(schema("layout", "Print the compiled schema as JSON"))
+    .subcommand(
+      schema(
+        "json-schema",
+        "Print JSON Schema 2020-12 to check maps in an editor (layout is for the engine)",
+      )
+      .after_help(
+        "Only the loader checks repeated ids, link targets, extent, lines without\n\
+         two distinct places, and quantities after conversion.",
+      ),
+    )
     .subcommand(schema("describe", "Print the schema as a page to read"))
     .subcommand(schema("types", "Print TypeScript types for the rows"))
     .subcommand(
