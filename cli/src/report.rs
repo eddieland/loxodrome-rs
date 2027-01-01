@@ -11,7 +11,6 @@ use clap::parser::ValueSource;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use loxodrome_digest::digest;
-use loxodrome_host::command::request;
 use loxodrome_host::judging::{Request, outcome};
 use loxodrome_host::keep::Run;
 use loxodrome_host::{Recording, says};
@@ -21,6 +20,7 @@ use self::data::snapshot;
 use crate::envelope::Answer;
 use crate::explain::{limits, list};
 use crate::folder::{Folder, join};
+use crate::judge::profile_text;
 use crate::outcome::{Done, Failure};
 use crate::outside::Outside;
 use crate::spelling::{Dump, path, tags};
@@ -84,22 +84,19 @@ pub fn run(given: &ArgMatches, outside: &mut Outside) -> Result<Done, Failure> {
     return Err("This report was saved without --record-skips.".to_owned().into());
   }
 
-  let mut flags = Vec::new();
-  for (option, file) in [("--budgets", &budgets), ("--profile", &profile)] {
-    flags.extend(file.iter().flat_map(|file| [option.to_owned(), file.clone()]));
-  }
-  for (option, on) in [("--record-passes", passes), ("--record-skips", skips)] {
-    flags.extend(on.then(|| option.to_owned()));
-  }
-  flags.extend(["--".to_owned(), folder.schema.clone(), map.clone()]);
-  flags.extend(folder.left(&aside).cloned());
-  let request = Request {
+  let run = outcome(Request {
+    budgets: budgets.as_deref().map(loxodrome_schema::budgets).transpose()?,
+    profile: profile_text(profile.as_deref())?,
+    schema: folder.schema.clone(),
     layout: Some(folder.layout.clone()),
+    map: map.clone(),
+    modules: folder.left(&aside).cloned().collect(),
     failed: aside.clone(),
+    recording: Recording { passes, skips },
     map_digest: true,
-    ..request(flags)?
-  };
-  let run = outcome(request)?.into_report();
+    ..Request::default()
+  })?
+  .into_report();
   let raw = fs::read(&map).map_err(|error| Failure::file(&error, &map))?;
   if run["map_digest"] != digest(&raw) {
     let why = "The map changed while it was being judged. Run the report again.";
