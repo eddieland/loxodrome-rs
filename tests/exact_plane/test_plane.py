@@ -42,3 +42,24 @@ class Mower(unittest.TestCase):
             self.assertTrue(m.inside(rings, p))
         for p in [(3, 3), (7, 4)]:
             self.assertFalse(m.inside(rings, p))
+
+
+class Drawings(unittest.TestCase):
+    def test_range(self):
+        import drawings as g
+
+        seen = set()
+        for row in g.drawings():
+            self.assertNotIn(row["id"], seen)
+            seen.add(row["id"])
+            points = []
+            for line in [row.get("line", []), row.get("other", []), *row.get("rings", [])]:
+                points.extend(line)
+                for p in line:
+                    self.assertLessEqual(m.distance2(p, line[0]), g.REACH**2)
+            for key in ("p", "q"):
+                if key in row:
+                    points.append(row[key])
+            for p in points:
+                self.assertLessEqual(max(map(abs, p)), g.EDGE)
+            self.assertEqual(row["counted"], all(x % row["resolution"] == 0 for p in points for x in p))

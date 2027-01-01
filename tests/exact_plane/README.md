@@ -31,3 +31,11 @@ needed a choice or a parameter.
 * The wiki gives even-odd membership including borders. Apply it across
   all rings together, closing each implicitly, even on the shed hole.
   The plan gives no general error budget for full readings or flat angles.
+
+Run `python3 tests/exact_plane/drawings.py > /tmp/mower.jsonl`.
+Each id gives the family, µm per count and translation sign. The two far
+copies approach opposite corners of the square. A false counted flag
+means an E4-style example on the µm plane, unsuitable as a counted row.
+The 20 km ±1 probes put the query on a separate feature. Limits and
+distances along the walk (at) are in µm. Factors 1 through 4 probe the
+unspecified allowances without assuming which one applies.
