@@ -114,7 +114,7 @@ def test_shell(shell: str) -> None:
                 "zsh",
                 "-f",
                 "-c",
-                f"""autoload -Uz compinit; compinit -D; source complete.rc
+                f"""autoload -Uz compinit; compinit -d .zcompdump; source complete.rc
 words=(lox {args}); CURRENT=$#words; compadd() {{ print -l -- "$@" }}; _lox""",
             ]
         else:
