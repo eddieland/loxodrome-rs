@@ -36,6 +36,9 @@ def build(file: Path) -> None:
             said.write_text(run(SCHEMA, "fill", PARK / "schema.toml", f"{base}.said.json", file.with_suffix(".toml")))
             times = run(SCHEMA, "times", PARK / "schema.toml", said).strip()
             run("target/debug/lox-compile", f"{base}.tree.json", PARK / "kinds.py", said, module, times)
+        elif "option_env!" not in Path("rust/src/lib.rs").read_text():
+            # Later versions build all rules at once.
+            run("make", "-s", "foreign-plain", f"use={PARK}", f"rules={file}", f"profiling={OUT}")
         else:
             said = Path(f"{base}.json")
             said.write_text(run("target/debug/park-says", file.stem))
