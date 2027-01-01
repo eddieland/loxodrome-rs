@@ -20,7 +20,7 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 from loxodrome import output
-from loxodrome.rules import core, folder, settings
+from loxodrome.rules import core, folder, inputs, settings
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -588,11 +588,8 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
 
 
 def _make(target: str, *variables: str) -> None:
-    # The recipes look for what Cargo built in the target folder of the checkout. Variables of a make that called
-    # this command are about its own target.
-    env = dict(os.environ, CARGO_TARGET_DIR="target")
-    for name in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
-        env.pop(name, None)
+    # The recipes look for what Cargo built in the target folder of the checkout, and we for its lists.
+    env = dict(inputs.environment(), CARGO_TARGET_DIR="target", CARGO_BUILD_DEP_INFO_BASEDIR="")
     subprocess.run(["make", "-s", "--no-print-directory", target, *variables], env=env, check=True)
 
 
@@ -604,10 +601,9 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
         # Install the locked compiler before reading what is there. Make alone compares times.
         _make("node_modules/.modules.yaml", "-B")
 
-    def make(work: Path) -> Path:
+    def make(work: Path, kinds: str) -> Path:
         prefix = work / base.name
-        kinds = [f"LOX_KINDS={cache.inputs.rust_kinds}"] if file.suffix == ".rs" else []
-        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}", *kinds)
+        _make(target, f"rule={file}", f"trying={work}", f"profiled={prefix}", f"LOX_KINDS={kinds}")
         return Path(f"{prefix}.wasm")
 
     _publish(cache, target, file, base, module, make, lists)
@@ -628,9 +624,9 @@ def _measurements(cache: folder.Cache, use: Path) -> None:
     base = Path("target/try", use, ".measures")
     base.parent.mkdir(parents=True, exist_ok=True)
 
-    def make(work: Path) -> Path:
+    def make(work: Path, kinds: str) -> Path:
         out = work / "measures.wasm"
-        _make("own-measures", f"use={use}", f"measures_out={out}", f"LOX_KINDS={cache.inputs.rust_kinds}")
+        _make("own-measures", f"use={use}", f"measures_out={out}", f"LOX_KINDS={kinds}")
         return out
 
     lists = [Path("target", _RULES, f"{name.replace('-', '_')}.d")]
@@ -647,7 +643,7 @@ def _publish(
     file: Path | None,
     base: Path,
     module: Path,
-    make: Callable[[Path], Path],
+    make: Callable[[Path, str], Path],
     lists: list[Path],
 ) -> None:
     """Only a successful make in a fresh directory can supply a new module, and only if its inputs stood still."""
@@ -666,22 +662,27 @@ def _publish(
             return
         with TemporaryDirectory(dir=base.parent) as work:
             since = os.stat(work).st_ctime_ns
-            made = make(Path(work))
-            imports = set(_cargo_imports([*lists, Path("target/debug/lox-schema.d")]))
-            if file is not None and file.suffix == ".ts":
+            lists = [*lists, Path("target/debug/lox-schema.d")]
+            kinds = cache.inputs.rust_kinds(_cargo_imports(lists))
+            # Only a list of this very build counts. A setting can send the next one elsewhere.
+            for path in lists:
+                path.unlink(missing_ok=True)
+            made = make(Path(work), kinds)
+            imports = _cargo_imports(lists)
+            if imports is not None and file is not None and file.suffix == ".ts":
                 listed = _imports(made.with_suffix(".imports"))
-                if listed is None:
-                    raise SchemaError(f"{file}: missing TypeScript build inputs")
                 # Make prints the kinds from the schema for each build.
-                imports.update(p for p in listed if p != file.parent.parent / "kinds.ts")
-            if file is not None:
-                imports = {p for p in imports if p.parent != file.parent or p.suffix != ".rs"}
-            key = cache.inputs.foreign(file, target, sorted(imports))
+                generated = file.parent.parent / "kinds.ts"
+                imports = None if listed is None else [*imports, *(path for path in listed if path != generated)]
+            key = cache.inputs.foreign(file, target, imports or [])
             with folder.pending(module) as built:
                 shutil.copyfile(made, built.path)
                 if not cache.inputs.settled(key, since):
                     raise SchemaError(f"{file or module}: a source changed during the build. Try again")
-                folder.write_text(sources, json.dumps(sorted(map(str, imports))))
+                if imports is None:
+                    sources.unlink(missing_ok=True)
+                else:
+                    folder.write_text(sources, json.dumps(sorted(map(str, imports))))
                 built.publish_module(base, key.text)
 
 
@@ -698,25 +699,33 @@ def _alone() -> Generator[None]:
         os.close(lock)
 
 
-def _cargo_imports(lists: list[Path]) -> Generator[Path]:
-    """Cargo also sees path dependencies and files included from outside the crate."""
-    for manifest in lists:
-        _, _, names = manifest.read_text(encoding="utf-8").partition(": ")
+def _cargo_imports(lists: list[Path]) -> list[Path] | None:
+    """What Cargo read, also outside the crate. None if that leaves anything open, so that nobody reuses the module."""
+    imports = set()
+    for path in lists:
+        if not path.is_file():
+            return None
+        _, _, names = path.read_text(encoding="utf-8").partition(": ")
         # Cargo writes a backslash before a space, and before nothing else.
-        dependencies = [name.replace("\\ ", " ") for name in re.findall(r"(?:\\ |\S)+", names)]
-        if not dependencies:
-            raise SchemaError(f"{manifest}: missing Rust build inputs")
-        for name in dependencies:
-            path = Path(os.path.relpath(name))
-            # Generated kinds depend on the schema.
-            if path.parts[0] == "target":
-                continue
-            yield path
-            # Cargo can omit the manifest of a package and the script defining its build.
-            for parent in path.parents if path.suffix == ".rs" else ():
-                if (parent / "Cargo.toml").is_file():
-                    yield from (parent / "Cargo.toml", parent / "build.rs")
-                    break
+        for name in re.findall(r"(?:\\ |\S)+", names):
+            imports.add(Path(os.path.relpath(name.replace("\\ ", " "))))
+    # Build scripts print the generated kinds from the schema.
+    imports = {path for path in imports if path.parts[:1] != ("target",) or "build" not in path.parts}
+    # A build script can also name a whole folder.
+    if not all(path.is_file() for path in imports):
+        return None
+    # It lists no manifests, and a package without a build script can get one.
+    manifests = {
+        next((p / "Cargo.toml" for p in path.parents if (p / "Cargo.toml").is_file()), path) for path in imports
+    }
+    for manifest in manifests - imports:
+        name = tomllib.loads(manifest.read_text(encoding="utf-8")).get("package", {}).get("build", "build.rs")
+        script = manifest.parent / str(name)
+        # Cargo compares the times of what a build script reads, if that does not ask for the contents.
+        if not isinstance(name, str) or (script.is_file() and b"LOX_KINDS" not in script.read_bytes()):
+            return None
+        imports |= {manifest, script}
+    return sorted(imports)
 
 
 def _imports(path: Path) -> list[Path] | None:

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
+from uuid import uuid4
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
@@ -66,6 +68,8 @@ class Inputs:
     def __init__(self, use: Path) -> None:
         self.use = use
         self._read: dict[Path, tuple[Stamp | None, object]] = {}
+        self._environment: dict[Path, object] = {}
+        self._crates: dict[frozenset[Path], _Crate] = {}
 
     def settled(self, key: Key, since: int | None = None) -> bool:
         """Whether no input was saved after it was read, or after a build began that named it only at its end."""
@@ -102,19 +106,28 @@ class Inputs:
                 tools = [*tools, *self._node]
                 files.extend([self.use / "words.ts", *map(Path, _TYPESCRIPT), *Path("typescript").rglob("*")])
             else:
-                files.extend([*self._words, *self._shared, *self._siblings(file)])
-        return self._key([target, tools], files)
+                files = [*files, *self._words, file]
+                apart = self._crate(frozenset(imports)).apart(file)
+                files = [path for path in files if path not in apart]
+        return self._key([target, tools, self._asked(files)], files)
 
-    @cached_property
-    def rust_kinds(self) -> str:
+    def rust_kinds(self, imports: list[Path] | None) -> str:
         """Cargo compares only the times of what a build script reads, even with checksum freshness."""
-        return self._key([], [self.use / "schema.toml", *self._words]).text
+        if imports is None:
+            return _unknown()
+        shared = set(imports) - self._crate(frozenset(imports)).rules
+        return self._key([self._asked(shared)], [self.use / "schema.toml", *self._words, *shared]).text
+
+    def _asked(self, files: Iterable[Path]) -> dict[str, object]:
+        for path in set(files) - self._environment.keys():
+            self._environment[path] = _variables(path)
+        return {str(path): asked for path in files if (asked := self._environment[path])}
 
     def _key(self, parts: list[object], files: Iterable[Path]) -> Key:
         paths = frozenset(files)
         for path in paths - self._read.keys():
             # Look at the time first, so that a save between the two counts as one after the reading.
-            self._read[path] = stamp(path), _content(path)
+            self._read[path] = stamp(path), digest(path) if path.is_file() else None
         read = {str(p): self._read[p][1] for p in paths}
         return Key(hashlib.sha256(json.dumps([parts, read], sort_keys=True).encode()).hexdigest(), paths)
 
@@ -134,76 +147,114 @@ class Inputs:
     @cached_property
     def _cargo(self) -> list[object]:
         names = ("CARGO", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN")
+        variables = {k: v for k, v in environment().items() if k.startswith(names)}
+        # Cargo also reads settings of the user and of every folder above, and what those include.
+        settings = _tool("cargo", "-Zunstable-options", "config", "get", "--format=json")
+        # They can name another compiler, a wrapper or a linker.
+        programs = filter(None, map(shutil.which, [*re.findall(r'"([^"]+)"', settings), *variables.values()]))
         return [
             _tool("cargo", "--version"),
             _tool("rustc", "-vV"),
             _tool("clippy-driver", "--version"),
-            # Cargo also reads settings of the user and of every folder above, and what those include.
-            _tool("cargo", "-Zunstable-options", "config", "get", "--format=json"),
-            {k: v for k, v in os.environ.items() if k.startswith(names)},
+            settings,
+            variables,
+            [digest(Path(program)) for program in programs],
         ]
 
     @cached_property
     def _node(self) -> list[object]:
         return [_tool("node", "--version"), os.getenv("NODE_OPTIONS")]
 
-    @cached_property
-    def _shared(self) -> set[Path]:
-        """The rules that the rest of the crate refers back to, so that any rule can reach them."""
-        shared = set()
-        for path in self.use.rglob("*.rs"):
-            # `say.rs` takes every rule by name, one after the other.
-            if path.parent == self.use / "rules" or path == self.use / "say.rs":
-                continue
-            # Ignore the registry's list of modules, and comments.
-            text = re.sub(r"(?m)^\s*//.*$", "", path.read_text(encoding="utf-8"))
-            names = set(re.findall(r"\w+", re.sub(r"rules!\s*\([\w,\s]*\)", "", text)))
-            shared |= self._reached(names)
-        # Trait implementations and exported macros can affect an unnamed caller.
-        for rule, names in self._names.items():
-            if names & {"impl", "macro_export"}:
-                shared |= self._siblings(rule)
-        return shared
+    def _crate(self, imports: frozenset[Path]) -> _Crate:
+        if imports not in self._crates:
+            self._crates[imports] = _Crate(self.use, imports)
+        return self._crates[imports]
 
-    @cached_property
-    def _rules(self) -> dict[str, Path]:
-        return {path.stem: path for path in (self.use / "rules").glob("*.rs")}
 
-    @cached_property
-    def _names(self) -> dict[Path, set[str]]:
-        return {p: set(re.findall(r"\w+", p.read_text(encoding="utf-8"))) for p in self._rules.values()}
+class _Crate:
+    """Which rules of a crate can reach each other. Every other file that Cargo lists counts for all of them."""
 
-    def _siblings(self, file: Path) -> set[Path]:
-        """A rule can import another one directly, including a re-export of its examples."""
-        return {file} | self._reached(self._names[file])
-
-    def _reached(self, names: set[str]) -> set[Path]:
-        seen: set[Path] = set()
-        pending = [names]
-        while pending:
-            names = pending.pop()
+    def __init__(self, use: Path, imports: frozenset[Path]) -> None:
+        code = {path: _code(path) for path in imports if path.parts[0] not in _OURS}
+        # The kinds come from the schema and name no rule. Nor does documentation reach the code.
+        every = "".join(code.values())
+        documents = {Path(name).name for name in _DOCUMENT.findall(every)}
+        documents = {name for name in documents if name not in _DOCUMENT.sub("", every)}
+        for path in code:
+            if path == use / "schema.toml" or path.name in documents:
+                code[path] = ""
+        registered = re.findall(r"\w+", " ".join(name for text in code.values() for name in _REGISTRY.findall(text)))
+        named = {name: use / "rules" / f"{name}.rs" for name in registered}
+        self.rules = {path for path in named.values() if path in code}
+        self._links: dict[Path, set[Path]] = {}
+        for path, text in code.items():
+            text = _REGISTRY.sub("", text)
+            words = set(re.findall(r"\w+", text))
             # Reading the registry can take the example builder of any rule.
-            if "all" in names and names & {"super", "rules"}:
-                return set(self._rules.values())
-            found = {self._rules[name] for name in self._rules.keys() & names} - seen
+            whole = re.search(r'(?<![."])\ball\b(?!\s*[:.])', text) or _COMPUTED.search(text)
+            self._links[path] = self.rules if whole else {named[name] for name in named.keys() & words} & self.rules
+        # What is no rule can be used by all of them. So can a rule that does more than to define its own names.
+        self._shared = self._reached({path for path in code if path not in self.rules or _OPEN.search(code[path])})
+
+    def apart(self, rule: Path) -> set[Path]:
+        return self.rules - self._shared - self._reached({rule})
+
+    def _reached(self, seen: set[Path]) -> set[Path]:
+        pending = list(seen)
+        while pending:
+            found = self._links.get(pending.pop(), set()) - seen
             seen |= found
-            pending.extend(self._names[path] for path in found)
+            pending.extend(found)
         return seen
 
 
+#: Our own crates, which know no rule.
+_OURS = "rust", "engine", "digest", "schema", "compiler"
+#: The list of rules, and the program that takes each of them by its name.
+_REGISTRY = re.compile(r"\brules!\s*\(([\w,\s]*)\)|\bloxodrome_rules::say\(&\w+::rules::all\(\)\)")
+#: A file whose name does not stand there can be any rule. Only the kinds of the schema are known.
+_COMPUTED = re.compile(r"""\binclude\w*!\s*[({\[]\s*(?!["\s]|concat!\(env!\("OUT_DIR"\), "/kinds.rs"\))""")
+_DOCUMENT = re.compile(r'#!?\[doc\s*=\s*include_str!\("([^"]+)"\)\]')
+#: An implementation, an attribute or an unknown macro can change a rule that does not name it.
+_OPEN = re.compile(
+    r"\b(?:impl|mod|unsafe|extern)\b|#!?\[(?!(?:allow|expect|inline|must_use)\b)"
+    r"|\b(?!(?:vec|matches|format|panic|assert|assert_eq)!)\w+!(?!=)"
+)
 _CHECKOUT = "Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".clippy.toml"
 _TYPESCRIPT = "tsconfig.json", "package.json", "pnpm-lock.yaml", "node_modules/typescript/package.json"
 
 
+def environment() -> dict[str, str]:
+    """What a build gets. Make also hands down its own flags and the parameters of our Makefile, in small letters."""
+    parameters = re.findall(r"\b([a-z_]+)=", os.getenv("MAKEFLAGS", ""))
+    ours = {"_", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", *parameters}
+    return {name: value for name, value in os.environ.items() if name not in ours}
+
+
+def _unknown() -> str:
+    """Nothing equals this, so what it stands for is built each time."""
+    return uuid4().hex
+
+
 def _tool(*args: str) -> str:
-    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
+    try:
+        return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
+    except (OSError, subprocess.CalledProcessError):
+        # The build will say what is wrong, if it needs this tool.
+        return _unknown()
 
 
-def _content(path: Path) -> object:
-    if not path.is_file():
-        return None
-    if path.suffix != ".rs" or b"env" not in (data := path.read_bytes()):
-        return digest(path)
-    # `env!("SEATS")` and a build script compile the environment in. Take every quoted name that stands there.
-    asked = {name.decode() for name in re.findall(rb'"(\w+)"', data)}
-    return hashlib.sha256(data).hexdigest(), {name: os.environ[name] for name in sorted(asked & os.environ.keys())}
+def _code(path: Path) -> str:
+    """A file of any name can be compiled in. Lines of comments name rules without using them."""
+    text = path.read_bytes().decode(errors="replace") if path.is_file() else ""
+    return text if "/*" in text else re.sub(r"(?m)^\s*//.*$", "", text)
+
+
+def _variables(path: Path) -> object:
+    """A constant in one file can name the variable that another one reads, so take all that stand there."""
+    data = path.read_bytes() if path.is_file() else b""
+    if re.search(rb'env!\s*[({\[]\s*[^"\s]|\bvars(?:_os)?\s*\(', data):
+        return _unknown()
+    there = {name: value for name, value in environment().items() if os.fsencode(name) in data}
+    words = set(re.findall(rb"\w+", data)) if there else set()
+    return {name: value for name, value in there.items() if os.fsencode(name) in words}

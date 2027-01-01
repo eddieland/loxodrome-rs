@@ -70,8 +70,8 @@ own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
 	@$(call measures,$(use),$(own))
 # For a TypeScript edit, ask Cargo once for both tools. The schema,
 # declaration, budget and compiler must all come from that build.
-foreign foreign-try foreign-lines: private schema = target/debug/lox-schema
-foreign foreign-try foreign-lines: private ts_compiler = target/debug/lox-compile
+foreign foreign-try foreign-lines: private schema = target/tools/lox-schema
+foreign foreign-try foreign-lines: private ts_compiler = target/tools/lox-compile
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
 foreign-try: profiled = $(trying)/$(one)
@@ -148,8 +148,8 @@ node_modules/.modules.yaml: pnpm-lock.yaml
 
 .PHONY: kinds
 kinds: node_modules/.modules.yaml
-	@test ! -f "$(rule)" || { cargo build -q --locked --target-dir target -p loxodrome-schema -p loxodrome-compiler --bins \
-	  && target/debug/lox-schema typescript $(use)/schema.toml > $(use)/kinds.ts; }
+	@test ! -f "$(rule)" || { cargo build -q --locked --target-dir target -Zunstable-options --artifact-dir target/tools \
+	  -p loxodrome-schema -p loxodrome-compiler --bins && target/tools/lox-schema typescript $(use)/schema.toml > $(use)/kinds.ts; }
 
 .PHONY: types
 types: node_modules/.modules.yaml ## Print the kinds for TypeScript, and check the types of its rules

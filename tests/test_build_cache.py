@@ -139,7 +139,9 @@ class Checkout:
         self.kinds = ""
         #: What happens while Make is running.
         self.during: Callable[[], object] = lambda: None
-        crate = f"park/lib.rs park/say.rs park/build.rs park/words.rs {self.nested} {self.rule} {self.other}"
+        crate = (
+            f"park/lib.rs park/say.rs park/build.rs park/words.rs {self.nested} {self.rule} {self.other} shed/build.rs"
+        )
         self.lists = {
             "target/debug/park-says.d": f"{crate} shed/src/lib.rs rust/src/lib.rs",
             "target/wasm32-unknown-unknown/rule/park.d": f"{crate} rust/src/lib.rs",
@@ -147,6 +149,10 @@ class Checkout:
             "target/debug/lox-schema.d": "schema/src/layout.rs schema/src/engine.toml engine/src/lib.rs digest/src/lib.rs",
             "target/debug/lox-compile.d": "compiler/src/tree.rs digest/src/lib.rs",
         }
+        for name in " ".join(self.lists.values()).split():
+            self.change(Path(name))
+        Path("park/lib.rs").write_text("loxodrome_rules::rules!(post_clear, post_near);\n// LOX_KINDS A")
+        Path("park/say.rs").write_text("loxodrome_rules::say(&park::rules::all())\n// LOX_KINDS A")
         monkeypatch.setattr(build, "_make", self.make)
         monkeypatch.setattr(build, "schema_at", lambda _: SimpleNamespace(layout="{}"))
         monkeypatch.setattr(subprocess, "check_output", lambda args, **_: self.tools.get(" ".join(args[:3]), "1"))
@@ -178,17 +184,18 @@ class Checkout:
             prefix.with_suffix(".wasm").write_bytes(b"partial")
             raise subprocess.CalledProcessError(1, "make")
 
-    def compile(self, *expected: Path | str, status: int = 0) -> None:
+    def compile(self, *expected: Path | str, status: int = 0, use: Path = Path("park")) -> None:
         from loxodrome.rules import command
 
         self.calls.clear()
-        assert command.run(["compile", "--make", "park"], "text", "--text") == status
+        assert command.run(["compile", "--make", str(use)], "text", "--text") == status
         assert self.calls == [path if isinstance(path, str) else path.name for path in expected]
 
     def change(self, path: Path) -> None:
         """Even a save that keeps length and modification time must count."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("B" if path.exists() and path.read_text() == "A" else "A")
+        text = path.read_text() if path.exists() else ""
+        path.write_text(text[:-1] + "B" if text.endswith("A") else text[:-1] + "A" if text else "# LOX_KINDS A")
         os.utime(path, (1, 1))
 
 
@@ -289,7 +296,7 @@ def test_rust_rules_that_reach_each_other(checkout: Checkout) -> None:
         checkout.compile(rule, other)
         checkout.change(other)
         checkout.compile(rule, other)
-    checkout.change(helper)
+    helper.write_text("")
     checkout.compile(rule, other)
     rule.write_text("pub use super::post_near::examples;")
     checkout.compile(rule)
@@ -322,10 +329,21 @@ def test_settings_and_variables_of_the_tools(checkout: Checkout, monkeypatch: py
 
 
 @pytest.mark.parametrize("checkout", ["rs"], indirect=True)
-@pytest.mark.parametrize("file", ["park/words.rs", "shed/src/lib.rs", "park/build.rs"])
-def test_a_variable_that_rust_sources_read(checkout: Checkout, monkeypatch: pytest.MonkeyPatch, file: str) -> None:
-    Path(file).parent.mkdir(parents=True, exist_ok=True)
-    Path(file).write_text('const SEATS: Option<&str> = option_env!("SEATS");')
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        ("park/words.rs", 'option_env!("SEATS")'),
+        ("shed/src/lib.rs", 'option_env!("SEATS")'),
+        ("park/seats.inc", 'option_env!("SEATS")'),
+        # The build script reads the variable of this name.
+        ("park/names.rs", 'pub const NAME: &str = "SEATS";'),
+    ],
+)
+def test_a_variable_that_rust_sources_read(
+    checkout: Checkout, monkeypatch: pytest.MonkeyPatch, file: str, text: str
+) -> None:
+    checkout.lists["target/debug/park-says.d"] += f" {file}"
+    Path(file).write_text(text)
     both = [checkout.rule, checkout.other]
     checkout.compile(*both)
     monkeypatch.setenv("SWINGS", "1")
@@ -336,6 +354,153 @@ def test_a_variable_that_rust_sources_read(checkout: Checkout, monkeypatch: pyte
     monkeypatch.delenv("SEATS")
     checkout.compile(*both)
     checkout.compile()
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+@pytest.mark.parametrize("name", ["seat-count.rs", "sizes.inc.rs", "sizes.rs"])
+def test_a_helper_among_the_rules(checkout: Checkout, name: str) -> None:
+    helper = checkout.rule.with_name(name)
+    checkout.change(helper)
+    checkout.lists["target/debug/park-says.d"] += f" {helper}"
+    checkout.compile(checkout.rule, use=checkout.rule)
+    checkout.change(helper)
+    checkout.compile(checkout.rule, use=checkout.rule)
+    checkout.compile(use=checkout.rule)
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+@pytest.mark.parametrize("folder", ["park/linked", "elsewhere"])
+@pytest.mark.parametrize(
+    "text",
+    ["pub use crate::rules::post_near::examples;", 'include!(concat!("../park/rules/post", "_near.rs"));'],
+)
+def test_a_helper_anywhere_that_names_a_rule(checkout: Checkout, folder: str, text: str) -> None:
+    Path("elsewhere").mkdir()
+    Path("park/linked").symlink_to("../elsewhere")
+    Path("elsewhere/helper.rs").write_text(text)
+    checkout.lists["target/debug/park-says.d"] += f" {folder}/helper.rs"
+    both = [checkout.rule, checkout.other]
+    checkout.compile(*both)
+    checkout.change(checkout.other)
+    checkout.compile(*both)
+    checkout.compile()
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+@pytest.mark.parametrize("text", ["impl Seats for Length {}", "#[seats]", "seats! {}", "#![macro_use]"])
+def test_a_rule_that_can_change_the_others_unnamed(checkout: Checkout, text: str) -> None:
+    both = [checkout.rule, checkout.other]
+    checkout.compile(*both)
+    checkout.other.write_text(text)
+    checkout.compile(*both)
+    checkout.other.write_text("if seats != 2 { vec![1] }")
+    checkout.compile(*both)
+    checkout.change(checkout.other)
+    checkout.compile(checkout.other)
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+@pytest.mark.parametrize("unknown", ["no list", "folder", "build script", "name of a variable"])
+def test_what_cannot_be_known_is_built_each_time(checkout: Checkout, unknown: str) -> None:
+    both = [checkout.rule, checkout.other]
+    checkout.compile(*both)
+    if unknown == "no list":
+        # With build.target Cargo writes it beside the program for that target.
+        del checkout.lists["target/debug/park-says.d"]
+    elif unknown == "folder":
+        checkout.lists["target/debug/park-says.d"] += " park/data"
+        Path("park/data").mkdir()
+    elif unknown == "build script":
+        Path("park/Cargo.toml").write_text('[package]\nname = "park"')
+        Path("park/build.rs").write_text('println!("cargo::rerun-if-changed=park/words.rs");')
+    else:
+        checkout.helper.write_text('option_env!(concat!("SE", "ATS"))')
+    checkout.change(Path("park/words.rs") if unknown != "name of a variable" else Path("park/lib.rs"))
+    checkout.compile(*both)
+    checkout.compile(*both)
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_a_new_build_script(checkout: Checkout) -> None:
+    both = [checkout.rule, checkout.other]
+    checkout.change(Path("rust/Cargo.toml"))
+    checkout.compile(*both)
+    checkout.change(Path("rust/build.rs"))
+    checkout.compile(*both)
+    checkout.compile()
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_the_build_script_runs_again_for_what_only_it_reads(checkout: Checkout) -> None:
+    """Cargo would compare times, and a file copied with its own can be older."""
+    both = [checkout.rule, checkout.other]
+    checkout.lists["target/debug/park-says.d"] += " shed/seats.txt"
+    checkout.change(Path("shed/seats.txt"))
+    checkout.compile(*both)
+    checkout.change(checkout.rule)
+    checkout.compile(checkout.rule)
+    before = checkout.kinds
+    checkout.change(checkout.rule)
+    checkout.compile(checkout.rule)
+    # Otherwise each edit would build the crate twice.
+    assert checkout.kinds == before
+    checkout.change(Path("shed/seats.txt"))
+    checkout.compile(*both)
+    assert checkout.kinds != before
+
+
+def test_a_program_that_the_settings_name(checkout: Checkout) -> None:
+    both = [checkout.rule, checkout.other]
+    wrapper = Path("wrapper")
+    wrapper.write_text("A")
+    wrapper.chmod(0o755)
+    checkout.tools["cargo -Zunstable-options config"] = json.dumps({"build": {"rustc": str(wrapper.resolve())}})
+    checkout.compile(*both)
+    checkout.change(wrapper)
+    checkout.compile(*both)
+    checkout.compile()
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_texts_that_name_rules_join_none(checkout: Checkout) -> None:
+    both = [checkout.rule, checkout.other]
+    Path("park/schema.toml").write_text('about = "all of these, also post_near"')
+    Path("park/rules.md").write_text("all, post_clear, post_near")
+    Path("park/words.rs").write_text('#![doc = include_str!("rules.md")]')
+    checkout.lists["target/debug/park-says.d"] += " park/schema.toml park/rules.md"
+    checkout.other.write_text("let heights = |all: [f64; 3]| all.map(metres);")
+    checkout.compile(*both)
+    checkout.change(checkout.rule)
+    checkout.compile(checkout.rule)
+    # The same file as code can reach them.
+    Path("park/words.rs").write_text('#![doc = include_str!("rules.md")]\ninclude!("rules.md");')
+    checkout.compile(*both)
+    checkout.change(checkout.rule)
+    checkout.compile(*both)
+
+
+@pytest.mark.parametrize("checkout", ["rs"], indirect=True)
+def test_an_editor_locks_a_rule(checkout: Checkout) -> None:
+    checkout.compile(checkout.rule, checkout.other)
+    checkout.rule.with_name(f".#{checkout.rule.name}").symlink_to("somebody@park.1234:1")
+    checkout.compile()
+    checkout.change(checkout.rule)
+    checkout.compile(checkout.rule)
+
+
+def test_a_toolchain_that_is_not_there(checkout: Checkout, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules import build, command
+
+    def refuse(status: int) -> Callable[..., str]:
+        def run(*args: object, **_: object) -> str:
+            raise subprocess.CalledProcessError(status, "cargo")
+
+        return run
+
+    monkeypatch.setattr(subprocess, "check_output", refuse(101))
+    # Make says what Cargo said, and has a status of its own.
+    monkeypatch.setattr(build, "_make", refuse(2))
+    assert command.run(["compile", "--make", str(checkout.rule)], "text", "--text") == 2
 
 
 def test_an_edit_that_is_undone_during_the_build(checkout: Checkout) -> None:
@@ -366,7 +531,7 @@ def test_settings_that_go_during_the_build(checkout: Checkout) -> None:
 
 def test_measurements(checkout: Checkout) -> None:
     measures = Path("park/measures")
-    measures.mkdir()
+    measures.mkdir(exist_ok=True)
     (measures / "Cargo.toml").write_text('[package]\nname = "park-measures"')
     for path in (measures / "lib.rs", Path("park/depth.txt"), Path("digest/src/lib.rs")):
         checkout.change(path)
@@ -449,16 +614,35 @@ def test_cargo_sees_an_edit_with_an_old_timestamp(tmp_path: Path) -> None:
         assert subprocess.check_output(["cargo", "run", "-q"], cwd=tmp_path, env=env, text=True) == seats
 
 
+def test_cargo_lists_its_sources_from_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A setting above the checkout can make the names relative to another folder."""
+    from loxodrome.rules import build
+
+    checkout = tmp_path / "checkout"
+    (checkout / "src").mkdir(parents=True)
+    shutil.copy("rust-toolchain.toml", checkout)
+    (checkout / "Cargo.toml").write_text('[package]\nname = "swing"\nedition = "2024"\n[workspace]\n')
+    (checkout / "src/main.rs").write_text("fn main() {}")
+    (checkout / "Makefile").write_text("foreign:\n\tcargo build -q\n")
+    (tmp_path / ".cargo").mkdir()
+    (tmp_path / ".cargo/config.toml").write_text('[build]\ndep-info-basedir = "."')
+    monkeypatch.chdir(checkout)
+    build._make("foreign")
+    assert build._cargo_imports([Path("target/debug/swing.d")]) == [
+        Path(name) for name in ("Cargo.toml", "build.rs", "src/main.rs")
+    ]
+
+
 def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:
     shutil.copy("Makefile", tmp_path)
     for path in ("pnpm-lock.yaml", "node_modules/.modules.yaml", "park/rules/post_clear.ts"):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).touch()
-    (tmp_path / "target/debug").mkdir(parents=True)
+    (tmp_path / "target/tools").mkdir(parents=True)
     (tmp_path / "target/try/park").mkdir(parents=True)
-    for tool in ("cargo", "node", "target/debug/lox-schema", "target/debug/lox-compile"):
+    for tool in ("cargo", "node", "target/tools/lox-schema", "target/tools/lox-compile"):
         script = tmp_path / tool
-        script.write_text('#!/bin/sh\necho "${0##*/} $1" >> calls\n')
+        script.write_text('#!/bin/sh\necho "${0##*/} $*" >> calls\n')
         script.chmod(0o755)
     subprocess.run(
         ["make", "-s", "foreign", "rule=park/rules/post_clear.ts"],
@@ -467,8 +651,10 @@ def test_one_cargo_invocation_for_a_typescript_edit(tmp_path: Path) -> None:
         check=True,
     )
     calls = (tmp_path / "calls").read_text().splitlines()
-    assert [line for line in calls if line.startswith("cargo ")] == ["cargo build"]
-    assert [line for line in calls if line.startswith("lox-schema ")] == [
+    # A setting can send the programs for another target elsewhere, and leave older ones in target/debug.
+    [build] = [line for line in calls if line.startswith("cargo ")]
+    assert " --artifact-dir target/tools " in build
+    assert [" ".join(line.split()[:2]) for line in calls if line.startswith("lox-schema ")] == [
         f"lox-schema {step}" for step in ("typescript", "layout", "python", "fill", "times")
     ]
     assert calls[-1].startswith("lox-compile ")
