@@ -18,6 +18,8 @@ no list of inputs and no cache for these two languages.
 All rules of a folder go through one call of Cargo. An edit in one rule changes
 only its own module. `lox` counts a module as reused if the new build gave the
 same bytes, and leaves the file as it was. Two commands at once wait for each other.
+The Rust rules of a folder are one crate, so if one does not compile none of them builds.
+Cargo names the file. Rules in Python and TypeScript still build.
 
 `.cargo/config.toml` makes Cargo compare the contents of sources, because a restored
 timestamp hid an edit from it. Cargo still takes only the time for files that a
