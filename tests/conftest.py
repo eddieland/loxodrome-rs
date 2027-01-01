@@ -16,7 +16,8 @@ signal.signal(signal.SIGINT, signal.default_int_handler)
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Prepare shared fixtures once, before collection imports any generated kinds."""
-    if hasattr(session.config, "workerinput"):
+    # make test-flat builds hosts of its own and uses none of these fixtures.
+    if hasattr(session.config, "workerinput") or session.config.args == ["tests/flat.py"]:
         return
     with chdir(session.config.rootpath):
         result = subprocess.run(["make", "-s", "--no-print-directory", "measures"])
