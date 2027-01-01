@@ -1,10 +1,10 @@
 [package]
 name = "loxodrome-rules"
 description = "What a rule in Rust uses: things on a map, quantities, and the answer of a module."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
-repository = "https://github.com/eddieland/loxodrome-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 readme = "README.md"
 keywords = ["geospatial", "rules", "wasm", "geometry"]
 categories = ["science::geo"]
