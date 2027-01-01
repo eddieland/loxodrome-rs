@@ -38,6 +38,7 @@
 
 #[cfg(unix)]
 mod cache;
+pub mod command;
 mod diagnostics;
 pub mod fuzz;
 pub mod judging;

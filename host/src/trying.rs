@@ -11,7 +11,7 @@
 //! whether its examples notice. So it is the same for each language.
 
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
+use std::{fmt, fs};
 
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
@@ -42,44 +42,19 @@ const ALMOST: f64 = 0.01;
 /// A limit that no measured value reaches, in the smallest unit.
 const FAR: f64 = -(1_i64 << 50) as f64;
 
-/// Run the command with the arguments after its name and return its exit
-/// status.
-pub fn command(given: Vec<String>) -> u8 {
-  with_coverage(given, None)
-}
-
 /// The source CLI also has the profiler, which can instrument a second copy.
 pub type Coverage = fn(&Host, &str, &[u8], &[Measures], u32) -> Result<Value, String>;
-
-/// As [command], optionally including the branch sides reached by the examples.
-pub fn with_coverage(mut given: Vec<String>, coverage: Option<Coverage>) -> u8 {
-  let before = given.len();
-  given.retain(|one| one != "--json");
-  let as_json = given.len() < before;
-  let Some(told) = check(given, coverage, !as_json) else {
-    eprintln!("usage: lox-try [--json] [--budgets FILE] SCHEMA.json MAP.json RULE.wasm [MEASURES.wasm…]");
-    return 2;
-  };
-  if as_json {
-    println!("{:#}", told.0);
-  } else {
-    told.print();
-  }
-  u8::from(told.0["wrong"].is_array())
-}
-
-/// Check one compiled rule without printing. Returns None for missing
-/// arguments.
-pub fn inspect(given: Vec<String>, coverage: Option<Coverage>) -> Option<Value> {
-  check(given, coverage, false).map(|told| told.0)
-}
 
 struct MapFile<'a> {
   name: &'a str,
   as_text: bool,
 }
 
-fn check(mut given: Vec<String>, coverage: Option<Coverage>, as_text: bool) -> Option<Told> {
+/// Check one compiled rule, given as the words of `lox-try` without `--json`.
+/// Returns None for missing arguments. `coverage` adds the branch sides that
+/// the examples reach. With `as_text` advice on the map goes to stderr, as
+/// beside a report for people.
+pub fn inspect(mut given: Vec<String>, coverage: Option<Coverage>, as_text: bool) -> Option<Told> {
   let budgets = budgets_given(&mut given);
   let [schema, rows, module, measures @ ..] = given.as_slice() else {
     return None;
@@ -93,7 +68,8 @@ fn check(mut given: Vec<String>, coverage: Option<Coverage>, as_text: bool) -> O
 }
 
 /// What there is to say: `rule`, `map`, and the lists `wrong` and `look`.
-struct Told(Value);
+/// As text it is the report for people.
+pub struct Told(Value);
 
 impl Default for Told {
   fn default() -> Self {
@@ -102,6 +78,16 @@ impl Default for Told {
 }
 
 impl Told {
+  /// The report as data.
+  pub fn into_report(self) -> Value {
+    self.0
+  }
+
+  /// The exit status: 1 if something has to change, or else 0.
+  pub fn status(&self) -> u8 {
+    u8::from(self.0["wrong"].is_array())
+  }
+
   fn say(&mut self, list: &str, text: String) {
     match &mut self.0[list] {
       Value::Array(all) => all.push(text.into()),
@@ -661,87 +647,95 @@ impl Told {
       ));
     }
   }
+}
 
-  fn print(&self) {
-    let Value::Object(all) = &self.0 else { return };
+impl fmt::Display for Told {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let Value::Object(all) = &self.0 else { return Ok(()) };
     if let Some(rule) = all.get("rule") {
-      println!(
+      writeln!(
+        f,
         "{} {}: {} examples",
         text(&rule["id"]),
         rule["version"],
         rule["examples"]
-      );
+      )?;
     }
     if let Some(branches) = all.get("branches") {
       let total = branches["total"].as_u64().unwrap_or_default();
       let missed = list(branches, "missing");
       let reached = total.saturating_sub(missed.len() as u64);
-      println!("  examples reached {reached}/{total} branch sides");
+      writeln!(f, "  examples reached {reached}/{total} branch sides")?;
       if branches["incomplete"] != 0 {
-        println!("  incomplete branch coverage, the instrumented copy stopped");
+        writeln!(f, "  incomplete branch coverage, the instrumented copy stopped")?;
       }
       for one in missed.iter().take(5) {
-        println!("    missed {}", text(one));
+        writeln!(f, "    missed {}", text(one))?;
       }
       if missed.len() > 5 {
-        println!(
+        writeln!(
+          f,
           "    {} more missed branch sides, use --json for the full list",
           missed.len() - 5
-        );
+        )?;
       }
     }
     if let Some(budget) = all.get("budget") {
-      println!(
+      writeln!(
+        f,
         "it may take {} times as much as others: {}",
         budget["times"],
         text(&budget["why"])
-      );
+      )?;
     }
     if let Some(map) = all.get("map") {
-      println!(
+      writeln!(
+        f,
         "map: {} judged, {} findings, {} no verdict, {} with nothing to measure",
         map["judged"], map["findings"], map["no_verdict"], map["nothing_to_measure"]
-      );
+      )?;
       if let Some(lowest) = map["lowest"].as_str() {
-        println!("  measured {lowest} to {}", text(&map["highest"]));
+        writeln!(f, "  measured {lowest} to {}", text(&map["highest"]))?;
       }
       for (name, says) in [("fail", "fails"), ("nearly_fail", "passes, the next to fail")] {
         let all = map[name].as_array().into_iter().flatten();
         let more = all.clone().count().saturating_sub(LISTED);
         for one in all.take(LISTED) {
           if one.get(2).is_none() {
-            println!("  {says}: {}: {}", text(&one[0]), text(&one[1]));
+            writeln!(f, "  {says}: {}: {}", text(&one[0]), text(&one[1]))?;
             continue;
           }
           let names = one.get(3).map(|names| format!(". It also names {}", text(names)));
-          println!(
+          writeln!(
+            f,
             "  {says}: {} with {}, the limit is {}{}",
             text(&one[0]),
             text(&one[1]),
             text(&one[2]),
             names.unwrap_or_default()
-          );
+          )?;
         }
         if more > 0 {
-          println!("  {says}: {more} more, which --json lists");
+          writeln!(f, "  {says}: {more} more, which --json lists")?;
         }
       }
       for name in ["why_no_verdict", "not_in_data"] {
         for (why, count) in map[name].as_object().into_iter().flatten() {
-          println!("  no verdict: {count} times {why}");
+          writeln!(f, "  no verdict: {count} times {why}")?;
         }
       }
     }
     if let Some(cost) = all.get("cost") {
-      println!(
+      writeln!(
+        f,
         "cost: {} steps of its own and {} questions to the engine for each thing. Where they go, and how long that \
          takes on a large map: lox profile FILE --map FILE",
         cost["steps"], cost["questions"]
-      );
+      )?;
     }
     for list in ["wrong", "look"] {
       for one in all.get(list).and_then(Value::as_array).into_iter().flatten() {
-        println!("{list}: {}", text(one));
+        writeln!(f, "{list}: {}", text(one))?;
       }
     }
     if !all.contains_key("wrong") {
@@ -750,8 +744,9 @@ impl Told {
       } else {
         ""
       };
-      println!("nothing is wrong that a machine can see{more}");
+      writeln!(f, "nothing is wrong that a machine can see{more}")?;
     }
+    Ok(())
   }
 }
 

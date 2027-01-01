@@ -240,8 +240,8 @@ mod rules {
   /// single-file command.
   #[pyfunction]
   fn try_files(args: Vec<String>) -> PyResult<String> {
-    loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples))
-      .map(|v| v.to_string())
+    loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples), false)
+      .map(|told| told.into_report().to_string())
       .ok_or_else(|| PyValueError::new_err("give a schema, a map and a rule"))
   }
 
@@ -296,7 +296,7 @@ mod rules {
   ) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
-      "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
+      "try" => loxodrome_host::command::try_rule(args, Some(loxodrome_profile::branches::examples)),
       "judge" => loxodrome_host::judging::with_build(
         args,
         &sources.unwrap_or_default(),
