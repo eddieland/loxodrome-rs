@@ -138,6 +138,20 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         assert command.run(["compile", "--make", "park"], "text", "--text") == status
         assert calls == [path.name for path in expected]
 
+    def judge(expected: list[Path], status: int = 0) -> None:
+        loaded = []
+
+        def host(name: str, args: list[str], sources: dict[str, str], stopped: list[object]) -> int:
+            assert name == "judge"
+            loaded.extend(Path(p) for p in args if p in sources)
+            return int(bool(stopped))
+
+        monkeypatch.setattr(build.core, "command", host)
+        calls.clear()
+        assert command.run(["judge", "--make", "park", "--profile", "park/profile.toml"], "text", "--text") == status
+        assert loaded == [module.with_stem(path.stem) for path in expected]
+        assert calls == ([rule.name] if status else [])
+
     def change(path: Path) -> None:
         # Even a save that keeps length and modification time must count.
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -187,9 +201,12 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     both = [rule, other]
     compile_folder(both)
     compile_folder([])
+    layout = module.parent / "schema.json"
+    os.utime(layout, (1, 1))
     change(park / "data/map.json")
     change(park / "profile.toml")
-    compile_folder([])
+    judge(both)
+    assert layout.stat().st_mtime == 1
     for path in (rule, rule.with_suffix(".toml"), module, module.with_suffix(".cache")):
         change(path)
         compile_folder([rule])
@@ -231,7 +248,7 @@ def test_checkout_build_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     compile_folder([rule])
     compile_folder([])
     rule.write_text("broken")
-    compile_folder([rule], status=1)
+    judge([other], status=1)
     compile_folder([rule], status=1)
     assert module.read_bytes() == b"module"
     rule.write_text("fixed")

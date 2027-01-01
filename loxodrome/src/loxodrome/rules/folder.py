@@ -73,6 +73,8 @@ def pending(path: Path) -> Generator[_Output]:
 
 def write_text(path: Path, text: str) -> None:
     """Let another command read the complete previous file until this one is ready."""
+    if path.is_file() and path.read_bytes() == text.encode():
+        return
     with pending(path) as temporary:
         temporary.path.write_text(text, encoding="utf-8")
         temporary.publish()
