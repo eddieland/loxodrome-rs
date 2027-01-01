@@ -1,9 +1,9 @@
 [package]
 name = "loxodrome-digest"
 description = "Short names for a schema and for a file, by which a rule says what it was built for."
-version = "0.0.1"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

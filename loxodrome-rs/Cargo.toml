@@ -1,10 +1,10 @@
 [package]
 description = "Measure distances and bearings on Earth and compare sets of points, paths and polygon boundaries."
-license = "MIT"
+license.workspace = true
 name = "loxodrome-rs"
-version = "0.2.0"
-edition = "2024"
-repository = "https://github.com/eddieland/loxodrome-rs"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
 readme = "README.md"
 keywords = ["geodesy", "distance", "hausdorff", "chamfer", "wgs84"]
 categories = ["science::geo"]
@@ -27,7 +27,7 @@ bench = ["criterion"]
 
 [dependencies]
 geographiclib-rs = "0.2.7"
-# A copy builds without the workspace. Keep this pin in step with python/Cargo.toml.
+# The package builds without the workspace. Keep this pin in step with python/Cargo.toml.
 pyo3 = { version = "=0.30.1", optional = true }
 rstar = "0.14"
 
