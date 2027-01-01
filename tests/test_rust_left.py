@@ -225,6 +225,10 @@ def _check(root: Path, command: str, program: Path, truth: dict[str, str], conte
     assert left["files"] == sorted(_to_name(command, truth, judged, program)), (context, judged)
     # A person sees the same: on stderr, or in the text of explain and find, which prints the same words.
     assert all(f"{file} (" in left["why"] for file in left["files"]), context
+    unread = said.get("unread_ids", {"files": []})["files"]
+    modules = {file.replace(".py", ".wasm"): file for file, what in truth.items() if what in ("broken", "unsaid")}
+    expected = [modules[file] for file in sorted(judged) if file in modules and command in ("find", "schema-change")]
+    assert unread == [file for file in expected if _unread(root / file)], (context, judged)
     if command in ("judge", "report"):
         assert (f"Warning · {left['why']}" in done.stderr) == bool(left["files"]), context
     return done.stdout + done.stderr + (page.read_text() if page.exists() else "")
@@ -347,29 +351,43 @@ UNREAD = {
     "not UTF-8": lambda text: text + b"# \xff\n",
     "cut off": lambda text: text[:100],
     "empty": lambda text: b"",
+    # The module is an old build of a rule with a new name, and nobody can tell.
+    "renamed": lambda text: text.replace(b"bin.fill", b"bin.wide").replace(b"    ", b"\t"),
 }
+
+
+def _unread(source: Path) -> bool:
+    return core.rule_id(str(source)) is None
 
 
 @pytest.mark.parametrize("fault", [*CLEANED, *UNREAD])
 def test_an_id_that_nobody_can_read_refuses_nothing(
     built: dict[str, tuple[str, bytes]], tmp_path: Path, fault: str
 ) -> None:
-    """A module is the one of the source with its name unless an id says otherwise, and no id says nothing."""
+    """A module is the one of the source with its name unless an id says otherwise. A warning says who was not read."""
     _place(tmp_path, ("source, module", "typescript, module"), built)
     rules = tmp_path / "place/rules"
     for file in rules.glob("b.*"):
         file.unlink()
     source = rules / "a.py"
     source.write_bytes((CLEANED | UNREAD)[fault](source.read_bytes()))
-    assert core.rule_id(str(source)) in (None, "bin.fill")
+    unread = _unread(source)
+    assert unread or core.rule_id(str(source)) == "bin.fill"
     for command in ("schema-change", "find"):
-        said = []
-        for program in (LOX, RUST):
-            line = [program, *LINES[command][:-1]]
-            done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
-            assert done.returncode == 0 and "a.py" not in done.stdout + done.stderr, (command, program, done.stderr)
-            said.append((done.stdout, done.stderr))
-        assert said[0] == said[1], command
+        for more in ([], ["--json"]):
+            said = []
+            for program in (LOX, RUST):
+                line = [program, *LINES[command][:-1], *more]
+                done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+                assert done.returncode == 0 and not done.stderr, (command, program, done.stderr)
+                said.append(done.stdout)
+            assert said[0] == said[1], command
+            if more:
+                assert json.loads(said[0]).get("unread_ids", {}).get("files", []) == ["place/rules/a.py"] * unread
+            else:
+                warnings = [line for line in said[0].splitlines() if line.startswith("Warning · ")]
+                assert len(warnings) == unread and all("the id in place/rules/a.py." in line for line in warnings)
+                assert said[0].count("a.py") == unread, said[0]
     if fault in CLEANED:
         line = [LOX, "--json", *LINES["judge"]]
         done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)

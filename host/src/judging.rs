@@ -803,7 +803,7 @@ pub(crate) fn judge(
 ) -> Result<Value, String> {
   let timings = setup.is_some();
   strangers(profile, &[])?;
-  let host = Host::new()?;
+  let host = Host::new()?.cached();
   let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
     jobs,
     schema,
