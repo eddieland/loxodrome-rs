@@ -600,6 +600,9 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
     wasm = Path("target" if target == "foreign" else "target/lines", _RULES, f"{file.parent.parent.name}.d")
     rust = [Path(f"target/debug/{file.parent.parent.name}-says.d"), wasm]
     lists = [Path("target/debug/lox-compile.d")] if file.suffix == ".ts" else rust
+    if file.suffix == ".ts" and not _installed():
+        # Install the locked compiler before reading what is there. Make alone compares times.
+        _make("node_modules/.modules.yaml", "-B")
 
     def make(work: Path) -> Path:
         prefix = work / base.name
@@ -608,6 +611,12 @@ def _foreign(cache: folder.Cache, target: str, file: Path, base: Path, module: P
         return Path(f"{prefix}.wasm")
 
     _publish(cache, target, file, base, module, make, lists)
+
+
+def _installed() -> bool:
+    """The last document of the lock file stands beside what pnpm installed from it."""
+    installed = Path("node_modules/.pnpm/lock.yaml")
+    return installed.is_file() and Path("pnpm-lock.yaml").read_bytes().endswith(installed.read_bytes())
 
 
 def _measurements(cache: folder.Cache, use: Path) -> None:

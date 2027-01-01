@@ -152,6 +152,12 @@ class Checkout:
         monkeypatch.setattr(subprocess, "check_output", lambda args, **_: self.tools.get(" ".join(args[:3]), "1"))
 
     def make(self, target: str, *variables: str) -> None:
+        if target.startswith("node_modules/"):
+            self.calls.append("pnpm")
+            self.change(Path("node_modules/typescript/package.json"))
+            Path("node_modules/.pnpm").mkdir(exist_ok=True)
+            shutil.copy("pnpm-lock.yaml", "node_modules/.pnpm/lock.yaml")
+            return
         for name, files in self.lists.items():
             Path(name).parent.mkdir(parents=True, exist_ok=True)
             Path(name).write_text(f"{name}: {files}")
@@ -194,6 +200,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fi
         made.change(Path(path))
     for path in (made.rule, made.other, made.helper, made.nested):
         made.change(path)
+    made.make("node_modules/.modules.yaml", "-B")
     return made
 
 
@@ -296,6 +303,10 @@ def test_typescript_lists_and_packages(checkout: Checkout) -> None:
     checkout.compile(rule, other)
     checkout.module.with_suffix(".imports").write_text("incomplete")
     checkout.compile(rule)
+    # Make would miss a lock file with an old timestamp. The install must not look like an edit during the build.
+    Path("pnpm-lock.yaml").write_text("another TypeScript")
+    os.utime("pnpm-lock.yaml", (1, 1))
+    checkout.compile("pnpm", rule, other)
     checkout.compile()
 
 
