@@ -571,34 +571,37 @@ tied start and reaching the first tied end. Even 1 µm can break a tie.
 
 ### How much can a stream narrow within 1 m?
 
-Save as `park/rules/stream_within.py`. Walk the left bank. Try each
-reading as the start of a drop and as the end. Look up to a meter ahead
-for the least width and up to a meter back for the greatest.
+Save as `park/rules/stream_within.py`. Walk the left bank in 50 mm steps.
+For each step, take the greatest width on that step and the least width
+from its start to one meter beyond its end. Pin the peak and show the low.
 
 ```python
 from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, m, mm, nearest_gap, rule
 from park.kinds import Bank, Stream
 
 
-@rule("stream.within", version=1, severity="warning", limit=AtMost("max_drop_mm", Length, value=200, why="A pinch"))
+@rule(
+    "stream.within",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_drop_mm", Length, value=200, exact=True, why="A pinch"),
+)
 def stream_within(stream: Stream) -> Measured:
-    """Find a drop in width within a meter."""
+    """Check every narrowing within a meter, allowing for the step size."""
     width = nearest_gap(stream.left, stream.right)
-    end = width.length()
-    worst, top = mm(0), width.at(mm(0))
-    for r in width.readings():
-        if r.after < end:
-            low = width.between(r.after, min(end, r.after + m(1))).min()
-            if r.value - low.value > worst:
-                worst, top = r.value - low.value, r
-        if r.after > mm(0):
-            high = width.between(max(mm(0), r.after - m(1)), r.after).max()
-            if high.value - r.value > worst:
-                worst, top = high.value - r.value, high
-    answer = Measured(worst).at(top.at)
-    if end <= m(1):
-        return answer
-    return answer.lower_bound("cannot_measure", stream)
+    end, step = width.length(), mm(50)
+    start, worst = mm(0), mm(0)
+    top = width.at(start)
+    bottom = top
+    while start < end:
+        stop = min(start + step, end)
+        peak = width.between(start, stop).max()
+        low = width.between(start, min(stop + m(1), end)).min()
+        drop = peak.value - low.value
+        if drop > worst:
+            worst, top, bottom = drop, peak, low
+        start = stop
+    return Measured(worst).at(top.at).show(to=bottom.at)
 
 
 banks = [
@@ -606,21 +609,31 @@ banks = [
     draw(Bank, "R", geometry=[(0, 0.35, 0), (0.5, 0.35, 0), (0.5, 0.1, 0)]),
     draw(Stream, "S", left=["L"], right=["R"]),
 ]
-EXAMPLES = [Example("Pinch at the end", banks, fails("S", mm(250), at=(0, 0)))]
+EXAMPLES = [Example("Pinch at the end", banks, fails("S", mm(250), at=(0, 0), to=(0.5, 0)).within(mm(0.2)))]
 ```
 
-If the greatest drop takes **less than a meter**, this finds it exactly.
-With room to move either end, a best pair can be chosen at a peak and
-a low, including the ends of the walk. Both are readings.
-At **exactly a meter**, the two ends can slide together on curved pieces
-and the best pair can fall between readings at both ends.
+**A pass covers every drop within a meter.** For any start in the step,
+the peak is at least as wide and the longer stretch contains the whole
+next meter that fits. Its low is at most the width at any possible end
+of the drop, even on a curve. Both stretches stop at the bank's end. This also
+works for a cut last step or a stream shorter than 50 mm. `exact=True`
+keeps a drop just over the limit from rounding down to a pass.
 
-In a [test on 500 random park streams](../tests/test_window_recipes.py)
-the largest miss we saw was **49.3 mm**.
-The loop found 457.9 mm. Trying starts every 5 mm and taking the
-minimum over the next meter found 507.2 mm. Other streams can miss by more.
-On a walk longer than a meter the rule reports a lower bound. It can
-prove a violation. Otherwise it gives `cannot_measure` instead of a pass.
+The rule can also count a drop over as much as 1.05 m or a rise within
+one 50 mm step. Use a smaller step for a tighter check.
+
+On [500 random streams](../tests/test_window_recipes.py), we also tried
+starts every 5 mm and took the minimum over the next meter or to the
+end of the stream, whichever came first. The step rule gave up to
+**46.64 mm more**. In two cases it gave less by under a trillionth
+of a millimeter from floating-point rounding.
+
+On a straight 200 m stream with 400 places evenly spaced on each bank,
+1 m apart across the water, the compiled rule took **204 million steps**
+on the native host. The rule gets 5 billion per map plus 100 million per
+stream. For many long streams, allow more in [`budgets.toml`](many-rules.md#rules)
+or try 125 mm steps if a check reaching 1.125 m suits the rule. That took
+82 million steps on the same stream.
 
 For taper use `width.max_rate()` for the greatest absolute rate and
 `width.rate_at(m(2))` for the signed rate at 2 m. A short noisy edge

@@ -46,7 +46,7 @@ def _check_and_judge(tmp_path: Path, tables: dict[str, object]) -> dict[str, Any
 
     (tmp_path / "map.json").write_text(json.dumps({"crs": "OGC:CRS84", **tables}))
     judged = subprocess.run(
-        [Path(sys.executable).parent / "lox", "judge", "park", "--map", "map.json", "--json"],
+        [Path(sys.executable).parent / "lox", "judge", "park", "--map", "map.json", "--record-passes", "--json"],
         cwd=tmp_path,
         text=True,
         capture_output=True,
@@ -82,21 +82,34 @@ def test_stream_windows(tmp_path: Path) -> None:
         bank("R", (0, 350.2), (10000, 350), (20000, 350), (20500, 100)),
         bank("A", (0, 0), (4000, 0)),
         bank("B", (0, 600), (2000, 450), (4000, 850)),
+        # Less than one step, then a drop just over the limit on a cut last step.
+        bank("C", (0, 0), (40, 0)),
+        bank("D", (40, 0), (40, 100)),
+        bank("E", (0, 0), (320, 0)),
+        bank("F", (0, 300.3), (320, 300.3), (320, 100)),
     ]
     streams = [
         {"id": "S", "left": ["L"], "right": ["R"]},
         {"id": "T", "left": ["A"], "right": ["B"]},
+        {"id": "short", "left": ["C"], "right": ["D"]},
+        {"id": "cut", "left": ["E"], "right": ["F"]},
     ]
     report = _check_and_judge(tmp_path, {"bank": banks, "stream": streams})
-    assert [(gap["key"], gap["reason"]) for gap in report["gaps"]] == [("stream.within/T", "cannot_measure")]
+    assert not report["gaps"]
+    assert {"stream.within/T", "stream.within/short"} <= set(report["passed"])
     findings = {f["key"]: f for f in report["findings"]}
+    cut = findings["stream.within/cut"]
+    assert 200 < cut["measured"] < 200.5
+    assert cut["shown"]["to"]["lon_ndeg"] == position(0, 0, mm(320), mm(0))[0]
     swing = findings["stream.swings/S"]
     assert swing["measured"] == 1
     assert swing["at"]["lon_ndeg"] == 0
     assert swing["shown"]["to"]["lon_ndeg"] == position(0, 0, mm(20500), mm(0))[0]
     pinch = findings["stream.within/S"]
-    assert (pinch["measured"], pinch["bound"]) == (250, "lower")
-    assert position(0, 0, mm(19500), mm(0))[0] <= pinch["at"]["lon_ndeg"] < swing["shown"]["to"]["lon_ndeg"]
+    assert pinch["measured"] == pytest.approx(250, abs=0.2)
+    assert "bound" not in pinch
+    assert pinch["shown"]["to"] == swing["shown"]["to"]
+    assert position(0, 0, mm(19450), mm(0))[0] <= pinch["at"]["lon_ndeg"] < swing["shown"]["to"]["lon_ndeg"]
     # On T the second swing, a widening, is the larger one.
     pulse = findings["stream.swings/T"]
     assert pulse["measured"] == 2
@@ -132,7 +145,10 @@ def test_width_window_against_dense_starts(tmp_path: Path, monkeypatch: pytest.M
                 start = mm(i)
                 low = width.between(start, min(start + m(1), end)).min()
                 dense = max(dense, (width.at(start).value - low.value).count("mm"))
-            largest = max(largest, (dense - found, found, dense))
+            # Clipping the same curve at different offsets can change its
+            # last bits. Allow only a trillionth of a millimetre here.
+            assert found >= dense - 1e-12
+            largest = max(largest, (found - dense, found, dense))
         finally:
             on.close()
-    assert tuple(round(v, 1) for v in largest) == (49.3, 457.9, 507.2)
+    assert tuple(round(v, 2) for v in largest) == (46.64, 1034.59, 987.94)
