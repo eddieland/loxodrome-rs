@@ -64,6 +64,7 @@ pub mod measure;
 pub mod measures;
 pub mod meet;
 pub mod nearby;
+pub mod pin;
 pub mod rows;
 #[cfg(test)]
 mod rows_tests;

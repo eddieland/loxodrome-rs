@@ -99,6 +99,25 @@ work moves less of them.
   libraries. #108 also adds a few lines to `map.rs`, so merge that first
   if it is ready.
 - **P2** follows P1 because both edit `map.rs` and `profile/src/explain.rs`.
+  `engine/src/pin.rs` names the two numbers of a pin, and every function there
+  takes the space. A place and a map know theirs. The reader of rows knows
+  none, so a failed height keeps its vertex until the map writes the pin.
+- Hosts that keep the order of fields show two orders today: longitude first in
+  the pin of a failed height, in the border of a survey and in some places of
+  an explanation, latitude first elsewhere. P2 keeps both.
+- P2 found these outside its files. They still name the numbers of a pin
+  themselves, or read them.
+  - E3: `engine/src/session.rs:994` writes the key inside a segment.
+    `host/src/judging.rs:459` would call a flat pin "place unknown".
+  - E3: `pin::from_row` keeps the numbers as the row has them. On a flat map
+    those are counts and not micrometres. It writes the pin of a failed height
+    and the border of a survey.
+  - E2: `engine/src/map.rs:899` and `:902` list refused positions in `found`,
+    the first with longitude first and the second with latitude first.
+  - E4: `engine/src/example.rs:612` can ask `pin::read`.
+  - T1: `rules/explain/text.py`, `rules/report/data.py` and
+    `rules/report/plan.js` read `lon_ndeg`. T3: `rules/fuzz/compare.py` refuses
+    a pin without it, and `rules/fuzz/example.py` reads and writes it.
 - **P3** makes `crs` a type in the layout. The text `OGC:CRS84` keeps its
   JSON and its digest. A flat frame stores its resolution as whole
   micrometres. The engine still refuses to open a flat schema. This refusal
@@ -210,8 +229,8 @@ needs to, it says so in its pull request and that text goes into Z.
   because the run stamp digests the whole map. T4 tests that and puts the
   origin into the joined report.
 - T4 and T5 both read omitted rows, T4 in a piece and T5 in a kept map.
-  `engine/src/map/omitted.rs:64` checks their coordinates through
-  `check_grid` (`engine/src/map.rs:1552`) while it reads them, before there is
+  `engine/src/map/omitted.rs:67` checks their coordinates through
+  `check_grid` (`engine/src/map.rs:1554`) while it reads them, before there is
   a map to ask, so it says WGS84. Whichever comes first moves the check behind
   the header.
 - **T5** has two formats without room for an origin. The snapshot refuses

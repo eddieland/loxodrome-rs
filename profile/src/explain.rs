@@ -3,12 +3,11 @@
 use std::cell::RefCell;
 
 use loxodrome_engine::frame::LocalFrame;
-use loxodrome_engine::grid::GridPosition;
 use loxodrome_engine::judge::explain as evidence;
 use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::space::Space;
-use loxodrome_engine::{each_word, rows, session};
+use loxodrome_engine::{each_word, pin, rows, session};
 use loxodrome_host::keep::Run;
 use loxodrome_host::{Host, Measures, Rule, State, Watch, open_map, says};
 use serde_json::{Value, json};
@@ -129,14 +128,12 @@ fn inspect(
           if answer["gap"]["reason"] == "outside_coverage"
             && let Ok(map) = serde_json::from_str::<Value>(rows)
             && let Some(kind) = answer["gap"]["about"].as_str()
+            && let Some(space) = session::with(|s| s.map().map(Map::space))
           {
             let covers = &map["covers"];
             let window = covers["kinds"].get(kind).unwrap_or(covers);
             if let Some(border) = window["shell"].as_array() {
-              answer["window"] = border
-                .iter()
-                .map(|p| json!({"lon_ndeg":p[0],"lat_ndeg":p[1]}))
-                .collect();
+              answer["window"] = border.iter().map(|p| pin::from_row(space, p)).collect();
             }
           }
           scene(answer);
@@ -457,7 +454,7 @@ fn scene(answer: &mut Value) {
     let origin = rows.iter().find_map(|&t| map.position(t, 0).ok());
     let space = map.space();
     let frame = origin.map(|at| space.plane(at));
-    answer["origin"] = json!(origin);
+    answer["origin"] = json!(origin.map(|at| pin::write(space, at)));
     answer["things"] = rows
       .into_iter()
       .map(|t| {
@@ -469,7 +466,7 @@ fn scene(answer: &mut Value) {
           .iter()
           .enumerate()
           .map(|(i, &point)| {
-            let mut p = json!(map.position(t, i).ok());
+            let mut p = json!(map.position(t, i).ok().map(|at| pin::write(space, at)));
             p["xy_um"] = json!(frame.map(|f| f.project(point)));
             p
           })
@@ -488,8 +485,8 @@ fn scene(answer: &mut Value) {
 }
 
 fn project(value: &mut Value, space: Space, frame: &LocalFrame) {
-  if let (Some(lat_ndeg), Some(lon_ndeg)) = (value["lat_ndeg"].as_i64(), value["lon_ndeg"].as_i64()) {
-    value["xy_um"] = json!(frame.project(space.place(GridPosition { lat_ndeg, lon_ndeg })));
+  if let Some(at) = pin::read(space, value) {
+    value["xy_um"] = json!(frame.project(space.place(at)));
   } else {
     match value {
       Value::Array(a) => a.iter_mut().for_each(|v| project(v, space, frame)),
