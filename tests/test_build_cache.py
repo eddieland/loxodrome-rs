@@ -480,8 +480,9 @@ def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
 
     shutil.copytree(PARK, tmp_path / PARK)
     shutil.copytree("typescript", tmp_path / "typescript")
-    for path in ("tsconfig.json", "package.json"):
-        shutil.copy(path, tmp_path)
+    shutil.copy("package.json", tmp_path)
+    shutil.copy("tsconfig.json", tmp_path / "strict.json")
+    (tmp_path / "tsconfig.json").write_text('{"extends": "./strict"}')
     (tmp_path / "node_modules").symlink_to(Path("node_modules").resolve())
     schema = PARK / "schema.toml"
     (tmp_path / PARK / "kinds.ts").write_text(printed("typescript", schema))
@@ -494,4 +495,7 @@ def test_typescript_records_project_and_library_inputs(tmp_path: Path) -> None:
     paths = json.loads((tmp_path / "swing_room.imports").read_text())
     assert "example/playground/words.ts" in paths
     assert "typescript/rules.ts" in paths
+    # Its `paths` choose the library.
+    assert "strict.json" in paths
+    assert not any("swing_room" in path and path.endswith(".json") for path in paths)
     assert any(path.endswith("/lib.es5.d.ts") for path in paths)

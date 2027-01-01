@@ -11,7 +11,8 @@ rule=example/playground/rules/swing_room.ts` to choose one file.
 
 The key includes the language, build mode, rule, settings, schema, budgets,
 measurement modules, build recipes, locks, tools and shared crates. Cargo and
-TypeScript list the sources they read, also those outside the folder. The
+TypeScript list the sources they read, also those outside the folder and the
+settings that `tsconfig.json` extends. The
 builder follows the other rules that a Rust rule names. It also takes Cargo's
 merged settings, with those in your home and in the folders above, the `CARGO…` and
 `RUST…` variables, and each variable whose name stands in a Rust source.

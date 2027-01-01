@@ -59,8 +59,8 @@ try {
   const tree = read({ ...project, layout, folder, rule, takes, isCount: limit.of === null, labels: said.labels, place: places });
   writeFileSync(`${out}.said.json`, stdout);
   writeFileSync(`${out}.tree.json`, JSON.stringify(tree));
-  // A helper used only by examples need not appear in the compiled tree.
-  const sources = program.getSourceFileNames();
+  // A helper used only by examples need not appear in the compiled tree. The first settings are written above.
+  const sources = [...program.getSourceFileNames(), ...project.configs().slice(1)];
   writeFileSync(`${out}.imports`, JSON.stringify(sources.map((path) => relative("", path)).sort()));
 } catch (why) {
   if (!(why instanceof Refused)) throw why;
