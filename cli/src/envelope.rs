@@ -174,6 +174,7 @@ fn usual_next(command: &str) -> &'static str {
     "find" | "schema-change" => "lox check .",
     "replay" => "lox report run.lox",
     "layout" => "lox compile .",
+    "json-schema" => "lox layout .",
     "describe" => "lox find .",
     "types" => "lox check .",
     "lox" => "lox init",

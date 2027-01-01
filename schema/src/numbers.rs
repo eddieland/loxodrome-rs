@@ -34,10 +34,10 @@ impl Layout {
 
   /// Numbers of the kinds that a thing of this kind can be.
   pub(crate) fn covers(&self, kind: &str) -> Vec<usize> {
-    let split = |name: &str| self.kinds.values().any(|one| one.is.iter().any(|base| base == name));
-    let tables = self.kinds.keys().filter(|name| !split(name)).enumerate();
-    tables
-      .filter(|(_, name)| self.is(name, kind))
+    self
+      .tables()
+      .enumerate()
+      .filter(|(_, (name, _))| self.is(name, kind))
       .map(|(number, _)| number)
       .collect()
   }

@@ -186,7 +186,7 @@ needs to, it says so in its pull request and that text goes into Z.
 | T3 | Fuzz rules on flat maps | T5 | `engine/src/fuzz.rs`, `engine/src/fuzz/`, `host/src/fuzz.rs`, `rules/fuzz/`, `fuzz_xy` in `python/src/lib.rs` | `docs/fuzz.md` |
 | T4 | Window and cut flat maps | | `engine/src/map/window.rs`, `engine/src/map/window/`, `engine/src/judge/pieces.rs`, `engine/src/judge/pieces/replies.rs`, `host/src/pieces.rs`, `page/pieces.mjs`, `rules/pieces.py` | `docs/coverage.md`, `docs/large-maps.md` |
 | T5 | Keep and pack flat maps | T2 | `engine/src/map/snapshot.rs`, `engine/src/rows/packed.rs`, `host/src/keep.rs`, `host/src/keep/`, `Kept` in `python/src/lib.rs`, `rules/keep.py`, `bench/full_size/packed.py` | `docs/keep.md`, the packed part of `docs/tables.md` |
-| T6 | Show flat maps in the page | | `page/show.mjs`, `rules/describe.py`, `rules/schema_change.py`, `schema/src/rows.rs`, `cli/`, `refuse_flat` in `python/src/lib.rs` | `page/README.md`, `docs/schema-change.md` |
+| T6 | Show flat maps in the page | | `page/show.mjs`, `rules/describe.py`, `rules/schema_change.py`, `schema/src/rows.rs`, `lox json-schema` in `schema/src/json_schema.rs`, `cli/`, `refuse_flat` in `python/src/lib.rs` | `page/README.md`, `docs/schema-change.md`, `docs/json-schema.md` |
 
 - T2, T5 and T3 edit `python/src/lib.rs` and merge in that order. T5 also
   edits `docs/tables.md` after T2. T6 only removes a function from

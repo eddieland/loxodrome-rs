@@ -18,6 +18,7 @@ is already Rust or could be. A folder of compiled rules is what
 | `judge [FOLDER]` | `--map` `--profile` `--jobs` `--packed` `--spill` `--record-passes` `--record-skips` `--keep` | None on compiled rules | Rule: type check, Ruff, import, declaration |
 | `replay FILE` | `--jobs` | None | |
 | `layout FOLDER` | | None | |
+| `json-schema FOLDER` | | None | |
 | `describe FOLDER` | | None | Today it imports the generated `kinds.py` |
 | `types FOLDER` | | None | As `describe` |
 | `report [FOLDER or RUN.lox]` | `--map` `--profile` `--report` `--record-passes` `--record-skips` `--time` `--out` `--to` `--address` `--title` `--artifact` `--allow-http` `--dry-run` | None on `rules/*.wasm` and kept runs | Rule. Publishing also needs the `louvre` extra |
@@ -58,8 +59,9 @@ The interpreter on examples is a deliberate second opinion. It stays.
 
 1. **This page.**
 2. **The frame and four kinds of work**: `judge` on compiled rules,
-   `replay`, `completion`, and the schema with `layout`, `describe` and
-   `types`. There is no `lox schema`, so the last three stand for it.
+   `replay`, `completion`, and the schema with `layout`, `json-schema`,
+   `describe` and `types`. There is no `lox schema`, so the last four stand
+   for it.
 3. **`report` and `explain`** of compiled rules and kept runs, then
    `schema-change` and `find` on compiled rules, which read the same modules.
 4. **A cache of compiled modules** in `host/`, for both commands.
@@ -81,9 +83,9 @@ target/debug/lox-rs judge target/built --map example/data/playground.json --text
 ```
 
 `judge`, `explain`, `report`, `find` and `schema-change` with all their
-options, `replay`, `layout`, `describe`, `types`, `completion` and `help`.
-`report` writes the file and leaves publishing to `lox`. The rest names the
-Python command.
+options, `replay`, `layout`, `json-schema`, `describe`, `types`,
+`completion` and `help`. `report` writes the file and leaves publishing to
+`lox`. The rest names the Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
 the wheel uses. `judging::outcome` gives the report and the exit code before
@@ -112,9 +114,9 @@ exit code.
   and on damaged files.
 - Slopes, areas and heights in [`tests/test_rust_units.py`](../tests/test_rust_units.py),
   on every map of the park, and `schema-change` to other units of a slope.
-- `layout`, `describe` and `types` on six schemas.
-- A flat frame, which nothing opens yet, in `judge`, `replay`, `describe`, `types`,
-  `explain`, `find`, `report` and `schema-change`, and in a kept run.
+- `layout`, `json-schema`, `describe` and `types` on six schemas.
+- A flat frame, which nothing opens yet, in `judge`, `replay`, `json-schema`,
+  `describe`, `types`, `explain`, `find`, `report` and `schema-change`, and in a kept run.
 - Rules of module format 4 in [`tests/test_rust_verdicts.py`](../tests/test_rust_verdicts.py),
   which pass, fail with a reason or skip without a number, judge pairs and
   round to a step, with `--record-skips` in the report, its pages and `replay`.
