@@ -253,7 +253,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       };
       let _ = writeln!(
         out,
-        "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
+        "\n  /// {}\n  #[track_caller]\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
         one.comment()
       );
       continue;

@@ -123,7 +123,7 @@ def missing_npm(version: str) -> bool:
 
 
 def missing_crates() -> dict[str, bool]:
-    """Check both manifest guards before allowing either upload. Rules has its own version."""
+    """Check both manifest guards before allowing either upload."""
     metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"])
     packages = {p["name"]: p for p in json.loads(metadata)["packages"]}
     missing = {}
