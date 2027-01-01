@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::pieces::Inputs;
 use crate::rule::Unit;
-use crate::schema::{Crs, Property, Schema};
+use crate::schema::{Property, Schema};
 use crate::session::Session;
 use crate::space::Space;
 
@@ -91,8 +91,7 @@ const GROUP: usize = 3 + OFFSETS.len();
 
 /// One stream shared by both versions of a rule.
 pub struct Generator {
-  schema: std::sync::Arc<Schema>,
-  space: Space,
+  schema: Schema,
   kinds: BTreeSet<u8>,
   judged: BTreeSet<u8>,
   edges: Vec<Edge>,
@@ -118,13 +117,8 @@ impl Generator {
   /// # Errors
   /// Returns a schema error for an unknown kind or a missing declaration.
   pub fn new(schema: Schema, modules: &[(&Value, &Inputs)]) -> Result<Self, String> {
-    if matches!(schema.crs, Crs::Flat { .. }) {
-      return Err(Crs::NOT_BUILT.into());
-    }
-    let map = crate::map::Map::new(schema)?;
     let mut result = Self {
-      space: map.space(),
-      schema: map.schema.clone(),
+      schema,
       kinds: BTreeSet::new(),
       judged: BTreeSet::new(),
       edges: Vec::new(),
@@ -808,18 +802,21 @@ impl Case<'_> {
         _ => vec![[0.0, y], [span, y]],
       },
     };
-    // Scale the shape together, also checking from its first vertex.
-    let space = self.generator.space;
-    let mut extent = space.drawing_extent_m();
+    // An offset is measured from the origin. The schema measures from the
+    // first vertex, by chord. At 20 km the chord can be about 25 mm
+    // longer than its projection. Leave room for that and grid rounding,
+    // and scale the entire shape together to preserve its angles.
+    const PLAN_M: f64 = Space::MAX_EXTENT_M - 0.1;
+    let mut extent = PLAN_M;
     for &[x, y] in &xy {
       extent = extent.max(x.hypot(y)).max((x - xy[0][0]).hypot(y - xy[0][1]));
     }
-    let scale = space.drawing_extent_m() / extent;
-    let lon = if i % 8 == 6 { space.eastern_edge_deg() } else { 0.0 };
+    let scale = PLAN_M / extent;
+    let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
     let mut path = Vec::new();
     for (at, pair) in xy.into_iter().enumerate() {
-      let pos = space
-        .offset(0., lon, 0., pair.map(|v| v * scale))
+      let pos = Space::WGS84
+        .offset(0.0, lon, 0.0, pair.map(|v| v * scale))
         .expect("bounded drawing");
       let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
       if p.datum.is_some() {

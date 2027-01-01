@@ -74,16 +74,6 @@ fn work_back_from_the_limit_without_moving_its_literal_site() {
 }
 
 #[test]
-fn a_flat_layout_cannot_supply_geographic_fuzz_drawings() {
-  let mut layout = schema();
-  layout.crs = crate::schema::Crs::Flat {
-    flat: "mower".into(),
-    resolution_um: 1000,
-  };
-  assert!(Generator::new(layout, &[]).is_err_and(|why| why.contains(crate::schema::Crs::NOT_BUILT)));
-}
-
-#[test]
 fn targets_leave_the_settings_and_literal_schedule_in_place() {
   let build = |sites| generator(0, json!({"rule":{"limit":{"value":0}},"literals":sites}));
   let raw: Vec<_> = (20..30).map(|n| literal(f64::from(n), "count", "", 1.)).collect();

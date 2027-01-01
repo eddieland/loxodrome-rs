@@ -254,12 +254,12 @@ impl Scenario<'_> {
         let anchor = &mut data[table(kind)];
         for p in g.schema.of(kind).filter(|p| p.holds == "point") {
           if let Some(d) = close {
-            anchor[2][&p.name] = point(g.space, 0.0, distance);
-            anchor[0][&p.name] = point(g.space, 0.0, d);
+            anchor[2][&p.name] = point(0.0, distance);
+            anchor[0][&p.name] = point(0.0, d);
           } else {
-            anchor[0][&p.name] = point(g.space, 0.0, distance);
+            anchor[0][&p.name] = point(0.0, distance);
           }
-          anchor[1][&p.name] = point(g.space, if unlinked { distance + 10.0 } else { 0.0 }, 0.0);
+          anchor[1][&p.name] = point(if unlinked { distance + 10.0 } else { 0.0 }, 0.0);
         }
         if unlinked {
           let other = anchor[1]["id"].clone();
@@ -290,8 +290,8 @@ fn link(p: &Property, id: &Value) -> Value {
 
 const BEND: [(i32, i32); 6] = [(1, -1), (1, 0), (1, 1), (3, 1), (3, 0), (3, -1)];
 
-fn point(space: Space, x: f64, y: f64) -> Value {
-  let pos = space.offset(0.0, 0.0, 0.0, [x, y]).expect("small drawing");
+fn point(x: f64, y: f64) -> Value {
+  let pos = Space::WGS84.offset(0.0, 0.0, 0.0, [x, y]).expect("small drawing");
   json!([pos.lon_ndeg, pos.lat_ndeg])
 }
 
@@ -299,7 +299,7 @@ fn line(g: &Generator, p: &Property, path: &[(i32, i32)], height: Option<f64>, r
   path
     .iter()
     .map(|&(x, y)| {
-      let mut pos = point(g.space, f64::from(x), f64::from(y));
+      let mut pos = point(f64::from(x), f64::from(y));
       if p.datum.is_some() {
         let factor = g.schema.quantities["Length"][p.unit.as_deref().expect("survey unit")];
         let z = if height.is_none() && p.holds == "line_maybe_z" {
