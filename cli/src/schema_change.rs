@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::envelope::{Answer, problem};
 use crate::explain::{limits, list};
-use crate::files::{Files, named};
+use crate::files::{Files, module_id, named};
 use crate::folder::join;
 use crate::format::{Format, Mode};
 use crate::schemas::{Schema, is_drawing, possible, rules, sections, selectors, text};
@@ -44,21 +44,19 @@ pub fn run(given: &ArgMatches, format: &Format) -> Result<Done, Failure> {
   let mut found = Vec::new();
   if std::path::Path::new(&old).is_dir() {
     let files = Files::of(&old)?;
-    found = sections(&before.schema, &rules(&old, &files)?, &[], false)?;
-    let id = |section: &Value| text(&section["rule"]["id"]).to_owned();
-    let searched: Vec<_> = found
-      .iter()
-      .map(|(file, section)| (file.clone(), id(section)))
-      .collect();
-    let left = files.unseen(&searched, None, false);
+    let modules = rules(&old, &files)?;
+    // A rule that nobody looked at could be the one that the change breaks. A
+    // module without an id is no answer.
+    let said = modules.iter().filter_map(|file| Some((file.clone(), module_id(file)?)));
+    let left = files.unseen(&said.collect::<Vec<_>>(), None, false);
     if !left.is_empty() {
-      // A rule that nobody looked at could be the one that the change breaks.
       let why = format!(
         "Cannot tell whether {old} fits the new schema without {}. {MEND}",
         named(&left)
       );
       return Err(why.into());
     }
+    found = sections(&before.schema, &modules, &[], false)?;
   }
   let mut reports = Vec::new();
   for (_, section) in found {

@@ -198,20 +198,26 @@ def test_tell_both_sides_to_update_an_optional_measurement(tmp_path: Path) -> No
 def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     old = park(tmp_path, "net_tested")
     # An old build takes precedence over a source with its id beside it, and nobody imports that.
-    (old / "rules/net_tested.py").write_text('raise AssertionError("net.tested")')
+    source = "from loxodrome.rules import rule\n\nraise AssertionError\n\n\n@rule('net.tested')\ndef never(): ...\n"
+    (old / "rules/net_tested.py").write_text(source)
     shutil.copyfile(PARK / "rules/net_tested.toml", old / "rules/net_tested.toml")
     schema = old / "schema.toml"
     edit = schema.read_text() + '\n[kind.Lamp]\nabout = "A light."\n'
     assert compare(old, edit)["net.tested"]["status"] == "FITS"
     # It cannot tell whether these are rules that the change breaks.
     source = old / "rules/net_tested.py"
-    source.write_text('raise AssertionError("another.rule")')
-    assert "net_tested.py (not loaded)" in command(old, schema, status=2)
+    good = source.read_text()
+    source.write_text(good.replace("net.tested", "net.other"))
+    assert "net_tested.py (net.other)" in command(old, schema, status=2)
+    # An error that only speaks of the rule is none.
     source.write_text('raise AssertionError("net.tested")')
+    assert "net_tested.py (not loaded)" in command(old, schema, status=2)
+    source.write_text(good)
     for name, why in (("gone.py", "cannot be read"), ("gone.ts", "cannot be read"), ("new.ts", "not compiled")):
         file = old / "rules" / name
         file.write_text("") if why == "not compiled" else file.symlink_to("nowhere")
-        assert f"{name} ({why})" in command(old, schema, status=2)
+        said = command(old, schema, status=2)
+        assert f"{name} ({why})" in said or ("Cannot read" in said and name in said and why == "cannot be read")
         file.unlink()
     command(old, schema, status=0)
     layout = printed("layout", tmp_path / "new/schema.toml")

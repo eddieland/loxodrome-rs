@@ -312,3 +312,87 @@ def test_the_text_names_them_too(built: dict[str, tuple[str, bytes]], tmp_path: 
             for program in (LOX, RUST)
         )
         assert lox.stdout == rust.stdout and "Left out: place/rules/b.rs (not compiled)" in lox.stdout
+
+
+#: How Python can write the id bin.fill, with what stands above the rule.
+SPELLINGS = {
+    "double quotes": ('"bin.fill"', ""),
+    "single quotes": ("'bin.fill'", ""),
+    "three quotes": ("'''bin.fill'''", ""),
+    "parts": ("('bin.' \"fill\")", ""),
+    "by name": ("id='bin.fill'", ""),
+    "constant": ("ID", "ID = 'bin.fill'\n"),
+    "constant with a type": ("ID", "ID: str = 'bin.fill'\n"),
+    "constant of another file": ("ID", "from place.names import ID\n"),
+}
+#: These do not build. That the module is the one of this source is plain all the same.
+UNBUILT = {"below another line": ("'bin.fill'", "print('Hello')\n"), "above another body": ("'bin.fill'", "")}
+
+
+@pytest.mark.parametrize("spelling", [*SPELLINGS, *UNBUILT, "another id"])
+def test_a_source_has_the_id_that_python_reads(
+    built: dict[str, tuple[str, bytes]], tmp_path: Path, spelling: str
+) -> None:
+    """A module answers for the source beside it, however the source spells the id, and for no other rule."""
+    _place(tmp_path, ("module", "module gone"), built)
+    rules = tmp_path / "place/rules"
+    (rules / "b.wasm").unlink()
+    (tmp_path / "place/names.py").write_text("ID = 'bin.fill'\n")
+    # The text of the old id proves nothing, in a comment or elsewhere.
+    word, above = (SPELLINGS | UNBUILT).get(spelling, ('"bin.full"', '# It was "bin.fill" before.\n'))
+    source = built["fill a"][0].replace('"bin.fill"', word).replace("\n@rule", f"{above}\n\n@rule")
+    if spelling == "above another body":
+        source = source.replace("    return ", "    with open('x') as x:\n        pass\n    return ")
+    (rules / "a.py").write_text(source)
+    for command in ("schema-change", "find"):
+        said = []
+        for program in (LOX, RUST):
+            line = [program, *LINES[command][:-1]]
+            done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+            said.append((done.returncode, done.stdout, done.stderr))
+        assert said[0] == said[1], command
+        status, out, err = said[0]
+        if spelling == "another id":
+            assert (status == 2) == (command == "schema-change") and "place/rules/a.py (bin.full)" in out + err
+        else:
+            assert status == 0 and "a.py" not in out + err, (command, out, err)
+    if spelling in SPELLINGS:
+        # And lox takes every spelling for a rule.
+        (rules / "a.wasm").unlink()
+        line = [LOX, "--json", *LINES["judge"]]
+        done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+        assert done.returncode == 0 and [*json.loads(done.stdout)["builds"]] == ["bin.fill"], done.stderr
+
+
+def test_schema_change_lists_before_it_builds(built: dict[str, tuple[str, bytes]], tmp_path: Path) -> None:
+    """A build of a large folder takes minutes, and the list already has the answer."""
+    _place(tmp_path, ("source", "typescript"), built)
+    source = tmp_path / "place/rules/a.py"
+    source.write_text(source.read_text().replace("bin.level", "bin.levels"))
+    line = [LOX, *LINES["schema-change"]]
+    done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+    assert done.returncode == 2 and "without place/rules/b.ts (not compiled)" in done.stderr
+    assert "could not build" not in done.stderr
+    (tmp_path / "place/rules/b.ts").unlink()
+    done = subprocess.run(line, cwd=tmp_path, env=_env(), capture_output=True, text=True, timeout=100)
+    assert done.returncode == 2 and "could not build place/rules/a.py" in done.stderr
+
+
+def test_a_report_sets_aside_what_judge_does(built: dict[str, tuple[str, bytes]], tmp_path: Path) -> None:
+    """The same exit code and the same words, and the report of judge fits the page."""
+    for at, kind in enumerate(("broken source", "source gone", "source folder", "source")):
+        root = tmp_path / str(at)
+        _place(root, (kind, "other source"), built)
+        said = []
+        for command in ("judge", "report"):
+            line = [LOX, "--json", *LINES[command]]
+            done = subprocess.run(line, cwd=root, env=_env(), capture_output=True, text=True, timeout=100)
+            said.append((done.returncode, json.loads(done.stdout)["stopped"]))
+        assert said[0] == said[1] and said[0][0] == (4 if kind == "source" else 1), (kind, said)
+        line = [LOX, *LINES["judge"][:-1], "--json"]
+        (root / "run.json").write_text(
+            subprocess.run(line, cwd=root, env=_env(), capture_output=True, text=True).stdout
+        )
+        line = [LOX, *LINES["report"], "--report", "run.json"]
+        done = subprocess.run(line, cwd=root, env=_env(), capture_output=True, text=True, timeout=100)
+        assert done.returncode == said[0][0], done.stderr
