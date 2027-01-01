@@ -435,7 +435,7 @@ impl Map {
               .as_ref()
               .filter(|m| m.kind == self.kind(thing))?
           };
-          let original = id.get(usize::from(meta.prefix_bytes)..)?;
+          let original = meta.original(id)?;
           Some(json!({"kind":self.schema.table(meta.kind), "id":original, "integer":meta.integer}))
         };
         let mut sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();

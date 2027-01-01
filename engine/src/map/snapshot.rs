@@ -102,14 +102,6 @@ fn check_size(schema: &Schema, tables: impl Iterator<Item = (u8, usize)>) -> Res
   Ok(())
 }
 
-fn valid_source(id: &str, source: TableId) -> bool {
-  let Some(value) = id.get(usize::from(source.prefix_bytes)..) else {
-    return false;
-  };
-  let digits = value.strip_prefix('-').unwrap_or(value);
-  !source.integer || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-}
-
 fn valid_finding(item: &Value) -> bool {
   item["key"].is_string()
     && item["rule"].as_str().is_some_and(|name| name.starts_with("schema."))
@@ -320,7 +312,7 @@ impl Map {
           source.kind != row.kind
             || row.finding["subjects"][0]
               .as_str()
-              .is_some_and(|id| !valid_source(id, source))
+              .is_some_and(|id| source.original(id).is_none())
         })
         || row.links.keys().any(|&n| {
           !kind
@@ -353,7 +345,7 @@ impl Map {
       map.table_ids.resize(count, None);
       for (id, meta) in sources {
         let t = map.ids.find(&id).ok_or("Unknown table id in the kept map.")?;
-        if meta.kind as usize >= map.layout.len() || !valid_source(&id, meta) {
+        if meta.kind as usize >= map.layout.len() || meta.original(&id).is_none() {
           return Err("Invalid source in the kept map.".into());
         }
         map.table_ids[t as usize] = Some(meta);
