@@ -258,11 +258,14 @@ with open("running", "w") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     Path("reference.pid").write_text(str(os.getpid()))
     time.sleep(30)
+    Path("reference.pid").write_text("not interrupted")
 """)
     marker = folder / "reference.pid"
     marker.unlink(missing_ok=True)
+    # The reference ends by itself long before these, so waiting for the command needs no limit here.
+    limits = ["--seconds", "3600", "--reference-seconds", "3600"]
     with subprocess.Popen(
-        [LOX, "fuzz", "rules/fruit.py", "--against", f"{mode}:{sys.executable} find.py"],
+        [LOX, "fuzz", "rules/fruit.py", "--against", f"{mode}:{sys.executable} find.py", *limits],
         cwd=folder,
         env=dict(os.environ, TMPDIR=str(folder)),
         stdout=subprocess.DEVNULL,
@@ -271,13 +274,13 @@ with open("running", "w") as lock:
     ) as process:
         reference = None
         try:
-            deadline = monotonic() + 5
-            while (not marker.exists() or not marker.stat().st_size) and monotonic() < deadline:
+            while not marker.exists() or not marker.stat().st_size:
+                assert process.poll() is None, "reference did not start"
                 sleep(0.01)
-            assert marker.exists(), "reference did not start"
             reference = int(marker.read_text())
             process.send_signal(signal.SIGINT)
-            assert process.wait(timeout=5) in (-signal.SIGINT, 130)
+            assert process.wait() in (-signal.SIGINT, 130)
+            assert marker.read_text() == str(reference)
             if sys.platform == "linux":
                 with pytest.raises(ProcessLookupError):
                     os.kill(reference, 0)

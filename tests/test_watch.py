@@ -466,15 +466,13 @@ def test_interrupt_build(tmp_path: Path) -> None:
     (tmp_path / RULE).write_text(
         'import os, time\nfrom pathlib import Path\nPath("worker").write_text(str(os.getpid()))\ntime.sleep(60)\n'
     )
-    with watching(tmp_path):
-        for _ in range(200):
-            files = list((tmp_path / "scratch").glob("lox_watch_*/source/worker"))
-            if files and files[0].stat().st_size:
-                pid = int(files[0].read_text())
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("did not start the private build")
+    with watching(tmp_path) as answer:
+        started = (tmp_path / "scratch").glob
+        while not any(file.stat().st_size for file in started("lox_watch_*/source/worker")):
+            # The first answer needs the build, so an answer now means that it never ran.
+            assert not select.select([answer.fd], [], [], 0.05)[0], "did not start the private build"
+        [worker] = started("lox_watch_*/source/worker")
+        pid = int(worker.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
