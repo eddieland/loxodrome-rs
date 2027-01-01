@@ -4,6 +4,9 @@
 //! required height. As for other measurements, using numbers from another
 //! judgement or exhausting the engine's storage stops the rule.
 
+mod swings;
+pub use swings::ProfileSwing;
+
 use crate::measure::{Passed, measured};
 use crate::{Known, Length, Line, NoVerdict, Place, Value, core};
 

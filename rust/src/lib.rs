@@ -155,7 +155,7 @@ mod order;
 mod quantity;
 mod rule;
 
-pub use along::{Profile, Reading, Side, WithSurvey, height_above, heights, nearest_gap, paired_gap};
+pub use along::{Profile, ProfileSwing, Reading, Side, WithSurvey, height_above, heights, nearest_gap, paired_gap};
 pub use answer::{Judge, Judged, Measured, checked_round, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
