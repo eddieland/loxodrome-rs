@@ -5,7 +5,8 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
 
-use loxodrome_host::{Budgets, Measures, budgets_given};
+use loxodrome_host::command::budgets_given;
+use loxodrome_host::{Budgets, Measures};
 use serde_json::{Value, json};
 
 use crate::set::Failed;

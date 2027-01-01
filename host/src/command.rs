@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::Budgets;
 use crate::judging::{Form, Request, Scratch, Spill, judged, text, workers};
 use crate::trying::{Coverage, inspect};
 
@@ -118,6 +119,31 @@ pub fn request(given: Vec<String>) -> Result<Request, String> {
     modules: files.collect(),
     ..asked
   })
+}
+
+/// Remove the first `--budgets` and its file name, even on failure.
+/// An absent option gives an empty map.
+///
+/// # Errors
+/// The argument is missing or fails the file check. Reading the file
+/// can also fail as in [`budgets`](../../loxodrome_schema/fn.budgets.html).
+pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
+  let file = value_given(given, "--budgets")?;
+  file.map_or_else(
+    || Ok(Budgets::new()),
+    |file| loxodrome_schema::budgets(&existing(file)?),
+  )
+}
+
+pub(crate) fn value_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, String> {
+  let Some(at) = given.iter().position(|one| one == option) else {
+    return Ok(None);
+  };
+  let mut both = given.drain(at..(at + 2).min(given.len())).skip(1);
+  let value = both.next();
+  value
+    .map(Some)
+    .ok_or_else(|| format!("{option} needs something after it"))
 }
 
 fn existing(file: String) -> Result<String, String> {
@@ -310,6 +336,25 @@ mod tests {
     );
     assert!(refused(&["--budgets", &file]).starts_with(&format!("{file}: ")));
     assert!(refused(&[]).starts_with("usage: lox-judge ") && refused(&["park.json"]) == refused(&[]));
+  }
+
+  #[test]
+  fn budgets_leave_the_other_words() {
+    let taken = |words: &[&str]| {
+      let mut words: Vec<_> = words.iter().map(|&word| word.to_owned()).collect();
+      (budgets_given(&mut words), words)
+    };
+    let file = format!("{PARK}/budgets.toml");
+    assert_eq!(taken(&["a", "b"]), (Ok(Budgets::new()), vec!["a".into(), "b".into()]));
+    let all = loxodrome_schema::budgets(&file);
+    assert_eq!(
+      taken(&["a", "--budgets", &file, "b"]),
+      (all, vec!["a".into(), "b".into()])
+    );
+    let why = "--budgets needs something after it".to_owned();
+    assert_eq!(taken(&["a", "--budgets"]), (Err(why), vec!["a".into()]));
+    let why = format!("there is no file {PARK}");
+    assert_eq!(taken(&["--budgets", PARK, "b"]), (Err(why), vec!["b".into()]));
   }
 
   #[test]

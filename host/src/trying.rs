@@ -19,8 +19,9 @@ use serde_json::{Value, json};
 #[cfg(test)]
 mod takings_tests;
 
+use crate::command::budgets_given;
 use crate::running::STEP_HINT;
-use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, rule_section};
+use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, open_map, rule_section};
 
 /// How many findings the text lists. As JSON, all are there.
 const LISTED: usize = 20;

@@ -89,8 +89,10 @@ options, `replay`, `layout`, `json-schema`, `describe`, `types`,
 `lox`. The rest goes to the Python command.
 
 `judge`, `replay` and the reader of kept runs are the code of `host/` that
-the wheel uses. `judging::outcome` gives the report and the exit code before
-anything is printed, for both. The page and the row types of a schema are
+the wheel uses. `judging::outcome` takes a `Request` and gives the report and
+the exit code before anything is printed, for both. `lox-rs` fills the request
+from its own options. Only `lox-judge` and the Python entry have words for it,
+which [`host/src/command.rs`](../host/src/command.rs) reads. The page and the row types of a schema are
 written from the layout in [`schema/src/rows.rs`](../schema/src/rows.rs).
 `explain`, `find` and `schema-change` ask `loxodrome-profile` for the same
 facts about a module as Python does. The style of an explanation and the
