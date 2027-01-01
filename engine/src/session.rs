@@ -398,7 +398,7 @@ impl Session {
     for (batch, offset) in batches.iter().zip(offsets) {
       map.add_checked(batch, offset);
     }
-    map.connect_tables();
+    map.connect();
     Ok(map)
   }
 

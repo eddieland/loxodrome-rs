@@ -116,6 +116,27 @@ unknown heights, repeated and empty links, touching and crossing shapes, endpoin
 For a band it tries equality and both neighbours of **each** end, including shared values and local exceptions.
 A selector written as `false` on an optional link or choice gets an explicit `null`. A missing field stays unknown.
 
+### How a comparison becomes a drawing
+
+Rebuild Python and TypeScript rules to include comparison targets in `lox.literals`.
+Fuzz can work back through addition, subtraction, multiplication and division by a
+constant. It follows a local reading only when the name has one plain assignment
+outside loops and branches. Reusing that name in a tuple, loop or comprehension
+also rules it out. Rust rules still guide drawings through their settings.
+
+For `chute.length().count("mm") / 10 < 80`, the source number is 80 and its
+`target` in JSON is 800 mm with a step of 10 mm. Fuzz keeps the ordinary probes
+for 10 and 80. In the five maps for 80, it aims the second row, when present,
+at 805, 795, 810, 790 and 800 mm. A survey on that row tries the length as a
+height at both ends. The coordinate grid and survey unit can prevent an exact match.
+
+Each distinct source number gets its own turns within the map budget. Comparisons
+that convert the same number in different ways share its five probes across both
+versions. No settings or source probes move to later maps.
+
+For `area(pit) < m2(30)`, a rectangle one metre high needs a width of 30 m.
+The same area is 3,000 dm².
+
 Plain numbers guide numeric fields and small populations. They also guide distances in millimetres
 because a rule can compare `distance.count("mm") < 300` with a plain number. Fuzz tries the boundary
 and its neighbours. Lengths keep their units, shares guide slopes and names ending in `_um` or

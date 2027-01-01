@@ -27,7 +27,7 @@ is already Rust or could be. A folder of compiled rules is what
 | `shadow ACTIVE CANDIDATE` | `--map` `--html` | Rule | Each side builds its sources in an interpreter of its own |
 | `schema-change OLD NEW` | | None on `rules/*.wasm` | Rule |
 | `init [FOLDER]` | | None | It writes a Python rule |
-| `completion SHELL` | | None | Rule ids and keys come from a Python helper today |
+| `completion SHELL` | | None | |
 | `help [COMMAND]`, `--help`, `--version` | | None | |
 | `check FOLDER [RULE…]` | | Rule | Runs the examples in the interpreter |
 | `said FOLDER RULE` | | Rule | A module carries the same text, with the settings filled in |
@@ -51,7 +51,8 @@ is already Rust or could be. A folder of compiled rules is what
 | Types of the rows, and the page of a schema | `describe.py`, from imported classes | `schema/` has the same facts in its layout |
 | Shape of a schema | `schema.py` reads `kinds.py` again | `schema/src/layout.rs` |
 | Examples | `check.py` in the interpreter | `engine/src/example.rs` |
-| Usage, help and completion | argparse tables, `completion.py` | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
+| Completion of names and keys | `completion.py` | `cli/src/complete.rs` |
+| Usage and help | argparse tables | `lox-judge`, `lox-try`, `lox-profile`, `lox-schema`, `lox-compile`, each by hand |
 
 The interpreter on examples is a deliberate second opinion. It stays.
 
@@ -64,11 +65,13 @@ The interpreter on examples is a deliberate second opinion. It stays.
    for it.
 3. **`report` and `explain`** of compiled rules and kept runs, then
    `schema-change` and `find` on compiled rules, which read the same modules.
-4. **A prototype that starts Python** for a rule in Python, measured. It
+4. **A cache of compiled modules** in `host/`, for both commands.
+5. **Completion** of rule ids, columns and finding keys.
+6. **A prototype that starts Python** for a rule in Python, measured. It
    changes nothing that a person sees.
 
-`check`, `said`, `compile`, `try`, `watch`, `profile`, `fuzz` and `upgrade`
-wait for step 4. Until then `lox-rs` names the Python command and exits 2.
+`init`, `check`, `said`, `compile`, `try`, `watch`, `profile`, `shadow`, `fuzz` and
+`upgrade` wait for step 6. Until then `lox-rs` names the Python command and exits 2.
 
 ## What works now
 
@@ -120,6 +123,9 @@ exit code.
   round to a step, with `--record-skips` in the report, its pages and `replay`.
   Also `explain`, `report`, `find` and `schema-change` on them, and the page of
   a kept run or a saved report that recorded skips or did not.
+- Completion of commands, options, kinds, columns, profiles and finding keys,
+  and pressing Tab in bash and zsh in a real terminal. fish is asked what it
+  would offer.
 - Every finding and gap of the starter written out by hand, because a fault in
   the host would give the same wrong bytes twice.
 
@@ -129,7 +135,7 @@ sort in an unusual way and rules that share an id. It also makes command lines
 at random and compares how they end. `LOX_FOLDERS=400` runs more of them than
 the 24 of each kind in CI.
 
-[`tests/test_rust_left.py`](../tests/test_rust_left.py) puts each pair of 31
+[`tests/test_rust_left.py`](../tests/test_rust_left.py) puts each pair of 33
 kinds of entries into a folder, such as a source without its module, an old
 module and a link to nothing. For `judge`, `report`, `find` and `explain` in
 both programs it asks one question: is every file either judged or named, and
@@ -171,8 +177,11 @@ every other case the Python code is right.
 | A line on stderr | "Ruff may rewrite …" | nothing | Nothing is rewritten |
 | `source` in `builds` | Digest of the rule file | left out | A module does not carry it. `lox report FOLDER --report run.json` refuses such a report with the sources, as another build, and takes it with a folder that has `schema.toml` and the modules in `rules/`. The folder from `lox compile --out` has `schema.json` instead, so there only `lox-rs report` works |
 | Path of a module in `stopped` | `target/try/FOLDER/x.wasm`, or `FOLDER/rules/x.py` for two rules with one id | `FOLDER/rules/x.wasm` | It is judged where it lies |
-| Help, usage errors, completion scripts | argparse and `completion.py` | clap | They follow from one declaration. In the envelope only `message` differs |
-| Completion of rule ids, columns and finding keys | yes | no | The script is static. It needs a helper that reads modules and reports |
+| Help and usage errors | argparse | clap | They follow from one declaration. In the envelope only `message` differs |
+| Completion of `explain` without a run or report nearby | nothing | the ids of the compiled rules, as `post.near/` | A module says its id, so nothing has to be judged first |
+| Completion in bash after `:`, `=` or `@` | only `:` in `find` | all three | Bash cuts a word there, and the key of a pair has an `@` |
+| Completed words in bash | file names are quoted | all are | Each stays one word for the shell |
+| Completion of a damaged kept run | its keys if the JSON can be read | nothing | The digest of the report is checked |
 | On Python 3.12.3, an unclear short form after `--help` | refused with exit 2 | accepted | Its argparse does it. Python 3.12.13 and 3.13.18 accept it, and then nothing differs |
 | `lox-rs --version` | `lox 0.2.0` | `lox-rs 0.2.0` | So that nobody confuses the two. The envelope is the same |
 | `--make` | hidden, builds other languages in the checkout | refused with exit 2 | It is for the Makefile, and here is nothing to build |
@@ -228,8 +237,28 @@ is the start of Python. `find` in Python has its cache there.
 warm cache of mypy here, and reuses the modules that it built. Nearly all of
 the 530 ms is the setup in the host: Wasmtime compiles 40 modules and each
 rule runs its examples. The map itself takes 4 ms, so more workers do not
-help. A cache of compiled modules or a parallel setup would help both
-commands, and belongs in `host/`.
+help. With the [cache](#the-cache-of-compiled-modules) the second run is
+faster:
+
+| Off → full | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| `judge` the park | 1,327 → 885 | 573 → 197 |
+| `replay` | 667 → 320 | 753 → 208 |
+| `explain` a key of the map | 291 → 165 | 177 → 24 |
+| `explain` a key of the kept run | 373 → 130 | 180 → 26 |
+| `report` of the kept run | 688 → 311 | 566 → 223 |
+
+These were measured later, on the same machine with more noise.
+What is left in `lox-rs` is to start the modules and run their examples.
+
+One press of Tab, measured the same way:
+
+| Offers | `lox` | `lox-rs` |
+| --- | ---: | ---: |
+| Commands and options | 18 | 2 |
+| Columns of the park | 54 | 5 |
+| Keys of a kept run | 50 | 3 |
+| Rules of a flat build, 40 modules | | 8 |
 
 | Build | Size | With gzip |
 | --- | ---: | ---: |
@@ -243,6 +272,78 @@ Before `explain`, `report`, `find` and `schema-change` the three were 23.1,
 with Wasmtime is the rest. The native part of the wheel is 30.1 MB here. clap
 has only the features `std`, `help`, `usage`, `error-context` and
 `suggestions`.
+
+## The cache of compiled modules
+
+`judge`, `replay`, `explain` and `report` of both commands keep the native
+code that Wasmtime makes of each module. The code is in
+[`host/src/cache.rs`](../host/src/cache.rs). The 40 rules and the
+measurements of the park are 41 entries with 1.3 MB.
+
+| | |
+| --- | --- |
+| Folder | `~/.cache/loxodrome/modules`, or under `XDG_CACHE_HOME`, or `~/Library/Caches/loxodrome/modules` on macOS |
+| Another folder | `LOX_MODULE_CACHE=/full/path`. A relative path counts as off, since a project could supply such a folder |
+| Off | `LOX_MODULE_CACHE=off` |
+| Clear | Delete the folder at any time |
+| Size | 64 MiB at most. Then the entries that were not used for longest go |
+| Files of yours in it | Neither removed nor counted. An entry is a private file named by 16 hex digits and `.lox` that begins with `LOXCODE1`. Left over from a process that was stopped is a private `<16 hex digits>.<process>-<number>.part` older than an hour |
+| Windows | No cache yet. The check of the owner is written for Unix |
+
+**No stale module.** An entry holds the whole WebAssembly module, and that
+must equal the module to be judged byte for byte. A digest only names the
+file. The key covers the exact version of Wasmtime, the settings of the
+engine, the target and the features of the processor. Wasmtime checks the
+same again on loading, but compares only the major version. The key also has
+the identity of the folder, so entries copied or restored from elsewhere are
+foreign. Verdicts are never kept. The examples of each rule run every time.
+
+**No damaged or half-written entry.** An entry is written under another name
+and then renamed. It ends in a checksum over all of it, and it is read whole
+into memory before the first check. If anything is wrong the module is
+compiled as before, and the entry written again. Two processes at once can
+only do the same work twice. An error of the cache never reaches a report.
+Where a file of that size would end the process, as under `ulimit -f`, no
+entry is written.
+
+**What a bad entry could do.** Everything the user can. It is native code
+outside of the sandbox that WebAssembly gives a rule, so it could read files
+or make a rule pass. The checksum finds accidents, not intent: whoever can
+write an entry can also write its checksum. The protection is that nobody
+else can write one. The folder must belong to the user, be closed to all
+others (`0700`) and be no link, and each entry must be a private file
+(`0600`) with one name. Otherwise there is no cache. If you name another
+folder, the ones above it should be yours as well. A process that runs as
+the same user passes these checks, but it can already change the shell
+profile or the rules. So turn the cache off where something less trusted
+may write to the cache folder of the user and nowhere else, and do not
+restore the folder from a shared CI cache.
+
+Wasmtime has a cache of its own. It keeps a digest in place of the module,
+does not look at the owner of its folder, and brings zstd and more along.
+
+## When a compiled folder is older than its sources
+
+`lox-rs` cannot tell today. A module names its source files but not their
+content, and the key that `lox` keeps in `target/try/*.cache` needs the
+declaration as Python evaluates it. Dates prove nothing after a copy or a
+checkout. What it does notice is another schema, by its digest, and a source
+in `rules/`, which it refuses.
+
+The proposal is a file `build.json` from `lox compile --out`, written last:
+
+- for each source in `rules/` the digests of all files that the compiler
+  read for it, which `compiler_sources` already lists, and of its settings,
+- the digest of the module, or why there is none,
+- the digests of the schema, the measurements and the compiler.
+
+Then `lox-rs` can always say that a module is missing, was replaced or did
+not build, which today is the way in which an old module hides a finding.
+Where the sources are at hand, such as in CI, `--sources FOLDER` could
+compare them without Python and refuse if one differs, is new or is gone.
+On a machine without the sources it can only show which commit or date the
+build names. This needs a change to `lox compile` in the Python package, so
+nothing of it is built here.
 
 ## Defaults chosen here
 
@@ -310,5 +411,5 @@ has only the features `std`, `help`, `usage`, `error-context` and
   above.
 - **Help and usage errors come from clap** and read differently. Scripts
   should rely on exit codes and on the JSON.
-- **Step 4 has the hard part.** The type check, Ruff and the import have to
+- **Step 6 has the hard part.** The type check, Ruff and the import have to
   run in the interpreter of the project, and most of the waiting is there.

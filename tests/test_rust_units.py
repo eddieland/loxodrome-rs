@@ -14,7 +14,7 @@ import pytest
 from tests.test_heights import IMPORTS, RULE
 from tests.test_rust_command import RUST, Pair
 
-pytestmark = pytest.mark.xdist_group("units")
+pytestmark = [pytest.mark.usefixtures("rust_command"), pytest.mark.xdist_group("units")]
 USE = "tests/park"
 LEVELS = {"low": 249_000, "at": 250_000, "over": 251_000}
 
@@ -55,10 +55,11 @@ def test_judge_with_units(slopes: Pair) -> None:
 def test_modules_with_units(slopes: Pair, tmp_path: Path) -> None:
     """All but judge read modules in Python too, so the folder is the same one."""
     pair = Pair(tmp_path, USE)
+    on = f"--map {USE}/heights.json"
+    slopes.same(f"judge {USE} {on} --text --keep modules.lox", 4)
     for side in (pair.python, pair.rust):
         shutil.copytree(slopes.rust / USE, side / USE, dirs_exist_ok=True)
-        shutil.copy(slopes.rust / "run.lox", side)
-    on = f"--map {USE}/heights.json"
+        shutil.copy(slopes.rust / "modules.lox", side / "run.lox")
     run = subprocess.run(
         [RUST, "judge", USE, *on.split(), "--record-passes", "--json"], cwd=pair.rust, capture_output=True
     )

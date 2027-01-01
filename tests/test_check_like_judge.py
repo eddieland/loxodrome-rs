@@ -48,7 +48,7 @@ def test_return_from_the_private_copy(project: Unwritten, capsys: pytest.Capture
     assert "will let Ruff rewrite rules/a.py, rules/b.py to" in capsys.readouterr().err
 
 
-RUFF = [sys.executable, "-m", "ruff"]
+RUFF = [sys.executable, "-m", "ruff", "--color", "never"]
 FORMAT = [*RUFF, "format"]
 LINT = [*RUFF, "check", "-q", "--select", "F,E", "--fix", "--output-format", "concise"]
 

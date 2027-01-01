@@ -1,4 +1,5 @@
 // One change at a time. Run after make test-native builds the park modules.
+import "./root.mjs";
 import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

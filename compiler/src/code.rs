@@ -4,11 +4,15 @@
 //! What a call gave lies at a fixed place at the start of the memory, so the
 //! host needs no words of its own.
 
+use serde_json::Value;
 use wasm_encoder::{BlockType, Instruction as W, ValType};
 
 use crate::ast::Span;
 pub use crate::helpers::{COUNT, FAILED, HEAP, Helper, STEPS_LEFT, VALUES, at};
 use crate::words::{number, reason};
+
+/// Quantity, unit symbol and factor of a source number.
+pub type LiteralUnit = (String, String, f64);
 
 /// One step of the code. Numbers of functions and globals are filled in at the
 /// end.
@@ -36,8 +40,9 @@ pub enum Op {
   Mark(Option<u32>),
   /// The next constant is an author's number. The quantity constructor
   /// fills in its units when folding the conversion into the constant.
-  /// The last flag marks a file-level constant, also usable in declarations.
-  Literal(Span, f64, Option<Box<(String, String, f64)>>, bool),
+  /// The flag marks file constants. Optional drawing advice is separate
+  /// from the literal that the coverage checker may edit.
+  Literal(Span, f64, Option<Box<LiteralUnit>>, bool, Option<Box<Value>>),
 }
 
 impl From<W<'static>> for Op {

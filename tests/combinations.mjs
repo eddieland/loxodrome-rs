@@ -1,4 +1,5 @@
 // Python checks these complete reports against exhaustive flag assignments.
+import "./root.mjs";
 import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

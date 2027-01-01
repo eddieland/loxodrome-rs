@@ -370,6 +370,9 @@ pub struct Columns {
   missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
+  /// A kept map has no values for a row that was left out. Without them an
+  /// edit could revive an empty row, or clear a finding.
+  reopened_without: Option<String>,
   /// Where everything lies, once somebody asks.
   tree: OnceLock<Tree>,
 }
@@ -722,8 +725,10 @@ impl Map {
   ///
   /// # Errors
   /// Rejects duplicate input ids, incompatible columns and invalid offsets
-  /// before changing the map.
+  /// before changing the map. Refuses a map from [`Self::from_snapshot`]
+  /// that left out a row, and a piece of a map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
+    self.check_editable()?;
     let replaced = self.checked_ids(batch)?;
     // As in a JSON edit, recheck wrong-kind links against the new targets.
     // Retire all earlier claims on each replaced id only after validation.
@@ -737,6 +742,22 @@ impl Map {
     }
     drop(replaced);
     Ok(self.add_checked(batch, 0))
+  }
+
+  // Both ways to add or replace rows ask this before they change anything.
+  pub(crate) fn check_editable(&self) -> Result<(), String> {
+    // A piece holds evidence about rows outside it, which no edit can renew.
+    if !self.piece_columns.is_empty() {
+      return Err(
+        "Cannot edit a piece of a map. Rows outside it are missing here. Edit the original map and cut it again."
+          .into(),
+      );
+    }
+    self.reopened_without.as_ref().map_or(Ok(()), |id| {
+      Err(format!(
+        "Cannot edit this reopened map. It left out {id:?} and has no values for it. Open the original map and edit that."
+      ))
+    })
   }
 
   // Whole table loads check every batch before changing any of them.
@@ -1034,16 +1055,6 @@ impl Map {
     Ok(offsets)
   }
 
-  // A checked piece also knows about links from outside its own rows.
-  #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn connect_tables(&mut self) {
-    let whole = (!self.piece_columns.is_empty()).then(|| std::mem::take(&mut self.incomplete));
-    self.connect();
-    if let Some(known) = whole {
-      self.incomplete.extend(known);
-    }
-  }
-
   /// Fill a private map with one buffer of coordinates at a time. Supply
   /// ids and cells first. For each batch in order, return its offsets,
   /// latitudes, longitudes and survey. Connect links after the last batch.
@@ -1089,7 +1100,7 @@ impl Map {
         self.add_drawings(chunk, offset + start, positions(index, range)?)?;
       }
     }
-    self.connect_tables();
+    self.connect();
     Ok(self)
   }
 
@@ -1376,7 +1387,7 @@ impl Map {
       .chain(now.iter().filter(|&(at, _)| !before.contains_key(at)))
       .map(|(&(source, _), _)| source)
       .collect();
-    self.incomplete.clear();
+    let whole = std::mem::take(&mut self.incomplete);
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {
       self.thing(&o.id);
@@ -1391,6 +1402,10 @@ impl Map {
           changed.extend(self.turn_around(number as u8, property.number, of, &layout));
         }
       }
+    }
+    // A checked piece also knows about links from outside its own rows.
+    if !self.piece_columns.is_empty() {
+      self.incomplete.extend(whole);
     }
     self.layout = layout;
     changed
