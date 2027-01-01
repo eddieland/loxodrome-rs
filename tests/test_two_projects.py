@@ -1,16 +1,17 @@
 """Two invented mills with the same names, opened in one Python. No rule may run a file of the other one."""
 
 import os
+import shutil
 import subprocess
 import sys
 from contextlib import chdir, closing
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import SchemaError, load
 from loxodrome.rules.command import run
 from loxodrome.rules.explain import explain
-from loxodrome.rules.load import Use
+from loxodrome.rules.load import Use, schema_at
 from loxodrome.rules.run import Judge, Map
 
 SCHEMA = """name = "mill"
@@ -82,6 +83,12 @@ def mill(root: Path, extra: int, package: str = "", words: str | None = None) ->
     return folder
 
 
+def late_rule(folder: Path, name: str, lines: str = "    from late import EXTRA\n") -> None:
+    """A rule that imports its word when it runs."""
+    text = (OLD + EXAMPLES).replace("from words import EXTRA\n", "").replace("    return", f"{lines}\n    return")
+    (folder / f"rules/{name}.py").write_text(text.replace("bin.old", f"bin.{name}").replace("9000 + EXTRA", "9000"))
+
+
 def lox(args: list[str]) -> int:
     """A command as a notebook calls it, in this Python."""
     return run(args, "text", "test")
@@ -106,11 +113,18 @@ def mills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     return first, second
 
 
+@pytest.fixture(autouse=True)
+def nothing_opened_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh Python has put no folder on its path, and has no conftest of this repository."""
+    monkeypatch.setattr(load, "_opened", set(), raising=False)
+    monkeypatch.delitem(sys.modules, "conftest", raising=False)
+
+
 @pytest.mark.parametrize(
     ("one", "other", "words", "named"),
     [
-        ("", "", None, "kinds"),
-        ("yard.mill", "yard.mill", None, "yard.mill.kinds"),
+        ("", "", None, "words"),
+        ("yard.mill", "yard.mill", None, "yard.mill.words"),
         ("yard.mill", "yard.silo", "yard", "yard.words"),
         ("mill", "silo", "", "words"),
     ],
@@ -130,13 +144,13 @@ def test_no_rule_of_another_project(
     park = Use(here)
     assert found(park) == []
     monkeypatch.chdir(second)
-    path = sys.path.copy()
     for _ in range(2):
         with pytest.raises(SchemaError) as wrong:
             Use(there)
-        assert str(wrong.value) == f"Restart Python because {named} was imported from {first}, not from {second}."
-    # A late import in a rule of the first one still finds its own file.
-    assert sys.path == path and found(park) == []
+        assert str(wrong.value) == (
+            f"{named} comes from {first}, not from {second}. Open this project in a Python of its own."
+        )
+    assert found(park) == []
     monkeypatch.chdir(first)
     assert found(Use(here)) == []
 
@@ -166,50 +180,219 @@ def test_commands_refuse_the_second_project(mills: tuple[Path, Path], capfd: pyt
     assert lox(["judge", ".", "--map", "map.json"]) == 0
     capfd.readouterr()
     with chdir(second):
-        for command in (["check", "."], ["judge", ".", "--map", "map.json"], ["try", "rules/bin_old.py"]):
-            assert lox(command) == 2
+        for command, code in (("check .", 1), ("judge . --map map.json", 1), ("try rules/bin_old.py", 2)):
+            assert lox([*command.split()]) == code
             said = capfd.readouterr()
-            assert f"Restart Python because kinds was imported from {first}" in said.out + said.err
-        with pytest.raises(SchemaError, match="Restart Python because"):
-            explain("bin.old/A", Path("."), Path("map.json"), rule=Path("rules/bin_old.py"))
+            assert f"words comes from {first}, not from {second}." in said.out + said.err
 
 
-def test_a_private_copy_counts_as_its_project(mills: tuple[Path, Path]) -> None:
-    """Its modules stay after the copy is gone."""
+def test_a_private_copy_is_named_as_its_project(mills: tuple[Path, Path], capfd: pytest.CaptureFixture[str]) -> None:
+    """Its modules stay after the copy is gone, on both sides."""
     first, second = mills
     assert explain("bin.old/A", Path("."), Path("map.json"))["status"] == "pass"
     assert found(Use(Path("."))) == []
-    with chdir(second), pytest.raises(SchemaError, match=f"imported from {first}, not from {second}"):
+    with chdir(second):
+        said = f"words comes from {first}, not from {second}."
+        with pytest.raises(SchemaError, match=said):
+            Use(Path("."))
+        with pytest.raises(SchemaError, match=said):
+            explain("bin.old/A", Path("."), Path("map.json"), rule=Path("rules/bin_old.py"))
+        assert lox(["find", ".", "bin"]) == 2
+        assert said in capfd.readouterr().err
+
+
+def test_files_that_no_rule_imports(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """One project with two conftest.py, and a test that imports the schema, as pytest does it."""
+    Path("tests").mkdir()
+    for file in ("conftest.py", "tests/conftest.py"):
+        Path(file).write_text("")
+    Path("tests/test_mill.py").write_text("from kinds import SCHEMA\n")
+    monkeypatch.syspath_prepend(str(mills[0]))
+    monkeypatch.syspath_prepend(str(mills[0] / "tests"))
+    __import__("conftest")
+    __import__("test_mill")
+    assert found(Use(Path("."))) == []
+
+
+@pytest.mark.parametrize("case", ["setup_logging.py", "tests", "conftest.py", "common"])
+def test_a_common_name_that_no_rule_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    mill(first, 0, "mill")
+    mill(second, 400, "silo")
+    name = case.removesuffix(".py")
+    if case == "common":
+        # Both link to one folder, and a rule of each uses it.
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "shared/lid.py").write_text("LID = 0\n")
+        for folder in (first / "mill", second / "silo"):
+            (folder.parent / case).symlink_to(tmp_path / "shared")
+            rule = folder / "rules/bin_old.py"
+            rule.write_text(rule.read_text().replace("\n\n", "\nfrom common.lid import LID\n\n", 1))
+        name = "common.lid"
+    elif case == "tests":
+        (first / case).mkdir()
+        (first / case / "__init__.py").write_text("")
+        (second / case).mkdir()
+    else:
+        for at, root in enumerate((first, second)):
+            (root / case).write_text(f"LEVEL = {at}\n")
+    monkeypatch.chdir(first)
+    one = Use(Path("mill"))
+    __import__(name)
+    monkeypatch.chdir(second)
+    other = Use(Path("silo"))
+    assert (found(one), found(other)) == ([], ["bin.old/A", "bin.plain/A"])
+
+
+def test_words_imported_by_hand(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(mills[0]))
+    assert __import__("words").EXTRA == 0
+    monkeypatch.chdir(mills[1])
+    with pytest.raises(SchemaError, match="^words comes from"):
         Use(Path("."))
+
+
+def test_deleting_what_the_message_names(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A helper with the same text in both still holds the word of the first."""
+    for folder in mills:
+        (folder / "helper.py").write_text("from words import EXTRA as EXTRA\n")
+        rule = folder / "rules/bin_old.py"
+        rule.write_text(rule.read_text().replace("from words", "from helper"))
+    Use(Path("."))
+    monkeypatch.chdir(mills[1])
+    gone: list[str] = []
+    park = None
+    for _ in range(9):
+        try:
+            park = Use(Path("."))
+        except SchemaError as wrong:
+            gone.append(str(wrong).partition(" ")[0])
+            del sys.modules[gone[-1]]
+        else:
+            break
+    assert gone == ["words", "helper", "rules.bin_old", "rules.bin_plain"]
+    assert park is not None and found(park) == ["bin.old/A", "bin.plain/A"]
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_a_word_that_only_the_first_has(
+    mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, loaded: bool
+) -> None:
+    """Python would take it from the first folder, which is still on the path."""
+    for folder in mills:
+        (folder / "rules/bin_plain.py").unlink()
+    if not loaded:
+        rule = Path("rules/bin_old.py")
+        rule.write_text(rule.read_text().replace("from words import EXTRA", "EXTRA = 0"))
+    Use(Path("."))
+    monkeypatch.chdir(mills[1])
+    Path("words.py").unlink()
+    rule = Path("rules/bin_old.py")
+    rule.rename("rules/bin_other.py")
+    for _ in range(2):
+        with pytest.raises(SchemaError, match="^words comes from"):
+            Use(Path("."))
+
+
+@pytest.mark.parametrize("keeps_kinds", [True, False])
+def test_an_exact_copy_opens(mills: tuple[Path, Path], tmp_path: Path, keeps_kinds: bool) -> None:
+    """A test suite copies its project for each test. Only the one with another word is refused."""
+    original = Use(Path("."))
+    for name in "ab":
+        copy = tmp_path / name
+        shutil.copytree(mills[0], copy)
+        if not keeps_kinds:
+            (copy / "kinds.py").unlink()
+        with chdir(copy):
+            assert found(Use(Path("."))) == []
+            assert explain("bin.old/A", Path("."), Path("map.json"))["status"] == "pass"
+            assert (copy / "kinds.py").is_file()
+            (copy / "words.py").write_text("EXTRA = 400\n")
+            with pytest.raises(SchemaError, match=f"^words comes from {mills[0]}, not from {copy}"):
+                Use(Path("."))
+    assert found(original) == []
+
+
+def test_the_same_text_can_read_another_file(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Why the same text is not always enough, even in one file that both link to."""
+    shared = mills[0].parent / "words.py"
+    shared.write_text('from pathlib import Path\n\nEXTRA = int(Path("extra.txt").read_text())\n')
+    for folder, extra in zip(mills, ("0", "400"), strict=True):
+        (folder / "extra.txt").write_text(extra)
+        (folder / "words.py").unlink()
+        (folder / "words.py").symlink_to(shared)
+        (folder / "rules/bin_plain.py").unlink()
+    assert found(Use(Path("."))) == []
+    monkeypatch.chdir(mills[1])
+    with pytest.raises(SchemaError, match="^words comes from"):
+        Use(Path("."))
+
+
+def test_measurements_of_another_edition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kinds are the same, and both projects would measure with the module of the second."""
+    park = Path("tests/park").absolute()
+    [module] = (park / "measures").glob("*.wasm")
+    for name, more in (("first", b""), ("same", b""), ("other", b"\0\2\1x")):
+        folder = tmp_path / name
+        (folder / "measures").mkdir(parents=True)
+        shutil.copy(park / "schema.toml", folder)
+        # A section with a name alone changes nothing but the digest.
+        (folder / "measures" / module.name).write_bytes(module.read_bytes() + more)
+    for name in ("first", "same"):
+        monkeypatch.chdir(tmp_path / name)
+        schema_at(Path("."))
+    monkeypatch.chdir(tmp_path / "other")
+    with pytest.raises(SchemaError, match="^kinds comes from"):
+        schema_at(Path("."))
+
+
+def test_a_late_import_finds_its_own_file(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    for folder, name in zip(mills, ("first", "second"), strict=True):
+        for rule in (folder / "rules").iterdir():
+            rule.unlink()
+        late_rule(folder, name)
+        (folder / "words.py").rename(folder / "late.py")
+    park = Use(Path("."))
+    assert "late" not in sys.modules
+    monkeypatch.chdir(mills[1])
+    with pytest.raises(SchemaError, match="^late comes from"):
+        Use(Path("."))
+    assert found(park) == []
 
 
 def test_a_project_left_behind_loads_no_file_from_here(mills: tuple[Path, Path]) -> None:
     park = Use(Path("."))
-    with chdir(mills[1]), pytest.raises(SchemaError, match="Restart Python because"):
+    with chdir(mills[1]), pytest.raises(SchemaError, match="is not below"):
         park.module("words.py")
 
 
-def test_a_rule_imported_by_hand(mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
-    """A module without kinds tells nothing of its project. The rule file itself is compared."""
-    monkeypatch.syspath_prepend(str(mills[0]))
-    Path("rules/bin_old.py").write_text("")
-    __import__("rules.bin_old")
+def test_back_in_the_first_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python looks first in the folder that was opened last, also when a rule runs."""
+    for name, folder, extra in (("first", "mill", 0), ("second", "silo", 400)):
+        root = tmp_path / name
+        mill(root, extra, folder)
+        (root / "late.py").write_text(f"EXTRA = {extra}\n")
+        monkeypatch.chdir(root)
+        Use(Path(folder))
+    monkeypatch.chdir(tmp_path / "first")
+    late_rule(Path("mill"), "more")
+    rule = Path("mill/rules/more.py")
+    rule.write_text(rule.read_text().replace("from kinds", "from mill.kinds"))
+    assert found(Use(Path("mill"))) == []
+
+
+@pytest.mark.parametrize("has_it", [0, 1])
+def test_a_late_import_of_a_missing_file(
+    mills: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, has_it: int
+) -> None:
+    """A rule can go on without the file. It must not find the one of the other project."""
+    for folder, name in zip(mills, ("first", "second"), strict=True):
+        for rule in (folder / "rules").iterdir():
+            rule.unlink()
+        lines = "    try:\n        from late import EXTRA\n    except ImportError:\n        EXTRA = 0\n"
+        late_rule(folder, name, lines)
+    (mills[has_it] / "late.py").write_text("EXTRA = 400\n")
+    Use(Path("."))
     monkeypatch.chdir(mills[1])
-    with pytest.raises(SchemaError, match=r"Restart Python because rules\.bin_old was imported from"):
+    with pytest.raises(SchemaError, match="^late comes from"):
         Use(Path("."))
-
-
-def test_projects_without_a_common_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    mill(tmp_path / "first", 0, "mill")
-    mill(tmp_path / "second", 400, "silo")
-    for name in ("first", "second"):
-        (tmp_path / name / "late.py").write_text(f"NAME = {name!r}\n")
-    monkeypatch.chdir(tmp_path / "first")
-    one = Use(Path("mill"))
-    monkeypatch.chdir(tmp_path / "second")
-    other = Use(Path("silo"))
-    assert (found(one), found(other)) == ([], ["bin.old/A", "bin.plain/A"])
-    # The folder in use comes first on the path, also on the way back.
-    monkeypatch.chdir(tmp_path / "first")
-    (tmp_path / "first/mill/more.py").write_text("from late import NAME\n")
-    assert Use(Path("mill")).module("more.py").NAME == "first"

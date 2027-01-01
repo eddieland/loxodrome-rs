@@ -13,7 +13,7 @@ import types
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import lru_cache, partial
 from hashlib import sha256
 from importlib.abc import MetaPathFinder, SourceLoader
 from importlib.machinery import ModuleSpec
@@ -37,6 +37,11 @@ _PATIENCE = 5.0
 
 #: The private copies that commands import from, and the folder where the imports of each original begin.
 _copies: dict[Path, Path] = {}
+#: The folders that rules were imported from.
+_opened: set[Path] = set()
+#: Modules that read no file. One with other imports may not say the same in another folder.
+_CLOSED = {"__future__", "collections.abc", "dataclasses", "enum", "functools", "itertools", "math", "typing"}
+_CLOSED |= {"loxodrome", "loxodrome.rules", "loxodrome.rules.quantities"}
 
 
 def _legacy_imports(file: Path) -> bool:
@@ -81,31 +86,66 @@ def _reads_new(file: Path) -> bool:
 
     The compiler reads no further than an import that it refuses, so follow all of them here.
     """
-    left, seen = [file], {file}
+    here = Path.cwd()
+    if file.resolve().is_relative_to(here.resolve()):
+        names = [_name(file)]
+    else:
+        # It has no name to import it by, but its imports begin here.
+        names = [f"{module}.{item}".strip(".") for dots, module, item in _imports(file.read_bytes())[0] if not dots]
+    files = {one for name in names for one in _runs(here, name)[0].values()}
+    return any(settings.read(one, one.read_bytes()).subjects for one in files if one.resolve() != file.resolve())
+
+
+@lru_cache(maxsize=4096)
+def _imports(source: bytes) -> tuple[list[tuple[int, str, str]], bool]:
+    """Each import as dots, module and name, and whether the text has no other way to read a file."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return [], False
+    found, words = [], set()
+    for node in ast.walk(tree):
+        words.add(getattr(node, "id", getattr(node, "attr", "")))
+        if isinstance(node, ast.Import):
+            found += [(0, item.name, "") for item in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            found += [(node.level, node.module or "", item.name) for item in node.names]
+        elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("import_module", "__import__")):
+            found += [(0, str(one.value), "") for one in node.args if isinstance(one, ast.Constant)]
+    return found, not any(word in ("open", "exec", "eval") or word.startswith("__") for word in words - {"__name__"})
+
+
+def _runs(root: Path, name: str) -> tuple[dict[str, Path], set[str], str | None]:
+    """The files below this folder that a module runs, the names without one, and a digest of them all.
+
+    Where the digest is the same the module does the same. There is none if a file can read more than these.
+    """
+    files: dict[str, Path] = {}
+    outside: set[str] = set()
+    texts, left, closed = {}, [name], True
     while left:
         at = left.pop()
-        try:
-            tree = ast.parse(at.read_bytes())
-        except SyntaxError:
+        if not at or at in files or at in outside:
             continue
-        names: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names |= {item.name for item in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                above = at.with_suffix("").parts[: -node.level] if node.level else ()
-                owner = ".".join([*above, *([node.module] if node.module else [])])
-                names |= {owner} | {f"{owner}.{item.name}" for item in node.names}
-        for name in names:
-            path = Path(*name.split("."))
-            for other in (path.with_suffix(".py"), path / "__init__.py"):
-                if other in seen or not other.is_file():
-                    continue
-                seen.add(other)
-                if settings.read(other, other.read_bytes()).subjects:
-                    return True
-                left.append(other)
-    return False
+        # Python runs the packages above it too.
+        left.append(at.rpartition(".")[0])
+        place = root.joinpath(*at.split("."))
+        file = next((one for one in (place / "__init__.py", Path(f"{place}.py")) if one.is_file()), None)
+        if file is None:
+            outside.add(at)
+            continue
+        files[at], source = file, file.read_bytes()
+        texts[at] = core.digest(source)
+        found, alone = _imports(source)
+        above = file.relative_to(root).with_suffix("").parts
+        for dots, module, item in found:
+            owner = ".".join([*(above[:-dots] if dots else ()), *([module] if module else [])])
+            if owner not in _CLOSED:
+                left += [owner, f"{owner}.{item}".strip(".")]
+                place = root.joinpath(*owner.split("."))
+                alone &= place.is_dir() or Path(f"{place}.py").is_file()
+        closed &= alone
+    return files, outside, core.digest(json.dumps(texts, sort_keys=True).encode()) if closed else None
 
 
 class Loaded:
@@ -214,12 +254,14 @@ class Use:
     Pass `Path(".")` from the project root. To isolate a broken neighbour
     set `only` to one source path under the same folder. Loading generates
     kinds.py and imports trusted code. Invalid schemas, duplicate rule ids
-    and malformed declarations raise SchemaError. So does a second project
-    with module names of the first. Open that one in a Python of its own.
+    and malformed declarations raise SchemaError. So does a file of which
+    Python already has another project's under the same name, unless both do
+    the same. Open that project in a Python of its own.
     """
 
     def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
         self.folder = folder
+        self._home = folder.absolute()
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
@@ -269,7 +311,7 @@ class Use:
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
-        return _import(self.folder / file)
+        return _import(self._home / file)
 
     def rule(self, id: str) -> Loaded:
         """Look up a loaded rule by report id or file path.
@@ -319,6 +361,14 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder} has no schema.toml")
     text, layout = printed("python", file), printed("layout", file)
     name = _name(kinds)
+    there = _root(name) if name in sys.modules else None
+    elsewhere = there is not None and there != _original(Path.cwd())
+    if elsewhere and (before := schema_of(sys.modules[name]).layout):
+        # Measurements can differ below the same kinds, and both projects would share this layout.
+        # It also lists words.py, which only counts for a rule that imports it.
+        if json.loads(before) | {"words": None} != json.loads(layout) | {"words": None}:
+            raise _another(name, there)
+    _on_path()
     if stale := _differs(_read(kinds), text.encode()):
         with _only_writer(folder):
             # Read both files again. Either can have changed while this process waited.
@@ -326,7 +376,7 @@ def schema_at(folder: Path) -> Schema:
             content, previous = text.encode(), _read(kinds)
             if stale := _differs(previous, content):
                 _check_previous(kinds, previous)
-                if name not in sys.modules:
+                if elsewhere or name not in sys.modules:
                     _generate(kinds, previous, content)
                     stale = False
     if name in sys.modules:
@@ -542,13 +592,7 @@ def _name(file: Path) -> str:
     here = Path.cwd()
     if not file.resolve().is_relative_to(here.resolve()):
         raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
-    name = ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
-    # Look before the path changes. The rules of the other project can still import.
-    if _others_open(name, here) and str(here) in sys.path:
-        sys.path.remove(str(here))
-    if str(here) not in sys.path:
-        sys.path.insert(0, str(here))
-    return name
+    return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
 
 
 def copied(copy: Path, folder: Path, use: Path = Path()) -> None:
@@ -563,38 +607,76 @@ def _original(root: Path) -> Path:
     return _copies.get(root.resolve(), root.resolve())
 
 
-def _root(name: str, module: types.ModuleType) -> Path | None:
-    """The folder where the import of this module began. For a private copy that of the original."""
-    if not isinstance(file := vars(module).get("__file__"), str):
+def _root(name: str, file: str | None = None) -> Path | None:
+    """The folder where the import of a module began. None for a folder without a file and for Python's own."""
+    if not isinstance(file := file or getattr(sys.modules.get(name), "__file__", None), str):
         return None
-    path, parts = Path(file), tuple(name.split("."))
-    path = path.with_suffix("")
+    path, parts = Path(file).with_suffix(""), tuple(name.split("."))
     if path.name == "__init__" != parts[-1]:
         path = path.parent
-    return _original(path.parents[len(parts) - 1]) if path.parts[-len(parts) :] == parts else None
+    if path.parts[-len(parts) :] != parts or (root := path.parents[len(parts) - 1]) == Path(os.__file__).parent:
+        return None
+    return _original(root)
 
 
-def _check_root(name: str, module: types.ModuleType, here: Path) -> None:
-    if (root := _root(name, module)) != _original(here):
-        raise SchemaError(f"Restart Python because {name} was imported from {root or module}, not from {here}.")
+def _another(name: str, root: Path | None) -> SchemaError:
+    here = _original(Path.cwd())
+    return SchemaError(f"{name} comes from {root}, not from {here}. Open this project in a Python of its own.")
 
 
-def _others_open(name: str, here: Path) -> bool:
-    """Whether a project from elsewhere is open. Refuse if Python keeps a module of it for a file of this one."""
-    # Each rule file asks this. With one project open it has to be quick.
-    modules = [(at, one) for at, one in sys.modules.copy().items() if type(one) is types.ModuleType]
-    others = {_root(at, one) for at, one in modules if "SCHEMA" in one.__dict__ and isinstance(one.SCHEMA, Schema)}
-    others -= {_original(here), None}
-    if not others:
-        return False
-    found = {entry.name.removesuffix(".py") for entry in here.iterdir()}
-    for at, one in modules:
-        # Python asks for a folder or a file of this name. The kinds may not be written yet.
-        path = here.joinpath(*at.split("."))
-        ours = at.partition(".")[0] in found and (path.is_dir() or Path(f"{path}.py").is_file())
-        if (ours or at == name) and _root(at, one) in others:
-            _check_root(at, one, here)
-    return True
+def _on_path() -> None:
+    """Let Python look here before it looks in another project, and leave the order alone otherwise."""
+    here, home = str(Path.cwd()), _original(Path.cwd())
+    others = _opened - {home}
+    before = sys.path[: sys.path.index(here)] if here in sys.path else None
+    first = before is not None and not (others and any(_original(Path(one)) in others for one in before))
+    if not first or home not in _opened:
+        _spare_late_imports()
+    if not first:
+        if before is not None:
+            sys.path.remove(here)
+        sys.path.insert(0, here)
+    _opened.add(home)
+
+
+def _spare_late_imports() -> None:
+    """Refuse if a function of another project has yet to import a file, and would find one from here."""
+    here = Path.cwd()
+    for name, module in sys.modules.copy().items():
+        for late, digest in getattr(module, "__dict__", {}).get("<late>", {}).items():
+            if (root := _root(name)) and root != _original(here):
+                files, _, ours = _runs(here, late)
+                if late in files and (ours is None or ours != digest):
+                    raise _another(late, root)
+
+
+def _check_loaded(files: dict[str, Path], outside: set[str]) -> None:
+    """Refuse if Python has a file of another project for one of these, unless it does the same."""
+    here = Path.cwd()
+    home = _original(here)
+    # Name a helper before the file that imports it.
+    for at in reversed(files):
+        if getattr(sys.modules.get(at), "__file__", None) == str(files[at]):
+            continue
+        if (root := _root(at)) and root != home:
+            theirs = _remember(at, root)
+            if theirs is None or theirs != _runs(here, at)[2]:
+                raise _another(at, root)
+    # Python would go on to the folder of the other project.
+    for root in _opened - {home}:
+        for at in outside:
+            if _root(at) == root or at in _runs(root, at)[0]:
+                raise _another(at, root)
+
+
+def _remember(name: str, root: Path) -> str | None:
+    """What a module was made from. Its files can change or go."""
+    kept: dict[str, Any] = vars(sys.modules[name])
+    if "<runs>" not in kept:
+        files, outside, kept["<runs>"] = _runs(root, name)
+        kept["<late>"] = {at: _runs(root, at)[2] for at in {*files, *outside} - set(sys.modules)}
+    digest: str | None = kept["<runs>"]
+    return digest
 
 
 def declared_id(file: Path) -> str | None:
@@ -711,13 +793,14 @@ class _ImportedRules(MetaPathFinder):
     def find_spec(self, fullname: str, path: Any, target: Any = None) -> ModuleSpec | None:
         """Check local declarations, leaving module resolution to the normal finders."""
         file = Path(*fullname.split(".")).with_suffix(".py")
-        if fullname == self.checked or not file.is_file():
-            return None
-        source = file.read_bytes()
-        rounds = b"loxodrome.rules" not in source or not settings.read(file, source).subjects
         for finder in sys.meta_path:
             if finder is not self and (spec := finder.find_spec(fullname, path, target)):
-                if isinstance(spec.loader, SourceLoader):
+                # The folder of another project is on the path as well.
+                if spec.origin and (root := _root(fullname, spec.origin)) in _opened - {_original(Path.cwd())}:
+                    raise _another(fullname, root)
+                if fullname != self.checked and file.is_file() and isinstance(spec.loader, SourceLoader):
+                    source = file.read_bytes()
+                    rounds = b"loxodrome.rules" not in source or not settings.read(file, source).subjects
                     spec.loader.exec_module = partial(_alone, rounds, spec.loader.exec_module)  # pyrefly: ignore[method-assign]
                 return spec
         return None
@@ -725,11 +808,17 @@ class _ImportedRules(MetaPathFinder):
 
 def _import(file: Path) -> types.ModuleType:
     name = _name(file)
+    _on_path()
     guard = _ImportedRules(name)
     sys.meta_path.insert(0, guard)
     try:
+        here = Path.cwd()
+        files, outside, _ = _runs(here, name)
+        _check_loaded(files, outside)
         module = importlib.import_module(name)
-        _check_root(name, module, Path.cwd())
+        for at in files:
+            if isinstance(sys.modules.get(at), types.ModuleType):
+                _remember(at, here)
         return module
     except SchemaError:
         raise
