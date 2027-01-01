@@ -38,6 +38,13 @@ def limit(mm: int) -> str:
     return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n'
 
 
+def swap(path: Path, text: str) -> None:
+    """Replace a file in one step. A live watch may look between truncating it and writing."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(text)
+    new.replace(path)
+
+
 class Answers:
     """Keep whole lines already read from the pipe, even if the writer has gone quiet."""
 
@@ -124,9 +131,9 @@ def test_each_save_is_one_json_line(tmp_path: Path) -> None:
     park(tmp_path)
     with watching(tmp_path, structured=True) as answer:
         assert answer()["cli"]["exit"] == 0
-        (tmp_path / MAP).write_text('{"crs":"wrong"}')
+        swap(tmp_path / MAP, '{"crs":"wrong"}')
         assert answer()["cli"]["exit"] == 3
-        (tmp_path / MAP).write_text(MAP.read_text())
+        swap(tmp_path / MAP, MAP.read_text())
         assert answer()["cli"]["ok"]
 
 
@@ -190,14 +197,14 @@ def test_escaped_repeated_keys_and_gaps(tmp_path: Path) -> None:
         assert changes(a).count(("finding", "new", key)) == 3
         data = json.loads((tmp_path / MAP).read_text())
         data["slide"][0]["posts"].pop()
-        (tmp_path / MAP).write_text(json.dumps(data))
+        swap(tmp_path / MAP, json.dumps(data))
         assert changes(answer()).count(("finding", "gone", key)) == 1
-        (tmp_path / MAP).write_text(MAP.read_text())
+        swap(tmp_path / MAP, MAP.read_text())
         gap = "post.near/L/R"
         assert ("gap", "new", gap) in changes(answer())
         data = json.loads(MAP.read_text())
         data["slide"][3]["age_group"] = "toddlers"
-        (tmp_path / MAP).write_text(json.dumps(data))
+        swap(tmp_path / MAP, json.dumps(data))
         turned = changes(answer())
         assert ("gap", "gone", gap) in turned and ("finding", "new", gap) in turned
 
@@ -328,7 +335,7 @@ def test_save_during_judging(
         mm = result["judge"]["findings"][0]["limit"]["value"]
         if mm > 1250:
             tick(1)
-            SETTINGS.write_text(limit(mm - 125))
+            swap(SETTINGS, limit(mm - 125))
         return diff(last, result)
 
     monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: elapsed))
@@ -372,6 +379,29 @@ def test_save_paused_after_truncation(
     assert "min_room_mm" in empty["build"]["error"]
 
 
+def test_a_burst_gets_one_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # The live burst below can be split on a busy machine. Here each poll meets another save.
+    edits = [limit(value) for value in range(1300, 1310)]
+    idle = 0
+
+    def tick(_: float) -> None:
+        nonlocal idle
+        if edits:
+            swap(SETTINGS, edits.pop(0))
+        elif (idle := idle + 1) == 20:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, "time", SimpleNamespace(sleep=tick, monotonic=lambda: 0.0))
+    args = Namespace(rule=RULE, use=PARK, map=MAP, profile=None, once=False, json=True)
+    assert watch.run(args) == 130
+    [only] = map(json.loads, capsys.readouterr().out.splitlines())
+    assert only["judge"]["findings"][0]["limit"]["value"] == 1309
+
+
 def test_burst_replace_and_branch(tmp_path: Path) -> None:
     park(tmp_path)
 
@@ -397,17 +427,15 @@ def test_burst_replace_and_branch(tmp_path: Path) -> None:
         assert answer()["calls"] == 4
         edits = range(1300, 1310)
         for value in edits:
-            (tmp_path / SETTINGS).write_text(limit(value))
+            swap(tmp_path / SETTINGS, limit(value))
         assert answer(edits)["judge"]["findings"][0]["limit"]["value"] == 1309
-        other = tmp_path / "next"
-        other.write_text(limit(1250))
-        other.replace(tmp_path / SETTINGS)
+        swap(tmp_path / SETTINGS, limit(1250))
         assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
         git("switch", "-q", "first")
         assert answer()["judge"]["findings"][0]["limit"]["value"] == 1500
-        (tmp_path / RULE).write_text("def broken(")
+        swap(tmp_path / RULE, "def broken(")
         assert "error" in answer()["build"]
-        (tmp_path / RULE).write_text(RULE.read_text())
+        swap(tmp_path / RULE, RULE.read_text())
         assert not answer()["diff"]
     assert not (tmp_path / "target").exists()
     assert not (tmp_path / PARK / "kinds.py").exists()
@@ -424,10 +452,10 @@ def test_input_edit_cannot_reuse_readings(tmp_path: Path) -> None:
         override = tmp_path / "target/try" / PARK / "chute_run.toml"
         override.parent.mkdir(parents=True)
         settings = source.with_suffix(".toml").read_text()
-        override.write_text(settings.replace("value = 300", "value = 310"))
+        swap(override, settings.replace("value = 300", "value = 310"))
         next_limit = answer()
         assert next_limit["calls"] == 0 and comparable(next_limit["judge"]) == comparable(full(tmp_path))
-        override.write_text(settings.replace("value = 1000", "value = 600"))
+        swap(override, settings.replace("value = 1000", "value = 600"))
         next_input = answer()
         assert next_input["calls"] == first["calls"] and comparable(next_input["judge"]) == comparable(full(tmp_path))
         assert any(item["key"] == "chute.run/h" for item in next_input["judge"]["findings"])
@@ -551,7 +579,7 @@ def languages() -> None:
                         if rng.random() < 0.15:
                             text += "trial = true\n"
                     for copy in (root, oracle):
-                        (copy / path).write_text(text)
+                        swap(copy / path, text)
                     observed = answer()
                     assert "judge" in observed, (suffix, i, observed)
                     expected = full(oracle, "--make")
@@ -576,8 +604,9 @@ def languages() -> None:
             assert comparable(answer()["judge"]) == comparable(full(oracle, "--make"))
             for copy in (root, oracle):
                 code = copy / PARK / "measures/lib.rs"
-                code.write_text(
-                    code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)")
+                swap(
+                    code,
+                    code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)"),
                 )
             changed = answer()
             assert comparable(changed["judge"]) == comparable(full(oracle, "--make"))
