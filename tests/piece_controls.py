@@ -36,8 +36,8 @@ def main() -> None:
                 raise AssertionError(f"{before} did not turn {test} red\n{result.stdout}")
             print(f"red without {before}  ({test})", flush=True)
 
-        remove(SOURCE, "y <= p.lat_ndeg", "y < p.lat_ndeg", SEARCH)
-        remove(SOURCE, "x <= p.lon_ndeg", "x < p.lon_ndeg", SEARCH)
+        remove(SOURCE, "y <= p.y", "y < p.y", SEARCH)
+        remove(SOURCE, "x <= p.x", "x < p.x", SEARCH)
         remove(
             SOURCE,
             "around(map.ecef(here),",

@@ -145,7 +145,7 @@ impl Omitted {
     let at = self
       .plan
       .first()
-      .map(|&[lon_ndeg, lat_ndeg]| pin::write(space, GridPosition { lat_ndeg, lon_ndeg }));
+      .map(|&[x, y]| pin::write(space, GridPosition { y, x }));
     found.sort_all_objects();
     let where_ = format!("{} row {}{label}", kind.name, row + 1);
     let text = if code == "missing_target" {
@@ -359,7 +359,7 @@ impl Map {
                   .range(thing)
                   .map(|i| {
                     let p = self.positions[i].grid();
-                    [p.lon_ndeg, p.lat_ndeg]
+                    [p.x, p.y]
                   })
                   .collect(),
                 missing: Vec::new(),

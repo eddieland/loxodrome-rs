@@ -92,7 +92,7 @@ work moves less of them.
 | P1 | Keep the shape of the Earth in one module | | new `engine/src/space.rs`, then `frame`, `grid`, `measure`, `geometry`, `along`, `made`, `meet`, `nearby`, `rule`, `map`, `map/window/outline`, `session`, `session/geometry`, `judge/explain/distance`, `example`, `fuzz`, `fuzz/scenarios` in `engine/src/`, `profile/src/explain.rs`, `profile/src/measure.rs`, `python/src/lib.rs` |
 | P2 | Write every pin in one place | P1, #108 | new `engine/src/pin.rs`, then `judge`, `judge/explain/reads`, `map` (`diagnostic_pin`), `map/lines`, `map/omitted`, `map/snapshot`, `rows/named` in `engine/src/`, `profile/src/explain.rs` |
 | P3 | Read a flat frame in the schema | #112, `next/heights` | `schema/src/layout.rs`, `schema/src/tables.rs`, `schema/tests/park_lines.rs`, `engine/src/schema.rs`, a test in `digest/src/lib.rs`, `schema/src/lib.rs`, `host/src/judging.rs`, `rules/describe.py`, `rules/schema_change.py`, `rules/command.py`, `rules/unwritten.py`, `schema/src/rows.rs`, `cli/src/rows.rs`, `python/src/lib.rs`, the test opening below |
-| P4 | Name the numbers of `GridPosition` for any plane, because `lon_ndeg` and `lat_ndeg` hold micrometres on a flat one | P2 | `engine/src/grid.rs` and the 183 lines that name them, in `engine/src/`, `profile/src/set/count.rs`, `python/src/lib.rs` and tests |
+| P4 | Name the numbers of `GridPosition` for any plane, because `lon_ndeg` and `lat_ndeg` hold micrometres on a flat one | P2 | `engine/src/grid.rs` and the lines that name them in `engine/src/` with its tests, `profile/src/set/count.rs` and `python/src/lib.rs`, then `docs/rule-changes.md`. Not the columns of `Batch`, which have the same names |
 
 - **P1** gives the map a `Space` with one variant, WGS84. It checks
   coordinates, places them, makes the local plane, divides a segment and
@@ -181,6 +181,8 @@ work moves less of them.
   takes a CRS84 map for a flat schema. E2 refuses it with exit 3.
 - **E2** converts counts to micrometres and stores those. A packed map has no
   room for an origin, so `rows/packed` refuses a flat schema until T5.
+- E2 also decides what the columns `lat_ndeg` and `lon_ndeg` of `Batch`
+  (`engine/src/map.rs`) are called, because they will hold those micrometres.
 - **E3** also changes the key of a finding inside a segment. `#i:lon:lat`
   holds nanodegrees today, and [the contract](../contract.md) promises that.
   A flat key gives micrometres. E7 writes both forms into the contract.

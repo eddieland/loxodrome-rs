@@ -26,8 +26,8 @@ fn at(pole: i32, x: f64, y: f64) -> [i64; 2] {
 }
 
 fn fits(outline: &Outline, path: &[[i64; 2]], radius_m: f64) -> bool {
-  let [lon_ndeg, lat_ndeg] = path[0];
-  let frame = LocalFrame::at(GridPosition { lon_ndeg, lat_ndeg });
+  let [x, y] = path[0];
+  let frame = LocalFrame::at(GridPosition { y, x });
   let positions: Vec<_> = path.iter().map(|&[x, y]| ecef(y, x)).collect();
   outline.contains(
     positions[0],
@@ -108,8 +108,8 @@ fn an_unsplit_chord_would_let_a_disk_escape() {
     assert!(fits(survey, &[[0, middle + sign * 27_000]], 2.));
     // A link can put the center of a search 18 km from the plane origin.
     let frame = LocalFrame::at(GridPosition {
-      lon_ndeg: 0,
-      lat_ndeg: middle + sign * 162_000_000,
+      x: 0,
+      y: middle + sign * 162_000_000,
     });
     for distance in [1, 3] {
       let start = ecef(middle + sign * distance * 9_000, 0);

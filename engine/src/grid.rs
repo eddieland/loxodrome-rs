@@ -12,19 +12,38 @@ pub const NDEG: i64 = 1_000_000_000;
 /// this distance a plane shortens a length by a few parts in 1,000,000.
 pub const MAX_EXTENT_M: f64 = Space::MAX_EXTENT_M;
 
-/// Exact angular coordinates. This struct does no validation.
+/// Exact coordinates in whole numbers. This struct does no validation.
 ///
-/// On a [flat plane](Space::Flat) `lon_ndeg` holds x and `lat_ndeg` holds y,
-/// both in whole micrometres. What the fields below say about degrees is then
-/// not true. Ask the [`Space`] of the map before reading them.
+/// On Earth `y` is the latitude and `x` the longitude, both in nanodegrees, see
+/// [`NDEG`]. On a [flat plane](Space::Flat) they are y and x in micrometres.
+/// Ask the [`Space`] of the map which of the two it is.
 ///
-/// Row arrays put longitude first, unlike the field order here.
+/// `y` stands first, unlike in row arrays, because the order of two positions
+/// compares it first.
 #[doc = include_str!("grid-to-point.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
-  /// North positive, −90 × [`NDEG`] through 90 × [`NDEG`], inclusive.
-  pub lat_ndeg: i64,
-  /// East positive in [−180°, 180°), scaled by [`NDEG`]. Zero at either pole.
-  pub lon_ndeg: i64,
+  /// On Earth north positive, −90 × [`NDEG`] through 90 × [`NDEG`], inclusive.
+  pub y: i64,
+  /// On Earth east positive in [−180°, 180°), scaled by [`NDEG`]. Zero at
+  /// either pole.
+  pub x: i64,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn y_decides_the_order_and_the_json_has_the_same_names() {
+    let mower = GridPosition { y: 1, x: 9 };
+    let shed = GridPosition { y: 2, x: 3 };
+    assert!(mower < shed);
+    assert!(GridPosition { y: 1, x: 3 } < mower);
+    let json = r#"{"y":1,"x":9}"#;
+    assert_eq!(serde_json::to_string(&mower).unwrap(), json);
+    assert_eq!(serde_json::from_str::<GridPosition>(json).unwrap(), mower);
+    assert!(serde_json::from_str::<GridPosition>(r#"{"lat_ndeg":1,"lon_ndeg":9}"#).is_err());
+  }
 }

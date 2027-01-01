@@ -242,7 +242,7 @@ fn a_border_goes_from_the_last_position_to_the_first() {
   let at: Vec<[i64; 2]> = at_m
     .iter()
     .map(|at| crate::measure::drawn_at(10.0, 20.0, 0.0, *at).unwrap().position)
-    .map(|at| [at.lon_ndeg, at.lat_ndeg])
+    .map(|at| [at.x, at.y])
     .collect();
   let ring = json!({"crs":"OGC:CRS84","ring": [{"id": "0", "plan":{"shell": at}}]});
   edit(&mut map, &ring.to_string()).unwrap();
@@ -602,7 +602,7 @@ fn a_tree_of_boxes_loses_nothing() {
       let corners = [[0.0, 0.0], [next(long), 0.0], [0.0, 1.0 + next(long)]];
       let at = corners.map(|[x, y]| {
         let place = crate::measure::drawn_at(lat, lon, 0.0, [east + x, north + y]).unwrap();
-        [place.position.lat_ndeg, place.position.lon_ndeg]
+        [place.position.y, place.position.x]
       });
       edit(
         &mut map,

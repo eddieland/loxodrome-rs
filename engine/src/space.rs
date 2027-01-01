@@ -8,14 +8,8 @@
 //! use loxodrome_engine::grid::GridPosition;
 //! use loxodrome_engine::space::Space;
 //!
-//! let mower = GridPosition {
-//!   lat_ndeg: 0,
-//!   lon_ndeg: 0,
-//! };
-//! let shed = GridPosition {
-//!   lat_ndeg: 9_000,
-//!   lon_ndeg: 0,
-//! };
+//! let mower = GridPosition { y: 0, x: 0 };
+//! let shed = GridPosition { y: 9_000, x: 0 };
 //! let space = Space::WGS84;
 //! space.check(shed)?;
 //! let [east, north] = space.plane(mower).project(space.place(shed));
@@ -34,8 +28,8 @@
 //!   resolution_um: 1_000,
 //! };
 //! let shed = GridPosition {
-//!   lat_ndeg: 4_000_000,
-//!   lon_ndeg: 3_000_000,
+//!   y: 4_000_000,
+//!   x: 3_000_000,
 //! };
 //! space.check(shed)?;
 //! assert_eq!(space.place(shed), [3.0, 4.0, 0.0]);
@@ -84,9 +78,8 @@ pub enum Space {
   #[default]
   WGS84,
   /// A plane that no place on Earth is known for. A [`GridPosition`] holds
-  /// whole micrometres here, x in `lon_ndeg` and y in `lat_ndeg`. Drawn
-  /// positions are multiples of the resolution. A new place, such as a
-  /// crossing, rounds to 1 µm.
+  /// whole micrometres here. Drawn positions are multiples of the
+  /// resolution. A new place, such as a crossing, rounds to 1 µm.
   Flat {
     /// Whole micrometres of one count, as in
     /// [`Crs::Flat`](crate::schema::Crs::Flat) from 1 up to 20 km.
@@ -128,21 +121,21 @@ impl Space {
   /// [−180°, 180°), and longitude 0 at a pole. On a flat plane x and y within
   /// 500 km of the origin. Whether they are whole counts is not asked, because
   /// a new place need not be.
-  pub fn check(self, GridPosition { lat_ndeg, lon_ndeg }: GridPosition) -> Result<(), String> {
+  pub fn check(self, GridPosition { y, x }: GridPosition) -> Result<(), String> {
     match self {
       Self::WGS84 => {
-        if !(-90 * NDEG..=90 * NDEG).contains(&lat_ndeg) {
+        if !(-90 * NDEG..=90 * NDEG).contains(&y) {
           return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
         }
-        if !(-180 * NDEG..180 * NDEG).contains(&lon_ndeg) {
+        if !(-180 * NDEG..180 * NDEG).contains(&x) {
           return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
         }
-        if lat_ndeg.abs() == 90 * NDEG && lon_ndeg != 0 {
+        if y.abs() == 90 * NDEG && x != 0 {
           return Err("longitude 0 at a pole".into());
         }
         Ok(())
       }
-      Self::Flat { resolution_um } => check_flat([lon_ndeg, lat_ndeg], resolution_um),
+      Self::Flat { resolution_um } => check_flat([x, y], resolution_um),
     }
   }
 
@@ -151,7 +144,7 @@ impl Space {
   /// it is [x, y, 0].
   pub fn place(self, at: GridPosition) -> Ecef {
     match self {
-      Self::WGS84 => frame::ecef(at.lat_ndeg, at.lon_ndeg),
+      Self::WGS84 => frame::ecef(at.y, at.x),
       Self::Flat { .. } => frame::flat(at),
     }
   }
@@ -206,8 +199,8 @@ impl Space {
           return None;
         }
         let home = GridPosition {
-          lat_ndeg: (lat_deg * 1e9).round() as i64,
-          lon_ndeg: (lon_deg * 1e9).round() as i64,
+          y: (lat_deg * 1e9).round() as i64,
+          x: (lon_deg * 1e9).round() as i64,
         };
         let (sin, cos) = sin_cos_deg(turned_deg);
         let wanted = [x * cos - y * sin, x * sin + y * cos].map(|m| m * 1e6);
@@ -223,9 +216,9 @@ impl Space {
           if step == [0, 0] {
             break;
           }
-          position.lat_ndeg += step[0];
-          position.lon_ndeg += step[1];
-          position.lon_ndeg = (position.lon_ndeg + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG;
+          position.y += step[0];
+          position.x += step[1];
+          position.x = (position.x + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG;
         }
         Some(position)
       }
@@ -239,8 +232,8 @@ impl Space {
         let (sin, cos) = sin_cos_deg(turned_deg);
         let um = |m: f64| (m * 1e6).round() as i64;
         let position = GridPosition {
-          lat_ndeg: um(lat_deg) + um(x * sin + y * cos),
-          lon_ndeg: um(lon_deg) + um(x * cos - y * sin),
+          y: um(lat_deg) + um(x * sin + y * cos),
+          x: um(lon_deg) + um(x * cos - y * sin),
         };
         self.check(position).is_ok().then_some(position)
       }
@@ -251,8 +244,8 @@ impl Space {
   /// plane x, then y, in metres.
   pub fn degrees(self, at: GridPosition) -> [f64; 2] {
     match self {
-      Self::WGS84 => [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9],
-      Self::Flat { .. } => [at.lon_ndeg as f64 / 1e6, at.lat_ndeg as f64 / 1e6],
+      Self::WGS84 => [at.x as f64 / 1e9, at.y as f64 / 1e9],
+      Self::Flat { .. } => [at.x as f64 / 1e6, at.y as f64 / 1e6],
     }
   }
 
@@ -263,7 +256,7 @@ impl Space {
     match self {
       Self::WGS84 => frame::end_chord_m(a, b),
       // Subtract whole micrometres, so that the origin does not matter.
-      Self::Flat { .. } => plane_distance_um([a.lon_ndeg, a.lat_ndeg], [b.lon_ndeg, b.lat_ndeg]) / 1e6,
+      Self::Flat { .. } => plane_distance_um([a.x, a.y], [b.x, b.y]) / 1e6,
     }
   }
 }
@@ -389,7 +382,10 @@ mod tests {
   const HALF: i64 = 180 * NDEG;
 
   fn at(lat_ndeg: i64, lon_ndeg: i64) -> GridPosition {
-    GridPosition { lat_ndeg, lon_ndeg }
+    GridPosition {
+      y: lat_ndeg,
+      x: lon_ndeg,
+    }
   }
 
   #[test]
@@ -536,8 +532,8 @@ mod tests {
     for degrees in 0..90 {
       let home = at(degrees * NDEG, 0);
       let plane = SPACE.plane(home);
-      let [east, _] = plane.project(SPACE.place(at(home.lat_ndeg, 1_000)));
-      let [_, north] = plane.project(SPACE.place(at(home.lat_ndeg + 1_000, 0)));
+      let [east, _] = plane.project(SPACE.place(at(home.y, 1_000)));
+      let [_, north] = plane.project(SPACE.place(at(home.y + 1_000, 0)));
       // Rounding moves a vertex by at most half a step on each axis.
       most = most.max((east as f64).hypot(north as f64) / 2_000.0);
     }
@@ -591,7 +587,7 @@ mod tests {
       let from = chart.project(SPACE.place(mower)).unwrap();
       for [north, east] in [[1, 0], [-1, 0], [0, 1], [1, 1]] {
         for step in [100, NDEG / 100, NDEG / 9] {
-          let shed = SPACE.place(at(mower.lat_ndeg + north * step, east * step));
+          let shed = SPACE.place(at(mower.y + north * step, east * step));
           let seen = plane_distance_um([0, 0], plane.project(shed));
           let drawn = plane_distance_um(from, chart.project(shed).unwrap());
           assert!(drawn <= SPACE.chart_um(seen) as f64, "{lat} {step}: {drawn} of {seen}");

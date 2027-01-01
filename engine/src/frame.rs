@@ -52,7 +52,7 @@ pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
 /// 0.0001 µm off, so a difference of two rounds back to whole micrometres.
 #[inline(never)]
 pub(crate) fn flat(at: GridPosition) -> Ecef {
-  [at.lon_ndeg as f64 / 1e6, at.lat_ndeg as f64 / 1e6, 0.0]
+  [at.x as f64 / 1e6, at.y as f64 / 1e6, 0.0]
 }
 
 /// Straight Euclidean distance in metres. Equal finite points give zero.
@@ -67,9 +67,9 @@ pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
 /// In cylindrical coordinates the squared chord adds the squared
 /// meridian distance and 4 r₁ r₂ sin²(Δlongitude / 2).
 pub(crate) fn end_chord_m(a: GridPosition, b: GridPosition) -> f64 {
-  let [ra, _, za] = ecef(a.lat_ndeg, 0);
-  let [rb, _, zb] = ecef(b.lat_ndeg, 0);
-  let delta = (a.lon_ndeg - b.lon_ndeg).abs();
+  let [ra, _, za] = ecef(a.y, 0);
+  let [rb, _, zb] = ecef(b.y, 0);
+  let delta = (a.x - b.x).abs();
   let degrees = delta.min(360 * NDEG - delta) as f64 / NDEG as f64;
   let sin = libm::sin(degrees.to_radians() / 2.);
   let (dr, dz) = (ra - rb, za - zb);
@@ -90,11 +90,11 @@ impl LocalFrame {
   /// Use the grid position as the origin. Longitude sets the east axis,
   /// including at a pole. Use zero there for a consistent frame.
   pub fn at(position: GridPosition) -> Self {
-    let (sin_lat, cos_lat) = latitude(position.lat_ndeg);
-    let (sin_lon, cos_lon) = sin_cos(position.lon_ndeg);
+    let (sin_lat, cos_lat) = latitude(position.y);
+    let (sin_lon, cos_lon) = sin_cos(position.x);
     Self {
       position,
-      origin: ecef(position.lat_ndeg, position.lon_ndeg),
+      origin: ecef(position.y, position.x),
       east: [-sin_lon, cos_lon, 0.0],
       north: [-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat],
     }
@@ -134,7 +134,7 @@ impl LocalFrame {
     // Keep synthetic points (e.g. a split survey arc) off the map grid.
     if um.iter().any(|x| (x - x.round()).abs() >= 0.48) {
       let at = to_grid(point);
-      if ecef(at.lat_ndeg, at.lon_ndeg) == point {
+      if ecef(at.y, at.x) == point {
         return self.displacement(at).map(|m| (m * 1e6).round() as i64);
       }
     }
@@ -143,11 +143,11 @@ impl LocalFrame {
 
   /// The same dot products without subtracting two rounded radii.
   fn displacement(&self, at: GridPosition) -> [f64; 2] {
-    let a = self.position.lat_ndeg;
-    let b = at.lat_ndeg;
+    let a = self.position.y;
+    let b = at.y;
     let radians = |n: i64| (n as f64 / NDEG as f64).to_radians();
     let lat = radians(b - a);
-    let lon = radians((at.lon_ndeg - self.position.lon_ndeg + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG);
+    let lon = radians((at.x - self.position.x + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG);
     let e2 = FLATTENING * (2. - FLATTENING);
     // Evaluate cos near a pole from the small angle to the axis.
     let cos = |ndeg: i64| libm::sin(radians(90 * NDEG - ndeg.abs()));
@@ -316,18 +316,18 @@ pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denomina
     return b;
   }
   let t = numerator as f64 / denominator as f64;
-  let (from, to) = (ecef(a.lat_ndeg, a.lon_ndeg), ecef(b.lat_ndeg, b.lon_ndeg));
+  let (from, to) = (ecef(a.y, a.x), ecef(b.y, b.x));
   let mut pin = to_grid([0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * t));
   // At equal distance from the polar axis the chord midpoint bisects
   // the longitude angle exactly. Going through atan2 can put a half
   // nanodegree on either side of the tie, changing a subsequent read.
-  if numerator == denominator - numerator && a.lat_ndeg.abs() == b.lat_ndeg.abs() && pin.lat_ndeg.abs() < 90 * NDEG {
+  if numerator == denominator - numerator && a.y.abs() == b.y.abs() && pin.y.abs() < 90 * NDEG {
     const TURN: i64 = 360 * NDEG;
     let half = TURN / 2;
-    let delta = (b.lon_ndeg - a.lon_ndeg + half).rem_euclid(TURN) - half;
-    let twice = (2 * a.lon_ndeg + delta + TURN).rem_euclid(2 * TURN) - TURN;
+    let delta = (b.x - a.x + half).rem_euclid(TURN) - half;
+    let twice = (2 * a.x + delta + TURN).rem_euclid(2 * TURN) - TURN;
     let lon = (twice + twice.signum()) / 2;
-    pin.lon_ndeg = if lon == half { -half } else { lon };
+    pin.x = if lon == half { -half } else { lon };
   }
   pin
 }
@@ -349,8 +349,8 @@ pub(crate) fn along_flat(a: GridPosition, b: GridPosition, numerator: i128, deno
     from + (2 * way + denominator).div_euclid(2 * denominator) as i64
   };
   GridPosition {
-    lat_ndeg: part(a.lat_ndeg, b.lat_ndeg),
-    lon_ndeg: part(a.lon_ndeg, b.lon_ndeg),
+    y: part(a.y, b.y),
+    x: part(a.x, b.x),
   }
 }
 
@@ -375,7 +375,10 @@ fn to_grid([x, y, z]: Ecef) -> GridPosition {
     lon if lon >= 180 * NDEG => lon - 360 * NDEG,
     lon => lon,
   };
-  GridPosition { lat_ndeg, lon_ndeg }
+  GridPosition {
+    y: lat_ndeg,
+    x: lon_ndeg,
+  }
 }
 
 fn arctan2(y: f64, x: f64) -> f64 {
@@ -390,8 +393,8 @@ mod tests {
 
   fn at(lat: f64, lon: f64) -> GridPosition {
     GridPosition {
-      lat_ndeg: (lat * 1e9) as i64,
-      lon_ndeg: (lon * 1e9) as i64,
+      y: (lat * 1e9) as i64,
+      x: (lon * 1e9) as i64,
     }
   }
 
@@ -410,10 +413,10 @@ mod tests {
       // About 200 m away, at any latitude.
       let step_lon = 0.0013 / f64::to_radians(lat).cos();
       let (a, b) = (at(lat, 10.0), at(lat + 0.0013, 10.0 + step_lon));
-      let point = |p: GridPosition| Point::new(p.lat_ndeg as f64 / 1e9, p.lon_ndeg as f64 / 1e9).unwrap();
+      let point = |p: GridPosition| Point::new(p.y as f64 / 1e9, p.x as f64 / 1e9).unwrap();
       let expected_mm = kernel.geodesic_distance(point(a), point(b)).unwrap().meters() * 1e3;
       let frame = LocalFrame::at(a);
-      let plane = frame.project(ecef(b.lat_ndeg, b.lon_ndeg));
+      let plane = frame.project(ecef(b.y, b.x));
       let got_mm = plane_distance_um([0, 0], plane) / 1e3;
       assert!(
         (got_mm - expected_mm).abs() < 0.01,
@@ -442,7 +445,7 @@ mod tests {
       for part in 1..8 {
         let found = along_segment(a, b, part, 8);
         let frame = LocalFrame::at(found);
-        let line = [a, b].map(|end| frame.project(ecef(end.lat_ndeg, end.lon_ndeg)));
+        let line = [a, b].map(|end| frame.project(ecef(end.y, end.x)));
         let off_um = distance_to_line_um([0, 0], &line);
         assert!(off_um < 200.0, "{a:?} to {b:?}, {part}/8: {off_um} um");
       }

@@ -438,7 +438,7 @@ fn blocks_of_any_size_give_the_same_table() {
     for (row, id) in ["P", "Q", "R", "S", "T"].into_iter().enumerate() {
       let t = map.ids.find(id).unwrap();
       assert_eq!(map.source_row(t), Some(row + 1));
-      assert_eq!(map.position(t, 0).unwrap().lon_ndeg, row as i64 * 1000);
+      assert_eq!(map.position(t, 0).unwrap().x, row as i64 * 1000);
     }
   }
 }
@@ -642,7 +642,7 @@ fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
 /// Add one drawing, in meters east and north of 10, 20.
 pub(crate) fn draw(map: &mut Map, kind: &str, id: &str, at: &[[f64; 2]]) {
   let at = at.iter().map(|at| drawn_at(10.0, 20.0, 0.0, *at).unwrap().position);
-  let at: Vec<[i64; 2]> = at.map(|at| [at.lon_ndeg, at.lat_ndeg]).collect();
+  let at: Vec<[i64; 2]> = at.map(|at| [at.x, at.y]).collect();
   if kind == "thing" {
     things(map, &json!([{"id":id}])).unwrap();
     return;
@@ -1341,7 +1341,7 @@ fn only_bad_positions_are_omitted() {
   let mut map = open();
   edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":[2,1]}]}"#).unwrap();
   edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"z","plan":[1,-0]}]}"#).unwrap();
-  assert_eq!(map.position(1, 0).unwrap().lat_ndeg, 0);
+  assert_eq!(map.position(1, 0).unwrap().y, 0);
   for rows in [
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0.5]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":null}]}"#,
@@ -1351,8 +1351,8 @@ fn only_bad_positions_are_omitted() {
   ] {
     edit(&mut map, rows).unwrap();
     assert_eq!(map.validation("").unwrap().findings.len(), 1, "{rows}");
-    assert_eq!(map.position(0, 0).unwrap().lat_ndeg, 1);
-    assert_eq!(map.position(0, 0).unwrap().lon_ndeg, 2);
+    assert_eq!(map.position(0, 0).unwrap().y, 1);
+    assert_eq!(map.position(0, 0).unwrap().x, 2);
   }
   assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3]}]} {}"#).is_err());
   assert_eq!(map.validation("").unwrap().findings.len(), 1);
@@ -1713,7 +1713,7 @@ fn table_load_commits_once_and_preserves_rowless_state() {
     let a = map.ids.find("A").unwrap();
     assert_eq!(map.kind(a), 0);
     assert_eq!(map.source_row(a), Some(1));
-    assert_eq!(map.position(a, 1).unwrap().lon_ndeg, 10_000);
+    assert_eq!(map.position(a, 1).unwrap().x, 10_000);
     assert_eq!(map.height_um(a, 0), Some(1000));
     assert_eq!(map.height_um(a, 1), None);
     assert_eq!(map.tree().around(map.ecef(a), 0.), vec![a]);
@@ -1918,7 +1918,7 @@ fn whole_decimals_in_both_line_readers_and_recovered_rows() {
     assert!(map.validation("").unwrap().findings.is_empty());
     for id in ["E", "F"] {
       let t = map.ids.find(id).unwrap();
-      assert_eq!(map.position(t, 1).unwrap().lon_ndeg, 90000);
+      assert_eq!(map.position(t, 1).unwrap().x, 90000);
       let line = map.geometry(t, 7).unwrap();
       assert_eq!(line.height_um(0), Some(0));
       assert_eq!(line.height_um(1), Some(2_000_000));

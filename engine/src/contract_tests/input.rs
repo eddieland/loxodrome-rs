@@ -63,7 +63,7 @@ fn a_position_is_whole_nanodegrees_in_any_way_to_write_them() {
       return Err(findings[0]["key"].to_string());
     }
     let point = map.position(0, 0).unwrap();
-    Ok((point.lon_ndeg, point.lat_ndeg))
+    Ok((point.x, point.y))
   };
   for written in ["[2000, -5]", "[2000.0, -5.0]", "[2e3, -5e0]"] {
     assert_eq!(place(written), Ok((2000, -5)), "{written}");

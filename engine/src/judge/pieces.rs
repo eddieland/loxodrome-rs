@@ -432,8 +432,8 @@ pub fn cut_with_owners(
       } else {
         let p = map.vertex(first, 0);
         [
-          cuts[0].partition_point(|&x| x <= p.lon_ndeg),
-          cuts[1].partition_point(|&y| y <= p.lat_ndeg),
+          cuts[0].partition_point(|&x| x <= p.x),
+          cuts[1].partition_point(|&y| y <= p.y),
         ]
       };
       let tile = tiles.entry(owner).or_insert_with(|| Manifest {

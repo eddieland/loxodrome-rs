@@ -380,7 +380,7 @@ impl Session {
           f64::NEG_INFINITY
         } else {
           let space = map.space();
-          let grid = |&[lon_ndeg, lat_ndeg]: &[i64; 2]| GridPosition { lat_ndeg, lon_ndeg };
+          let grid = |&[x, y]: &[i64; 2]| GridPosition { y, x };
           let other: Vec<_> = o.plan.iter().map(|at| space.place(grid(at))).collect();
           if !crate::nearby::candidate(&positions, &other, within / 1e6) {
             return None;
