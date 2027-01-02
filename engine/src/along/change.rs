@@ -126,13 +126,20 @@ impl Profile {
       };
       let values = [first, if start == stop { first } else { difference(stop) }];
       previous = Some(values[1]);
-      let curve = match values {
-        [Ok(x), Ok(y)] => Ok(Curve {
+      // Both ends can be measured while the starts between them need a
+      // height that nobody measured, such as where only one line has it.
+      let between = if start == stop {
+        Ok(())
+      } else {
+        a.curve.and(b.curve).map(|_| ())
+      };
+      let curve = match (values, between) {
+        ([Ok(x), Ok(y)], Ok(())) => Ok(Curve {
           a: [x, 0.],
           b: [y, 0.],
           signed: true,
         }),
-        [Err(e), _] | [_, Err(e)] => {
+        ([Err(e), _] | [_, Err(e)], _) | (_, Err(e)) => {
           window.ends.insert(pieces.len(), values);
           Err(e)
         }
@@ -465,6 +472,31 @@ mod tests {
     let ends = along_change(h, line_length(0));
     assert_eq!(reading_length(along_read(ends, 2, 0.), 0), 10000.);
     assert_eq!(along_read(ends, 2, 1.), -1);
+  }
+
+  #[test]
+  fn a_height_on_one_line_of_a_join_does_not_fill_the_other() {
+    for (one, two) in [
+      ("[0,0,0],[10000,0,null]", "[10000,0,10],[20000,0,30]"),
+      ("[0,0,0],[10000,0,20]", "[10000,0,null],[20000,0,30]"),
+    ] {
+      let mut map = open();
+      let rows = format!(r#"{{"crs":"OGC:CRS84","line":[{{"id":"A","plan":[{one}]}},{{"id":"B","plan":[{two}]}}]}}"#);
+      crate::rows::edit(&mut map, &rows).unwrap();
+      with(|s| s.hold_map(map));
+      begin(0, -1);
+      let h = along_open(2, list(&[0, 1]), -1);
+      let d = line_length(0);
+      let w = along_change(h, d);
+      assert_eq!(along_read(w, 2, d / 2.), -1);
+      assert_eq!(along_read(w, 0, 0.), -1);
+      assert!(along_stat(w, 0, 0.).is_nan());
+      assert!(along_stat(w, 1, 0.).is_nan());
+      let n = why();
+      with(|s| assert_eq!(s.reason(n).unwrap().reason, 3));
+      // One window over both lines needs only their outer ends.
+      assert!(along_read(along_change(h, 2. * d), 0, 0.) >= 0);
+    }
   }
 
   #[test]
