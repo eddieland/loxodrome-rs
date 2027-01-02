@@ -48,13 +48,30 @@ its test, and the accuracy and the area where it holds on this page.
 
 | | What | Why then |
 | --- | --- | --- |
-| 1 | Many points at once for NumPy, with one CRS for the batch | One loop serves every later map |
-| 2 | Transverse Mercator, UTM zones and `Transform` | Most surveys in metres |
-| 3 | Helpers for web maps: tiles, their bounds and metres for each pixel | Uses only what is built |
-| 4 | Scale and the angle to true north at a point | Needs a second map to get the shape right |
-| 5 | Azimuthal equidistant around a point, and equal-area | Local plans and areas |
-| 6 | Lambert conformal conic and Albers | State and national grids |
-| 7 | `Datum` and `DatumShift` with seven numbers | The first grid that is not on WGS84 |
+| 1 | One web map tile: the tile at a point, its bounds, parent and children, and metres for each pixel | Uses only what is built |
+| 2 | [The tiles that a shape touches](#tiles-that-a-shape-touches) at one zoom | Needs the tile of row 1 |
+| 3 | Many points at once for NumPy, with one CRS for the batch | One loop serves every later map |
+| 4 | Transverse Mercator, UTM zones and `Transform` | Most surveys in metres |
+| 5 | Scale and the angle to true north at a point | Needs a second map to get the shape right |
+| 6 | Azimuthal equidistant around a point, and equal-area | Local plans and areas |
+| 7 | Lambert conformal conic and Albers | State and national grids |
+| 8 | `Datum` and `DatumShift` with seven numbers | The first grid that is not on WGS84 |
+
+## Tiles that a shape touches
+
+Proposed, and open until row 2 starts. A call takes a `Point`, `LineString`,
+`Polygon` or `BoundingBox` and a zoom, and gives each `Tile` once, in order.
+Tiles count x from the west and y from the north, as most web maps do.
+
+| Question | Proposal |
+| --- | --- |
+| Which way does a side run between two corners? | Straight on the map, as web maps draw it. The distance functions follow the great circle instead. From 60° N, 0° to 60° N, 90° E that arc climbs to 67.8° N. Call `densify()` first to follow it. |
+| Is it exact? | Walk each side from tile to tile. Samples along a side can miss a tile that it cuts at a corner. |
+| What about the inside? | A polygon and a box take the tiles inside them too. A tile wholly inside a hole is left out. |
+| And a place on the border of two tiles? | A point has one tile, the one to the east and south. A polygon or a box needs some area in common with a tile, so the bounds of a tile give that one tile back. |
+| And the 180th meridian? | A box may cross it, as `BoundingBox` does now. A side of a line that spans more than 180° goes the shorter way. |
+| And past 85.05°? | An error, as for a point. The caller clips first, so that nobody takes the answer for the whole shape. |
+| How many can there be? | Four times as many with each zoom. A cap refuses too many before any are made, like `sample_cap`. |
 
 ## Not planned
 
