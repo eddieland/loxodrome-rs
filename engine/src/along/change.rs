@@ -309,7 +309,15 @@ mod tests {
     let (bend, top, foot) = (8.9e9 + 0.3, 8.9e9 + 111.3, 8.9e9 + 222.3);
     for peak in [100_000, -100_000] {
       let spike = ramp_um(&[(0., 0), (bend, 0), (top, peak), (foot, 0), (foot + 10. * M, 0)]);
-      let steps = |at: f64| [at.next_down().next_down(), at.next_down(), at, at.next_up(), at.next_up().next_up()];
+      let steps = |at: f64| {
+        [
+          at.next_down().next_down(),
+          at.next_down(),
+          at,
+          at.next_up(),
+          at.next_up().next_up(),
+        ]
+      };
       for (from, to) in [(bend, top), (top, foot)] {
         for start in steps(from) {
           for end in steps(to) {
