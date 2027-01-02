@@ -73,6 +73,7 @@ pub const WORDS: &[Word] = &[
   word("line_length", &[I], F),
   word("line_nearest", &[I, I], I),
   word("along_open", &[I, I, I], I),
+  word("along_change", &[I, F], I),
   word("along_slice", &[I, I, F, F], I),
   word("along_read", &[I, I, F], I),
   word("along_stat", &[I, I, F], F),

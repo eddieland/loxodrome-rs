@@ -62,7 +62,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
     }
     Type::Height => add("Height", &["above_datum"]),
     Type::Bearing => add("Bearing", &["count", "turn_to"]),
-    Type::Profile => add(
+    Type::Profile | Type::WidthProfile => add(
       "Profile",
       &[
         "first",
@@ -79,6 +79,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         "length",
         "readings",
         "swings",
+        "change_over",
       ],
     ),
     Type::Place | Type::Ground => add("Ground", &["distance_to"]),
@@ -1448,8 +1449,8 @@ impl Body<'_, '_> {
       return Err(self.unknown_word(&kind, name, at));
     };
     self.shared.used.calls.insert(format!("{base}.{name}"));
-    if kind == Type::Profile {
-      return self.on_profile(name, values, named, at, out);
+    if matches!(kind, Type::Profile | Type::WidthProfile) {
+      return self.on_profile(kind, name, values, named, at, out);
     }
     match (&kind, name) {
       (Type::Measured, "lower_bound" | "upper_bound" | "so_far") => {

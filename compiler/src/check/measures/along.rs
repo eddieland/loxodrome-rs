@@ -64,17 +64,44 @@ impl Body<'_, '_> {
     if count == 1 {
       out.push(int(-1));
     }
-    self.along_result("along_open", Type::Profile, at, out)
+    let profile = if matches!(field, 0 | 3) {
+      Type::WidthProfile
+    } else {
+      Type::Profile
+    };
+    self.along_result("along_open", profile, at, out)
   }
 
   pub(in crate::check) fn on_profile(
     &mut self,
+    profile: Type,
     name: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
+    if name == "change_over" {
+      let example = if self.shared.world.is_script {
+        "heights(line).changeOver(meters(5))"
+      } else {
+        "heights(line).change_over(m(5))"
+      };
+      if profile == Type::WidthProfile {
+        return Err(Problem::new(
+          at,
+          format!("a width has no height change. Write `{example}`"),
+        ));
+      }
+      let hint = format!("give one positive finite length with a unit, as in `{example}`");
+      let ([over], []) = (values, named) else {
+        return Err(Problem::new(at, hint));
+      };
+      if self.value(over, out)? != Type::length() || self.invalid_window(over, out) {
+        return Err(Problem::new(over.at, hint));
+      }
+      return self.along_result("along_change", Type::Profile, at, out);
+    }
     if name == "swings" {
       let limit = match (values, named) {
         ([one], []) => one,
@@ -84,10 +111,10 @@ impl Body<'_, '_> {
       return self.swings(limit, at, out);
     }
     let (word, how, count, gives) = match name {
-      "up_to" => ("along_slice", 3, 1, Type::Profile),
-      "first" => ("along_slice", 0, 1, Type::Profile),
-      "trim" => ("along_slice", 1, 1, Type::Profile),
-      "between" => ("along_slice", 2, 2, Type::Profile),
+      "up_to" => ("along_slice", 3, 1, profile),
+      "first" => ("along_slice", 0, 1, profile),
+      "trim" => ("along_slice", 1, 1, profile),
+      "between" => ("along_slice", 2, 2, profile),
       "min" => ("along_read", 0, 0, Type::Reading),
       "max" => ("along_read", 1, 0, Type::Reading),
       "at" => ("along_read", 2, 1, Type::Reading),
@@ -119,6 +146,26 @@ impl Body<'_, '_> {
       }
     }
     self.along_result(word, gives, at, out)
+  }
+
+  // Unit constructors can fold to a base length or leave a signed count
+  // to be converted at run time. The engine checks data-dependent windows.
+  fn invalid_window(&self, over: &Expr, out: &[Op]) -> bool {
+    use crate::ast::Kind;
+    use crate::world::Item;
+
+    if let Some(Op::W(W::F64Const(bits))) = crate::code::last(out).map(|i| &out[i]) {
+      let length = f64::from_bits(bits.bits());
+      return !length.is_finite() || length <= 0.;
+    }
+    if let Kind::Call(function, args, _) = &over.kind
+      && let Kind::Name(name) = &function.kind
+      && matches!(self.item(name), Some(Item::Unit(..) | Item::Quantity(_)))
+      && let Some(count) = args.first()
+    {
+      return self.folded(count, self.file).is_some_and(|n| n <= 0.);
+    }
+    false
   }
 
   fn along_result(&mut self, word: &str, gives: Type, at: Span, out: &mut Vec<Op>) -> Done<Type> {
