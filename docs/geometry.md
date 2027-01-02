@@ -629,11 +629,11 @@ end of the stream, whichever came first. The step rule gave up to
 of a millimeter from floating-point rounding.
 
 On a straight 200 m stream with 400 places evenly spaced on each bank,
-1 m apart across the water, the compiled rule took **204 million steps**
-on the native host. The rule gets 5 billion per map plus 100 million per
+1 m apart across the water, the compiled rule took **204,000,000 steps**
+on the native host. The rule gets 5,000,000,000 per map plus 100,000,000 per
 stream. For many long streams, allow more in [`budgets.toml`](many-rules.md#rules)
 or try 125 mm steps if a check reaching 1.125 m suits the rule. That took
-82 million steps on the same stream.
+82,000,000 steps on the same stream.
 
 For taper use `width.max_rate()` for the greatest absolute rate and
 `width.rate_at(m(2))` for the signed rate at 2 m. A short noisy edge
