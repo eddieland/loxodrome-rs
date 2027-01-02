@@ -289,8 +289,11 @@ impl Space {
   }
 }
 
+/// The root of a whole square is exact: converting the sum rounds it once and
+/// the root halves that error. Rounding each square on its own can miss it.
 pub(crate) fn flat_distance_um(a: GridPosition, b: GridPosition) -> f64 {
-  plane_distance_um([a.lon_ndeg, a.lat_ndeg], [b.lon_ndeg, b.lat_ndeg])
+  let square = |a: i64, b: i64| (i128::from(a) - i128::from(b)).pow(2);
+  ((square(a.lon_ndeg, b.lon_ndeg) + square(a.lat_ndeg, b.lat_ndeg)) as f64).sqrt()
 }
 
 /// Twice as far as rounding moves a vertex of a flat map, in micrometers and

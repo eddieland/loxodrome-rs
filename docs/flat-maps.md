@@ -284,6 +284,12 @@ starts at a later edge. Comparing squares just for two ends leaves the
 order ambiguous when a third distance rounds to N at an interior foot.
 Its squared distance is a fraction. Keep drawing order for true ties.
 
+The search rounds each square on its own, so it can also read a whole
+distance a little too long. From (0, 0) to (643,877,520, 6,468,343,342) it
+gives 6,500,311,058.000001 µm and a limit of 6,500,311,058 µm misses it.
+Lengths take the exact sum. The Earth shares this search, so a mend has to
+leave its answers alone. **E7 waits for both,** with a test of each.
+
 ### Older faults in `Space::offset`
 
 Both were there before P1, which changes no answer. They need a change of

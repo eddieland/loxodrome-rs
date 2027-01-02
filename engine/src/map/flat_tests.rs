@@ -49,6 +49,18 @@ fn a_mown_strip_keeps_its_exact_length_and_end() {
 }
 
 #[test]
+fn a_slanted_path_of_whole_micrometres_is_exact() {
+  // Both are whole: 643,877,520² + 6,468,343,342² = 6,500,311,058².
+  let (x, y, rest) = (643_877_520, 6_468_343_342, 20_000_000_000 - 6_500_311_058);
+  for o in [0, 7, -EDGE, EDGE - 30_000_000_000] {
+    let mut map = mower(1);
+    let path = line(&mut map, "path", &[[o, o], [o + x, o + y], [o + x + rest, o + y]]);
+    assert_eq!(length_um(&map, path), Some(2e10));
+    assert_eq!(map.geometry(path, 7).unwrap().length_um(), 2e10);
+  }
+}
+
+#[test]
 fn a_walk_round_the_shed_keeps_every_bit() {
   for r in [1, 1_000_000] {
     let measure = |x: i64| {
