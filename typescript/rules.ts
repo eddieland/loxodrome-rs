@@ -964,7 +964,12 @@ export class Profile {
   between(start: Length, end: Length): Profile {
     return new Profile(knownProfile(core.along_slice(this.number, 2, distance(start), distance(end))));
   }
-  /** Rises and falls in order. Smaller reversals are ignored. Only exact ties shorten a swing. */
+  /** Rises and falls in order. Smaller reversals are ignored. Only equal readings tie.
+   * Give a positive finite length for `atLeast`.
+   * The readings include every turning point, but a change that matches
+   * the limit to the last digit can fall on either side because of
+   * ordinary floating-point rounding far below a micrometer.
+   */
   swings(atLeast: Length): ProfileSwing[] {
     const limit = distance(atLeast);
     if (!(limit > 0 && Number.isFinite(limit))) throw new RangeError("atLeast must be positive and finite");

@@ -19,7 +19,10 @@ pub struct ProfileSwing {
 
 impl Profile {
   /// Rises and falls of at least this size. Ignore smaller reversals.
-  /// Only exactly equal readings tie, even on a nearly level stretch.
+  /// The readings include every turning point, but a change that matches
+  /// the limit to the last digit can fall on either side because of
+  /// ordinary floating-point rounding far below a micrometer.
+  /// Only equal readings tie, even on a nearly level stretch.
   ///
   /// # Errors
   /// As for [Self::readings].

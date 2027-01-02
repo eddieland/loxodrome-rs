@@ -560,6 +560,9 @@ EXAMPLES = [Example("Long level approach", banks, fails("S", 1, at=(0, 0), to=(2
 A steady taper can give one swing. No qualifying change gives an empty list. A swing ends at its extreme once the
 value comes back by **at least** the limit. Keep the final qualifying move
 too. Smaller moves at either end drop out. Give a positive finite length.
+The readings include every turning point, but a change that matches
+the limit to the last digit can fall on either side because of
+ordinary floating-point rounding far below a micrometer.
 
 **Never use `swing.length` to decide whether a change is sudden.**
 It can include the nearly level part before the change. A stream stays
@@ -612,12 +615,12 @@ banks = [
 EXAMPLES = [Example("Pinch at the end", banks, fails("S", mm(250), at=(0, 0), to=(0.5, 0)).within(mm(0.2)))]
 ```
 
-**A pass covers every drop within a meter.** For any start in the step,
+**A pass covers every drop within a meter up to floating-point rounding.**
+For any start in the step,
 the peak is at least as wide and the longer stretch contains the whole
 next meter that fits. Its low is at most the width at any possible end
 of the drop, even on a curve. Both stretches stop at the bank's end. This also
-works for a cut last step or a stream shorter than 50 mm. `exact=True`
-keeps a drop just over the limit from rounding down to a pass.
+works for a cut last step or a stream shorter than 50 mm.
 
 The rule can also count a drop over as much as 1.05 m or a rise within
 one 50 mm step. Use a smaller step for a tighter check.

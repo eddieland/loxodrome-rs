@@ -84,9 +84,13 @@ piece has affine height or a gap equal to the norm of an affine vector.
 The norm is convex, so its only possible interior turn is a minimum,
 including a crossing at zero. The walk includes that foot and both ends
 of each piece. This includes the ends of a section and every switch of
-nearest target, where the lower envelope can have a peak. The scan is
-exact for those readings. It compares unrounded values, so even a tiny
-difference can break a tie. Keep the first and last visit to each extreme
+nearest target, where the lower envelope can have a peak. At a switch
+the two pieces round their shared end separately, so `readings()` and
+`max()` can differ in the last digit.
+The readings include every turning point, but a change that matches
+the limit to the last digit can fall on either side because of
+ordinary floating-point rounding far below a micrometer. Even a tiny difference can break a tie.
+Keep the first and last visit to each extreme
 to end one swing early and start the next late.
 
 ## What gets reused

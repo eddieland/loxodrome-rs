@@ -117,7 +117,11 @@ class Profile:
     def swings(self, at_least: Length) -> list[ProfileSwing]:
         """Rises and falls of at least this size, ignoring smaller reversals.
 
-        Give a positive finite length. Only exactly equal readings tie.
+        Give a positive finite length for ``at_least``.
+        The readings include every turning point, but a change that matches
+        the limit to the last digit can fall on either side because of
+        ordinary floating-point rounding far below a micrometer.
+        Only equal readings tie.
         A swing leaves the last tied start and reaches the first tied end.
         """
         limit = _um(at_least)
