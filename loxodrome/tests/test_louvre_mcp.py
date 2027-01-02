@@ -44,6 +44,7 @@ class Louvre:
     def __init__(self) -> None:
         self.address = ""
         self.mode = "new"
+        self.initialized_status = 202
         self.calls: list[Record] = []
         self.paths: list[str] = []
         self.release = threading.Event()
@@ -113,7 +114,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Louvre]:
                 park.release.wait(30)
                 return
             if message["method"] == "notifications/initialized":
-                self.send_response(202)
+                self.send_response(park.initialized_status)
                 self.end_headers()
                 return
             result = park.answer(message)
@@ -189,6 +190,14 @@ def test_no_disclosure_or_retry(
         assert "redirect" in str(error.value)
     if mode == "hang":
         assert "timed out" in str(error.value)
+
+
+@pytest.mark.parametrize(("status", "message"), [(401, "refused the token"), (500, "No confirmation")])
+def test_initialized_error_stops_publish(server: Louvre, report: Path, status: int, message: str) -> None:
+    server.initialized_status = status
+    with pytest.raises(louvre.PublishError, match=message):
+        louvre.publish(report, address=server.address)
+    assert not server.calls
 
 
 def test_publish_at_limit(server: Louvre, report: Path) -> None:
