@@ -11,7 +11,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from enum import IntEnum
-from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 from ipaddress import ip_address
 from pathlib import Path
 from typing import TypeGuard
@@ -113,6 +113,10 @@ def send(args: argparse.Namespace, data: Record, status: int) -> int:
     return status
 
 
+def _has_client() -> bool:
+    return all(find_spec(name) is not None for name in ("mcp", "mcp_types", "httpx2", "certifi"))
+
+
 def _publish(
     data: Record, address: str, title: str | None, artifact_id: str | None, *, allow_http: bool, dry_run: bool
 ) -> Published | None:
@@ -145,11 +149,7 @@ def _publish(
     )
     if dry_run:
         return None
-    try:
-        release = re.match(r"(\d+)\.(\d+)\.(\d+)", version("mcp"))
-    except PackageNotFoundError:
-        release = None
-    if not release or not (2, 4, 1) <= tuple(map(int, release.groups())) < (3,):
+    if not _has_client():
         raise PublishError("Install 'loxodrome[louvre]' to publish to Louvre.")
     token = _token()
     result = _send(endpoint, arguments, token)

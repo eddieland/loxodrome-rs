@@ -9,7 +9,6 @@ import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, override
 from unittest.mock import patch
@@ -23,7 +22,7 @@ from loxodrome.rules.keep import replay
 from loxodrome.rules.report import louvre, page, read_snapshot
 from loxodrome.rules.report.data import KEEP, Record, sample
 
-pytestmark = pytest.mark.skipif(find_spec("mcp") is None, reason="install loxodrome[louvre]")
+pytestmark = pytest.mark.skipif(not louvre._has_client(), reason="install loxodrome[louvre]")
 TOKEN = "invented-park-token"
 
 
@@ -145,6 +144,18 @@ def report(tmp_path: Path) -> Path:
     file = tmp_path / "inspection.html"
     file.write_bytes(page(park(3)))
     return file
+
+
+@pytest.mark.parametrize("metadata", [b"Name: mcp\n", b"\xff"])
+def test_leftover_metadata_does_not_block_publish(
+    server: Louvre, report: Path, monkeypatch: pytest.MonkeyPatch, metadata: bytes
+) -> None:
+    leftover = report.parent / "mcp-1.30.0.dist-info"
+    leftover.mkdir()
+    (leftover / "METADATA").write_bytes(metadata)
+    monkeypatch.syspath_prepend(report.parent)
+    assert louvre.publish(report, address=server.address)
+    assert len(server.calls) == 1
 
 
 def test_publish_and_version(server: Louvre, report: Path) -> None:

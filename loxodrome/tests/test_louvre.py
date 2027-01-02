@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from argparse import Namespace
-from importlib.util import find_spec
 from pathlib import Path
 from shutil import copyfile
 from unittest.mock import patch
@@ -14,7 +13,7 @@ from test_report import command
 from loxodrome.rules.report import page, read_snapshot
 from loxodrome.rules.report.data import Record, sample, snapshot
 from loxodrome.rules.report.limited import fit
-from loxodrome.rules.report.louvre import PublishError, publish, send
+from loxodrome.rules.report.louvre import PublishError, _has_client, publish, send
 
 LIMIT = 2_000_000
 
@@ -107,11 +106,20 @@ def playground(folder: Path) -> list[str]:
     return ["report", "example/playground", "--map", "willow.json", "--out", "west.html"]
 
 
-@pytest.mark.parametrize("installed", ["1.30.0", "2.4.0"])
-def test_old_mcp_does_not_start_the_publisher(tmp_path: Path, installed: str) -> None:
+@pytest.mark.parametrize(
+    "installed",
+    [
+        pytest.param(("mcp", "certifi"), id="mcp-1"),
+        pytest.param(("mcp", "httpx2", "certifi"), id="missing-mcp-types"),
+        pytest.param(("mcp", "mcp_types", "httpx2"), id="missing-certifi"),
+        pytest.param(("mcp", "mcp_types", "certifi"), id="missing-httpx2"),
+    ],
+)
+def test_missing_import_does_not_start_the_publisher(tmp_path: Path, installed: tuple[str, ...]) -> None:
     file = tmp_path / "inspection.html"
     file.write_bytes(page(park(3)))
-    with patch("loxodrome.rules.report.louvre.version", return_value=installed), patch("subprocess.run") as run:
+    modules = dict.fromkeys(installed, object())
+    with patch("loxodrome.rules.report.louvre.find_spec", side_effect=modules.get), patch("subprocess.run") as run:
         with pytest.raises(PublishError, match=r"loxodrome\[louvre\]"):
             publish(file)
         run.assert_not_called()
@@ -130,7 +138,7 @@ def test_command_without_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "new artifact" in dry.stderr and "characters" in dry.stderr
     failure = command(tmp_path, 5, *args, "--to", "louvre")
     assert "west.html" in failure.stderr
-    assert ("loxodrome[louvre]" if find_spec("mcp") is None else "LOUVRE_TOKEN") in failure.stderr
+    assert ("LOUVRE_TOKEN" if _has_client() else "loxodrome[louvre]") in failure.stderr
     assert (tmp_path / "west.html").read_bytes() == local
 
 
