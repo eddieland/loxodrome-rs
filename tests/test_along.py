@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from loxodrome.rules import NoVerdict, core, height_above, heights, meters, mm, nearest_gap, paired_gap, position
+from loxodrome.rules.errors import told
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Live, Map
 
@@ -71,6 +72,9 @@ def test_five_meters_on_the_drawing_can_be_too_short_for_a_window() -> None:
         window = min(meters(5), line.length())
         assert line.at(window).value == mm(0)
         assert line.change_over(window).min().value.count("mm") == pytest.approx(-800, abs=1e-9)
+        with pytest.raises(OverflowError) as overflow:
+            line.change_over(meters(1e308))
+        assert "change_over(m(5))" in told(overflow.value)
         with pytest.raises(ValueError, match="positive"):
             line.change_over(mm(0))
         with pytest.raises(ValueError, match="heights"):

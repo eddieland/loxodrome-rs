@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import dis
 import json
+import linecache
 import traceback
 from collections.abc import Mapping
 from pathlib import Path
@@ -89,6 +91,28 @@ def _divided_by_zero(error: Exception) -> bool:
     return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
+WINDOW = "use a height profile and a positive finite window length, as in heights(line).change_over(m(5))"
+
+
+def _window_argument(frame: traceback.FrameSummary) -> bool:
+    """A unit can overflow while Python is still evaluating the argument."""
+    if frame.lineno is None or frame.colno is None:
+        return False
+    source = "".join(linecache.getlines(frame.filename))
+    if "change_over" not in source:
+        return False
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "change_over":
+            for arg in call.args:
+                if (arg.lineno, arg.col_offset) == (frame.lineno, frame.colno):
+                    return True
+    return False
+
+
 NEAREST = (
     "Write slide.nearest(post.place()). Call nearest on the line itself and place() on the point itself. "
     "A drawing gives Ground where nearest needs Place."
@@ -102,6 +126,8 @@ def told(wrong: Exception | SystemExit) -> str:
     lines = [line for line in lines if not {"site-packages", "importlib"} & set(Path(line.filename).parts)]
     where = f"{lines[-1].filename}:{lines[-1].lineno}: " if lines else ""
     text = f"{where}{type(wrong).__name__}: {wrong}"
+    if isinstance(wrong, OverflowError) and lines and _window_argument(lines[-1]):
+        return f"{where}OverflowError: {WINDOW}"
     if isinstance(wrong, AttributeError) and wrong.name == "nearest" and type(wrong.obj).__name__.startswith("GeoLine"):
         return f"{text}. {NEAREST}"
     return text

@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from typing import NoReturn
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import WINDOW
 from loxodrome.rules.measure import Place
 from loxodrome.rules.measurement import Unknown
 from loxodrome.rules.quantities import Length
@@ -103,15 +104,14 @@ class Profile:
         points at the end on the same line. A short stretch gives NoVerdict.
         Give a positive finite length such as m(5).
         """
-        hint = "use a height profile and a positive finite window length, as in heights(line).change_over(m(5))"
         if type(over) is not Length:
-            raise TypeError(hint)
+            raise TypeError(WINDOW)
         window = over._base
         if not math.isfinite(window) or window <= 0:
-            raise ValueError(hint)
+            raise ValueError(WINDOW)
         changed = core.along_change(self._n, window)
         if changed < 0:
-            _missing(hint)
+            _missing(WINDOW)
         return Profile(changed)
 
     def first(self, length: Length, /) -> Profile:
