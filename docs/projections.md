@@ -59,13 +59,15 @@ its test, and the accuracy and the area where it holds on this page.
 
 ## Tiles that a shape touches
 
-Proposed, and open until row 2 starts. A call takes a `Point`, `LineString`,
+The path of a side is settled. The other rows are proposed, and open until
+row 2 starts. A call takes a `Point`, `LineString`,
 `Polygon` or `BoundingBox` and a zoom, and gives each `Tile` once, in order.
 Tiles count x from the west and y from the north, as most web maps do.
 
 | Question | Proposal |
 | --- | --- |
-| Which way does a side run between two corners? | Straight on the map, as web maps draw it. The distance functions follow the great circle instead. From 60° N, 0° to 60° N, 90° E that arc climbs to 67.8° N. Call `densify()` first to follow it. |
+| Which way does a side run between two corners? | **Settled:** straight on the map, because the shapes are drawn on one. The distance functions follow the great circle instead. At 45° N the two are about 2 cm apart on a side of 1 km and 200 m on one of 100 km. For a line, `LineString.densify()` first follows the great circle. A polygon in Python has no such call, so an option for it can come later. |
+| Does a height matter? | No. A tile reaches from the ground up without end, so a place above another has the same tile. |
 | Is it exact? | Walk each side from tile to tile. Samples along a side can miss a tile that it cuts at a corner. |
 | What about the inside? | A polygon and a box take the tiles inside them too. A tile wholly inside a hole is left out. |
 | And a place on the border of two tiles? | A point has one tile, the one to the east and south. A polygon or a box needs some area in common with a tile, so the bounds of a tile give that one tile back. |
