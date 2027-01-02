@@ -25,7 +25,7 @@ Import generated functions from `kinds.py`, for example
 | How far apart two drawings are | `distance_to` |
 | Where to pin a finding at equal distances | `nearest_pin` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
-| Average slope over a fixed window | [`change_over`](../geometry.md#how-far-does-a-chute-fall-over-exactly-5-m) |
+| Average slope over a fixed window | [`change_over`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#how-far-does-a-chute-fall-over-exactly-5-m) |
 | Wiggly width or height | `swings` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
