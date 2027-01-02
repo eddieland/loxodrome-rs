@@ -47,8 +47,21 @@ async function agree(file) {
 
 const first = await agree("example/data/playground.json");
 
+// A delayed redraw replaces every circle. Find and measure the current end in one browser task.
+function endOfBeam(id) {
+  return page.evaluate(id => {
+    const ends = document.querySelectorAll(`circle[data-id="${id}"]`);
+    if (ends.length !== 1) throw new Error(`${id} has ${ends.length} handles`);
+    const [circle] = ends;
+    const box = circle.ownerSVGElement.getBoundingClientRect();
+    const end = circle.getBoundingClientRect();
+    const visible = end.left >= box.left && end.right <= box.right && end.top >= box.top && end.bottom <= box.bottom;
+    return { x: end.x, y: end.y, visible };
+  }, id);
+}
+
 async function shorten(id) {
-  const { x, y } = await page.locator(`circle[data-id="${id}"]`).boundingBox();
+  const { x, y } = await endOfBeam(id);
   await page.mouse.move(x + 6, y + 6);
   await page.mouse.down();
   await page.mouse.move(x - 24, y + 6);
@@ -67,11 +80,7 @@ if (second.findings.length !== first.findings.length + 1) wrong.push("the drag c
 // The supplied map has two more beams below the first two. Every end must be reachable.
 for (const { id } of rows.swing) {
   const handle = page.locator(`circle[data-id="${id}"]`);
-  const visible = await handle.evaluate(circle => {
-    const box = circle.ownerSVGElement.getBoundingClientRect();
-    const end = circle.getBoundingClientRect();
-    return end.left >= box.left && end.right <= box.right && end.top >= box.top && end.bottom <= box.bottom;
-  });
+  const { visible } = await endOfBeam(id);
   if (!visible) {
     wrong.push(`${id} is clipped`);
     continue;

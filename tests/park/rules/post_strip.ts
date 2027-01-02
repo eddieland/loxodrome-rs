@@ -30,5 +30,6 @@ export default rule({
     example("The sides share both corners", strip([0, 0], [1, 0.5], [0, 1])),
     example("Opposite directions cross the joins", strip([1, 1], [1, 0]), fails("P", 1, [0.5, 0.5])),
     example("One side drawn twice", strip([0, 0], [0, 1]), fails("P", 2, [0, 0])),
+    example("One side fastened twice", [post, draw(Slide, "L", [[0, 0], [0, 1]], { posts: ["P", "P"] })]),
   ],
 });

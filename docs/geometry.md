@@ -498,7 +498,8 @@ over that distance. An example tolerance never relaxes the limit.
 
 ## A value all along a line
 
-A garden stream opens from a point. How much of its first 12 m is narrower than 850 mm? Take what there is if the stream is shorter. Leave out a meter at each end of that stretch, where the banks meet the garden walls.
+What share of the first 12 m of a stream is narrower than 850 mm?
+Take what fits and leave a meter off each end.
 
 ```python
 from loxodrome.rules import m, mm, nearest_gap
@@ -507,15 +508,94 @@ water = nearest_gap(stream.left, stream.right).up_to(m(12)).trim(m(1))
 share = water.share_below(mm(850))
 ```
 
-Walk the left bank. At every place, `nearest_gap` measures to the closest place anywhere on the right bank, even around a bend. Only the walk gets shorter when you trim it. If the rule means halfway along one bank with halfway along the other, write `paired_gap` instead. It pairs equal fractions of the original lengths, turning the second bank to match the ends. [A detour can change a verdict](../bench/along/design.md). Each bank can be one line or several in order, joined end to end, each drawn either way.
+Walk the left bank. `nearest_gap` finds the closest place anywhere on the right, even around a bend. Trimming shortens only the walk. `paired_gap` pairs equal fractions of the original lengths, turning the second bank to match ends. [A detour can change a verdict](../bench/along/design.md). Each bank can be one line or several joined in order, drawn either way.
 
-Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length. Multiply the share by `water.length()` for the total length below the threshold across all narrow patches.
+`water.min()` gives the pinch distance (`.value`) and places (`.at`, `.beside`). Extrema can lie between drawn places. The share and `water.mean()` count length. `share * water.length()` totals all narrow patches.
 
-If all 12 m must be there, write `.first(m(12))` in place of `.up_to(m(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(m(2)).after` is 3 m from the original start.
+Use `.first(m(12))` to require all 12 m. Missing or empty stretches give `too_short`. Distances start at the trimmed end, so `water.at(m(2)).after` is 3 m from the original start.
 
-For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The values are computed in a local plane. Remeasuring the displayed places can differ on long edges. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+`water.readings()` visits ends, breaks (including switches of nearest place) and interior minima. Gaps can curve between readings. Ask there with `.at(…)`. Remeasuring displayed places can differ from the local plane on long edges.
+
+The same questions work on signed `height_above(a, b)` and on `heights(a)`. For heights, `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
 
 See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [TypeScript](../tests/park/rules/post_passage.ts) and [Rust](../tests/park/rules/post_passage.rs). [How the engine measures](wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
+
+### How far does a chute fall over exactly 5 m?
+
+**Over** compares ends exactly 5 m apart, while **within** counts any shorter drop too.
+Both loops need a complete survey. The first drawn place at least 5 m ahead
+can count extra fall and miss a window starting between drawn places.
+Try each bend at either end to pin a steepest window. Ties can pin a later start.
+
+Save as `park/rules/chute_over.py`.
+
+```python
+from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, m, mm, rule
+from park.kinds import Chute
+
+
+@rule("chute.over", version=1, severity="error", limit=AtMost("max_fall_mm", Length, value=300, why="One step"))
+def chute_over(chute: Chute) -> Measured:
+    """Limit the fall over five meters."""
+    line = heights(chute)
+    w = m(5)
+    last = line.length() - w
+    worst, top = line.at(mm(0)).value - line.at(w).value, mm(0)
+    for bend in line.readings():
+        for start in (bend.after, bend.after - w):
+            if mm(0) <= start <= last:
+                fall = line.at(start).value - line.at(start + w).value
+                if fall > worst:
+                    worst, top = fall, start
+    return Measured(max(mm(0), worst)).at(line.at(top).at)
+
+
+EXAMPLES = [
+    Example("Level", [draw(Chute, "C", run=[(0, 0, 200), (6, 0, 200)])]),
+    Example(
+        "Ends at a bend",
+        [draw(Chute, "C", run=[(0, 0, 1000), (3, 0, 940), (6, 0, 340), (8, 0, 740)])],
+        fails("C", mm(640), at=(1, 0)),
+    ),
+]
+```
+
+Draw 5 m east at 51° north and the grid gives **4,999.97 mm**.
+Then `line.at(w)` gives `too_short`. Use `w = min(m(5), line.length())`
+only to judge a shorter chute in full.
+
+### How far does it fall within 5 m?
+
+Save as `park/rules/chute_within.py`.
+
+```python
+from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, m, mm, rule
+from park.kinds import Chute
+
+
+@rule("chute.within", version=1, severity="error", limit=AtMost("max_fall_mm", Length, value=300, why="One step"))
+def chute_within(chute: Chute) -> Measured:
+    """Limit the fall within five meters."""
+    line = heights(chute)
+    w = m(5)
+    worst, top = mm(0), mm(0)
+    for bend in line.readings():
+        for start in (bend.after, bend.after - w):
+            if mm(0) <= start < line.length():
+                low = line.between(start, min(start + w, line.length())).min()
+                fall = line.at(start).value - low.value
+                if fall > worst:
+                    worst, top = fall, start
+    return Measured(worst).at(line.at(top).at)
+
+
+EXAMPLES = [
+    Example("Level", [draw(Chute, "C", run=[(0, 0, 200), (6, 0, 200)])]),
+    Example(
+        "Climbs back", [draw(Chute, "C", run=[(0, 0, 400), (1, 0, 0), (2, 0, 200)])], fails("C", mm(400), at=(0, 0))
+    ),
+]
+```
 
 ## Measurements for all three
 

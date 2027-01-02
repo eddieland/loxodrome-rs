@@ -33,5 +33,6 @@ export default rule({
     example("With staff", pair(2800, { staffed: true })),
     example("Unknown", pair(1100, {}), noVerdict("A@B", "missing_value")),
     example("Either way", pair(2000, {}), fails("A@B", mm(2000), [0, 0])),
+    example("Both chutes cross at the same height", pair(0)),
   ],
 });

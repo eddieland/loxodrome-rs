@@ -510,6 +510,7 @@ def languages() -> None:
                 copy.mkdir(exist_ok=True)
                 shutil.copy2(filename, copy / filename)
             for folder in (
+                "cli",
                 "engine",
                 "schema",
                 "compiler",

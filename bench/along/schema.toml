@@ -6,7 +6,9 @@ version = 1
 about = "Part of a bank of a stream."
 
 [kind.Bank.geometry]
-holds = "line"
+holds = "line_z"
+unit = "mm"
+datum = "park-bench-1"
 required = true
 about = "The bank as surveyed in the park."
 
