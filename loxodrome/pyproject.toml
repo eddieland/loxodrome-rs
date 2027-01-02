@@ -38,7 +38,7 @@ Repository = "https://github.com/eddieland/loxodrome-rs"
 
 [project.optional-dependencies]
 arrow = ["pyarrow>=16", "nanoarrow>=0.8", "numpy>=1.24", "pyproj>=3.5"]
-louvre = ["mcp>=2.4.1,<3"]
+louvre = ["certifi", "mcp>=2.4.1,<3"]
 shapely = ["shapely>=2.0,<3.0"]
 vectorized = ["numpy>=1.24"]
 

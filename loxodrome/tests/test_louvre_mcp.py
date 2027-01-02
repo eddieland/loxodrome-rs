@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import ssl
 import sys
 import threading
 from collections.abc import Iterator
@@ -10,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, override
+from unittest.mock import patch
 
 import pytest
 from test_louvre import park, playground
@@ -22,6 +25,19 @@ from loxodrome.rules.report.data import KEEP, Record, sample
 
 pytestmark = pytest.mark.skipif(find_spec("mcp") is None, reason="install loxodrome[louvre]")
 TOKEN = "invented-park-token"
+
+
+def test_trusts_certifi() -> None:
+    import certifi
+
+    from loxodrome.rules.report import _mcp
+
+    with patch("httpx2.AsyncClient", side_effect=RuntimeError) as client:
+        asyncio.run(_mcp._publish("https://park.invalid/mcp", {}, TOKEN))
+    context = client.call_args.kwargs["verify"]
+    expected = ssl.create_default_context(cafile=certifi.where())
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.get_ca_certs(binary_form=True) == expected.get_ca_certs(binary_form=True)
 
 
 class Louvre:

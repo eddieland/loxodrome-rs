@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ssl
 import sys
 from typing import Any
 
+import certifi
 import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -34,6 +36,7 @@ async def _publish(endpoint: str, arguments: dict[str, str], token: str) -> int:
                 follow_redirects=False,
                 event_hooks={"response": [check]},
                 trust_env=False,
+                verify=ssl.create_default_context(cafile=certifi.where()),
             ) as client,
             streamable_http_client(endpoint, http_client=client) as (reader, writer),
             ClientSession(reader, writer) as session,
