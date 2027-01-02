@@ -658,6 +658,8 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("angle between two directions", "angle_between"),
         ("signed turn at one vertex", "vertex_turn_deg"),
         ("slope", "heights"),
+        ("wiggly width", "swings"),
+        ("taper", "rate_at"),
         ("between", "between"),
         ("sand", "sand"),
     ):

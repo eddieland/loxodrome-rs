@@ -69,6 +69,7 @@ pub enum Type {
   Place,
   Profile,
   Reading,
+  ProfileSwing,
   /// An address, because `at` and `show` change the value itself.
   Measured,
   List(Box<Self>),
@@ -126,6 +127,7 @@ impl Type {
     match self {
       Self::Int => vec![ValType::I64],
       Self::Float | Self::Bearing | Self::Height | Self::Quantity(_) => vec![ValType::F64],
+      Self::ProfileSwing => vec![ValType::I32, ValType::I32, ValType::F64],
       Self::Tuple(all) => all.iter().flat_map(Self::slots).collect(),
       Self::Maybe(of) => [vec![ValType::I32], of.slots()].concat(),
       Self::Nothing | Self::Unknown => vec![],

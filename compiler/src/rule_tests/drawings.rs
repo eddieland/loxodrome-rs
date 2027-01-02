@@ -219,6 +219,9 @@ fn a_stretch_of_a_profile_is_read_in_its_own_way() {
     ("a = heights(post.rope).between(mm(1))", "`between`"),
     ("a = heights(post.rope).min(mm(1))", "`min`"),
     ("a = heights(post.rope).share_below(3)", "`share_below`"),
+    ("a = heights(post.rope).swings()", "at_least"),
+    ("a = heights(post.rope).swings(limit=mm(1))", "at_least"),
+    ("a = heights(post.rope).swings(at_least=3)", "`swings`"),
     ("a = heights(post.rope).median()", "`median`"),
     ("a = heights(post.rope).min().left", "`left`"),
   ]);

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import NoReturn
 
 from loxodrome.rules import core
@@ -114,10 +114,61 @@ class Profile:
         """
         return Profile(_known(core.along_slice(self._n, 2, _um(start), _um(end))))
 
+    def swings(self, at_least: Length) -> list[ProfileSwing]:
+        """Rises and falls of at least this size, ignoring smaller reversals.
+
+        Give a positive finite length for ``at_least``.
+        The readings include every turning point, but a change that matches
+        the limit to the last digit can fall on either side because of
+        ordinary floating-point rounding far below a micrometer.
+        Only equal readings tie.
+        A swing leaves the last tied start and reaches the first tied end.
+        """
+        limit = _um(at_least)
+        if limit <= 0:
+            raise ValueError("at_least must be positive")
+        result: list[ProfileSwing] = []
+        direction = 0
+        readings = self._walk()
+        first = next(readings)
+        low = high = first.value._base
+        low_first = low_last = high_first = high_last = first
+        for here in readings:
+            value = here.value._base
+            if direction <= 0 and value - low >= limit:
+                if direction < 0:
+                    result.append(ProfileSwing(high_last, low_first))
+                direction = 1
+                high_first = high_last = here
+                high = value
+            elif direction >= 0 and high - value >= limit:
+                if direction > 0:
+                    result.append(ProfileSwing(low_last, high_first))
+                direction = -1
+                low_first = low_last = here
+                low = value
+            else:
+                if direction <= 0 and value <= low:
+                    if value < low:
+                        low_first, low = here, value
+                    low_last = here
+                if direction >= 0 and value >= high:
+                    if value > high:
+                        high_first, high = here, value
+                    high_last = here
+        if direction > 0:
+            result.append(ProfileSwing(low_last, high_first))
+        elif direction < 0:
+            result.append(ProfileSwing(high_last, low_first))
+        return result
+
     def readings(self) -> list[Reading]:
         """The ends, breaks (including nearest switches) and interior minima, in order."""
+        return list(self._walk())
+
+    def _walk(self) -> Iterator[Reading]:
         numbers = _known(core.along_walk(self._n))
-        return [Reading(int(core.list_at(numbers, i))) for i in range(core.list_count(numbers))]
+        return (Reading(int(core.list_at(numbers, i))) for i in range(core.list_count(numbers)))
 
 
 class Reading:
@@ -145,6 +196,34 @@ class Reading:
     def beside(self) -> Place:
         """The matching place on the second side, or the first for heights."""
         return Place(_known(core.reading_place(self._n, 1)))
+
+
+class ProfileSwing:
+    """One change and its length along the first side."""
+
+    def __init__(self, start: Reading, end: Reading) -> None:
+        self._start = start
+        self._end = end
+
+    @property
+    def start(self) -> Reading:
+        """Last visit to the starting extreme."""
+        return self._start
+
+    @property
+    def end(self) -> Reading:
+        """First visit to the ending extreme."""
+        return self._end
+
+    @property
+    def change(self) -> Length:
+        """Signed difference between the end and start values."""
+        return self.end.value - self.start.value
+
+    @property
+    def length(self) -> Length:
+        """Distance along the first side between the two readings."""
+        return self.end.after - self.start.after
 
 
 def _side(lines: _Side) -> int:

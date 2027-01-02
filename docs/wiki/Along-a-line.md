@@ -79,6 +79,20 @@ Between consecutive breaks the displacement is **a + t d** for *t* from 0 to 1. 
 * In axes along and across **d**, integrate **√(x² + h²)** at constant offset *h*. [`curve.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/along/curve.rs) uses the sum of the two radii to avoid subtracting near-equal primitives. The inverse hyperbolic tangent comes from pinned `libm`. The derivative increases on each piece, so both end slopes suffice for its greatest magnitude.
 * Heights and signed height differences are affine. The mean on a piece is the average of its ends. A vertical jump gives no single height. A missing height matters only on a piece the question needs. A rate looks ahead at a bend or switch and back at the end of a stretch.
 
+The rule libraries find swings in one pass over the walk. Each clipped
+piece has affine height or a gap equal to the norm of an affine vector.
+The norm is convex, so its only possible interior turn is a minimum,
+including a crossing at zero. The walk includes that foot and both ends
+of each piece. This includes the ends of a section and every switch of
+nearest target, where the lower envelope can have a peak. At a switch
+the two pieces round their shared end separately, so `readings()` and
+`max()` can differ in the last digit.
+The readings include every turning point, but a change that matches
+the limit to the last digit can fall on either side because of
+ordinary floating-point rounding far below a micrometer. Even a tiny difference can break a tie.
+Keep the first and last visit to each extreme
+to end one swing early and start the next late.
+
 ## What gets reused
 
 A profile belongs to one judgement. All input lines count as reads for edits. Sections share the same edges, retaining the line, index and direction for each witness. A spot uses binary search. One walk gives the extremes, mean and largest absolute rate. Later questions use that summary. A new threshold or a request for all readings walks the selected pieces again.

@@ -673,7 +673,7 @@ class Body {
     if (sort === "truth") return name("bool");
     // Which texts it can be is TypeScript's to check.
     if (sort === "text") return name("str");
-    if (GEOMETRIES.includes(sort) || ["Place", "Profile", "Reading"].includes(sort) || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
+    if (GEOMETRIES.includes(sort) || ["Place", "Profile", "Reading", "ProfileSwing"].includes(sort) || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
     if (rest.length === 1 && this.checker.isTupleType(rest[0])) {
       const all = this.checker.getTypeArguments(rest[0]).map((one) => this.type(one, node, false));
       return this.make(node, "index", name("tuple"), this.make(node, "tuple", all));
@@ -1151,6 +1151,9 @@ class Body {
     if (this.sortOf(node.expression) === "text") throw this.textProblem(node);
     const { expression: owner, name } = node;
     if (this.isList(owner) && name.text === "length") return this.built(node, "len", this.expr(owner));
+    if (this.sortOf(owner) === "ProfileSwing" && ["change", "length", "start", "end"].includes(name.text)) {
+      return this.make(node, "attribute", this.expr(owner), name.text);
+    }
     if (this.sortOf(owner) === "Reading" && ["value", "after", "at", "beside"].includes(name.text)) {
       return this.make(node, "attribute", this.expr(owner), name.text);
     }
@@ -1435,7 +1438,7 @@ class Body {
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
-    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
+    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings", "swings"].includes(name)) {
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
     const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || name === "knowsHeight" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
