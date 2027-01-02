@@ -745,6 +745,63 @@ def test_the_strip_includes_the_join_that_crosses() -> None:
     assert "route of a constructed line is unknown" not in html
 
 
+def test_change_belongs_only_to_its_partner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rules = tmp_path / "partners/rules"
+    rules.mkdir(parents=True)
+    shutil.copyfile(PARK / "schema.toml", rules.parent / "schema.toml")
+    shutil.copyfile(PARK / "rules/chute_over.toml", rules / "over.toml")
+    (rules / "over.py").write_text(
+        '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, emit, fails, heights, meters, mm, near, rule
+from partners.kinds import Chute
+
+@rule("chute.over", version=1, limit=AtMost("max_fall_mm", Length), reach=meters(1))
+def over(chute: Chute) -> Measured:
+    """Check the survey of each neighbouring chute."""
+    if chute.is_wet:
+        for other in near(Chute, chute, meters(1)):
+            emit(other, lambda: measure(other))
+    return Measured.nothing()
+
+def measure(other: Chute) -> Measured:
+    h = heights(other)
+    if other.staffed:
+        return Measured(mm(0) - h.change_over(meters(1)).min().value)
+    return Measured(h.max().value)
+
+EXAMPLES = [
+    Example("Alone", [draw(Chute, "C", [(0, 0), (2, 0)], is_wet=True)]),
+    Example("High", [
+        draw(Chute, "C", [(0, 0), (2, 0)], is_wet=True),
+        draw(Chute, "A", geometry=[(0, 0, mm(800)), (2, 0, mm(0))], is_wet=False, staffed=False),
+    ], fails("C@A", mm(800), at=(0, 0))),
+]
+'''
+    )
+    monkeypatch.chdir(tmp_path)
+
+    def explanations(change: bool) -> dict[str, bytes]:
+        rows = write(
+            tmp_path,
+            chute=[
+                dict(id=name, geometry=[[0, i, 800], [20000, i, 0]], is_wet=name == "C", staffed=change and name == "B")
+                for i, name in enumerate("ABCD")
+            ],
+        )
+        results = {}
+        for name in "ABD":
+            result = explain("chute.over/C@" + name, Path("partners"), rows)
+            assert "occurrences" in result, str(result)
+            [answer] = result["occurrences"]
+            assert any(r["op"] == "along_change" for r in answer["reads"]) == (change and name == "B")
+            results[name] = json.dumps(result).encode()
+        return results
+
+    before, after = explanations(False), explanations(True)
+    assert before["B"] != after["B"]
+    for name in "AD":
+        assert before[name] == after[name]
+
+
 def test_equal_windows_and_minima_keep_their_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rules = tmp_path / "windows/rules"
     rules.mkdir(parents=True)

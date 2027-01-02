@@ -104,6 +104,7 @@ def five_meters(long: bool) -> None:
         # About 2.03 and 0.81 µm short, then 0.42 µm over.
         ("short", 44913, 500, 800, 0),
         ("C", 44913, 501, 800, 0),
+        ("limit", 44913, 501, 300, 0),
         ("over", 44913, 502, 800, 0),
     ]
     chutes = [dict(id=name, geometry=[[0, 0, start], [x, y, end]]) for name, x, y, start, end in cases]
