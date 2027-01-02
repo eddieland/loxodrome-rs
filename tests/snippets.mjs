@@ -77,6 +77,7 @@ export const SAME = [
   // Profiles are kept in the engine. A section and a list both survive other questions.
   size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
   size("Chute", "for (const s of heights(it).swings(mm(100))) return { value: s.change.plus(s.length), at: s.start.at, show: { first: s.end.at } }; return mm(0);"),
+  size("Chute", "return heights(it).changeOver(mm(100)).changeOver(mm(100)).min().value;"),
   count("Chute", "return heightAbove(it, it).swings(mm(1)).length;"),
   size("Chute", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
   count("Chute", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
@@ -347,6 +348,9 @@ export const REFUSED = [
   no("Slide", 'return Math.round(it.nearest(it.posts[0]!.geometry.place()).distanceTo(it.end()).count("mm"));', "slide.nearest(post.place())"),
   no("Slide", "return it.start().height();", "does not exist"),
   no("Slide", "return lineThrough([it]).length();", "not assignable|missing"),
+  no("Slide", "return Math.round(pairedGap(it, it).changeOver(mm(5)).maxRate());", "heights(line).changeOver"),
+  no("Chute", "return Math.round(heights(it).changeOver(mm(0)).maxRate());", "positive"),
+  no("Chute", "return Math.round(heights(it).changeOver(5).maxRate());", "changeOver(meters(5))"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.

@@ -880,10 +880,10 @@ function side(lines: Side): number {
   return passedList(all);
 }
 
-function knownProfile(raw: number, wide = false): number {
+function knownProfile(raw: number, wide = false, message = "the profile is too large or from another judgement"): number {
   if (wide ? Number.isFinite(raw) : raw >= 0) return raw;
   const why = core.why();
-  if (why < 0) return fault("the profile is too large or from another judgement");
+  if (why < 0) return fault(message);
   throw new _Unknown("as_said", why);
 }
 
@@ -938,6 +938,19 @@ export function heights(line: SurveySide): Profile {
 export class Profile {
   private readonly number: number;
   constructor(number: number) { this.number = number; }
+
+  /** End height minus start height for every window of this length.
+   * Use heights, heightAbove or another change. A fall is negative.
+   * at and beside mark the start and end. A short stretch gives no verdict. */
+  changeOver(over: Length): Profile {
+    const window = distance(over);
+    if (!(window > 0 && Number.isFinite(window))) {
+      return fault("give a positive finite length, as in heights(line).changeOver(meters(5))");
+    }
+    const changed = core.along_change(this.number, window);
+    const hint = "use heights(line).changeOver(meters(5)) or heightAbove on a valid height profile";
+    return new Profile(knownProfile(changed, false, hint));
+  }
 
   /** First least value, even between drawn places. */
   min(): Reading { return new Reading(knownProfile(core.along_read(this.number, 0, 0))); }

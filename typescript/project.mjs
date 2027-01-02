@@ -74,6 +74,14 @@ export function problems({ program, checker }, files) {
     if (/Property 'nearest' does not exist on type 'GeoLine|type 'Ground'.*type 'Place'/.test(text)) {
       text += " Call nearest on the line itself and place() on the point itself, as in slide.nearest(post.place()).";
     }
+    if (name && [2345, 2554].includes(one.code)) {
+      const start = one.start ?? one.pos ?? 0;
+      const source = program.getSourceFile(name).text;
+      const atMethod = one.code === 2554 && source.startsWith(".changeOver", start - 1);
+      if (atMethod || /\.changeOver\s*\(\s*$/.test(source.slice(0, start))) {
+        text += " Give one positive finite length, as in heights(line).changeOver(meters(5)).";
+      }
+    }
     // Keep the check inside the loop, where a later assignment can undo it.
     if ([18047, 18048, 18049].includes(one.code)) {
       const subject = text.match(/^'([^']+)'/)?.[1] ?? "value";

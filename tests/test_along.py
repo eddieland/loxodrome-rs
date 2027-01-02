@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from loxodrome.rules import NoVerdict, core, height_above, heights, meters, mm, nearest_gap, paired_gap, position
-from loxodrome.rules.along import Profile
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Live, Map
 
@@ -67,7 +66,17 @@ def test_five_meters_on_the_drawing_can_be_too_short_for_a_window() -> None:
         assert round(line.length().count("mm"), 2) == 4999.97
         with pytest.raises(NoVerdict):
             line.at(meters(5))
-        assert line.at(min(meters(5), line.length())).value == mm(0)
+        with pytest.raises(NoVerdict):
+            line.change_over(meters(5))
+        window = min(meters(5), line.length())
+        assert line.at(window).value == mm(0)
+        assert line.change_over(window).min().value.count("mm") == pytest.approx(-800, abs=1e-9)
+        with pytest.raises(ValueError, match="positive"):
+            line.change_over(mm(0))
+        with pytest.raises(ValueError, match="heights"):
+            paired_gap(chute, chute).change_over(mm(5))
+        with pytest.raises(TypeError, match="length"):
+            line.change_over(5)  # type: ignore[arg-type]
     finally:
         on.close()
 
@@ -284,8 +293,8 @@ def _bits() -> list[str]:
         a, b, _ = _lines()
         values = []
         above, height = height_above(a, b), heights(a)
-        changes = [Profile(core.along_change(p._n, 200000)) for p in (above, height)]
-        changes.append(Profile(core.along_change(changes[-1]._n, 200000)))
+        changes = [p.change_over(mm(200)) for p in (above, height)]
+        changes.append(changes[-1].change_over(mm(200)))
         for p in (paired_gap(a, b), above, height, nearest_gap(a, b), *changes):
             part = p.first(meters(4)).trim(mm(125))
             values.extend([part.mean().count("um"), part.max_rate(), part.share_below(mm(1450)), part.rate_at(mm(300))])

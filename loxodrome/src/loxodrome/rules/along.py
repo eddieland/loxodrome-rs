@@ -95,6 +95,22 @@ class Profile:
         """Length of this stretch on the first side."""
         return Length.of_base(_stat(self._n, 4))
 
+    def change_over(self, over: Length, /) -> Profile:
+        """End height minus start height over every window of this length.
+
+        Use heights or height_above. A change can itself be changed.
+        A fall is negative. The reading points at the start and beside
+        points at the end on the same line. A short stretch gives NoVerdict.
+        Give a positive finite length such as m(5).
+        """
+        window = _um(over)
+        if window <= 0:
+            raise ValueError("give a positive window length, as in heights(line).change_over(m(5))")
+        changed = core.along_change(self._n, window)
+        if changed < 0:
+            _missing("use heights(line).change_over(m(5)) or height_above on a valid height profile")
+        return Profile(changed)
+
     def first(self, length: Length, /) -> Profile:
         """Require the full length or raise NoVerdict. Use up_to to accept less."""
         return Profile(_known(core.along_slice(self._n, 0, _um(length), 0)))
@@ -194,7 +210,7 @@ class Reading:
 
     @property
     def beside(self) -> Place:
-        """The matching place on the second side, or the first for heights."""
+        """Window end for a change, same place for heights, otherwise the match on the second side."""
         return Place(_known(core.reading_place(self._n, 1)))
 
 
@@ -254,8 +270,8 @@ def _known(number: int) -> int:
     return number
 
 
-def _missing() -> NoReturn:
+def _missing(message: str = "the profile is too large or from another judgement") -> NoReturn:
     why = core.why()
     if why < 0:
-        raise ValueError("the profile is too large or from another judgement")
+        raise ValueError(message)
     raise Unknown("profile", why)
