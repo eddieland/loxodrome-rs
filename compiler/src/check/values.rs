@@ -944,6 +944,9 @@ impl Body<'_, '_> {
     if kind.is_text() {
       return Err(super::text_problem(at));
     }
+    if kind == Type::ProfileSwing {
+      return self.swing_field(name, at, out);
+    }
     if kind == Type::Reading {
       return self.reading(name, at, out);
     }

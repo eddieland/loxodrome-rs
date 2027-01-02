@@ -1,5 +1,6 @@
 // Compare unrounded values and both witnesses, including extrema inside a piece.
 import "./root.mjs";
+import "./reference.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -8,6 +9,8 @@ import { Rule, ask, openMap } from "../page/rules.mjs";
 
 const [rows, expected] = JSON.parse(execFileSync("uv", ["run", "python", "-m", "tests.test_along"]));
 const core = await loadCore(readFileSync("page/engine.wasm"));
+globalThis.core = core;
+const { Profile, mm } = await import("../typescript/rules.ts");
 const schema = readFileSync("target/park.json", "utf8");
 const map = openMap(core, schema, JSON.stringify(rows));
 const kind = JSON.parse(schema).kinds.find((one) => one.name === "chute");
@@ -29,6 +32,15 @@ for (const field of [0, 1, 2, 3]) {
     for (const side of [0, 1]) {
       const place = core.reading_place(r, side);
       actual.push(core.place_lat_ndeg(place), core.place_lon_ndeg(place));
+    }
+  }
+  for (const swing of new Profile(part).swings(mm(100))) {
+    actual.push(swing.change.base, swing.length.base);
+    for (const r of [swing.start, swing.end]) {
+      actual.push(r.value.base, r.after.base);
+      for (const place of [r.at, r.beside]) {
+        actual.push(core.place_lat_ndeg(place._number), core.place_lon_ndeg(place._number));
+      }
     }
   }
 }
@@ -64,6 +76,23 @@ const calls = ["py", "ts", "rs"].map((language) => {
 assert(calls[0].length > 0);
 for (const numbers of calls) assert.deepEqual(numbers, calls[0]);
 console.log(`The same bits for ${calls[0].length} numbers read by Python, TypeScript and Rust rules`);
+
+// Many small moves, an exact reversal, tied ends and a last rise
+// with only a small dip at the end. Pin the larger rise.
+const levels = [0, 40, 80, 120, 160, 60, 60, 110, 150, 140, 300, 300, 260];
+const climb = openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84",
+  chute: [{ id: "C", geometry: levels.map((z, i) => [i * 1000, 0, z]) }],
+}));
+for (const language of ["py", "ts", "rs"]) {
+  const rule = new Rule(core, schema, readFileSync(`target/chute_rises.${language}.wasm`));
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(gaps, []);
+  assert.equal(findings.length, 1);
+  const [{ measured, at, shown }] = findings;
+  assert.deepEqual([measured, at.lon_ndeg, shown.to.lon_ndeg], [240, 6000, 10000]);
+  rule.close();
+}
+core.drop_map(climb);
 
 // Every bounding box overlaps when both banks retrace the same edge.
 // A budget supplied before the search must stop it before making a profile.

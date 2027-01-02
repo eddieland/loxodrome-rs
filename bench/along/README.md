@@ -6,6 +6,29 @@ One question finds the least gap. Five add the greatest, mean by length, share b
 
 **Nearest and loop ask about the same clearance.** The loop checks the nearest place on each opposite line at each drawn position on the first bank, keeping an improvement over 1 mm. For five questions it interpolates between samples. Nearest considers the whole walk, including where the closest segment changes. Paired measures [something different](design.md) and is here to show what the choice costs.
 
+## Steps to find short rises
+
+Run `make bench-swings`. The [driver](swings.py) compares the park chute
+rule in three languages with a compiled Python loop over readings. The
+loop tracks just the rises. Each rule pins the largest rise of at least
+100 mm over at most 5 m. Two chutes repeat 200, 0, 0, 80, 60, 200, 200
+and 100 mm at intervals of 1,000 nanodegrees east on the equator.
+
+Native host steps for the second chute, walking east, including 5,000
+per engine call. The driver checks that all four reports agree on each
+map and repeats the comparison walking west.
+
+| Edges | Python | TypeScript | Rust | Handwritten Python |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 241,644 | 251,627 | 396,804 | 431,881 |
+| 256 | 2,732,532 | 2,742,515 | 5,575,890 | 5,773,625 |
+| 4,096 | 42,589,620 | 42,599,603 | 88,428,914 | 91,240,569 |
+
+Rust fills in both places and the offset for each returned reading,
+reusing a shared turn. Compiled Python and TypeScript ask for these
+only when the rule uses them. The difference depends on how often
+the survey turns.
+
 ## Surveyed banks
 
 The `survey` rows time the [window and tilt loops](../../docs/windows-and-traces.md#what-a-loop-costs-today).

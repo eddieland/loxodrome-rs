@@ -341,7 +341,9 @@ mod tests {
     assert!((p.mean().unwrap() - (26_f64.sqrt() + 5_f64.asinh() / 5.) / 2.).abs() < 1e-14);
     assert_eq!(p.rate_at(5.).unwrap(), -5. / top.value);
     assert_eq!(p.section(0., 5.).unwrap().rate_at(5.).unwrap(), 5. / top.value);
-    assert_eq!(p.readings().unwrap().len(), 3);
+    let readings = p.section(1., 9.).unwrap().readings().unwrap();
+    assert_eq!(readings.len(), 3);
+    assert_eq!((readings[1].after, readings[1].value), (top.after, top.value));
     assert_eq!(p.section(1., 4.).unwrap().max().unwrap().after, 4.);
   }
 
@@ -361,6 +363,9 @@ mod tests {
   #[test]
   fn rate_at_the_end_of_a_clip_looks_back_at_a_crossing() {
     let cross = profile(&[[4., -2.], [4., 2.]]);
+    let readings = cross.section(2., 6.).unwrap().readings().unwrap();
+    let turns: Vec<_> = readings.iter().map(|r| (r.after, r.value)).collect();
+    assert_eq!(turns, [(2., 2.), (4., 0.), (6., 2.)]);
     assert_eq!(cross.rate_at(4.).unwrap(), 1.);
     assert_eq!(cross.section(0., 4.).unwrap().rate_at(4.).unwrap(), -1.);
   }

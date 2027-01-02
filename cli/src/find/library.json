@@ -31,8 +31,9 @@
   "height_above": "vertical clearance difference elevation",
   "heights": "slope grade gradient steep steepest rise fall elevation",
   "height_at": "elevation interpolate",
-  "max_rate": "steepest slope grade gradient",
-  "rate_at": "signed slope grade gradient",
+  "swings": "wiggly wiggles pulse pulses rises falls narrowing reversals",
+  "max_rate": "steepest slope grade gradient taper",
+  "rate_at": "signed slope grade gradient taper",
   "direction_deg": "bearing heading angle",
   "line_direction_deg": "bearing heading bend tangent change",
   "turn_deg": "bend angle corner direction change",
@@ -57,8 +58,9 @@
   "turns": "each vertex vertices line path kerb",
   "vertex_turn_deg": "one line path kerb",
   "angle_between": "line kerb",
-  "max_rate": "surveyed line",
-  "rate_at": "surveyed line"
+  "swings": "width height profile line",
+  "max_rate": "surveyed line width",
+  "rate_at": "surveyed line width"
  },
  "words": [
   {
@@ -570,10 +572,60 @@
    ]
   },
   {
+   "spelling": "Profile.swings",
+   "name": "swings",
+   "signature": "Profile.swings(at_least: Length) -> list[ProfileSwing]",
+   "about": "Rises and falls of at least this size, ignoring smaller reversals.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
    "spelling": "Profile.readings",
    "name": "readings",
    "signature": "Profile.readings() -> list[Reading]",
    "about": "The ends, breaks (including nearest switches) and interior minima, in order.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "ProfileSwing.change",
+   "name": "change",
+   "signature": "ProfileSwing.change: Length",
+   "about": "Signed difference between the end and start values.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "ProfileSwing.length",
+   "name": "length",
+   "signature": "ProfileSwing.length: Length",
+   "about": "Distance along the first side between the two readings.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "ProfileSwing.start",
+   "name": "start",
+   "signature": "ProfileSwing.start: Reading",
+   "about": "Last visit to the starting extreme.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "Line"
+   ]
+  },
+  {
+   "spelling": "ProfileSwing.end",
+   "name": "end",
+   "signature": "ProfileSwing.end: Reading",
+   "about": "First visit to the ending extreme.",
    "unit": "Length (mm, m)",
    "types": [
     "Line"

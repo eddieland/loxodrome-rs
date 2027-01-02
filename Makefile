@@ -298,7 +298,7 @@ page-rules:
 
 # Fixtures in all three languages and the cases specific to one or two.
 say_more = permit_signed walk_first walk_sideways walk_pace walk_middle walk_outline post_entries post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
-park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_band chute_run \
+park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_rises chute_band chute_run \
            pit_size pit_sides chute_drops post_rope slide_total chute_bend chute_shade post_clear chute_enters chute_turns post_room chute_grade
 park_rs = $(park_all) post_doubles post_stops post_keeps
 park_ts = $(park_all) post_doubles post_stops post_fills post_counts
@@ -430,6 +430,14 @@ bench-build: types measures page/engine.wasm
 	@$(call rust,tests/park,net_tested,target/bench/net_tested.wasm)
 	@$(call script,tests/park,pit_size,target/bench/pit_size.wasm)
 	cargo build -q --locked --release -p loxodrome-host --example maps
+
+.PHONY: bench-swings
+bench-swings: types measures ## Compare profile swings in three languages with a loop over readings
+	$(call park_modules,chute_rises)
+	$(call park_scripts,chute_rises)
+	$(call park_rust,chute_rises)
+	cargo build -q --locked --release -p loxodrome-host --example along
+	uv run --locked python bench/along/swings.py
 
 .PHONY: bench-along
 bench-along: page/engine.wasm ## Time one question and five on a stream, against the loop over drawn places

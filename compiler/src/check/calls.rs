@@ -78,6 +78,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         "rate_at",
         "length",
         "readings",
+        "swings",
       ],
     ),
     Type::Place | Type::Ground => add("Ground", &["distance_to"]),
