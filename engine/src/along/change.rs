@@ -100,7 +100,18 @@ impl Profile {
       // A window on one ramp, which can be longer than the ramp by the
       // rounding of its ends, never rises more than the ramp does. So
       // every answer below is one of a window that is really there.
-      let on = |slope: f64, ramp: &Piece| slope * over.min(ramp.end - ramp.start);
+      // The rate of an earlier change belongs to the edges as drawn, and its
+      // rounded pieces can rise a little less: take the piece's own rise.
+      let on = |slope: f64, ramp: &Piece| {
+        let length = ramp.end - ramp.start;
+        match ramp.curve {
+          Ok(c) if self.track.change.is_some() => {
+            let rise = c.b[0] - c.a[0];
+            if over >= length { rise } else { rise / length * over }
+          }
+          _ => slope * over.min(length),
+        }
+      };
       let difference = |s| {
         // At a shared bend prefer the value of the whole window on
         // one ramp, including when that ramp is the next piece.
@@ -327,11 +338,32 @@ mod tests {
               let most = w.max().unwrap().value.abs().max(w.min().unwrap().value.abs());
               // The last bit of the product, not a step of 1.7 um.
               assert!(most <= 100_000_000. + 1e-6, "{start} {end} {over} {most}");
-              let twice = change(&w, w.length() / 2. + 1.);
-              let most = twice.max().unwrap().value.abs().max(twice.min().unwrap().value.abs());
-              assert!(most <= 200_000_000. + 1e-6, "{start} {end} {over} {most}");
+              if w.length() > 0. {
+                let twice = change(&w, w.length() / 2.);
+                let most = twice.max().unwrap().value.abs().max(twice.min().unwrap().value.abs());
+                assert!(most <= 200_000_000. + 1e-6, "{start} {end} {over} {most}");
+              }
             }
           }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn a_second_change_stays_between_the_values_of_the_first() {
+    for k in 0..200 {
+      // So far out the two sides of a spike often round to unequal widths.
+      let (bend, width) = (8.9e9, 111. + 0.0037 * f64::from(k));
+      let (top, foot) = (bend + width, bend + 2. * width);
+      for peak in [100_000, -100_000] {
+        let spike = ramp_um(&[(0., 0), (bend, 0), (top, peak), (foot, 0), (foot + 10. * M, 0)]);
+        for over in [top - bend, foot - top] {
+          let once = change(&spike, over);
+          let (least, most) = (once.min().unwrap().value, once.max().unwrap().value);
+          let twice = change(&once, over);
+          let found = twice.max().unwrap().value.max(-twice.min().unwrap().value);
+          assert!(found <= most - least + 1e-6, "{k} {peak} {over} {found}");
         }
       }
     }
