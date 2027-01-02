@@ -1602,7 +1602,7 @@ wheels = [
 
 [[package]]
 name = "typer"
-version = "0.29.5"
+version = "0.29.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -1611,21 +1611,21 @@ dependencies = [
     { name = "rich" },
     { name = "shellingham" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/84/3551659d0d3d54c329b8ac35754c17e4e1270f59910c2c1e5a13f7366d29/typer-0.29.5.tar.gz", hash = "sha256:10a9806f2b03a5579ab2ebce39c5daba9c268b61b1a3e485db040ea0e1342e68", size = 209246, upload-time = "2026-12-18T15:48:00.796Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/8f/4583099c74623e04610d9df01ff58a9217935e88fdbd4b14167ebe99c134/typer-0.29.3.tar.gz", hash = "sha256:8189a53bb9684dc551e0b61e71904b323214884f2eb14bfe71aa859ae980d10a", size = 205982, upload-time = "2026-11-26T08:20:50.693Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/83/931bcfca2b987c78713060d24dcd017f39584588d0a6e0caafff037a4089/typer-0.29.5-py3-none-any.whl", hash = "sha256:4faa8363dddaf3637e17aa3c172ae6d8e036da07cf8956d405e9acaff78d737b", size = 124255, upload-time = "2026-12-18T15:47:59.879Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/43/a3e7ce867dc4fa852f4223ada99d29bc9ba5faf32496b63ec587cd10a0d7/typer-0.29.3-py3-none-any.whl", hash = "sha256:1fd37275046faecc86caa2e0e313978c10db71533fc0fe1a48f4e03a60efc23c", size = 121082, upload-time = "2026-11-26T08:20:49.527Z" },
 ]
 
 [[package]]
 name = "types-shapely"
-version = "2.2.0.20261224"
+version = "2.2.0.20261204"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/91/4e/ff42c7a385afc3f00a4671e27770e05f950850e9fb8b8a711c5110133d67/types_shapely-2.2.0.20261224.tar.gz", hash = "sha256:8df31946fb02a55a3bebe1f50b8717a9fca72862d296fdd621b875fe56e135bd", size = 29248, upload-time = "2026-12-24T07:59:23.128Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/71/32bd0c51704af79c76b012fd0d827ba8a01f7e35d7ad551bab717ea12714/types_shapely-2.2.0.20261204.tar.gz", hash = "sha256:9ec75472951c57f6d1abe1b98db642ec693b71829c911820c3fc8da84abc8ae2", size = 28616, upload-time = "2026-12-04T02:38:26.876Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/a9/0f33a53c154f1e3260e7082fcca826baf2800717e3d0aef5c06a159d6179/types_shapely-2.2.0.20261224-py3-none-any.whl", hash = "sha256:9e3b3211c7b96ab78e7286eb02aa0acf8a71cae47fbf5f6671a3b73d10cdbef1", size = 40034, upload-time = "2026-12-24T07:59:22.408Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/3a/b04296452d18c43234420897d4fb7ed06b411a9802e2b47e3c7adaff84b9/types_shapely-2.2.0.20261204-py3-none-any.whl", hash = "sha256:05f098924ee83cbfd665fed3e79b81c8274afe80c63e6c9633d54ffa17cd7c2a", size = 39450, upload-time = "2026-12-04T02:38:26.078Z" },
 ]
 
 [[package]]
