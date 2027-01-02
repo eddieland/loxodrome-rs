@@ -123,8 +123,8 @@ def whole(n: int) -> None:
 
     def chute(i: int) -> bytes:
         x, y = 120 + (i % 1000) * 0.000007001, 4 + (i // 1000) * 0.000009001
-        z = i % 1000 * 0.001
-        return struct.pack("<BII6d", 1, 1002, 2, x, y, 1.8 + z, x + 0.000021345, y, 1.7 + z)
+        z_mm = i % 1000
+        return struct.pack("<BII6d", 1, 1002, 2, x, y, (1800 + z_mm) / 1000, x + 0.000021345, y, (1700 + z_mm) / 1000)
 
     data = pa.table(
         {"id": pa.array(range(n), type=pa.int64()), "geometry": pa.array(map(chute, range(n)), pa.binary())}

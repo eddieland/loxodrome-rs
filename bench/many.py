@@ -125,7 +125,7 @@ def measure(folder: Path, old: bool) -> None:
     original = file.read_text()
     try:
         file.write_text(original.replace("Count ", "Recount "))
-        rebuilt = step("rebuild one", "compile", 0)
+        rebuilt = step("rebuild one", "compile", 0, *(() if old else ("--text",)))
         if not old:
             assert "1 built, 255 reused" in rebuilt
         changed = json.loads(step("judge again", "judge", 4, "--json"))
