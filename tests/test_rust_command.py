@@ -1109,6 +1109,8 @@ def test_find(built: Pair) -> None:
         "--words how deep",
         "--words turnstile",
         "--words steepest slope",
+        "--words average slope",
+        "measure:change_over",
         "--words tested --any Net Post",
         "--like post_room.wasm",
         "--like chute_run.wasm --json",

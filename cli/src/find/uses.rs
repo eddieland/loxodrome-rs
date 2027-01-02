@@ -408,6 +408,9 @@ impl Rule<'_> {
       } else if !INTERNAL.contains(&word.as_str()) && !SEARCH.contains(&word.as_str()) {
         self.add("measure", &word, &site, &[]);
       }
+      if word == "along_change" {
+        self.add("measure", "change_over", &site.clone().via("along_change"), &[]);
+      }
       if let "direction_deg" | "line_direction_deg" | "turn_deg" | "vertex_turn_deg" = word.as_str() {
         self.add("angle", &word, &site, &[]);
       }

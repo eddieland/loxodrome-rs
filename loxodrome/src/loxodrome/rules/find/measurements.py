@@ -48,6 +48,7 @@ _ALIASES = {
     "height_above": "vertical clearance difference elevation",
     "heights": "slope grade gradient steep steepest rise fall elevation",
     "height_at": "elevation interpolate",
+    "change_over": "window windows grade slope rise fall",
     "swings": "wiggly wiggles pulse pulses rises falls narrowing reversals",
     "max_rate": "steepest slope grade gradient taper",
     "rate_at": "signed slope grade gradient taper",
@@ -137,6 +138,7 @@ _SUBJECTS = {
     "turns": "each vertex vertices line path kerb",
     "vertex_turn_deg": "one line path kerb",
     "angle_between": "line kerb",
+    "change_over": "height profile surveyed line average fixed",
     "swings": "width height profile line",
     "max_rate": "surveyed line width",
     "rate_at": "surveyed line width",
@@ -393,6 +395,8 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
         for name in names:
             spelling = f"{owner}.{name}" if owner else name
             types = _RECEIVERS.get(owner, [owner]) if owner else [_FUNCTIONS[name]]
+            if spelling == "Profile.change_over":
+                types = ["survey"]
             if owner == "Thing" and name != "precedes":
                 types = [spelling]
             kinds = _kinds(groups, types)
