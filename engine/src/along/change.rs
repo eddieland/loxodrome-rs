@@ -115,8 +115,10 @@ impl Profile {
         } else {
           s + over
         };
-        let near = self.value(i, s)?;
-        Ok(self.value(j, far)? - near)
+        // A station within rounding of a bend may lie just outside its
+        // piece. Stop at the bend, never extend a steep edge past it.
+        let near = self.value(i, s.clamp(a.start, a.end))?;
+        Ok(self.value(j, far.clamp(b.start, b.end))? - near)
       };
       // A join may have a missing observation on only one of its
       // lines. Share a measured value without carrying an error across.
@@ -274,6 +276,27 @@ mod tests {
     for w in [&second, &first] {
       let readings = w.readings().unwrap();
       assert!(readings.windows(2).all(|pair| pair[0].after.next_up() < pair[1].after));
+    }
+  }
+
+  #[test]
+  fn a_steep_edge_is_never_read_past_its_bend() {
+    // A spike of 100 m within 2 mm of walk, far enough out that stations
+    // are 2e-6 um apart. Every window ends on the level ground after it.
+    let (bend, top, foot) = (8.9e9 + 0.3, 8.9e9 + 1000.3, 8.9e9 + 2000.3);
+    let spike = ramp_um(&[(0., 0), (bend, 0), (top, 100_000), (foot, 0), (foot + 10. * M, 0)]);
+    let mut starts = [bend, top, foot];
+    for _ in 0..4 {
+      for start in starts {
+        let w = change(&spike.section(start, spike.length()).unwrap(), 3. * M);
+        assert!(w.max().unwrap().value <= 0., "{start}");
+        assert!(w.min().unwrap().value >= -100_000_000., "{start}");
+        // The mirror of it: windows that end at the spike.
+        let w = change(&spike.section(0., start).unwrap(), 3. * M);
+        assert!(w.min().unwrap().value >= 0., "{start}");
+        assert!(w.max().unwrap().value <= 100_000_000., "{start}");
+      }
+      starts = starts.map(f64::next_down);
     }
   }
 
