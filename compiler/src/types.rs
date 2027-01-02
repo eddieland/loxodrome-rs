@@ -68,7 +68,6 @@ pub enum Type {
   MaybeSurveyed,
   Place,
   Profile,
-  WidthProfile,
   Reading,
   ProfileSwing,
   /// An address, because `at` and `show` change the value itself.
@@ -213,7 +212,6 @@ impl Type {
       | (Self::Geometry("GeoLine"), Self::Geometry("GeoLineZ")) => Self::Geometry("GeoLine"),
       (Self::Geometry("GeoLineMaybeZ"), Self::Geometry("GeoLine"))
       | (Self::Geometry("GeoLine"), Self::Geometry("GeoLineMaybeZ")) => Self::Geometry("GeoLine"),
-      (Self::WidthProfile, Self::Profile) | (Self::Profile, Self::WidthProfile) => Self::Profile,
       (Self::Int, Self::Bool) | (Self::Bool, Self::Int) => Self::Int,
       (one, two) if one.is_text() && two.is_text() => Self::Text,
       (Self::Thing(one), Self::Thing(two)) => {
@@ -221,16 +219,7 @@ impl Type {
         Self::Thing(Kinds(one.0[both..].into()))
       }
       // What lies in memory already keeps its form.
-      (Self::List(one), Self::List(two))
-        if one.is_open()
-          || two.is_open()
-          || matches!(
-            (&**one, &**two),
-            (Self::WidthProfile, Self::Profile) | (Self::Profile, Self::WidthProfile)
-          ) =>
-      {
-        Self::List(boxed(one, two)?)
-      }
+      (Self::List(one), Self::List(two)) if one.is_open() || two.is_open() => Self::List(boxed(one, two)?),
       // Things and texts all look the same there, and nobody can put another
       // kind into a tuple.
       (Self::Links(one), Self::Links(two)) => {

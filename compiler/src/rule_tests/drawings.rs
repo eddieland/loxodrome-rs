@@ -187,6 +187,25 @@ fn a_profile_pairs_the_left_side_with_the_right() {
 }
 
 #[test]
+fn widths_and_heights_share_one_profile_type() {
+  let top = "from loxodrome.rules import Profile";
+  for lines in [
+    "p = paired_gap(post.walk, post.rope)\np = heights(post.rope)",
+    "ps = [paired_gap(post.walk, post.rope), heights(post.rope)]",
+    "p: Profile = paired_gap(post.walk, post.rope)",
+    "p = paired_gap(post.walk, post.rope)\np = heights(post.rope)\na = p.change_over(mm(5))",
+  ] {
+    super::compiles(top, lines);
+  }
+  let (_, reason) = made(
+    top,
+    "p: Profile = paired_gap(post.walk, post.rope)\na = p.change_over(mm(5))",
+  )
+  .unwrap_err();
+  assert!(reason.contains("width"), "{reason}");
+}
+
+#[test]
 fn a_stretch_of_a_profile_is_read_in_its_own_way() {
   let open = "along_open(2, 0, -1)";
   for (word, wanted) in [

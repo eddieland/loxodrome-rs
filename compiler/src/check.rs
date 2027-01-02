@@ -381,6 +381,7 @@ struct Body<'s, 'a> {
   gives: Type,
   locals: Vec<ValType>,
   names: HashMap<String, Variable>,
+  widths: HashSet<String>,
   readings: HashMap<String, Option<targets::Expression>>,
   /// Names that get a value somewhere in the function. In Python they hide the
   /// names of the file in all its lines.
@@ -500,6 +501,7 @@ impl<'s, 'a> Body<'s, 'a> {
       gives,
       locals: Vec::new(),
       names: HashMap::new(),
+      widths: HashSet::new(),
       readings: HashMap::new(),
       own: HashSet::new(),
       known: Some(Facts::new()),
@@ -992,11 +994,15 @@ impl<'s, 'a> Body<'s, 'a> {
       }) => return Err(Problem::new(*at, "this line does nothing with its value")),
       Do::Assign(target, kind, value) => {
         self.assign(target, kind.as_ref(), value, out)?;
-        if self.depth == 0
-          && let Kind::Name(name) = &target.kind
+        if let Kind::Name(name) = &target.kind
           && self.readings.contains_key(name)
         {
-          self.readings.insert(name.clone(), self.expression(value));
+          if self.is_width(value) {
+            self.widths.insert(name.clone());
+          }
+          if self.depth == 0 {
+            self.readings.insert(name.clone(), self.expression(value));
+          }
         }
       }
       Do::SetPresent(target, value) => {
@@ -1457,8 +1463,7 @@ fn same_form(one: &Type, two: &Type) -> bool {
   match (one, two) {
     (Type::List(one), Type::List(two)) => **one == Type::Unknown || same_form(one, two),
     (Type::Links(one), Type::Links(two)) => same_form(one, two),
-    (Type::WidthProfile, Type::Profile)
-    | (Type::Thing(_), Type::Thing(_))
+    (Type::Thing(_), Type::Thing(_))
     | (Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"), Type::Geometry("GeoLine"))
     | (Type::Place | Type::Surveyed | Type::MaybeSurveyed, Type::Ground) => true,
     (one, two) if one.is_text() && two.is_text() => true,
