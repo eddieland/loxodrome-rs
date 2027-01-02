@@ -447,7 +447,11 @@ impl Profile {
     }
     let reading = self.at(offset)?;
     let p = &self.track.pieces[reading.piece];
-    Ok(p.rate(p.curve?, reading.after, reading.after == self.end))
+    let curve = p.curve?;
+    if let Some(window) = &self.track.change {
+      return Ok(window.slopes[reading.piece]);
+    }
+    Ok(p.rate(curve, reading.after, reading.after == self.end))
   }
 
   pub fn place(&self, map: &Map, reading: Reading, other: bool) -> Place {
@@ -530,7 +534,11 @@ impl Profile {
       // increase, so the greatest magnitude occurs at an end.
       // Differentiate the original curve so a short clip cannot erase
       // a small change by rounding its two endpoint values together.
-      rate = rate.max(p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs()));
+      rate = rate.max(if let Some(window) = &self.track.change {
+        window.slopes[piece].abs()
+      } else {
+        p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs())
+      });
     })?;
     Ok(Summary { min, max, mean, rate })
   }

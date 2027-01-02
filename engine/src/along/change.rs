@@ -3,10 +3,11 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::{Answer, Curve, Error, Piece, Profile, Track, Work};
+use super::{Answer, Curve, Edge, Error, Piece, Profile, Track, Work};
 
 pub(super) struct Window {
   pub over: f64,
+  pub slopes: Vec<f64>,
   // A missing curve may still have a measured end. Keep these answers
   // here so repeated changes never need to recurse into earlier profiles.
   ends: HashMap<usize, [Answer<f64>; 2]>,
@@ -21,7 +22,26 @@ impl Window {
   }
 }
 
+// Shifting a bend can lose the last bit of either station. Treat
+// breaks with no representable station between them at either end as one.
+fn together(a: f64, b: f64, over: f64) -> bool {
+  let (lo, hi) = (a.min(b), a.max(b));
+  lo.next_up() >= hi || (lo + over).next_up() >= hi + over
+}
+
 impl Profile {
+  // Keep derivatives independent of the subtraction of rounded heights.
+  // For height above, either side may have split the other side's edge.
+  fn slope(&self, index: usize) -> f64 {
+    let track = &self.track;
+    if let Some(w) = &track.change {
+      return w.slopes[index];
+    }
+    let p = &track.pieces[index];
+    let slope = |e: &Edge| (e.b[0] - e.a[0]) / (e.end - e.start);
+    slope(&track.left[p.left]) - track.right.get(p.right).map_or(0., slope)
+  }
+
   pub fn change(&self, over: f64, work: &mut Work, remaining: usize) -> Answer<Self> {
     if self.track.pieces[0].curve.is_ok_and(|c| !c.signed) || !over.is_finite() || over <= 0. {
       return Err(Error::Limit);
@@ -40,47 +60,72 @@ impl Profile {
     let all = &self.track.pieces;
     let mut window = Window {
       over,
+      slopes: Vec::new(),
       ends: HashMap::new(),
     };
     let mut pieces = Vec::new();
     let mut start = self.start;
-    let mut i = self.range().start;
-    let mut j = if end == start {
-      self.range().end - 1
-    } else {
-      all.partition_point(|p| p.end - over <= start)
-    };
+    let range = self.range();
+    let last = range.end - 1;
+    let mut i = range.start;
+    let mut j = all.partition_point(|p| p.end - over <= start).min(last);
+    let mut previous = None;
     loop {
       if pieces.len() == remaining {
         return Err(Error::Limit);
       }
       work.charge(160)?;
+      // Advance both walks past *all* breaks at this station. Only a
+      // window spanning the whole stretch can give a zero-length piece.
+      while i < last && (all[i].end <= start || together(start, all[i].end, over)) {
+        i += 1;
+      }
+      while j < last && (all[j].end - over <= start || together(start, all[j].end - over, over)) {
+        j += 1;
+      }
       let (a, b) = (&all[i], &all[j]);
-      let stop = end.min(a.end).min(b.end - over).max(start);
-      // Snap a shifted break back to its exact station. Adding the
-      // window back can round past an observed end into a missing edge.
+      let shifted = b.end - over;
+      let next = if together(a.end, shifted, over) {
+        a.end
+      } else {
+        a.end.min(shifted)
+      };
+      let stop = if next >= end || together(next, end, over) {
+        end
+      } else {
+        next
+      };
+      let (here, there) = (self.slope(i), self.slope(j));
+      window.slopes.push(there - here);
       let difference = |s| {
-        let there = if s == end {
+        // At a shared bend prefer the value of the whole window on
+        // one ramp, including when that ramp is the next piece.
+        if a.curve.is_ok() && (i == j || a.end == b.start && together(s, a.end - over, over)) {
+          return Ok(here * over);
+        }
+        if b.curve.is_ok() && a.end == b.start && s == a.end {
+          return Ok(there * over);
+        }
+        let far = if s == end {
           self.end
-        } else if s == b.end - over {
+        } else if together(s, shifted, over) {
           b.end
-        } else if s == b.start - over {
+        } else if together(s, b.start - over, over) {
           b.start
         } else {
           s + over
         };
-        let here = self.value(i, s)?;
-        Ok(self.value(j, there)? - here)
+        let near = self.value(i, s)?;
+        Ok(self.value(j, far)? - near)
       };
-      let values = if i == j
-        && start < stop
-        && let Ok(c) = a.curve
-      {
-        // Every start on this ramp ties, even after slicing.
-        [Ok((c.b[0] - c.a[0]) / (a.end - a.start) * over); 2]
-      } else {
-        [difference(start), difference(stop)]
+      // A join may have a missing observation on only one of its
+      // lines. Share a measured value without carrying an error across.
+      let first = match previous {
+        Some(Ok(value)) if a.curve.is_ok() && b.curve.is_ok() => Ok(value),
+        _ => difference(start),
       };
+      let values = [first, if start == stop { first } else { difference(stop) }];
+      previous = Some(values[1]);
       let curve = match values {
         [Ok(x), Ok(y)] => Ok(Curve {
           a: [x, 0.],
@@ -102,12 +147,6 @@ impl Profile {
       if stop == end {
         break;
       }
-      if stop == a.end {
-        i += 1;
-      }
-      if stop == b.end - over {
-        j += 1;
-      }
       start = stop;
     }
     Ok(Self {
@@ -128,7 +167,7 @@ impl Profile {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::along::{Edge, Field};
+  use crate::along::Field;
   use crate::session::*;
   use crate::tests::open;
 
@@ -136,10 +175,19 @@ mod tests {
 
   // Exact stations in mm, independent of rounding a park onto the map grid.
   fn ramp(points: &[(i32, i32)]) -> Profile {
+    ramp_um(
+      &points
+        .iter()
+        .map(|&(s, z)| (f64::from(s) * 1000., z))
+        .collect::<Vec<_>>(),
+    )
+  }
+
+  fn ramp_um(points: &[(f64, i32)]) -> Profile {
     let mut edges = Vec::new();
     let mut pieces = Vec::new();
     for (index, pair) in points.windows(2).enumerate() {
-      let [(start, a), (end, b)] = [pair[0], pair[1]].map(|(s, z)| (f64::from(s) * 1000., [f64::from(z) * 1000., 0.]));
+      let [(start, a), (end, b)] = [pair[0], pair[1]].map(|(s, z)| (s, [f64::from(z) * 1000., 0.]));
       edges.push(Edge {
         line: 0,
         index,
@@ -164,6 +212,62 @@ mod tests {
 
   fn change(p: &Profile, over: f64) -> Profile {
     p.change(over, &mut Work::default(), 1000).unwrap()
+  }
+
+  #[test]
+  fn equal_legs_do_not_make_a_steep_sliver() {
+    let leg = M + 0.3;
+    let p = ramp_um(&[(0., -40), (leg, -30), (2. * leg, -20), (3. * leg, -10), (4. * leg, 0)]);
+    let w = change(&p, p.length() / 2.);
+    assert!(w.max_rate().unwrap() < 1e-16);
+    assert!(w.rate_at(leg).unwrap().abs() < 1e-16);
+  }
+
+  #[test]
+  fn a_short_piece_keeps_the_difference_of_slopes() {
+    // A one-micrometre window straddles the start of a 1-in-1000 rise.
+    let p = ramp(&[(0, 1000000), (1000, 1000000), (2000, 1000001)]);
+    let w = change(&p, 1.);
+    assert_eq!(w.max_rate(), Ok(0.001));
+    assert_eq!(w.rate_at(M - 0.5), Ok(0.001));
+    let twice = change(&w, M / 2.);
+    assert_eq!(twice.rate_at(M - 0.5), Ok(-0.001));
+    assert_eq!(twice.max_rate(), Ok(0.001));
+  }
+
+  #[test]
+  fn the_first_whole_window_on_a_ramp_wins() {
+    let p = ramp(&[(0, 0), (1113, 0), (4443, 3), (5443, 3)]);
+    let w = change(&p, M);
+    assert_eq!(w.max().unwrap().after, 1113000.);
+    for r in w.readings().unwrap() {
+      assert_eq!(r.value.to_bits(), w.at(r.after).unwrap().value.to_bits());
+    }
+  }
+
+  #[test]
+  fn a_single_window_uses_the_effective_length_on_a_ramp() {
+    let p = ramp(&[(0, 0), (3000, 10)]).section(1., M + 1.).unwrap();
+    let expected = 10000. / (3. * M) * M;
+    for over in [M, M + 1.] {
+      let w = change(&p, over);
+      assert_eq!(w.share_below(expected), Ok(0.));
+      assert_eq!(w.mean(), Ok(expected));
+    }
+  }
+
+  #[test]
+  fn coincident_breaks_give_one_reading_even_after_another_change() {
+    let p = ramp(&[(0, 0), (1000, 10), (2000, 30), (3000, 40)]);
+    let first = change(&p, M.next_down());
+    // The two breaks at one metre round to the same station after this shift.
+    let shift = 125000. + (M.next_up() - M) / 2.;
+    let second = change(&first, shift);
+    assert_eq!(first.readings().unwrap().len(), 3);
+    for w in [&second, &first] {
+      let readings = w.readings().unwrap();
+      assert!(readings.windows(2).all(|pair| pair[0].after.next_up() < pair[1].after));
+    }
   }
 
   fn chute() -> Profile {
