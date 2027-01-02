@@ -128,6 +128,9 @@ for (const one of all) {
   const rule = new Rule(core, JSON.stringify(layout), readFileSync(`${base}.wasm`), measures);
   const by = await reference(core, layout, JSON.parse(readFileSync(`${base}.json`, "utf8")), one.file, measures, one.arithmetic);
   const [is, wanted] = [says(rule), says(by)];
+  if (one.stops && (!is.stopped?.includes(one.stops) || !wanted.stopped?.includes(one.stops))) {
+    wrong.push(`${name}\n    expected "${one.stops}" from both runs, got ${is.stopped} and ${wanted.stopped}`);
+  }
   if (Boolean(is.stopped) !== Boolean(wanted.stopped) || !same(is.said ?? null, wanted.said ?? null)) {
     const short = (said) => said.stopped ?? JSON.stringify([said.said.findings.map(({ subjects, measured, at, shown }) => [subjects, measured, at, shown]), said.said.gaps, said.said.not_in_data]);
     wrong.push(`${name}\n    module: ${short(is)}\n    Node:   ${short(wanted)}`);
