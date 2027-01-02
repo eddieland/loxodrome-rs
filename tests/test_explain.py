@@ -751,16 +751,20 @@ def test_equal_windows_and_minima_keep_their_profiles(tmp_path: Path, monkeypatc
     shutil.copyfile(PARK / "schema.toml", rules.parent / "schema.toml")
     shutil.copyfile(PARK / "rules/chute_over.toml", rules / "over.toml")
     (rules / "over.py").write_text(
-        '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, meters, mm, rule
+        '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, height_above, heights, meters, mm, rule
 from windows.kinds import Chute
 
 @rule("chute.over", version=1, limit=AtMost("max_fall_mm", Length))
 def over(chute: Chute) -> Measured:
     """Compare changes on a chute."""
-    first = heights(chute).change_over(meters(1))
+    h = heights(chute)
+    low = h.min().value
+    above = height_above(chute, chute).min().value
+    first = h.change_over(meters(1))
     second = first.change_over(meters(1))
     again = heights(chute).change_over(meters(1))
-    return Measured(mm(0) - min(first.min().value, second.min().value, again.min().value)).at(chute.start())
+    least = min(low, above, first.min().value, second.min().value, again.min().value)
+    return Measured(mm(0) - least).at(chute.start())
 
 EXAMPLES = [
     Example("Fall", [draw(Chute, "C", geometry=[(0, 0, mm(5000)), (5, 0, mm(0))])], fails("C", mm(1000), at=(0, 0))),
@@ -773,9 +777,13 @@ EXAMPLES = [
     result = explain("chute.over/C", Path("windows"), rows)
     assert "occurrences" in result, str(result)
     [answer] = result["occurrences"]
-    for op in ("along_change", "along_read", "reading_length"):
-        first, second = [r for r in answer["reads"] if r["op"] == op]
-        assert first["profile"] != second["profile"]
+
+    def profiles(op: str) -> list[int]:
+        return [r["profile"] for r in answer["reads"] if r["op"] == op]
+
+    sources = profiles("along_open") + profiles("along_change")
+    assert len(sources) == len(set(sources)) == 4
+    assert profiles("along_read") == profiles("reading_length") == sources
 
 
 def test_change_explains_the_window_and_both_places(tmp_path: Path) -> None:
@@ -805,6 +813,7 @@ def test_vertical_profile_reading_is_not_drawn_as_a_plan_distance(tmp_path: Path
     [answer] = result["occurrences"]
     [reading] = [r for r in answer["reads"] if r["op"] == "reading_length"]
     assert reading["field"] == "nearest"
+    assert all("profile" not in row for row in answer["reads"])
     assert 'class="distance"' in page(result)
     # The plan endpoints of a height difference do not measure its value.
     reading["field"] = "above"

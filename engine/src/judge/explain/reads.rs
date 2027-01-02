@@ -477,13 +477,13 @@ impl Reads {
     {
       row["points"] = route;
     }
-    // Leave evidence for pre-window rules byte for byte as before.
     let profile = match op {
+      "along_open" => self.profiles.get(&got),
       "along_read" | "along_stat" => self.profiles.get(&x),
       "reading_length" | "reading_place" => self.readings.get(&x),
       _ => None,
     };
-    if let Some(profile) = profile.filter(|p| p.field == "change") {
+    if let Some(profile) = profile {
       row["profile"] = profile.key.into();
     }
     if op == "reading_place" {
@@ -563,6 +563,16 @@ impl Reads {
         }
       }
       rows.push(event);
+    }
+    // Decide after selecting the evidence for this key. A change may
+    // follow ordinary reads, or belong only to a different emission.
+    if !rows.iter().any(|row| row["op"] == "along_change") {
+      for row in &mut rows {
+        if let Some(fields) = row.as_object_mut() {
+          // Removing by swapping would change the order of the old fields.
+          fields.retain(|name, _| name != "profile");
+        }
+      }
     }
     note["reads"] = rows.into();
     note["code"] = code;
