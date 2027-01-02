@@ -1,0 +1,30 @@
+;; Same surveyed banks and limit as fall_over.py. Call the new word
+;; directly until the rule compiler can emit it.
+(module
+  (@custom "rule" {section:?})
+  (import "property" "0" (global $left i32))
+  (import "core" "link_count" (func $count (param i32 i32) (result i32)))
+  (import "core" "link_at" (func $link (param i32 i32 i32) (result i32)))
+  (import "core" "list_new" (func $list (result i32)))
+  (import "core" "list_add" (func $add (param i32 f64) (result i32)))
+  (import "core" "along_open" (func $open (param i32 i32 i32) (result i32)))
+  (import "core" "along_change" (func $change (param i32 f64) (result i32)))
+  (import "core" "along_read" (func $read (param i32 i32 f64) (result i32)))
+  (import "core" "reading_length" (func $value (param i32 i32) (result f64)))
+  (import "core" "reading_place" (func $place (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (func (export "judge") (param $stream i32) (param i32) (result i32)
+    (local $lines i32) (local $n i32) (local $i i32) (local $min i32)
+    (local.set $lines (call $list))
+    (local.set $n (call $count (local.get $stream) (global.get $left)))
+    (loop $bank
+      (drop (call $add (local.get $lines)
+        (f64.convert_i32_s (call $link (local.get $stream) (global.get $left) (local.get $i)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $bank (i32.lt_s (local.get $i) (local.get $n))))
+    (local.set $min (call $read
+      (call $change (call $open (i32.const 2) (local.get $lines) (i32.const -1)) (f64.const 5000000))
+      (i32.const 0) (f64.const 0)))
+    (f64.store (i32.const 16) (f64.neg (call $value (local.get $min) (i32.const 0))))
+    (i32.store (i32.const 24) (call $place (local.get $min) (i32.const 0)))
+    (i32.const 0)))
