@@ -645,11 +645,17 @@ can dominate the maximum.
 ### How far does a chute fall over exactly 5 m?
 
 **Over** compares ends exactly 5 m apart, while **within** counts any shorter drop too.
-Both loops need a complete survey. The first drawn place at least 5 m ahead
-can count extra fall and miss a window starting between drawn places.
-Try each bend at either end to pin a steepest window. Ties can pin a later start.
+Use a sliding window on `heights`, `height_above` or a change of either.
+Give a positive finite length. A width such as `paired_gap` cannot take a change.
 
-Save as `park/rules/chute_over.py`.
+The park rule in [Python](../tests/park/rules/chute_over.py),
+[TypeScript](../tests/park/rules/chute_over.ts) and
+[Rust](../tests/park/rules/chute_over.rs) shares [one limit](../tests/park/rules/chute_over.toml).
+The line is level for 3 m, falls 800 mm over 4 m, then stays level.
+The first window with the full fall starts at 2 m and ends at 7 m.
+Starting only at drawn places misses that first window.
+
+For the survey at the top of this page, save as `park/rules/chute_over.py`.
 
 ```python
 from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, m, mm, rule
@@ -658,35 +664,45 @@ from park.kinds import Chute
 
 @rule("chute.over", version=1, severity="error", limit=AtMost("max_fall_mm", Length, value=300, why="One step"))
 def chute_over(chute: Chute) -> Measured:
-    """Limit the fall over five meters."""
-    line = heights(chute)
-    w = m(5)
-    last = line.length() - w
-    worst, top = line.at(mm(0)).value - line.at(w).value, mm(0)
-    for bend in line.readings():
-        for start in (bend.after, bend.after - w):
-            if mm(0) <= start <= last:
-                fall = line.at(start).value - line.at(start + w).value
-                if fall > worst:
-                    worst, top = fall, start
-    return Measured(max(mm(0), worst)).at(line.at(top).at)
+    """Limit the fall over exactly five meters."""
+    fall = heights(chute).change_over(m(5)).min()
+    return Measured(max(mm(0) - fall.value, mm(0))).at(fall.at).show(to=fall.beside)
 
 
 EXAMPLES = [
-    Example("Level", [draw(Chute, "C", run=[(0, 0, 200), (6, 0, 200)])]),
     Example(
-        "Ends at a bend",
-        [draw(Chute, "C", run=[(0, 0, 1000), (3, 0, 940), (6, 0, 340), (8, 0, 740)])],
-        fails("C", mm(640), at=(1, 0)),
+        "First window ending at the foot",
+        [draw(Chute, "C", run=[(0, 0, 800), (3, 0, 800), (7, 0, 0), (10, 0, 0)])],
+        fails("C", mm(800), at=(2, 0), to=(7, 0)),
     ),
 ]
 ```
 
+`change_over` (`changeOver` in TypeScript) gives a profile of **end height
+minus start height**. Here the minimum is −800 mm. Reverse the sign and
+clamp at zero so an uphill chute has no fall. For the average slope use
+`slope(fall.value, w)` with the effective length `w`. Here it is −16 %.
+A short ledge can disappear in the average.
+
+- `at` and `beside` mark the start and end on the first side. `after` counts
+  from its original start. Exact ties give the first start.
+- A 12 m line has 7 m of starts. Slice before the change to keep whole
+  windows inside the slice, or afterwards to select their starts.
+- Only the heights needed for the ends count. An unknown height needed
+  to interpolate an end gives `missing_height`. A minimum needs every window.
+- A window as long as the stretch gives one reading. A request up to 1 µm
+  longer uses the stretch length. Any more gives `too_short`.
+
 Draw 5 m east at 51° north and the grid gives **4,999.97 mm**.
-Then `line.at(w)` gives `too_short`. Use `w = min(m(5), line.length())`
-only to judge a shorter chute in full.
+Then `line.change_over(m(5))` gives `too_short`. Use
+`line.change_over(min(m(5), line.length()))` only to judge a shorter chute in full.
 
 ### How far does it fall within 5 m?
+
+A chute falls 400 mm and climbs back 200 mm in its first 2 m, then stays
+level. Over exactly 5 m it falls at most 200 mm. Within 5 m the answer
+is 400 mm. Try each bend at either end of the window and take the lowest
+place inside it. This loop needs a complete survey.
 
 Save as `park/rules/chute_within.py`.
 

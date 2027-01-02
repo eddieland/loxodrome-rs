@@ -12,7 +12,7 @@ A **profile** gives a value all along the first side. Ask for its minimum and bo
 
 A shorter first side changes which places you visit. It leaves the second side available in full for a nearest search. For an example where the choice changes a verdict, see `test_walk_a_bend_and_a_stream_opening_from_a_point` in [test_along.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_along.py).
 
-**Change over a distance** in Rust takes the height at the end of a window less the height at its start. For example, `heights(chute)?.change_over(meters(5.))?.min()?` finds the greatest fall on a descending chute. Consider both the bends and the starts one window before them. Between these starts the change is affine. Merging the two ordered lists takes linear time. Both pins follow the first side, even for a change of height above another line.
+**Change over a distance** (`change_over` in Python and Rust, `changeOver` in TypeScript) takes the height at the end of a window less the height at its start. For example, `heights(chute)?.change_over(meters(5.))?.min()?` finds the greatest fall on a descending chute. Consider both the bends and the starts one window before them. Between these starts the change is affine. Merging the two ordered lists takes linear time. Both pins follow the first side, even for a change of height above another line.
 
 ## In which direction?
 
