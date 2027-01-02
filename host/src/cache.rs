@@ -143,8 +143,7 @@ impl Cache {
       return None;
     }
     let mut key = DefaultHasher::new();
-    // Has the exact version, where Module::deserialize compares only the major
-    // one, the settings, the target and the features of the processor.
+    // Includes the exact version, settings, target and processor features.
     engine.precompile_compatibility_hash().hash(&mut key);
     // A folder that was copied or restored is foreign.
     (place.dev(), place.ino()).hash(&mut key);
@@ -448,7 +447,6 @@ mod tests {
     assert!(cache.read(&file, &one).is_some());
   }
 
-  /// Wasmtime alone would take code of 51.0.1 in 51.0.2.
   #[test]
   fn another_wasmtime_or_processor_is_foreign() {
     let (place, own) = (Place::new(), engine(true));
@@ -471,18 +469,17 @@ mod tests {
     let plain = with(&|config| {
       config.target(&target).unwrap();
     });
-    // The first is what Wasmtime itself compares: the major version.
-    let major = Module::new(&own, &one).unwrap().serialize().unwrap();
-    assert!(unsafe { Module::deserialize(&own, &major) }.is_ok());
+    let own_code = Module::new(&own, &one).unwrap().serialize().unwrap();
+    assert!(unsafe { Module::deserialize(&own, &own_code) }.is_ok());
     for (what, other) in [
-      ("major", version("51")),
-      ("patch", version("51.0.1")),
+      ("major", version("51.0.2")),
+      ("patch", version("52.0.0")),
       ("processor", plain),
     ] {
       let theirs = place.cache(&other);
       assert_ne!(theirs.key, cache.key, "{what}");
       let code = Module::new(&other, &one).map(|module| module.serialize().unwrap());
-      let code = code.unwrap_or_else(|_| major.clone());
+      let code = code.unwrap_or_else(|_| own_code.clone());
       theirs.write(&theirs.file(&one), &one, &code).unwrap();
       assert!(theirs.read(&theirs.file(&one), &one).is_some(), "{what}");
       assert!(cache.read(&theirs.file(&one), &one).is_none(), "{what}");

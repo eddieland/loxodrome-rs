@@ -21,4 +21,4 @@ loxodrome-host = { path = "../host", features = ["replay"] }
 loxodrome-profile = { path = "../profile" }
 loxodrome-schema = { path = "../schema" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }

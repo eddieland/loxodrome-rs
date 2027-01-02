@@ -317,7 +317,7 @@ measurements of the park are 41 entries with 1.3 MB.
 must equal the module to be judged byte for byte. A digest only names the
 file. The key covers the exact version of Wasmtime, the settings of the
 engine, the target and the features of the processor. Wasmtime checks the
-same again on loading, but compares only the major version. The key also has
+same again on loading, including the patch version. The key also has
 the identity of the folder, so entries copied or restored from elsewhere are
 foreign. Verdicts are never kept. The examples of each rule run every time.
 
