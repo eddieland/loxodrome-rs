@@ -185,6 +185,7 @@ for (const rule of aprons) {
 core.drop_map(longSlide);
 checked(park, "target/chute_steep", 5);
 checked(park, "target/chute_over", 4);
+checked(park, "target/chute_spike", 9);
 checked(park, "target/chute_rises", 3);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);
