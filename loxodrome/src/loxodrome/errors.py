@@ -13,6 +13,8 @@ InvalidRadiusError = _loxodrome_rs.InvalidRadiusError
 InvalidEllipsoidError = _loxodrome_rs.InvalidEllipsoidError
 InvalidBoundingBoxError = _loxodrome_rs.InvalidBoundingBoxError
 EmptyPointSetError = _loxodrome_rs.EmptyPointSetError
+UnsupportedCrsError = _loxodrome_rs.UnsupportedCrsError
+OutsideCrsError = _loxodrome_rs.OutsideCrsError
 InvalidGeometryError = _loxodrome_rs.InvalidGeometryError
 
 
@@ -27,4 +29,6 @@ __all__ = (
     "InvalidEllipsoidError",
     "InvalidBoundingBoxError",
     "EmptyPointSetError",
+    "UnsupportedCrsError",
+    "OutsideCrsError",
 )

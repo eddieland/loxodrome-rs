@@ -39,6 +39,12 @@ class InvalidBoundingBoxError(GeodistError):
 class EmptyPointSetError(GeodistError):
     """A point set was empty, possibly after clipping to a box."""
 
+class UnsupportedCrsError(GeodistError):
+    """No projected CRS with this EPSG code is built."""
+
+class OutsideCrsError(GeodistError):
+    """Degrees or metres lie off the map of a projected CRS."""
+
 class InvalidGeometryError(GeodistError):
     """A geometry, step, sample count or batch failed validation."""
 
@@ -158,6 +164,16 @@ class BoundingBox:
         max_lon: float,
     ) -> None: ...
     def to_tuple(self) -> tuple[float, float, float, float]: ...
+
+class ProjectedCrs:
+    @staticmethod
+    def web_mercator() -> ProjectedCrs: ...
+    @staticmethod
+    def from_epsg(code: int) -> ProjectedCrs: ...
+    @property
+    def epsg(self) -> int | None: ...
+    def project(self, point: Point) -> tuple[float, float]: ...
+    def unproject(self, x_m: float, y_m: float) -> Point: ...
 
 def geodesic_distance(p1: Point, p2: Point) -> float: ...
 def geodesic_distance_on_ellipsoid(p1: Point, p2: Point, ellipsoid: Ellipsoid) -> float: ...

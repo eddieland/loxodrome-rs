@@ -34,6 +34,7 @@
 //! | Worst miss between two sets of observations | [`hausdorff`] |
 //! | Worst or typical miss between paths | [`hausdorff_polyline`] or [`chamfer_polyline`] |
 //! | Compare outlines including holes | [`hausdorff_boundary`] |
+//! | Metres on a projected map and back to degrees | [`ProjectedCrs`] |
 //!
 //! ## What accuracy can I quote?
 //!
@@ -111,10 +112,12 @@ pub mod python;
 mod algorithms;
 mod chamfer;
 mod constants;
+mod crs;
 mod distance;
 mod hausdorff;
 mod polygon;
 mod polyline;
+mod projection;
 mod surface;
 mod types;
 
@@ -125,6 +128,7 @@ pub use chamfer::{
   chamfer_polyline_clipped_with, chamfer_polyline_with,
 };
 pub use constants::EARTH_RADIUS_METERS;
+pub use crs::{ProjectedCrs, ProjectedPoint};
 pub use distance::{
   GeodesicSolution, geodesic_distance, geodesic_distance_3d, geodesic_distance_3d_on_ellipsoid,
   geodesic_distance_on_ellipsoid, geodesic_distance_on_radius, geodesic_distances, geodesic_with_bearings,

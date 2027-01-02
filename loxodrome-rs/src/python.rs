@@ -17,6 +17,8 @@
 //! | [`InvalidEllipsoidError`] | Reversed axes |
 //! | [`InvalidBoundingBoxError`] | Reversed latitude interval |
 //! | [`EmptyPointSetError`] | No points on one side, possibly after filtering |
+//! | [`UnsupportedCrsError`] | No projected CRS with that EPSG code |
+//! | [`OutsideCrsError`] | Degrees or metres off the map of a projected CRS |
 //! | [`InvalidGeometryError`] | Bad ring, hole, vertex, spacing or sample count |
 //! | [`InvalidPolygonError`] | Registered for callers. The current error mapping sends wrong orientation to `InvalidGeometryError`. |
 #![expect(
@@ -35,7 +37,7 @@ use pyo3::{PyErr, create_exception, wrap_pyfunction};
 
 use crate::constants::{EARTH_RADIUS_METERS, MAX_LAT_DEGREES, MAX_LON_DEGREES, MIN_LAT_DEGREES, MIN_LON_DEGREES};
 use crate::{
-  chamfer as chamfer_kernel, distance, hausdorff as hausdorff_kernel, polygon as polygon_kernel, polyline, types,
+  chamfer as chamfer_kernel, crs, distance, hausdorff as hausdorff_kernel, polygon as polygon_kernel, polyline, types,
 };
 
 type RingTuple = Vec<(f64, f64)>;
@@ -49,6 +51,8 @@ create_exception!(_loxodrome_rs, InvalidRadiusError, GeodistError);
 create_exception!(_loxodrome_rs, InvalidEllipsoidError, GeodistError);
 create_exception!(_loxodrome_rs, InvalidBoundingBoxError, GeodistError);
 create_exception!(_loxodrome_rs, EmptyPointSetError, GeodistError);
+create_exception!(_loxodrome_rs, UnsupportedCrsError, GeodistError);
+create_exception!(_loxodrome_rs, OutsideCrsError, GeodistError);
 create_exception!(_loxodrome_rs, InvalidPolygonError, GeodistError);
 create_exception!(_loxodrome_rs, InvalidGeometryError, GeodistError);
 
@@ -731,6 +735,59 @@ impl BoundingBox {
   }
 }
 
+/// A map projection with all its numbers, and the datum of its degrees.
+#[cfg_attr(doc, deny(missing_docs))]
+#[pyclass(frozen, eq)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectedCrs {
+  inner: crs::ProjectedCrs,
+}
+
+#[cfg_attr(doc, deny(missing_docs))]
+#[pymethods]
+impl ProjectedCrs {
+  /// The square map of the web, EPSG:3857.
+  #[staticmethod]
+  pub const fn web_mercator() -> Self {
+    Self {
+      inner: crs::ProjectedCrs::web_mercator(),
+    }
+  }
+
+  /// Look up an EPSG code.
+  #[cfg_attr(doc, doc = "# Errors\nA code that is not built.")]
+  #[staticmethod]
+  pub fn from_epsg(code: u32) -> PyResult<Self> {
+    let inner = map_geodist_result(crs::ProjectedCrs::from_epsg(code))?;
+    Ok(Self { inner })
+  }
+
+  /// The EPSG code, or none for a CRS that has none.
+  #[getter]
+  pub const fn epsg(&self) -> Option<u32> {
+    self.inner.epsg()
+  }
+
+  /// Metres east and north for degrees.
+  #[cfg_attr(doc, doc = "# Errors\nInvalid degrees or a place off the map.")]
+  pub fn project(&self, point: &Point) -> PyResult<(f64, f64)> {
+    let projected = map_geodist_result(self.inner.project(map_to_point(point)?))?;
+    Ok((projected.x_m(), projected.y_m()))
+  }
+
+  /// Degrees for metres east and north.
+  #[cfg_attr(doc, doc = "# Errors\nMetres that are not finite or lie off the map.")]
+  pub fn unproject(&self, x_m: f64, y_m: f64) -> PyResult<Point> {
+    let point = map_geodist_result(crs::ProjectedPoint::new(x_m, y_m, self.inner).unproject())?;
+    Ok(Point::new(point.lat, point.lon))
+  }
+
+  /// Name for a message.
+  fn __str__(&self) -> String {
+    self.inner.to_string()
+  }
+}
+
 fn map_geodist_error(err: types::GeodistError) -> PyErr {
   let message = err.to_string();
 
@@ -742,6 +799,10 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
     types::GeodistError::InvalidRadius(_) => InvalidRadiusError::new_err(message),
     types::GeodistError::InvalidEllipsoid { .. } => InvalidEllipsoidError::new_err(message),
     types::GeodistError::InvalidBoundingBox { .. } => InvalidBoundingBoxError::new_err(message),
+    types::GeodistError::UnsupportedEpsg(_) => UnsupportedCrsError::new_err(message),
+    types::GeodistError::PointOutsideCrs { .. } | types::GeodistError::PositionOutsideCrs(_) => {
+      OutsideCrsError::new_err(message)
+    }
     types::GeodistError::EmptyPointSet => EmptyPointSetError::new_err(message),
     types::GeodistError::InvalidRingOrientation { .. }
     | types::GeodistError::HoleOutsideExterior { .. }
@@ -1735,6 +1796,8 @@ pub fn add_to(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add("InvalidEllipsoidError", py.get_type::<InvalidEllipsoidError>())?;
   m.add("InvalidBoundingBoxError", py.get_type::<InvalidBoundingBoxError>())?;
   m.add("EmptyPointSetError", py.get_type::<EmptyPointSetError>())?;
+  m.add("UnsupportedCrsError", py.get_type::<UnsupportedCrsError>())?;
+  m.add("OutsideCrsError", py.get_type::<OutsideCrsError>())?;
   m.add("InvalidPolygonError", py.get_type::<InvalidPolygonError>())?;
   m.add("InvalidGeometryError", py.get_type::<InvalidGeometryError>())?;
   m.add_class::<Ellipsoid>()?;
@@ -1745,6 +1808,7 @@ pub fn add_to(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<PyDensificationOptions>()?;
   m.add_class::<GeodesicSolution>()?;
   m.add_class::<BoundingBox>()?;
+  m.add_class::<ProjectedCrs>()?;
   m.add_class::<HausdorffDirectedWitness>()?;
   m.add_class::<HausdorffWitness>()?;
   m.add_class::<PolylineDirectedWitness>()?;

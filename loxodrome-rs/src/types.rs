@@ -10,6 +10,7 @@
 use std::fmt;
 
 use crate::constants::{MAX_LAT_DEGREES, MAX_LON_DEGREES, MIN_LAT_DEGREES, MIN_LON_DEGREES};
+use crate::{ProjectedCrs, ProjectedPoint};
 
 /// Inspect the variant before displaying the value. Coordinates are
 /// degrees and lengths are metres. Polyline validation preserves the
@@ -22,6 +23,17 @@ pub enum GeodistError {
   InvalidLongitude(f64),
   /// Altitude must be finite (meters above/below reference ellipsoid surface).
   InvalidAltitude(f64),
+  /// No projected CRS with this EPSG code is built.
+  UnsupportedEpsg(u32),
+  /// Valid degrees where the map of this CRS has no place.
+  PointOutsideCrs {
+    /// The CRS that refused.
+    crs: ProjectedCrs,
+    /// The degrees supplied.
+    point: Point,
+  },
+  /// Projected metres that are not finite or lie off the map of their CRS.
+  PositionOutsideCrs(ProjectedPoint),
   /// An invalid metre result, or a bad flat index from
   /// [`part_and_index`](crate::FlattenedPolyline::part_and_index).
   InvalidDistance(f64),
@@ -157,6 +169,25 @@ impl fmt::Display for GeodistError {
         write!(f, "invalid longitude {value}; expected finite degrees in [-180, 180]")
       }
       Self::InvalidAltitude(value) => write!(f, "invalid altitude {value}; expected finite meters"),
+      Self::UnsupportedEpsg(code) => write!(
+        f,
+        "EPSG:{code} is not a projected CRS that loxodrome knows; expected 3857"
+      ),
+      Self::PointOutsideCrs { crs, point } => write!(
+        f,
+        "latitude {}, longitude {} is off the map of {crs}; expected {}",
+        point.lat,
+        point.lon,
+        crs.area()
+      ),
+      Self::PositionOutsideCrs(position) => write!(
+        f,
+        "x_m={}, y_m={} is off the map of {}; expected {}",
+        position.x_m(),
+        position.y_m(),
+        position.crs(),
+        position.crs().area()
+      ),
       Self::InvalidDistance(value) => write!(f, "invalid distance {value}; expected finite meters >= 0"),
       Self::InvalidRadius(value) => write!(f, "invalid radius {value}; expected finite meters > 0"),
       Self::InvalidEllipsoid { semi_major, semi_minor } => write!(

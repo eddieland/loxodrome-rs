@@ -46,6 +46,15 @@ Distances and bearings
 .. autoclass:: GeodesicResult
    :members:
 
+Projected maps
+--------------
+
+.. autoclass:: ProjectedCrs
+   :members:
+
+.. autoclass:: ProjectedPoint
+   :members:
+
 Hausdorff distance
 ------------------
 
@@ -81,6 +90,10 @@ Errors
 .. autoexception:: InvalidGeometryError
 
 .. autoexception:: EmptyPointSetError
+
+.. autoexception:: UnsupportedCrsError
+
+.. autoexception:: OutsideCrsError
 
 .. autoexception:: InvalidLatitudeError
 

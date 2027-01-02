@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Final
 
 from . import _loxodrome_rs
+from .crs import ProjectedCrs, ProjectedPoint
 from .errors import (
     EmptyPointSetError,
     GeodistError,
@@ -20,6 +21,8 @@ from .errors import (
     InvalidLatitudeError,
     InvalidLongitudeError,
     InvalidRadiusError,
+    OutsideCrsError,
+    UnsupportedCrsError,
 )
 from .geometry import BoundingBox, Ellipsoid, LineString, Point, Point3D, Polygon
 from .ops import (
@@ -57,12 +60,16 @@ __all__ = (
     "InvalidEllipsoidError",
     "InvalidBoundingBoxError",
     "EmptyPointSetError",
+    "UnsupportedCrsError",
+    "OutsideCrsError",
     "BoundingBox",
     "Ellipsoid",
     "LineString",
     "Point",
     "Point3D",
     "Polygon",
+    "ProjectedCrs",
+    "ProjectedPoint",
     "GeodesicResult",
     "HausdorffDirectedWitness",
     "HausdorffWitness",
