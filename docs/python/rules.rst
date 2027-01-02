@@ -260,6 +260,9 @@ Measure along lines
 .. autoclass:: Profile
    :members:
 
+.. autoclass:: ProfileSwing
+   :members:
+
 .. autoclass:: Reading
    :members:
 

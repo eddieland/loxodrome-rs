@@ -1,6 +1,8 @@
 //! Profiles and readings are opaque numbers, as places are. No copying of
 //! their stretches into the rule, even for a section of a long line.
 
+mod swings;
+
 use super::{Body, Done, Expr, Fault, Op, Problem, Source, Span, Type, ValType, W, float, get, int, raw, set};
 use crate::code::STEPS_LEFT;
 use crate::types::LINE;
@@ -73,6 +75,14 @@ impl Body<'_, '_> {
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
+    if name == "swings" {
+      let limit = match (values, named) {
+        ([one], []) => one,
+        ([], [(key, one)]) if key == "at_least" => one,
+        _ => return Err(Problem::new(at, "write `profile.swings(at_least=mm(100))`")),
+      };
+      return self.swings(limit, at, out);
+    }
     let (word, how, count, gives) = match name {
       "up_to" => ("along_slice", 3, 1, Type::Profile),
       "first" => ("along_slice", 0, 1, Type::Profile),
@@ -112,13 +122,19 @@ impl Body<'_, '_> {
   }
 
   fn along_result(&mut self, word: &str, gives: Type, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let answer = self.along_answer(word, &gives, at, out);
+    self.back(&gives, answer, at, out)?;
+    Ok(gives)
+  }
+
+  fn along_answer(&mut self, word: &str, gives: &Type, at: Span, out: &mut Vec<Op>) -> u32 {
     if word != "along_slice" {
       out.extend([Op::W(W::GlobalGet(STEPS_LEFT)), Op::W(W::F64ConvertI64U)]);
       Self::word("along_budget", out);
       out.push(Op::W(W::Drop));
     }
     Self::word(word, out);
-    let answer = self.local(raw(&gives));
+    let answer = self.local(raw(gives));
     out.push(set(answer));
     if word != "along_slice" {
       Self::word("along_steps", out);
@@ -126,9 +142,8 @@ impl Body<'_, '_> {
       out.extend([Op::W(W::I64ExtendI32U), set(steps)]);
       self.pay_all(steps, at, out);
     }
-    self.unless_known(answer, &gives, Fault::Measured, at, out);
-    self.back(&gives, answer, at, out)?;
-    Ok(gives)
+    self.unless_known(answer, gives, Fault::Measured, at, out);
+    answer
   }
 
   pub(in crate::check) fn reading(&mut self, name: &str, at: Span, out: &mut Vec<Op>) -> Done<Type> {

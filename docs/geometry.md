@@ -520,6 +520,128 @@ The same questions work on signed `height_above(a, b)` and on `heights(a)`. For 
 
 See how to show the pinch in [Python](../tests/park/rules/post_passage.py), [TypeScript](../tests/park/rules/post_passage.ts) and [Rust](../tests/park/rules/post_passage.rs). [How the engine measures](wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
 
+### How often does a stream widen and narrow?
+
+For both stream rules, start a separate park with the [stream schema](../bench/along/schema.toml)
+as `park/schema.toml`. Save this rule as `park/rules/stream_swings.py`.
+
+Widths of 800, 920, 890, 1050 and 850 mm give two swings at 100 mm.
+The stream widens by 250 mm, then narrows by 200 mm. The 30 mm dip
+does not split the climb. Count both swings and pin the largest by
+absolute change, keeping the first on a tie.
+
+```python
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, nearest_gap, rule
+from park.kinds import Bank, Stream
+
+
+@rule("stream.swings", version=1, severity="warning", limit=AtMost("max_swings", value=0, why="Review each change"))
+def stream_swings(stream: Stream) -> Measured:
+    """Count changes of at least 100 mm and show the largest."""
+    width = nearest_gap(stream.left, stream.right)
+    swings = width.swings(at_least=mm(100))
+    if not swings:
+        return Measured(0)
+    biggest = swings[0]
+    for swing in swings:
+        if abs(swing.change) > abs(biggest.change):
+            biggest = swing
+    return Measured(len(swings)).at(biggest.start.at).show(to=biggest.end.at)
+
+
+banks = [
+    draw(Bank, "L", geometry=[(0, 0, 0), (20.5, 0, 0)]),
+    draw(Bank, "R", geometry=[(0, 0.3502, 0), (10, 0.35, 0), (20, 0.35, 0), (20.5, 0.1, 0)]),
+    draw(Stream, "S", left=["L"], right=["R"]),
+]
+EXAMPLES = [Example("Long level approach", banks, fails("S", 1, at=(0, 0), to=(20.5, 0)))]
+```
+
+A steady taper can give one swing. No qualifying change gives an empty list. A swing ends at its extreme once the
+value comes back by **at least** the limit. Keep the final qualifying move
+too. Smaller moves at either end drop out. Give a positive finite length.
+The readings include every turning point, but a change that matches
+the limit to the last digit can fall on either side because of
+ordinary floating-point rounding far below a micrometer.
+
+**Never use `swing.length` to decide whether a change is sudden.**
+It can include the nearly level part before the change. A stream stays
+level for 20 m, then narrows by 250 mm in half a meter. Just 0.2 mm of
+noise can put the widest point at the start, making the swing over 20 m
+long. Map positions are about 0.1 mm apart on the grid and drawing noise
+can be larger. Only exact ties give the shortest swing, leaving the last
+tied start and reaching the first tied end. Even 1 µm can break a tie.
+
+### How much can a stream narrow within 1 m?
+
+Save as `park/rules/stream_within.py`. Walk the left bank in 50 mm steps.
+For each step, take the greatest width on that step and the least width
+from its start to one meter beyond its end. Pin the peak and show the low.
+
+```python
+from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, m, mm, nearest_gap, rule
+from park.kinds import Bank, Stream
+
+
+@rule(
+    "stream.within",
+    version=1,
+    severity="warning",
+    limit=AtMost("max_drop_mm", Length, value=200, exact=True, why="A pinch"),
+)
+def stream_within(stream: Stream) -> Measured:
+    """Check every narrowing within a meter, allowing for the step size."""
+    width = nearest_gap(stream.left, stream.right)
+    end, step = width.length(), mm(50)
+    start, worst = mm(0), mm(0)
+    top = width.at(start)
+    bottom = top
+    while start < end:
+        stop = min(start + step, end)
+        peak = width.between(start, stop).max()
+        low = width.between(start, min(stop + m(1), end)).min()
+        drop = peak.value - low.value
+        if drop > worst:
+            worst, top, bottom = drop, peak, low
+        start = stop
+    return Measured(worst).at(top.at).show(to=bottom.at)
+
+
+banks = [
+    draw(Bank, "L", geometry=[(0, 0, 0), (0.5, 0, 0)]),
+    draw(Bank, "R", geometry=[(0, 0.35, 0), (0.5, 0.35, 0), (0.5, 0.1, 0)]),
+    draw(Stream, "S", left=["L"], right=["R"]),
+]
+EXAMPLES = [Example("Pinch at the end", banks, fails("S", mm(250), at=(0, 0), to=(0.5, 0)).within(mm(0.2)))]
+```
+
+**A pass covers every drop within a meter up to floating-point rounding.**
+For any start in the step,
+the peak is at least as wide and the longer stretch contains the whole
+next meter that fits. Its low is at most the width at any possible end
+of the drop, even on a curve. Both stretches stop at the bank's end. This also
+works for a cut last step or a stream shorter than 50 mm.
+
+The rule can also count a drop over as much as 1.05 m or a rise within
+one 50 mm step. Use a smaller step for a tighter check.
+
+On [500 random streams](../tests/test_window_recipes.py), we also tried
+starts every 5 mm and took the minimum over the next meter or to the
+end of the stream, whichever came first. The step rule gave up to
+**46.64 mm more**. In two cases it gave less by under a trillionth
+of a millimeter from floating-point rounding.
+
+On a straight 200 m stream with 400 places evenly spaced on each bank,
+1 m apart across the water, the compiled rule took **204,000,000 steps**
+on the native host. The rule gets 5,000,000,000 per map plus 100,000,000 per
+stream. For many long streams, allow more in [`budgets.toml`](many-rules.md#rules)
+or try 125 mm steps if a check reaching 1.125 m suits the rule. That took
+82,000,000 steps on the same stream.
+
+For taper use `width.max_rate()` for the greatest absolute rate and
+`width.rate_at(m(2))` for the signed rate at 2 m. A short noisy edge
+can dominate the maximum.
+
 ### How far does a chute fall over exactly 5 m?
 
 **Over** compares ends exactly 5 m apart, while **within** counts any shorter drop too.

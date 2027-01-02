@@ -25,6 +25,7 @@ Import generated functions from `kinds.py`, for example
 | How far apart two drawings are | `distance_to` |
 | Where to pin a finding at equal distances | `nearest_pin` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
+| Wiggly width or height | `swings` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
 | Signed turn at each corner of a line | `turns` |

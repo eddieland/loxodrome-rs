@@ -1,6 +1,6 @@
 """Everything that a schema or a rule needs."""
 
-from loxodrome.rules.along import Profile, Reading, height_above, heights, nearest_gap, paired_gap
+from loxodrome.rules.along import Profile, ProfileSwing, Reading, height_above, heights, nearest_gap, paired_gap
 from loxodrome.rules.check import check as _check_examples  # noqa: F401
 from loxodrome.rules.drawing import GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, MaybeSurveyed, Surveyed
 from loxodrome.rules.errors import NoVerdict, SchemaError
@@ -157,6 +157,7 @@ __all__ = [
     "Place",
     "Point",
     "Profile",
+    "ProfileSwing",
     "Quantity",
     "Reading",
     "Schema",

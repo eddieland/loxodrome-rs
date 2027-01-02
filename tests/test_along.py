@@ -156,6 +156,70 @@ def test_a_detour_and_an_unrelated_return_arm() -> None:
         on.close()
 
 
+def test_swings_across_a_join_in_both_directions() -> None:
+    # Each half of the climb is too small to count alone.
+    points = [[i * 1000, 0, z] for i, z in enumerate([10, 0, 0, *range(1, 101), 100, 3, 0, 8])]
+    rows = [
+        {"id": "A", "geometry": points[:53]},
+        {"id": "B", "geometry": points[52:][::-1]},
+        {"id": "C", "geometry": points[::-1]},
+    ]
+    on = Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": rows})
+    try:
+        a, b, back = _lines()
+        walk = heights([a, b])
+        assert not walk.swings(mm(101))
+        up, down = walk.swings(at_least=mm(100))
+        assert [up.change, down.change] == [mm(100), mm(-100)]
+        assert up.length == up.end.after - up.start.after
+        assert [core.place_lon_ndeg(r.at._n) for r in (up.start, up.end, down.start, down.end)] == [
+            2000,
+            102000,
+            103000,
+            105000,
+        ]
+        for one, other in zip([up, down], reversed(heights(back).swings(mm(100))), strict=True):
+            assert other.change + one.change == mm(0)
+            assert other.start.at.distance_to(one.end.at) == mm(0)
+            assert other.end.at.distance_to(one.start.at) == mm(0)
+        for limit in [mm(0), mm(-1)]:
+            with pytest.raises(ValueError, match="positive"):
+                walk.swings(limit)
+        for n in [math.inf, -math.inf, math.nan]:
+            bad = mm(1)
+            bad._base = n
+            with pytest.raises(TypeError, match="finite"):
+                walk.swings(bad)
+    finally:
+        on.close()
+
+
+def test_swings_on_slices_and_gaps() -> None:
+    rows = [
+        _draw("A", (0, 0), (10, 0)),
+        _draw("B", (0, 1), (0, 8), (10, 8), (10, 1)),
+        _draw("C", (0, 2), (10, -2)),
+    ]
+    on = Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": rows})
+    try:
+        a, b, c = _lines()
+        width = nearest_gap(a, b).trim(meters(1))
+        up, down = width.swings(meters(3))
+        assert up.start.after == meters(1)
+        assert up.end.after == down.start.after == width.max().after
+        assert up.end.value == width.max().value
+        for gap in [paired_gap(a, c), nearest_gap(a, c)]:
+            fall, rise = gap.trim(mm(500)).swings(meters(1))
+            assert fall.end.after.count("m") == pytest.approx(5, abs=0.0003)
+            assert fall.end.value == rise.start.value < mm(1)
+        with pytest.raises(NoVerdict):
+            heights(a).swings(mm(1))
+        with pytest.raises(NoVerdict):
+            width.first(meters(12)).swings(mm(1))
+    finally:
+        on.close()
+
+
 def test_eight_parts_and_uneven_drawing() -> None:
     left = [(x, 0.0) for x in (0.0, 0.01, 0.04, 0.06, 0.15, 0.22, 0.5, 1.0, 10.0)]
     right = [(x, 0.5 + abs(x - 5) * 0.3) for x in (0.0, 5.0, 8.0, 9.0, 9.1, 9.2, 9.7, 9.9, 10.0)]
@@ -225,6 +289,12 @@ def _bits() -> list[str]:
                 values.extend([r.value.count("um"), r.after.count("um")])
                 for place in (r.at, r.beside):
                     values.extend([core.place_lat_ndeg(place._n), core.place_lon_ndeg(place._n)])
+            for swing in part.swings(at_least=mm(100)):
+                values.extend([swing.change.count("um"), swing.length.count("um")])
+                for r in (swing.start, swing.end):
+                    values.extend([r.value.count("um"), r.after.count("um")])
+                    for place in (r.at, r.beside):
+                        values.extend([core.place_lat_ndeg(place._n), core.place_lon_ndeg(place._n)])
         return [struct.pack(">d", v).hex() for v in values]
     finally:
         on.close()
