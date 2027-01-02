@@ -48,7 +48,7 @@ _ALIASES = {
     "height_above": "vertical clearance difference elevation",
     "heights": "slope grade gradient steep steepest rise fall elevation",
     "height_at": "elevation interpolate",
-    "change_over": "window windows grade slope rise fall",
+    "change_over": "window windows grade slope rise fall spike bump hollow outlier wrong",
     "swings": "wiggly wiggles pulse pulses rises falls narrowing reversals",
     "max_rate": "steepest slope grade gradient taper",
     "rate_at": "signed slope grade gradient taper",
@@ -428,6 +428,8 @@ def _core(groups: dict[str, set[str]], examples: dict[str, str]) -> Iterator[Mea
                     about += " Use is_drawn to check for a plan."
             if name == "heights":
                 about += " Use .max_rate() for the steepest absolute slope."
+            if spelling == "Profile.change_over":
+                about += " For a survey spike use .change_over(a).change_over(a) and pin .beside."
             unit = "none"
             if signature.endswith(("Length", "Profile", "Reading", "list[Reading]", "list[ProfileSwing]")):
                 unit = "Length (mm, m)"

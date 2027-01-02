@@ -642,6 +642,45 @@ For taper use `width.max_rate()` for the greatest absolute rate and
 `width.rate_at(m(2))` for the signed rate at 2 m. A short noisy edge
 can dominate the maximum.
 
+### Is one survey height wrong?
+
+Check a chute for a spike even if it goes downhill all the way.
+At every possible centre, compare its height with the straight line
+between two heights the same distance `a` away along the chute.
+
+```text
+       left ----- a ----- centre ----- a ----- right
+       at                 beside
+```
+
+Take the change twice. The second change is
+`left + right - 2 × centre`. A **bump** gives a negative value,
+a **hollow** a positive one. Compare the magnitudes of `min()` and
+`max()`, halve the larger and pin its `beside`. An even slope gives zero.
+
+| Park rule | With 200 mm on each side |
+| --- | --- |
+| [Python](../tests/park/rules/chute_spike.py) | `heights(chute).change_over(mm(200)).change_over(mm(200))` |
+| [TypeScript](../tests/park/rules/chute_spike.ts) | `heights(chute).changeOver(mm(200)).changeOver(mm(200))` |
+| [Rust](../tests/park/rules/chute_spike.rs) | `heights(chute)?.change_over(mm(200.))?.change_over(mm(200.))?` |
+
+**Make `a` at least as long as each edge beside the suspect height.**
+Otherwise an interpolated neighbour shares some of the error and the
+spike looks smaller. Too far and a real bend looks like a spike. A change of slope
+from 10% to 20% gives `a × 0.10 / 2`, or 10 mm at 200 mm and 25 mm at
+500 mm. The [park warning](../tests/park/rules/chute_spike.toml) asks
+to recheck the survey when the deviation rounds to more than 15 mm.
+A single 20 mm error on an even slope can trigger it, as can a real step.
+
+**At the ends** the first and last `a` have no centres to check.
+Try a shorter `a` on end stretches cut with `first` or `between`.
+Check the endpoints themselves against a fresh survey.
+Two windows must fit (`too_short`, allowing 1 µm per change).
+A missing height needed for any of the three readings gives `missing_height`.
+
+Use `swings` to count rises and falls of a given size, `max_rate` for
+the steepest absolute slope, and this check for a local survey outlier.
+
 ### How far does a chute fall over exactly 5 m?
 
 **Over** compares ends exactly 5 m apart, while **within** counts any shorter drop too.

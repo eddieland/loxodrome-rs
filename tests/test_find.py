@@ -667,6 +667,10 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("window", "change_over"),
         ("grade", "change_over"),
         ("average slope", "change_over"),
+        ("spike", "change_over"),
+        ("bump", "change_over"),
+        ("outlier", "change_over"),
+        ("wrong height", "change_over"),
         ("taper", "rate_at"),
         ("between", "between"),
         ("sand", "sand"),
@@ -677,6 +681,8 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         assert expected in matches, query
         hit = matches[expected]
         assert hit["rule"] is None and hit["about"] and hit["signature"] and hit["unit"]
+        if expected == "change_over":
+            assert ".change_over(a).change_over(a)" in hit["about"]
     text = find(tmp_path, "--words", "crosses itself")
     assert "own_crossings(one: Thing) -> list[Place]" in text and "kinds.py" in text
     overlap = subprocess.check_output([LOX, "find", "--words", "overlap", tmp_path], text=True)

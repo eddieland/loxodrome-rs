@@ -26,6 +26,7 @@ Import generated functions from `kinds.py`, for example
 | Where to pin a finding at equal distances | `nearest_pin` |
 | Width along two sides, nearest or paired | `nearest_gap`, `paired_gap` |
 | Average slope over a fixed window | [`change_over`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#how-far-does-a-chute-fall-over-exactly-5-m) |
+| A spike or wrong survey height | [`change_over` twice](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#is-one-survey-height-wrong) |
 | Wiggly width or height | `swings` |
 | Which neighbours are closest | `near` |
 | Direction at a bend and the change in direction | `line_direction_deg`, `turn_deg` |
