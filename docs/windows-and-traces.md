@@ -3,7 +3,7 @@
 **Accepted and being built.** All three words extend [a value all along a line](geometry.md#a-value-all-along-a-line).
 The examples marked "after" need the new words. Those marked "before" work today.
 
-For a chute, start with the [Python recipes](geometry.md#how-far-does-a-chute-fall-over-exactly-5-m).
+Steps 1–3 are in place. For a chute, start with the [park rule and the recipe for shorter drops](geometry.md#how-far-does-a-chute-fall-over-exactly-5-m).
 
 Two questions led to this design.
 
@@ -247,8 +247,9 @@ An example should have one window that is clearly the steepest.
 
 **Only for heights.** `change_over` takes `heights`, `height_above` and a change of
 either. On a gap it would subtract two curves. That has no simple closed form, see
-[the table](#which-extremes-have-a-closed-form). Asking for it stops the rule,
-which the author sees when the examples run.
+[the table](#which-extremes-have-a-closed-form). The Python and TypeScript
+compiler rejects a known width at build time. If the field is known only
+when the rule runs, a width stops the rule in all three languages.
 
 ### How far a height strays from its neighbourhood
 

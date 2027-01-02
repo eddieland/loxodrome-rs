@@ -1,6 +1,8 @@
 // Outside of a browser, a rule in each language says what Python says. `node tests/native.mjs`, from the folder above.
 
 import "./root.mjs";
+import assert from "node:assert/strict";
+import { judge as pageJudge } from "../page/index.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -30,6 +32,25 @@ for (const ending of LANGUAGES) {
   if (!same(paths, JSON.parse(readFileSync(`target/walks.${ending}.json`, "utf8")))) wrong.push(`walks.${ending}: ${JSON.stringify(paths)}`);
   // It checks the examples of each rule first.
   judge("target/park.json", "tests/park/empty.json", ...PARK.map((name) => `target/${name}.${ending}.wasm`));
+}
+// A five-meter window can start between drawn places. Compare the full
+// reports, including gaps, pins and the end of the window.
+const windows = "target/windows.json";
+writeFileSync(windows, JSON.stringify({ crs: "OGC:CRS84", chute: [
+  { id: "bend", geometry: [[0, 0, 800], [30000, 0, 800], [60000, 0, 0], [90000, 0, 0]] },
+  { id: "short", geometry: [[0, 0, 800], [20000, 0, 0]] },
+  { id: "unknown", geometry: [[0, 0, null], [60000, 0, 0]] },
+] }));
+let first;
+for (const language of LANGUAGES) {
+  const file = `target/chute_over.${language}.wasm`;
+  const native = JSON.parse(judge("target/park.json", windows, file));
+  const page = await pageJudge(readFileSync("target/park.json", "utf8"), readFileSync(windows, "utf8"), [readFileSync(file)]);
+  first ??= native;
+  assert.equal(native.findings[0].measured, 800);
+  assert.equal(native.gaps.length, 2);
+  assert.deepEqual(native, compiled(first, file));
+  assert.deepEqual(page, native);
 }
 // Rows that no rule can see are said too, and ids come in the order of their letters.
 const odd = ["A\"", "A!", "A", "AZ", "A\\"].map((id) => ({ id, geometry: [[0, 0], [10000, 0]], seats: 9, age_group: "all" }));

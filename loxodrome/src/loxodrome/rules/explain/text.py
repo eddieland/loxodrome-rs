@@ -446,6 +446,8 @@ def _read(r: Record, full: bool) -> str:
         return f"constructed line · vertex {value} at {at}" if r["known"] else f"cannot add {at} to constructed line"
     if op == "emit_begin":
         return "check at " + at
+    if op == "along_change":
+        return "height change over " + amount(r["over_mm"], "mm")
     if op == "along_open":
         return f"{r['field']} profile along {value} and {_value(r['right'])}"
     if op in ("along_read", "along_stat"):
@@ -466,6 +468,8 @@ def _read(r: Record, full: bool) -> str:
     if op == "reading_length":
         if r["after"]:
             label = "distance along"
+        elif r.get("field") == "change":
+            label = "height change"
         elif r.get("field") == "above":
             label = "height difference"
         elif r.get("field") == "height":

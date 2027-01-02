@@ -31,6 +31,7 @@
   "height_above": "vertical clearance difference elevation",
   "heights": "slope grade gradient steep steepest rise fall elevation",
   "height_at": "elevation interpolate",
+  "change_over": "window windows grade slope rise fall",
   "swings": "wiggly wiggles pulse pulses rises falls narrowing reversals",
   "max_rate": "steepest slope grade gradient taper",
   "rate_at": "signed slope grade gradient taper",
@@ -58,6 +59,7 @@
   "turns": "each vertex vertices line path kerb",
   "vertex_turn_deg": "one line path kerb",
   "angle_between": "line kerb",
+  "change_over": "height profile surveyed line average fixed",
   "swings": "width height profile line",
   "max_rate": "surveyed line width",
   "rate_at": "surveyed line width"
@@ -532,6 +534,16 @@
    ]
   },
   {
+   "spelling": "Profile.change_over",
+   "name": "change_over",
+   "signature": "Profile.change_over(over: Length, /) -> Profile",
+   "about": "End height minus start height over every window of this length.",
+   "unit": "Length (mm, m)",
+   "types": [
+    "survey"
+   ]
+  },
+  {
    "spelling": "Profile.first",
    "name": "first",
    "signature": "Profile.first(length: Length, /) -> Profile",
@@ -665,7 +677,7 @@
    "spelling": "Reading.beside",
    "name": "beside",
    "signature": "Reading.beside: Place",
-   "about": "The matching place on the second side, or the first for heights.",
+   "about": "Window end for a change, same place for heights, otherwise the match on the second side.",
    "unit": "none",
    "types": [
     "Line"

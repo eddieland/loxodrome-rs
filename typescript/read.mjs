@@ -1438,7 +1438,19 @@ class Body {
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
-    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings", "swings"].includes(name)) {
+    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings", "swings", "changeOver"].includes(name)) {
+      // JSON would turn an overflowing numeric literal into null.
+      if (name === "changeOver" && given.length === 1) {
+        const length = bare(given[0]);
+        if (length.kind === Is.CallExpression && length.arguments.length) {
+          let count = this.constant(bare(length.arguments[0]));
+          if (count.kind === Is.PrefixUnaryExpression) count = bare(count.operand);
+          if ((count.kind === Is.NumericLiteral && !Number.isFinite(Number(count.text))) ||
+              (count.kind === Is.Identifier && ["Infinity", "NaN"].includes(count.text) && !this.names.has(this.symbolOf(count)?.id))) {
+            throw new Refused(count, "give a positive finite length, as in heights(line).changeOver(meters(5))");
+          }
+        }
+      }
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
     const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || name === "knowsHeight" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);

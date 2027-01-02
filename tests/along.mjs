@@ -21,22 +21,19 @@ const side = (line) => {
   return list;
 };
 const actual = [];
-const fields = [0, 1, 2, 3].map((field) => core.along_open(field, side(a), side(b)));
-const changes = fields.slice(1, 3).map((p) => core.along_change(p, 200000));
-changes.push(core.along_change(changes[1], 200000));
+const fields = [0, 1, 2, 3].map((field) => new Profile(core.along_open(field, side(a), side(b))));
+const changes = fields.slice(1, 3).map((p) => p.changeOver(mm(200)));
+changes.push(changes[1].changeOver(mm(200)));
 for (const p of [...fields, ...changes]) {
-  const part = core.along_slice(core.along_slice(p, 0, 4000000, 0), 1, 125000, 0);
-  for (const [how, limit] of [0, 0, 1450000, 300000].entries()) actual.push(core.along_stat(part, how, limit));
-  const all = core.along_walk(part);
-  const readings = Array.from({ length: core.list_count(all) }, (_, i) => core.list_at(all, i));
-  for (const r of [core.along_read(part, 0, 0), core.along_read(part, 1, 0), core.along_read(part, 2, 300000), ...readings]) {
-    actual.push(core.reading_length(r, 0), core.reading_length(r, 1));
-    for (const side of [0, 1]) {
-      const place = core.reading_place(r, side);
-      actual.push(core.place_lat_ndeg(place), core.place_lon_ndeg(place));
+  const part = p.first(mm(4000)).trim(mm(125));
+  actual.push(part.mean().base, part.maxRate(), part.shareBelow(mm(1450)), part.rateAt(mm(300)));
+  for (const r of [part.min(), part.max(), part.at(mm(300)), ...part.readings()]) {
+    actual.push(r.value.base, r.after.base);
+    for (const place of [r.at, r.beside]) {
+      actual.push(core.place_lat_ndeg(place._number), core.place_lon_ndeg(place._number));
     }
   }
-  for (const swing of new Profile(part).swings(mm(100))) {
+  for (const swing of part.swings(mm(100))) {
     actual.push(swing.change.base, swing.length.base);
     for (const r of [swing.start, swing.end]) {
       actual.push(r.value.base, r.after.base);

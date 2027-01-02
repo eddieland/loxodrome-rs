@@ -127,7 +127,7 @@ pub struct World {
   pub new_files: Vec<bool>,
   /// A helper called from an ordering key may have to name its subject.
   pub orders: bool,
-  is_script: bool,
+  pub(crate) is_script: bool,
   pub names: Vec<String>,
   /// A TypeScript constant is expanded at the use before checking.
   pub inlined: InlinedNumbers,

@@ -796,6 +796,7 @@ fn read(r: &Value, full: bool) -> String {
       };
     }
     "emit_begin" => return format!("check at {at}"),
+    "along_change" => return format!("height change over {}", amount(&r["over_mm"], "mm", false)),
     "along_open" => {
       let right = value(&r["right"], false);
       return format!("{} profile along {said} and {right}", plain(&r["field"]));
@@ -830,6 +831,7 @@ fn read(r: &Value, full: bool) -> String {
   let mut label = match op {
     "line_length" | "geometry_length" => "length along the line".to_owned(),
     "reading_length" if truthy(&r["after"]) => "distance along".into(),
+    "reading_length" if r["field"] == "change" => "height change".into(),
     "reading_length" if r["field"] == "above" => "height difference".into(),
     "reading_length" if r["field"] == "height" => "height".into(),
     _ => op.replace('_', " "),
@@ -847,4 +849,19 @@ fn read(r: &Value, full: bool) -> String {
     label += &format!(" = {said}");
   }
   label
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::read;
+
+  #[test]
+  fn a_window_and_its_signed_change_are_lengths() {
+    let window = json!({"op":"along_change", "over_mm":5000, "known":true});
+    let change = json!({"op":"reading_length", "field":"change", "value":-800, "unit":"mm"});
+    assert_eq!(read(&window, false), "height change over 5000 mm");
+    assert_eq!(read(&change, false), "height change = -800 mm");
+  }
 }

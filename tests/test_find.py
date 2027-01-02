@@ -189,6 +189,11 @@ def test_measurements_and_unused(compiled: Path) -> None:
     assert "measurement" in find(compiled, "--unused", status=2)
 
 
+def test_window_is_a_compiled_use(compiled: Path) -> None:
+    (compiled / "rules/chute_over.wasm").write_bytes(_module(PARK / "rules/chute_over.py"))
+    assert list(hits(compiled, "measure:change_over")) == ["chute.over"]
+
+
 def test_angles_are_compiled_uses(compiled: Path) -> None:
     for name in ("chute_bend", "chute_shade", "chute_turns"):
         (compiled / "rules" / (name + ".wasm")).write_bytes(_module(PARK / "rules" / (name + ".py")))
@@ -659,6 +664,9 @@ def test_find_before_any_rule(tmp_path: Path) -> None:
         ("signed turn at one vertex", "vertex_turn_deg"),
         ("slope", "heights"),
         ("wiggly width", "swings"),
+        ("window", "change_over"),
+        ("grade", "change_over"),
+        ("average slope", "change_over"),
         ("taper", "rate_at"),
         ("between", "between"),
         ("sand", "sand"),
@@ -1108,7 +1116,7 @@ def test_a_plan_line_can_give_a_gap_but_not_a_slope() -> None:
     words = json.loads(find(PLAY, "--measurements", "--json"))["measurements"]
     names = {w["name"] for w in words}
     assert {"max_rate", "nearest_gap", "own_crossings"} <= names
-    assert not {"holds", "height_um", "heights", "height_above", "square_meters"} & names
+    assert not {"holds", "height_um", "heights", "height_above", "change_over", "square_meters"} & names
     assert not json.loads(find(PLAY, "--words", "slope", "--json"))["measurements"]
 
 

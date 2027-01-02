@@ -10,7 +10,7 @@ from . import earth as e
 from . import exact, pairs, park, windows
 from . import plane as p
 from . import profiles as f
-from .check import CRS
+from .check import CRS, PARK
 from .hosts import Answers, Hosts, hosts
 
 Rows = dict[str, Any]
@@ -95,10 +95,30 @@ def lower(answers: Answers) -> Answers:
     )
 
 
+def five_meters(long: bool) -> None:
+    # Keep these extra surveys out of the other rules' searches and crossings.
+    cases = [
+        ("fall", 60000, 0, 800, 0),
+        ("rise", 60000, 0, 0, 800),
+        ("level", 60000, 0, 800, 800),
+        # About 2.03 and 0.81 µm short, then 0.42 µm over.
+        ("short", 44913, 500, 800, 0),
+        ("C", 44913, 501, 800, 0),
+        ("over", 44913, 502, 800, 0),
+    ]
+    chutes = [dict(id=name, geometry=[[0, 0, start], [x, y, end]]) for name, x, y, start, end in cases]
+    with hosts(long, [rule for rule in PARK.rules if rule.rule.id == "chute.over"]) as h:
+        answers = h.compare(dict(crs=CRS, chute=chutes))
+        for name, x, y, start, end in cases:
+            fall = park.fall_over_five(e.chord((0, 0), (x, y)), start, end)
+            park.expect(answers, "chute.over/" + name, None if fall is None else fall > 300, fall)
+
+
 def run(long: bool) -> None:
     exact.check(long)
     exact.drawings(long)
     pairs.check(long)
+    five_meters(long)
     with hosts(long) as h:
         boundaries(h)
         unresolved(h)

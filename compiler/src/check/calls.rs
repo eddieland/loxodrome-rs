@@ -79,6 +79,7 @@ fn words_of(kind: &Type) -> Vec<(&'static str, &'static str)> {
         "length",
         "readings",
         "swings",
+        "change_over",
       ],
     ),
     Type::Place | Type::Ground => add("Ground", &["distance_to"]),
@@ -940,7 +941,9 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    let fault = if self.shared.checked_units {
+    let fault = if self.in_window {
+      Fault::Window
+    } else if self.shared.checked_units {
       Fault::Quantity
     } else {
       Fault::Whole
@@ -1449,7 +1452,7 @@ impl Body<'_, '_> {
     };
     self.shared.used.calls.insert(format!("{base}.{name}"));
     if kind == Type::Profile {
-      return self.on_profile(name, values, named, at, out);
+      return self.on_profile(owner, name, values, named, at, out);
     }
     match (&kind, name) {
       (Type::Measured, "lower_bound" | "upper_bound" | "so_far") => {

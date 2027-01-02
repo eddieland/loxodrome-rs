@@ -265,7 +265,8 @@ impl Core {
       "line_nearest" => 1005.0,
       "natural_log" => given[0].ln(),
       "along_open" => 5000.0,
-      "along_slice" => 5001.0,
+      "along_change" if given[1] <= 0. => -1.,
+      "along_change" | "along_slice" => 5001.0,
       "along_read" => 6000.0,
       "along_budget" | "along_steps" => 0.0,
       "reading_length" => 1500.0,
@@ -402,7 +403,7 @@ fn word(store: &mut Store<Core>, name: &str, kind: FuncType) -> Func {
 }
 
 /// In the order of their numbers, as in `contract.md`.
-const FAULTS: [&str; 14] = [
+const FAULTS: [&str; 16] = [
   "index",
   "zero",
   "steps",
@@ -417,4 +418,6 @@ const FAULTS: [&str; 14] = [
   "measured",
   "reach",
   "short line",
+  "quantity",
+  "window",
 ];

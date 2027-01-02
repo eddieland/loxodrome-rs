@@ -187,9 +187,37 @@ fn a_profile_pairs_the_left_side_with_the_right() {
 }
 
 #[test]
+fn widths_and_heights_share_one_profile_type() {
+  let top = "from loxodrome.rules import Profile";
+  for lines in [
+    "p = paired_gap(post.walk, post.rope)\np = heights(post.rope)",
+    "ps = [paired_gap(post.walk, post.rope), heights(post.rope)]",
+    "p: Profile = paired_gap(post.walk, post.rope)",
+    "p = paired_gap(post.walk, post.rope)\np = heights(post.rope)\na = p.change_over(mm(5))",
+  ] {
+    super::compiles(top, lines);
+  }
+  let (_, reason) = made(
+    top,
+    "p: Profile = paired_gap(post.walk, post.rope)\na = p.change_over(mm(5))",
+  )
+  .unwrap_err();
+  assert!(reason.contains("width"), "{reason}");
+}
+
+#[test]
+fn invalid_computed_windows_stop_with_the_window_advice() {
+  for length in ["mm(1) - mm(1)", "meters(1e308)", "mm(1 - 1)"] {
+    let module = made("", &format!("a = heights(post.rope).change_over({length})")).unwrap();
+    assert_eq!(Yard::open(&module).judge(1), "stops: window", "{length}");
+  }
+}
+
+#[test]
 fn a_stretch_of_a_profile_is_read_in_its_own_way() {
   let open = "along_open(2, 0, -1)";
   for (word, wanted) in [
+    ("change_over(mm(5))", "along_change(5000, 5000)"),
     ("first(mm(5))", "along_slice(5000, 0, 5000, 0)"),
     ("trim(mm(5))", "along_slice(5000, 1, 5000, 0)"),
     ("between(mm(5), mm(7))", "along_slice(5000, 2, 5000, 7000)"),
@@ -215,6 +243,18 @@ fn a_stretch_of_a_profile_is_read_in_its_own_way() {
     asks(&format!("a = heights(post.rope).min().{part}"), &asked);
   }
   refused(&[
+    (
+      "a = paired_gap(post.walk, post.rope).change_over(mm(5))",
+      "heights(line)",
+    ),
+    (
+      "width = nearest_gap(post.walk, post.rope).trim(mm(2))\na = width.change_over(mm(5))",
+      "heights(line)",
+    ),
+    ("a = heights(post.rope).change_over()", "change_over(m(5))"),
+    ("a = heights(post.rope).change_over(5)", "change_over(m(5))"),
+    ("a = heights(post.rope).change_over(mm(0))", "positive"),
+    ("a = heights(post.rope).change_over(mm(-5))", "positive"),
     ("a = heights(post.rope).first()", "`first`"),
     ("a = heights(post.rope).between(mm(1))", "`between`"),
     ("a = heights(post.rope).min(mm(1))", "`min`"),

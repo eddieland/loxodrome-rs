@@ -67,14 +67,59 @@ impl Body<'_, '_> {
     self.along_result("along_open", Type::Profile, at, out)
   }
 
+  // A width and a height have the same type. Only follow names with
+  // one unshadowed definition, as we do for drawings.
+  pub(in crate::check) fn is_width(&self, value: &Expr) -> bool {
+    use crate::ast::Kind;
+    use crate::world::Item;
+
+    match &value.kind {
+      Kind::Name(name) => self.widths.contains(name),
+      Kind::Call(function, _, _) => match &function.kind {
+        Kind::Name(name) => matches!(self.item(name), Some(Item::Known("paired_gap" | "nearest_gap"))),
+        Kind::Attribute(owner, word) if matches!(word.as_str(), "first" | "trim" | "between" | "up_to") => {
+          self.is_width(owner)
+        }
+        _ => false,
+      },
+      _ => false,
+    }
+  }
+
   pub(in crate::check) fn on_profile(
     &mut self,
+    owner: &Expr,
     name: &str,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
     out: &mut Vec<Op>,
   ) -> Done<Type> {
+    if name == "change_over" {
+      let example = if self.shared.world.is_script {
+        "heights(line).changeOver(meters(5))"
+      } else {
+        "heights(line).change_over(m(5))"
+      };
+      if self.is_width(owner) {
+        return Err(Problem::new(
+          at,
+          format!("a width has no height change. Write `{example}`"),
+        ));
+      }
+      let hint = format!("give one positive finite length with a unit, as in `{example}`");
+      let ([over], []) = (values, named) else {
+        return Err(Problem::new(at, hint));
+      };
+      // Scaling the count to micrometres can fail before along_change.
+      let outer = std::mem::replace(&mut self.in_window, true);
+      let kind = self.value(over, out);
+      self.in_window = outer;
+      if kind? != Type::length() || self.invalid_window(over) {
+        return Err(Problem::new(over.at, hint));
+      }
+      return self.along_result("along_change", Type::Profile, at, out);
+    }
     if name == "swings" {
       let limit = match (values, named) {
         ([one], []) => one,
@@ -121,6 +166,26 @@ impl Body<'_, '_> {
     self.along_result(word, gives, at, out)
   }
 
+  // Check only literal counts. The run checks computed lengths.
+  fn invalid_window(&self, over: &Expr) -> bool {
+    use crate::ast::Kind;
+    use crate::world::Item;
+
+    if let Kind::Call(function, args, _) = &over.kind
+      && let Kind::Name(name) = &function.kind
+      && matches!(self.item(name), Some(Item::Unit(..) | Item::Quantity(_)))
+      && let Some(count) = args.first()
+    {
+      return match &count.kind {
+        Kind::Int(n) => *n <= 0,
+        Kind::Float(n) => *n <= 0. || !n.is_finite(),
+        Kind::Minus(n) => matches!(n.kind, Kind::Int(_) | Kind::Float(_)),
+        _ => false,
+      };
+    }
+    false
+  }
+
   fn along_result(&mut self, word: &str, gives: Type, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     let answer = self.along_answer(word, &gives, at, out);
     self.back(&gives, answer, at, out)?;
@@ -142,7 +207,12 @@ impl Body<'_, '_> {
       out.extend([Op::W(W::I64ExtendI32U), set(steps)]);
       self.pay_all(steps, at, out);
     }
-    self.unless_known(answer, gives, Fault::Measured, at, out);
+    let fault = if word == "along_change" {
+      Fault::Window
+    } else {
+      Fault::Measured
+    };
+    self.unless_known(answer, gives, fault, at, out);
     answer
   }
 

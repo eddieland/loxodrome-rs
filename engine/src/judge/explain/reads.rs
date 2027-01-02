@@ -10,6 +10,21 @@ use super::origin::Sources;
 use crate::made::Line;
 use crate::{pin, session};
 
+// A second call can give a fresh handle for the same profile. Number
+// the steps that made it, so repeated evidence still compares equal.
+#[derive(Hash, Eq, PartialEq)]
+enum Step {
+  Open(i32, Vec<i32>, Vec<i32>),
+  Slice(usize, i32, u64, u64),
+  Change(usize, u64),
+}
+
+#[derive(Clone, Copy)]
+struct Profile {
+  field: &'static str,
+  key: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Reads {
   pub selectors: RefCell<Vec<Value>>,
@@ -20,8 +35,9 @@ pub(super) struct Reads {
   lengths: HashMap<i32, usize>,
   vertices: HashMap<i32, i32>,
   locations: HashMap<i32, Value>,
-  profiles: HashMap<i32, &'static str>,
-  reading_fields: HashMap<i32, &'static str>,
+  steps: HashMap<Step, usize>,
+  profiles: HashMap<i32, Profile>,
+  readings: HashMap<i32, Profile>,
   tickets: HashMap<i32, (i32, usize)>,
   start: Option<usize>,
   emissions: Vec<(Option<usize>, usize, Value)>,
@@ -73,6 +89,15 @@ fn route(s: &session::Session, line: &Line) -> Option<Value> {
 }
 
 impl Reads {
+  fn profile(&mut self, handle: i32, field: &'static str, step: Step) -> usize {
+    let next = self.steps.len();
+    let key = *self.steps.entry(step).or_insert(next);
+    if handle >= 0 {
+      self.profiles.insert(handle, Profile { field, key });
+    }
+    key
+  }
+
   pub(super) fn word(
     &mut self,
     op: &str,
@@ -357,25 +382,39 @@ impl Reads {
       "along_open" => {
         let field = ["paired", "above", "height", "nearest"].get(x as usize).copied();
         if let Some(field) = field.filter(|_| got >= 0) {
-          self.profiles.insert(got, field);
+          let lines = |list| with(|s| s.peek_list(list)).into_iter().map(|n| n as i32).collect();
+          self.profile(got, field, Step::Open(x, lines(y), lines(z)));
         }
         json!({"value":names(y),"right":names(z),"field":field})
       }
+      "along_change" => {
+        let mut r = json!({"over_mm":number(a[1]/1000.),"known":got>=0});
+        if let Some(&parent) = self.profiles.get(&x) {
+          r["profile"] = self
+            .profile(got, "change", Step::Change(parent.key, a[1].to_bits()))
+            .into();
+        }
+        r
+      }
       "along_slice" | "along_walk" => {
-        if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
+        if let Some(&profile) = self.profiles.get(&x).filter(|_| got >= 0) {
           if op == "along_slice" {
-            self.profiles.insert(got, field);
+            self.profile(
+              got,
+              profile.field,
+              Step::Slice(profile.key, y, a[2].to_bits(), a[3].to_bits()),
+            );
           } else {
             for reading in with(|s| s.peek_list(got)) {
-              self.reading_fields.insert(reading as i32, field);
+              self.readings.insert(reading as i32, profile);
             }
           }
         }
         return;
       }
       "along_read" => {
-        if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
-          self.reading_fields.insert(got, field);
+        if let Some(&profile) = self.profiles.get(&x).filter(|_| got >= 0) {
+          self.readings.insert(got, profile);
         }
         let how = ["minimum", "maximum", "at offset"].get(y as usize).copied();
         let mut r = json!({"how":how,"known":got>=0});
@@ -386,8 +425,8 @@ impl Reads {
       }
       "reading_length" => {
         let mut r = json!({"value":number(v/1000.),"unit":"mm","after":y!=0});
-        if let Some(&field) = self.reading_fields.get(&x) {
-          r["field"] = field.into();
+        if let Some(profile) = self.readings.get(&x) {
+          r["field"] = profile.field.into();
         }
         if y == 0 {
           self.lengths.insert(x, self.events.len());
@@ -437,6 +476,15 @@ impl Reads {
     ) && let Some(route) = with(|s| route(s, s.map()?.made.extended(x as u32)?))
     {
       row["points"] = route;
+    }
+    let profile = match op {
+      "along_open" => self.profiles.get(&got),
+      "along_read" | "along_stat" => self.profiles.get(&x),
+      "reading_length" | "reading_place" => self.readings.get(&x),
+      _ => None,
+    };
+    if let Some(profile) = profile {
+      row["profile"] = profile.key.into();
     }
     if op == "reading_place" {
       let side = if y == 0 { "at" } else { "to" };
@@ -515,6 +563,16 @@ impl Reads {
         }
       }
       rows.push(event);
+    }
+    // Decide after selecting the evidence for this key. A change may
+    // follow ordinary reads, or belong only to a different emission.
+    if !rows.iter().any(|row| row["op"] == "along_change") {
+      for row in &mut rows {
+        if let Some(fields) = row.as_object_mut() {
+          // Removing by swapping would change the order of the old fields.
+          fields.retain(|name, _| name != "profile");
+        }
+      }
     }
     note["reads"] = rows.into();
     note["code"] = code;

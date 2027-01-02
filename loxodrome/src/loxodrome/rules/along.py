@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from typing import NoReturn
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import WINDOW
 from loxodrome.rules.measure import Place
 from loxodrome.rules.measurement import Unknown
 from loxodrome.rules.quantities import Length
@@ -94,6 +95,24 @@ class Profile:
     def length(self) -> Length:
         """Length of this stretch on the first side."""
         return Length.of_base(_stat(self._n, 4))
+
+    def change_over(self, over: Length, /) -> Profile:
+        """End height minus start height over every window of this length.
+
+        Use heights or height_above. A change can itself be changed.
+        A fall is negative. The reading points at the start and beside
+        points at the end on the same line. A short stretch gives NoVerdict.
+        Give a positive finite length such as m(5).
+        """
+        if type(over) is not Length:
+            raise TypeError(WINDOW)
+        window = over._base
+        if not math.isfinite(window) or window <= 0:
+            raise ValueError(WINDOW)
+        changed = core.along_change(self._n, window)
+        if changed < 0:
+            _missing(WINDOW)
+        return Profile(changed)
 
     def first(self, length: Length, /) -> Profile:
         """Require the full length or raise NoVerdict. Use up_to to accept less."""
@@ -194,7 +213,7 @@ class Reading:
 
     @property
     def beside(self) -> Place:
-        """The matching place on the second side, or the first for heights."""
+        """Window end for a change, same place for heights, otherwise the match on the second side."""
         return Place(_known(core.reading_place(self._n, 1)))
 
 
@@ -254,8 +273,8 @@ def _known(number: int) -> int:
     return number
 
 
-def _missing() -> NoReturn:
+def _missing(message: str = "the profile is too large or from another judgement") -> NoReturn:
     why = core.why()
     if why < 0:
-        raise ValueError("the profile is too large or from another judgement")
+        raise ValueError(message)
     raise Unknown("profile", why)

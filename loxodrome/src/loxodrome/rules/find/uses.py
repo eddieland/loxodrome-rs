@@ -231,6 +231,8 @@ class _Rule:
                 self.add("text", word.removeprefix("text_"), _best(sites))
             elif word not in _INTERNAL | _SEARCH:
                 self.add("measure", word, _best(sites))
+            if word == "along_change":
+                self.add("measure", "change_over", _best(sites) | {"via": word})
             if word in {"direction_deg", "line_direction_deg", "turn_deg", "vertex_turn_deg"}:
                 self.add("angle", word, _best(sites))
 

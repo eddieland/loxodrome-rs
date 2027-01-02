@@ -70,6 +70,14 @@ def pin(line: list[e.Row], i: int, fraction: Q | D) -> e.Row:
     return lon, lat
 
 
+def fall_over_five(length: D, start: int, end: int) -> int | None:
+    """A two-point survey has constant slope along its Earth chord."""
+    window = D(5_000_000)
+    if length + 1 < window:
+        return None
+    return e.whole(max(D(0), (start - end) * min(length, window) / length))
+
+
 def check(rows: Rows, answers: Answers) -> None:
     """Check every comparison below, including those hidden on a normal run."""
     wanted: Counter[str] = Counter()
@@ -94,9 +102,11 @@ def check(rows: Rows, answers: Answers) -> None:
         count = len(p.nearby(None, xy[:1], targets, Q(1411)))
         want("hunt.count/" + name, count > 0, count)
         assert len(z) == 2
+        length = e.stations(line)[-1]
+        fall = fall_over_five(length, z[0], z[1])
+        want("chute.over/" + name, None if fall is None else fall > 300, fall)
         level = e.whole(p.decimal(Q(sum(z), 2)))
         want("hunt.mean/" + name, level > 1000, level)
-        length = e.stations(line)[-1]
         arg = length / 10**6 - 1
         if arg <= 0:
             want("hunt.math/" + name, None)

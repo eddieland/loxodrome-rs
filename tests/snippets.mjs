@@ -34,6 +34,8 @@ export const MAP = { crs: "OGC:CRS84",
     { id: "unseen", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]} },
   ],
   chute: [
+    // A unique id so that a window is judged even when A, B and C clash with walks.
+    { id: "Ch1", geometry: [[0, 0, 800], [40000, 0, 0]], into: "hard", is_wet: true },
     { id: "A", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "hard", is_wet: true },
     { id: "B", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "deep", is_wet: false },
     { id: "C", geometry: [[0, 0, null], [20000, 10000, null]], into: "unseen" },
@@ -77,6 +79,11 @@ export const SAME = [
   // Profiles are kept in the engine. A section and a list both survive other questions.
   size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
   size("Chute", "for (const s of heights(it).swings(mm(100))) return { value: s.change.plus(s.length), at: s.start.at, show: { first: s.end.at } }; return mm(0);"),
+  size("Chute", "let p = pairedGap(it, it); p = heights(it); return p.min().value;"),
+  size("Chute", "const ps = [pairedGap(it, it), heights(it)]; return ps[1]!.min().value;"),
+  { ...size("Chute", "return heights(it).changeOver(mm(1).minus(mm(1))).min().value;"), stops: "changeOver(meters(5))" },
+  { ...size("Chute", "return heights(it).changeOver(meters(1e308)).min().value;"), stops: "changeOver(meters(5))" },
+  size("Chute", "return heights(it).changeOver(mm(100)).changeOver(mm(100)).min().value;"),
   count("Chute", "return heightAbove(it, it).swings(mm(1)).length;"),
   size("Chute", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
   count("Chute", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
@@ -347,6 +354,11 @@ export const REFUSED = [
   no("Slide", 'return Math.round(it.nearest(it.posts[0]!.geometry.place()).distanceTo(it.end()).count("mm"));', "slide.nearest(post.place())"),
   no("Slide", "return it.start().height();", "does not exist"),
   no("Slide", "return lineThrough([it]).length();", "not assignable|missing"),
+  no("Slide", "return Math.round(pairedGap(it, it).changeOver(mm(5)).maxRate());", "heights(line).changeOver"),
+  no("Chute", "return Math.round(heights(it).changeOver(mm(0)).maxRate());", "positive"),
+  no("Chute", "return Math.round(heights(it).changeOver(meters(Infinity)).maxRate());", "finite length"),
+  no("Chute", "return Math.round(heights(it).changeOver(meters(1e309)).maxRate());", "changeOver(meters(5))"),
+  no("Chute", "return Math.round(heights(it).changeOver(5).maxRate());", "changeOver(meters(5))"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.
