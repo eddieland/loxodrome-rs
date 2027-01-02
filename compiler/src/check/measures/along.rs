@@ -111,7 +111,11 @@ impl Body<'_, '_> {
       let ([over], []) = (values, named) else {
         return Err(Problem::new(at, hint));
       };
-      if self.value(over, out)? != Type::length() || self.invalid_window(over) {
+      // Scaling the count to micrometres can fail before along_change.
+      let outer = std::mem::replace(&mut self.in_window, true);
+      let kind = self.value(over, out);
+      self.in_window = outer;
+      if kind? != Type::length() || self.invalid_window(over) {
         return Err(Problem::new(over.at, hint));
       }
       return self.along_result("along_change", Type::Profile, at, out);
@@ -203,7 +207,12 @@ impl Body<'_, '_> {
       out.extend([Op::W(W::I64ExtendI32U), set(steps)]);
       self.pay_all(steps, at, out);
     }
-    self.unless_known(answer, gives, Fault::Measured, at, out);
+    let fault = if word == "along_change" {
+      Fault::Window
+    } else {
+      Fault::Measured
+    };
+    self.unless_known(answer, gives, fault, at, out);
     answer
   }
 

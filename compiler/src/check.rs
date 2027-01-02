@@ -382,6 +382,7 @@ struct Body<'s, 'a> {
   locals: Vec<ValType>,
   names: HashMap<String, Variable>,
   widths: HashSet<String>,
+  in_window: bool,
   readings: HashMap<String, Option<targets::Expression>>,
   /// Names that get a value somewhere in the function. In Python they hide the
   /// names of the file in all its lines.
@@ -502,6 +503,7 @@ impl<'s, 'a> Body<'s, 'a> {
       locals: Vec::new(),
       names: HashMap::new(),
       widths: HashSet::new(),
+      in_window: false,
       readings: HashMap::new(),
       own: HashSet::new(),
       known: Some(Facts::new()),

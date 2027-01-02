@@ -103,12 +103,15 @@ class Profile:
         points at the end on the same line. A short stretch gives NoVerdict.
         Give a positive finite length such as m(5).
         """
-        window = _um(over)
-        if window <= 0:
-            raise ValueError("give a positive window length, as in heights(line).change_over(m(5))")
+        hint = "use a height profile and a positive finite window length, as in heights(line).change_over(m(5))"
+        if type(over) is not Length:
+            raise TypeError(hint)
+        window = over._base
+        if not math.isfinite(window) or window <= 0:
+            raise ValueError(hint)
         changed = core.along_change(self._n, window)
         if changed < 0:
-            _missing("use heights(line).change_over(m(5)) or height_above on a valid height profile")
+            _missing(hint)
         return Profile(changed)
 
     def first(self, length: Length, /) -> Profile:

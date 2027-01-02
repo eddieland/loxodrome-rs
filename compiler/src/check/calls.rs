@@ -941,7 +941,9 @@ impl Body<'_, '_> {
       Op::W(W::F64Lt),
       Op::W(W::I32Eqz),
     ]);
-    let fault = if self.shared.checked_units {
+    let fault = if self.in_window {
+      Fault::Window
+    } else if self.shared.checked_units {
       Fault::Quantity
     } else {
       Fault::Whole

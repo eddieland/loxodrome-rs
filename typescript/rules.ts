@@ -943,12 +943,10 @@ export class Profile {
    * Use heights, heightAbove or another change. A fall is negative.
    * at and beside mark the start and end. A short stretch gives no verdict. */
   changeOver(over: Length): Profile {
-    const window = distance(over);
-    if (!(window > 0 && Number.isFinite(window))) {
-      return fault("give a positive finite length, as in heights(line).changeOver(meters(5))");
-    }
+    const hint = "use a height profile and a positive finite window length, as in heights(line).changeOver(meters(5))";
+    const window = over instanceof Length ? Number(over) : NaN;
+    if (!(window > 0 && Number.isFinite(window))) return fault(hint);
     const changed = core.along_change(this.number, window);
-    const hint = "use heights(line).changeOver(meters(5)) or heightAbove on a valid height profile";
     return new Profile(knownProfile(changed, false, hint));
   }
 

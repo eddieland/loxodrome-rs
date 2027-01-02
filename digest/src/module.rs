@@ -131,6 +131,8 @@ pub enum Fault {
   ShortLine = 14,
   /// A quantity cannot retain its base-unit precision.
   Quantity = 15,
+  /// A change needs a height profile and a valid window.
+  Window = 16,
 }
 
 /// Shared by the compiler, native host and page.
@@ -180,6 +182,14 @@ pub fn fault(number: u32, file: &str) -> String {
     ),
     (ShortLine, "a line needs at least two places"),
     (Quantity, QUANTITY_RANGE),
+    (
+      Window,
+      if file.ends_with(".ts") {
+        "Use a height profile and a positive finite window length, as in heights(line).changeOver(meters(5))."
+      } else {
+        "Use a height profile and a positive finite window length, as in heights(line).change_over(m(5))."
+      },
+    ),
     (Reach, "the search exceeds reach. Increase reach or shorten the search"),
   ];
   reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(

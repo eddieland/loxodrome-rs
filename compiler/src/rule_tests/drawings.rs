@@ -206,6 +206,14 @@ fn widths_and_heights_share_one_profile_type() {
 }
 
 #[test]
+fn invalid_computed_windows_stop_with_the_window_advice() {
+  for length in ["mm(1) - mm(1)", "meters(1e308)", "mm(1 - 1)"] {
+    let module = made("", &format!("a = heights(post.rope).change_over({length})")).unwrap();
+    assert_eq!(Yard::open(&module).judge(1), "stops: window", "{length}");
+  }
+}
+
+#[test]
 fn a_stretch_of_a_profile_is_read_in_its_own_way() {
   let open = "along_open(2, 0, -1)";
   for (word, wanted) in [
