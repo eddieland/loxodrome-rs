@@ -42,7 +42,7 @@
 //! # Ok::<(), String>(())
 //! ```
 
-use crate::frame::{self, Ecef, Gnomonic, LocalFrame, chord_m, plane_distance_um, sin_cos_deg};
+use crate::frame::{self, Ecef, Gnomonic, LocalFrame, chord_m, sin_cos_deg};
 use crate::grid::{GridPosition, NDEG};
 
 /// Beyond this latitude nothing is drawn in meters.
@@ -256,6 +256,27 @@ impl Space {
     }
   }
 
+  // Keep the original metre sum on Earth. On a flat map even a single
+  // whole micrometre can change if converted to metres and back.
+  pub(crate) fn edge_unit_um(self) -> f64 {
+    match self {
+      Self::WGS84 => 1e6,
+      Self::Flat { .. } => 1.0,
+    }
+  }
+
+  /// Consecutive chords in units of [Self::edge_unit_um].
+  pub(crate) fn edge_lengths(
+    self,
+    points: &[Ecef],
+    position: impl Fn(usize) -> GridPosition,
+  ) -> impl DoubleEndedIterator<Item = f64> {
+    points.windows(2).enumerate().map(move |(i, edge)| match self {
+      Self::WGS84 => chord_m(edge[0], edge[1]),
+      Self::Flat { .. } => flat_distance_um(position(i), position(i + 1)),
+    })
+  }
+
   /// Straight distance in metres that keeps ties between the ends of two
   /// walks, also after a rotation about the polar axis. On a flat plane equal
   /// offsets tie wherever they lie, also turned by a quarter or mirrored.
@@ -263,9 +284,16 @@ impl Space {
     match self {
       Self::WGS84 => frame::end_chord_m(a, b),
       // Subtract whole micrometres, so that the origin does not matter.
-      Self::Flat { .. } => plane_distance_um([a.lon_ndeg, a.lat_ndeg], [b.lon_ndeg, b.lat_ndeg]) / 1e6,
+      Self::Flat { .. } => flat_distance_um(a, b) / 1e6,
     }
   }
+}
+
+/// The root of a whole square is exact: converting the sum rounds it once and
+/// the root halves that error. Rounding each square on its own can miss it.
+pub(crate) fn flat_distance_um(a: GridPosition, b: GridPosition) -> f64 {
+  let square = |a: i64, b: i64| (i128::from(a) - i128::from(b)).pow(2);
+  ((square(a.lon_ndeg, b.lon_ndeg) + square(a.lat_ndeg, b.lat_ndeg)) as f64).sqrt()
 }
 
 /// Twice as far as rounding moves a vertex of a flat map, in micrometers and
@@ -382,7 +410,7 @@ mod flat_tests;
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::frame::{chord_m, distance_to_line_um};
+  use crate::frame::{chord_m, distance_to_line_um, plane_distance_um};
 
   const SPACE: Space = Space::WGS84;
   const POLE: i64 = 90 * NDEG;

@@ -9,7 +9,6 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use self::curve::{Curve, between, minus};
-use crate::frame::chord_m;
 use crate::map::{Map, Thing};
 use crate::measure::Place;
 use crate::space::Space;
@@ -158,6 +157,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
       }
     };
     let index = |i| if backwards { points.len() - 1 - i } else { i };
+    let mut lengths = map.edge_lengths(line);
     let mut previous = at(index(0));
     // A vertical jump has no single height at its station. This applies
     // across a join just as it does within a line.
@@ -173,7 +173,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
         return Err(Error::Short(line));
       }
       let next = at(b);
-      let length = chord_m(points[a], points[b]);
+      let length = if backwards { lengths.next_back() } else { lengths.next() }.unwrap();
       if length > 0. {
         result.push(Edge {
           line,
@@ -290,10 +290,11 @@ impl Profile {
       }
       edges(map, &b, origin, signed)?
     };
-    let length = left[left.len() - 1].end * 1e6;
+    let unit_um = map.space().edge_unit_um();
+    let length = left[left.len() - 1].end * unit_um;
     for edge in &mut left {
-      edge.start *= 1e6;
-      edge.end *= 1e6;
+      edge.start *= unit_um;
+      edge.end *= unit_um;
     }
     if field == Field::Nearest {
       let pieces = nearest::pieces(&left, &right, work, remaining)?;

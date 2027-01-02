@@ -1,5 +1,7 @@
 #![doc = "What a map holds: things of numbered kinds, their positions, columns and\nlinks."]
 
+#[cfg(all(test, feature = "flat-maps"))]
+mod flat_tests;
 mod lines;
 mod names;
 mod omitted;
@@ -543,6 +545,10 @@ impl Map {
     self.positions[self.range(thing)][index].grid()
   }
 
+  pub(crate) fn edge_lengths(&self, line: Thing) -> impl DoubleEndedIterator<Item = f64> {
+    self.space.edge_lengths(self.ecef(line), move |i| self.vertex(line, i))
+  }
+
   // A wrong-kind link can be repaired by editing the target. Until then
   // only validation and snapshotting may see the stored pin.
   fn diagnostic_pin(&self, thing: Thing) -> Option<serde_json::Value> {
@@ -966,9 +972,14 @@ impl Columns {
       }
       if let Some(p) = line {
         let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
+        let lengths = self.space.edge_lengths(points, |i| GridPosition {
+          lat_ndeg: shape.0[i],
+          lon_ndeg: shape.1[i],
+        });
+        let length_um = lengths.sum::<f64>() * self.space.edge_unit_um();
         table
           .plans
-          .store(self.rows[at] as usize, p, points, heights, &mut self.lines);
+          .store(self.rows[at] as usize, p, length_um, heights, &mut self.lines);
       }
       if self.rows[at] as usize != row + offset {
         self.source_rows.insert(thing, row + offset);

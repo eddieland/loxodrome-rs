@@ -1,7 +1,7 @@
 #![doc = "What `engine.toml` declares: measured on lines, areas and places.\n"]
 //! [`Known`] says what is missing, because a rule shows that as its reason.
 
-use crate::frame::{PlanePoint, chord_m};
+use crate::frame::PlanePoint;
 use crate::map::{Map, Thing};
 use crate::measure::{Home, Place, nearest, nearest_edge};
 use crate::meet::{At, meet, meet_itself_within, side};
@@ -22,13 +22,8 @@ pub type Known<T> = Result<T, TooShort>;
 /// Parts of the way between two positions.
 const PARTS: i128 = 1 << 40;
 
-#[doc = "Lengths of the edges of a line in meters. They are chords, as in\n[`length_um`](crate::measure::length_um)."]
-fn lengths_m(map: &Map, line: Thing) -> impl Iterator<Item = f64> {
-  map.ecef(line).windows(2).map(|edge| chord_m(edge[0], edge[1]))
-}
-
 /// Neumaier's sum. Its error does not grow with the number of edges.
-fn exact_m(lengths: impl Iterator<Item = f64>) -> f64 {
+fn exact_sum(lengths: impl Iterator<Item = f64>) -> f64 {
   let (sum, lost) = lengths.fold((0.0_f64, 0.0), |(sum, lost), one| {
     let next = sum + one;
     (next, lost + (sum.max(one) - next + sum.min(one)))
@@ -44,33 +39,34 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   }
   // Sum the same prefixes as length_before and length_um. Subtracting
   // the edges from the total can miss even the last drawn position.
-  let mut before_m = 0.0;
+  let unit_um = map.space().edge_unit_um();
+  let mut before = 0.0;
   let mut snapped = None;
-  for (index, length) in lengths_m(map, line).enumerate() {
-    let left_um = after_um - before_m * 1e6;
+  for (index, length) in map.edge_lengths(line).enumerate() {
+    let left_um = after_um - before * unit_um;
     if left_um == 0.0 {
       return Ok(Some(Place::vertex(map, line, index)));
     }
     if left_um.abs() <= Space::ROUNDING_UM {
       snapped.get_or_insert(index);
     }
-    before_m += length;
-    if before_m * 1e6 - after_um > Space::ROUNDING_UM {
+    before += length;
+    if before * unit_um - after_um > Space::ROUNDING_UM {
       if let Some(index) = snapped {
         return Ok(Some(Place::vertex(map, line, index)));
       }
-      let along = (left_um / (length * 1e6) * PARTS as f64).round() as i128;
+      let along = (left_um / (length * unit_um) * PARTS as f64).round() as i128;
       return Ok(Some(Place::between(map, line, index, along, PARTS)));
     }
   }
-  let left_um = after_um - before_m * 1e6;
+  let left_um = after_um - before * unit_um;
   if left_um == 0.0 {
     return Ok(Some(Place::vertex(map, line, last)));
   }
   // The plain sum of many edges can end before the line does. Keep it, since
   // length_um gives the same, and take the rest of the line for its end.
-  let is_beyond = |end_m: f64| after_um - end_m * 1e6 > Space::ROUNDING_UM;
-  let is_end = || !is_beyond(before_m) || !is_beyond(exact_m(lengths_m(map, line)));
+  let is_beyond = |end: f64| after_um - end * unit_um > Space::ROUNDING_UM;
+  let is_end = || !is_beyond(before) || !is_beyond(exact_sum(map.edge_lengths(line)));
   let index = snapped.or_else(|| is_end().then_some(last));
   Ok(index.map(|index| Place::vertex(map, line, index)))
 }
@@ -86,9 +82,9 @@ fn on_line(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<Place> {
 #[doc = include_str!("docs/geometry-length_before.md")]
 pub fn length_before(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<f64> {
   let place = on_line(map, home, line, place)?;
-  let before: f64 = lengths_m(map, line).take(place.index).sum();
-  let own = lengths_m(map, line).nth(place.index).unwrap_or(0.0) * place.part;
-  Ok((before + own) * 1e6)
+  let before: f64 = map.edge_lengths(line).take(place.index).sum();
+  let own = map.edge_lengths(line).nth(place.index).unwrap_or(0.0) * place.part;
+  Ok((before + own) * map.space().edge_unit_um())
 }
 
 /// Clockwise from north, from 0 up to 360. `None` if there is no way.

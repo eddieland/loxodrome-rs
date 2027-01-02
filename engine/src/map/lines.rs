@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{Map, Thing};
-use crate::frame::chord_m;
 use crate::judge::result_key;
 use crate::pin;
 use crate::schema::Property;
@@ -107,15 +106,14 @@ pub(super) struct Plans {
 }
 
 impl Plans {
-  pub(super) fn store(&mut self, row: usize, p: &Property, plan: &[crate::frame::Ecef], z: &[i64], lines: &mut Lines) {
+  pub(super) fn store(&mut self, row: usize, p: &Property, length_um: f64, z: &[i64], lines: &mut Lines) {
     self.property = Some(p.number);
     self.point = p.holds == "point";
     let at = if self.point { 0 } else { row };
     if self.lengths.len() <= at {
       self.lengths.resize(at + 1, 0.0);
     }
-    let meters: f64 = plan.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();
-    self.lengths[at] = meters * 1e6;
+    self.lengths[at] = length_um;
     if p.survey() == 0 {
       return;
     }
