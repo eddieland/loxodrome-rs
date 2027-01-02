@@ -115,11 +115,37 @@ def five_meters(long: bool) -> None:
             park.expect(answers, "chute.over/" + name, None if fall is None else fall > 300, fall)
 
 
+def spikes(long: bool) -> None:
+    # Space readings about 100 mm apart so both windows can slide.
+    surveys: dict[str, list[int | None]] = {
+        "bump": [100, 100, 100, 100, 120, 100, 100, 100, 100],
+        "hollow": [100, 100, 100, 100, 80, 100, 100, 100, 100],
+        "limit": [100, 100, 100, 100, 115, 100, 100, 100, 100],
+        "missing": [100, 100, 100, 100, None, 100, 100, 100, 100],
+        "step": [100, 100, 100, 100, 0, 0, 0, 0, 0],
+        "slope": [160, 140, 120, 100, 80, 60, 40, 20, 0],
+        "bend": [120, 110, 100, 90, 80, 60, 40, 20, 0],
+    }
+    chutes: list[Rows] = [
+        dict(id=name, geometry=[[900 * i, 0, value] for i, value in enumerate(z)]) for name, z in surveys.items()
+    ]
+    chutes.append(dict(id="short", geometry=[[0, 0, 100], [3000, 0, 0]]))
+    # The worst centre falls between the first two survey points.
+    chutes.append(dict(id="between", geometry=[[0, 0, 0], [5000, 0, 0], [6000, 0, 100]]))
+    with hosts(long, [rule for rule in PARK.rules if rule.rule.id == "chute.spike"]) as h:
+        answers = h.compare(dict(crs=CRS, chute=chutes))
+        for chute in chutes:
+            points = chute["geometry"]
+            value = park.spike([(x, y) for x, y, _ in points], [z for _, _, z in points])
+            park.expect(answers, "chute.spike/" + chute["id"], None if value is None else value > 15, value)
+
+
 def run(long: bool) -> None:
     exact.check(long)
     exact.drawings(long)
     pairs.check(long)
     five_meters(long)
+    spikes(long)
     with hosts(long) as h:
         boundaries(h)
         unresolved(h)

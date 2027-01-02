@@ -78,6 +78,31 @@ def fall_over_five(length: D, start: int, end: int) -> int | None:
     return e.whole(max(D(0), (start - end) * min(length, window) / length))
 
 
+def spike(line: list[e.Row], z: list[int | None]) -> int | None:
+    """Compare each centre with the straight line through its two neighbours."""
+    marks = e.stations(line)
+    a = D(200_000)
+    last = marks[-1] - a
+    if last + 1 < a:
+        return None
+    # Between these centres all three heights vary linearly. A bend
+    # can meet the left or right end before it meets the centre.
+    centres = {x + shift for x in marks for shift in (-a, 0, a) if a <= x + shift <= last}
+    worst = D(0)
+    for centre in centres or {a}:
+        heights = []
+        for x in (centre - a, centre, min(centre + a, marks[-1])):
+            point = e.along(line, x)
+            assert point is not None
+            height = e.height(z, *point)
+            if height is None:
+                return None
+            heights.append(height)
+        left, middle, right = heights
+        worst = max(worst, abs(middle - (left + right) / 2))
+    return e.whole(worst)
+
+
 def check(rows: Rows, answers: Answers) -> None:
     """Check every comparison below, including those hidden on a normal run."""
     wanted: Counter[str] = Counter()
@@ -101,6 +126,8 @@ def check(rows: Rows, answers: Answers) -> None:
         want("hunt.hits/" + name, hits > 1, hits)
         count = len(p.nearby(None, xy[:1], targets, Q(1411)))
         want("hunt.count/" + name, count > 0, count)
+        deviation = spike(line, z)
+        want("chute.spike/" + name, None if deviation is None else deviation > 15, deviation)
         assert len(z) == 2
         length = e.stations(line)[-1]
         fall = fall_over_five(length, z[0], z[1])
