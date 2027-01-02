@@ -105,10 +105,13 @@ def _window_argument(frame: traceback.FrameSummary) -> bool:
         tree = ast.parse(source)
     except SyntaxError:
         return False
+    position = (frame.lineno, frame.colno)
     for call in ast.walk(tree):
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "change_over":
             for arg in call.args:
-                if (arg.lineno, arg.col_offset) == (frame.lineno, frame.colno):
+                if arg.end_lineno is None or arg.end_col_offset is None:
+                    continue
+                if (arg.lineno, arg.col_offset) <= position < (arg.end_lineno, arg.end_col_offset):
                     return True
     return False
 

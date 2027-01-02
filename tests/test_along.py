@@ -75,6 +75,18 @@ def test_five_meters_on_the_drawing_can_be_too_short_for_a_window() -> None:
         with pytest.raises(OverflowError) as overflow:
             line.change_over(meters(1e308))
         assert "change_over(m(5))" in told(overflow.value)
+        with pytest.raises(OverflowError) as overflow:
+            line.change_over(mm(1) + meters(1e308))
+        assert "change_over(m(5))" in told(overflow.value)
+        with pytest.raises(OverflowError) as overflow:
+            line.change_over(
+                mm(1)  # The second term starts on another line.
+                + meters(1e308)
+            )
+        assert "change_over(m(5))" in told(overflow.value)
+        with pytest.raises(OverflowError) as outside:
+            meters(1e308) + line.change_over(mm(1)).min().value
+        assert "change_over" not in told(outside.value)
         with pytest.raises(ValueError, match="positive"):
             line.change_over(mm(0))
         with pytest.raises(ValueError, match="heights"):
