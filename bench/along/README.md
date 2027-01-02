@@ -38,9 +38,14 @@ Both banks fall about 20 %. The first eight edges of the left bank fall
 `within_five` gives the same fall as `fall_over`. The width varies across
 900 mm so the midpoint test sees both narrow and wide stretches.
 
+Compare the `survey fall_over` and `survey fall_change` rows of `make bench-along`
+for the exact loop and the engine word. [The second module](fall_change.wat)
+calls the engine directly. The driver checks that both report the same fall
+and start pin, including on a bank in eight parts.
+
 `bump_drawn` tests drawn centres only. `both_sample` tests local slope
 at a midpoint. The proposed rule tests the fall over the next meter.
-The [driver](run.mjs) checks all nine answers for both splits. The other
+The [driver](run.mjs) checks all ten answers for both splits. The other
 six results are in millimeters except for tilt, in parts per thousand.
 
 | Rule | 16 edges | 256 edges | 4,096 edges |

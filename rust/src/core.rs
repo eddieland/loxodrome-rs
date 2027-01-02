@@ -71,6 +71,7 @@ imports! {
     line_length(line: i32) -> f64;
     line_nearest(line: i32, place: i32) -> i32;
     along_open(field: i32, left: i32, right: i32) -> i32;
+    along_change(profile: i32, over: f64) -> i32;
     along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32;
     along_read(profile: i32, how: i32, offset: f64) -> i32;
     along_stat(profile: i32, how: i32, value: f64) -> f64;

@@ -141,6 +141,11 @@ const ALL: &[Word] = &[
   all(asks("own_crossings", "where a line crosses itself", &[Thing])),
   word("along_open", "starts measuring along lines", &[Other, Other, Other]),
   asks(
+    "along_change",
+    "measures the height change over each window",
+    &[Other, Other],
+  ),
+  asks(
     "along_slice",
     "selects a stretch of a profile",
     &[Other, Other, Other, Other],

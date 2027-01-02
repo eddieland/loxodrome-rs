@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use loxodrome_engine::session;
 use loxodrome_host::{Host, Rule, open_map};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let mut args = std::env::args().skip(1);
@@ -14,6 +14,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   let schema = fs::read_to_string(format!("{folder}/schema.json"))?;
   let host = Host::new()?;
   for file in args {
+    if file == "fall_change" {
+      // Give the direct engine call the same limit and property numbers
+      // as the hand-written loop. The page loads this same module.
+      let bytes = fs::read(format!("{folder}/fall_over.wasm"))?;
+      let header = loxodrome_digest::module::section(&bytes, "rule").ok_or("missing rule")?;
+      let original: Value = serde_json::from_slice(header)?;
+      let section = json!({
+        "format": 3, "words_of_core": original["words_of_core"], "schema": original["schema"],
+        "rule": original["rule"], "properties": original["properties"], "examples": []
+      })
+      .to_string();
+      let module = wat::parse_str(format!(
+        include_str!("../../bench/along/fall_change.wat"),
+        section = section
+      ))?;
+      fs::write(format!("{folder}/{file}.wasm"), module)?;
+    }
     let mut rule = Rule::new(&host, &schema, &fs::read(format!("{folder}/{file}.wasm"))?, &[])?;
     for size in [16, 256, 4096] {
       for lines in [1, 8] {

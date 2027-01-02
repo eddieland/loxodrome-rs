@@ -543,12 +543,15 @@ pub fn asked(caller: &mut Caller<'_, State>) -> wasmtime::Result<()> {
 }
 
 fn profile_work(name: &str) -> bool {
-  matches!(name, "along_open" | "along_read" | "along_stat" | "along_walk")
+  matches!(
+    name,
+    "along_change" | "along_open" | "along_read" | "along_stat" | "along_walk"
+  )
 }
 
-/// Give the engine the remaining fuel before `along_open`, `along_read`,
-/// `along_stat` or `along_walk`. Other calls do nothing. Pair this with
-/// [`charge_profile`] after the operation.
+/// Give the engine the remaining fuel before `along_change`, `along_open`,
+/// `along_read`, `along_stat` or `along_walk`. Other calls do nothing. Pair
+/// this with [`charge_profile`] after the operation.
 ///
 /// # Errors
 /// The caller's fuel could not be read.

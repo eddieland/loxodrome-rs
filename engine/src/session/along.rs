@@ -17,7 +17,7 @@ pub(super) struct Along {
   readings: Shelf<(i32, Reading)>,
   last: Option<(Field, Vec<Thing>, Vec<Thing>, i32)>,
   positions: usize,
-  nearest_pieces: usize,
+  kept_pieces: usize,
   work: Work,
   rule_limit: Option<i32>,
   host_limit: Option<i32>,
@@ -29,7 +29,7 @@ impl Along {
     self.readings.clear();
     self.last = None;
     self.positions = 0;
-    self.nearest_pieces = 0;
+    self.kept_pieces = 0;
     self.work = Work::default();
     self.rule_limit = None;
     self.host_limit = None;
@@ -111,11 +111,11 @@ impl Session {
     let mut work = std::mem::take(&mut self.along.work);
     let profile = self
       .map()
-      .map(|map| Profile::new(map, field, &left, &right, &mut work, MOST - self.along.nearest_pieces));
+      .map(|map| Profile::new(map, field, &left, &right, &mut work, MOST - self.along.kept_pieces));
     self.along.work = work;
     let profile = profile?.map_err(|e| self.trouble(e)).ok()?;
     if field == Field::Nearest {
-      self.along.nearest_pieces += profile.count();
+      self.along.kept_pieces += profile.count();
     }
     let number = self.along.profiles.put(profile);
     if stable {
@@ -186,6 +186,22 @@ pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
       s.side(right)?
     };
     s.open_profile(field, left, right)
+  }))
+}
+
+/// Make a profile of signed differences over a positive window in
+/// micrometres. Returns −1 on failure. Check [`super::why`].
+pub fn along_change(profile: i32, over: f64) -> i32 {
+  handle(with(|s| {
+    s.why = None;
+    s.along.start();
+    let p = s.along.profiles.get(profile)?;
+    let change = p
+      .change(over, &mut s.along.work, MOST - s.along.kept_pieces)
+      .map_err(|e| s.trouble(e))
+      .ok()?;
+    s.along.kept_pieces += change.count();
+    Some(s.along.profiles.put(change))
   }))
 }
 

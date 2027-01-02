@@ -21,8 +21,10 @@ const side = (line) => {
   return list;
 };
 const actual = [];
-for (const field of [0, 1, 2, 3]) {
-  const p = core.along_open(field, side(a), side(b));
+const fields = [0, 1, 2, 3].map((field) => core.along_open(field, side(a), side(b)));
+const changes = fields.slice(1, 3).map((p) => core.along_change(p, 200000));
+changes.push(core.along_change(changes[1], 200000));
+for (const p of [...fields, ...changes]) {
   const part = core.along_slice(core.along_slice(p, 0, 4000000, 0), 1, 125000, 0);
   for (const [how, limit] of [0, 0, 1450000, 300000].entries()) actual.push(core.along_stat(part, how, limit));
   const all = core.along_walk(part);
