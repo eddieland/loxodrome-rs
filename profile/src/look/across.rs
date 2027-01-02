@@ -74,7 +74,7 @@ impl Across {
           key.push(b as u64);
         }
       }
-      ("along_slice" | "along_read" | "along_stat" | "along_walk", [Whole(profile), rest @ ..]) => {
+      ("along_change" | "along_slice" | "along_read" | "along_stat" | "along_walk", [Whole(profile), rest @ ..]) => {
         let Some(&id) = self.profiles.get(profile) else {
           return unknown;
         };
@@ -117,7 +117,7 @@ impl Across {
       && (handle >= 0 || (name == "geometry_of" && handle <= -2))
     {
       match name {
-        "along_open" | "along_slice" => {
+        "along_open" | "along_change" | "along_slice" => {
           bounded(&mut self.profiles, handle, id, &mut self.limited);
         }
         "geometry_of" => {
@@ -153,4 +153,40 @@ pub(super) fn bits(n: &Number) -> u64 {
 // Temporary lines can grow even within a judgement.
 pub(super) fn valid(thing: i32) -> bool {
   (0..loxodrome_engine::made::FIRST as i32).contains(&thing)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::Across;
+  use super::Number::{Float, Whole};
+  use crate::words::number_of;
+
+  #[test]
+  fn changes_depend_on_the_line_and_window_and_name_a_new_profile() {
+    let mut across = Across::default();
+    for (call, line, over, repeated) in [
+      (1, 4, 5., false),
+      (2, 7, 5., false),
+      (3, 4, 6., false),
+      (4, 4, 5., true),
+    ] {
+      across.begin();
+      let handle = Whole(call as i32);
+      across.observe(call, number_of("list_new"), &[], handle);
+      across.observe(call, number_of("list_add"), &[handle, Float(f64::from(line))], Whole(1));
+      across.observe(call, number_of("along_open"), &[Whole(2), handle, Whole(-1)], handle);
+      let change = across
+        .observe(call, number_of("along_change"), &[handle, Float(over)], Whole(9))
+        .unwrap();
+      let mean = across
+        .observe(
+          call,
+          number_of("along_stat"),
+          &[Whole(9), Whole(0), Float(0.)],
+          Float(0.),
+        )
+        .unwrap();
+      assert_eq!((change.repeat, mean.repeat), (repeated, repeated));
+    }
+  }
 }
