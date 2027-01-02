@@ -7,7 +7,7 @@ import json
 import sys
 from typing import Any
 
-import httpx
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import PaginatedRequestParams, TextContent
@@ -18,7 +18,7 @@ from .louvre import _Failure
 async def _publish(endpoint: str, arguments: dict[str, str], token: str) -> int:
     failure = _Failure.SESSION
 
-    async def check(response: httpx.Response) -> None:
+    async def check(response: httpx2.Response) -> None:
         nonlocal failure
         # The SDK can follow redirects itself, even with follow_redirects off.
         if response.is_redirect:
@@ -29,13 +29,13 @@ async def _publish(endpoint: str, arguments: dict[str, str], token: str) -> int:
 
     try:
         async with (
-            httpx.AsyncClient(
+            httpx2.AsyncClient(
                 headers={"Authorization": f"Bearer {token}"},
                 follow_redirects=False,
                 event_hooks={"response": [check]},
                 trust_env=False,
             ) as client,
-            streamable_http_client(endpoint, http_client=client) as (reader, writer, _),
+            streamable_http_client(endpoint, http_client=client) as (reader, writer),
             ClientSession(reader, writer) as session,
         ):
             await session.initialize()
@@ -48,10 +48,10 @@ async def _publish(endpoint: str, arguments: dict[str, str], token: str) -> int:
             if _accepts_origin(schema.get("origin")):
                 arguments["origin"] = "loxodrome"
             result = await session.call_tool("artifact_publish", arguments)
-            if result.isError:
+            if result.is_error:
                 return _Failure.REFUSED
-            if result.structuredContent is not None:
-                print(json.dumps(result.structuredContent))
+            if result.structured_content is not None:
+                print(json.dumps(result.structured_content))
             elif len(result.content) == 1 and isinstance(result.content[0], TextContent):
                 print(json.dumps(json.loads(result.content[0].text)))
             else:
@@ -80,13 +80,13 @@ async def _schema(session: ClientSession) -> dict[str, Any] | None:
         page = await session.list_tools(params=params)
         for tool in page.tools:
             if tool.name == "artifact_publish":
-                properties = tool.inputSchema.get("properties")
+                properties = tool.input_schema.get("properties")
                 if isinstance(properties, dict) and {"title", "content", "content_type"} <= properties.keys():
                     return properties
                 return None
-        if not page.nextCursor:
+        if not page.next_cursor:
             return None
-        params = PaginatedRequestParams(cursor=page.nextCursor)
+        params = PaginatedRequestParams(cursor=page.next_cursor)
 
 
 if __name__ == "__main__":

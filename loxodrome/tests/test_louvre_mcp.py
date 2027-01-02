@@ -42,6 +42,11 @@ class Louvre:
                 serverInfo=dict(name="park", version="1"),
             )
         if method == "tools/list":
+            if self.mode == "text":
+                cursor = message.get("params", {}).get("cursor")
+                if cursor is None:
+                    return {"tools": [], "nextCursor": "more"}
+                assert cursor == "more"
             properties = {k: {"type": "string"} for k in ("title", "content", "content_type", "artifact_id")}
             properties["origin"] = self.origin
             if self.mode == "no versions":
