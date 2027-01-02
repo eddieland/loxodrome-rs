@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import ssl
 import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, override
+from unittest.mock import patch
 
 import pytest
 from test_louvre import park, playground
@@ -20,14 +22,28 @@ from loxodrome.rules.keep import replay
 from loxodrome.rules.report import louvre, page, read_snapshot
 from loxodrome.rules.report.data import KEEP, Record, sample
 
-pytestmark = pytest.mark.skipif(find_spec("mcp") is None, reason="install loxodrome[louvre]")
+pytestmark = pytest.mark.skipif(not louvre._has_client(), reason="install loxodrome[louvre]")
 TOKEN = "invented-park-token"
+
+
+def test_trusts_certifi() -> None:
+    import certifi
+
+    from loxodrome.rules.report import _mcp
+
+    with patch("httpx2.AsyncClient", side_effect=RuntimeError) as client:
+        asyncio.run(_mcp._publish("https://park.invalid/mcp", {}, TOKEN))
+    context = client.call_args.kwargs["verify"]
+    expected = ssl.create_default_context(cafile=certifi.where())
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.get_ca_certs(binary_form=True) == expected.get_ca_certs(binary_form=True)
 
 
 class Louvre:
     def __init__(self) -> None:
         self.address = ""
         self.mode = "new"
+        self.initialized_status = 202
         self.calls: list[Record] = []
         self.paths: list[str] = []
         self.release = threading.Event()
@@ -42,6 +58,11 @@ class Louvre:
                 serverInfo=dict(name="park", version="1"),
             )
         if method == "tools/list":
+            if self.mode == "text":
+                cursor = message.get("params", {}).get("cursor")
+                if cursor is None:
+                    return {"tools": [], "nextCursor": "more"}
+                assert cursor == "more"
             properties = {k: {"type": "string"} for k in ("title", "content", "content_type", "artifact_id")}
             properties["origin"] = self.origin
             if self.mode == "no versions":
@@ -92,7 +113,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Louvre]:
                 park.release.wait(30)
                 return
             if message["method"] == "notifications/initialized":
-                self.send_response(202)
+                self.send_response(park.initialized_status)
                 self.end_headers()
                 return
             result = park.answer(message)
@@ -123,6 +144,18 @@ def report(tmp_path: Path) -> Path:
     file = tmp_path / "inspection.html"
     file.write_bytes(page(park(3)))
     return file
+
+
+@pytest.mark.parametrize("metadata", [b"Name: mcp\n", b"\xff"])
+def test_leftover_metadata_does_not_block_publish(
+    server: Louvre, report: Path, monkeypatch: pytest.MonkeyPatch, metadata: bytes
+) -> None:
+    leftover = report.parent / "mcp-1.30.0.dist-info"
+    leftover.mkdir()
+    (leftover / "METADATA").write_bytes(metadata)
+    monkeypatch.syspath_prepend(report.parent)
+    assert louvre.publish(report, address=server.address)
+    assert len(server.calls) == 1
 
 
 def test_publish_and_version(server: Louvre, report: Path) -> None:
@@ -168,6 +201,20 @@ def test_no_disclosure_or_retry(
         assert "redirect" in str(error.value)
     if mode == "hang":
         assert "timed out" in str(error.value)
+
+
+def test_initialized_404_still_publishes(server: Louvre, report: Path) -> None:
+    server.initialized_status = 404
+    assert louvre.publish(report, address=server.address) == louvre.Published("park-7", 1, server.address + "/a/park-7")
+    assert len(server.calls) == 1
+
+
+@pytest.mark.parametrize(("status", "message"), [(401, "refused the token"), (500, "No confirmation")])
+def test_initialized_error_stops_publish(server: Louvre, report: Path, status: int, message: str) -> None:
+    server.initialized_status = status
+    with pytest.raises(louvre.PublishError, match=message):
+        louvre.publish(report, address=server.address)
+    assert not server.calls
 
 
 def test_publish_at_limit(server: Louvre, report: Path) -> None:

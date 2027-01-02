@@ -113,6 +113,10 @@ def send(args: argparse.Namespace, data: Record, status: int) -> int:
     return status
 
 
+def _has_client() -> bool:
+    return all(find_spec(name) is not None for name in ("mcp", "mcp_types", "httpx2", "certifi"))
+
+
 def _publish(
     data: Record, address: str, title: str | None, artifact_id: str | None, *, allow_http: bool, dry_run: bool
 ) -> Published | None:
@@ -145,7 +149,7 @@ def _publish(
     )
     if dry_run:
         return None
-    if find_spec("mcp") is None:
+    if not _has_client():
         raise PublishError("Install 'loxodrome[louvre]' to publish to Louvre.")
     token = _token()
     result = _send(endpoint, arguments, token)
