@@ -745,6 +745,39 @@ def test_the_strip_includes_the_join_that_crosses() -> None:
     assert "route of a constructed line is unknown" not in html
 
 
+def test_equal_windows_and_minima_keep_their_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rules = tmp_path / "windows/rules"
+    rules.mkdir(parents=True)
+    shutil.copyfile(PARK / "schema.toml", rules.parent / "schema.toml")
+    shutil.copyfile(PARK / "rules/chute_over.toml", rules / "over.toml")
+    (rules / "over.py").write_text(
+        '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, meters, mm, rule
+from windows.kinds import Chute
+
+@rule("chute.over", version=1, limit=AtMost("max_fall_mm", Length))
+def over(chute: Chute) -> Measured:
+    """Compare changes on a chute."""
+    first = heights(chute).change_over(meters(1))
+    second = first.change_over(meters(1))
+    again = heights(chute).change_over(meters(1))
+    return Measured(mm(0) - min(first.min().value, second.min().value, again.min().value)).at(chute.start())
+
+EXAMPLES = [
+    Example("Fall", [draw(Chute, "C", geometry=[(0, 0, mm(5000)), (5, 0, mm(0))])], fails("C", mm(1000), at=(0, 0))),
+    Example("Flat", [draw(Chute, "C", geometry=[(0, 0, mm(0)), (5, 0, mm(0))])]),
+]
+'''
+    )
+    monkeypatch.chdir(tmp_path)
+    rows = write(tmp_path, chute=[dict(id="C", geometry=[[0, 0, 0], [60000, 0, 0]])])
+    result = explain("chute.over/C", Path("windows"), rows)
+    assert "occurrences" in result, str(result)
+    [answer] = result["occurrences"]
+    for op in ("along_change", "along_read", "reading_length"):
+        first, second = [r for r in answer["reads"] if r["op"] == op]
+        assert first["profile"] != second["profile"]
+
+
 def test_change_explains_the_window_and_both_places(tmp_path: Path) -> None:
     rows = write(tmp_path, chute=[dict(id="C", geometry=[[0, 0, 800], [60000, 0, 0]])])
     result = explain("chute.over/C", PARK, rows)
