@@ -56,6 +56,9 @@ fn a_slanted_path_of_whole_micrometres_is_exact() {
     let mut map = mower(1);
     let path = line(&mut map, "path", &[[o, o], [o + x, o + y], [o + x + rest, o + y]]);
     assert_eq!(length_um(&map, path), Some(2e10));
+    // On its own, since the second edge can hide an error of the first.
+    let edge = line(&mut map, "edge", &[[o, o], [o + x, o + y]]);
+    assert_eq!(length_um(&map, edge), Some(6_500_311_058.0));
     assert_eq!(map.geometry(path, 7).unwrap().length_um(), 2e10);
   }
 }

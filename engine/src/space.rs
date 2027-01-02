@@ -42,7 +42,7 @@
 //! # Ok::<(), String>(())
 //! ```
 
-use crate::frame::{self, Ecef, Gnomonic, LocalFrame, chord_m, plane_distance_um, sin_cos_deg};
+use crate::frame::{self, Ecef, Gnomonic, LocalFrame, chord_m, sin_cos_deg};
 use crate::grid::{GridPosition, NDEG};
 
 /// Beyond this latitude nothing is drawn in meters.
@@ -410,7 +410,7 @@ mod flat_tests;
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::frame::{chord_m, distance_to_line_um};
+  use crate::frame::{chord_m, distance_to_line_um, plane_distance_um};
 
   const SPACE: Space = Space::WGS84;
   const POLE: i64 = 90 * NDEG;

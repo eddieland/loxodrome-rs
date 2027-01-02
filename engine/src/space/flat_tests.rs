@@ -4,7 +4,7 @@
 use num_rational::Ratio;
 
 use super::*;
-use crate::frame::{PlanePoint, chord_m, nearest_on_segment};
+use crate::frame::{PlanePoint, chord_m, nearest_on_segment, plane_distance_um};
 use crate::meet::meet_itself_within;
 use crate::nearby::{apart_um, candidate};
 
