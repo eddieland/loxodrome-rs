@@ -11,7 +11,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from enum import IntEnum
-from importlib.util import find_spec
+from importlib.metadata import PackageNotFoundError, version
 from ipaddress import ip_address
 from pathlib import Path
 from typing import TypeGuard
@@ -145,7 +145,11 @@ def _publish(
     )
     if dry_run:
         return None
-    if find_spec("mcp") is None:
+    try:
+        release = re.match(r"(\d+)\.(\d+)\.(\d+)", version("mcp"))
+    except PackageNotFoundError:
+        release = None
+    if not release or not (2, 4, 1) <= tuple(map(int, release.groups())) < (3,):
         raise PublishError("Install 'loxodrome[louvre]' to publish to Louvre.")
     token = _token()
     result = _send(endpoint, arguments, token)

@@ -6,6 +6,7 @@ from argparse import Namespace
 from importlib.util import find_spec
 from pathlib import Path
 from shutil import copyfile
+from unittest.mock import patch
 
 import pytest
 from test_report import command
@@ -104,6 +105,16 @@ def playground(folder: Path) -> list[str]:
         copyfile(example / "playground" / name, park / name)
     copyfile(example / "data/playground.json", folder / "willow.json")
     return ["report", "example/playground", "--map", "willow.json", "--out", "west.html"]
+
+
+@pytest.mark.parametrize("installed", ["1.30.0", "2.4.0"])
+def test_old_mcp_does_not_start_the_publisher(tmp_path: Path, installed: str) -> None:
+    file = tmp_path / "inspection.html"
+    file.write_bytes(page(park(3)))
+    with patch("loxodrome.rules.report.louvre.version", return_value=installed), patch("subprocess.run") as run:
+        with pytest.raises(PublishError, match=r"loxodrome\[louvre\]"):
+            publish(file)
+        run.assert_not_called()
 
 
 def test_command_without_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
