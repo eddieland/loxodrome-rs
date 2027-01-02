@@ -10,7 +10,15 @@ use crate::layout::{Callable, Held, Layout, Property, SHAPES, built_in};
 /// The file `kinds.py`.
 pub fn print(layout: &Layout) -> String {
   let text = source(layout, false);
-  format!("# loxodrome kinds.py sha256 {:x}\n{text}", Sha256::digest(&text))
+  format!("# loxodrome kinds.py sha256 {}\n{text}", sha256(&text))
+}
+
+fn sha256(text: &str) -> String {
+  let mut hex = String::with_capacity(64);
+  for byte in Sha256::digest(text) {
+    let _ = write!(hex, "{byte:02x}");
+  }
+  hex
 }
 
 /// Only for comparing a file from a checkout without the original cache
@@ -218,6 +226,14 @@ fn escaped(text: &str) -> String {
 mod tests {
   use super::print;
   use crate::read;
+
+  #[test]
+  fn kinds_digest() {
+    assert_eq!(
+      super::sha256("abc"),
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+  }
 
   #[test]
   fn implicit_and_explicit_quantities() {
