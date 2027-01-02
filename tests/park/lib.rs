@@ -74,6 +74,7 @@ pub mod rules {
     chute_ends,
     chute_grade,
     chute_steep,
+    chute_over,
     chute_rises,
     chute_run,
     frame_posts,
