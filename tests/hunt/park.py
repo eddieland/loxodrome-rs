@@ -94,6 +94,14 @@ def check(rows: Rows, answers: Answers) -> None:
         count = len(p.nearby(None, xy[:1], targets, Q(1411)))
         want("hunt.count/" + name, count > 0, count)
         assert len(z) == 2
+        # Two surveyed ends give one constant slope in the local plane.
+        run = p.decimal(p.sq(*xy)).sqrt()
+        window = D(5_000_000)
+        if run + 1 < window:
+            want("chute.over/" + name, None)
+        else:
+            fall = e.whole(max(D(0), (z[0] - z[1]) * min(run, window) / run))
+            want("chute.over/" + name, fall > 300, fall)
         level = e.whole(p.decimal(Q(sum(z), 2)))
         want("hunt.mean/" + name, level > 1000, level)
         length = e.stations(line)[-1]
