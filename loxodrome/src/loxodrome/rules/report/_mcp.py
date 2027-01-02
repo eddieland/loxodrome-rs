@@ -29,7 +29,7 @@ async def _publish(endpoint: str, arguments: dict[str, str], token: str) -> int:
         if response.status_code in (401, 403):
             failure = _Failure.ACCESS
         # MCP 2 otherwise drops HTTP errors on notifications/initialized.
-        if response.request.method == "POST" and response.is_error:
+        if response.request.method == "POST" and response.is_error and response.status_code != 404:
             response.raise_for_status()
 
     try:

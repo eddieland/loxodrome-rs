@@ -203,6 +203,12 @@ def test_no_disclosure_or_retry(
         assert "timed out" in str(error.value)
 
 
+def test_initialized_404_still_publishes(server: Louvre, report: Path) -> None:
+    server.initialized_status = 404
+    assert louvre.publish(report, address=server.address) == louvre.Published("park-7", 1, server.address + "/a/park-7")
+    assert len(server.calls) == 1
+
+
 @pytest.mark.parametrize(("status", "message"), [(401, "refused the token"), (500, "No confirmation")])
 def test_initialized_error_stops_publish(server: Louvre, report: Path, status: int, message: str) -> None:
     server.initialized_status = status
