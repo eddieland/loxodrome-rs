@@ -97,14 +97,18 @@ impl Profile {
       };
       let (here, there) = (self.slope(i), self.slope(j));
       window.slopes.push(there - here);
+      // A window on one ramp, which can be longer than the ramp by the
+      // rounding of its ends, never rises more than the ramp does. So
+      // every answer below is one of a window that is really there.
+      let on = |slope: f64, ramp: &Piece| slope * over.min(ramp.end - ramp.start);
       let difference = |s| {
         // At a shared bend prefer the value of the whole window on
         // one ramp, including when that ramp is the next piece.
         if a.curve.is_ok() && (i == j || a.end == b.start && together(s, a.end - over, over)) {
-          return Ok(here * over);
+          return Ok(on(here, a));
         }
         if b.curve.is_ok() && a.end == b.start && s == a.end {
-          return Ok(there * over);
+          return Ok(on(there, b));
         }
         let far = if s == end {
           self.end
@@ -297,6 +301,31 @@ mod tests {
         assert!(w.max().unwrap().value <= 100_000_000., "{start}");
       }
       starts = starts.map(f64::next_down);
+    }
+  }
+
+  #[test]
+  fn a_window_on_a_steep_ramp_never_rises_more_than_the_ramp() {
+    let (bend, top, foot) = (8.9e9 + 0.3, 8.9e9 + 111.3, 8.9e9 + 222.3);
+    for peak in [100_000, -100_000] {
+      let spike = ramp_um(&[(0., 0), (bend, 0), (top, peak), (foot, 0), (foot + 10. * M, 0)]);
+      let steps = |at: f64| [at.next_down().next_down(), at.next_down(), at, at.next_up(), at.next_up().next_up()];
+      for (from, to) in [(bend, top), (top, foot)] {
+        for start in steps(from) {
+          for end in steps(to) {
+            let part = spike.section(start, end).unwrap();
+            for over in [part.length(), part.length().next_down(), part.length() / 2.] {
+              let w = change(&part, over);
+              let most = w.max().unwrap().value.abs().max(w.min().unwrap().value.abs());
+              // The last bit of the product, not a step of 1.7 um.
+              assert!(most <= 100_000_000. + 1e-6, "{start} {end} {over} {most}");
+              let twice = change(&w, w.length() / 2. + 1.);
+              let most = twice.max().unwrap().value.abs().max(twice.min().unwrap().value.abs());
+              assert!(most <= 200_000_000. + 1e-6, "{start} {end} {over} {most}");
+            }
+          }
+        }
+      }
     }
   }
 
