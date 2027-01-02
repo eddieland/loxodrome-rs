@@ -361,6 +361,12 @@ impl Reads {
         }
         json!({"value":names(y),"right":names(z),"field":field})
       }
+      "along_change" => {
+        if got >= 0 {
+          self.profiles.insert(got, "change");
+        }
+        json!({"over_mm":number(a[1]/1000.),"known":got>=0})
+      }
       "along_slice" | "along_walk" => {
         if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
           if op == "along_slice" {

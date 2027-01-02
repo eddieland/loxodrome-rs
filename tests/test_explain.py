@@ -745,6 +745,19 @@ def test_the_strip_includes_the_join_that_crosses() -> None:
     assert "route of a constructed line is unknown" not in html
 
 
+def test_change_explains_the_window_and_both_places(tmp_path: Path) -> None:
+    rows = write(tmp_path, chute=[dict(id="C", geometry=[[0, 0, 800], [60000, 0, 0]])])
+    result = explain("chute.over/C", PARK, rows)
+    [answer] = result["occurrences"]
+    [window] = [r for r in answer["reads"] if r["op"] == "along_change"]
+    assert window["over_mm"] == 5000 and window["known"]
+    [reading] = [r for r in answer["reads"] if r["op"] == "reading_length"]
+    assert reading["field"] == "change" and reading["value"] < 0
+    assert reading["at"]["lon_ndeg"] == 0 < reading["to"]["lon_ndeg"]
+    assert "height change over" in "\n".join(lines(result))
+    assert 'class="distance"' not in page(result)
+
+
 def test_vertical_profile_reading_is_not_drawn_as_a_plan_distance(tmp_path: Path) -> None:
     rows = write(
         tmp_path,
