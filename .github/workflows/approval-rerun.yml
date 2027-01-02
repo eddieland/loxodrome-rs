@@ -9,16 +9,15 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-
 jobs:
   rerun:
     name: Rerun the approval gate
     # A comment changes nothing. From a fork the token may only read.
+    # The two names are TRUSTED in approval-gate.yml. The author_association of a private member can read NONE.
     if: >-
-      (github.event.review.state == 'approved' || github.event.action == 'dismissed') &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.review.author_association) &&
+      (contains(fromJSON('["approved", "changes_requested"]'), github.event.review.state) ||
+      github.event.action == 'dismissed') &&
+      contains(fromJSON('["eddie-on-gh", "bkrupa"]'), github.event.review.user.login) &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -31,13 +30,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUNS: repos/${{ github.repository }}/actions/runs
           SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
-          # It can still be at work if the review came right after the commit.
+          # It can still be at work if the review came right after the commit. A failed look counts as a try.
           for _ in $(seq 12); do
-            last=$(gh api "$RUNS?head_sha=$SHA&event=pull_request&per_page=100" --jq '
-              [.workflow_runs[] | select(.path | startswith(".github/workflows/approval-gate.yml"))]
-              | max_by(.run_started_at) | select(. != null) | "\(.id) \(.status)"')
+            last=$(gh api "$RUNS?head_sha=$SHA&event=pull_request&per_page=100" | jq -r '
+              [.workflow_runs[] | select(.head_branch == env.BRANCH and .path == ".github/workflows/approval-gate.yml")]
+              | max_by(.created_at) | select(. != null) | "\(.id) \(.status)"') || last=""
             if [[ "$last" == *" completed" ]]; then
               gh api -X POST "$RUNS/${last% *}/rerun"
               exit
