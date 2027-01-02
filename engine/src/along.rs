@@ -2,6 +2,7 @@
 //! or where the nearest feature on the other side changes.
 //! Keep the original edges so a finding still points at the right things.
 
+mod change;
 mod curve;
 mod nearest;
 
@@ -231,7 +232,8 @@ impl Piece {
 
 struct Track {
   nearest: bool,
-  left: Vec<Edge>,
+  left: Rc<Vec<Edge>>,
+  change: Option<change::Window>,
   right: Vec<Edge>,
   pieces: Vec<Piece>,
 }
@@ -352,7 +354,8 @@ impl Profile {
   fn whole(left: Vec<Edge>, right: Vec<Edge>, pieces: Vec<Piece>, nearest: bool, end: f64) -> Self {
     Self {
       track: Rc::new(Track {
-        left,
+        left: Rc::new(left),
+        change: None,
         right,
         pieces,
         nearest,
@@ -395,6 +398,9 @@ impl Profile {
 
   fn range(&self) -> std::ops::Range<usize> {
     let all = &self.track.pieces;
+    if self.start == self.end {
+      return 0..1;
+    }
     all.partition_point(|p| p.end <= self.start)..all.partition_point(|p| p.start < self.end)
   }
 
@@ -410,12 +416,21 @@ impl Profile {
     let after = self.station(offset)?;
     let all = &self.track.pieces;
     let piece = all.partition_point(|p| p.end < after || (p.end == after && after < self.end));
-    let p = &all[piece];
-    let value = match p.curve {
+    let value = self.value(piece, after)?;
+    Ok(Reading { value, after, piece })
+  }
+
+  fn value(&self, piece: usize, after: f64) -> Answer<f64> {
+    let p = &self.track.pieces[piece];
+    Ok(match p.curve {
+      Ok(curve) if p.start == p.end => curve.a[0],
       Ok(curve) => curve.value(p.fraction(after)),
       // A missing observation can block the curve without blocking a
       // spot at its measured end. Rates still require the entire piece.
-      Err(Error::Height(..)) => {
+      Err(e @ Error::Height(..)) => {
+        if let Some(window) = &self.track.change {
+          return window.spot(piece, p, after, e);
+        }
         let left = self.track.left[p.left].value(after)?[0];
         match self.track.right.get(p.right) {
           Some(right) => left - right.value(after)?[0],
@@ -423,17 +438,27 @@ impl Profile {
         }
       }
       Err(error) => return Err(error),
-    };
-    Ok(Reading { value, after, piece })
+    })
   }
 
   pub fn rate_at(&self, offset: f64) -> Answer<f64> {
+    if self.start == self.end {
+      return Err(self.short());
+    }
     let reading = self.at(offset)?;
     let p = &self.track.pieces[reading.piece];
-    Ok(p.rate(p.curve?, reading.after, reading.after == self.end))
+    let curve = p.curve?;
+    if let Some(window) = &self.track.change {
+      return Ok(window.slopes[reading.piece]);
+    }
+    Ok(p.rate(curve, reading.after, reading.after == self.end))
   }
 
   pub fn place(&self, map: &Map, reading: Reading, other: bool) -> Place {
+    if other && let Some(window) = &self.track.change {
+      let edge = &self.track.left[self.track.pieces[reading.piece].right];
+      return edge.place(map, edge.fraction(reading.after + window.over));
+    }
     let p = &self.track.pieces[reading.piece];
     let left = &self.track.left[p.left];
     let t = left.fraction(reading.after);
@@ -466,6 +491,15 @@ impl Profile {
   }
 
   fn summarize(&self) -> Answer<Summary> {
+    if self.start == self.end {
+      let one = self.at(0.)?;
+      return Ok(Summary {
+        min: one,
+        max: one,
+        mean: one.value,
+        rate: 0.,
+      });
+    }
     let mut min = Reading {
       value: f64::INFINITY,
       after: 0.,
@@ -500,7 +534,11 @@ impl Profile {
       // increase, so the greatest magnitude occurs at an end.
       // Differentiate the original curve so a short clip cannot erase
       // a small change by rounding its two endpoint values together.
-      rate = rate.max(p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs()));
+      rate = rate.max(if let Some(window) = &self.track.change {
+        window.slopes[piece].abs()
+      } else {
+        p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs())
+      });
     })?;
     Ok(Summary { min, max, mean, rate })
   }
@@ -519,10 +557,16 @@ impl Profile {
     Ok(self.stats()?.mean)
   }
   pub fn max_rate(&self) -> Answer<f64> {
+    if self.start == self.end {
+      return Err(self.short());
+    }
     Ok(self.stats()?.rate)
   }
 
   pub fn share_below(&self, limit: f64) -> Answer<f64> {
+    if self.start == self.end {
+      return Ok(f64::from(self.at(0.)?.value < limit));
+    }
     let mut length = 0.;
     self.each(|piece, lo, hi, curve| {
       length += (hi - lo) * self.track.pieces[piece].clip(curve, lo, hi).share_below(limit);
@@ -531,6 +575,9 @@ impl Profile {
   }
 
   pub fn readings(&self) -> Answer<Vec<Reading>> {
+    if self.start == self.end {
+      return Ok(vec![self.at(0.)?]);
+    }
     let mut result = Vec::with_capacity(self.count() + 1);
     self.each(|piece, lo, hi, curve| {
       let c = self.track.pieces[piece].clip(curve, lo, hi);

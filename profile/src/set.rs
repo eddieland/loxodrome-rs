@@ -105,8 +105,8 @@ fn work_of(word: &str) -> Option<Work> {
     | "distance_to_thing" | "thing_distance" | "border_distance" | "place_distance" | "area_holds" | "area_size"
     | "line_length" | "nearest_pin" | "line_nearest" | "place_along" | "length_before" | "direction_deg"
     | "line_direction_deg" | "vertex_turn_deg" | "turn_deg" | "left_of" | "border_nearest" | "crossings"
-    | "own_crossings" | "along_open" | "along_slice" | "along_read" | "along_stat" | "along_walk" | "along_budget"
-    | "along_steps" | "reading_length" | "reading_place" | "line_new" | "line_extend" | "line_add"
+    | "own_crossings" | "along_open" | "along_change" | "along_slice" | "along_read" | "along_stat" | "along_walk"
+    | "along_budget" | "along_steps" | "reading_length" | "reading_place" | "line_new" | "line_extend" | "line_add"
     | "line_has_extent" => Work::Measure,
     _ => return None,
   })

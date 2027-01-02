@@ -1,4 +1,4 @@
-// Time the same compiled Python rules as a page and the native host run them.
+// Time the same modules as a page and the native host run them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,6 +22,7 @@ const survey = {
   //             16    256   4096 edges
   fall_drawn:    [1250, 1250, 1250],
   fall_over:     [1149, 1149, 1149],
+  fall_change:   [1149, 1149, 1149],
   within_five:   [1149, 1149, 1149],
   within_hundred: [2233, 20151, 20151],
   bump_drawn:    [13, 13, 13],
@@ -91,6 +92,12 @@ function compare(plan, files) {
         else assert.deepEqual(answers, control.get(key), key);
       }
       if (plan === "survey") {
+        if (file === "fall_over" || file === "fall_change") {
+          const key = [size, lines].join("/");
+          const answers = expected.findings.map(({ measured, at }) => [measured, at]);
+          if (file === "fall_over") control.set(key, answers);
+          else assert.deepEqual(answers, control.get(key), key);
+        }
         const answer = survey[file][[16, 256, 4096].indexOf(size)];
         for (const { measured } of expected.findings) assert.equal(measured, answer, file);
       }

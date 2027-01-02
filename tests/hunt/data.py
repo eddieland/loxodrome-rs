@@ -313,6 +313,16 @@ def charges() -> None:
             assert core.along_read(h, 1, 0) >= 0 and core.along_steps() == 0
             assert core.along_stat(h, 2, 1) >= 0 and core.along_steps() == 80
             assert core.along_walk(h) >= 0 and core.along_steps() == 80
+            if field in (1, 2):
+                width = core.along_stat(h, 4, 0) / 2
+                core.along_budget(159)
+                assert core.along_change(h, width) == -1 and core.along_steps() == 160
+                core.along_budget(160)
+                change = core.along_change(h, width)
+                assert change >= 0 and core.along_steps() == 160
+                assert core.along_stat(change, 0, 0) == (10000 if field == 2 else 0)
+            else:
+                assert core.along_change(h, 1) == -1 and core.why() == -1
             pin = core.reading_place(spot, 0)
             view = core.geometry_of(a, 11, 2)
             core.begin(b, -1)
